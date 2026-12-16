@@ -36,6 +36,14 @@ Use **Browse titles** on any enabled playlist to search within it. Back from its
 
 **Connected imports send playback links containing your provider username and password to Nuvora Server.** Only use a trusted server and devices. Choose the local library to keep the import on this device.
 
+### Add a TV guide
+
+Open **Playlists**, select a playlist with live channels and choose **Import TV guide**. Choose a UTF-8 XMLTV file (plain or gzip) or enter a direct HTTPS link. Connected libraries require server migration 14 and import permission.
+
+Open **Browse titles → Live TV** to see what’s on now and next. Select a channel for programme times and descriptions. The XMLTV `channel` must match the M3U `tvg-id` or Xtream EPG ID exactly. A guide with no matches leaves the previous schedule intact.
+
+Import again to refresh. Each playlist has one guide. Android does not save guide URLs. Connected imports send programme information to your server, including listings it may discard as unmatched.
+
 ### Connected Android
 
 Update the server before connecting the Android client. After sign-in, Home shows recent imports, favorites and saved playback. On TV, press Left from Play to reach the sidebar. On a phone, use the bottom tabs. Select the account name to change appearance, import an authorized playlist or sign out. Back from the first Library page returns to Home.

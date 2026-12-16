@@ -7,6 +7,7 @@ import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { gzipSync } from "node:zlib";
 import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
@@ -185,6 +186,20 @@ try {
       if (xtreamFixture(req, res)) return;
       if (req.url === "/movie/test%20user/sample%2Bpass%26key/42.mp4") req.url = "/movie.mp4";
       if (req.url?.startsWith("/api/")) apiRequests++;
+      if (req.url === "/guide.xml.gz") {
+        if (req.headers.cookie || req.headers["x-nuvora"]) res.writeHead(403).end();
+        else {
+          const now = Date.now();
+          const time = (minutes: number) =>
+            new Date(now + minutes * 60000).toISOString().slice(0, 19).replace(/[-T:]/g, "");
+          res.writeHead(200).end(
+            gzipSync(`<tv>
+          <programme channel="demo" start="${time(-30)} +0000" stop="${time(30)} +0000"><title>Evening news</title></programme>
+          <programme channel="demo" start="${time(30)} +0000" stop="${time(60)} +0000"><title>Weather</title></programme></tv>`),
+          );
+        }
+        return;
+      }
       if (req.url === "/source.m3u?token=fixture") {
         if (req.headers.cookie || req.headers["x-nuvora"]) res.writeHead(403).end();
         else

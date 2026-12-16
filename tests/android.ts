@@ -63,6 +63,7 @@ try {
         req.url?.startsWith("/api/") &&
         req.url !== "/api/playlist" &&
         req.url !== "/api/playlist-uploads" &&
+        !req.url.includes("/guide?revision=") &&
         req.method !== "GET" &&
         req.headers["content-type"] !== "application/json"
       ) {

@@ -5,7 +5,7 @@ This is a development deployment. The Compose file keeps PostgreSQL private and 
 1. Copy `.env.example` to a new private `.env` file and restrict its permissions to the server operator. For each blank generate a different value with `openssl rand -hex 32`. The database password must be URL-safe. Preserve the media key across deployments.
 2. Run `docker compose config --quiet`, then `docker compose up -d --build`. Check `docker compose ps` and `curl -fsS http://127.0.0.1:8787/health`. Allow time for the initial migrations.
 3. Open `http://127.0.0.1:8787`, enter the setup code and create the administrator. The unique database constraint prevents a second owner.
-4. For a trusted HTTPS reverse proxy, set `NUVORA_ORIGIN` to the exact public origin without a trailing slash. Forward the Host header. Disable proxy buffering on playlist uploads and match the API size and timeout limits. Keep direct access private. Changing `NUVORA_PORT` requires a matching origin for direct connections.
+4. For a trusted HTTPS reverse proxy, set `NUVORA_ORIGIN` to the exact public origin without a trailing slash. Forward the Host header. Disable proxy buffering on playlist and TV guide uploads and match the API size and timeout limits. Keep direct access private. Changing `NUVORA_PORT` requires a matching origin for direct connections.
 
 ## Recover the owner password
 

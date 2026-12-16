@@ -153,6 +153,17 @@
     <string name="search_hint">Search titles and groups</string>
     <string name="search">Search</string>
     <string name="empty">No titles here. Try a different filter or import a playlist.</string>
+    <string name="import_guide">Import TV guide</string>
+    <string name="guide_help">Choose an XMLTV or XMLTV.gz file or use a direct HTTPS link. This replaces the guide for %1$s. Channel IDs must match. Links are not saved.</string>
+    <string name="guide_url">HTTPS guide URL</string>
+    <string name="guide_destination">Programme listings will be sent to %1$s.</string>
+    <string name="guide_link">Import URL</string>
+    <string name="guide_loading">Matching programmes to live channels…</string>
+    <string name="guide_summary">Programmes saved · %1$d. Unmatched or duplicate · %2$d.</string>
+    <string name="guide_error">Could not import the TV guide. Check the source, start and stop times, and matching channel IDs.</string>
+    <string name="guide_now">Now</string>
+    <string name="guide_next">Next</string>
+    <string name="guide_missing">No guide information</string>
     <string name="import_m3u">Import M3U</string>
     <string name="import_notice">Choose an authorized M3U playlist up to 512 MiB. The entire file, including private links, will be sent to %1$s.</string>
     <string name="choose">Choose file</string>

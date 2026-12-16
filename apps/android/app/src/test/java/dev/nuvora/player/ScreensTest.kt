@@ -324,6 +324,38 @@ class ScreensTest {
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun tvProviderLoginAndSeasonReview() = checkProvider(true)
 
+    private fun checkGuide(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val screens = Screens(activity, model) {}
+            val now = System.currentTimeMillis() / 1000
+            val live = Title(1, "World News", "News", "live", 0.0, true, guide = listOf(
+                Programme(now - 600, now + 600, "Evening news", "Headlines from around the world."),
+                Programme(now + 600, now + 1200, "Weather", "")))
+            val other = live.copy(id = 2, title = "Sports", guide = emptyList(), favorite = false)
+            val screen = Screen.Library(member, Page(listOf(live, other), null), Filter("live"), 1, null)
+            val root = screens.library(screen, Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            fun idle() = shadowOf(Looper.getMainLooper()).idle()
+            idle()
+            val list = root.descendants.filterIsInstance<ListView>().single()
+            val labels = list.descendants.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+            assertTrue(labels.any { it.startsWith("Now") && it.endsWith("Evening news") })
+            assertTrue(labels.any { it.startsWith("Next") && it.endsWith("Weather") })
+            capture(root, if (tv) "guide-tv" else "guide-phone")
+            list.performItemClick(list.getChildAt(0), 0, 1)
+            idle()
+            val panel = ShadowAlertDialog.getLatestAlertDialog().window!!.decorView as ViewGroup
+            assertTrue(panel.descendants.filterIsInstance<TextView>().any { it.text == "Headlines from around the world." })
+            capture(panel, if (tv) "guide-detail-tv" else "guide-detail-phone")
+            screens.dismissDialog()
+        }
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneGuide() = checkGuide(false)
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun televisionGuide() = checkGuide(true)
+
     private fun checkPlaylists(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
@@ -360,6 +392,21 @@ class ScreensTest {
             (file.window!!.decorView as ViewGroup).descendants.filterIsInstance<EditText>().single().setText("Sports")
             file.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
             assertEquals(PlaylistTarget("Sports"), pending)
+            list.performItemClick(list.getChildAt(0), 0, 7)
+            idle()
+            val menu = ShadowAlertDialog.getLatestAlertDialog().listView
+            val index = (0 until menu.count).first { menu.adapter.getItem(it) == "Import TV guide" }
+            menu.performItemClick(menu.getChildAt(index), index, 0)
+            idle()
+            val guide = ShadowAlertDialog.getLatestAlertDialog()
+            val panel = guide.window!!.decorView as ViewGroup
+            val link = panel.descendants.filterIsInstance<EditText>().single()
+            assertFalse(link.isSaveEnabled)
+            link.setText("http://insecure.invalid")
+            guide.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            assertNotNull(link.error)
+            panel.button("Choose file").performClick()
+            assertEquals(PlaylistTarget(rows.first().name, rows.first(), guide = true), pending)
             list.performItemClick(list.getChildAt(0), 0, 7)
             idle()
             val actions = ShadowAlertDialog.getLatestAlertDialog().listView

@@ -242,8 +242,16 @@ All 44 repository tests, 32 PostgreSQL checks, 39 Android JVM tests and the sepa
 
 The Shield played a synthetic Xtream movie from the local library, returned to the playlist, refreshed it and removed it. The connected playback, pairing and restoration checks passed again. Verified cleanup, matching SHA-256 hashes for the regular debug APK and a 1,199 ms cold launch. No third-party provider, physical phone or tablet was used. Radio, catch-up, real provider compatibility and large Xtream datasets still need work.
 
+## Phase 4 · XMLTV guide import and live listings
+
+Android imports one XMLTV or gzip guide per playlist from a file or direct HTTPS URL. The client matches exact live provider IDs locally or sends normalized listings to Nuvora Server. SQLite schema 3 and server migration 14 preserve existing playlists. Guide imports replace listings atomically, advance the playlist revision and keep the refresh handle. Android displays current and next listings in the library and times and descriptions in channel details.
+
+All 45 repository tests, 33 PostgreSQL checks, 47 Android JVM tests and the separate connected HTTPS contract passed. The debug build passed lint with ten version warnings and zero errors. Verified migration, playlist isolation, exact matches, cancellation, stale updates, malformed data, offsets and guide reloads. Reviewed phone and TV renders. A synthetic gzip import of 100,000 programmes for one channel took 709 ms on the workstation. Million-entry and real provider tests remain open.
+
+On the Shield, the temporary test app fetched synthetic gzip XMLTV over HTTPS, displayed both listings, played HLS and returned to the playlist. The first run stopped during a later session check. Removed its test resources and reran the full suite successfully, including pairing and session restoration. Confirmed test cleanup, matching APK hashes and a 1,172 ms cold launch of the updated regular debug app. Device checks still exclude physical phone and tablet, real feeds, the document picker and waiting through a live schedule change.
+
 ## Resume here
 
-1. Add XMLTV and gzip guide import, map channel identifiers to playlist entries and show current and upcoming programmes. Follow with Stalker/MAG. Track scheduled refresh, playlist reordering and larger benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+1. Add authorized Stalker/MAG integration using documented portal authentication and synthetic fixtures. Track the multi-day EPG grid, manual mappings, time offsets, scheduled refresh, playlist reordering and larger benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
 2. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 3. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.

@@ -1,6 +1,6 @@
 # Nuvora Server API
 
-Run the built server from the repository root. Read the generated request schemas at `GET /api/openapi.json`. All routes below use the `/api` prefix. Include `X-Nuvora: 1` on writes and use the same origin. Send JSON unless importing a playlist. Use native JSON types for numbers, booleans and null. Never log request bodies or cookies.
+Run the built server from the repository root. Read the generated request schemas at `GET /api/openapi.json`. All routes below use the `/api` prefix. Include `X-Nuvora: 1` on writes and use the same origin. Send JSON unless importing a playlist or TV guide. Use native JSON types for numbers, booleans and null. Never log request bodies or cookies.
 
 - `GET /status` indicates whether to create the administrator. `POST /setup` accepts username, password and optional setup code once. Usernames are case insensitive. Passwords require 12–256 characters.
 - `POST /login` issues an access cookie and a rotating refresh cookie. `GET /me` reads current permissions. `POST /logout` revokes this session.
@@ -92,3 +92,16 @@ These routes require the current member's import permission. The server never fe
 - Send `{ "revision": 1 }` to `DELETE /playlists/{id}` to remove a list and titles exclusive to it. On HTTP 409 reload the lists and review the change again.
 
 Matched URLs retain favorites and progress. Only enabled memberships contribute to Home, browsing and new playback. Existing streams may continue. Removing the last membership deletes the media record and its progress.
+
+## TV guides
+
+Server migration 14 adds a schedule per playlist. With import permission, send `PUT /playlists/{id}/guide?revision=1` using the playlist’s current revision. Android parses XMLTV on the device. Send normalized UTF-8 JSON records as `text/plain` with a newline after every record, including the final count. For example, a single programme would use this body.
+
+```jsonl
+{"channel":"news.example","start":1797379200,"stop":1797381000,"title":"Headlines","description":""}
+{"end":1}
+```
+
+All fields are required. Times are Unix seconds with an exclusive stop, at most seven days after start. Channel and title allow 256 characters each, description 512. The stream limit is 512 MiB. The first entry per channel and start time wins. Only exact live channel ID matches in the target playlist are saved. The response counts saved entries as `processed` and unmatched or duplicate entries as `skipped`. A successful import advances the playlist revision and retains its content handle. HTTP 422 indicates invalid input or zero matches. HTTP 409 requires reviewing the current playlist.
+
+Live titles in `GET /library` and `GET /home` may include a `guide` array with the current programme and the next scheduled one. Each contains `start`, `stop`, `title` and `description`. A future listing may appear without a current one.

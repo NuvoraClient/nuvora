@@ -4,6 +4,8 @@ import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
 import androidx.core.graphics.drawable.toDrawable
+import androidx.core.view.descendants
+import kotlinx.coroutines.delay
 import android.text.InputType
 import android.text.format.DateUtils
 import android.view.Gravity
@@ -158,12 +160,12 @@ internal class Screens(
         })
     }
 
-    fun importStatus(result: ImportSummary?, committed: Int = 0, named: Boolean = false) = with(ui) {
+    fun importStatus(result: ImportSummary?, committed: Int = 0, named: Boolean = false, guide: Boolean = false) = with(ui) {
         scroll(column().apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(brand())
             if (result == null) {
-                stack(text(string(if (named) R.string.named_loading else R.string.uploading)))
+                stack(text(string(if (guide) R.string.guide_loading else if (named) R.string.named_loading else R.string.uploading)))
                 if (committed > 0) stack(text(context.getString(if (named) R.string.named_count else R.string.committed, committed)))
                 stack(button(string(android.R.string.cancel)) { model.cancelImport() })
             } else {
@@ -285,6 +287,7 @@ internal class Screens(
                 if (row.linked) add(R.string.refresh)
                 if (row.enabled) add(R.string.browse_titles)
                 if (row.xtream) add(R.string.browse_provider)
+                add(R.string.import_guide)
                 add(R.string.replace_url)
                 add(R.string.replace_file)
                 add(R.string.playlist_rename)
@@ -297,6 +300,7 @@ internal class Screens(
                         R.string.browse_titles -> model.openPlaylist(row)
                         R.string.browse_provider -> model.testProvider(saved = row)
                         R.string.playlist_rename -> playlistForm(state, row, null)
+                        R.string.import_guide -> guideForm(state, row)
                         R.string.replace_url -> playlistForm(state, row, true)
                         R.string.replace_file -> playlistForm(state, row, false)
                         R.string.playlist_remove -> AlertDialog.Builder(context)
@@ -313,6 +317,36 @@ internal class Screens(
                     }
                 }.setNegativeButton(android.R.string.cancel, null).present()
         }
+
+    private fun guideForm(state: Screen.Playlists, row: Playlist) = with(ui) {
+        val link = input(R.string.guide_url, SECRET, 8192)
+        val target = PlaylistTarget(row.name, row, guide = true)
+        val body = column().apply {
+            setPadding(dp(20), dp(12), dp(20), dp(6))
+            addView(text(context.getString(R.string.guide_help, row.name), 14))
+            state.origin?.let { stack(text(context.getString(R.string.guide_destination, it), 14)) }
+            stack(link)
+            stack(button(string(R.string.choose)) {
+                dismissDialog()
+                pick(target)
+            })
+        }
+        AlertDialog.Builder(context).setTitle(R.string.import_guide).setView(scroll(body))
+            .setPositiveButton(R.string.guide_link, null)
+            .setNegativeButton(android.R.string.cancel, null).present()
+        val dialog = requireNotNull(activeDialog)
+        dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val value = try { playlistUrl(link.text.toString()) }
+                catch (_: Exception) {
+                    link.error = string(R.string.playlist_link_error)
+                    return@setOnClickListener
+                }
+            link.text.clear()
+            dialog.dismiss()
+            model.publishPlaylist(target, value)
+        }
+    }
 
     private fun providerLogin() = with(ui) {
         val server = input(R.string.xtream_server, URL_TYPE, 1024)
@@ -552,13 +586,13 @@ internal class Screens(
             selector = control(Color.TRANSPARENT)
             setDrawSelectorOnTop(true)
             cacheColorHint = Color.TRANSPARENT
-            adapter = TitleAdapter(design, page.items, labels)
+            val titles = TitleAdapter(design, page.items, labels)
+            adapter = titles
             setOnItemClickListener { _, _, index, _ ->
                 model.selection = index
                 model.topRow = firstVisiblePosition
                 model.topOffset = getChildAt(0)?.top ?: 0
-                val item = page.items[index]
-                titleActions(item, design)
+                titleActions(titles.getItem(index), design)
             }
         }
         val results = column().apply {
@@ -589,9 +623,29 @@ internal class Screens(
     }
 }
 
+// Update the visible rows at programme boundaries without rebuilding the controls,
+// stealing D-pad focus or clearing a viewer’s unfinished search.
+internal suspend fun followGuide(root: ViewGroup, model: LibraryModel, state: Screen.Library) {
+    val list = root.descendants.filterIsInstance<ListView>().firstOrNull() ?: return
+    val adapter = list.adapter as? TitleAdapter ?: return
+    while (true) {
+        val now = System.currentTimeMillis()
+        val boundary = adapter.items.asSequence().flatMap { it.guide.asSequence() }
+            .flatMap { sequenceOf(it.start * 1000, it.stop * 1000) }.filter { it > now }.minOrNull() ?: return
+        delay((boundary - now + 250).coerceIn(1000L, 3_600_000L))
+        if (System.currentTimeMillis() < boundary) continue
+        val rows = model.updatedGuide(state)?.associateBy { it.id }
+        adapter.items = adapter.items.map { item ->
+            val guide = if (rows == null) item.guide else rows[item.id]?.guide.orEmpty()
+            item.copy(guide = guide)
+        }
+        adapter.notifyDataSetChanged()
+    }
+}
+
 private class TitleAdapter(
     private val design: Design,
-    private val items: List<Title>,
+    var items: List<Title>,
     private val categoriesText: Array<String>
 ) : BaseAdapter() {
     override fun getCount() = items.size
@@ -599,7 +653,15 @@ private class TitleAdapter(
     override fun getItemId(position: Int) = items[position].id.toLong()
     override fun hasStableIds() = true
     override fun getView(position: Int, recycled: View?, parent: ViewGroup): View {
-        val row = recycled as? LinearLayout ?: design.titleRow()
+        val row = recycled as? LinearLayout ?: design.titleRow().apply {
+            repeat(2) {
+                addView(design.text("", 14).apply {
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(0, design.dp(2), 0, design.dp(2))
+                })
+            }
+        }
         val item = items[position]
         (row.getChildAt(0) as TextView).text = if (item.favorite) "★  ${item.title}" else item.title
         (row.getChildAt(1) as TextView).text = listOfNotNull(
@@ -607,6 +669,18 @@ private class TitleAdapter(
             item.group.takeIf { it.isNotBlank() },
             if (item.canResume && item.seconds > 0) DateUtils.formatElapsedTime(item.seconds.toLong()) else null
         ).joinToString("  ·  ")
+        val now = System.currentTimeMillis() / 1000
+        val current = item.guide.lastOrNull { it.start <= now && now < it.stop }
+        val next = item.guide.firstOrNull { it.start > now }
+        for (i in 0..1) {
+            val field = row.getChildAt(i + 2) as TextView
+            val show = if (i == 0) current else next
+            field.visibility = if (show != null || (item.kind == "live" && i == 0 && next == null))
+                View.VISIBLE else View.GONE
+            field.setTextColor(if (show != null && i == 0) design.accent else design.secondary)
+            field.text = if (show == null) design.context.getString(R.string.guide_missing)
+                else design.guideTime(show, now) + "   " + show.title
+        }
         return row
     }
 }

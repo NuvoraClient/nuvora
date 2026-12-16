@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -76,7 +77,12 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { model.screen.collect { render(it) } }
+                launch {
+                    model.screen.collectLatest { state ->
+                        render(state)
+                        if (state is Screen.Library) followGuide(root, model, state)
+                    }
+                }
                 while (true) {
                     delay(10000)
                     model.verifySession()
@@ -124,7 +130,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Connecting -> screens.connecting()
             is Screen.Problem -> screens.problem(state.message)
             is Screen.Playing -> player(state, design)
-            is Screen.Importing -> screens.importStatus(null, state.committed, state.named)
+            is Screen.Importing -> screens.importStatus(null, state.committed, state.named, state.guide)
             is Screen.Imported -> screens.importStatus(state.result)
             is Screen.Pairing -> pairingView(design, state, model)
             Screen.CheckingCode, is Screen.Issuing, Screen.Working -> design.text(getString(R.string.working)).apply { gravity = Gravity.CENTER }

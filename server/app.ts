@@ -12,6 +12,7 @@ import { accountPage } from "./accounts.ts";
 import { accountFields, registerAppearance } from "./appearance.ts";
 import { type AuditRow, auditEntry } from "./audit.ts";
 import { Failure } from "./failure.ts";
+import { attachGuide, type GuideItem } from "./guide.ts";
 import { home, ingest } from "./library.ts";
 import { overviewReader } from "./overview.ts";
 import { listDevices, registerPlayback } from "./playback.ts";
@@ -466,14 +467,21 @@ export async function createApp(
           " AND to_tsvector('simple',title || ' ' || category) @@ plainto_tsquery('simple',$" +
           values.push(q) +
           ")";
-      const rows = await db.query<{ id: number }>(
+      const rows = await db.query<GuideItem>(
         `SELECT id,title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration FROM ${source} WHERE ${where} ORDER BY id LIMIT 51`,
         values,
       );
-      return { items: rows.slice(0, 50), next: rows.length > 50 ? rows[49]?.id : null };
+      const items = rows.slice(0, 50);
+      await attachGuide(db, user.id, items, playlist);
+      return { items, next: rows.length > 50 ? rows[49]?.id : null };
     },
   );
-  app.get("/api/home", async (req) => home(db, (await current(req)).id));
+  app.get("/api/home", async (req) => {
+    const owner = (await current(req)).id;
+    const shelves = await home(db, owner);
+    if (shelves) await attachGuide(db, owner, Object.values(shelves).flat());
+    return shelves;
+  });
   registerPlayback(app, db, current, addresses.open);
   app.get("/api/media/:id", { schema: { params } }, async (req) => {
     const user = await current(req);

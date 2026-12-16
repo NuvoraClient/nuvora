@@ -156,6 +156,7 @@ class TvSmoke : Instrumentation() {
             ui { model.changePlaylist(requireNotNull(linked()), null, false) }
             await("removed source") { (model.screen.value as? Screen.Playlists)?.rows?.size == 1 }
             xtream()
+            guide()
         }
         key(KeyEvent.KEYCODE_BACK)
         await("shared playback survives playlist changes") {
@@ -164,6 +165,32 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_BACK)
         await("exit to welcome") { model.screen.value is Screen.Welcome }
         check(SessionStore(targetContext).restore() == null)
+    }
+
+    private fun guide() {
+        val origin = "https://127.0.0.1:${args.getString("port")}"
+        val file = "#EXTM3U\n#EXTINF:-1 tvg-id=\"demo\",Station\n$origin/live.m3u8"
+        ui { model.publishPlaylist(PlaylistTarget("Guide"), file = { file.byteInputStream() }) }
+        await("guide channel") { (model.screen.value as? Screen.Playlists)?.rows?.firstOrNull()?.name == "Guide" }
+        val row = (model.screen.value as Screen.Playlists).rows.first()
+        ui { model.publishPlaylist(PlaylistTarget(row.name, row, guide = true), "$origin/guide.xml.gz") }
+        await("gzip guide import") { (model.screen.value as? Screen.Playlists)?.result?.processed == 2 }
+        val saved = (model.screen.value as Screen.Playlists).rows.first()
+        ui { model.openPlaylist(saved) }
+        await("current and next programmes") {
+            val labels = root.descendants.filterIsInstance<android.widget.TextView>().map { it.text.toString() }.toList()
+            activity.currentFocus is ListView && labels.any { it.endsWith("Evening news") } && labels.any { it.endsWith("Weather") }
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("guide channel actions") { !activity.hasWindowFocus() }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        frames("guide channel playback")
+        key(KeyEvent.KEYCODE_BACK)
+        await("back to guide") { (model.screen.value as? Screen.Library)?.filter?.playlist == saved.id }
+        key(KeyEvent.KEYCODE_BACK)
+        await("back to sources") { model.screen.value is Screen.Playlists }
+        ui { model.changePlaylist(saved, null, false) }
+        await("guide removed") { (model.screen.value as? Screen.Playlists)?.rows?.size == 1 }
     }
 
     private fun xtream() {

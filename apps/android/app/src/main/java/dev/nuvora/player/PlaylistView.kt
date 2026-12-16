@@ -64,7 +64,7 @@ internal fun playlistView(
             setCompoundDrawablesRelative(icon(R.drawable.ic_live, accent), null, null, null)
         }, 8)
         val message = state.notice?.let(context::getString) ?: state.result?.let {
-            context.getString(R.string.summary, it.processed, it.skipped)
+            context.getString(if (state.guide) R.string.guide_summary else R.string.summary, it.processed, it.skipped)
         }
         if (message != null) stack(text(message).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE

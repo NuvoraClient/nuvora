@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 sealed interface Screen {
     data class Welcome(val message: Int? = null) : Screen
     data object Working : Screen
-    data class Importing(val committed: Int = 0, val named: Boolean = false) : Screen
+    data class Importing(val committed: Int = 0, val named: Boolean = false, val guide: Boolean = false) : Screen
     data class Imported(val result: ImportSummary) : Screen
     data class Problem(val message: Int) : Screen
     data class Home(val member: Member, val shelves: Shelves, val origin: String?) : Screen
@@ -29,7 +29,7 @@ sealed interface Screen {
     ) : Screen
     data class Playlists(
         val member: Member, val origin: String?, val rows: List<Playlist>,
-        val focusId: Int? = null, val result: ImportSummary? = null, val notice: Int? = null
+        val focusId: Int? = null, val result: ImportSummary? = null, val notice: Int? = null, val guide: Boolean = false
     ) : Screen
     data class Provider(
         val lists: Playlists, val parent: Choice?, val options: Choices,
@@ -150,6 +150,8 @@ class LibraryModel @JvmOverloads constructor(
         val message = when {
             error is ProviderDenied -> R.string.provider_denied
             error is ProviderExpired -> R.string.provider_expired
+            error is InvalidGuide || ((state.value as? Screen.Importing)?.guide == true &&
+                (error !is ServerError || error.status == 422)) -> R.string.guide_error
             error is InvalidPlaylist -> R.string.invalid_playlist
             error is PlaylistTooLarge -> R.string.too_large
             (state.value as? Screen.Importing)?.named == true && error !is ServerError -> R.string.source_failed
@@ -277,6 +279,19 @@ class LibraryModel @JvmOverloads constructor(
         }
     }
 
+    internal suspend fun updatedGuide(visible: Screen.Library): List<Title>? {
+        val api = source ?: return null
+        if (state.value !== visible) return null
+        return try {
+            withContext(io) { api.library(visible.filter).items }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (state.value === visible && (e is SessionStorageError || e is ServerError && e.status == 401))
+                handle(e)
+            null
+        }
+    }
+
     fun home() {
         scopedList = null
         atHome = true
@@ -344,11 +359,11 @@ class LibraryModel @JvmOverloads constructor(
         PlaylistLinks(getApplication(), api.origin, member.name, playlistKey)
 
     private fun managePlaylists(
-        focusId: Int?, importing: Boolean = false,
+        focusId: Int?, importing: Boolean = false, guide: Boolean = false,
         change: suspend (LibrarySource, PlaylistLinks) -> ImportSummary? = { _, _ -> null }
     ) {
         val api = source ?: return
-        runAction(if (importing) Screen.Importing(named = true) else Screen.Working) {
+        runAction(if (importing) Screen.Importing(named = true, guide = guide) else Screen.Working) {
             withContext(io) {
                 val member = api.me()
                 if (!member.canImport) throw ServerError(403)
@@ -361,7 +376,7 @@ class LibraryModel @JvmOverloads constructor(
                     notice = R.string.playlist_stale
                     null
                 }
-                Screen.Playlists(member, api.origin, links.list(api.playlists()), focusId, result, notice)
+                Screen.Playlists(member, api.origin, links.list(api.playlists()), focusId, result, notice, guide)
             }
         }
     }
@@ -479,14 +494,20 @@ class LibraryModel @JvmOverloads constructor(
     private fun importSource(target: PlaylistTarget, url: String?, file: (() -> InputStream?)?,
                              selected: Pair<Xtream, Choice>?) {
         val row = target.previous
-        managePlaylists(row?.id, importing = true) { api, links ->
+        managePlaylists(row?.id, importing = true, guide = target.guide) { api, links ->
             val job = kotlinx.coroutines.currentCoroutineContext()
-            fun publish(input: InputStream) = api.publish(target, input, { count ->
+            fun report(count: Int) {
                 if (count % 1000 == 0) {
                     val current = state.value
                     if (current is Screen.Importing) state.compareAndSet(current, current.copy(committed = count))
                 }
-            }) { job.ensureActive() }
+            }
+            if (target.guide) {
+                fun guide(input: InputStream) = api.importGuide(requireNotNull(row), input, ::report) { job.ensureActive() }
+                return@managePlaylists if (file != null) requireNotNull(file()).use(::guide)
+                    else downloadPlaylist(requireNotNull(url), ::guide)
+            }
+            fun publish(input: InputStream) = api.publish(target, input, ::report) { job.ensureActive() }
             val result = when {
                 file != null -> requireNotNull(file()).use(::publish)
                 selected != null || (row?.xtream == true && url == null) -> {

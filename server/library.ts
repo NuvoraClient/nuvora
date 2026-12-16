@@ -2,6 +2,7 @@ import type { Source } from "../core/media.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { PlaylistError, parsePlaylist } from "../packages/iptv/m3u.ts";
 import { Failure } from "./failure.ts";
+import type { GuideItem } from "./guide.ts";
 import { digest } from "./security.ts";
 
 export async function lockLibrary(q: Query, owner: number) {
@@ -77,7 +78,7 @@ export async function home(db: Database, owner: number) {
       FROM media WHERE owner=$1 AND visible ${condition} ORDER BY ${order} LIMIT 10
     ) items
   )`;
-  const [result] = await db.query(
+  const [result] = await db.query<Record<string, GuideItem[]>>(
     `SELECT ${shelf("AND seconds>0 AND kind IN ('vod','episode')", "progress_updated DESC NULLS LAST,id DESC")} AS "continueWatching",
             ${shelf("AND favorite", "id DESC")} AS favorites,
             ${shelf("", "id DESC")} AS recent`,

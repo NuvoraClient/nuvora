@@ -39,3 +39,7 @@ The server receives the entire M3U in connected mode, including any credentials 
 The provider receives the username and password in HTTPS query parameters during connection testing and browsing. The playback path also contains both values. Keep request paths, queries and playback links out of logs, screenshots and support reports. Use a provider-specific password.
 
 Android saves the encrypted account and selection after import, using the same account and content binding as refresh links. In connected mode the server and devices authorized to play a title can recover the credentials from its playback URL. Use standalone mode if that access is inappropriate. Rotate exposed credentials at the provider.
+
+### TV guides
+
+Use trusted XMLTV files and direct HTTPS links. Android does not persist the guide URL. Connected imports upload normalized channel IDs, programme times, titles and descriptions for matching on the server. Keep private information out of those fields. They are stored unencrypted and may be present in backups. Removing a playlist deletes its active guide data.

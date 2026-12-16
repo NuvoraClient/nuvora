@@ -45,3 +45,4 @@
 - Added Android playlist management in both modes with encrypted HTTPS refresh links, named file imports, visibility controls and confirmed removal.
 - Added playlist-scoped library queries with per-source labels and shared favorites and progress.
 - Added Android Xtream Codes connection testing, category and season imports, encrypted refresh credentials and browsing within individual playlists.
+- Added per-playlist XMLTV and gzip guide imports on Android and Nuvora Server, with live channel matching, current and next listings and programme details.

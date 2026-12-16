@@ -57,7 +57,7 @@ enum class DeviceAction { STOP, REVOKE }
 data class ImportSummary(val processed: Int, val skipped: Int)
 data class Title(val id: Int, val title: String, val group: String, val kind: String,
                  val seconds: Double, val favorite: Boolean, val duration: Int? = null,
-                 val revision: Int? = null) {
+                 val revision: Int? = null, val guide: List<Programme> = emptyList()) {
     val canResume get() = kind == "vod" || kind == "episode"
     val canRestart get() = canResume && seconds > 0 && revision != null
 }
@@ -176,6 +176,7 @@ internal fun copyPlaylist(input: InputStream, output: OutputStream, limit: Int =
 // Only the shared library operations are available in standalone mode.
 interface LibrarySource {
     val origin: String?
+    fun importGuide(row: Playlist, input: InputStream, report: (Int) -> Unit, checkActive: () -> Unit): ImportSummary
     fun playlists(): List<Playlist>
     fun changePlaylist(previous: Playlist, name: String?, enabled: Boolean)
     fun publish(target: PlaylistTarget, input: InputStream, report: (Int) -> Unit, checkActive: () -> Unit): Published
@@ -313,8 +314,30 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             Title(row.getInt("id"), row.getString("title"), row.getString("group"),
                 row.getString("kind"), row.getDouble("seconds"), row.getBoolean("favorite"),
                 row.optInt("duration").takeIf { it in 1..31536000 },
-                row.optInt("revision", -1).takeIf { it >= 0 })
+                row.optInt("revision", -1).takeIf { it >= 0 }, row.optJSONArray("guide")?.let { guide ->
+                    require(guide.length() <= 2)
+                    List(guide.length()) { n ->
+                        val show = guide.getJSONObject(n)
+                        Programme(show.getLong("start"), show.getLong("stop"),
+                            show.getString("title"), show.getString("description"))
+                    }
+                }.orEmpty())
         }
+    }
+
+    override fun importGuide(row: Playlist, input: InputStream, report: (Int) -> Unit,
+                             checkActive: () -> Unit): ImportSummary {
+        val path = "playlists/${row.id}/guide?revision=${row.revision}"
+        val result = request(origin, path, "PUT", null, session) { output ->
+            val writer = output.bufferedWriter()
+            val count = readGuide(input, checkActive, report) { channel, programme ->
+                writer.append(programme.json(channel).toString()).append('\n')
+            }
+            checkActive()
+            writer.append(JSONObject().put("end", count).toString()).append('\n')
+            writer.flush()
+        }.json
+        return ImportSummary(result.getInt("processed"), result.getInt("skipped"))
     }
 
     override fun playlists(): List<Playlist> {

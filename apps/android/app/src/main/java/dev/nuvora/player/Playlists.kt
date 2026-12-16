@@ -14,7 +14,7 @@ import javax.net.ssl.HttpsURLConnection
 
 data class Playlist(val id: Int, val name: String, val enabled: Boolean, val revision: Int,
                     val handle: String, val entries: Int, val linked: Boolean = false, val xtream: Boolean = false)
-data class PlaylistTarget(val name: String, val previous: Playlist? = null)
+data class PlaylistTarget(val name: String, val previous: Playlist? = null, val guide: Boolean = false)
 data class Published(val handle: String, val result: ImportSummary)
 
 internal val playlistName = Regex("""[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'()-]{0,47}""")

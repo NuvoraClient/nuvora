@@ -7,6 +7,16 @@ import android.view.Gravity
 import android.widget.ProgressBar
 import android.widget.ScrollView
 
+internal fun Design.guideTime(show: Programme, now: Long, includeEnd: Boolean = false): String {
+    val live = show.start <= now
+    val label = context.getString(if (live) R.string.guide_now else R.string.guide_next)
+    val flags = DateUtils.FORMAT_SHOW_TIME or
+        if (DateUtils.isToday(show.start * 1000)) 0 else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+    val time = DateUtils.formatDateRange(context, show.start * 1000,
+        (if (includeEnd) show.stop else show.start) * 1000, flags)
+    return "$label  ·  $time"
+}
+
 internal fun titleDetails(
     design: Design, item: Title, model: LibraryModel, close: () -> Unit
 ): ScrollView = with(design) {
@@ -26,6 +36,17 @@ internal fun titleDetails(
         }, 0)
         stack(text(item.title, 24, true), 0)
         if (item.group.isNotBlank()) stack(text(item.group, 15), 0)
+        if (item.kind == "live") {
+            val now = System.currentTimeMillis() / 1000
+            val guide = listOfNotNull(item.guide.lastOrNull { it.start <= now && now < it.stop },
+                item.guide.firstOrNull { it.start > now })
+            if (guide.isEmpty()) stack(text(context.getString(R.string.guide_missing), 14))
+            for (show in guide) {
+                stack(text(guideTime(show, now, true), 13, true).apply { setTextColor(accent) })
+                stack(text(show.title, 17, true), 0)
+                if (show.description.isNotBlank()) stack(text(show.description, 14), 0)
+            }
+        }
         if (item.canResume && item.duration != null) {
             val runtime = DateUtils.formatElapsedTime(item.duration.toLong())
             if (resume) stack(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {

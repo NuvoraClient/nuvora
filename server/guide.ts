@@ -1,0 +1,163 @@
+import { z } from "zod";
+import type { Database } from "../packages/database/index.ts";
+import { Failure } from "./failure.ts";
+import { lockLibrary } from "./library.ts";
+import { token } from "./security.ts";
+
+const text = (size: number) =>
+  z
+    .string()
+    .max(size)
+    .refine((v) => v.isWellFormed() && !v.includes("\0"));
+const instant = z.int().min(0).max(253402300799);
+const programme = z
+  .strictObject({
+    channel: text(256).refine((v) => v.trim().length > 0),
+    start: instant,
+    stop: instant,
+    title: text(256).refine((v) => v.trim().length > 0),
+    description: text(512),
+  })
+  .refine((v) => v.stop > v.start && v.stop - v.start <= 604800);
+const end = z.strictObject({ end: z.int().positive() });
+const invalid = () => new Failure(422, "Incomplete or invalid guide");
+
+// A successful HTTP close alone does not mean the client finished parsing XML.
+async function* records(stream: AsyncIterable<Buffer>) {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let tail = "";
+  let count = 0;
+  let done = false;
+  function decode(chunk?: Buffer) {
+    try {
+      return chunk ? decoder.decode(chunk, { stream: true }) : decoder.decode();
+    } catch {
+      throw invalid();
+    }
+  }
+  for await (const chunk of stream) {
+    for (let i = 0; i < chunk.length; i += 65536) {
+      const lines = (tail + decode(chunk.subarray(i, i + 65536))).split("\n");
+      tail = lines.pop() ?? "";
+      if (tail.length > 8192) throw invalid();
+      for (const line of lines) {
+        if (done || line.length > 8192) throw invalid();
+        let data: unknown;
+        try {
+          data = JSON.parse(line);
+        } catch {
+          throw invalid();
+        }
+        if (data && typeof data === "object" && "end" in data) {
+          const marker = end.safeParse(data);
+          if (!marker.success || marker.data.end !== count) throw invalid();
+          done = true;
+          continue;
+        }
+        const item = programme.safeParse(data);
+        if (!item.success) throw invalid();
+        count++;
+        yield item.data;
+      }
+    }
+  }
+  if (!done || tail + decode()) throw invalid();
+}
+
+export async function publishGuide(
+  db: Database,
+  owner: number,
+  id: number,
+  revision: number,
+  stream: AsyncIterable<Buffer>,
+) {
+  const params = [id, owner, revision];
+  const condition = "id=$1 AND owner=$2 AND revision=$3";
+  const stale = () => new Failure(409, "Review the playlist again");
+  if (!(await db.query(`SELECT 1 FROM playlists WHERE ${condition}`, params)).length) throw stale();
+  const upload = token();
+  await db.query("DELETE FROM guide_stage WHERE expires<=now()");
+  const batch: z.infer<typeof programme>[] = [];
+  let total = 0;
+  async function flush() {
+    if (!batch.length) return;
+    await db.query(
+      `INSERT INTO guide_stage(upload,channel,starts,ends,title,description)
+      SELECT $1,channel,"start",stop,title,description
+      FROM jsonb_to_recordset($2::jsonb) AS x(channel text,"start" bigint,stop bigint,title text,description text)
+      ON CONFLICT DO NOTHING`,
+      [upload, JSON.stringify(batch)],
+    );
+    total += batch.length;
+    batch.length = 0;
+  }
+  try {
+    for await (const row of records(stream)) {
+      batch.push(row);
+      if (batch.length === 500) await flush();
+    }
+    await flush();
+    return await db.transaction(async (q) => {
+      await lockLibrary(q, owner);
+      const [updated] = await q(
+        `UPDATE playlists SET revision=revision+1 WHERE ${condition} RETURNING id`,
+        params,
+      );
+      if (!updated) throw stale();
+
+      await q("DELETE FROM programmes WHERE playlist=$1", [id]);
+      const [saved] = await q<{ processed: number }>(
+        `WITH inserted AS (
+        INSERT INTO programmes(playlist,channel,starts,ends,title,description)
+        SELECT $1,s.channel,s.starts,s.ends,s.title,s.description FROM guide_stage s
+        WHERE s.upload=$2 AND EXISTS(SELECT 1 FROM playlist_items i
+          WHERE i.playlist=$1 AND i.kind='live' AND i.provider=s.channel)
+        RETURNING 1)
+        SELECT count(*)::int AS processed FROM inserted`,
+        [id, upload],
+      );
+      if (!saved?.processed) throw new Failure(422, "No matching guide entries");
+      return { processed: saved.processed, skipped: total - saved.processed };
+    });
+  } finally {
+    await db.query("DELETE FROM guide_stage WHERE upload=$1", [upload]);
+  }
+}
+
+type Listing = Omit<z.infer<typeof programme>, "channel">;
+export type GuideItem = { id: number; kind: string; guide?: Listing[] };
+// Match one enabled source per live channel. A shared stream can have different
+// identifiers in each playlist. Read the entire visible page in one query.
+export async function attachGuide(
+  db: Database,
+  owner: number,
+  items: GuideItem[],
+  playlist?: number,
+) {
+  const ids = items.filter((item) => item.kind === "live").map((item) => item.id);
+  if (!ids.length) return;
+  const rows = await db.query<{ media: number; guide: Listing[] }>(
+    `
+    WITH channels AS (
+      SELECT DISTINCT ON(i.media) i.media,i.playlist,i.provider
+      FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+      WHERE p.owner=$1 AND p.enabled AND i.media=ANY($2::int[]) AND i.kind='live'
+        AND ($3::int IS NULL OR p.id=$3)
+      ORDER BY i.media,p.quick DESC,p.id
+    )
+    SELECT c.media,jsonb_agg(g ORDER BY g.start) AS guide FROM channels c
+    CROSS JOIN LATERAL (
+      (SELECT starts AS start,ends AS stop,title,description FROM programmes
+        WHERE playlist=c.playlist AND channel=c.provider AND starts BETWEEN $4::bigint-604800 AND $4 AND ends>$4
+        ORDER BY starts DESC LIMIT 1)
+      UNION ALL
+      (SELECT starts,ends,title,description FROM programmes
+        WHERE playlist=c.playlist AND channel=c.provider AND starts>$4
+        ORDER BY starts LIMIT 1)
+    ) g GROUP BY c.media`,
+    [owner, ids, playlist ?? null, Math.floor(Date.now() / 1000)],
+  );
+  const guides = new Map(rows.map((row) => [row.media, row.guide]));
+  for (const item of items)
+    if (item.kind === "live" && guides.has(item.id)) item.guide = guides.get(item.id);
+}

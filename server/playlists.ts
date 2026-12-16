@@ -3,6 +3,7 @@ import type { Account } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { Failure } from "./failure.ts";
+import { publishGuide } from "./guide.ts";
 import { ingest, lockLibrary } from "./library.ts";
 import { token } from "./security.ts";
 
@@ -124,6 +125,24 @@ export function registerPlaylists(
      GROUP BY p.id ORDER BY p.id DESC`,
       [await owner(req)],
     ),
+  );
+  app.put(
+    "/api/playlists/:id/guide",
+    {
+      schema: {
+        params,
+        querystring: contract.schema(contract.playlistRevision),
+        consumes: ["text/plain"],
+      },
+    },
+    async (req) =>
+      publishGuide(
+        db,
+        await owner(req),
+        contract.id.parse(req.params).id,
+        contract.playlistRevision.parse(req.query).revision,
+        limitedPlaylist(req),
+      ),
   );
   // A truncated client download must never replace a good playlist. Publishing
   // requires a second, authenticated request after Android reaches EOF.

@@ -23,7 +23,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 2), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 3), LibrarySource {
     override val origin: String? = null
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -49,11 +49,19 @@ internal class LocalLibrary(
             UPDATE titles SET title=new.title,category=new.category WHERE docid=new.id;
             END""")
         createPlaylists(db)
+        createGuide(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        check(oldVersion == 1 && newVersion == 2)
-        createPlaylists(db)
+        if (oldVersion < 2) createPlaylists(db)
+        if (oldVersion < 3) createGuide(db)
+    }
+
+    private fun createGuide(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE programmes(playlist INTEGER NOT NULL, channel TEXT NOT NULL,
+            starts INTEGER NOT NULL, ends INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL,
+            PRIMARY KEY(playlist,channel,starts))""")
+        db.execSQL("CREATE INDEX live_providers ON playlist_items(playlist,provider) WHERE kind='live'")
     }
 
     private fun createPlaylists(db: SQLiteDatabase) {
@@ -201,6 +209,7 @@ internal class LocalLibrary(
             beginEdit(previous)
             if (name == null) {
                 execSQL("DELETE FROM playlist_items WHERE playlist=?", arrayOf(previous.id))
+                execSQL("DELETE FROM programmes WHERE playlist=?", arrayOf(previous.id))
                 execSQL("DELETE FROM playlists WHERE id=?", arrayOf(previous.id))
             } else {
                 execSQL("UPDATE playlists SET name=?,enabled=? WHERE id=?",
@@ -233,8 +242,57 @@ internal class LocalLibrary(
         Published(handle, result)
     }
 
+    override fun importGuide(row: Playlist, input: InputStream, report: (Int) -> Unit,
+                             checkActive: () -> Unit): ImportSummary = writableDatabase.transaction {
+        val id = row.id.toString()
+        val updated = update("playlists", ContentValues().apply { put("revision", row.revision + 1) },
+            "id=? AND revision=?", arrayOf(id, row.revision.toString()))
+        if (updated != 1) throw ServerError(409)
+        delete("programmes", "playlist=?", arrayOf(id))
+        var saved = 0
+        val total = compileStatement("""INSERT OR IGNORE INTO programmes
+            SELECT ?1,?2,?3,?4,?5,?6 WHERE EXISTS(SELECT 1 FROM playlist_items
+                WHERE playlist=?1 AND provider=?2 AND kind='live')""").use { insert ->
+            insert.bindLong(1, row.id.toLong())
+            readGuide(input, checkActive, report) { channel, show ->
+                insert.bindString(2, channel)
+                insert.bindLong(3, show.start)
+                insert.bindLong(4, show.stop)
+                insert.bindString(5, show.title)
+                insert.bindString(6, show.description)
+                saved += insert.executeUpdateDelete()
+            }
+        }
+        if (saved == 0) throw InvalidGuide()
+        checkActive()
+        ImportSummary(saved, total - saved)
+    }
+
+    private fun guide(media: Int, playlist: String?, now: Long): List<Programme> {
+        val args = mutableListOf(media.toString())
+        val scope = if (playlist == null) "" else "AND p.id=?".also { args.add(playlist) }
+        args.add(now.toString())
+        args.add(now.toString())
+        args.add(now.toString())
+        return readableDatabase.rawQuery("""WITH source AS (
+            SELECT i.playlist,i.provider FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+            WHERE i.media=? AND p.enabled=1 AND i.kind='live' $scope ORDER BY p.quick DESC,p.id LIMIT 1
+        ), schedule AS (
+            SELECT starts,ends,title,description FROM programmes g JOIN source s
+            ON g.playlist=s.playlist AND g.channel=s.provider
+        )
+        SELECT * FROM (SELECT * FROM schedule WHERE starts<=? AND ends>? ORDER BY starts DESC LIMIT 1)
+        UNION ALL SELECT * FROM (SELECT * FROM schedule WHERE starts>? ORDER BY starts LIMIT 1)""",
+            args.toTypedArray()).use { rows ->
+            buildList {
+                while (rows.moveToNext()) add(Programme(rows.getLong(0), rows.getLong(1), rows.getString(2), rows.getString(3)))
+            }
+        }
+    }
+
     private fun query(where: String, order: String, limit: Int, args: Array<String> = emptyArray(),
                       scoped: Boolean = false): Page {
+        val now = System.currentTimeMillis() / 1000
         val items = mutableListOf<Title>()
         var cursor = 0
         val source = if (!scoped) "media" else """(
@@ -248,7 +306,8 @@ internal class LocalLibrary(
                 if (items.size == limit) return Page(items, cursor)
                 items.add(Title(rows.getInt(0), rows.getString(1), rows.getString(2), rows.getString(3),
                     rows.getDouble(4), rows.getInt(5) == 1, if (rows.isNull(6)) null else rows.getInt(6),
-                    rows.getInt(7)))
+                    rows.getInt(7), if (rows.getString(3) == "live")
+                        guide(rows.getInt(0), if (scoped) args.first() else null, now) else emptyList()))
                 cursor = if (order == "watched DESC") rows.getInt(8) else rows.getInt(0)
             }
         }

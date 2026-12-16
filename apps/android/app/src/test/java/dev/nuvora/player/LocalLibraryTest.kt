@@ -162,6 +162,7 @@ class LocalLibraryTest {
             local.save(local.home().featured!!.id, Position(2.0,0))
             // Recreate the v1 column layout and preserve its encrypted settings and address.
             val db = local.writableDatabase
+            db.execSQL("DROP TABLE programmes")
             db.execSQL("DROP TRIGGER delete_title")
             db.execSQL("DROP TABLE playlist_items")
             db.execSQL("DROP TABLE playlists")
@@ -298,6 +299,36 @@ class LocalLibraryTest {
             assertTrue(shelves.ongoing.isEmpty() && shelves.history.isEmpty())
             assertEquals(0.0, shelves.favorites.single().seconds, 0.001)
         }
+    }
+
+    @Test fun guidePickerAndBoundaryReloadStayWithTheVisiblePlaylist() {
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        await<Screen.Welcome>(model)
+        model.openLocal()
+        await<Screen.Home>(model)
+        model.playlists()
+        await<Screen.Playlists>(model)
+        model.publishPlaylist(PlaylistTarget("Stations"), file = {
+            "#EXTINF:-1 tvg-id=\"one\",News\nhttps://media.invalid/live/1".byteInputStream()
+        })
+        val list = await<Screen.Playlists>(model).rows.single()
+        val now = System.currentTimeMillis() / 1000
+        assertTrue(model.startPick(PlaylistTarget(list.name, list, guide = true)))
+        model.finishPick { fixtureGuide("one", now).inputStream() }
+        val saved = await<Screen.Playlists>(model)
+        assertTrue(saved.guide)
+        assertEquals(ImportSummary(2, 1), saved.result)
+        model.openPlaylist(saved.rows.single())
+        val visible = await<Screen.Library>(model)
+        assertEquals("News & sport", visible.page.items.single().guide.first().title)
+        library().use { local ->
+            local.importGuide(saved.rows.single(), fixtureGuide("one", now - 80).inputStream(), {}, {})
+        }
+        val refreshed = kotlinx.coroutines.runBlocking { model.updatedGuide(visible) }
+        assertEquals("Forecast", refreshed!!.single().guide.single().title)
+        model.libraryBack()
+        await<Screen.Playlists>(model)
+        assertNull(kotlinx.coroutines.runBlocking { model.updatedGuide(visible) })
     }
 
     @Test fun standaloneDoesNotAuthenticateUploadOrAcceptLatePickerResults() {

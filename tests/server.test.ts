@@ -343,6 +343,84 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     },
   );
 
+  await t.test(
+    "guide updates match live IDs within a single playlist and roll back invalid input",
+    async () => {
+      const file = '#EXTINF:-1 tvg-id="station",GuideStation\nhttps://media.invalid/live/guide';
+      async function add(name: string) {
+        const upload = (await api("POST", "playlist-uploads", 200, client, file)).json().upload;
+        return (await api("POST", "playlists", 200, client, { name, upload })).json().id;
+      }
+      const a = await add("Guide A"),
+        b = await add("Guide B");
+      const now = Math.floor(Date.now() / 1000);
+      const entry = (title: string, offset: number, channel = "station") =>
+        JSON.stringify({
+          channel,
+          title,
+          start: now + offset,
+          stop: now + offset + 600,
+          description: "A show",
+        });
+      const current = entry("On air", -300);
+      const future = entry("Later", 300);
+      const feed = [
+        future,
+        current,
+        current,
+        entry("Old", -900),
+        entry("Other", 100, "STATION"),
+        '{"end":5}',
+        "",
+      ].join("\n");
+      const guide = (id: number, revision = 1) => `playlists/${id}/guide?revision=${revision}`;
+      const listings = async (id: number) =>
+        (await api("GET", `library?playlist=${id}`, 200, client)).json().items[0]?.guide;
+      await api("PUT", guide(a), 409, owner, feed);
+      await api("PUT", guide(a), 415, client, {});
+      assert.deepEqual((await api("PUT", guide(a), 200, client, feed)).json(), {
+        processed: 3,
+        skipped: 2,
+      });
+      await api("PUT", guide(a), 409, client, feed);
+      assert.equal(await listings(b), undefined);
+      assert.deepEqual(
+        await listings(a),
+        [current, future].map((line) => {
+          const { channel, ...row } = JSON.parse(line);
+          return row;
+        }),
+      );
+      assert.match((await api("GET", "home", 200, client)).body, /On air/);
+      assert.doesNotMatch((await api("GET", "home", 200, owner)).body, /On air/);
+      for (const broken of [
+        `${current}\n`.repeat(501),
+        `${feed}after\n`,
+        feed.replace('"end":5', '"end":1'),
+        `${entry("unknown", 30, "other")}\n{"end":1}\n`,
+        `${"x".repeat(9000)}\n`,
+        "bad\n",
+        `${entry("bad", 10).replace(/"stop":\d+/, '"stop":1')}\n{"end":1}\n`,
+      ]) {
+        await api("PUT", guide(a, 2), 422, client, broken);
+      }
+      assert.equal((await listings(a))[0].title, "On air");
+      assert.deepEqual(await db.query("SELECT upload FROM guide_stage"), []);
+      await api("PUT", guide(b), 200, client, feed.replaceAll("On air", "Alternate"));
+      assert.equal((await listings(b))[0].title, "Alternate");
+      await api("PUT", `playlists/${a}`, 200, client, {
+        name: "Guide A",
+        enabled: false,
+        revision: 2,
+      });
+      assert.equal(await listings(a), undefined);
+      assert.match((await api("GET", "library?q=GuideStation", 200, client)).body, /Alternate/);
+      await api("DELETE", `playlists/${a}`, 200, client, { revision: 3 });
+      await api("DELETE", `playlists/${b}`, 200, client, { revision: 2 });
+      assert.deepEqual(await db.query("SELECT playlist FROM programmes"), []);
+    },
+  );
+
   const limitPath = `${policy}/playback-limit`;
   const start = `${media}/playback`;
   await t.test(
@@ -421,6 +499,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   await t.test("policy applies immediately, logout and disable revoke sessions", async () => {
     await api("PUT", policy, 200, owner, { canImport: false, disabled: false });
     await api("GET", "playlists", 403, client);
+    await api("PUT", "playlists/1/guide?revision=1", 403, client, "test");
     await api("POST", "playlist-uploads", 403, client, "https://media.invalid");
     await api("POST", "playlist", 403, client, playlist);
     await api("POST", "logout", 204, client);
