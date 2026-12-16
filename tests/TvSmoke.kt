@@ -266,12 +266,45 @@ class TvSmoke : Instrumentation() {
             val position = (model.screen.value as? Screen.Timeline)?.position
             selected("Weather") && position?.playlist == saved.id && position.group == "News" && position.time == selectedTime
         }
+        reminder("Weather", 3)
         key(KeyEvent.KEYCODE_BACK)
         await("back to sources") { model.screen.value is Screen.Playlists }
         val updated = (model.screen.value as Screen.Playlists).rows.first { it.id == saved.id }
         check(updated.revision == saved.revision + 1)
         ui { model.changePlaylist(updated, null, false) }
         await("guide removed") { (model.screen.value as? Screen.Playlists)?.rows?.size == 1 }
+    }
+
+    private fun reminder(title: String, steps: Int) {
+        val original = model.screen.value as Screen.Timeline
+        val scope = model.scope(original.member)
+        fun toggle() {
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("reminder actions for $title") { !activity.hasWindowFocus() }
+            repeat(steps) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+        }
+        toggle()
+        await("saved $title reminder") {
+            activity.hasWindowFocus() && Reminders.list(activity, scope).singleOrNull()?.show?.title == title
+        }
+        val entry = Reminders.list(activity, scope).single()
+        val notifications = activity.getSystemService(android.app.NotificationManager::class.java)
+        fun posted() = notifications.activeNotifications.firstOrNull { it.tag == entry.id }
+        // Advance only our scheduler. Never change the TV clock.
+        Reminders.refresh(activity, entry.due)
+        await("TV notification for $title") { posted()?.notification?.contentIntent != null }
+        requireNotNull(posted()).notification.contentIntent.send()
+        await("notification reopens $title in guide") {
+            val current = model.screen.value as? Screen.Timeline
+            current != null && current !== original && current.position.time == entry.show.start &&
+                current.position.playlist == entry.playlist && activity.currentFocus is GuideGrid &&
+                activity.currentFocus?.contentDescription.toString().contains(title)
+        }
+        toggle()
+        await("cancelled $title notification and reminder") {
+            activity.hasWindowFocus() && Reminders.list(activity, scope).isEmpty() && posted() == null
+        }
     }
 
     private fun xtream() {
@@ -342,6 +375,15 @@ class TvSmoke : Instrumentation() {
         await("home with newest movie") {
             (model.screen.value as? Screen.Home)?.shelves?.featured?.title == "Movie" &&
                 (activity.currentFocus as? Button)?.text == activity.getString(R.string.play)
+        }
+        ui { model.openGuide() }
+        await("connected guide") { activity.currentFocus is GuideGrid }
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        await("upcoming bulletin") { activity.currentFocus?.contentDescription.toString().contains("Bulletin") }
+        reminder("Bulletin", 2)
+        key(KeyEvent.KEYCODE_BACK)
+        await("back home after reminder") {
+            model.screen.value is Screen.Home && (activity.currentFocus as? Button)?.text == activity.getString(R.string.play)
         }
         key(KeyEvent.KEYCODE_DPAD_LEFT)
         await("sidebar focus") { (activity.currentFocus as? Button)?.text == activity.getString(R.string.home) }

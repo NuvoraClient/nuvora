@@ -73,7 +73,7 @@ internal fun guideDays(time: Long): List<Long> = (-7..7).map { offset ->
 
 internal fun timelineView(
     design: Design, state: Screen.Timeline, model: LibraryModel,
-    choose: (Array<String>, (Int) -> Unit) -> Unit, open: (Title, Long) -> Unit
+    reminders: () -> Unit, choose: (Array<String>, (Int) -> Unit) -> Unit, open: (Title, Long) -> Unit
 ): View = with(design) {
     val pos = state.position
     val date = SimpleDateFormat("EEE d MMM", Locale.getDefault())
@@ -107,7 +107,11 @@ internal fun timelineView(
         ellipsize = TextUtils.TruncateAt.END
         if (wide) maxWidth = dp(148)
     }
-    val controls = listOf(back, day, now, favorites, group, search)
+    val bell = button("", click = reminders).apply {
+        contentDescription = context.getString(R.string.reminders)
+        setCompoundDrawablesRelative(icon(R.drawable.ic_reminder, accent), null, null, null)
+    }
+    val controls = listOf(back, day, now, favorites, group, search, bell)
     val header = row().apply {
         addView(back)
         if (wide) flex(text(context.getString(R.string.tv_guide), 21, true), gap = 16)
@@ -117,7 +121,7 @@ internal fun timelineView(
             it.maxLines = 1
         }
         if (wide) addView(day) else flex(day, gap = 4)
-        val actions = if (wide) listOf(now, favorites, group, search) else listOf(now, favorites)
+        val actions = if (wide) listOf(now, favorites, group, search, bell) else listOf(now, favorites)
         for (control in actions) {
             addView(control, android.widget.LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
         }
@@ -135,7 +139,7 @@ internal fun timelineView(
         stack(header, 0)
         if (!wide) stack(row().apply {
             flex(group)
-            addView(search, android.widget.LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
+            for (control in listOf(search, bell)) addView(control, android.widget.LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
         }, 5)
         state.notice?.let { stack(text(context.getString(it), 14)) }
         if (state.page.items.isEmpty()) {

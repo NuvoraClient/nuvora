@@ -83,6 +83,8 @@ async function test(port: number, code: string) {
       /Success/,
     );
     try {
+      if (Number(await adb("shell", "getprop", "ro.build.version.sdk")) >= 33)
+        await adb("shell", "pm", "grant", pkg, "android.permission.POST_NOTIFICATIONS");
       type Checkpoint = { seconds: number; revision: number };
       let saved: Checkpoint | undefined;
       for (const phase of ["local", "local-restore", "pair", "unavailable", "restore"]) {
@@ -257,8 +259,14 @@ try {
     const viewer = `nuvora=${(await post("login", member)).cookies[0]?.value}`;
     await post(
       "playlist",
-      `#EXTM3U\n#EXTINF:-1,Station\n${origin}/live.m3u8\n#EXTINF:45,Movie\n${origin}/movie.mp4`,
+      `#EXTM3U\n#EXTINF:-1 tvg-id="station",Station\n${origin}/live.m3u8\n#EXTINF:45,Movie\n${origin}/movie.mp4`,
       viewer,
+    );
+    const start = Math.floor(Date.now() / 1000) + 1800;
+    await db.query(
+      `INSERT INTO programmes(playlist,channel,starts,ends,title,description)
+       SELECT playlist,provider,$1,$2,'Bulletin','' FROM playlist_items WHERE provider='station'`,
+      [start, start + 1800],
     );
     const { code } = (await post("pairing", undefined, viewer)).json();
     assert.match(code, /^[A-F0-9]{12}$/);

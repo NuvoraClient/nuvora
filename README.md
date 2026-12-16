@@ -70,6 +70,12 @@ Search and group selection require Nuvora Server migration 15 in connected mode.
 
 Import again to refresh. Each playlist has one guide. Android does not save guide URLs. Connected imports send programme information to your server, including unmatched listings.
 
+### Set a programme reminder
+
+In **TV guide**, open a future listing and choose **Remind me 5 min before**. Allow notifications when prompted. If the programme starts in less than five minutes, the alert appears immediately. Android may delay background delivery. Use the bell beside Search to see reminders for the current library on this device. Choose **Show in guide** or **Cancel reminder**. You can also cancel from the listing.
+
+The alert shows the scheduled time. Opening it checks the current guide before selecting the channel and programme. Changed or missing listings are removed from reminders. Playback always requires **Watch live**. Signing out clears connected reminders. Standalone reminders stay on the device.
+
 ### Connected Android
 
 Update the server before connecting the Android client. After sign-in, Home shows recent imports, favorites and saved playback. On TV, press Left from Play to reach the sidebar. On a phone, use the bottom tabs. Select the account name to change appearance, import an authorized playlist or sign out. Back from the first Library page returns to Home.

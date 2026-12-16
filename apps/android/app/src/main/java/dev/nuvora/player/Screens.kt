@@ -26,6 +26,7 @@ private val themes = listOf("dark", "light", "oled")
 internal class Screens(
     private val context: Context,
     private val model: LibraryModel,
+    private val schedule: (Reminder) -> Unit = { Reminders.save(context, it) },
     private val pick: (PlaylistTarget?) -> Unit
 ) {
     private val ui = Design(context)
@@ -524,8 +525,43 @@ internal class Screens(
         activeDialog?.window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
     }
 
+    private fun cancel(entry: Reminder) {
+        Reminders.remove(context, entry.id)
+        android.widget.Toast.makeText(context, R.string.reminder_cancelled, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun reminders(state: Screen.Timeline) {
+        val rows = Reminders.list(context, model.scope(state.member))
+        val dialog = AlertDialog.Builder(context).setTitle(R.string.reminders)
+            .setNegativeButton(R.string.back, null)
+        if (rows.isEmpty()) dialog.setMessage(R.string.reminder_empty)
+        else {
+            val labels = rows.map { "${it.show.title}  ·  ${it.station}\n${programmeRange(context, it.show)}" }
+            dialog.setItems(labels.toTypedArray()) { _, index ->
+                val row = rows[index]
+                AlertDialog.Builder(context).setTitle(row.show.title)
+                    .setMessage("${row.station}\n${programmeRange(context, row.show)}")
+                    .setPositiveButton(R.string.reminder_open) { _, _ -> model.openReminder(row.id) }
+                    .setNeutralButton(R.string.reminder_cancel) { _, _ -> cancel(row) }
+                    .setNegativeButton(R.string.back, null).present()
+            }
+        }
+        dialog.present()
+    }
+
+    private fun reminderAction(state: Screen.Timeline, item: Title, time: Long): Pair<Int, () -> Unit>? {
+        val show = item.programmeAt(time) ?: return null
+        val scope = model.scope(state.member)
+        val saved = Reminders.list(context, scope).firstOrNull { it.matches(item, time) }
+        if (saved != null) return R.string.reminder_cancel to { cancel(saved) }
+        if (show.start <= System.currentTimeMillis() / 1000) return null
+        return R.string.reminder_set to {
+            schedule(Reminder(scope, state.position.playlist, item.id, item.title, show.copy(description = "")))
+        }
+    }
+
     fun timeline(state: Screen.Timeline, design: Design) =
-        timelineView(design, state, model, { days, select ->
+        timelineView(design, state, model, { reminders(state) }, { days, select ->
             AlertDialog.Builder(context).setTitle(R.string.guide_day)
                 .setSingleChoiceItems(days, days.size / 2) { dialog, index ->
                     dialog.dismiss()
@@ -533,7 +569,8 @@ internal class Screens(
                 }.present()
         }) { item, time ->
             val content = titleDetails(design, item, model, ::dismissDialog, time,
-                editGuide = state.position.playlist != null && state.member.canImport)
+                editGuide = state.position.playlist != null && state.member.canImport,
+                reminder = reminderAction(state, item, time))
             AlertDialog.Builder(context).setView(content).present()
         }
 

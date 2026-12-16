@@ -18,7 +18,8 @@ internal fun Design.guideTime(show: Programme, now: Long, includeEnd: Boolean = 
 }
 
 internal fun titleDetails(
-    design: Design, item: Title, model: LibraryModel, close: () -> Unit, selectedTime: Long? = null, editGuide: Boolean = false
+    design: Design, item: Title, model: LibraryModel, close: () -> Unit, selectedTime: Long? = null,
+    editGuide: Boolean = false, reminder: Pair<Int, () -> Unit>? = null
 ): ScrollView = with(design) {
     val resume = item.canResume && item.seconds > 0
     val position = DateUtils.formatElapsedTime(item.seconds.toLong())
@@ -82,6 +83,15 @@ internal fun titleDetails(
             close()
             model.editChannelGuide(item)
         })
+        reminder?.let { (label, action) ->
+            stack(button(context.getString(label)) {
+                close()
+                action()
+            }.apply {
+                setCompoundDrawablesRelative(icon(R.drawable.ic_reminder, accent), null, null, null)
+                compoundDrawablePadding = dp(8)
+            })
+        }
         stack(button(context.getString(R.string.back), click = close).apply {
             gravity = Gravity.CENTER
             setTextColor(secondary)

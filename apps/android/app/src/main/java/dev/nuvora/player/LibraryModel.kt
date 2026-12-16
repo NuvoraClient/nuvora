@@ -130,6 +130,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     private fun reset() {
+        permissionRequest = null
         activeStream = null
         provider = null
         scopedList = null
@@ -159,7 +160,10 @@ class LibraryModel @JvmOverloads constructor(
         if (error is SessionStorageError || (error is ServerError && error.status == 401)) {
             val hadSession = client != null
             reset()
-            withContext(io) { store.clear() }
+            withContext(io) {
+                Reminders.signOut(getApplication())
+                store.clear()
+            }
             state.value = Screen.Welcome(when {
                 error is SessionStorageError -> R.string.storage_error
                 hadSession -> R.string.expired
@@ -281,6 +285,7 @@ class LibraryModel @JvmOverloads constructor(
         reset()
         runAction {
             val revoked = withContext(io) {
+                Reminders.signOut(getApplication())
                 store.clear()
                 runCatching { connected.logout() }.isSuccess
             }
@@ -312,6 +317,38 @@ class LibraryModel @JvmOverloads constructor(
             if (state.value === visible && (e is SessionStorageError || e is ServerError && e.status == 401))
                 handle(e)
             null
+        }
+    }
+
+    internal var permissionRequest: Reminder? = null
+
+    internal fun scope(member: Member) = reminderScope(client?.origin, member)
+
+    internal fun openReminder(id: String) {
+        val entry = Reminders.find(getApplication(), id)
+        val visible = state.value
+        if (entry == null || (entry.scope == "local") != (client == null) ||
+            (source == null && visible !is Screen.Welcome)) {
+            android.widget.Toast.makeText(getApplication(), R.string.reminder_unavailable,
+                android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        if (source == null) source = LocalLibrary(getApplication(), localKey)
+        val api = source ?: return
+        activeStream?.let(::releasePlayback)
+        progress = null
+        runAction {
+            val member = withContext(io) { api.me() }
+            if (scope(member) != entry.scope) {
+                return@runAction Screen.Problem(R.string.reminder_unavailable)
+            }
+            val result = readGuidePage(api, entry.position, member)
+            val item = result.page.items.firstOrNull { it.id == entry.channel }
+            if (entry.matches(item, entry.show.start) && Reminders.find(getApplication(), id) != null) result
+            else {
+                Reminders.remove(getApplication(), id)
+                readGuidePage(api, GuidePosition(playlist = entry.playlist), member).copy(notice = R.string.guide_changed)
+            }
         }
     }
 

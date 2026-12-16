@@ -156,6 +156,12 @@ Normal XMLTV imports retain provider matches and explicitly assigned IDs. An opt
 
 Offsets apply at read time. Current, next and grid lookups subtract the offset from query bounds so the stored start index stays usable. Displayed times and search results add the offset to both endpoints. Search ordering and pagination use the adjusted start.
 
+## Android programme reminders
+
+Private preferences hold up to 100 reminders per installation. Each stores a random ID, a standalone or hashed server and account scope, optional playlist ID, channel ID and name, programme title, adjusted timestamps and delivery state. Sign-out and session expiry clear connected entries. No credentials, source addresses or descriptions are required.
+
+One inexact wakeup targets the earliest alert or expiry. Boot and app replacement rearm the queue. While visible, the app checks for due reminders every ten seconds. An alert carries an opaque ID and displays the saved time. The receiver makes no account requests. Opening a reminder checks membership and reads a fresh guide window on the existing library connection. A changed channel, title or time invalidates the reminder. The guide never starts playback from a notification.
+
 ## Guide search and channel groups
 
 SQLite schema 4 indexes existing programme titles with FTS4 and maintains the index with insert and delete triggers in the guide transaction. Server migration 15 adds a GIN index on titles and both stores index channel groups. Search treats input as word prefixes, combines them with AND and binds the resulting query as data. PostgreSQL uses the simple text search configuration and SQLite uses unicode61. Punctuation, accents and word boundaries can differ between these tokenizers.

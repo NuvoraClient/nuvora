@@ -1,5 +1,8 @@
 package dev.nuvora.player
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
 import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.os.Bundle
@@ -22,7 +25,41 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<LibraryModel>()
-    private val screens by lazy { Screens(this, model, ::choosePlaylist) }
+    private val screens by lazy { Screens(this, model, ::schedule, ::choosePlaylist) }
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        val entry = model.permissionRequest
+        model.permissionRequest = null
+        if (entry != null) {
+            if (allowed) saveReminder(entry)
+            else Toast.makeText(this, R.string.reminder_blocked, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun schedule(entry: Reminder) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            model.permissionRequest = entry
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else saveReminder(entry)
+    }
+
+    private fun saveReminder(entry: Reminder) {
+        Toast.makeText(this, Reminders.save(this, entry), Toast.LENGTH_LONG).show()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openPending(model.screen.value)
+    }
+
+    private fun openPending(state: Screen) {
+        val action = intent?.action?.takeIf { it.startsWith(Reminders.OPEN) } ?: return
+        if (state === Screen.Working || state is Screen.Importing || state is Screen.Connecting) return
+        intent.action = null
+        model.openReminder(action.removePrefix(Reminders.OPEN))
+    }
+
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri?.scheme == ContentResolver.SCHEME_CONTENT) {
             val resolver = application.contentResolver
@@ -83,11 +120,22 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     model.screen.collectLatest { state ->
+                        openPending(state)
+                        if (model.screen.value !== state) return@collectLatest
                         render(state)
                         if (state is Screen.Library) followGuide(root, model, state)
                     }
                 }
+                launch {
+                    Reminders.alerts.collect { entry ->
+                        val time = android.text.format.DateFormat.getTimeFormat(this@MainActivity)
+                            .format(java.util.Date(entry.show.start * 1000))
+                        Toast.makeText(this@MainActivity, getString(R.string.reminder_title, time),
+                            Toast.LENGTH_LONG).show()
+                    }
+                }
                 while (true) {
+                    Reminders.checkDue(application)
                     delay(10000)
                     model.verifySession()
                 }
@@ -175,7 +223,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() {
-        if (stopped) model.resume()
+        if (stopped && intent?.action?.startsWith(Reminders.OPEN) != true) model.resume()
         stopped = false
         super.onStart()
     }
