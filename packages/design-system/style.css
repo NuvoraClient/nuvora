@@ -321,6 +321,9 @@ video {
   right: -2%;
   width: 48%;
 }
+dialog h2 {
+  overflow-wrap: anywhere;
+}
 .screen h2 {
   margin-top: 12px;
 }
@@ -387,9 +390,6 @@ dialog {
   border-radius: var(--radius);
   width: min(92vw, 540px);
   padding: 24px;
-}
-dialog h2 {
-  overflow-wrap: anywhere;
 }
 dialog::backdrop {
   background: color-mix(in srgb, var(--bg) 80%, transparent);
