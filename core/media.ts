@@ -22,6 +22,7 @@ export interface Account {
   defaultTheme: Theme;
   groupId: number | null;
   groupTheme: Theme | null;
+  deviceLimit: number | null;
   deviceTheme?: Theme | null;
   preferredTheme: Theme | null;
   lockedTheme: Theme | null;

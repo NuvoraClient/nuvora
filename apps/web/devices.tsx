@@ -1,6 +1,6 @@
 import { MonitorSmartphone, X } from "lucide-react";
 import { QRCodeCanvas } from "qrcode.react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Account } from "../../core/media.ts";
 import { api, message } from "../../packages/api/client.ts";
 
@@ -139,7 +139,7 @@ function DeviceList({ member, reload }: { member?: Account; reload: () => void }
   );
 }
 
-export function Devices({ member }: { member?: Account }) {
+export function Devices({ member, children }: { member?: Account; children?: ReactNode }) {
   const modal = useRef<HTMLDialogElement>(null);
   const [version, setVersion] = useState(0);
   const [open, setOpen] = useState(false);
@@ -166,6 +166,7 @@ export function Devices({ member }: { member?: Account }) {
             <X />
           </button>
         </div>
+        {open && children}
         {open && !member && <PairCode />}
         {open && (
           <DeviceList member={member} key={version} reload={() => setVersion((n) => n + 1)} />

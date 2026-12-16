@@ -12,6 +12,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.TextView
 import androidx.core.view.descendants
 import org.junit.Assert.*
 import org.junit.Test
@@ -132,11 +133,13 @@ class ScreensTest {
             val activity = controller.get()
             val screens = Screens(activity, LibraryModel(activity.application)) {}
             val user = member.copy(managed = false, defaultTheme = "oled", preferredTheme = null,
-                groupTheme = "light", supportsDeviceTheme = true)
+                groupTheme = "light", supportsDeviceTheme = true, deviceLimit = 3)
             val state = Screen.Library(user, page, Filter(), 1, "https://server.invalid")
             val root = screens.library(state, Design(activity)) as ViewGroup
             activity.setContentView(root)
             root.button("viewer  ·  Dark").performClick()
+            val limit = root.descendants.filterIsInstance<TextView>().single { it.text == "Device limit set by administrator · 3" }
+            assertNotNull(limit.compoundDrawables[0])
             val dialog = ShadowAlertDialog.getLatestAlertDialog()
             assertEquals("Group default · Light", dialog.listView.adapter.getItem(3))
             dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).performClick()

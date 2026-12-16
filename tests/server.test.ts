@@ -211,6 +211,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       await api("POST", "groups", 409, owner, { ...group, name: "family" });
       await api("PUT", member, 403, a, { groupId: id });
       await api("PUT", member, 404, owner, { groupId: id + 1 });
+      await api("PUT", member, 400, owner, { groupId: 0 });
       await api("PUT", member, 200, owner, { groupId: id });
       assert.equal((await me(a)).theme, "light");
       await api("PUT", `groups/${id}`, 200, owner, { ...group, theme: "oled" });
@@ -262,6 +263,67 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.equal(managed.lockedTheme, "oled");
       await api("PUT", lock, 200, owner, { lockedTheme: null });
       assert.equal((await api("GET", "me", 200, active)).json().theme, "light");
+    },
+  );
+  await t.test(
+    "device limits serialize concurrent logins and preserve renewal and unused codes",
+    async () => {
+      const member = { username: "limited", password: token() };
+      const created = (await api("POST", "users", 201, owner, member)).json();
+      assert.equal(created.deviceLimit, null);
+      const path = `users/${created.id}/device-limit`;
+      const actor = (await api("GET", "me", 200, owner)).json();
+      await api("PUT", `users/${actor.id}/device-limit`, 404, owner, { deviceLimit: 1 });
+      for (const deviceLimit of [0, -1, 1.5, 2147483648, false, "1", ""])
+        await api("PUT", path, 400, owner, { deviceLimit });
+      const limit = async (deviceLimit: number | null) => {
+        const account = (await api("PUT", path, 200, owner, { deviceLimit })).json();
+        assert.equal(account.deviceLimit, deviceLimit);
+      };
+      await limit(1);
+      const login = (remoteAddress: string) =>
+        app.inject({
+          method: "POST",
+          url: "/api/login",
+          remoteAddress,
+          headers: { "x-nuvora": "1" },
+          payload: member,
+        });
+      const results = await Promise.all([login("192.0.2.5"), login("192.0.2.6")]);
+      assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 409]);
+      assert.equal(results.find((r) => r.statusCode === 409)?.cookies.length, 0);
+      const winner = results.find((r) => r.statusCode === 200);
+      assert.ok(winner);
+      const renewal = winner.cookies.find((c) => c.name === "nuvora_refresh");
+      const fresh = await api("POST", "refresh", 204, `nuvora_refresh=${renewal?.value}`);
+      const first = `nuvora=${fresh.cookies[0]?.value}`;
+      await api("PUT", path, 403, first, { deviceLimit: null });
+      const pair = (await api("POST", "pairing", 200, first)).json();
+      await api("POST", "pairing/redeem", 409, "", pair);
+      await api("POST", "pairing/preview", 200, "", pair);
+      await limit(2);
+      const redeem = (remoteAddress: string) =>
+        app.inject({
+          method: "POST",
+          url: "/api/pairing/redeem",
+          remoteAddress,
+          headers: { "x-nuvora": "1" },
+          payload: pair,
+        });
+      const redemptions = await Promise.all([redeem("192.0.2.8"), redeem("192.0.2.9")]);
+      assert.deepEqual(redemptions.map((r) => r.statusCode).sort(), [200, 401]);
+      const result = redemptions.find((r) => r.statusCode === 200);
+      assert.ok(result);
+      const second = `nuvora=${result.cookies[0]?.value}`;
+      await limit(1);
+      await api("GET", "me", 200, first);
+      await api("GET", "me", 200, second);
+      assert.equal((await login("192.0.2.7")).statusCode, 409);
+      await api("POST", "logout", 204, second);
+      await db.query("UPDATE sessions SET expires=now() WHERE account=$1", [created.id]);
+      assert.equal((await login("192.0.2.7")).statusCode, 200);
+      await limit(null);
+      assert.equal((await login("192.0.2.7")).statusCode, 200);
     },
   );
   await app.close();
@@ -467,15 +529,13 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       await api("PUT", `users/${adminId}/password`, 404, owner, reset);
       await api("GET", "me", 200, again);
       // Finish a real reset after login verifies the old password, before session issuance.
-      const query = reopened.query;
+      const transaction = reopened.transaction;
       let resetCompleted = false;
-      reopened.query = async (sql, params) => {
-        if (sql.includes("INSERT INTO sessions")) {
-          reopened.query = query;
-          await api("PUT", endpoint, 204, owner, reset);
-          resetCompleted = true;
-        }
-        return query(sql, params);
+      reopened.transaction = async (fn) => {
+        reopened.transaction = transaction;
+        await api("PUT", endpoint, 204, owner, reset);
+        resetCompleted = true;
+        return transaction(fn);
       };
       await api("POST", "login", 401, "", credentials);
       assert.ok(resetCompleted);
@@ -549,6 +609,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       await api("POST", "playlist", 200, recipient, playlist);
       await api("PUT", policy, 200, owner, { disabled: true, canImport: false });
       await api("PUT", `users/${target}/appearance`, 200, owner, { lockedTheme: "oled" });
+      await api("PUT", `users/${target}/device-limit`, 200, owner, { deviceLimit: 1 });
       await api("PUT", `users/${target}`, 200, owner, { disabled: false, canImport: false });
       await app.close();
       const nextPassword = token();
@@ -621,6 +682,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.equal(admins[0].id, target);
       assert.equal(admins[0].canImport, true);
       assert.equal(admins[0].lockedTheme, null);
+      assert.equal(admins[0].deviceLimit, null);
       for (const cookie of [former, fresh])
         assert.equal((await api("GET", "library", 200, cookie)).json().items.length, 2);
       const event = (await api("GET", "audit", 200, fresh)).json()[0];

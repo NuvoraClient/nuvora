@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Database } from "../packages/database/index.ts";
+import { Failure } from "./failure.ts";
 import { digest, token } from "./security.ts";
 
 const accessSeconds = 15 * 60;
@@ -24,6 +25,7 @@ export function sessions(db: Database, secure: boolean) {
     req: FastifyRequest,
     reply: FastifyReply,
     user: { id: number; password: string },
+    pairing?: string,
   ) {
     const access = token();
     const refresh = token();
@@ -34,23 +36,50 @@ export function sessions(db: Database, secure: boolean) {
         : null;
     const device = req.headers["user-agent"]?.slice(0, 160) || "Unknown device";
     await db.query("DELETE FROM sessions WHERE expires<=now()");
-    // Serialize issuance with resets and check the hash again after password verification.
-    const created = await db.query(
-      `INSERT INTO sessions(digest,account,expires,device,refresh_digest,access_expires,preference_key)
-       SELECT $1,id,now()+make_interval(secs=>$6),$3,$5,now()+make_interval(secs=>$7),$8
-       FROM accounts WHERE id=$2 AND NOT disabled AND password=$4 FOR SHARE RETURNING id`,
-      [
-        digest(access),
-        user.id,
-        device,
-        user.password,
-        digest(refresh),
-        sessionSeconds,
-        accessSeconds,
-        preferenceKey,
-      ],
-    );
-    if (!created.length) return false;
+    const created = await db.transaction(async (q) => {
+      // Serialize sign-ins for this account. Count in a new statement after
+      // acquiring the lock so READ COMMITTED includes the preceding sign-in.
+      const [account] = await q<{ device_limit: number | null }>(
+        "SELECT device_limit FROM accounts WHERE id=$1 AND NOT disabled AND password=$2 FOR UPDATE",
+        [user.id, user.password],
+      );
+      if (!account) return false;
+      if (pairing) {
+        const used = await q(
+          `DELETE FROM pairing p USING sessions s
+           WHERE p.digest=$1 AND p.issuer=s.id AND s.account=$2
+             AND p.expires>clock_timestamp() AND s.expires>clock_timestamp() RETURNING p.issuer`,
+          [pairing, user.id],
+        );
+        if (!used.length) throw new Failure(401, "Invalid or expired pairing code");
+      }
+      if (account.device_limit !== null) {
+        const [count] = await q<{ total: number }>(
+          "SELECT count(*)::int AS total FROM sessions WHERE account=$1 AND expires>clock_timestamp()",
+          [user.id],
+        );
+        if (!count || count.total >= account.device_limit)
+          throw new Failure(
+            409,
+            "Device limit reached. Sign out on another device or ask your administrator.",
+          );
+      }
+      await q(
+        `INSERT INTO sessions(digest,account,expires,device,refresh_digest,access_expires,preference_key)
+         VALUES($1,$2,now()+make_interval(secs=>$5),$3,$4,now()+make_interval(secs=>$6),$7)`,
+        [
+          digest(access),
+          user.id,
+          device,
+          digest(refresh),
+          sessionSeconds,
+          accessSeconds,
+          preferenceKey,
+        ],
+      );
+      return true;
+    });
+    if (!created) return false;
     setCookies(reply, access, refresh, sessionSeconds);
     return digest(access);
   }

@@ -110,6 +110,7 @@ class LibraryModel @JvmOverloads constructor(
             error is ServerError && error.status == 413 -> R.string.too_large
             error is ServerError && error.status == 422 -> R.string.invalid_playlist
             error is UnsupportedStream -> R.string.invalid
+            error is ServerError && error.status == 409 && client == null -> R.string.device_limit
             error is ServerError && error.status == 409 -> R.string.conflict
             error is ServerError && error.status == 429 -> R.string.throttled
             error is ServerError && error.status == 403 -> R.string.denied

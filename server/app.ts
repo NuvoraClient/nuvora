@@ -2,6 +2,7 @@ import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import files from "@fastify/static";
 import swagger from "@fastify/swagger";
+import { Ajv } from "ajv";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import type { Account } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
@@ -27,8 +28,13 @@ export async function createApp(
   const app = Fastify({
     bodyLimit: 8192,
     requestTimeout: 120000,
-    ajv: { customOptions: { removeAdditional: false, coerceTypes: true } },
   });
+  // Only URL components need coercion. In JSON, zero must never turn into null.
+  const json = new Ajv();
+  const url = new Ajv({ coerceTypes: true });
+  app.setValidatorCompiler(({ schema, httpPart }) =>
+    (httpPart === "params" || httpPart === "querystring" ? url : json).compile(schema),
+  );
   const addresses = vault(options.key);
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
@@ -115,8 +121,8 @@ export async function createApp(
     { schema: body(contract.credentials), config: authLimit },
     async (req, reply) => {
       const { username, password } = contract.credentials.parse(req.body);
-      const [user] = await db.query<Account & { password: string; disabled: boolean }>(
-        `SELECT ${accountFields},password FROM accounts WHERE username=$1`,
+      const [user] = await db.query<{ id: number; password: string; disabled: boolean }>(
+        "SELECT id,disabled,password FROM accounts WHERE username=$1",
         [username.toLowerCase()],
       );
       if (!(await matches(password, user?.password)) || !user || user.disabled)
@@ -127,9 +133,10 @@ export async function createApp(
   async function issue(
     req: FastifyRequest,
     reply: FastifyReply,
-    user: Account & { password: string },
+    user: { id: number; password: string },
+    pairing?: string,
   ) {
-    const access = await devices.issue(req, reply, user);
+    const access = await devices.issue(req, reply, user, pairing);
     if (!access) throw new Failure(401, "Account unavailable");
     return signedIn(access);
   }
@@ -167,14 +174,14 @@ export async function createApp(
       if (await devices.active(req))
         throw new Failure(409, "Already signed in. Reload to continue with your account.");
       const { code, username } = contract.redemption.parse(req.body);
-      const [user] = await db.query<Account & { password: string }>(
-        `DELETE FROM pairing p USING sessions s,accounts a
-         WHERE ${validPair} AND ($2::text IS NULL OR a.username=$2)
-         RETURNING a.${accountFields},a.password`,
-        [digest(code.toUpperCase()), username ?? null],
+      const pairing = digest(code.toUpperCase());
+      const [user] = await db.query<{ id: number; password: string }>(
+        `SELECT a.id,a.password FROM pairing p,sessions s,accounts a
+         WHERE ${validPair} AND ($2::text IS NULL OR a.username=$2)`,
+        [pairing, username ?? null],
       );
       if (!user) throw new Failure(401, "Invalid or expired pairing code");
-      return issue(req, reply, user);
+      return issue(req, reply, user, pairing);
     },
   );
   app.get("/api/devices", async (req) => {
@@ -193,6 +200,28 @@ export async function createApp(
     if (!rows.length) throw new Failure(404, "Device unavailable");
     return reply.code(204).send();
   });
+  app.put(
+    "/api/users/:id/device-limit",
+    { schema: { params, ...body(contract.limit) } },
+    async (req) => {
+      const actor = await current(req, true);
+      const { deviceLimit } = contract.limit.parse(req.body);
+      const id = itemId(req);
+      return db.transaction(async (q) => {
+        const [member] = await q<Account>(
+          `UPDATE accounts SET device_limit=$1 WHERE id=$2 AND NOT admin RETURNING ${accountFields}`,
+          [deviceLimit, id],
+        );
+        if (!member) throw new Failure(404, "User not found");
+        await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
+          actor.id,
+          JSON.stringify({ deviceLimit }),
+          id,
+        ]);
+        return member;
+      });
+    },
+  );
   app.get("/api/users/:id/devices", { schema: { params } }, async (req) => {
     await current(req, true);
     const id = itemId(req);

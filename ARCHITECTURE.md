@@ -14,7 +14,7 @@ Use [PostgreSQL 18](https://www.postgresql.org/support/versioning/) for deployed
 
 Stream M3U input into bounded batches. Deduplicate within an owner, retain existing entries on partial failure, and page results by stable key. Never fetch playlist URLs on the server. Reveal the selected stream only to its owner at playback. Encrypt source addresses at rest and keep secrets out of logs. Reject stale progress writes by revision. Settings precedence from lowest to highest is application, server, group, user, device, enforced policy.
 
-Reset a member password, revoke sessions and write the audit event in one transaction. Cascading deletes invalidate pairing codes. Login and pairing recheck the account hash under a [shared row lock](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS) during session creation. This prevents a login verified before the reset from creating a usable session afterward.
+Reset a member password, revoke sessions and write the audit event in one transaction. Cascading deletes invalidate pairing codes. Login and pairing recheck the account hash under an [exclusive row lock](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS) during session creation. This prevents a login verified before the reset from creating a usable session afterward.
 
 ## Administrative history
 
@@ -29,6 +29,10 @@ The issuing browser renders a local QR code for its own origin using `qrcode.rea
 Keep the device ID stable across rotation. Migration 4 separates access expiry from the 12-hour session deadline and links used refresh digests to the device. Use a conditional update and a second statement at READ COMMITTED to detect concurrent reuse. Commit revocation before returning a rejection. This follows the replay handling in [RFC 9700 section 4.14](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14).
 
 Each listed device is one unexpired session. Owners can inspect regular members’ sessions and revoke a single session. The delete checks the member, session and non-administrator role together. It commits with an audit event. Pairing and token history cascade on deletion. Persistent device preferences survive revocation.
+
+Migration 7 adds a nullable positive session limit for regular members. Login and pairing lock the account with `FOR UPDATE`, count active sessions in a subsequent statement at READ COMMITTED and insert the new session before releasing the lock. A pairing code is consumed in that transaction, so reaching the limit leaves the code usable until it expires. Existing sessions can renew at capacity. Session identity comes from the server. An installation ID has no bearing on the limit.
+
+Ajv validates JSON without type coercion. In particular, zero cannot be coerced to the unlimited value. Numeric path and query parameters still require conversion from strings.
 
 The browser shares a pending renewal within a tab, then uses [Web Locks](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) and rechecks access across tabs. Environments without Web Locks coordinate only within one tab. Concurrent refresh from separate tabs there may require signing in again. Android synchronizes exchanges and persists both replacements together before retrying.
 

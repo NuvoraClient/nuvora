@@ -37,10 +37,12 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
     );
     await db.query("INSERT INTO accounts(username,password) VALUES('new','synthetic')");
     assert.deepEqual(
-      await db.query("SELECT preferred_theme,appearance_group FROM accounts ORDER BY id"),
+      await db.query(
+        "SELECT preferred_theme,appearance_group,device_limit FROM accounts ORDER BY id",
+      ),
       [
-        { preferred_theme: "dark", appearance_group: null },
-        { preferred_theme: null, appearance_group: null },
+        { preferred_theme: "dark", appearance_group: null, device_limit: null },
+        { preferred_theme: null, appearance_group: null, device_limit: null },
       ],
     );
     await db.query("INSERT INTO migrations VALUES (999)");

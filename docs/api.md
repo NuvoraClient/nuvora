@@ -1,6 +1,6 @@
 # Nuvora Server API
 
-Run the built server from the repository root. Read the generated request schemas at `GET /api/openapi.json`. All routes below use the `/api` prefix. Include `X-Nuvora: 1` on writes and use the same origin. Send JSON unless importing a playlist. Never log request bodies or cookies.
+Run the built server from the repository root. Read the generated request schemas at `GET /api/openapi.json`. All routes below use the `/api` prefix. Include `X-Nuvora: 1` on writes and use the same origin. Send JSON unless importing a playlist. Use native JSON types for numbers, booleans and null. Never log request bodies or cookies.
 
 - `GET /status` indicates whether to create the administrator. `POST /setup` accepts username, password and optional setup code once. Usernames are case insensitive. Passwords require 12–256 characters.
 - `POST /login` issues an access cookie and a rotating refresh cookie. `GET /me` reads current permissions. `POST /logout` revokes this session.
@@ -29,6 +29,8 @@ For browser QR pairing send `{ "code": "…" }` to `POST /pairing/preview`. It r
 Use `GET /devices` for current-account sessions, then `DELETE /devices/{id}` for another device. Sign out locally with `POST /logout`. User-agent strings are untrusted display metadata.
 
 Administrators can use `GET /users/{id}/devices` for a regular member. Each active session includes `id`, `device`, `started` and `expires`. An empty list means no active sessions. `DELETE /users/{id}/devices/{device}` returns 204 and records a `device_revoked` audit event. Access, refresh and outstanding pairing codes for that session stop working. Regular callers receive 403. The owner as target, a missing member or a mismatched session returns 404.
+
+Administrators can send `{ "deviceLimit": 3 }` to `PUT /users/{id}/device-limit` for a regular account. Use a positive integer or null for unlimited. The route returns the updated account and records the change. Accounts expose `deviceLimit` on login, pairing and `GET /me`. Login and redemption return 409 at capacity without issuing cookies or consuming the code. Each unexpired session counts once. Existing sessions can renew without a new slot.
 
 ## Appearance and policy
 

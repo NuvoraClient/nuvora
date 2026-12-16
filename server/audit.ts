@@ -4,6 +4,7 @@ import {
   appearancePolicy,
   defaultAppearance,
   id,
+  limit,
   membership,
   policy,
 } from "../packages/api/contracts.ts";
@@ -17,6 +18,7 @@ const actions = new Map([
 ]);
 const details = z.union([
   policy,
+  limit,
   appearancePolicy,
   defaultAppearance,
   membership,
@@ -53,6 +55,13 @@ export function auditEntry(row: AuditRow) {
   if (!parsed.success) return unknown;
   const event = parsed.data;
   const entry = { ...row, action: JSON.stringify(event), target };
+  if ("deviceLimit" in event)
+    return {
+      ...entry,
+      description: event.deviceLimit
+        ? `Set device limit to ${event.deviceLimit}`
+        : "Removed device limit",
+    };
   if ("canImport" in event)
     return {
       ...entry,

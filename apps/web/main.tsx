@@ -1,4 +1,4 @@
-import { LibraryBig, LogOut, Users } from "lucide-react";
+import { LibraryBig, Lock, LogOut, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Account } from "../../core/media.ts";
@@ -150,7 +150,14 @@ function App() {
         <Brand />
         <nav>
           <Appearance user={user} saved={setUser} />
-          <Devices />
+          <Devices>
+            {user.deviceLimit && (
+              <p>
+                <Lock /> Your administrator set a device limit of {user.deviceLimit}. Each sign-in
+                counts once.
+              </p>
+            )}
+          </Devices>
           {user.admin && (
             <button type="button" onClick={() => setDashboard(!dashboard)}>
               {dashboard ? <LibraryBig /> : <Users />}

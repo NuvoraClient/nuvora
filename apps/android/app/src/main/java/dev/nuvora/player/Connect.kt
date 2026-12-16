@@ -45,7 +45,7 @@ data class Member(
     val name: String, val theme: String, val managed: Boolean, val canImport: Boolean,
     val defaultTheme: String? = null, val preferredTheme: String? = theme,
     val groupTheme: String? = null, val deviceTheme: String? = null,
-    val supportsDeviceTheme: Boolean = false
+    val supportsDeviceTheme: Boolean = false, val deviceLimit: Int? = null
 )
 data class ImportSummary(val processed: Int, val skipped: Int)
 data class Title(val id: Int, val title: String, val group: String, val kind: String,
@@ -64,7 +64,7 @@ private fun JSONObject.member() = Member(
     if (isNull("preferredTheme")) null else getString("preferredTheme"),
     if (isNull("groupTheme")) null else getString("groupTheme"),
     if (isNull("deviceTheme")) null else getString("deviceTheme"),
-    has("deviceTheme")
+    has("deviceTheme"), if (isNull("deviceLimit")) null else getInt("deviceLimit")
 )
 
 private class Response(val json: JSONObject, private val cookies: List<String>) {

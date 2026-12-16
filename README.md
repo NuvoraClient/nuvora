@@ -32,7 +32,9 @@ See [Compose setup and recovery](docs/deployment.md) and [platform builds and ve
 
 Pair without retyping your password by opening **Devices** on a signed-in browser and choosing **Pair a device**. Scan the QR code with a trusted camera, check the server and username, then select **Confirm sign-in** in the other browser. For manual entry choose **Sign in with a pairing code**. Use a shared HTTPS address for different devices. A loopback address works only on the same computer. Codes grant account access, expire after two minutes and work once. Reopen Devices to review and revoke sessions.
 
-Administrators can open **Dashboard → Accounts → Devices** next to a member. Match the device number and sign-in time before choosing **Revoke**. This signs out that session and invalidates its unused pairing code. Other sessions remain connected. The member can still sign in again.
+Administrators can open **Dashboard → Accounts → Devices** next to a member. Match the device number and sign-in time before choosing **Revoke**. This signs out that session and invalidates its unused pairing code. Other sessions remain connected. The member can still sign in again if capacity is available.
+
+In the same dialog, enter a positive **Device limit** and choose **Save limit**. Leave it blank for unlimited sessions. Each unexpired sign-in uses one slot. Lowering a limit leaves existing sessions active. To free a slot, sign out or revoke a session. A blocked pairing code can be retried before its two-minute expiry.
 
 Browser and Android sessions automatically renew access for up to 12 hours from sign-in. Sign in again when prompted. On shared devices use **Sign out** before leaving. See [session renewal](docs/api.md#session-renewal).
 

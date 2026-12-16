@@ -220,6 +220,13 @@ internal class Screens(
                     contentDescription = "$text · ${string(R.string.locked)}"
                 }
             }, 4)
+            state.member.deviceLimit?.let { limit ->
+                stack(text(context.getString(R.string.managed_limit, limit), 14).apply {
+                    val lock = context.getDrawable(android.R.drawable.ic_lock_lock)?.mutate()
+                    lock?.setTint(accent)
+                    setCompoundDrawablesWithIntrinsicBounds(lock, null, null, null)
+                }, 4)
+            }
             stack(row().apply {
                 flex(searchBox)
                 flex(button(string(R.string.search), true) {

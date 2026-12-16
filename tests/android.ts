@@ -90,6 +90,16 @@ try {
       } else if (offline && req.url === "/api/me") {
         offline = false;
         res.writeHead(503).end();
+      } else if (req.url === "/fixture/limit" || req.url === "/fixture/unlimited") {
+        void app
+          .inject({
+            url: `/api/users/${viewer.id}/device-limit`,
+            method: "PUT",
+            headers: { cookie: admin, "x-nuvora": "1" },
+            payload: { deviceLimit: req.url === "/fixture/limit" ? 1 : null },
+          })
+          .then((result) => res.writeHead(result.statusCode === 200 ? 204 : 500).end())
+          .catch(() => res.writeHead(500).end());
       } else if (req.url === "/fixture/deny" || req.url === "/fixture/allow") {
         void app
           .inject({

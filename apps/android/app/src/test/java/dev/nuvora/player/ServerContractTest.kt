@@ -68,6 +68,11 @@ class ServerContractTest {
             val id = installation(app, origin)
             assertEquals(id, installation(app, origin))
             assertTrue(id != installation(app, "https://another.invalid"))
+            fixture("limit")
+            model.authenticate { Connect.pair(origin, code, id) }
+            assertEquals(R.string.device_limit, await<Screen.Welcome>(model).message)
+            assertNull(store.restore())
+            fixture("unlimited")
             model.authenticate { Connect.pair(origin, code, id) }
             assertTrue(await<Screen.Library>(model).page.items.isEmpty())
             assertEquals(origin, model.startPick())
@@ -141,6 +146,10 @@ class ServerContractTest {
             assertNull(other.me().preferredTheme)
             assertEquals("oled", paired.setTheme("oled").theme)
             assertEquals("oled", other.me().theme)
+            fixture("limit")
+            assertEquals(1, paired.me().deviceLimit)
+            fixture("unlimited")
+            assertNull(paired.me().deviceLimit)
             assertTrue(paired.me().supportsDeviceTheme)
             assertEquals("light", paired.setTheme("light", device = true).deviceTheme)
             assertEquals("oled", other.me().theme)

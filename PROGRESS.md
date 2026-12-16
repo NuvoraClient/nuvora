@@ -106,8 +106,14 @@ The Dashboard audit log shows who changed an account, device or policy and when.
 
 All 29 repository tests, 19 PostgreSQL 18.7 server checks and Chrome passed. Verified role enforcement after ownership transfer, redaction of malformed and unexpected fields, cursor stability during inserts, empty history and retry. Reviewed the log at 375 pixels.
 
+## Phase 2 · Member device limits
+
+Migration 7 leaves existing accounts unlimited. Administrators can set a positive session limit in a member’s Devices dialog. New logins and pairing serialize on the account row. A rejected redemption leaves its unexpired code available. Lowering a limit preserves existing sessions. Browser and Android show the policy. JSON validation prevents zero from being treated as an unlimited setting.
+
+All 30 repository tests, 20 PostgreSQL 18.7 server checks and Chrome passed. Tested concurrent logins, simultaneous redemption, renewals, expiry, ownership transfer, policy enforcement and removal. Reviewed the 375-pixel member dialog. The Android debug APK, 12 JVM tests and separate HTTPS fixture passed, including denial and retry with the same code. Lint reported ten version advisories and zero errors. The synthetic 2.6-million-entry parser run took 4.394 seconds. Embedded import of 100,000 channels took 3.324 seconds with search p95 of 2.87 ms.
+
 ## Resume here
 
-1. Continue Phase 2 with per-member device limits. Enforce the limit on login and pairing, allow renewal, and test simultaneous attempts and existing sessions. Keep configuration import and export unavailable to regular managed users.
+1. Continue Phase 2 with reusable appearance templates and applying settings to selected members. Preserve device choices unless explicitly reset. Cover lock precedence, role checks and audit events on both database adapters and in Chrome. Keep configuration import and export unavailable to regular managed users.
 
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

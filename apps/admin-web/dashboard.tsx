@@ -5,6 +5,7 @@ import { api, message } from "../../packages/api/client.ts";
 import { Credentials } from "../web/credentials.tsx";
 import { Devices } from "../web/devices.tsx";
 import { AuditLog } from "./audit-log.tsx";
+import { DeviceLimit } from "./device-limit.tsx";
 import { Groups } from "./groups.tsx";
 import { PasswordReset } from "./password-reset.tsx";
 
@@ -155,7 +156,18 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
                       <option value="reset">Reset theme choices…</option>
                     </select>
                   </label>
-                  <Devices member={user} />
+                  <Devices member={user}>
+                    <DeviceLimit
+                      member={user}
+                      saved={(deviceLimit) =>
+                        setUsers((current) =>
+                          current.map((row) =>
+                            row.id === user.id ? { ...row, deviceLimit } : row,
+                          ),
+                        )
+                      }
+                    />
+                  </Devices>
                   <PasswordReset user={user} disabled={busy} />
                   <button
                     type="button"
