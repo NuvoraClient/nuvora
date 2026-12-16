@@ -194,6 +194,11 @@ try {
     const v = document.querySelector("video");
     return v && !v.paused && v.readyState >= 2;
   });
+  await admin.getByRole("button", { name: "Devices for viewer" }).click();
+  const stop = playerSettings.getByRole("button", { name: "Stop playback" });
+  await playerSettings.getByText("1 active player").waitFor();
+  admin.once("dialog", (d) => d.dismiss());
+  await stop.click();
   const paused = first.waitForResponse(
     (r) => r.url().includes("/api/playback/") && r.request().method() === "DELETE" && r.ok(),
   );
@@ -211,8 +216,20 @@ try {
     const v = document.querySelector("video");
     return v && !v.paused && v.currentTime > 0;
   });
-  await db.query("UPDATE playbacks SET expires=now()");
-  await first.getByText(/Playback expired/).waitFor({ timeout: 15000 });
+  admin.once("dialog", (d) => d.accept());
+  await stop.click();
+  await playerSettings.getByText(/Playback changed/).waitFor();
+  await playerSettings.getByRole("button", { name: "Reload devices" }).click();
+  await playerSettings.getByText("1 active player").waitFor();
+  await capture(admin, "device-playback");
+  admin.once("dialog", (d) => d.accept());
+  await stop.click();
+  await playerSettings.getByText(/Playback slots released/).waitFor();
+  await playerSettings.getByRole("button", { name: "Refresh" }).click();
+  await playerSettings.getByText("No active players").first().waitFor();
+  assert.equal(await stop.count(), 0);
+  await playerSettings.getByLabel("Close", { exact: true }).click();
+  await first.getByText(/Playback stopped or expired/).waitFor({ timeout: 15000 });
   assert.ok(
     await first
       .locator("video")
@@ -367,6 +384,7 @@ try {
   await auditButton.click();
   await log.getByRole("button", { name: "Retry" }).click();
   await log.getByText(/Revoked device #/).waitFor();
+  await log.getByText(/Stopped 1 player on device #/).waitFor();
   await log.getByText("Set device limit to 1").waitFor();
   await log.getByText("Reset password and signed out devices").waitFor();
   await log.getByText("owner → viewer").first().waitFor();
@@ -624,7 +642,7 @@ try {
   assert.ok(!(await context.cookies()).some((c) => c.name.startsWith("nuvora")));
   assert.deepEqual(errors, []);
   console.log(
-    "Verified administrator setup, manual and QR pairing, account policy, import, filtering, favorites, HLS and WebM decode and resume across two browser profiles, password reset, member device revocation, audit history, template application, account search, server statistics and sign-in.",
+    "Verified administrator setup, manual and QR pairing, account policy, import, filtering, favorites, HLS and WebM decode, resume, playback limits and remote stop across two browser profiles, password reset, member device revocation, audit history, template application, account search, server statistics and sign-in.",
   );
 } finally {
   await browser.close();

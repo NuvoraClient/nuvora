@@ -142,8 +142,14 @@ Migration 9 adds audited per-member limits and expiring reservations bound to de
 
 All 37 repository tests, 27 PostgreSQL 18.7 server checks and Chrome passed. Verified concurrent starts, isolation, expiry, logout, disablement, policy changes, upgrade and ownership transfer. Chrome handed a slot between profiles, resumed after pause and stopped on forced expiry. Reviewed member controls at 375 pixels. The Android debug build, 12 JVM tests and separate HTTPS fixture passed, including denial, retry, expiry and active-session revocation. Lint reported ten warnings and zero errors. Media3 callbacks still need physical testing.
 
+## Phase 2 · Remote playback controls
+
+Browser users can inspect player counts and stop playback on a device while keeping its session. Administrators can do the same for regular members. The API checks the reviewed activity, rolls back stale selections and audits administrator actions.
+
+All 38 repository tests, 28 PostgreSQL 18.7 server checks, Chrome and the Android HTTPS fixture passed. Tested multiple players, same-count replacement, permission denial, cancellation, stale selection, reload and stop. Chrome verified the player stopped at renewal and the session stayed connected.
+
 ## Resume here
 
-1. Continue Phase 2 with per-device active playback counts and controls to free a slot without signing out. Keep titles private, confirm interruptions and test stale selections. Preserve configuration transfer restrictions.
+1. Continue Phase 2 with self-service Android device management. Support account-scoped lists, reviewed stops, revocation of other sessions and recovery after a stale selection. Preserve configuration transfer restrictions.
 
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

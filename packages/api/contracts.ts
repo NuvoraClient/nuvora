@@ -21,6 +21,10 @@ export const id = z.strictObject({ id: z.int().positive().max(2147483647) });
 export const audit = z.strictObject({ before: id.shape.id.optional() });
 export const limit = z.strictObject({ deviceLimit: id.shape.id.nullable() });
 export const playbackLimit = z.strictObject({ playbackLimit: id.shape.id.nullable() });
+export const playbackActivity = z.strictObject({
+  activePlaybacks: id.shape.id,
+  lastPlaybackId: id.shape.id,
+});
 export const memberDevice = id.extend({ device: id.shape.id });
 export const filters = z.strictObject({
   kind: z.enum(["live", "vod", "radio", "episode", "favorites", "continue"]).optional(),

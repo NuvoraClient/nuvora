@@ -1,4 +1,4 @@
-import { MonitorSmartphone, X } from "lucide-react";
+import { MonitorSmartphone, RefreshCw, X } from "lucide-react";
 import { QRCodeCanvas } from "qrcode.react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Account } from "../../core/media.ts";
@@ -10,6 +10,8 @@ interface Device {
   started: string;
   expires: string;
   current?: boolean;
+  activePlaybacks: number;
+  lastPlaybackId: number | null;
 }
 
 function PairCode() {
@@ -71,6 +73,7 @@ function DeviceList({ member, reload }: { member?: Account; reload: () => void }
   const [devices, setDevices] = useState<Device[]>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<number>();
+  const [notice, setNotice] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -86,19 +89,31 @@ function DeviceList({ member, reload }: { member?: Account; reload: () => void }
     return () => controller.abort();
   }, [path]);
 
-  async function revoke(d: Device) {
+  async function change(d: Device, stop = false) {
     const who = member ? member.username : "your account";
-    if (
-      !confirm(
-        `Sign out ${who} on device #${d.id}? Any unused pairing code from this device will stop working.`,
-      )
-    )
-      return;
+    const prompt = stop
+      ? `Stop all playback for ${who} on device #${d.id}? The device will stay signed in. Players stop at their next server check.`
+      : `Sign out ${who} on device #${d.id}? Any unused pairing code from this device will stop working.`;
+    if (!confirm(prompt)) return;
     setBusy(d.id);
     setError("");
+    setNotice("");
     try {
-      await api(`${path}/${d.id}`, "DELETE");
-      setDevices((rows) => rows?.filter((row) => row.id !== d.id));
+      if (stop) {
+        await api(`${path}/${d.id}/stop-playback`, "POST", {
+          activePlaybacks: d.activePlaybacks,
+          lastPlaybackId: d.lastPlaybackId,
+        });
+        setDevices((rows) =>
+          rows?.map((row) =>
+            row.id === d.id ? { ...row, activePlaybacks: 0, lastPlaybackId: null } : row,
+          ),
+        );
+        setNotice(`Playback slots released on device #${d.id}. The device is still signed in.`);
+      } else {
+        await api(`${path}/${d.id}`, "DELETE");
+        setDevices((rows) => rows?.filter((row) => row.id !== d.id));
+      }
     } catch (e) {
       setError(message(e));
     } finally {
@@ -116,21 +131,45 @@ function DeviceList({ member, reload }: { member?: Account; reload: () => void }
           </button>
         </p>
       )}
+      {notice && <p role="status">{notice}</p>}
+      {devices && !error && (
+        <div className="bar">
+          <strong>Signed-in devices</strong>
+          <button type="button" disabled={busy !== undefined} onClick={reload}>
+            <RefreshCw /> Refresh
+          </button>
+        </div>
+      )}
       {!devices && !error && <p role="status">Loading devices…</p>}
       {devices?.length === 0 && <p role="status">No active devices.</p>}
       {devices?.map((d) => (
         <div key={d.id} className="user">
           <div className="device-info">
             <strong>Device #{d.id}</strong>
+            <span>
+              {d.activePlaybacks
+                ? `${d.activePlaybacks} active ${d.activePlaybacks === 1 ? "player" : "players"}`
+                : "No active players"}
+            </span>
             <small>{d.device}</small>
             <span>Signed in {new Date(d.started).toLocaleString()}</span>
             <span>Expires {new Date(d.expires).toLocaleString()}</span>
           </div>
+          {busy === d.id && <small role="status">Updating…</small>}
+          {d.activePlaybacks > 0 && (
+            <button
+              type="button"
+              disabled={busy !== undefined}
+              onClick={() => void change(d, true)}
+            >
+              Stop playback
+            </button>
+          )}
           {d.current ? (
             <strong>This device</strong>
           ) : (
-            <button type="button" disabled={busy !== undefined} onClick={() => void revoke(d)}>
-              {busy === d.id ? "Revoking…" : "Revoke"}
+            <button type="button" disabled={busy !== undefined} onClick={() => void change(d)}>
+              Revoke
             </button>
           )}
         </div>

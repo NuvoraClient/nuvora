@@ -39,6 +39,8 @@ Use `GET /devices` for current-account sessions, then `DELETE /devices/{id}` for
 
 Administrators can use `GET /users/{id}/devices` for a regular member. Each active session includes `id`, `device`, `started` and `expires`. An empty list means no active sessions. `DELETE /users/{id}/devices/{device}` returns 204 and records a `device_revoked` audit event. Access, refresh and outstanding pairing codes for that session stop working. Regular callers receive 403. The owner as target, a missing member or a mismatched session returns 404.
 
+Both device lists include `activePlaybacks` and `lastPlaybackId` (null when idle). To stop all players on a device, post the two observed values to `POST /devices/{id}/stop-playback` for your account or `POST /users/{id}/devices/{device}/stop-playback` for an administrator managing a member. Success returns 204 and preserves the login. A stale selection returns 409 and changes nothing. Reload before retrying. The administrator route records the device and count in the audit log.
+
 Administrators can send `{ "deviceLimit": 3 }` to `PUT /users/{id}/device-limit` for a regular account. Use a positive integer or null for unlimited. The route returns the updated account and records the change. Accounts expose `deviceLimit` on login, pairing and `GET /me`. Login and redemption return 409 at capacity without issuing cookies or consuming the code. Each unexpired session counts once. Existing sessions can renew without a new slot.
 
 ## Appearance and policy

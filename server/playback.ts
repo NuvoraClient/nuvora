@@ -9,12 +9,81 @@ const params = contract.schema(contract.id);
 const itemId = (req: FastifyRequest) => contract.id.parse(req.params).id;
 const deadline = "statement_timestamp() + interval '45 seconds'";
 
+export function listDevices(db: Database, account: number, access?: string) {
+  return db.query(
+    `SELECT s.id,s.device,s.started,s.expires,${access ? "s.digest=$2 AS current," : ""}
+     count(p.id)::int AS "activePlaybacks",max(p.id) AS "lastPlaybackId"
+     FROM sessions s LEFT JOIN playbacks p ON p.device=s.id AND p.expires>now()
+     WHERE s.account=$1 AND s.expires>now()
+     GROUP BY s.id,s.device,s.started,s.expires,s.digest
+     ORDER BY s.started DESC,s.id DESC`,
+    access ? [account, access] : [account],
+  );
+}
+
+async function stopPlayers(
+  db: Database,
+  account: number,
+  device: number,
+  body: unknown,
+  actor?: number,
+) {
+  const { activePlaybacks, lastPlaybackId } = contract.playbackActivity.parse(body);
+  await db.transaction(async (q) => {
+    const [target] = await q(
+      `SELECT s.id FROM sessions s JOIN accounts a ON s.account=a.id
+       WHERE s.id=$1 AND s.account=$2 AND s.expires>now() AND NOT a.disabled
+       ${actor ? "AND NOT a.admin" : ""} FOR UPDATE OF s`,
+      [device, account],
+    );
+    if (!target) throw new Failure(404, "Device unavailable");
+    // A replacement always has a larger ID. Roll back the entire stop on a stale review.
+    const [stopped] = await q<{ count: number; latest: number | null }>(
+      `WITH removed AS (
+         DELETE FROM playbacks WHERE device=$1 AND expires>statement_timestamp() RETURNING id
+       ) SELECT count(*)::int AS count,max(id) AS latest FROM removed`,
+      [device],
+    );
+    if (stopped?.count !== activePlaybacks || stopped.latest !== lastPlaybackId)
+      throw new Failure(409, "Playback changed. Reload devices before stopping playback.");
+    if (actor)
+      await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
+        actor,
+        JSON.stringify({ action: "playback_stopped", device, count: stopped.count }),
+        account,
+      ]);
+  });
+}
+
 export function registerPlayback(
   app: FastifyInstance,
   db: Database,
-  current: (req: FastifyRequest) => Promise<Account>,
+  current: (req: FastifyRequest, admin?: boolean) => Promise<Account>,
   open: (address: string) => string,
 ) {
+  const activity = contract.schema(contract.playbackActivity);
+  app.post(
+    "/api/devices/:id/stop-playback",
+    { schema: { params, body: activity } },
+    async (req, reply) => {
+      const user = await current(req);
+      await stopPlayers(db, user.id, itemId(req), req.body);
+      return reply.code(204).send();
+    },
+  );
+  app.post(
+    "/api/users/:id/devices/:device/stop-playback",
+    {
+      schema: { params: contract.schema(contract.memberDevice), body: activity },
+    },
+    async (req, reply) => {
+      const actor = await current(req, true);
+      const { id, device } = contract.memberDevice.parse(req.params);
+      await stopPlayers(db, id, device, req.body, actor.id);
+      return reply.code(204).send();
+    },
+  );
+
   app.post("/api/media/:id/playback", { schema: { params } }, async (req, reply) => {
     const user = await current(req);
     const result = await db.transaction(async (q) => {
@@ -68,7 +137,8 @@ export function registerPlayback(
        AND s.expires>statement_timestamp() AND s.access_expires>statement_timestamp() RETURNING p.id`,
       [itemId(req), session(req)],
     );
-    if (!updated.length) throw new Failure(404, "Playback expired. Reopen this title to continue.");
+    if (!updated.length)
+      throw new Failure(404, "Playback stopped or expired. Reopen this title to continue.");
     return reply.code(204).send();
   });
   app.delete("/api/playback/:id", { schema: { params } }, async (req, reply) => {

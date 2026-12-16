@@ -14,7 +14,7 @@ import { type AuditRow, auditEntry } from "./audit.ts";
 import { Failure } from "./failure.ts";
 import { ingest } from "./library.ts";
 import { overviewReader } from "./overview.ts";
-import { registerPlayback } from "./playback.ts";
+import { listDevices, registerPlayback } from "./playback.ts";
 import { digest, hash, matches, token, vault } from "./security.ts";
 import { session, sessions } from "./sessions.ts";
 import { registerTemplates } from "./templates.ts";
@@ -202,11 +202,9 @@ export async function createApp(
   );
   app.get("/api/devices", async (req) => {
     const user = await current(req);
-    return db.query(
-      "SELECT id,device,started,expires,digest=$1 AS current FROM sessions WHERE account=$2 AND expires>now() ORDER BY started DESC",
-      [session(req), user.id],
-    );
+    return listDevices(db, user.id, session(req));
   });
+
   app.delete("/api/devices/:id", { schema: { params } }, async (req, reply) => {
     const user = await current(req);
     const rows = await db.query(
@@ -246,11 +244,9 @@ export async function createApp(
     const id = itemId(req);
     if (!(await db.query("SELECT id FROM accounts WHERE id=$1 AND NOT admin", [id])).length)
       throw new Failure(404, "User not found");
-    return db.query(
-      "SELECT id,device,started,expires FROM sessions WHERE account=$1 AND expires>now() ORDER BY started DESC,id DESC",
-      [id],
-    );
+    return listDevices(db, id);
   });
+
   app.delete(
     "/api/users/:id/devices/:device",
     { schema: { params: contract.schema(contract.memberDevice) } },

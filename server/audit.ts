@@ -36,6 +36,11 @@ const details = z.union([
   appearancePolicy,
   defaultAppearance,
   membership,
+  z.strictObject({
+    action: z.literal("playback_stopped"),
+    device: id.shape.id,
+    count: id.shape.id,
+  }),
   z.strictObject({ action: z.literal("device_revoked"), device: id.shape.id }),
   z.strictObject({
     action: z.enum(["created", "updated"]),
@@ -124,6 +129,11 @@ export function auditEntry(row: AuditRow) {
       description: event.groupId
         ? `Assigned appearance group #${event.groupId}`
         : "Removed group membership",
+    };
+  if (event.action === "playback_stopped")
+    return {
+      ...entry,
+      description: `Stopped ${event.count} ${event.count === 1 ? "player" : "players"} on device #${event.device}`,
     };
   if (event.action === "device_revoked")
     return { ...entry, description: `Revoked device #${event.device}` };

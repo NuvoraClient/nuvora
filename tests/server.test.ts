@@ -236,6 +236,17 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     "unlimited players survive a lower limit until they release or sign out",
     async () => {
       await api("PUT", limitPath, 200, owner, { playbackLimit: null });
+      const tab = (await api("POST", start, 201, client)).json();
+      const active = (await api("GET", "devices", 200, second))
+        .json()
+        .find((d: { activePlaybacks: number }) => d.activePlaybacks);
+      assert.equal(active.activePlaybacks, 1);
+      const stop = `devices/${active.id}/stop-playback`;
+      const review = { activePlaybacks: 1, lastPlaybackId: tab.playbackId };
+      await api("POST", stop, 404, owner, review);
+      await api("POST", stop, 204, second, review);
+      await api("PUT", `playback/${tab.playbackId}`, 404, client);
+      await api("GET", "me", 200, client);
       const first = (await api("POST", start, 201, client)).json();
       const next = (await api("POST", start, 201, second)).json();
       await api("PUT", limitPath, 200, owner, { playbackLimit: 1 });
@@ -742,7 +753,16 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.deepEqual((await api("GET", `users/${other.id}/devices`, 200, owner)).json(), []);
       const rows = (await api("GET", list, 200, owner)).json();
       const active = rows.find((d: { id: number }) => d.id === id);
-      assert.deepEqual(Object.keys(active).sort(), ["device", "expires", "id", "started"]);
+      assert.deepEqual(Object.keys(active).sort(), [
+        "activePlaybacks",
+        "device",
+        "expires",
+        "id",
+        "lastPlaybackId",
+        "started",
+      ]);
+      assert.equal(active.activePlaybacks, 0);
+      assert.equal(active.lastPlaybackId, null);
       assert.ok(Date.parse(active.expires) > Date.parse(active.started));
       await api("GET", "me", 200, target.cookie);
       await api("DELETE", path, 204, owner);
@@ -764,6 +784,37 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.deepEqual(JSON.parse(event.action), { action: "device_revoked", device: id });
     },
   );
+  await t.test("stopping reviewed players is atomic, scoped and preserves the login", async () => {
+    await api("PUT", limitPath, 200, owner, { playbackLimit: null });
+    const device = (await api("GET", "devices", 200, again))
+      .json()
+      .find((d: { current: boolean }) => d.current);
+    const path = `${policy}/devices/${device.id}/stop-playback`;
+    const one = (await api("POST", start, 201, again)).json().playbackId;
+    const stale = { activePlaybacks: 1, lastPlaybackId: one };
+    await api("POST", path, 401, "", stale);
+    await api("POST", path, 403, again, stale);
+    await api("POST", path, 400, owner, { ...stale, activePlaybacks: 0 });
+    await api("POST", path, 400, owner, { ...stale, lastPlaybackId: "1" });
+    await api("POST", `users/2147483647/devices/${device.id}/stop-playback`, 404, owner, stale);
+    await api("DELETE", `playback/${one}`, 204, again);
+    const next = (await api("POST", start, 201, again)).json().playbackId;
+    await api("POST", path, 409, owner, stale);
+    await api("PUT", `playback/${next}`, 204, again);
+    const last = (await api("POST", start, 201, again)).json().playbackId;
+    const rows = await api("GET", `${policy}/devices`, 200, owner);
+    assert.doesNotMatch(rows.body, /secret|media.invalid|Demo movie|digest/);
+    const selected = rows.json().find((d: { id: number }) => d.id === device.id);
+    assert.equal(selected.activePlaybacks, 2);
+    assert.equal(selected.lastPlaybackId, last);
+    await api("POST", path, 409, owner, { activePlaybacks: 1, lastPlaybackId: last });
+    await api("POST", path, 204, owner, { activePlaybacks: 2, lastPlaybackId: last });
+    await api("GET", "me", 200, again);
+    for (const id of [next, last]) await api("PUT", `playback/${id}`, 404, again);
+    const event = (await api("GET", "audit", 200, owner)).json()[0];
+    assert.equal(event.description, `Stopped 2 players on device #${device.id}`);
+    assert.equal(event.username, user.username);
+  });
   await t.test("audit history is owner-only, redacted and stable across pages", async () => {
     await api("GET", "audit", 401);
     await api("GET", "audit", 403, again);
@@ -772,7 +823,12 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     const previous = (await api("GET", "audit", 200, owner)).json();
     assert.equal(previous[0].actor, "owner");
     assert.equal(previous[0].target, "member");
-    assert.match(previous[0].description, /^Revoked device #/);
+    assert.match(previous[0].description, /^Stopped 2 players on device #/);
+    assert.ok(
+      previous.some((item: { description: string }) =>
+        item.description.startsWith("Revoked device #"),
+      ),
+    );
     assert.ok(previous.every((item: { action: string }) => item.action !== "unknown"));
     const secret = token();
     const adminId = (await api("GET", "me", 200, owner)).json().id;

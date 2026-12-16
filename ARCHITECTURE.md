@@ -48,6 +48,8 @@ Migration 9 adds a nullable member limit and a table of short-lived player reser
 
 The browser serializes starts and releases within a tab. Android uses its existing serial network dispatcher and foreground check. Both renew every ten seconds, stop on failed renewal and release on pause or close. Expired reservations stop counting after 45 seconds and are pruned on new starts. Session deletion cascades immediately. The overview counts reservations separately from signed-in sessions.
 
+The device list exposes a count and the latest active reservation ID. A remote stop locks the selected session and compares both values with the deleted rows. The account lock serializes new starts, so a replacement always has a larger ID. A mismatch rolls back the deletion. Administrator stops commit with an audit event. The session and its pairing code remain valid.
+
 ## Playback adapters
 
 Use browser video with optional HLS support for the first connected client. Choose mpv for desktop direct play and evaluate packaging and licenses before distribution. Target SwiftUI with [AVPlayer](https://developer.apple.com/documentation/avfoundation/avplayer) on Apple devices and Kotlin with [Media3](https://developer.android.com/media/media3/exoplayer/supported-formats) on Android and Fire TV. Native clients consume the HTTP contract. Share test vectors for offline implementations. Native focus, remote input and device decoding need hardware checks. Browser success cannot certify TV playback.
