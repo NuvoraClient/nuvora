@@ -11,6 +11,10 @@ Before planning or editing, read **all four files in full**, in this order:
 
 Inspect `git status --short`, recent commits, and the relevant implementation. Review the README and applicable documentation. Resume the latest unfinished milestone unless the user directs otherwise. If a required document is missing, check Git history and report the gap. Never silently replace the specification.
 
+## Current Priority
+
+Build the complete Android client first, including phones, tablets and TV. Continue Nuvora Server, the Dashboard and shared infrastructure. Defer feature development for the browser player, desktop and Apple clients until the user changes priorities.
+
 ## Project Structure
 
 Keep business rules in `core/`, reusable integrations in `packages/`, and platform adapters in `apps/`. Put Nuvora Server in `server/`, deployment files in `infrastructure/`, cross-component tests in `tests/`, and operating guides in `docs/`. Keep standalone and managed data separate. Enforce permissions on the server.

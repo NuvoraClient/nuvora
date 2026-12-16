@@ -12,7 +12,7 @@ import { accountPage } from "./accounts.ts";
 import { accountFields, registerAppearance } from "./appearance.ts";
 import { type AuditRow, auditEntry } from "./audit.ts";
 import { Failure } from "./failure.ts";
-import { ingest } from "./library.ts";
+import { home, ingest } from "./library.ts";
 import { overviewReader } from "./overview.ts";
 import { listDevices, registerPlayback } from "./playback.ts";
 import { digest, hash, matches, token, vault } from "./security.ts";
@@ -470,6 +470,7 @@ export async function createApp(
       return { items: rows.slice(0, 50), next: rows.length > 50 ? rows[49]?.id : null };
     },
   );
+  app.get("/api/home", async (req) => home(db, (await current(req)).id));
   registerPlayback(app, db, current, addresses.open);
   app.get("/api/media/:id", { schema: { params } }, async (req) => {
     const user = await current(req);
@@ -500,7 +501,7 @@ export async function createApp(
       const user = await current(req);
       const { seconds, revision } = contract.position.parse(req.body);
       const [saved] = await db.query(
-        "UPDATE media SET seconds=$1,revision=revision+1 WHERE id=$2 AND owner=$3 AND revision=$4 RETURNING seconds,revision",
+        "UPDATE media SET seconds=$1,revision=revision+1,progress_updated=statement_timestamp() WHERE id=$2 AND owner=$3 AND revision=$4 RETURNING seconds,revision",
         [seconds, itemId(req), user.id, revision],
       );
       if (!saved) throw new Failure(409, "Playback changed. Reopen this title to sync.");

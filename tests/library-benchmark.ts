@@ -47,6 +47,13 @@ try {
     assert.equal(result.json().items[0].title, `Channel ${number}`);
   }
   samples.sort((a, b) => a - b);
+  const homeStart = performance.now();
+  const home = await app.inject({ url: "/api/home", headers: { cookie: `nuvora=${session}` } });
+  const homeMs = performance.now() - homeStart;
+  assert.equal(home.statusCode, 200);
+  assert.equal(home.json().recent.length, 10);
+  assert.equal(home.json().recent[0].title, `Channel ${count - 1}`);
+  assert.deepEqual(home.json().continueWatching, []);
   const overviewStart = performance.now();
   const response = await app.inject({
     url: "/api/overview",
@@ -56,6 +63,7 @@ try {
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.json().library, { live: count, vod: 0, episode: 0, radio: 0 });
   console.log({
+    homeMs,
     overviewMs,
     count,
     elapsedMs,

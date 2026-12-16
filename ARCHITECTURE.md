@@ -62,6 +62,12 @@ The device list exposes a count and the latest active reservation ID. A remote s
 
 Use browser video with optional HLS support for the first connected client. Choose mpv for desktop direct play and evaluate packaging and licenses before distribution. Target SwiftUI with [AVPlayer](https://developer.apple.com/documentation/avfoundation/avplayer) on Apple devices and Kotlin with [Media3](https://developer.android.com/media/media3/exoplayer/supported-formats) on Android and Fire TV. Native clients consume the HTTP contract. Share test vectors for offline implementations. Native focus, remote input and device decoding need hardware checks. Browser success cannot certify TV playback.
 
+## Connected Home
+
+Migration 11 records the time of each accepted progress write. A partial index covers movies and episodes with positive progress. Existing resume points sort after timestamped entries, with descending ID breaking ties. A reset to zero removes the title from Continue watching. Reimport keeps the original ID and progress.
+
+One authenticated query returns three bounded rows from the same snapshot. Favorites and recent titles use the existing owner indexes. Home omits provider identifiers and playback addresses. Starting playback still requires the reservation endpoint.
+
 ## Interface
 
 The primary work area pairs a searchable channel list with a persistent player. On narrow screens the player sits above the list. Keep administrative controls in a separate view. Use the specified violet, indigo, lavender and midnight palette with system type, strong focus rings and reduced-motion support. Keep the N mark legible without color.

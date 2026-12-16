@@ -213,6 +213,53 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     const next = (await api("GET", `library?kind=live&after=${page.next}`, 200, client)).json();
     assert.ok(next.items[0].id > page.next);
   });
+  await t.test(
+    "home bounds each shelf and orders private resume points by accepted writes",
+    async () => {
+      await api("GET", "home", 401);
+      const empty = { continueWatching: [], favorites: [], recent: [] };
+      assert.deepEqual((await api("GET", "home", 200, owner)).json(), empty);
+      const read = async () => (await api("GET", "home", 200, second)).json();
+      const before = await read();
+      assert.equal(before.recent.length, 10);
+      assert.ok(before.recent[0].id > before.recent[9].id);
+      assert.equal(before.continueWatching[0].seconds, 10);
+      assert.deepEqual(before.favorites, before.continueWatching);
+      assert.deepEqual(Object.keys(before.favorites[0]).sort(), [
+        "favorite",
+        "group",
+        "id",
+        "kind",
+        "seconds",
+        "title",
+      ]);
+      assert.ok(!JSON.stringify(before).includes("secret"));
+      const extra = Array.from(
+        { length: 12 },
+        (_, i) => `#EXTINF:60,Film ${i}\nhttps://media.invalid/home-${i}.mp4`,
+      ).join("\n");
+      await api("POST", "playlist", 200, client, extra);
+      const films = (await api("GET", "library?kind=vod&q=film", 200, client)).json().items;
+      assert.equal(films.length, 12);
+      for (const film of films.toReversed()) {
+        await api("PUT", `media/${film.id}/favorite`, 200, client, { favorite: true });
+        await api("PUT", `media/${film.id}/progress`, 200, client, { seconds: 5, revision: 0 });
+      }
+      await api("PUT", `media/${films[1].id}/progress`, 409, second, { seconds: 10, revision: 0 });
+      const rows = await read();
+      assert.equal(rows.continueWatching.length, 10);
+      assert.equal(rows.favorites.length, 10);
+      assert.equal(rows.continueWatching[0].id, films[0].id);
+      assert.equal(rows.favorites[0].id, films[11].id);
+      await api("PUT", `media/${films[0].id}/progress`, 200, client, { seconds: 0, revision: 1 });
+      assert.equal((await read()).continueWatching[0].id, films[1].id);
+      assert.deepEqual((await api("GET", "home", 200, owner)).json(), empty);
+      await db.query("DELETE FROM media WHERE owner=$1 AND id=ANY($2::int[])", [
+        user.id,
+        films.map((film: { id: number }) => film.id),
+      ]);
+    },
+  );
   const limitPath = `${policy}/playback-limit`;
   const start = `${media}/playback`;
   await t.test(

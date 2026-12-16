@@ -15,6 +15,12 @@
 | 9 · Customization         | Persist and reset themes, home layouts, navigation, remote mappings and device preferences under policy.                                                                     |
 | 10 · Release              | Pass security, accessibility, localization and section 24 performance checks. Test installers, upgrades and restores. Publish compatibility, licensing and release evidence. |
 
+## Android first
+
+Develop the full Android client across the phases above. Continue Nuvora Server, shared services and the administrative Dashboard alongside Android. Preserve existing player clients and defer further browser player, desktop and Apple development. The cross-platform acceptance gates remain in the permanent specification.
+
+Prioritize connected Home and navigation, title details, standalone library and import, TV guide and providers, then playback, synchronization and customization. Test on phones, tablets and TV, including the Shield when authorized. Keep account controls and recovery moving alongside the interface work.
+
 ## Early integration gate
 
 Before broadening provider coverage, test section 31 end to end. Start a server, create the owner and a user, connect, import authorized M3U, browse live and on-demand media, play a stream, save and resume on a second client, and verify an enforced setting. This crosses phase boundaries without closing those phases.
@@ -26,6 +32,10 @@ Phase 2 now supports one-time code pairing, revocation, per-user appearance over
 Phases 4–6 have initial source classification, offline manifest checks and scoped identifier handling. The 100,000-channel benchmark passed. Full dataset, XMLTV, remote addons and provider integrations remain open.
 
 Phase 9 includes dark, light and OLED themes. Custom accents, layout editing, remote controls and additional device preferences remain open.
+
+## Phase 3 · Home
+
+The authenticated Home API delivers up to ten titles each for Continue watching, Favorites and Recently added. Android integration and navigation are the next acceptance checks.
 
 ## Android integration
 

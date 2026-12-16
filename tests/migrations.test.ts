@@ -25,7 +25,9 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
   await assert.rejects(connect(path, undefined, "existing"), /Database upgrade required/);
   const db = await connect(path);
   try {
-    assert.deepEqual(await db.query("SELECT seconds FROM media"), [{ seconds: 42 }]);
+    assert.deepEqual(await db.query("SELECT seconds,progress_updated FROM media"), [
+      { seconds: 42, progress_updated: null },
+    ]);
     assert.deepEqual(await db.query("SELECT count(DISTINCT id)::int AS total FROM sessions"), [
       { total: 2 },
     ]);

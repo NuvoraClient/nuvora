@@ -100,4 +100,7 @@ CREATE TABLE playbacks(
 CREATE INDEX playback_device ON playbacks(device);
 CREATE INDEX playback_expiry ON playbacks(expires);`,
   `ALTER TABLE sessions ADD COLUMN name text CHECK(length(name) BETWEEN 1 AND 48);`,
+  `ALTER TABLE media ADD COLUMN progress_updated timestamptz;
+CREATE INDEX library_continue ON media(owner, progress_updated DESC NULLS LAST, id DESC)
+ WHERE seconds > 0 AND kind IN ('vod','episode');`,
 ];

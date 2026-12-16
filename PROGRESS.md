@@ -192,8 +192,14 @@ The [hardware test](docs/platforms.md#android-tv-hardware-test) passed twice aft
 
 All 40 repository tests, 20 Android JVM tests, the separate HTTPS test and debug build passed. Android lint reported ten version warnings and zero errors. Remote CI has not run. D-pad events were automated. Audio, physical remote operation, phone camera handoff, the document picker, real live streams and background transitions remain open.
 
+## Phase 3 · Android priority and Home API
+
+Build the complete Android client first. Continue server, Dashboard and shared services. Preserve existing browser player, desktop and Apple clients and defer further client work on them. The permanent specification remains unchanged.
+
+Migration 11 and the Home endpoint passed 41 repository tests and 31 PostgreSQL checks. Verified isolation, empty rows, limits, conflict rejection, reset, upgrade and ordering. One warmed in-process request on 100,000 channels took 2.1 ms.
+
 ## Resume here
 
-1. Continue Phase 2 with a reviewed sign-out of other devices on the current account. Show the sessions affected and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
+1. Connect Android Home, D-pad sidebar and phone navigation to the new endpoint. Then continue Phase 2 with a reviewed sign-out of other devices on the current account. Show the sessions affected and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 
 2. Keep Apple work deferred. Run the [TV hardware test](docs/platforms.md#android-tv-hardware-test) with an explicitly selected authorized target when available. Extend it to cover revocation during playback and lifecycle transitions.

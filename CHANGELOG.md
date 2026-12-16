@@ -37,3 +37,4 @@
 - Added session names on Android and the web with read-only Dashboard labels. Restored player counts and timestamps in narrow browser device lists.
 - Fixed Android HTTP 415 errors when starting and releasing playback. TV startup keeps the keyboard closed and pairing confirmation now receives focus.
 - Added an opt-in Android TV hardware test with disposable accounts, generated HTTPS video and session restoration after process restart.
+- Added a private Home API with recently saved resume points, favorites and recent imports.
