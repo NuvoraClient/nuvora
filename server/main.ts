@@ -21,6 +21,7 @@ const key = env.NUVORA_MEDIA_KEY || localKey(dir);
 const db = await connect(join(dir, "database"), env.NUVORA_DATABASE_URL);
 const app = await createApp(db, {
   key,
+  home: dir,
   code,
   origin,
   secure: origin?.startsWith("https://"),

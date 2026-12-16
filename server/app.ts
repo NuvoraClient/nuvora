@@ -13,6 +13,7 @@ import { accountFields, registerAppearance } from "./appearance.ts";
 import { type AuditRow, auditEntry } from "./audit.ts";
 import { Failure } from "./failure.ts";
 import { ingest } from "./library.ts";
+import { overviewReader } from "./overview.ts";
 import { digest, hash, matches, token, vault } from "./security.ts";
 import { session, sessions } from "./sessions.ts";
 import { registerTemplates } from "./templates.ts";
@@ -25,7 +26,14 @@ const itemId = (req: FastifyRequest) => contract.id.parse(req.params).id;
 
 export async function createApp(
   db: Database,
-  options: { key: string; code?: string; web?: string; secure?: boolean; origin?: string },
+  options: {
+    key: string;
+    code?: string;
+    web?: string;
+    home?: string;
+    secure?: boolean;
+    origin?: string;
+  },
 ) {
   const app = Fastify({
     bodyLimit: 8192,
@@ -95,6 +103,11 @@ export async function createApp(
     if (admin && !user.admin) throw new Failure(403, "Administrator access required");
     return user;
   }
+  const overview = overviewReader(db, options.home);
+  app.get("/api/overview", async (req) => {
+    await current(req, true);
+    return overview();
+  });
   app.get("/health", async () => {
     await db.query("SELECT 1");
     return { status: "ok" };

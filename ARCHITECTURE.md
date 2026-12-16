@@ -16,6 +16,12 @@ Stream M3U input into bounded batches. Deduplicate within an owner, retain exist
 
 Reset a member password, revoke sessions and write the audit event in one transaction. Cascading deletes invalidate pairing codes. Login and pairing recheck the account hash under an [exclusive row lock](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS) during session creation. This prevents a login verified before the reset from creating a usable session afterward.
 
+## Server overview
+
+Authenticate each administrator request before sharing an in-flight measurement. A single database statement counts unexpired sessions, distinct signed-in accounts and library rows by kind. The full library scan runs on demand. The Dashboard requests a reading on open or manual refresh. No background polling runs.
+
+Sample process CPU over the query interval with a minimum window of 250 ms. Report resident process memory, database size and local filesystem capacity separately. Missing filesystem data leaves the remaining readings available. Device counts include idle sessions and give no measure of current playback.
+
 ## Administrative history
 
 Audit records share the transaction that changes account, device or appearance policy. The read route joins the actor and subject separately. Local owner recovery has no account actor. Return at most 50 events in descending ID order with an exclusive cursor. Validate historical action strings and structured fields against known formats before returning them. Unknown content stays in storage and appears as an unrecognized change.

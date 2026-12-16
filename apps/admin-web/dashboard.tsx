@@ -9,6 +9,7 @@ import { AccountDirectory } from "./account-directory.tsx";
 import { AuditLog } from "./audit-log.tsx";
 import { DeviceLimit } from "./device-limit.tsx";
 import { Groups } from "./groups.tsx";
+import { Overview } from "./overview.tsx";
 import { PasswordReset } from "./password-reset.tsx";
 import { Templates } from "./templates.tsx";
 
@@ -70,6 +71,7 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
       <div className="bar dashboard-heading">
         <h1>Nuvora Dashboard</h1>
         <div className="template-actions">
+          <Overview />
           <Templates saved={refreshAccounts} />
           <AuditLog />
         </div>

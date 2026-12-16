@@ -47,7 +47,16 @@ try {
     assert.equal(result.json().items[0].title, `Channel ${number}`);
   }
   samples.sort((a, b) => a - b);
+  const overviewStart = performance.now();
+  const response = await app.inject({
+    url: "/api/overview",
+    headers: { cookie: `nuvora=${session}` },
+  });
+  const overviewMs = Math.round(performance.now() - overviewStart);
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.json().library, { live: count, vod: 0, episode: 0, radio: 0 });
   console.log({
+    overviewMs,
     count,
     elapsedMs,
     searchP95Ms: samples[47],

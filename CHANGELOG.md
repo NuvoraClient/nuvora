@@ -26,3 +26,4 @@
 - Added versioned appearance templates with searchable member selection, review and atomic updates in the Dashboard.
 - Added administrator copying of account theme preferences with a stale-source check and per-recipient audit events.
 - Added server-side account search, status filters, sorting and pagination to the Dashboard.
+- Added an administrator overview with process and disk usage, database size, signed-in accounts, devices and library totals.

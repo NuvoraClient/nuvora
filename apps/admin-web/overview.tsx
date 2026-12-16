@@ -1,0 +1,166 @@
+import { Activity, RefreshCw, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ServerOverview } from "../../core/overview.ts";
+import { api, message } from "../../packages/api/client.ts";
+
+function size(bytes: number) {
+  const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+  let i = 0;
+  let value = bytes;
+  while (value >= 1024 && i < units.length - 1) {
+    value /= 1024;
+    i++;
+  }
+  return `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })}\u00a0${units[i]}`;
+}
+
+function duration(seconds: number) {
+  if (seconds < 60) return `${seconds}s`;
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  if (hours >= 24) return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+  return hours ? `${hours}h ${minutes}m` : `${minutes}m`;
+}
+
+function Metrics({ values }: { values: Record<string, string | number> }) {
+  return (
+    <dl className="metrics">
+      {Object.entries(values).map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value.toLocaleString()}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Snapshot({ data }: { data: ServerOverview }) {
+  const { storage, accounts, library } = data;
+  return (
+    <>
+      <h3>Server resources</h3>
+      <Metrics
+        values={{
+          Uptime: duration(data.uptimeSeconds),
+          "Process CPU": `${data.cpuPercent}%`,
+          "Process RAM": size(data.memoryBytes),
+          Database: size(data.databaseBytes),
+        }}
+      />
+      <small>100% CPU equals one fully used core.</small>
+      <p>
+        {storage
+          ? `Local disk · ${size(storage.availableBytes)} available of ${size(storage.totalBytes)}`
+          : "Local storage information unavailable."}
+      </p>
+      <h3>Accounts and devices</h3>
+      <Metrics
+        values={{
+          Accounts: accounts.total,
+          Disabled: accounts.disabled,
+          "Signed in": accounts.signedIn,
+          Devices: accounts.devices,
+        }}
+      />
+      <small>Each unexpired session counts as a device, including idle sessions.</small>
+      <h3>Library entries</h3>
+      <Metrics
+        values={{
+          "Live TV": library.live,
+          "On demand": library.vod,
+          Episodes: library.episode,
+          Radio: library.radio,
+        }}
+      />
+      <small>Counts include each user’s copy of a shared entry.</small>
+    </>
+  );
+}
+
+function Readings() {
+  const [data, setData] = useState<ServerOverview>();
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const pending = useRef<AbortController | null>(null);
+  const load = useCallback(async () => {
+    pending.current?.abort();
+    pending.current = new AbortController();
+    const { signal } = pending.current;
+    setLoading(true);
+    setError("");
+    try {
+      const result = await api<ServerOverview>("overview", "GET", undefined, signal);
+      if (!signal.aborted) setData(result);
+    } catch (e) {
+      if (!signal.aborted) setError(message(e));
+    } finally {
+      if (!signal.aborted) setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+    return () => pending.current?.abort();
+  }, [load]);
+  return (
+    <>
+      <div className="bar">
+        <small role="status">
+          {loading ? (
+            "Reading statistics…"
+          ) : data ? (
+            <>
+              Updated{" "}
+              <time dateTime={data.sampledAt}>{new Date(data.sampledAt).toLocaleTimeString()}</time>
+            </>
+          ) : (
+            "No readings"
+          )}
+        </small>
+        <button type="button" disabled={loading} onClick={load}>
+          <RefreshCw /> {error ? "Retry" : "Refresh"}
+        </button>
+      </div>
+      {error && (
+        <p role="alert">
+          {error}
+          {data && " Showing previous readings."}
+        </p>
+      )}
+      {data && <Snapshot data={data} />}
+    </>
+  );
+}
+
+export function Overview() {
+  const modal = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setOpen(true);
+          modal.current?.showModal();
+          modal.current?.scrollTo(0, 0);
+        }}
+      >
+        <Activity /> Overview
+      </button>
+      <dialog
+        className="overview"
+        ref={modal}
+        aria-label="Server overview"
+        onClose={() => setOpen(false)}
+      >
+        <div className="bar">
+          <h2>Server overview</h2>
+          <button type="button" aria-label="Close overview" onClick={() => modal.current?.close()}>
+            <X />
+          </button>
+        </div>
+        {open && <Readings />}
+      </dialog>
+    </>
+  );
+}

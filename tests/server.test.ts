@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
+import { overviewReader } from "../server/overview.ts";
 import { digest, token, vault } from "../server/security.ts";
 
 test("encrypted stream URLs reject modification and wrong keys", () => {
@@ -21,7 +22,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   const code = token();
   const url = process.env.NUVORA_TEST_DATABASE_URL;
   const db = await connect(join(dir, "database"), url);
-  let app = await createApp(db, { key, code });
+  let app = await createApp(db, { key, code, home: dir });
   t.after(async () => {
     await app.close();
     await rm(dir, { recursive: true, force: true });
@@ -69,6 +70,39 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   const user = (await api("POST", "users", 201, owner, credentials)).json();
   const client = await auth(credentials);
   const second = await auth(credentials);
+  await t.test(
+    "overview counts signed-in accounts separately from unexpired sessions",
+    async () => {
+      await api("GET", "overview", 401);
+      await api("GET", "overview", 403, client);
+      const response = await api("GET", "overview", 200, owner);
+      assert.equal(response.headers["cache-control"], "no-store");
+      const stats = response.json();
+      assert.deepEqual(stats.accounts, { total: 2, disabled: 0, signedIn: 2, devices: 3 });
+      assert.deepEqual(stats.library, { live: 0, vod: 0, episode: 0, radio: 0 });
+      assert.ok(stats.cpuPercent >= 0 && stats.memoryBytes > 0 && stats.databaseBytes > 0);
+      assert.ok(stats.uptimeSeconds >= 0 && Number.isFinite(Date.parse(stats.sampledAt)));
+      assert.ok(stats.storage.totalBytes >= stats.storage.availableBytes);
+      assert.doesNotMatch(response.body, /member|owner|password|digest|nuvora-db/);
+      await db.query(
+        "INSERT INTO sessions(account,digest,expires,access_expires) VALUES($1,$2,now(),now())",
+        [user.id, digest(token())],
+      );
+      assert.deepEqual((await api("GET", "overview", 200, owner)).json().accounts, stats.accounts);
+    },
+  );
+  await t.test(
+    "concurrent overview reads share work and tolerate missing storage statistics",
+    async () => {
+      const read = overviewReader(db, join(dir, "unavailable"));
+      const first = read();
+      assert.equal(read(), first);
+      assert.equal((await first).storage, null);
+      const next = read();
+      assert.notEqual(next, first);
+      assert.equal((await next).accounts.total, 2);
+    },
+  );
   const policy = `users/${user.id}`;
   await api("GET", "users", 403, client);
   await api("PUT", policy, 403, client, { canImport: true, disabled: false });
@@ -153,6 +187,9 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     await api("GET", "me", 401, client);
     await api("PUT", policy, 200, owner, { canImport: false, disabled: true });
     await api("GET", "me", 401, second);
+    const stats = (await api("GET", "overview", 200, owner)).json();
+    assert.deepEqual(stats.accounts, { total: 2, disabled: 1, signedIn: 1, devices: 1 });
+    assert.deepEqual(stats.library, { live: 502, vod: 1, radio: 0, episode: 0 });
     await api("PUT", policy, 200, owner, { canImport: false, disabled: false });
     await api("GET", "me", 401, second);
     assert.equal((await api("GET", "audit", 200, owner)).json().length, 4);

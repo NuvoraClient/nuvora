@@ -130,8 +130,14 @@ The Dashboard shows ten accounts at a time. It supports literal username search,
 
 All 33 repository tests and 23 PostgreSQL 18.7 server checks passed. Chrome checked a 15-account directory, retry, paging, sorting, editing a filtered member and template access across filters. Reviewed 375 and 1280 pixel views. Android debug build, lint and JVM tests passed.
 
+## Phase 2 · Server overview
+
+The administrator can open a resource and activity snapshot and refresh it manually. Aggregate counts omit identities and media details. An idle session counts as a device until revoked or expired. A failed refresh keeps the last successful reading visible with a warning.
+
+All 35 repository tests, 25 PostgreSQL 18.7 server checks, Chrome and the Android HTTPS contract test passed. Verified role denial, expiry, disabled accounts, deduplicated media, shared concurrent reads and missing disk information. Chrome covered retry, refresh, dismissal and scrolling at 375 pixels. Reviewed the 1280 pixel view. Both stores returned the correct 100,000-channel benchmark totals in 251 ms including CPU sampling. Production load remains unverified.
+
 ## Resume here
 
-1. Continue Phase 2 with an administrator-only overview. Separate valid sessions from live presence and show only metrics the server can measure. Preserve configuration transfer restrictions.
+1. Continue Phase 2 with active playback tracking and per-member concurrent playback limits. Distinguish idle sessions from playback, expire abandoned activity, and test competing starts, recovery and revocation across browser and Android. Preserve configuration transfer restrictions.
 
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

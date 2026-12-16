@@ -20,6 +20,8 @@ For the deployment database integration test, set `NUVORA_TEST_DATABASE_URL` to 
 
 Open the local address and create the administrator. Choose **Dashboard** to add a user. Sign in as that user, select **Import playlist** and choose an authorized M3U file. Select a channel or movie. The server stores VOD progress every five seconds and on pause. Sign in through another browser profile and select **Continue watching** to resume. Each account owns its imports.
 
+Open **Dashboard → Overview** to check server resources, accounts, signed-in devices and library counts. Choose **Refresh** for a new reading. Devices include idle sessions. CPU and memory describe the server process. Local disk space refers to the filesystem holding `NUVORA_HOME`. A separate PostgreSQL server may use different storage.
+
 In **Dashboard → Accounts**, search by part of a username. Filter by enabled or disabled accounts, blocked playlist imports or locked themes. Sort by creation order or username and use the arrows to see ten accounts at a time. **Templates** searches all regular accounts independently of these filters.
 
 Open **Dashboard → Audit log** to review administrative changes, newest first. Each row shows the action, the actor and target, and the time in your browser’s time zone. Choose **Show older changes** for earlier events.
@@ -44,7 +46,7 @@ Only the local server operator can [transfer ownership](docs/deployment.md#trans
 
 ## Diagnostics
 
-Use [offline addon inspection](docs/providers.md) for manifest and catalog fixtures. Run `node tests/library-benchmark.ts` to benchmark imports and indexed searches in a temporary embedded database. To compare external PostgreSQL, supply a new, empty, disposable `NUVORA_TEST_DATABASE_URL` for each run. See [measurements](docs/performance.md).
+Use [offline addon inspection](docs/providers.md) for manifest and catalog fixtures. Run `node tests/library-benchmark.ts` to benchmark imports, indexed searches and the administrator overview in a temporary embedded database. To compare external PostgreSQL, supply a new, empty, disposable `NUVORA_TEST_DATABASE_URL` for each run. See [measurements](docs/performance.md).
 
 ## Appearance
 

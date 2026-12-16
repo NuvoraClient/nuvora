@@ -10,6 +10,8 @@ Measurements on the Linux x86_64 development host with Node.js 24.22.1 are singl
 | Embedded PGlite | 3.037 s | 2.71 ms | 1,153,972 KiB |
 | PostgreSQL 18.7 | 2.711 s | 2.22 ms | 142,252 KiB |
 
+The benchmark now verifies all 100,000 live entries in an authenticated overview request after the 50 searches. In a separate run, the overview took 251 ms on each store, including the 250 ms minimum CPU sample window. This measures a warm, in-process request. The query scans the library, so larger databases and simultaneous writes need separate testing.
+
 The embedded measurement includes the database process memory. The external measurement excludes PostgreSQL memory. Prefer external PostgreSQL for large libraries. Before refreshing planner statistics, the embedded search p95 was 168 ms. Query plans showed that the initial search scanned the owner's rows. Running ANALYZE after large imports enabled the text index.
 
 Section 24 targets local search below 100 ms. Measure concurrent refresh, general text queries, guide navigation, startup and playback on representative hardware before claiming that target.

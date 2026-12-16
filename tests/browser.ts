@@ -11,7 +11,7 @@ import { token } from "../server/security.ts";
 
 const web = await mkdtemp(join(tmpdir(), "nuvora-web-"));
 const db = await connect();
-const app = await createApp(db, { key: token(), web });
+const app = await createApp(db, { key: token(), web, home: web });
 const browser = await chromium.launch({
   channel: process.env.NUVORA_BROWSER || "chrome",
   headless: true,
@@ -533,7 +533,38 @@ try {
   await templates.getByLabel("Close templates").click();
   await admin.getByRole("button", { name: "Clear filters" }).click();
   await admin.getByText("15 accounts", { exact: true }).waitFor();
+  await admin.route(
+    "**/api/overview",
+    (route) => route.fulfill({ status: 503, json: { error: "Statistics unavailable" } }),
+    { times: 1 },
+  );
+  await admin.getByRole("button", { name: "Overview", exact: true }).click();
+  const overview = admin.getByRole("dialog", { name: "Server overview" });
+  await overview.getByRole("button", { name: "Retry" }).click();
+  const count = overview.locator("dl > div").filter({ hasText: "Accounts" }).locator("dd");
+  await count.getByText("15", { exact: true }).waitFor();
+  assert.ok(await overview.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth));
+  await capture(admin, "overview-mobile");
+  await overview.getByText("Radio", { exact: true }).scrollIntoViewIfNeeded();
+  await capture(admin, "overview-library");
+  await admin.keyboard.press("Escape");
+  await admin.getByRole("button", { name: "Overview", exact: true }).click();
+  await count.getByText("15", { exact: true }).waitFor();
+  assert.equal(await overview.evaluate((dialog) => dialog.scrollTop), 0);
+  await admin.route(
+    "**/api/overview",
+    (route) => route.fulfill({ status: 503, json: { error: "Statistics unavailable" } }),
+    { times: 1 },
+  );
+  await overview.getByRole("button", { name: "Refresh" }).click();
+  await overview.getByText(/Showing previous readings/).waitFor();
+  assert.equal(await count.innerText(), "15");
+  await db.query("INSERT INTO accounts(username,password) VALUES('team_22','unused')");
+  await overview.getByRole("button", { name: "Retry" }).click();
+  await count.getByText("16", { exact: true }).waitFor();
   await admin.setViewportSize({ width: 1280, height: 800 });
+  await capture(admin, "overview");
+  await overview.getByLabel("Close overview").click();
   await capture(admin, "directory");
   await first.getByLabel("Close appearance").click();
   await first.getByRole("button", { name: "Sign out", exact: true }).click();
@@ -541,7 +572,7 @@ try {
   assert.ok(!(await context.cookies()).some((c) => c.name.startsWith("nuvora")));
   assert.deepEqual(errors, []);
   console.log(
-    "Verified administrator setup, manual and QR pairing, account policy, import, filtering, favorites, HLS and WebM decode and resume across two browser profiles, password reset, member device revocation, audit history, template application and sign-in.",
+    "Verified administrator setup, manual and QR pairing, account policy, import, filtering, favorites, HLS and WebM decode and resume across two browser profiles, password reset, member device revocation, audit history, template application, account search, server statistics and sign-in.",
   );
 } finally {
   await browser.close();

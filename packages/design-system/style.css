@@ -701,3 +701,53 @@ form select,
   opacity: 1;
   cursor: default;
 }
+.overview {
+  width: min(94vw, 680px);
+}
+.overview h3 {
+  font-size: 1rem;
+  margin: 20px 0 8px;
+}
+.overview p {
+  font-size: 0.9rem;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 0 6px;
+  padding: 14px;
+  gap: 12px;
+  background: var(--raised);
+  border-radius: var(--radius);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.metrics dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.metrics dd {
+  margin: 3px 0 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dashboard-heading .template-actions > button {
+    padding-inline: 6px;
+  }
+  .overview {
+    padding: 16px;
+  }
+}
+@media (max-width: 460px) {
+  .dashboard-heading .template-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .dashboard-heading .template-actions > button svg {
+    display: none;
+  }
+}
