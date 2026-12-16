@@ -8,6 +8,10 @@
 | Apple | SwiftUI and AVPlayer sources plus XcodeGen targets | Xcode builds, signing, iPhone, iPad and Apple TV tests |
 | Server | Linux x86_64 API tests on PGlite and PostgreSQL 18.7 | ARM64, power-loss recovery and representative NAS load |
 
+## Browser QR pairing
+
+Use an HTTPS origin reachable from both devices. Scan the code from **Devices → Pair a device** in a signed-out browser on a phone. Check the server and username, cancel, then scan again and confirm. Verify that a second signed-out browser cannot reuse it. Automated Chrome checks decode the actual canvas. Phone cameras and mobile browser handoff still require hardware testing.
+
 ## Android
 
 Install JDK 17, Android SDK 36 and Build Tools 36.0.0. Set `ANDROID_HOME`. In `apps/android` run `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`. Override the development identifier with `-PnuvoraId=org.example.nuvora`. Run `npm run test:android` at the repository root with Node 24, npm dependencies and OpenSSL installed. This runs the separate server test with a temporary HTTPS origin, disposable accounts and a software AES key.

@@ -1,4 +1,5 @@
 import { MonitorSmartphone, X } from "lucide-react";
+import { QRCodeCanvas } from "qrcode.react";
 import { useEffect, useRef, useState } from "react";
 import type { Account } from "../../core/media.ts";
 import { api, message } from "../../packages/api/client.ts";
@@ -22,12 +23,24 @@ function PairCode() {
   }, [code]);
   return (
     <>
-      <p>Enter the code on your other device to sign in to this account. Keep it private.</p>
+      <p>
+        {["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)
+          ? "This address only works on this computer. For phone pairing, open Nuvora at an HTTPS address both devices can reach."
+          : "Scan with your other device’s camera or enter the code manually. Keep both private."}
+      </p>
       {code ? (
-        <>
+        <div className="pair-code">
+          <QRCodeCanvas
+            value={`${location.origin}/#pair=${code}`}
+            size={216}
+            style={{ height: "auto" }}
+            level="M"
+            marginSize={4}
+            title="Pair this account in another browser"
+          />
           <output>{code}</output>
-          <p>Valid once for two minutes.</p>
-        </>
+          <small>Valid once for two minutes.</small>
+        </div>
       ) : (
         <button
           type="button"

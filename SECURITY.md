@@ -10,6 +10,8 @@ Android encrypts the server origin and both session cookies with an Android Keys
 
 The installation identifier only selects a theme within an authenticated account. Keep `X-Nuvora-Installation` out of logs. Clearing browser storage or Android app data creates a new identifier at the next login. A Dashboard theme reset clears saved choices even for signed-out installations.
 
+Keep pairing codes, QR images and scanned links private. Use a trusted scanner and verify the server address and account before confirming. Avoid shared clipboard history, screenshots and request body logging. If someone else sees a code, generate a replacement and check Devices for unfamiliar sessions.
+
 A device entry represents one session. Match the device number and sign-in time with the member. Device descriptions come from the client. If the member’s password is compromised, reset it to sign out all devices.
 
 Treat server shell and database write access as owner-level privileges. The [local owner recovery command](docs/deployment.md#recover-the-owner-password) uses that access. No HTTP route or setup code can trigger it. Restrict access to deployment credentials, database files, backups and the container runtime.

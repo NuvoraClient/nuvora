@@ -101,5 +101,13 @@ export function sessions(db: Database, secure: boolean) {
     reply.clearCookie("nuvora", { ...policy, path: "/" });
     reply.clearCookie(refreshCookie, { ...policy, path: "/api" });
   }
-  return { issue, rotate, logout };
+  async function active(req: FastifyRequest) {
+    if (!req.cookies.nuvora && !req.cookies[refreshCookie]) return false;
+    const rows = await db.query(
+      "SELECT 1 FROM sessions WHERE expires>now() AND (digest=$1 OR refresh_digest=$2)",
+      [session(req), refreshDigest(req)],
+    );
+    return rows.length > 0;
+  }
+  return { issue, rotate, logout, active };
 }

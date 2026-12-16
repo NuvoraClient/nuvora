@@ -16,6 +16,10 @@ Stream M3U input into bounded batches. Deduplicate within an owner, retain exist
 
 Reset a member password, revoke sessions and write the audit event in one transaction. Cascading deletes invalidate pairing codes. Login and pairing recheck the account hash under a [shared row lock](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS) during session creation. This prevents a login verified before the reset from creating a usable session afterward.
 
+## Browser QR pairing
+
+The issuing browser renders a local QR code for its own origin using `qrcode.react`. A [URI fragment](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment) carries the same one-time code used for manual pairing. The receiving browser [replaces the history entry](https://developer.mozilla.org/en-US/docs/Web/API/History/replaceState), previews the issuing username through a rate-limited POST and waits for confirmation. The server checks the confirmed username during atomic redemption. It refuses to replace an active session. Android uses manual entry. The browser test decodes canvas pixels with an independent library.
+
 ## Device sessions
 
 Keep the device ID stable across rotation. Migration 4 separates access expiry from the 12-hour session deadline and links used refresh digests to the device. Use a conditional update and a second statement at READ COMMITTED to detect concurrent reuse. Commit revocation before returning a rejection. This follows the replay handling in [RFC 9700 section 4.14](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14).

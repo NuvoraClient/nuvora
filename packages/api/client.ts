@@ -9,7 +9,7 @@ export class ApiError extends Error {
 // Never resubmit a pending change to a different account after a tab switch.
 let account: number | undefined;
 let renewal: Promise<boolean> | undefined;
-const sessionChanges = ["login", "pairing/redeem", "logout"];
+const sessionChanges = ["login", "pairing/preview", "pairing/redeem", "logout"];
 
 function installation() {
   const name = "nuvora.installation";

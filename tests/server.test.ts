@@ -80,7 +80,17 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       const stale = await pair();
       const fresh = await pair();
       await api("POST", "pairing/redeem", 401, "", stale);
-      const accepted = await api("POST", "pairing/redeem", 200, "", fresh);
+      await api("POST", "pairing/preview", 401, "", stale);
+      const preview = await api("POST", "pairing/preview", 200, "", fresh);
+      assert.deepEqual(preview.json(), { username: user.username });
+      assert.equal(preview.cookies.length, 0);
+      await api("POST", "pairing/redeem", 409, owner, fresh);
+      await api("POST", "pairing/redeem", 401, "", { ...fresh, username: "other" });
+      const accepted = await api("POST", "pairing/redeem", 200, "", {
+        ...fresh,
+        username: user.username,
+      });
+      await api("POST", "pairing/preview", 401, "", fresh);
       await api("POST", "pairing/redeem", 401, "", fresh);
       const paired = `nuvora=${accepted.cookies[0]?.value}`;
       assert.equal((await api("GET", "me", 200, paired)).json().id, user.id);
@@ -94,6 +104,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       await api("GET", "me", 401, paired);
       const expired = await pair();
       await db.query("UPDATE pairing SET expires=now()-interval '1 minute'");
+      await api("POST", "pairing/preview", 401, "", expired);
       await api("POST", "pairing/redeem", 401, "", expired);
     },
   );

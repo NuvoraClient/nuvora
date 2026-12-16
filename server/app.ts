@@ -144,17 +144,33 @@ export async function createApp(
     if (!inserted.length) throw new Failure(401, "Sign in to continue");
     return { code };
   });
+  const validPair = `p.digest=$1 AND p.issuer=s.id AND s.account=a.id AND NOT a.disabled
+    AND s.expires>now() AND p.expires>now()`;
+  app.post(
+    "/api/pairing/preview",
+    { config: authLimit, schema: body(contract.pairing) },
+    async (req) => {
+      const { code } = contract.pairing.parse(req.body);
+      const [account] = await db.query(
+        `SELECT a.username FROM pairing p,sessions s,accounts a WHERE ${validPair}`,
+        [digest(code.toUpperCase())],
+      );
+      if (!account) throw new Failure(401, "Invalid or expired pairing code");
+      return account;
+    },
+  );
   app.post(
     "/api/pairing/redeem",
-    { config: authLimit, schema: body(contract.pairing) },
+    { config: authLimit, schema: body(contract.redemption) },
     async (req, reply) => {
-      const code = contract.pairing.parse(req.body).code.toUpperCase();
+      if (await devices.active(req))
+        throw new Failure(409, "Already signed in. Reload to continue with your account.");
+      const { code, username } = contract.redemption.parse(req.body);
       const [user] = await db.query<Account & { password: string }>(
         `DELETE FROM pairing p USING sessions s,accounts a
-      WHERE p.digest=$1 AND p.issuer=s.id AND s.account=a.id AND NOT a.disabled
-      AND s.expires>now() AND p.expires>now()
-      RETURNING a.${accountFields},a.password`,
-        [digest(code)],
+         WHERE ${validPair} AND ($2::text IS NULL OR a.username=$2)
+         RETURNING a.${accountFields},a.password`,
+        [digest(code.toUpperCase()), username ?? null],
       );
       if (!user) throw new Failure(401, "Invalid or expired pairing code");
       return issue(req, reply, user);

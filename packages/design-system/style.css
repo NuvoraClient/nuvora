@@ -404,6 +404,20 @@ dialog::backdrop {
 .device-info small {
   overflow-wrap: anywhere;
 }
+.pair-code {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding-block: 16px;
+  border-bottom: 1px solid var(--edge);
+}
+.pair-code canvas {
+  max-width: 100%;
+  aspect-ratio: 1;
+}
+.signin strong {
+  overflow-wrap: anywhere;
+}
 output {
   color: var(--highlight);
   font: 600 1.5rem monospace;

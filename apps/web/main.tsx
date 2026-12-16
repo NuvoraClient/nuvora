@@ -8,6 +8,7 @@ import { Appearance } from "./appearance.tsx";
 import { Credentials } from "./credentials.tsx";
 import { Devices, PairLogin } from "./devices.tsx";
 import { Library } from "./library.tsx";
+import { readPairingLink, ScannedPair } from "./scanned-pair.tsx";
 import "../../packages/design-system/style.css";
 
 type Status = { setupRequired: boolean; codeRequired: boolean };
@@ -20,12 +21,22 @@ function Brand() {
   );
 }
 function App() {
+  const [pairing, setPairing] = useState<string>();
   const [user, setUser] = useState<Account>();
   const userId = user?.id;
   useEffect(() => {
     document.documentElement.dataset.theme = user?.theme ?? "dark";
   }, [user?.theme]);
   const [status, setStatus] = useState<Status>();
+  useEffect(() => {
+    function scan() {
+      const code = readPairingLink();
+      if (code && !userId && !status?.setupRequired) setPairing(code);
+    }
+    scan();
+    window.addEventListener("hashchange", scan);
+    return () => window.removeEventListener("hashchange", scan);
+  }, [status, userId]);
   const [error, setError] = useState("");
   const [dashboard, setDashboard] = useState(false);
   useEffect(() => {
@@ -35,9 +46,11 @@ function App() {
         if (!result.setupRequired)
           try {
             setUser(await api<Account>("me"));
+            setPairing(undefined);
           } catch (e) {
             if (!(e instanceof ApiError && e.status === 401)) throw e;
           }
+        if (result.setupRequired) setPairing(undefined);
         setStatus(result);
       } catch (e) {
         setError(message(e));
@@ -93,25 +106,38 @@ function App() {
         <main>
           <Brand />
           <div className="signin">
-            <h1>{setup ? "Set up Nuvora" : "Welcome back"}</h1>
-            <p>
-              {setup
-                ? "Create the administrator account for this server."
-                : "Sign in to your media library."}
-            </p>
-            <Credentials
-              action={setup ? "Create administrator" : "Sign in"}
-              code={setup && status.codeRequired}
-              submit={async (fields) => {
-                const { username, password } = fields;
-                if (setup) {
-                  await api("setup", "POST", fields);
-                  setStatus({ ...status, setupRequired: false });
-                }
-                setUser(await api<Account>("login", "POST", { username, password }));
-              }}
-            />
-            {!setup && <PairLogin signIn={setUser} />}
+            {pairing ? (
+              <ScannedPair
+                key={pairing}
+                code={pairing}
+                finish={(account) => {
+                  setPairing(undefined);
+                  setUser(account);
+                }}
+              />
+            ) : (
+              <>
+                <h1>{setup ? "Set up Nuvora" : "Welcome back"}</h1>
+                <p>
+                  {setup
+                    ? "Create the administrator account for this server."
+                    : "Sign in to your media library."}
+                </p>
+                <Credentials
+                  action={setup ? "Create administrator" : "Sign in"}
+                  code={setup && status.codeRequired}
+                  submit={async (fields) => {
+                    const { username, password } = fields;
+                    if (setup) {
+                      await api("setup", "POST", fields);
+                      setStatus({ ...status, setupRequired: false });
+                    }
+                    setUser(await api<Account>("login", "POST", { username, password }));
+                  }}
+                />
+                {!setup && <PairLogin signIn={setUser} />}
+              </>
+            )}
           </div>
           <footer>Your entertainment. Your universe.</footer>
         </main>

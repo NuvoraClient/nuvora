@@ -94,8 +94,14 @@ Dashboard now lists sessions for each regular member. Revoking a session also in
 
 All 28 repository tests, 18 PostgreSQL 18.7 server checks and Chrome passed. Verified denial for members and wrong account IDs, audit content, unaffected sessions and revocation. Chrome exercised retry, cancellation, confirmation, the empty list and sign-in after revocation at 375 pixels.
 
+## Phase 2 · Browser QR pairing
+
+Browser pairing now offers a locally generated QR code alongside manual entry. A signed-out browser previews the issuing account and asks for confirmation. Existing sessions stay intact.
+
+All 28 repository tests, 18 PostgreSQL 18.7 server checks and the Android HTTPS contract test passed. Chrome decoded actual QR pixels, checked URL cleanup, cancellation, confirmation, replay and an already signed-in browser. Reviewed the 375-pixel confirmation screen. Physical phone camera handoff remains unverified.
+
 ## Resume here
 
-1. Continue Phase 2 with QR pairing. Verify single-use redemption, expiry and explicit confirmation. Keep configuration import and export unavailable to regular managed users.
+1. Continue Phase 2 with an administrator audit log view. Show the actor and affected account, protect administrator-only access and test redaction. Keep configuration import and export unavailable to regular managed users.
 
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

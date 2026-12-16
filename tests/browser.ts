@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import jsQR from "jsqr";
 import { chromium, type Page } from "playwright";
 import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
@@ -288,12 +289,66 @@ try {
   await first.getByLabel("Password", { exact: true }).fill(nextPassword);
   await first.getByRole("button", { name: "Sign in", exact: true }).click();
   await first.getByText("Test pattern", { exact: true }).waitFor();
+  await first.getByRole("button", { name: "Devices", exact: true }).click();
+  await first.getByText("Pair a device", { exact: true }).click();
+  const canvas = first.locator(".pair-code canvas");
+  await canvas.waitFor();
+  const bounds = await canvas.boundingBox();
+  assert.ok(bounds && bounds.width >= 180 && bounds.width === bounds.height);
+  const pixels = await canvas.evaluate((el: HTMLCanvasElement) => {
+    const { width, height } = el;
+    const frame = el.getContext("2d")?.getImageData(0, 0, width, height);
+    if (!frame) throw new Error("Missing QR image");
+    return { width, height, data: Array.from(frame.data) };
+  });
+  const result = jsQR.default(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height);
+  assert.ok(result);
+  const link = result.data;
+  const manual = await first.locator("output").innerText();
+  assert.ok(link === `${url}/#pair=${manual}`);
+  await first.getByLabel("Close", { exact: true }).click();
+
+  const activeTab = await admin.context().newPage();
+  activeTab.setDefaultTimeout(7500);
+  await activeTab.goto(link);
+  await activeTab.getByRole("button", { name: "Dashboard" }).waitFor();
+  assert.equal(new URL(activeTab.url()).hash, "");
+  await activeTab.close();
+
+  const target = await browser.newPage({ viewport: { width: 375, height: 720 } });
+  target.setDefaultTimeout(7500);
+  target.on("pageerror", (e) => errors.push(e.message));
+  let attempts = 0;
+  let leaked = false;
+  target.on("request", (r) => {
+    if (r.url().endsWith("/pairing/redeem")) attempts++;
+    if (r.url().includes(manual)) leaked = true;
+  });
+  await target.goto(link);
+  await target.getByText("viewer", { exact: true }).waitFor();
+  assert.equal(new URL(target.url()).hash, "");
+  assert.equal(attempts, 0);
+  assert.equal((await target.context().cookies()).length, 0);
+  await capture(target, "confirm-qr");
+  await target.getByRole("button", { name: "Back to sign-in" }).click();
+  await target.getByText("Welcome back").waitFor();
+  await target.goto(link);
+  await target.getByRole("button", { name: "Confirm sign-in" }).click();
+  await target.getByText("Test pattern", { exact: true }).waitFor();
+  assert.equal(attempts, 1);
+  assert.equal(leaked, false);
+  await target.getByRole("button", { name: "Sign out", exact: true }).click();
+  await target.getByText("Welcome back").waitFor();
+  await target.goto(link);
+  await target.getByText("Invalid or expired pairing code").waitFor();
+  assert.equal(attempts, 1);
+  await target.close();
   await first.getByRole("button", { name: "Sign out", exact: true }).click();
   await first.getByText("Welcome back", { exact: true }).waitFor();
   assert.ok(!(await context.cookies()).some((c) => c.name.startsWith("nuvora")));
   assert.deepEqual(errors, []);
   console.log(
-    "Verified administrator setup, account policy, import, filtering, favorites, HLS and WebM decode and resume across two browser profiles, password reset, member device revocation and sign-in.",
+    "Verified administrator setup, manual and QR pairing, account policy, import, filtering, favorites, HLS and WebM decode and resume across two browser profiles, password reset, member device revocation and sign-in.",
   );
 } finally {
   await browser.close();

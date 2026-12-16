@@ -28,6 +28,7 @@ export const schema = (type: z.ZodType) => {
   return rest;
 };
 export const pairing = z.strictObject({ code: z.string().regex(/^[A-Fa-f0-9]{12}$/) });
+export const redemption = pairing.extend({ username: credentials.shape.username.optional() });
 export const appearance = z.strictObject({ theme: z.enum(themes).nullable() });
 export const defaultAppearance = z.strictObject({ defaultTheme: z.enum(themes) });
 export const appearancePolicy = z.strictObject({ lockedTheme: z.enum(themes).nullable() });

@@ -20,3 +20,4 @@
 - Added a server default theme, browser and Android inheritance controls and a confirmed administrator reset for a member’s theme.
 - Added Dashboard appearance groups and independent browser and Android device themes. Administrator locks and resets cover all devices.
 - Added active member sessions and audited single-device revocation to the Dashboard.
+- Added locally generated browser QR pairing with account preview, explicit confirmation and protection against replacing an active session.
