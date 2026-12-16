@@ -26,7 +26,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     await rm(dir, { recursive: true, force: true });
   });
   async function api(
-    method: "POST" | "GET" | "PUT",
+    method: "POST" | "GET" | "PUT" | "DELETE",
     path: string,
     expected: number,
     cookie = "",
@@ -69,6 +69,31 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   const policy = `users/${user.id}`;
   await api("GET", "users", 403, client);
   await api("PUT", policy, 403, client, { canImport: true, disabled: false });
+  await t.test(
+    "pairing codes expire, are single-use, and grant only the issuer account",
+    async () => {
+      await api("POST", "pairing", 401);
+      const pair = async () => (await api("POST", "pairing", 200, client)).json();
+      const stale = await pair();
+      const fresh = await pair();
+      await api("POST", "pairing/redeem", 401, "", stale);
+      const accepted = await api("POST", "pairing/redeem", 200, "", fresh);
+      await api("POST", "pairing/redeem", 401, "", fresh);
+      const paired = `nuvora=${accepted.cookies[0]?.value}`;
+      assert.equal((await api("GET", "me", 200, paired)).json().id, user.id);
+      await api("GET", "users", 403, paired);
+      const active = (await api("GET", "devices", 200, paired))
+        .json()
+        .find((d: { current: boolean }) => d.current);
+      const path = `devices/${active.id}`;
+      await api("DELETE", path, 404, owner);
+      await api("DELETE", path, 204, client);
+      await api("GET", "me", 401, paired);
+      const expired = await pair();
+      await db.query("UPDATE pairing SET expires=now()-interval '1 minute'");
+      await api("POST", "pairing/redeem", 401, "", expired);
+    },
+  );
   const playlist =
     '#EXTM3U\n#EXTINF:-1 group-title="News",Live station\nhttps://media.invalid/live\n#EXTINF:30,Demo movie\nhttps://media.invalid/demo.mp4?secret=hidden\nftp://bad.test';
   let media = "";

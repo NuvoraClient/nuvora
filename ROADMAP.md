@@ -21,3 +21,5 @@ Before broadening provider coverage, test section 31 end to end. Start a server,
 
 
 The section 31 workflow passed in Chrome using synthetic media. Linux container restart and Android compilation passed. Apple compilation, device tests and client integration remain open. Phases 1–10 remain open.
+
+Phase 2 now supports one-time code pairing and revocation. QR pairing, recovery, refresh rotation and full settings precedence remain open.

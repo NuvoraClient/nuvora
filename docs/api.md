@@ -10,3 +10,9 @@ Run the built server from the repository root. Read the generated request schema
 - `GET /media/{id}` returns the private playback URL, seconds and revision. Save `{ "seconds": 42, "revision": 0 }` to `PUT /media/{id}/progress`. Keep the returned revision for the next update. On 409 reopen the item before writing. `PUT /media/{id}/favorite` accepts a boolean `favorite`.
 
 Errors carry an `error` string. Expect 401 on expiry, 403 on policy denial, 422 on invalid playlists and 429 on repeated login attempts.
+
+## Nuvora Connect
+
+Use authenticated `POST /pairing` to replace the current session’s pending code. Submit the returned 12-character hex code in the JSON field `code` to `POST /pairing/redeem` from the target browser within two minutes. Redemption consumes the code atomically. Treat codes as passwords. Signing out invalidates codes still pending for the session.
+
+Use `GET /devices` for current-account sessions, then `DELETE /devices/{id}` for another device. Sign out locally with `POST /logout`. User-agent strings are untrusted display metadata.

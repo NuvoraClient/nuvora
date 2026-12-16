@@ -10,7 +10,7 @@ The standalone CLI and streaming M3U parser passed `npm run check` on Linux with
 
 ## Connected server
 
-Six server assertions and subtests passed against embedded PostgreSQL and a disposable PostgreSQL 18.7 Linux instance. Coverage includes migrations and reopen, session revocation, administrator permissions, batched import, pagination, encrypted URLs, favorites and stale progress rejection. The API has fixed-lifetime cookies. Refresh rotation, device pairing, recovery and comprehensive settings remain open.
+Seven server assertions and subtests passed against embedded PostgreSQL and a disposable PostgreSQL 18.7 Linux instance. Coverage includes migrations and reopen, session revocation, administrator permissions, batched import, pagination, encrypted URLs, favorites and stale progress rejection. The API has fixed-lifetime cookies. Refresh rotation, QR pairing, recovery and comprehensive settings remain open.
 
 ## Browser workflow
 
@@ -22,4 +22,6 @@ Built the Linux x86_64 image using Podman. Docker Compose with the Podman API an
 
 The pinned Android wrapper built the debug APK and ran lint with zero errors and four version advisories (target SDK, Gradle, plugin and AndroidX Core). Device playback and TV navigation are untested. The Apple project YAML parses, but Swift compilation and playback need macOS. Remote CI has not run. See [platforms](docs/platforms.md).
 
-Next finish the provider boundaries and strengthen the server account workflow. Keep native testing on the roadmap.
+## Nuvora Connect
+
+The full check passed 13 tests. API checks on both database engines verified pairing expiration, single-use redemption and owner-scoped revocation. Chrome paired the second profile and confirmed it lost access after revocation. The Compose smoke test predates this migration. Next implement provider boundaries and verify a populated database upgrade.

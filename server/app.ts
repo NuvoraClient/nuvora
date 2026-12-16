@@ -2,7 +2,7 @@ import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import files from "@fastify/static";
 import swagger from "@fastify/swagger";
-import Fastify, { type FastifyRequest } from "fastify";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import type { Account } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database } from "../packages/database/index.ts";
@@ -70,7 +70,7 @@ export async function createApp(
   const session = (req: FastifyRequest) => digest(req.cookies.nuvora ?? "");
   async function current(req: FastifyRequest, admin = false) {
     const [user] = await db.query<Account>(
-      `SELECT ${accountFields} FROM accounts a JOIN sessions s ON a.id=s.account WHERE s.digest=$1 AND s.expires>now() AND NOT a.disabled`,
+      `SELECT a.id,username,admin,can_import AS "canImport",disabled FROM accounts a JOIN sessions s ON a.id=s.account WHERE s.digest=$1 AND s.expires>now() AND NOT a.disabled`,
       [session(req)],
     );
     if (!user) throw new Failure(401, "Sign in to continue");
@@ -111,22 +111,72 @@ export async function createApp(
       );
       if (!(await matches(password, user?.password)) || !user || user.disabled)
         throw new Failure(401, "Invalid username or password");
-      const value = token();
-      await db.query("DELETE FROM sessions WHERE expires<=now()");
-      await db.query("INSERT INTO sessions VALUES($1,$2,now()+interval '12 hours')", [
-        digest(value),
-        user.id,
-      ]);
-      reply.setCookie("nuvora", value, {
-        path: "/",
-        sameSite: "strict",
-        secure: options.secure ?? false,
-        httpOnly: true,
-        maxAge: 43200,
-      });
-      return { id: user.id, username: user.username, admin: user.admin, canImport: user.canImport };
+      return issue(req, reply, user);
     },
   );
+  async function issue(req: FastifyRequest, reply: FastifyReply, user: Account) {
+    const value = token();
+    const device = req.headers["user-agent"]?.slice(0, 160) || "Unknown device";
+    await db.query("DELETE FROM sessions WHERE expires<=now()");
+    const created = await db.query(
+      `INSERT INTO sessions(digest,account,expires,device)
+    SELECT $1,id,now()+interval '12 hours',$3 FROM accounts WHERE id=$2 AND NOT disabled RETURNING id`,
+      [digest(value), user.id, device],
+    );
+    if (!created.length) throw new Failure(401, "Account unavailable");
+    reply.setCookie("nuvora", value, {
+      path: "/",
+      sameSite: "strict",
+      secure: options.secure ?? false,
+      httpOnly: true,
+      maxAge: 43200,
+    });
+    return { id: user.id, username: user.username, admin: user.admin, canImport: user.canImport };
+  }
+  app.post("/api/pairing", { config: authLimit }, async (req) => {
+    await current(req);
+    const code = token().slice(0, 12).toUpperCase();
+    const inserted = await db.query(
+      `INSERT INTO pairing(digest,issuer,expires)
+      SELECT $1,id,now()+interval '2 minutes' FROM sessions WHERE digest=$2 AND expires>now()
+      ON CONFLICT(issuer) DO UPDATE SET digest=excluded.digest,expires=excluded.expires RETURNING issuer`,
+      [digest(code), session(req)],
+    );
+    if (!inserted.length) throw new Failure(401, "Sign in to continue");
+    return { code };
+  });
+  app.post(
+    "/api/pairing/redeem",
+    { config: authLimit, schema: body(contract.pairing) },
+    async (req, reply) => {
+      const code = contract.pairing.parse(req.body).code.toUpperCase();
+      const [user] = await db.query<Account>(
+        `DELETE FROM pairing p USING sessions s,accounts a
+      WHERE p.digest=$1 AND p.issuer=s.id AND s.account=a.id AND NOT a.disabled
+      AND s.expires>now() AND p.expires>now()
+      RETURNING a.id,a.username,a.admin,a.can_import AS "canImport"`,
+        [digest(code)],
+      );
+      if (!user) throw new Failure(401, "Invalid or expired pairing code");
+      return issue(req, reply, user);
+    },
+  );
+  app.get("/api/devices", async (req) => {
+    const user = await current(req);
+    return db.query(
+      "SELECT id,device,started,digest=$1 AS current FROM sessions WHERE account=$2 AND expires>now() ORDER BY started DESC",
+      [session(req), user.id],
+    );
+  });
+  app.delete("/api/devices/:id", { schema: { params } }, async (req, reply) => {
+    const user = await current(req);
+    const rows = await db.query(
+      "DELETE FROM sessions WHERE id=$1 AND account=$2 AND digest<>$3 RETURNING id",
+      [itemId(req), user.id, session(req)],
+    );
+    if (!rows.length) throw new Failure(404, "Device unavailable");
+    return reply.code(204).send();
+  });
   app.post("/api/logout", async (req, reply) => {
     await db.query("DELETE FROM sessions WHERE digest=$1", [session(req)]);
     return reply.clearCookie("nuvora", { path: "/" }).code(204).send();

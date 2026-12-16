@@ -21,3 +21,4 @@ export const schema = (type: z.ZodType) => {
   const { $schema, ...rest } = z.toJSONSchema(type, { target: "draft-7" });
   return rest;
 };
+export const pairing = z.strictObject({ code: z.string().regex(/^[A-Fa-f0-9]{12}$/) });

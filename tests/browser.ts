@@ -118,8 +118,14 @@ try {
   });
   await saved;
   await capture(first, "library");
+  await first.getByRole("button", { name: "Devices" }).click();
+  await first.getByText("Pair a device", { exact: true }).click();
+  const code = await first.locator("output").innerText();
+  await first.getByLabel("Close", { exact: true }).click();
   const second = await open(375);
-  await account(second, "viewer", "Sign in");
+  await second.getByText("Sign in with a pairing code", { exact: true }).click();
+  await second.getByLabel("Pairing code", { exact: true }).fill(code);
+  await second.getByRole("button", { name: "Connect", exact: true }).click();
   await second.getByText("Continue watching", { exact: true }).click();
   await second.getByText("Test pattern", { exact: true }).click();
   await second.waitForFunction(() => {
@@ -133,6 +139,12 @@ try {
   await second.getByText(/Imports managed/).waitFor();
   assert.equal(await second.getByLabel("Playlist file").count(), 0);
   await capture(second, "restricted");
+  await first.getByRole("button", { name: "Devices" }).click();
+  first.once("dialog", (dialog) => dialog.accept());
+  await first.getByText("Revoke", { exact: true }).click();
+  await first.getByText("Revoke", { exact: true }).waitFor({ state: "detached" });
+  await second.reload();
+  await second.getByText("Welcome back", { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log(
     "Verified administrator setup, account policy, import, filtering, favorites, HLS and WebM decode and resume across two browser profiles.",

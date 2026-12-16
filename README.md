@@ -25,3 +25,5 @@ Run `npm run e2e` after building with Chrome and FFmpeg (libvpx and libx264) ins
 ## Deployment and native players
 
 See [Compose setup and recovery](docs/deployment.md) and [platform builds and verification](docs/platforms.md). The Android and Apple applications are early direct-play clients. Use the browser for the connected library workflow.
+
+Pair without retyping your password by opening **Devices** on a signed-in browser and choosing **Pair a device**. On the other browser choose **Sign in with a pairing code**. Codes grant account access, expire after two minutes and work once. Reopen Devices to review and revoke sessions.

@@ -5,6 +5,7 @@ import type { Account } from "../../core/media.ts";
 import { ApiError, api, message } from "../../packages/api/client.ts";
 import { Dashboard } from "../admin-web/dashboard.tsx";
 import { Credentials } from "./credentials.tsx";
+import { Devices, PairLogin } from "./devices.tsx";
 import { Library } from "./library.tsx";
 import "../../packages/design-system/style.css";
 
@@ -102,6 +103,7 @@ function App() {
                 setUser(await api<Account>("login", "POST", { username, password }));
               }}
             />
+            {!setup && <PairLogin signIn={setUser} />}
           </div>
           <footer>Your entertainment. Your universe.</footer>
         </main>
@@ -113,6 +115,7 @@ function App() {
       <header>
         <Brand />
         <nav>
+          <Devices />
           {user.admin && (
             <button type="button" onClick={() => setDashboard(!dashboard)}>
               {dashboard ? <LibraryBig /> : <Users />}

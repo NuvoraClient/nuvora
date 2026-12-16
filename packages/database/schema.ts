@@ -36,4 +36,12 @@ CREATE INDEX library_page ON media(owner,id);
 CREATE INDEX library_kind ON media(owner,kind,id);
 CREATE INDEX library_favorites ON media(owner,id) WHERE favorite;
 CREATE INDEX library_text ON media USING gin(to_tsvector('simple',title || ' ' || category));`,
+  `ALTER TABLE sessions ADD COLUMN id serial UNIQUE;
+ALTER TABLE sessions ADD COLUMN started timestamptz NOT NULL DEFAULT now();
+ALTER TABLE sessions ADD COLUMN device text NOT NULL DEFAULT 'Browser';
+CREATE TABLE pairing (
+ digest text PRIMARY KEY,
+ issuer integer NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE,
+ expires timestamptz NOT NULL
+);`,
 ];

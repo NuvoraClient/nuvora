@@ -380,3 +380,35 @@ video {
     --speed: 0ms;
   }
 }
+dialog {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  width: min(92vw, 540px);
+  padding: 24px;
+}
+dialog::backdrop {
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+}
+dialog .user small {
+  overflow-wrap: anywhere;
+}
+output {
+  color: var(--highlight);
+  font: 600 1.5rem monospace;
+  letter-spacing: 0.08em;
+}
+details {
+  margin-top: 24px;
+}
+summary {
+  cursor: pointer;
+  color: var(--highlight);
+}
+@media (max-width: 440px) {
+  header .brand {
+    font-size: 0;
+    gap: 0;
+  }
+}
