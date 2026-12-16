@@ -68,7 +68,9 @@ class MainActivity : ComponentActivity() {
                 is Screen.ConfirmPair, Screen.CheckingCode -> model.dismissReview()
                 is Screen.Importing -> model.cancelImport()
                 is Screen.Home -> if (model.standalone) model.exitLocal() else finish()
-                is Screen.Problem -> if (model.standalone) model.reload() else finish()
+                is Screen.Timeline -> model.closeGuide()
+                Screen.Working -> if (model.inGuide) model.closeGuide() else finish()
+                is Screen.Problem -> if (model.inGuide) model.closeGuide() else if (model.standalone) model.reload() else finish()
                 is Screen.Playlists, is Screen.Imported, is Screen.Devices -> model.reload()
                 is Screen.Library -> model.libraryBack()
                 is Screen.Provider, is Screen.Connecting -> model.providerBack()
@@ -112,6 +114,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Pairing -> state.previous.member.theme
             is Screen.Issuing -> state.previous.member.theme
             is Screen.Home -> state.member.theme
+            is Screen.Timeline -> state.member.theme
             is Screen.Library -> state.member.theme
             is Screen.Devices -> state.member.theme
             is Screen.Playlists -> state.member.theme
@@ -123,6 +126,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Welcome -> screens.welcome(state.message)
             is Screen.ConfirmPair -> screens.confirmPair(state)
             is Screen.Home -> screens.home(state, design)
+            is Screen.Timeline -> screens.timeline(state, design)
             is Screen.Library -> screens.library(state, design)
             is Screen.Devices -> screens.devices(state, design)
             is Screen.Playlists -> screens.playlists(state, design)

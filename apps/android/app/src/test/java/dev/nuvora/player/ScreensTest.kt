@@ -14,6 +14,7 @@ import android.os.Looper
 import java.io.File
 import org.robolectric.annotation.GraphicsMode
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -404,6 +405,102 @@ class ScreensTest {
 
     @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneGuide() = checkGuide(false)
     @Test @Config(qualifiers="w960dp-h540dp-land-television") fun televisionGuide() = checkGuide(true)
+
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneTimeline() = checkTimeline(false)
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun televisionTimeline() = checkTimeline(true)
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun gridSwipesAndRemoteLoadOnlyAtTheEdges() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val pos = GuidePosition(playlist = 42, time = 1800000000)
+            val items = List(12) { Title(it + 1, "Channel $it", "", "live", 0.0, false) }
+            val state = Screen.Timeline(member, Page(items, 12), pos)
+            val reads = mutableListOf<GuidePosition>()
+            val grid = GuideGrid(Design(activity), state, { reads.add(it) }, { _, _ -> }, { _, _ -> })
+            grid.layout(0, 0, 350, 345)
+            fun swipe(x: Float, y: Float) {
+                val start = SystemClock.uptimeMillis()
+                val down = MotionEvent.obtain(start, start, MotionEvent.ACTION_DOWN, 200f, 160f, 0)
+                val up = MotionEvent.obtain(start, start + 100, MotionEvent.ACTION_UP, x, y, 0)
+                grid.dispatchTouchEvent(down)
+                grid.dispatchTouchEvent(up)
+                down.recycle()
+                up.recycle()
+            }
+            val left = pos.left
+            swipe(60f, 160f)
+            assertEquals(left + TICK, pos.left)
+            swipe(200f, 50f)
+            assertTrue(pos.first > 0)
+            assertTrue(reads.isEmpty())
+            fun key(code: Int) = grid.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+            repeat(items.lastIndex - pos.row) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            val next = reads.single()
+            assertEquals(GuideRequest(pos.start, 12, playlist = 42), next.request)
+            assertEquals(0, next.row)
+            assertEquals(11, next.page(null).row)
+            assertTrue(next.filter().favorites)
+            assertEquals(0, next.filter().request.after)
+            repeat(4) { key(KeyEvent.KEYCODE_DPAD_RIGHT) }
+            assertEquals(2, reads.size)
+            assertEquals(pos.start + GUIDE_WINDOW, reads.last().time)
+            assertEquals(pos.channel, reads.last().channel)
+        }
+    }
+
+    private fun checkTimeline(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val screens = Screens(activity, model) {}
+            val pos = GuidePosition()
+            val titles = listOf("Headlines", "Across Europe", "The forecast", "Night edition", "Top stories", "World news")
+            val groups = listOf("News", "Sport", "Travel", "Movies")
+            val names = listOf("World News", "Arena", "Discovery", "Cinema")
+            val items = List(12) { row ->
+                val shows = List(6) { i ->
+                    val start = pos.start + TICK * i
+                    Programme(start, start + TICK, titles[(i + row) % titles.size], "A journey through the Alps by train.")
+                }
+                Title(row + 1, names[row % 4], groups[row % 4], "live", 0.0, row == 0,
+                    guide = if (row == 2) emptyList() else shows)
+            }
+            val state = Screen.Timeline(member, Page(items, 12), pos)
+            val root = screens.timeline(state, Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            fun idle() = shadowOf(Looper.getMainLooper()).idle()
+            idle()
+            val grid = root.descendants.filterIsInstance<GuideGrid>().single()
+            fun key(code: Int) = grid.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+            if (tv) assertTrue(grid.hasFocus())
+            capture(root, if (tv) "timeline-tv" else "timeline-phone")
+            assertTrue(grid.contentDescription.contains("Across Europe"))
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            assertTrue(grid.contentDescription.contains("The forecast"))
+            val time = pos.time
+            repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            assertTrue(grid.contentDescription.contains("No guide information"))
+            assertEquals(time, pos.time)
+            repeat(9) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            assertEquals(11, pos.row)
+            assertTrue(pos.first > 0)
+            repeat(11) { key(KeyEvent.KEYCODE_DPAD_UP) }
+            grid.performClick()
+            idle()
+            val details = ShadowAlertDialog.getLatestAlertDialog().window!!.decorView as ViewGroup
+            assertTrue(details.descendants.filterIsInstance<TextView>().any { it.text == "The forecast" })
+            assertTrue(details.button("Watch live").isEnabled)
+            if (tv) assertTrue(details.button("Watch live").hasFocus())
+            screens.dismissDialog()
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            assertTrue(grid.contentDescription.contains("Across Europe"))
+            root.descendants.filterIsInstance<Button>().first { it.text.contains(" ") && it.text != "Favorites" }.performClick()
+            assertEquals(15, ShadowAlertDialog.getLatestAlertDialog().listView.count)
+            screens.dismissDialog()
+        }
+    }
 
     private fun checkPlaylists(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->

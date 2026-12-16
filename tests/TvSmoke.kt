@@ -188,12 +188,41 @@ class TvSmoke : Instrumentation() {
             val labels = root.descendants.filterIsInstance<android.widget.TextView>().map { it.text.toString() }.toList()
             activity.currentFocus is ListView && labels.any { it.endsWith("Evening news") } && labels.any { it.endsWith("Weather") }
         }
+        key(KeyEvent.KEYCODE_BACK)
+        await("back to playlists from channel list") { model.screen.value is Screen.Playlists }
+        ui { model.openGuide(saved) }
+        fun selected(title: String) = activity.currentFocus is GuideGrid &&
+            activity.currentFocus?.contentDescription.toString().contains(title)
+        await("guide opens on current programme") { selected("Evening news") }
+        val today = (model.screen.value as Screen.Timeline).position.time
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        await("day control focused") { activity.currentFocus is Button }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("day choices") { !activity.hasWindowFocus() }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("tomorrow's guide") {
+            selected("No guide information") && (model.screen.value as Screen.Timeline).position.time == guideDays(today)[8]
+        }
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        select(R.string.guide_now)
+        await("jump to now") { selected("Evening news") }
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        await("guide moves to next programme") { selected("Weather") }
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        await("guide moves back") { selected("Evening news") }
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        val selectedTime = (model.screen.value as Screen.Timeline).position.time
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("guide channel actions") { !activity.hasWindowFocus() }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         frames("portal guide channel playback")
         key(KeyEvent.KEYCODE_BACK)
-        await("back to guide") { (model.screen.value as? Screen.Library)?.filter?.playlist == saved.id }
+        await("guide restores channel, time and focus") {
+            val position = (model.screen.value as? Screen.Timeline)?.position
+            selected("Weather") && position?.playlist == saved.id && position.time == selectedTime
+        }
         key(KeyEvent.KEYCODE_BACK)
         await("back to sources") { model.screen.value is Screen.Playlists }
         ui { model.changePlaylist(saved, null, false) }

@@ -32,6 +32,13 @@ export const filters = z.strictObject({
   q: z.string().max(120).optional(),
   after: z.int().nonnegative().max(2147483647).optional(),
 });
+export const guideWindow = filters.pick({ playlist: true, after: true }).extend({
+  start: z
+    .int()
+    .min(0)
+    .max(253402300799 - 10800),
+  favorites: z.boolean().optional(),
+});
 export const schema = (type: z.ZodType) => {
   const { $schema, ...rest } = z.toJSONSchema(type, { target: "draft-7" });
   return rest;

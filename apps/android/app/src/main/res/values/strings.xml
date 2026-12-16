@@ -169,6 +169,13 @@
     <string name="guide_loading">Matching programmes to live channels…</string>
     <string name="guide_summary">Programmes saved · %1$d. Unmatched or duplicate · %2$d.</string>
     <string name="guide_error">Could not import the TV guide. Check the source, start and stop times, and matching channel IDs.</string>
+    <string name="tv_guide">TV guide</string>
+    <string name="watch_live">Watch live</string>
+    <string name="guide_day">Choose a day</string>
+    <string name="more_listings">More listings</string>
+    <string name="guide_channels">Channels</string>
+    <string name="guide_empty">No live channels. Add or enable a playlist with live TV.</string>
+    <string name="guide_no_favorites">No favorite channels. Turn off Favorites to see all channels.</string>
     <string name="guide_now">Now</string>
     <string name="guide_next">Next</string>
     <string name="guide_missing">No guide information</string>

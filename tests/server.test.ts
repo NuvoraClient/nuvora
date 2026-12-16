@@ -384,6 +384,44 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       });
       await api("PUT", guide(a), 409, client, feed);
       assert.equal(await listings(b), undefined);
+      const window = async (id: number, start = now) =>
+        (await api("GET", `guide?playlist=${id}&start=${start}`, 200, client)).json().items;
+      const channel = (await window(a))[0];
+      assert.deepEqual((await window(b))[0].guide, []);
+      assert.deepEqual(
+        (
+          await api("GET", `guide?start=${now}&after=${channel.id}&playlist=${a}`, 200, client)
+        ).json(),
+        { items: [], next: null },
+      );
+      assert.deepEqual(
+        (await window(a, now + 300))[0].guide.map((g: { title: string }) => g.title),
+        ["Later"],
+      );
+      assert.deepEqual((await window(a, now - 900 - 10800))[0].guide, []);
+      assert.equal((await window(a, now - 900))[0].guide.length, 3);
+      assert.deepEqual(
+        (await api("GET", `guide?start=${now}&playlist=${a}`, 200, owner)).json().items,
+        [],
+      );
+      assert.deepEqual(
+        (await api("GET", `guide?start=${now}&playlist=${a}&favorites=true`, 200, client)).json()
+          .items,
+        [],
+      );
+      await api("PUT", `media/${channel.id}/favorite`, 200, client, { favorite: true });
+      const favorites = (
+        await api("GET", `guide?start=${now}&playlist=${a}&favorites=true`, 200, client)
+      ).json();
+      assert.deepEqual(favorites.items, [{ ...channel, favorite: true }]);
+      for (const query of [
+        "",
+        "start=-1",
+        "start=1&after=-1",
+        "start=1&favorites=no",
+        "start=253402300799",
+      ])
+        await api("GET", `guide?${query}`, 400, client);
       assert.deepEqual(
         await listings(a),
         [current, future].map((line) => {
@@ -414,6 +452,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
         revision: 2,
       });
       assert.equal(await listings(a), undefined);
+      assert.deepEqual(await window(a), []);
       assert.match((await api("GET", "library?q=GuideStation", 200, client)).body, /Alternate/);
       await api("DELETE", `playlists/${a}`, 200, client, { revision: 3 });
       await api("DELETE", `playlists/${b}`, 200, client, { revision: 2 });

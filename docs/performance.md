@@ -18,6 +18,14 @@ The embedded measurement includes the database process memory. The external meas
 
 Section 24 targets local search below 100 ms. Measure concurrent refresh, general text queries, guide navigation, startup and playback on representative hardware before claiming that target.
 
+## Multi-day guide
+
+Run `node tests/guide-benchmark.ts` with `NUVORA_TEST_DATABASE_URL` pointing to an empty disposable PostgreSQL database. The test imports 4,000 channels and generates 2,016,000 half-hour programmes covering 10½ days. It makes 50 authenticated in-process requests at different channel and time offsets and verifies 12 channels and six programmes per channel on each page.
+
+One PostgreSQL run measured a 4.05 ms median and 6.28 ms p95. The largest response was 7,535 bytes with short synthetic titles and descriptions. These timings exclude the network and Android rendering. Measure frame pacing and concurrent imports separately.
+
+For a separate standalone measurement run `NUVORA_LOCAL_BENCH=1 ./gradlew :app:testDebugUnitTest --tests '*GuideTest' --rerun-tasks` from `apps/android`. Under Robolectric, one run imported 100,000 minute-long listings in 410 ms. Across 50 windows for that single channel, each returning the 48-listing limit, SQLite took 0.80 ms at p95. This measures the host test environment. Repeat on physical devices before drawing conclusions about touch or remote latency.
+
 ## Android TV launch
 
 On NVIDIA SHIELD Android TV with Android 11 and a 1920×1080 UI, three cold launches of debug builds with the keyboard fix reported 1,267 ms, 1,026 ms and 1,158 ms via `adb shell am start -W` (`TotalTime`). These are activity launch samples. Measure warm launch, first usable library, playback startup and sustained frame pacing separately.

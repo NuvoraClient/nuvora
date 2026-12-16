@@ -443,39 +443,60 @@ export async function createApp(
   app.get(
     "/api/library",
     { schema: { querystring: contract.schema(contract.filters) } },
+    async (req) => libraryPage((await current(req)).id, contract.filters.parse(req.query)),
+  );
+  app.get(
+    "/api/guide",
+    { schema: { querystring: contract.schema(contract.guideWindow) } },
     async (req) => {
-      const user = await current(req);
-      const { kind, q, after, playlist } = contract.filters.parse(req.query);
-      const values: unknown[] = [user.id, after ?? 0];
-      // Each source keeps its own labels while viewing state belongs to the shared media ID.
-      const source =
-        playlist === undefined
-          ? "media"
-          : `(
+      const owner = (await current(req)).id;
+      const window = contract.guideWindow.parse(req.query);
+      return libraryPage(
+        owner,
+        { kind: "live", playlist: window.playlist, after: window.after },
+        window,
+      );
+    },
+  );
+
+  async function libraryPage(
+    owner: number,
+    { kind, q, after, playlist }: ReturnType<typeof contract.filters.parse>,
+    window?: ReturnType<typeof contract.guideWindow.parse>,
+  ) {
+    const limit = window ? 12 : 50;
+    const values: unknown[] = [owner, after ?? 0];
+
+    // Each source keeps its own labels while viewing state belongs to the shared media ID.
+    const source =
+      playlist === undefined
+        ? "media"
+        : `(
         SELECT m.id,m.owner,m.visible,m.seconds,m.revision,m.favorite,
                i.title,i.kind,i.category,i.provider,i.duration
         FROM playlist_items i JOIN playlists p ON p.id=i.playlist
         JOIN media m ON m.id=i.media AND m.owner=p.owner
         WHERE p.enabled AND p.owner=$1 AND p.id=$${values.push(playlist)}
       ) scoped`;
-      let where = "owner=$1 AND visible AND id>$2";
-      if (kind === "favorites") where += " AND favorite";
-      else if (kind === "continue") where += " AND seconds>0";
-      else if (kind) where += ` AND kind=$${values.push(kind)}`;
-      if (q)
-        where +=
-          " AND to_tsvector('simple',title || ' ' || category) @@ plainto_tsquery('simple',$" +
-          values.push(q) +
-          ")";
-      const rows = await db.query<GuideItem>(
-        `SELECT id,title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration FROM ${source} WHERE ${where} ORDER BY id LIMIT 51`,
-        values,
-      );
-      const items = rows.slice(0, 50);
-      await attachGuide(db, user.id, items, playlist);
-      return { items, next: rows.length > 50 ? rows[49]?.id : null };
-    },
-  );
+    let where = "owner=$1 AND visible AND id>$2";
+    if (kind === "favorites") where += " AND favorite";
+    else if (kind === "continue") where += " AND seconds>0";
+    else if (kind) where += ` AND kind=$${values.push(kind)}`;
+    if (window?.favorites) where += " AND favorite";
+    if (q)
+      where +=
+        " AND to_tsvector('simple',title || ' ' || category) @@ plainto_tsquery('simple',$" +
+        values.push(q) +
+        ")";
+    const rows = await db.query<GuideItem>(
+      `SELECT id,title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration FROM ${source} WHERE ${where} ORDER BY id LIMIT ${limit + 1}`,
+      values,
+    );
+    const items = rows.slice(0, limit);
+    await attachGuide(db, owner, items, playlist, window?.start);
+    return { items, next: rows.length > limit ? rows[limit - 1]?.id : null };
+  }
+
   app.get("/api/home", async (req) => {
     const owner = (await current(req)).id;
     const shelves = await home(db, owner);

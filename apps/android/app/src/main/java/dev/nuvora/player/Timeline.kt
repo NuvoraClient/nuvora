@@ -1,0 +1,139 @@
+package dev.nuvora.player
+
+import android.content.Context
+import android.text.TextUtils
+import android.text.format.DateFormat
+import android.text.format.DateUtils
+import android.view.Gravity
+import android.view.View
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+internal const val GUIDE_ROWS = 12
+internal const val GUIDE_SHOWS = 48
+internal const val GUIDE_WINDOW = 10800L
+internal const val TICK = 1800L
+
+data class GuideRequest(val start: Long, val after: Int = 0, val favorites: Boolean = false, val playlist: Int? = null)
+
+internal fun Title.programmeAt(time: Long) = guide.lastOrNull { it.start <= time && time < it.stop }
+
+internal fun Title.truncatedAt(time: Long) = guide.size == GUIDE_SHOWS && time >= guide.last().stop
+
+internal fun programmeRange(context: Context, show: Programme): String =
+    DateUtils.formatDateRange(context, show.start * 1000, show.stop * 1000,
+        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME)
+
+// One retained selection per guide visit. The cursor stack holds IDs, never old schedules.
+data class GuidePosition(
+    val playlist: Int? = null,
+    var time: Long = System.currentTimeMillis() / 1000,
+    val start: Long = windowStart(time),
+    val cursors: List<Int> = emptyList(),
+    val favorites: Boolean = false,
+    var row: Int = 0,
+    var first: Int = 0,
+    var channel: Int? = null,
+    var left: Long = time / TICK * TICK
+) {
+    val request get() = GuideRequest(start, cursors.lastOrNull() ?: 0, favorites, playlist)
+
+    fun jump(target: Long) = copy(time = target, start = windowStart(target), left = target / TICK * TICK)
+
+    fun filter() = copy(favorites = !favorites, cursors = emptyList(), row = 0, first = 0, channel = null)
+
+    fun page(next: Int?): GuidePosition = if (next == null)
+        copy(cursors = cursors.dropLast(1), row = GUIDE_ROWS - 1, first = GUIDE_ROWS - 1, channel = null)
+    else copy(cursors = cursors + next, row = 0, first = 0, channel = null)
+
+    companion object {
+        private fun windowStart(time: Long) = (time / TICK * TICK - TICK).coerceAtLeast(0)
+    }
+}
+
+internal fun guideDays(time: Long): List<Long> = (-7..7).map { offset ->
+    Calendar.getInstance().apply {
+        timeInMillis = time * 1000
+        add(Calendar.DAY_OF_MONTH, offset)
+    }.timeInMillis / 1000
+}
+
+internal fun timelineView(
+    design: Design, state: Screen.Timeline, model: LibraryModel,
+    choose: (Array<String>, (Int) -> Unit) -> Unit, open: (Title, Long) -> Unit
+): View = with(design) {
+    val pos = state.position
+    val date = SimpleDateFormat("EEE d MMM", Locale.getDefault())
+    val back = button(context.getString(R.string.back), click = model::closeGuide)
+    val day = button(date.format(Date(pos.time * 1000))) {
+        val options = guideDays(pos.time)
+        val labels = options.map { date.format(Date(it * 1000)) }.toTypedArray()
+        choose(labels) { model.moveGuide(pos.jump(options[it])) }
+    }
+    day.id = View.generateViewId()
+    val now = button(context.getString(R.string.guide_now)) {
+        model.moveGuide(pos.jump(System.currentTimeMillis() / 1000))
+    }
+    val favorites = button(if (wide) context.getString(R.string.favorites) else "", pos.favorites) {
+        model.moveGuide(pos.filter())
+    }.apply {
+        contentDescription = context.getString(R.string.favorites)
+        isSelected = pos.favorites
+        setCompoundDrawablesRelative(icon(R.drawable.ic_heart,
+            if (pos.favorites) context.getColor(R.color.text) else accent), null, null, null)
+        compoundDrawablePadding = if (wide) dp(8) else 0
+    }
+    val controls = listOf(back, day, now, favorites)
+    val header = row().apply {
+        addView(back)
+        if (wide) flex(text(context.getString(R.string.tv_guide), 21, true), gap = 16)
+        else controls.forEach {
+            it.minWidth = dp(48)
+            it.setPadding(dp(6), 0, dp(6), 0)
+            it.maxLines = 1
+        }
+        if (wide) addView(day) else flex(day, gap = 4)
+        for (control in listOf(now, favorites)) {
+            addView(control, android.widget.LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
+        }
+    }
+    val compact = context.resources.configuration.screenHeightDp < 420
+    fun line(size: Int, bold: Boolean) = text("", size, bold).apply {
+        setSingleLine()
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(0, 0, 0, 0)
+    }
+    val heading = line(if (compact) 16 else 21, true)
+    val info = line(13, false).apply { setTextColor(accent) }
+    val description = line(14, false)
+    column().apply {
+        stack(header, 0)
+        if (state.page.items.isEmpty()) {
+            val empty = if (pos.favorites) R.string.guide_no_favorites else R.string.guide_empty
+            flex(text(context.getString(empty)).apply { gravity = Gravity.CENTER })
+            if (tv) favorites.post { favorites.requestFocus() }
+        } else {
+            stack(heading, if (compact) 4 else 12)
+            stack(info, 2)
+            if (!compact) stack(description, 3)
+            val grid = GuideGrid(design, state, model::moveGuide, open) { item, show ->
+                day.text = date.format(Date(pos.time * 1000))
+                heading.text = show?.title ?: item.title
+                val range = show?.let { programmeRange(context, it) }
+                    ?: DateFormat.getTimeFormat(context).format(Date(pos.time * 1000)) + "   ·   " +
+                        context.getString(R.string.guide_missing)
+                info.text = listOf(item.title, range).joinToString("   ·   ")
+                description.text = show?.description?.ifBlank { item.group } ?: item.group
+            }
+            grid.id = View.generateViewId()
+            grid.nextFocusUpId = day.id
+            controls.forEach { it.nextFocusDownId = grid.id }
+            flex(grid, gap = if (compact) 2 else 10)
+            if (tv) grid.post {
+                if (grid.isInTouchMode) grid.requestFocusFromTouch() else grid.requestFocus()
+            }
+        }
+    }
+}

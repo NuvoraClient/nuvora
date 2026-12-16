@@ -142,13 +142,14 @@ private fun request(
         val cookies = connection.headerFields.entries
             .firstOrNull { it.key.equals("Set-Cookie", ignoreCase = true) }?.value.orEmpty()
         if (status == 204) return Response("{}", cookies)
+        val limit = if (path.startsWith("guide?")) 4_194_304 else 1_048_576
         val buffer = ByteArrayOutputStream()
         connection.inputStream.use { input ->
             val bytes = ByteArray(8192)
             while (true) {
                 val size = input.read(bytes)
                 if (size == -1) break
-                if (buffer.size() + size > 1_048_576) throw IOException("Oversized API response")
+                if (buffer.size() + size > limit) throw IOException("Oversized API response")
                 buffer.write(bytes, 0, size)
             }
         }
@@ -184,6 +185,7 @@ interface LibrarySource {
     fun setTheme(theme: String?, device: Boolean = false): Member
     fun home(): Shelves
     fun library(filter: Filter): Page
+    fun timeline(request: GuideRequest): Page
     fun stream(id: Int, resolve: (String, String) -> String = { _, _ -> throw PortalUnavailable() }): Stream
     fun favorite(id: Int, enabled: Boolean)
     fun save(id: Int, position: Position): Position
@@ -307,7 +309,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         return ImportSummary(json.getInt("processed"), json.getInt("skipped"))
     }
 
-    private fun JSONArray.titles(limit: Int): List<Title> {
+    private fun JSONArray.titles(limit: Int, programmeLimit: Int = 2): List<Title> {
         require(length() <= limit)
         return List(length()) { index ->
             val row = getJSONObject(index)
@@ -315,7 +317,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
                 row.getString("kind"), row.getDouble("seconds"), row.getBoolean("favorite"),
                 row.optInt("duration").takeIf { it in 1..31536000 },
                 row.optInt("revision", -1).takeIf { it >= 0 }, row.optJSONArray("guide")?.let { guide ->
-                    require(guide.length() <= 2)
+                    require(guide.length() <= programmeLimit)
                     List(guide.length()) { n ->
                         val show = guide.getJSONObject(n)
                         Programme(show.getLong("start"), show.getLong("stop"),
@@ -373,6 +375,15 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         val json = call("home")
         return Shelves(json.getJSONArray("continueWatching").titles(10),
             json.getJSONArray("favorites").titles(10), json.getJSONArray("recent").titles(10))
+    }
+
+    override fun timeline(request: GuideRequest): Page {
+        val scope = request.playlist?.let { "&playlist=$it" }.orEmpty()
+        val json = call("guide?start=${request.start}&after=${request.after}&favorites=${request.favorites}$scope")
+        val items = json.getJSONArray("items").titles(GUIDE_ROWS, GUIDE_SHOWS)
+        val next = if (json.isNull("next")) null else json.getInt("next")
+        require(next == null || next > request.after && next == items.lastOrNull()?.id)
+        return Page(items, next)
     }
 
     override fun library(filter: Filter): Page {

@@ -50,6 +50,10 @@ Open **Playlists**, select a playlist with live channels and choose **Import TV 
 
 Open **Browse titles → Live TV** to see what’s on now and next. Select a channel for programme times and descriptions. The XMLTV `channel` must match the M3U `tvg-id` or Xtream EPG ID exactly. A guide with no matches leaves the previous schedule intact.
 
+Choose **TV guide** on Home for all enabled live channels, or open it from a playlist for just that source. On phones use the grid icon beside Search. Connected mode needs a server build with `GET /api/guide`. Browse with the D-pad or swipe across the schedule. Tap a listing to select it, then tap again or press OK for details. **Watch live** always tunes the live channel, including when you select an earlier or later listing. Back restores your selection.
+
+Choose a date to move up to a week in either direction, **Now** to return to the current time, or the heart to filter favorites. A rose line marks the current time. Times use the device time zone. Channels without listings are still playable.
+
 Import again to refresh. Each playlist has one guide. Android does not save guide URLs. Connected imports send programme information to your server, including listings it may discard as unmatched.
 
 ### Connected Android

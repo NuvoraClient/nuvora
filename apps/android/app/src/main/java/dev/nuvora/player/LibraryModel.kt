@@ -27,6 +27,7 @@ sealed interface Screen {
         val member: Member, val page: Page, val filter: Filter, val pageNumber: Int, val origin: String?,
         val playlistName: String? = null
     ) : Screen
+    data class Timeline(val member: Member, val page: Page, val position: GuidePosition) : Screen
     data class Playlists(
         val member: Member, val origin: String?, val rows: List<Playlist>,
         val focusId: Int? = null, val result: ImportSummary? = null, val notice: Int? = null, val guide: Boolean = false
@@ -83,6 +84,8 @@ class LibraryModel @JvmOverloads constructor(
     private class Pick(val source: LibrarySource, val target: PlaylistTarget?)
     private var picker: Pick? = null
     private var atHome = true
+    private var timeline: GuidePosition? = null
+    val inGuide get() = timeline != null
     var homeFocus: String? = null
     var homeOffset = 0
     var focusSearch = false
@@ -115,6 +118,7 @@ class LibraryModel @JvmOverloads constructor(
         activeStream = null
         provider = null
         scopedList = null
+        timeline = null
         source = null
         atHome = true
         homeFocus = null
@@ -274,6 +278,8 @@ class LibraryModel @JvmOverloads constructor(
         val scope = scopedList?.name
         val number = cursors.size + 1
         val home = atHome
+        val guide = timeline
+        if (guide != null) return readGuidePage(api, guide)
         return withContext(io) {
             val member = api.me()
             if (home) Screen.Home(member, api.home(), api.origin)
@@ -294,7 +300,50 @@ class LibraryModel @JvmOverloads constructor(
         }
     }
 
+    fun openGuide(row: Playlist? = null) {
+        if (row == null && state.value !is Screen.Home) return
+        if (row != null && (!row.enabled || (state.value as? Screen.Playlists)?.rows?.contains(row) != true)) return
+        timeline = GuidePosition(playlist = row?.id)
+        reload()
+    }
+
+    private suspend fun readGuidePage(api: LibrarySource, position: GuidePosition,
+                                      member: Member? = null): Screen.Timeline {
+        val result = withContext(io) {
+            val viewer = member ?: api.me()
+            var target = position
+            var page = api.timeline(target.request)
+            // Removing the final favorite on the last page must not strand the viewer.
+            if (page.items.isEmpty() && target.cursors.isNotEmpty()) {
+                target = target.page(null)
+                page = api.timeline(target.request)
+            }
+            // A dense schedule can exhaust the per-channel limit before the selected instant.
+            if (target.start < target.time && page.items.any { it.truncatedAt(target.time) }) {
+                target = target.copy(start = target.time)
+                page = api.timeline(target.request)
+            }
+            Screen.Timeline(viewer, page, target)
+        }
+        timeline = result.position
+        return result
+    }
+
+    // Keep the grid visible during a page turn. Back cancels the outstanding read.
+    fun moveGuide(position: GuidePosition) {
+        val visible = state.value as? Screen.Timeline ?: return
+        val api = source ?: return
+        runAction(visible) { readGuidePage(api, position, visible.member) }
+    }
+
+    fun closeGuide() {
+        val row = timeline?.playlist
+        timeline = null
+        if (row == null) home() else managePlaylists(row)
+    }
+
     fun home() {
+        timeline = null
         scopedList = null
         atHome = true
         focusSearch = false
@@ -726,7 +775,7 @@ class LibraryModel @JvmOverloads constructor(
         if (picker != null) return
         when (val visible = state.value) {
             is Screen.Playing -> visible.title?.let { play(it) }
-            is Screen.Library, is Screen.Home -> reload()
+            is Screen.Library, is Screen.Home, is Screen.Timeline -> reload()
             is Screen.Devices -> devices()
             is Screen.Playlists -> playlists()
             else -> Unit
@@ -737,7 +786,7 @@ class LibraryModel @JvmOverloads constructor(
         val api = client ?: return
         val visible = state.value
         if (checking) return
-        if (visible !is Screen.Home && visible !is Screen.Library && visible !is Screen.Playing &&
+        if (visible !is Screen.Home && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
             visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream
         val playbackId = stream?.playbackId
@@ -757,6 +806,7 @@ class LibraryModel @JvmOverloads constructor(
                 if (state.value === visible) state.value = when (visible) {
                     is Screen.Home -> visible.copy(member = current)
                     is Screen.Library -> visible.copy(member = current)
+                    is Screen.Timeline -> visible.copy(member = current)
                     is Screen.Devices -> visible.copy(member = current)
                     is Screen.Provider -> if (current.canImport) visible else {
                         provider = null

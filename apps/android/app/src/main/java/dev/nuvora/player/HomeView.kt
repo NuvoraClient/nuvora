@@ -176,6 +176,10 @@ internal fun homeView(
         search.contentDescription = context.getString(R.string.search)
         content.stack(row().apply {
             flex(brand())
+            addView(nav(R.string.tv_guide, R.drawable.ic_guide) { model.openGuide() }.apply {
+                text = ""
+                contentDescription = context.getString(R.string.tv_guide)
+            })
             addView(search)
             addView(profile)
         },0)
@@ -185,6 +189,7 @@ internal fun homeView(
     if (side) {
         destination(R.string.movies,R.drawable.ic_movie) { model.search("vod","") }
         destination(R.string.live_tv,R.drawable.ic_live) { model.search("live","") }
+        destination(R.string.tv_guide,R.drawable.ic_guide) { model.openGuide() }
     }
     destination(R.string.favorites,R.drawable.ic_heart) { model.search("favorites","") }
     if (state.origin == null) destination(R.string.history, R.drawable.ic_history) { model.search("history","") }

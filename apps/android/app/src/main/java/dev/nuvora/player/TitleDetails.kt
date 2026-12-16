@@ -18,11 +18,15 @@ internal fun Design.guideTime(show: Programme, now: Long, includeEnd: Boolean = 
 }
 
 internal fun titleDetails(
-    design: Design, item: Title, model: LibraryModel, close: () -> Unit
+    design: Design, item: Title, model: LibraryModel, close: () -> Unit, selectedTime: Long? = null
 ): ScrollView = with(design) {
     val resume = item.canResume && item.seconds > 0
     val position = DateUtils.formatElapsedTime(item.seconds.toLong())
-    val label = if (resume) context.getString(R.string.resume, position) else context.getString(R.string.play)
+    val label = when {
+        selectedTime != null -> context.getString(R.string.watch_live)
+        resume -> context.getString(R.string.resume, position)
+        else -> context.getString(R.string.play)
+    }
     val play = button(label, true) { close(); model.play(item) }.apply {
         setCompoundDrawablesRelative(icon(R.drawable.ic_play, context.getColor(R.color.text)),null,null,null)
         compoundDrawablePadding = dp(8)
@@ -38,11 +42,13 @@ internal fun titleDetails(
         if (item.group.isNotBlank()) stack(text(item.group, 15), 0)
         if (item.kind == "live") {
             val now = System.currentTimeMillis() / 1000
-            val guide = listOfNotNull(item.guide.lastOrNull { it.start <= now && now < it.stop },
-                item.guide.firstOrNull { it.start > now })
+            val guide = if (selectedTime != null) listOfNotNull(item.programmeAt(selectedTime))
+                else listOfNotNull(item.programmeAt(now),
+                    item.guide.firstOrNull { it.start > now })
             if (guide.isEmpty()) stack(text(context.getString(R.string.guide_missing), 14))
             for (show in guide) {
-                stack(text(guideTime(show, now, true), 13, true).apply { setTextColor(accent) })
+                val range = if (selectedTime == null) guideTime(show, now, true) else programmeRange(context, show)
+                stack(text(range, 13, true).apply { setTextColor(accent) })
                 stack(text(show.title, 17, true), 0)
                 if (show.description.isNotBlank()) stack(text(show.description, 14), 0)
             }

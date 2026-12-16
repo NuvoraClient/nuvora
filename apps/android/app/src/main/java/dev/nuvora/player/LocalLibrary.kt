@@ -269,21 +269,26 @@ internal class LocalLibrary(
         ImportSummary(saved, total - saved)
     }
 
-    private fun guide(media: Int, playlist: String?, now: Long): List<Programme> {
+    private fun guide(media: Int, playlist: String?, now: Long, window: Long?): List<Programme> {
         val args = mutableListOf(media.toString())
         val scope = if (playlist == null) "" else "AND p.id=?".also { args.add(playlist) }
-        args.add(now.toString())
-        args.add(now.toString())
-        args.add(now.toString())
+        val schedule = if (window == null) {
+            repeat(3) { args.add(now.toString()) }
+            """SELECT * FROM (SELECT * FROM schedule WHERE starts<=? AND ends>? ORDER BY starts DESC LIMIT 1)
+               UNION ALL SELECT * FROM (SELECT * FROM schedule WHERE starts>? ORDER BY starts LIMIT 1)"""
+        } else {
+            args.add((window - 604800).toString())
+            args.add((window + GUIDE_WINDOW).toString())
+            args.add(window.toString())
+            "SELECT * FROM schedule WHERE starts>? AND starts<? AND ends>? ORDER BY starts LIMIT $GUIDE_SHOWS"
+        }
         return readableDatabase.rawQuery("""WITH source AS (
             SELECT i.playlist,i.provider FROM playlist_items i JOIN playlists p ON p.id=i.playlist
             WHERE i.media=? AND p.enabled=1 AND i.kind='live' $scope ORDER BY p.quick DESC,p.id LIMIT 1
         ), schedule AS (
             SELECT starts,ends,title,description FROM programmes g JOIN source s
             ON g.playlist=s.playlist AND g.channel=s.provider
-        )
-        SELECT * FROM (SELECT * FROM schedule WHERE starts<=? AND ends>? ORDER BY starts DESC LIMIT 1)
-        UNION ALL SELECT * FROM (SELECT * FROM schedule WHERE starts>? ORDER BY starts LIMIT 1)""",
+        ) $schedule""",
             args.toTypedArray()).use { rows ->
             buildList {
                 while (rows.moveToNext()) add(Programme(rows.getLong(0), rows.getLong(1), rows.getString(2), rows.getString(3)))
@@ -292,7 +297,7 @@ internal class LocalLibrary(
     }
 
     private fun query(where: String, order: String, limit: Int, args: Array<String> = emptyArray(),
-                      scoped: Boolean = false): Page {
+                      scoped: Boolean = false, window: Long? = null): Page {
         val now = System.currentTimeMillis() / 1000
         val items = mutableListOf<Title>()
         var cursor = 0
@@ -308,7 +313,7 @@ internal class LocalLibrary(
                 items.add(Title(rows.getInt(0), rows.getString(1), rows.getString(2), rows.getString(3),
                     rows.getDouble(4), rows.getInt(5) == 1, if (rows.isNull(6)) null else rows.getInt(6),
                     rows.getInt(7), if (rows.getString(3) == "live")
-                        guide(rows.getInt(0), if (scoped) args.first() else null, now) else emptyList()))
+                        guide(rows.getInt(0), if (scoped) args.first() else null, now, window) else emptyList()))
                 cursor = if (order == "watched DESC") rows.getInt(8) else rows.getInt(0)
             }
         }
@@ -321,6 +326,13 @@ internal class LocalLibrary(
         query("1", "id DESC", 10).items,
         query("watched>0", "watched DESC", 10).items
     )
+
+    override fun timeline(request: GuideRequest): Page {
+        val args = listOfNotNull(request.playlist, request.after).map(Int::toString)
+        val favorites = if (request.favorites) " AND favorite=1" else ""
+        return query("kind='live' AND id>?$favorites", "id", GUIDE_ROWS, args.toTypedArray(),
+            request.playlist != null, request.start)
+    }
 
     override fun library(filter: Filter): Page {
         require(filter.query.length <= 120 && filter.after >= 0)

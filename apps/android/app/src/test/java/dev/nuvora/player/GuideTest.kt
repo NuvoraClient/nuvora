@@ -41,6 +41,45 @@ class GuideTest {
     private val m3u = "#EXTINF:-1 tvg-id=\"one\",Station\nhttps://media.invalid/live/1"
     private val guide = fixtureGuide("one", now)
 
+    @Test fun windowPagesLiveChannelsAndKeepsMissingRowsAndFavorites() {
+        library().use { db ->
+            val playlist = (1..14).joinToString("\n") { m3u.replace("live/1", "live/$it")
+                .replace("one", if (it == 1) "one" else "station$it") }
+            db.importPlaylist(playlist.byteInputStream(), {}, {})
+            val list = db.playlists().single()
+            db.importGuide(list, guide.inputStream(), {}, {})
+            val request = GuideRequest(now, playlist = list.id)
+            val first = db.timeline(request)
+            assertEquals(12, first.items.size)
+            assertEquals(first.items.last().id, first.next)
+            assertEquals(2, first.items.first().guide.size)
+            assertTrue(first.items.last().guide.isEmpty())
+            val last = db.timeline(request.copy(after = first.next!!))
+            assertEquals(2, last.items.size)
+            assertNull(last.next)
+            db.favorite(last.items.last().id, true)
+            assertEquals(last.items.last().id, db.timeline(GuideRequest(now, favorites = true)).items.single().id)
+            assertEquals("Forecast", db.timeline(request.copy(start = now + 60)).items.first().guide.single().title)
+            assertTrue(db.timeline(request.copy(start = now - 60 - GUIDE_WINDOW)).items.first().guide.isEmpty())
+            db.changePlaylist(db.playlists().single(), "Hidden", false)
+            assertTrue(db.timeline(request).items.isEmpty())
+        }
+    }
+
+    @Test fun dayPickerPreservesLocalClockAcrossSpringForward() {
+        val original = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"))
+            val time = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+            val before = time.parse("2026-03-28 15:10")!!.time / 1000
+            val tomorrow = guideDays(before)[8]
+            assertEquals("2026-03-29 15:10", time.format(Date(tomorrow * 1000)))
+            assertEquals(23 * 3600L, tomorrow - before)
+        } finally {
+            TimeZone.setDefault(original)
+        }
+    }
+
     @Test fun conventionalDeclarationAndUtcTimesWithoutSeconds() {
         val xml = """<?xml version="1.0" encoding="UTF-8"?>
             <!DOCTYPE tv SYSTEM "xmltv.dtd">
@@ -117,6 +156,16 @@ class GuideTest {
             val result = db.importGuide(row, bytes.inputStream(), {}, {})
             println("XMLTV saved ${result.processed} programmes in ${(System.nanoTime() - before) / 1000000} ms")
             assertEquals(size, result.processed)
+            val samples = List(50) { index ->
+                val request = GuideRequest(now - (size - index * 13) * 60L + 30)
+                val started = System.nanoTime()
+                val shows = db.timeline(request).items.single().guide
+                val elapsed = System.nanoTime() - started
+                assertEquals(GUIDE_SHOWS, shows.size)
+                assertEquals("Show ${index * 13}", shows.first().title)
+                elapsed
+            }.sorted()
+            println("SQLite guide p95 ${samples[47] / 1000000.0} ms")
             assertEquals("Show ${size - 1}", db.library(Filter()).items.single().guide.single().title)
         }
     }

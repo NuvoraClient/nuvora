@@ -105,4 +105,8 @@ Server migration 14 adds a schedule per playlist. With import permission, send `
 
 All fields are required. Times are Unix seconds with an exclusive stop, at most seven days after start. Channel and title allow 256 characters each, description 512. The stream limit is 512 MiB. The first entry per channel and start time wins. Only exact live channel ID matches in the target playlist are saved. The response counts saved entries as `processed` and unmatched or duplicate entries as `skipped`. A successful import advances the playlist revision and retains its content handle. HTTP 422 indicates invalid input or zero matches. HTTP 409 requires reviewing the current playlist.
 
+Use authenticated `GET /guide?start=1800000000&after=0&favorites=false` for the grid. Supply a nonnegative Unix timestamp in seconds. The optional `playlist` ID scopes both labels and listings to one enabled source. Set `favorites=true` to return only favorite live channels. The result uses the library page format, with at most 12 visible live channels ordered by ID. Pass `next` as `after` until it is null. Keep the same filters when paging.
+
+Each channel has a `guide` array containing up to 48 programmes in start order that overlap the three hours beginning at `start`. The time range excludes its end. Listings ending exactly at the start are excluded too. Channels with no match have an empty array. For dense schedules request a new window at the end of the last returned programme.
+
 Live titles in `GET /library` and `GET /home` may include a `guide` array with the current programme and the next scheduled one. Each contains `start`, `stop`, `title` and `description`. A future listing may appear without a current one.

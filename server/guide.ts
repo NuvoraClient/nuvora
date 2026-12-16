@@ -133,9 +133,28 @@ export async function attachGuide(
   owner: number,
   items: GuideItem[],
   playlist?: number,
+  start?: number,
 ) {
   const ids = items.filter((item) => item.kind === "live").map((item) => item.id);
   if (!ids.length) return;
+  // Imported programmes last at most seven days. Bound the lookback so a
+  // broadcast crossing the left edge is visible without scanning all history.
+  const schedule =
+    start === undefined
+      ? `
+      (SELECT starts AS start,ends AS stop,title,description FROM programmes
+        WHERE playlist=c.playlist AND channel=c.provider AND starts BETWEEN $4::bigint-604800 AND $4 AND ends>$4
+        ORDER BY starts DESC LIMIT 1)
+      UNION ALL
+      (SELECT starts,ends,title,description FROM programmes
+        WHERE playlist=c.playlist AND channel=c.provider AND starts>$4
+        ORDER BY starts LIMIT 1)
+`
+      : `
+      SELECT starts AS start,ends AS stop,title,description FROM programmes
+      WHERE playlist=c.playlist AND channel=c.provider
+        AND starts>$4::bigint-604800 AND starts<$4::bigint+10800 AND ends>$4
+      ORDER BY starts LIMIT 48`;
   const rows = await db.query<{ media: number; guide: Listing[] }>(
     `
     WITH channels AS (
@@ -146,18 +165,11 @@ export async function attachGuide(
       ORDER BY i.media,p.quick DESC,p.id
     )
     SELECT c.media,jsonb_agg(g ORDER BY g.start) AS guide FROM channels c
-    CROSS JOIN LATERAL (
-      (SELECT starts AS start,ends AS stop,title,description FROM programmes
-        WHERE playlist=c.playlist AND channel=c.provider AND starts BETWEEN $4::bigint-604800 AND $4 AND ends>$4
-        ORDER BY starts DESC LIMIT 1)
-      UNION ALL
-      (SELECT starts,ends,title,description FROM programmes
-        WHERE playlist=c.playlist AND channel=c.provider AND starts>$4
-        ORDER BY starts LIMIT 1)
-    ) g GROUP BY c.media`,
-    [owner, ids, playlist ?? null, Math.floor(Date.now() / 1000)],
+    CROSS JOIN LATERAL (${schedule}) g GROUP BY c.media`,
+    [owner, ids, playlist ?? null, start ?? Math.floor(Date.now() / 1000)],
   );
   const guides = new Map(rows.map((row) => [row.media, row.guide]));
   for (const item of items)
-    if (item.kind === "live" && guides.has(item.id)) item.guide = guides.get(item.id);
+    if (item.kind === "live" && (start !== undefined || guides.has(item.id)))
+      item.guide = guides.get(item.id) ?? [];
 }

@@ -47,3 +47,4 @@
 - Added Android Xtream Codes connection testing, category and season imports, encrypted refresh credentials and browsing within individual playlists.
 - Added per-playlist XMLTV and gzip guide imports on Android and Nuvora Server, with live channel matching, current and next listings and programme details.
 - Added live Stalker/MAG category imports and refresh on Android, with encrypted device registration, fresh playback links and server-enforced playback reservations.
+- Added a multi-day Android TV guide with D-pad and touch navigation, favorite channels, programme details and selection restoration after live playback. SQLite and Nuvora Server load bounded channel and time windows.

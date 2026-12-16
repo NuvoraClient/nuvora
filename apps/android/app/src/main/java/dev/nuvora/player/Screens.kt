@@ -155,6 +155,7 @@ internal class Screens(
             addView(brand())
             stack(text(string(message), 18))
             stack(button(string(R.string.retry), true) { model.reload() })
+            if (model.inGuide) stack(button(string(R.string.back), click = model::closeGuide))
             if (model.standalone) stack(button(string(R.string.exit_local), click = model::exitLocal))
             else stack(button(string(R.string.logout)) { confirmLogout() })
         })
@@ -285,7 +286,10 @@ internal class Screens(
             { providerLogin() }, { portalLogin() }) { row ->
             val options = buildList {
                 if (row.linked) add(R.string.refresh)
-                if (row.enabled) add(R.string.browse_titles)
+                if (row.enabled) {
+                    add(R.string.browse_titles)
+                    add(R.string.tv_guide)
+                }
                 if (row.xtream || row.portal) add(R.string.browse_provider)
                 add(R.string.import_guide)
                 add(R.string.replace_url)
@@ -298,6 +302,7 @@ internal class Screens(
                 .setItems(options.map(::string).toTypedArray()) { _, position ->
                     when (options[position]) {
                         R.string.browse_titles -> model.openPlaylist(row)
+                        R.string.tv_guide -> model.openGuide(row)
                         R.string.browse_provider -> model.testProvider(saved = row)
                         R.string.playlist_rename -> playlistForm(state, row, null)
                         R.string.import_guide -> guideForm(state, row)
@@ -511,6 +516,18 @@ internal class Screens(
         AlertDialog.Builder(context).setView(content).present()
         activeDialog?.window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
     }
+
+    fun timeline(state: Screen.Timeline, design: Design) =
+        timelineView(design, state, model, { days, select ->
+            AlertDialog.Builder(context).setTitle(R.string.guide_day)
+                .setSingleChoiceItems(days, days.size / 2) { dialog, index ->
+                    dialog.dismiss()
+                    select(index)
+                }.present()
+        }) { item, time ->
+            val content = titleDetails(design, item, model, ::dismissDialog, time)
+            AlertDialog.Builder(context).setView(content).present()
+        }
 
     fun home(state: Screen.Home, design: Design) =
         homeView(design, state, model, { titleActions(it, design) }, { importPlaylist(state.member, state.origin) }) {
