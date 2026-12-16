@@ -42,6 +42,12 @@ Ajv validates JSON without type coercion. In particular, zero cannot be coerced 
 
 The browser shares a pending renewal within a tab, then uses [Web Locks](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) and rechecks access across tabs. Environments without Web Locks coordinate only within one tab. Concurrent refresh from separate tabs there may require signing in again. Android synchronizes exchanges and persists both replacements together before retrying.
 
+## Playback reservations
+
+Migration 9 adds a nullable member limit and a table of short-lived player reservations. Each reservation refers to the stable session ID. It stores no title or provider address. The start transaction locks the account before checking the live session, media ownership and available slots. Reading the count in a subsequent statement serializes competing starts with each other and with policy edits. Only a successful start returns a decrypted URL.
+
+The browser serializes starts and releases within a tab. Android uses its existing serial network dispatcher and foreground check. Both renew every ten seconds, stop on failed renewal and release on pause or close. Expired reservations stop counting after 45 seconds and are pruned on new starts. Session deletion cascades immediately. The overview counts reservations separately from signed-in sessions.
+
 ## Playback adapters
 
 Use browser video with optional HLS support for the first connected client. Choose mpv for desktop direct play and evaluate packaging and licenses before distribution. Target SwiftUI with [AVPlayer](https://developer.apple.com/documentation/avfoundation/avplayer) on Apple devices and Kotlin with [Media3](https://developer.android.com/media/media3/exoplayer/supported-formats) on Android and Fire TV. Native clients consume the HTTP contract. Share test vectors for offline implementations. Native focus, remote input and device decoding need hardware checks. Browser success cannot certify TV playback.

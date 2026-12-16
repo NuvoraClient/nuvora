@@ -30,6 +30,9 @@
     <string name="unavailable">Cannot reach Nuvora Server. Check the address, network and certificate.</string>
     <string name="local_logout">Signed out locally. Revoke this session from Devices on another browser.</string>
     <string name="managed_limit">Device limit set by administrator · %1$d</string>
+    <string name="managed_playback_limit">Playback limit set by administrator · %1$d</string>
+    <string name="playback_limit">Playback limit reached. Pause another player, then reopen this title.</string>
+    <string name="playback_expired">Playback expired. Reopen this title to continue.</string>
     <string name="device_limit">Device limit reached. Sign out on another device or ask your administrator.</string>
     <string name="conflict">Progress changed on another device. Reload the library before resuming.</string>
     <string name="retry">Reload library</string>

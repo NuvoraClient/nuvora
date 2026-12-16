@@ -155,6 +155,7 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
                     <div className="account-actions">
                       <Devices member={user}>
                         <DeviceLimit member={user} saved={refreshAccounts} />
+                        <DeviceLimit playback member={user} saved={refreshAccounts} />
                       </Devices>
                       <PasswordReset user={user} disabled={busy} />
                       <button

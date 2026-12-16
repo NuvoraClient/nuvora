@@ -29,7 +29,7 @@ await ownerCommand("transfer", async (db, current, target, password, confirmatio
     );
     if (!former.length) throw new InputError("The owner changed. Start again.");
     const next = await q(
-      `UPDATE accounts SET admin=true,password=$2,can_import=true,locked_theme=NULL,appearance_group=NULL,device_limit=NULL
+      `UPDATE accounts SET admin=true,password=$2,can_import=true,locked_theme=NULL,appearance_group=NULL,device_limit=NULL,playback_limit=NULL
        WHERE id=$1 AND NOT admin AND NOT disabled AND password=$3 RETURNING id`,
       [member.id, secret, member.password],
     );

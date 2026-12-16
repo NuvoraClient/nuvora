@@ -68,7 +68,8 @@ export async function api<T>(
     fetch(`/api/${path}`, {
       method,
       signal,
-      keepalive: path.endsWith("/progress"),
+      keepalive:
+        path.endsWith("/progress") || (method === "DELETE" && path.startsWith("playback/")),
       headers: {
         "X-Nuvora": "1",
         ...(path === "login" || path === "pairing/redeem"

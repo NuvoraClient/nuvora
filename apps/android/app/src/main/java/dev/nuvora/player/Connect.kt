@@ -45,7 +45,8 @@ data class Member(
     val name: String, val theme: String, val managed: Boolean, val canImport: Boolean,
     val defaultTheme: String? = null, val preferredTheme: String? = theme,
     val groupTheme: String? = null, val deviceTheme: String? = null,
-    val supportsDeviceTheme: Boolean = false, val deviceLimit: Int? = null
+    val supportsDeviceTheme: Boolean = false, val deviceLimit: Int? = null,
+    val playbackLimit: Int? = null
 )
 data class ImportSummary(val processed: Int, val skipped: Int)
 data class Title(val id: Int, val title: String, val group: String, val kind: String,
@@ -55,7 +56,7 @@ data class Title(val id: Int, val title: String, val group: String, val kind: St
 data class Page(val items: List<Title>, val next: Int?)
 data class Filter(val kind: String = "", val query: String = "", val after: Int = 0)
 data class Position(val seconds: Double, val revision: Int)
-class Stream(val url: String, val position: Position)
+class Stream(val url: String, val position: Position, val playbackId: Int? = null)
 
 private fun JSONObject.position() = Position(getDouble("seconds"), getInt("revision"))
 private fun JSONObject.member() = Member(
@@ -64,7 +65,8 @@ private fun JSONObject.member() = Member(
     if (isNull("preferredTheme")) null else getString("preferredTheme"),
     if (isNull("groupTheme")) null else getString("groupTheme"),
     if (isNull("deviceTheme")) null else getString("deviceTheme"),
-    has("deviceTheme"), if (isNull("deviceLimit")) null else getInt("deviceLimit")
+    has("deviceTheme"), if (isNull("deviceLimit")) null else getInt("deviceLimit"),
+    if (isNull("playbackLimit")) null else getInt("playbackLimit")
 )
 
 private class Response(val json: JSONObject, private val cookies: List<String>) {
@@ -233,9 +235,18 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) {
     }
 
     fun stream(id: Int): Stream {
-        val json = call("media/$id")
-        return Stream(playbackUrl(json.getString("url")), json.position())
+        val json = call("media/$id/playback", "POST")
+        val playbackId = json.getInt("playbackId")
+        try {
+            return Stream(playbackUrl(json.getString("url")), json.position(), playbackId)
+        } catch (e: Exception) {
+            runCatching { releasePlayback(playbackId) }
+            throw e
+        }
     }
+
+    fun renewPlayback(id: Int) { call("playback/$id", "PUT") }
+    fun releasePlayback(id: Int) { call("playback/$id", "DELETE") }
 
     fun favorite(id: Int, enabled: Boolean) {
         call("media/$id/favorite", "PUT", JSONObject().put("favorite", enabled))

@@ -18,13 +18,16 @@ async function snapshot(db: Database, home?: string): Promise<ServerOverview> {
   const started = performance.now();
   const cpu = process.cpuUsage();
   const [[counts], disk] = await Promise.all([
-    db.query<Pick<ServerOverview, "accounts" | "library" | "databaseBytes">>(`
+    db.query<Pick<ServerOverview, "accounts" | "library" | "databaseBytes" | "activePlaybacks">>(`
       WITH devices AS (
         SELECT count(DISTINCT s.account) AS signed_in,count(*) AS sessions
         FROM sessions s JOIN accounts a ON a.id=s.account
         WHERE NOT a.disabled AND s.expires>now()
       )
       SELECT pg_database_size(current_database())::float8 AS "databaseBytes",
+        (SELECT count(*)::int FROM playbacks p JOIN sessions s ON p.device=s.id
+          JOIN accounts a ON a.id=s.account
+          WHERE NOT a.disabled AND p.expires>now() AND s.expires>now()) AS "activePlaybacks",
         json_build_object(
           'total', (SELECT count(*) FROM accounts),
           'disabled', (SELECT count(*) FROM accounts WHERE disabled),

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Entry } from "../../core/media.ts";
 import { api, message } from "../api/client.ts";
-import { type Position, progressQueue } from "../sync/progress.ts";
+import { progressQueue } from "../sync/progress.ts";
+import { reservation } from "./reservation.ts";
 
 export function Player({ entry }: { entry: Entry }) {
   const ref = useRef<HTMLVideoElement>(null);
@@ -17,17 +18,27 @@ export function Player({ entry }: { entry: Entry }) {
     let last = 0;
     let ready = false;
     let save: ReturnType<typeof progressQueue> | undefined;
-    const failed = () => {
-      if (active) {
-        setLoading(false);
-        setError("Playback failed. Check stream access and browser codec support.");
-      }
-    };
+    const slot = reservation(entry.id, (e) => fail(message(e)));
+    let resuming = false;
+    function fail(reason: string) {
+      if (!active || !video) return;
+      finish();
+      setLoading(false);
+      setError(reason);
+    }
+    const failed = () => fail("Playback failed. Check stream access and browser codec support.");
     setError("");
     setLoading(true);
+    function play(v: HTMLVideoElement) {
+      void v.play().catch(() => {
+        // Autoplay may require a gesture. Release until the user presses Play.
+        if (active && v.paused) slot.stop();
+      });
+    }
     async function load(v: HTMLVideoElement) {
-      const state = await api<Position & { url: string }>(`media/${entry.id}`);
-      if (!active) return;
+      const state = await slot.start();
+      if (!active || !state) return;
+
       if (entry.kind === "vod" || entry.kind === "episode") {
         save = progressQueue(
           state,
@@ -44,9 +55,7 @@ export function Player({ entry }: { entry: Entry }) {
         ready = true;
         last = v.currentTime;
         setLoading(false);
-        void v.play().catch(() => {
-          /* Native controls allow manual playback. */
-        });
+        play(v);
       };
       v.ontimeupdate = () => {
         if (ready && Math.abs(v.currentTime - last) >= 5) {
@@ -55,14 +64,34 @@ export function Player({ entry }: { entry: Entry }) {
         }
       };
       v.onpause = () => {
+        if (!slot.held() || !v.paused) return;
         if (ready && !v.ended) void save?.(v.currentTime);
+        slot.stop();
       };
       v.onended = () => {
         ready = false;
+        slot.stop();
         void save?.(0);
       };
       v.onplay = () => {
-        ready = true;
+        if (slot.held()) {
+          ready = true;
+          return;
+        }
+        // Native controls may request replay of an already buffered source.
+        v.pause();
+        if (resuming) return;
+        resuming = true;
+        setLoading(true);
+        slot
+          .start()
+          .then((next) => {
+            if (!active || !next) return;
+            resuming = false;
+            setLoading(false);
+            play(v);
+          })
+          .catch((e) => fail(message(e)));
       };
       if (/\.m3u8($|[?#])/i.test(state.url) && !v.canPlayType("application/vnd.apple.mpegurl")) {
         const { default: Hls } = await import("hls.js");
@@ -80,20 +109,22 @@ export function Player({ entry }: { entry: Entry }) {
         hls.attachMedia(v);
       } else v.src = state.url;
     }
-    load(video).catch((e) => {
-      if (active) {
-        setLoading(false);
-        setError(message(e));
-      }
-    });
+    void load(video).catch((e) => fail(message(e)));
     const flush = () => {
-      if (ready && !video.ended) void save?.(video.currentTime);
+      if (ready && !video.ended && slot.held()) void save?.(video.currentTime);
+      slot.stop();
     };
-    window.addEventListener("pagehide", flush);
-    return () => {
+    const hide = () => {
+      video.pause();
+      flush();
+    };
+    window.addEventListener("pagehide", hide);
+    function finish() {
+      if (!active || !video) return;
       active = false;
       flush();
-      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("pagehide", hide);
+
       video.onloadedmetadata =
         video.onpause =
         video.ontimeupdate =
@@ -104,7 +135,8 @@ export function Player({ entry }: { entry: Entry }) {
       destroy();
       video.removeAttribute("src");
       video.load();
-    };
+    }
+    return finish;
   }, [entry.id, entry.kind, attempt]);
   return (
     <section className="screen">

@@ -158,7 +158,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       const entry = list.json().items[0];
       media = `media/${entry.id}`;
       await api("GET", media, 404, owner);
-      assert.match((await api("GET", media, 200, client)).json().url, /secret=hidden/);
+      assert.deepEqual((await api("GET", media, 200, client)).json(), { seconds: 0, revision: 0 });
       await api("PUT", `${media}/favorite`, 200, client, { favorite: true });
       await api("PUT", `${media}/progress`, 200, client, { seconds: 10, revision: 0 });
       await api("PUT", `${media}/progress`, 409, second, { seconds: 1, revision: 0 });
@@ -180,19 +180,85 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     const next = (await api("GET", `library?kind=live&after=${page.next}`, 200, client)).json();
     assert.ok(next.items[0].id > page.next);
   });
+  const limitPath = `${policy}/playback-limit`;
+  const start = `${media}/playback`;
+  await t.test(
+    "playback limits admit one competing player and bind renewal to its device",
+    async () => {
+      const actor = (await api("GET", "me", 200, owner)).json();
+      await api("POST", start, 401);
+      await api("POST", start, 404, owner);
+      await api("PUT", limitPath, 403, client, { playbackLimit: 1 });
+      await api("PUT", `users/${actor.id}/playback-limit`, 404, owner, { playbackLimit: 1 });
+      for (const playbackLimit of [false, 0, -1, 1.5, 2147483648, "1"]) {
+        await api("PUT", limitPath, 400, owner, { playbackLimit });
+      }
+      await api("PUT", limitPath, 200, owner, { playbackLimit: 1 });
+      assert.equal((await api("GET", "me", 200, client)).json().playbackLimit, 1);
+      const cookies = [client, second];
+      const starts = await Promise.all(
+        cookies.map((cookie) =>
+          app.inject({
+            method: "POST",
+            url: `/api/${start}`,
+            headers: { cookie, "x-nuvora": "1" },
+          }),
+        ),
+      );
+      assert.deepEqual(starts.map((r) => r.statusCode).sort(), [201, 409]);
+      const i = starts.findIndex((r) => r.statusCode === 201);
+      const stream = starts[i]?.json();
+      assert.match(stream.url, /secret=hidden/);
+      assert.equal(stream.seconds, 10);
+      assert.doesNotMatch(starts[1 - i]?.body ?? "", /secret|media.invalid/);
+      const path = `playback/${stream.playbackId}`;
+      const player = cookies[i];
+      const other = cookies[1 - i];
+      await api("POST", start, 409, player);
+      await api("PUT", path, 404, other);
+      await api("DELETE", path, 204, other);
+      await api("PUT", path, 204, player);
+      assert.equal((await api("GET", "overview", 200, owner)).json().activePlaybacks, 1);
+      await db.query("UPDATE playbacks SET expires=now()");
+      await api("PUT", path, 404, player);
+      assert.equal((await api("GET", "overview", 200, owner)).json().activePlaybacks, 0);
+      const next = (await api("POST", start, 201, other)).json();
+      await api("DELETE", path, 204, player);
+      await api("PUT", `playback/${next.playbackId}`, 204, other);
+      await api("DELETE", `playback/${next.playbackId}`, 204, other);
+      assert.equal(
+        (await api("GET", "audit", 200, owner)).json()[0].description,
+        "Set playback limit to 1",
+      );
+    },
+  );
+  await t.test(
+    "unlimited players survive a lower limit until they release or sign out",
+    async () => {
+      await api("PUT", limitPath, 200, owner, { playbackLimit: null });
+      const first = (await api("POST", start, 201, client)).json();
+      const next = (await api("POST", start, 201, second)).json();
+      await api("PUT", limitPath, 200, owner, { playbackLimit: 1 });
+      await api("PUT", `playback/${first.playbackId}`, 204, client);
+      await api("PUT", `playback/${next.playbackId}`, 204, second);
+      await api("POST", start, 409, second);
+    },
+  );
   await t.test("policy applies immediately, logout and disable revoke sessions", async () => {
     await api("PUT", policy, 200, owner, { canImport: false, disabled: false });
     await api("POST", "playlist", 403, client, playlist);
     await api("POST", "logout", 204, client);
     await api("GET", "me", 401, client);
+    assert.equal((await db.query("SELECT * FROM playbacks")).length, 1);
     await api("PUT", policy, 200, owner, { canImport: false, disabled: true });
+    assert.equal((await db.query("SELECT * FROM playbacks")).length, 0);
     await api("GET", "me", 401, second);
     const stats = (await api("GET", "overview", 200, owner)).json();
     assert.deepEqual(stats.accounts, { total: 2, disabled: 1, signedIn: 1, devices: 1 });
     assert.deepEqual(stats.library, { live: 502, vod: 1, radio: 0, episode: 0 });
     await api("PUT", policy, 200, owner, { canImport: false, disabled: false });
     await api("GET", "me", 401, second);
-    assert.equal((await api("GET", "audit", 200, owner)).json().length, 4);
+    assert.equal((await api("GET", "audit", 200, owner)).json().length, 7);
   });
   await t.test(
     "theme inheritance respects server defaults, explicit choices, locks and resets",
@@ -371,6 +437,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   app = await createApp(reopened, { key, code });
   const again = await auth(credentials);
   assert.equal((await api("GET", media, 200, again)).json().seconds, 10);
+  assert.equal((await api("GET", "me", 200, again)).json().playbackLimit, 1);
   await api("POST", "playlist", 403, again, playlist);
   assert.equal((await api("GET", "me", 200, again)).json().theme, "light");
   await t.test(
@@ -805,7 +872,10 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       await api("POST", "pairing/redeem", 401, "", pending);
       await api("POST", "login", 401, "", admin);
       const fresh = await auth(account);
-      assert.match((await api("GET", `media/${item.id}`, 200, fresh)).json().url, /secret=hidden/);
+      assert.match(
+        (await api("POST", `media/${item.id}/playback`, 201, fresh)).json().url,
+        /secret=hidden/,
+      );
       const [recovery] = (await api("GET", "audit", 200, fresh)).json();
       assert.equal(recovery.action, "owner_recovery");
       assert.equal(recovery.actor, null);
@@ -827,6 +897,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       await api("POST", "playlist", 200, recipient, playlist);
       await api("PUT", policy, 200, owner, { disabled: true, canImport: false });
       await api("PUT", `users/${target}/appearance`, 200, owner, { lockedTheme: "oled" });
+      await api("PUT", `users/${target}/playback-limit`, 200, owner, { playbackLimit: 1 });
       await api("PUT", `users/${target}/device-limit`, 200, owner, { deviceLimit: 1 });
       await api("PUT", `users/${target}`, 200, owner, { disabled: false, canImport: false });
       await app.close();
@@ -901,6 +972,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.equal(admins[0].canImport, true);
       assert.equal(admins[0].lockedTheme, null);
       assert.equal(admins[0].deviceLimit, null);
+      assert.equal(admins[0].playbackLimit, null);
       for (const cookie of [former, fresh])
         assert.equal((await api("GET", "library", 200, cookie)).json().items.length, 2);
       const event = (await api("GET", "audit", 200, fresh)).json()[0];

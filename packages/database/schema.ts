@@ -90,4 +90,13 @@ CREATE INDEX temporary_preferences ON device_preferences(temporary_session);`,
  revision integer NOT NULL DEFAULT 1 CHECK(revision > 0)
 );
 CREATE UNIQUE INDEX appearance_template_name ON appearance_templates(lower(name));`,
+  `ALTER TABLE accounts ADD COLUMN playback_limit integer
+    CHECK(playback_limit IS NULL OR (playback_limit > 0 AND NOT admin));
+CREATE TABLE playbacks(
+ id serial PRIMARY KEY,
+ device integer NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+ expires timestamptz NOT NULL
+);
+CREATE INDEX playback_device ON playbacks(device);
+CREATE INDEX playback_expiry ON playbacks(expires);`,
 ];

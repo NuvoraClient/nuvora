@@ -105,6 +105,21 @@ try {
         )
           .then(() => res.writeHead(204).end())
           .catch(() => res.writeHead(500).end());
+      } else if (req.url === "/fixture/playback-expire") {
+        void db
+          .query("UPDATE playbacks SET expires=now() RETURNING id")
+          .then((rows) => res.writeHead(rows.length === 1 ? 204 : 500).end())
+          .catch(() => res.writeHead(500).end());
+      } else if (req.url === "/fixture/playback-limit") {
+        void app
+          .inject({
+            url: `/api/users/${viewer.id}/playback-limit`,
+            method: "PUT",
+            headers: { cookie: admin, "x-nuvora": "1" },
+            payload: { playbackLimit: 1 },
+          })
+          .then((result) => res.writeHead(result.statusCode === 200 ? 204 : 500).end())
+          .catch(() => res.writeHead(500).end());
       } else if (req.url === "/fixture/limit" || req.url === "/fixture/unlimited") {
         void app
           .inject({

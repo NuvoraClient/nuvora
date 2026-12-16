@@ -40,6 +40,10 @@ Administrators can open **Dashboard → Accounts → Devices** next to a member.
 
 In the same dialog, enter a positive **Device limit** and choose **Save limit**. Leave it blank for unlimited sessions. Each unexpired sign-in uses one slot. Lowering a limit leaves existing sessions active. To free a slot, sign out or revoke a session. A blocked pairing code can be retried before its two-minute expiry.
 
+Set **Playback limit** and choose **Save playback** to limit simultaneous players separately from sign-ins. Each tab counts. Pausing, closing or ending playback frees the slot. After a lost connection, allow up to 45 seconds before retrying. Lowering a limit affects new starts. Leave it blank for unlimited playback. **Overview** shows the number of active players, including streams still opening or buffering.
+
+Upgrade connected clients with the server. Older clients that read stream addresses directly from the media details endpoint need the new [playback API](docs/api.md#connected-playback).
+
 Browser and Android sessions automatically renew access for up to 12 hours from sign-in. Sign in again when prompted. On shared devices use **Sign out** before leaving. See [session renewal](docs/api.md#session-renewal).
 
 Only the local server operator can [transfer ownership](docs/deployment.md#transfer-ownership) with the current owner’s password and an active member account.

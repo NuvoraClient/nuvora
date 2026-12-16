@@ -99,6 +99,12 @@ try {
   const permission = admin.getByLabel("Allow playlist imports");
   await permission.waitFor();
   await capture(admin, "accounts");
+  const playerSettings = admin.getByRole("dialog", { name: "Devices for viewer" });
+  await admin.getByRole("button", { name: "Devices for viewer" }).click();
+  await playerSettings.getByLabel("Playback limit").fill("1");
+  await playerSettings.getByRole("button", { name: "Save playback" }).click();
+  await playerSettings.getByText("Playback limit saved (1).").waitFor();
+  await playerSettings.getByLabel("Close", { exact: true }).click();
   const first = await open();
   await account(first, "viewer", "Sign in");
   await first.getByLabel("Playlist file").waitFor({ state: "attached" });
@@ -169,6 +175,49 @@ try {
     return v && v.currentTime >= 8 && v.readyState >= 2;
   });
   await capture(second, "resumed");
+  await first.locator("video").evaluate((v: HTMLVideoElement) => {
+    void v.play().catch(() => {});
+  });
+  await first.getByText(/Playback limit reached/).waitFor();
+  assert.ok(
+    await first
+      .locator("video")
+      .evaluate((v: HTMLVideoElement) => v.paused && !v.hasAttribute("src") && v.readyState === 0),
+  );
+  const freed = second.waitForResponse(
+    (r) => r.url().includes("/api/playback/") && r.request().method() === "DELETE" && r.ok(),
+  );
+  await second.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+  await freed;
+  await first.getByRole("button", { name: "Reopen" }).click();
+  await first.waitForFunction(() => {
+    const v = document.querySelector("video");
+    return v && !v.paused && v.readyState >= 2;
+  });
+  const paused = first.waitForResponse(
+    (r) => r.url().includes("/api/playback/") && r.request().method() === "DELETE" && r.ok(),
+  );
+  await first.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+  await paused;
+  const restarted = first.waitForResponse(
+    (r) => r.url().endsWith("/playback") && r.status() === 201,
+  );
+  await first.locator("video").evaluate((v: HTMLVideoElement) => {
+    v.currentTime = 0;
+    void v.play().catch(() => {});
+  });
+  await restarted;
+  await first.waitForFunction(() => {
+    const v = document.querySelector("video");
+    return v && !v.paused && v.currentTime > 0;
+  });
+  await db.query("UPDATE playbacks SET expires=now()");
+  await first.getByText(/Playback expired/).waitFor({ timeout: 15000 });
+  assert.ok(
+    await first
+      .locator("video")
+      .evaluate((v: HTMLVideoElement) => v.paused && !v.hasAttribute("src") && v.readyState === 0),
+  );
   await second.getByRole("button", { name: "Appearance", exact: true }).click();
   await second.getByText("Light", { exact: true }).click();
   await second.locator('html[data-theme="light"]').waitFor();
@@ -286,6 +335,9 @@ try {
   await sessions.getByText("Save limit", { exact: true }).click();
   await sessions.getByText("Device limit saved (1).").waitFor();
   await capture(admin, "member-devices");
+  await sessions.getByLabel("Playback limit").fill("");
+  await sessions.getByRole("button", { name: "Save playback" }).click();
+  await sessions.getByText("Playback limit removed.").waitFor();
   await first.reload();
   await first.getByRole("button", { name: "Devices", exact: true }).click();
   await first.getByText(/administrator set a device limit of 1/).waitFor();

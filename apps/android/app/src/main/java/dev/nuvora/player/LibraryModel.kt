@@ -51,6 +51,7 @@ class LibraryModel @JvmOverloads constructor(
     val screen = state.asStateFlow()
     private var client: Connect? = null
     private var progress: ProgressWriter? = null
+    private var activeStream: Stream? = null
     private var action: Job? = null
     private var checking = false
     private var picker: Connect? = null
@@ -78,6 +79,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     private fun reset() {
+        activeStream = null
         client = null
         picker = null
         progress = null
@@ -94,6 +96,7 @@ class LibraryModel @JvmOverloads constructor(
 
     private suspend fun handle(error: Exception) {
         if (error is CancellationException) throw error
+        activeStream?.let(::releasePlayback)
         progress = null
         if (error is SessionStorageError || (error is ServerError && error.status == 401)) {
             val hadSession = client != null
@@ -166,6 +169,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun reload() {
+        activeStream?.let(::releasePlayback)
         progress = null
         val api = client
         if (api == null) state.value = Screen.Welcome()
@@ -246,10 +250,26 @@ class LibraryModel @JvmOverloads constructor(
         state.value = Screen.Playing(Stream(playbackUrl(url), Position(0.0, 0)), null)
     }
 
+    fun releasePlayback(stream: Stream) {
+        if (activeStream !== stream) return
+        activeStream = null
+        val api = client ?: return
+        val id = stream.playbackId ?: return
+        // Queue before the next start. Lost releases expire on the server.
+        viewModelScope.launch(io) { runCatching { api.releasePlayback(id) } }
+    }
+
     fun play(item: Title) {
         val api = client ?: return
+        activeStream?.let(::releasePlayback)
         runAction {
-            val stream = withContext(io) { api.stream(item.id) }
+            val stream = try {
+                withContext(io) { api.stream(item.id) }
+            } catch (e: ServerError) {
+                if (e.status == 409) return@runAction Screen.Problem(R.string.playback_limit)
+                throw e
+            }
+            activeStream = stream
             progress = if (item.canResume) ProgressWriter(stream.position) { api.save(item.id, it) } else null
             Screen.Playing(stream, item)
         }
@@ -279,15 +299,26 @@ class LibraryModel @JvmOverloads constructor(
         val api = client ?: return
         val visible = state.value
         if (checking || (visible !is Screen.Library && visible !is Screen.Playing)) return
+        val stream = activeStream
+        val playbackId = stream?.playbackId
         checking = true
         viewModelScope.launch {
             try {
+                if (playbackId != null) {
+                    withContext(io) { api.renewPlayback(playbackId) }
+                    return@launch
+                }
                 val current = withContext(io) { api.me() }
                 if (state.value === visible && visible is Screen.Library && visible.member != current) {
                     state.value = visible.copy(member = current)
                 }
             } catch (e: Exception) {
-                if (state.value === visible) handle(e)
+                if (state.value !== visible || activeStream !== stream) return@launch
+                if (stream != null && e is ServerError && e.status == 404) {
+                    releasePlayback(stream)
+                    progress = null
+                    state.value = Screen.Problem(R.string.playback_expired)
+                } else handle(e)
             } finally {
                 checking = false
             }

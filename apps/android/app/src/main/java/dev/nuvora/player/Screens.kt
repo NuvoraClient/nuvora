@@ -220,13 +220,15 @@ internal class Screens(
                     contentDescription = "$text · ${string(R.string.locked)}"
                 }
             }, 4)
-            state.member.deviceLimit?.let { limit ->
-                stack(text(context.getString(R.string.managed_limit, limit), 14).apply {
+            fun showLimit(label: Int, limit: Int) {
+                stack(text(context.getString(label, limit), 14).apply {
                     val lock = context.getDrawable(android.R.drawable.ic_lock_lock)?.mutate()
                     lock?.setTint(accent)
                     setCompoundDrawablesWithIntrinsicBounds(lock, null, null, null)
                 }, 4)
             }
+            state.member.deviceLimit?.let { showLimit(R.string.managed_limit, it) }
+            state.member.playbackLimit?.let { showLimit(R.string.managed_playback_limit, it) }
             stack(row().apply {
                 flex(searchBox)
                 flex(button(string(R.string.search), true) {

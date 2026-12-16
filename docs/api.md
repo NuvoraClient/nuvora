@@ -10,9 +10,16 @@ Run the built server from the repository root. Read the generated request schema
 - `PUT /users/{id}/password` requires an administrator session and JSON fields `adminPassword` and `newPassword`, each 12–256 characters. The two values must differ. Success returns 204, invalidates the member’s sessions and pending codes, and records `password_reset`. A wrong administrator password returns 403. The owner and nonexistent targets return 404 after reauthentication.
 - `POST /playlist` accepts a raw UTF-8 extended M3U body as text/plain up to 512 MiB. It returns processed and skipped counts. Each batch of 250 distinct addresses commits separately. Retry interrupted imports safely. Reimport merges by exact normalized URL within the signed-in library. Playlist permission grants no configuration import or export rights.
 - `GET /library` accepts `kind`, full-word search `q` and an exclusive `after` cursor. Use the returned `next` until null. Responses omit stream URLs.
-- `GET /media/{id}` returns the private playback URL, seconds and revision. Save `{ "seconds": 42, "revision": 0 }` to `PUT /media/{id}/progress`. Keep the returned revision for the next update. On 409 reopen the item before writing. `PUT /media/{id}/favorite` accepts a boolean `favorite`.
+- `GET /media/{id}` returns only seconds and revision. Upgrade connected clients to use the playback endpoint for URLs. Save `{ "seconds": 42, "revision": 0 }` to `PUT /media/{id}/progress`. Keep the returned revision for the next update. On 409 reopen the item before writing. `PUT /media/{id}/favorite` accepts a boolean `favorite`.
 
 Errors carry an `error` string. Expect 401 on expiry, 403 on policy denial, 422 on invalid playlists and 429 on repeated login attempts.
+
+## Connected playback
+
+- `POST /media/{id}/playback` with no body reserves one slot and returns 201 with `playbackId`, private `url`, `seconds` and `revision`. Only the importing account can start playback. A full account returns 409. Each player needs a separate start, including tabs sharing the same session.
+- Send `PUT /playback/{playbackId}` every ten seconds while opening, buffering or playing. A 204 extends the reservation to 45 seconds. Only the original session can renew it. A missing, foreign or expired reservation returns 404. Stop on failure and open the title again for a new reservation.
+- Send `DELETE /playback/{playbackId}` on pause, completion, failure or close. It returns 204 even for an absent or foreign reservation. It only releases the caller’s own reservation. Sign-out and revocation also release slots.
+- Administrators set a member’s limit using `PUT /users/{id}/playback-limit` with `{ "playbackLimit": 2 }`. Use a positive integer or null for unlimited. The operation returns the updated account and records an audit event. Lowering a limit preserves current reservations. `GET /overview` reports `activePlaybacks` across enabled accounts.
 
 ## Session renewal
 

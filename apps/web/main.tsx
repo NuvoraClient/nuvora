@@ -157,6 +157,12 @@ function App() {
                 counts once.
               </p>
             )}
+            {user.playbackLimit && (
+              <p>
+                <Lock /> Your administrator set a playback limit of {user.playbackLimit}. Pause
+                another player to free a slot.
+              </p>
+            )}
           </Devices>
           {user.admin && (
             <button type="button" onClick={() => setDashboard(!dashboard)}>

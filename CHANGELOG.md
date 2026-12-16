@@ -27,3 +27,4 @@
 - Added administrator copying of account theme preferences with a stale-source check and per-recipient audit events.
 - Added server-side account search, status filters, sorting and pagination to the Dashboard.
 - Added an administrator overview with process and disk usage, database size, signed-in accounts, devices and library totals.
+- Added concurrent playback limits, expiring player reservations and Dashboard activity counts. Connected clients must now use `POST /media/{id}/playback` to obtain stream URLs.

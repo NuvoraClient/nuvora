@@ -23,6 +23,7 @@ export interface Account {
   groupId: number | null;
   groupTheme: Theme | null;
   deviceLimit: number | null;
+  playbackLimit: number | null;
   deviceTheme?: Theme | null;
   preferredTheme: Theme | null;
   lockedTheme: Theme | null;

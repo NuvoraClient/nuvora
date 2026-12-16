@@ -14,6 +14,7 @@ import { type AuditRow, auditEntry } from "./audit.ts";
 import { Failure } from "./failure.ts";
 import { ingest } from "./library.ts";
 import { overviewReader } from "./overview.ts";
+import { registerPlayback } from "./playback.ts";
 import { digest, hash, matches, token, vault } from "./security.ts";
 import { session, sessions } from "./sessions.ts";
 import { registerTemplates } from "./templates.ts";
@@ -215,28 +216,31 @@ export async function createApp(
     if (!rows.length) throw new Failure(404, "Device unavailable");
     return reply.code(204).send();
   });
-  app.put(
-    "/api/users/:id/device-limit",
-    { schema: { params, ...body(contract.limit) } },
-    async (req) => {
+  for (const [path, schema, column] of [
+    ["device-limit", contract.limit, "device_limit"],
+    ["playback-limit", contract.playbackLimit, "playback_limit"],
+  ] as const) {
+    app.put(`/api/users/:id/${path}`, { schema: { params, ...body(schema) } }, async (req) => {
       const actor = await current(req, true);
-      const { deviceLimit } = contract.limit.parse(req.body);
+      const change = schema.parse(req.body);
+      const value = "deviceLimit" in change ? change.deviceLimit : change.playbackLimit;
       const id = itemId(req);
       return db.transaction(async (q) => {
         const [member] = await q<Account>(
-          `UPDATE accounts SET device_limit=$1 WHERE id=$2 AND NOT admin RETURNING ${accountFields}`,
-          [deviceLimit, id],
+          `UPDATE accounts SET ${column}=$1 WHERE id=$2 AND NOT admin RETURNING ${accountFields}`,
+          [value, id],
         );
         if (!member) throw new Failure(404, "User not found");
         await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
           actor.id,
-          JSON.stringify({ deviceLimit }),
+          JSON.stringify(change),
           id,
         ]);
         return member;
       });
-    },
-  );
+    });
+  }
+
   app.get("/api/users/:id/devices", { schema: { params } }, async (req) => {
     await current(req, true);
     const id = itemId(req);
@@ -432,14 +436,15 @@ export async function createApp(
       return { items: rows.slice(0, 50), next: rows.length > 50 ? rows[49]?.id : null };
     },
   );
+  registerPlayback(app, db, current, addresses.open);
   app.get("/api/media/:id", { schema: { params } }, async (req) => {
     const user = await current(req);
-    const [row] = await db.query<{ address: string; seconds: number; revision: number }>(
-      "SELECT address,seconds,revision FROM media WHERE id=$1 AND owner=$2",
+    const [row] = await db.query<{ seconds: number; revision: number }>(
+      "SELECT seconds,revision FROM media WHERE id=$1 AND owner=$2",
       [itemId(req), user.id],
     );
     if (!row) throw new Failure(404, "Media not found");
-    return { url: addresses.open(row.address), seconds: row.seconds, revision: row.revision };
+    return row;
   });
   app.put(
     "/api/media/:id/favorite",

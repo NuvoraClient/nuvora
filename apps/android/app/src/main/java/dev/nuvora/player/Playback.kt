@@ -17,6 +17,25 @@ class Playback(
     val view = PlayerView(context).also { it.player = engine }
     private var ready = false
     private var ended = false
+    private var released = false
+
+    private fun releaseSlot() {
+        if (state.title == null || released) return
+        released = true
+        model.releasePlayback(state.stream)
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        val title = state.title ?: return
+        if (!playWhenReady) {
+            save()
+            releaseSlot()
+        } else if (released) {
+            // Native replay controls must obtain a fresh reservation before resuming.
+            engine.pause()
+            model.play(title)
+        }
+    }
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -55,6 +74,7 @@ class Playback(
     }
 
     override fun onPlayerError(error: PlaybackException) {
+        releaseSlot()
         status(R.string.failed)
     }
 
@@ -65,6 +85,7 @@ class Playback(
             Player.STATE_READY -> { ready = true; status(null) }
             Player.STATE_ENDED -> {
                 ended = true
+                releaseSlot()
                 if (state.title == null) model.localPosition = 0
                 else if (state.title.canResume) model.checkpoint(0)
             }
@@ -73,6 +94,7 @@ class Playback(
 
     fun release() {
         save()
+        releaseSlot()
         view.removeCallbacks(ticker)
         engine.removeListener(this)
         view.player = null

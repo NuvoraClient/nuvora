@@ -63,7 +63,10 @@ function Snapshot({ data }: { data: ServerOverview }) {
           Devices: accounts.devices,
         }}
       />
-      <small>Each unexpired session counts as a device, including idle sessions.</small>
+      <small>Devices include idle sessions.</small>
+      <p>
+        Active players · <strong>{data.activePlaybacks.toLocaleString()}</strong>
+      </p>
       <h3>Library entries</h3>
       <Metrics
         values={{

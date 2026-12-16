@@ -8,6 +8,8 @@ The default loopback setup assumes a trusted local machine. Set a random `NUVORA
 
 Android encrypts the server origin and both session cookies with an Android Keystore key in backup-excluded app storage. Managed playback requires a reachable server. If you sign out while offline, revoke the remaining session through **Devices** in another browser. Revocation blocks subsequent API requests. Already disclosed provider links may remain usable until the provider expires them.
 
+Concurrent playback limits control new URL issuance and renewal in connected Nuvora clients. They cannot invalidate a previously disclosed direct URL. The provider controls access to the underlying stream. A lost client can hold a slot for up to 45 seconds. Standalone playback uses no server reservation.
+
 The installation identifier only selects a theme within an authenticated account. Keep `X-Nuvora-Installation` out of logs. Clearing browser storage or Android app data creates a new identifier at the next login. A Dashboard theme reset clears saved choices even for signed-out installations.
 
 Keep pairing codes, QR images and scanned links private. Use a trusted scanner and verify the server address and account before confirming. Avoid shared clipboard history, screenshots and request body logging. If someone else sees a code, generate a replacement and check Devices for unfamiliar sessions.

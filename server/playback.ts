@@ -1,0 +1,82 @@
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { Account } from "../core/media.ts";
+import * as contract from "../packages/api/contracts.ts";
+import type { Database } from "../packages/database/index.ts";
+import { Failure } from "./failure.ts";
+import { session } from "./sessions.ts";
+
+const params = contract.schema(contract.id);
+const itemId = (req: FastifyRequest) => contract.id.parse(req.params).id;
+const deadline = "statement_timestamp() + interval '45 seconds'";
+
+export function registerPlayback(
+  app: FastifyInstance,
+  db: Database,
+  current: (req: FastifyRequest) => Promise<Account>,
+  open: (address: string) => string,
+) {
+  app.post("/api/media/:id/playback", { schema: { params } }, async (req, reply) => {
+    const user = await current(req);
+    const result = await db.transaction(async (q) => {
+      // Count in a fresh statement after competing starts and policy edits commit.
+      const [account] = await q<{ playback_limit: number | null }>(
+        "SELECT playback_limit FROM accounts WHERE id=$1 AND NOT disabled FOR UPDATE",
+        [user.id],
+      );
+      const [device] = await q<{ id: number }>(
+        `SELECT id FROM sessions WHERE account=$1 AND digest=$2
+         AND expires>statement_timestamp() AND access_expires>statement_timestamp() FOR SHARE`,
+        [user.id, session(req)],
+      );
+      if (!account || !device) throw new Failure(401, "Sign in to continue");
+      const [media] = await q<{ address: string; seconds: number; revision: number }>(
+        "SELECT address,seconds,revision FROM media WHERE id=$1 AND owner=$2",
+        [itemId(req), user.id],
+      );
+      if (!media) throw new Failure(404, "Media not found");
+      await q("DELETE FROM playbacks WHERE expires<=statement_timestamp()");
+      if (account.playback_limit !== null) {
+        const [count] = await q<{ total: number }>(
+          `SELECT count(*)::int AS total FROM playbacks p JOIN sessions s ON p.device=s.id
+           WHERE s.account=$1 AND s.expires>statement_timestamp() AND p.expires>statement_timestamp()`,
+          [user.id],
+        );
+        if (!count || count.total >= account.playback_limit)
+          throw new Failure(409, "Playback limit reached. Pause another player and try again.");
+      }
+      const [lease] = await q<{ id: number }>(
+        `INSERT INTO playbacks(device,expires) VALUES($1,${deadline}) RETURNING id`,
+        [device.id],
+      );
+      if (!lease) throw Error("Missing playback reservation");
+      return {
+        playbackId: lease.id,
+        url: open(media.address),
+        seconds: media.seconds,
+        revision: media.revision,
+      };
+    });
+    return reply.code(201).send(result);
+  });
+
+  // Refresh rotates the digest but keeps the device ID. Never revive an expired slot.
+  app.put("/api/playback/:id", { schema: { params } }, async (req, reply) => {
+    await current(req);
+    const updated = await db.query(
+      `UPDATE playbacks p SET expires=${deadline} FROM sessions s
+       WHERE p.id=$1 AND p.device=s.id AND s.digest=$2 AND p.expires>statement_timestamp()
+       AND s.expires>statement_timestamp() AND s.access_expires>statement_timestamp() RETURNING p.id`,
+      [itemId(req), session(req)],
+    );
+    if (!updated.length) throw new Failure(404, "Playback expired. Reopen this title to continue.");
+    return reply.code(204).send();
+  });
+  app.delete("/api/playback/:id", { schema: { params } }, async (req, reply) => {
+    await current(req);
+    await db.query(
+      "DELETE FROM playbacks p USING sessions s WHERE p.id=$1 AND p.device=s.id AND s.digest=$2",
+      [itemId(req), session(req)],
+    );
+    return reply.code(204).send();
+  });
+}

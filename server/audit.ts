@@ -6,6 +6,7 @@ import {
   id,
   limit,
   membership,
+  playbackLimit,
   policy,
   themeChange,
 } from "../packages/api/contracts.ts";
@@ -31,6 +32,7 @@ const details = z.union([
   }),
   policy,
   limit,
+  playbackLimit,
   appearancePolicy,
   defaultAppearance,
   membership,
@@ -84,6 +86,13 @@ export function auditEntry(row: AuditRow) {
       description: `${event.action === "created" ? "Created" : "Updated"} template · ${describeChange(event)}`,
     };
   }
+  if ("playbackLimit" in event)
+    return {
+      ...entry,
+      description: event.playbackLimit
+        ? `Set playback limit to ${event.playbackLimit}`
+        : "Removed playback limit",
+    };
   if ("deviceLimit" in event)
     return {
       ...entry,
