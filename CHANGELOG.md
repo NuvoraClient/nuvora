@@ -16,3 +16,4 @@
 - Added audited Dashboard password resets for regular users with administrator verification and device sign-out.
 - Added local owner password recovery with hidden terminal prompts, owner session revocation and an audit event.
 - Added rotating device sessions, replay revocation, cross-tab coordination and encrypted Android renewal. Existing sessions retain their original expiry.
+- Added local ownership transfer with password verification, atomic role changes, session revocation and an audit record.

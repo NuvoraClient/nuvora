@@ -18,6 +18,16 @@ Enter the new password twice at the hidden prompts. Use 12–256 characters. Nev
 
 Restart the service with `npm start` or `docker compose start server`. Sign in with the new password and verify Dashboard access. If recovery fails, check the username, database path and release version before retrying.
 
+## Transfer ownership
+
+Use this procedure when an existing active member will take over the server. Verify both identities, arrange a private console session and make a backup first. Stop the application and use the same release and database as for owner recovery.
+
+1. Run `node dist/server/transfer-owner.js OWNER_USERNAME MEMBER_USERNAME`. With Compose use `docker compose run --rm --no-deps server node dist/server/transfer-owner.js OWNER_USERNAME MEMBER_USERNAME`.
+2. Check both names in the prompt. The current owner enters their password. The incoming owner enters a new password twice. It must differ from both current passwords.
+3. Restart the application. Check the incoming owner can access Dashboard and the former owner can sign in as a regular member. Each retains their own library.
+
+The operation clears the incoming owner’s theme lock and grants playlist imports. It signs both accounts out, invalidates pairing codes and records an `ownership_transfer` audit event. A failed database write rolls back the entire change.
+
 ## Backups and upgrades
 
 For development recovery, stop writes with `docker compose stop server`, then run `docker compose exec -T db pg_dump -U nuvora -Fc nuvora > nuvora.dump` in a private location. Store the encrypted media key backup separately. Dumps include account hashes and session records. Never share them. Restart with `docker compose start server`.

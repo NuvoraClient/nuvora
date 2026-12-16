@@ -13,3 +13,5 @@ Treat server shell and database write access as owner-level privileges. The [loc
 The Dashboard requires [reauthentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) for member password resets. Verify the member’s identity before resetting access. Use a unique password and a private delivery channel. The application does not send notifications or force a password change on the next login.
 
 Nuvora Server stores digests of live and spent refresh tokens. It revokes the affected device on replay and removes its token history on session deletion. A lost renewal response can require signing in again. Use a trusted HTTPS origin and preserve both Set-Cookie fields through your proxy. Never log cookie headers. Legacy sessions keep their original deadline without renewal until the next sign-in.
+
+[Ownership transfer](docs/deployment.md#transfer-ownership) is a local maintenance operation. Stop the server to avoid in-flight privileged requests. Have each party enter their own password privately. Review infrastructure access separately, including shell access, backups and database credentials.

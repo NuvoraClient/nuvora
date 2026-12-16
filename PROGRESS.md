@@ -70,7 +70,13 @@ Migration 4 preserves legacy deadlines. New sign-ins receive 15-minute access an
 
 All 24 repository tests and 14 PostgreSQL 18.7 server checks passed. Chrome renewed two tabs once and repeated an authorized upload after access expiry. The Android debug build, ten JVM tests and separate HTTPS fixture passed, including rotation after reopening and a simulated storage failure. Lint had zero errors and ten version advisories. The embedded 100,000-channel benchmark completed in 3.026 s with 2.90 ms search p95. Hardware and remote CI remain unverified.
 
+## Phase 2 · Ownership transfer
+
+Local maintenance commands now share hidden password input. The transfer command verifies the outgoing owner, sets a fresh password for an active member and revokes both accounts’ sessions. Both libraries stay with their respective users.
+
+All 25 repository tests, Chrome and 15 PostgreSQL server checks passed. Both engines verified rejection of a disabled target, wrong password and password reuse. A forced audit failure rolled back both roles and session changes. Compiled recovery and transfer commands passed a local pseudo-terminal test with hidden input. Compose transfer remains to be rehearsed.
+
 ## Resume here
 
-1. Continue Phase 2 with ownership transfer and settings precedence. Add migration, permission and browser tests with each change. Keep configuration import and export unavailable to regular managed users.
+1. Continue Phase 2 with settings precedence, starting with server defaults and returning a user to the inherited theme. Add migration, permission and browser tests with each change. Keep configuration import and export unavailable to regular managed users.
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

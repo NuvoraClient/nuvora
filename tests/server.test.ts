@@ -305,10 +305,12 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.ok(!audit.body.includes(reset.newPassword) && !audit.body.includes(admin.password));
     },
   );
+  const recovered = { username: admin.username, password: token() };
+  const incoming = { username: "another", password: token() };
   await t.test(
     "local owner recovery preserves media and member access and revokes owner codes",
     async () => {
-      const member = { username: "another", password: token() };
+      const member = incoming;
       await api("POST", "users", 201, owner, member);
       const memberSession = await auth(member);
       const before = (await api("GET", "devices", 200, owner)).json();
@@ -316,7 +318,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       const pending = (await api("POST", "pairing", 200, owner)).json();
       await api("POST", "playlist", 200, owner, playlist);
       const item = (await api("GET", "library?kind=vod", 200, owner)).json().items[0];
-      const account = { username: admin.username, password: token() };
+      const account = recovered;
       await app.close();
       function recover(username: string, confirmation: string, status: number) {
         const result = spawnSync(process.execPath, ["server/recover-owner.ts", username], {
@@ -347,6 +349,95 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
           .filter((user: { admin: boolean }) => user.admin).length,
         1,
       );
+    },
+  );
+  await t.test(
+    "owner transfer verifies both roles, rolls back failures and preserves libraries",
+    async () => {
+      const owner = await auth(recovered);
+      const recipient = await auth(incoming);
+      const target = (await api("GET", "me", 200, recipient)).json().id;
+      const pending = (await api("POST", "pairing", 200, recipient)).json();
+      await api("POST", "playlist", 200, recipient, playlist);
+      await api("PUT", policy, 200, owner, { disabled: true, canImport: false });
+      await api("PUT", `users/${target}/appearance`, 200, owner, { lockedTheme: "oled" });
+      await api("PUT", `users/${target}`, 200, owner, { disabled: false, canImport: false });
+      await app.close();
+      const nextPassword = token();
+      const transfer = (name: string, confirm: string, password: string, expected: number) => {
+        const result = spawnSync(
+          process.execPath,
+          ["server/transfer-owner.ts", admin.username, name],
+          {
+            env: { ...process.env, NUVORA_HOME: dir, NUVORA_DATABASE_URL: url ?? "" },
+            input: [confirm, password, password, ""].join("\n"),
+            encoding: "utf8",
+            timeout: 20000,
+          },
+        );
+        assert.ifError(result.error);
+        for (const value of [password, confirm]) assert.ok(!result.output.join("").includes(value));
+        assert.equal(result.status, expected, result.stderr);
+        return result.stderr;
+      };
+      assert.match(transfer(incoming.username, token(), nextPassword, 1), /verification failed/);
+      assert.match(
+        transfer(credentials.username, recovered.password, nextPassword, 1),
+        /active regular user/,
+      );
+      assert.match(
+        transfer(incoming.username, recovered.password, incoming.password, 1),
+        /fresh password/,
+      );
+      // Fail the last write in a disposable database to exercise a full rollback.
+      const path = join(dir, "database");
+      const failAudit = await connect(path, url);
+      await failAudit.query(
+        "ALTER TABLE audit ADD CONSTRAINT test_abort CHECK(action<>'ownership_transfer')",
+      );
+      await failAudit.close();
+      assert.match(
+        transfer(incoming.username, recovered.password, nextPassword, 1),
+        /Operation failed/,
+      );
+      const check = await connect(path, url);
+      try {
+        assert.deepEqual(await check.query("SELECT username FROM accounts WHERE admin"), [
+          { username: "owner" },
+        ]);
+        assert.equal(
+          (
+            await check.query("SELECT 1 FROM sessions WHERE digest=$1", [
+              digest(recipient.slice(7)),
+            ])
+          ).length,
+          1,
+        );
+        await check.query("ALTER TABLE audit DROP CONSTRAINT test_abort");
+      } finally {
+        await check.close();
+      }
+      transfer(incoming.username, recovered.password, nextPassword, 0);
+      app = await createApp(await connect(path, url), { key, code });
+      await api("GET", "me", 401, recipient);
+      await api("GET", "me", 401, owner);
+      await api("POST", "pairing/redeem", 401, "", pending);
+      await api("POST", "login", 401, "", incoming);
+      const fresh = await auth({ ...incoming, password: nextPassword });
+      const former = await auth(recovered);
+      await api("GET", "users", 403, former);
+      const admins = (await api("GET", "users", 200, fresh))
+        .json()
+        .filter((user: { admin: boolean }) => user.admin);
+      assert.equal(admins.length, 1);
+      assert.equal(admins[0].id, target);
+      assert.equal(admins[0].canImport, true);
+      assert.equal(admins[0].lockedTheme, null);
+      for (const cookie of [former, fresh])
+        assert.equal((await api("GET", "library", 200, cookie)).json().items.length, 2);
+      const event = (await api("GET", "audit", 200, fresh)).json()[0];
+      assert.equal(event.action, "ownership_transfer");
+      assert.equal(event.username, incoming.username);
     },
   );
 });
