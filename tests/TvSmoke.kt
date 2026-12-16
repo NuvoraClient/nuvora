@@ -169,9 +169,16 @@ class TvSmoke : Instrumentation() {
 
     private fun guide() {
         val origin = "https://127.0.0.1:${args.getString("port")}"
-        val file = "#EXTM3U\n#EXTINF:-1 tvg-id=\"demo\",Station\n$origin/live.m3u8"
-        ui { model.publishPlaylist(PlaylistTarget("Guide"), file = { file.byteInputStream() }) }
-        await("guide channel") { (model.screen.value as? Screen.Playlists)?.rows?.firstOrNull()?.name == "Guide" }
+        ui { model.testProvider(Portal("$origin/fixture/portal.php", "02:00:00:00:01:02")) }
+        await("portal live categories") {
+            (model.screen.value as? Screen.Provider)?.portal == true && activity.currentFocus is ListView
+        }
+        val news = (model.screen.value as Screen.Provider).options.rows.first()
+        ui { model.addSelection(news, "Guide") }
+        await("portal channels imported") {
+            (model.screen.value as? Screen.Playlists)?.rows?.firstOrNull()?.portal == true
+        }
+
         val row = (model.screen.value as Screen.Playlists).rows.first()
         ui { model.publishPlaylist(PlaylistTarget(row.name, row, guide = true), "$origin/guide.xml.gz") }
         await("gzip guide import") { (model.screen.value as? Screen.Playlists)?.result?.processed == 2 }
@@ -184,7 +191,7 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("guide channel actions") { !activity.hasWindowFocus() }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        frames("guide channel playback")
+        frames("portal guide channel playback")
         key(KeyEvent.KEYCODE_BACK)
         await("back to guide") { (model.screen.value as? Screen.Library)?.filter?.playlist == saved.id }
         key(KeyEvent.KEYCODE_BACK)

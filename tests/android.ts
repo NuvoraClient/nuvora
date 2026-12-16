@@ -9,6 +9,7 @@ import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
 import { androidTLS } from "./android-tls.ts";
+import { portalFixture } from "./portal-fixture.ts";
 import { xtreamFixture } from "./xtream-fixture.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "nuvora-android-"));
@@ -57,12 +58,13 @@ try {
   const server = createServer(
     { key: await readFile(key), cert: await readFile(cert) },
     (req, res) => {
-      if (xtreamFixture(req, res)) return;
+      if (portalFixture(req, res) || xtreamFixture(req, res)) return;
       // Android may default empty writes to an unsupported form content type.
       if (
         req.url?.startsWith("/api/") &&
         req.url !== "/api/playlist" &&
         req.url !== "/api/playlist-uploads" &&
+        req.url !== "/api/portal-uploads" &&
         !req.url.includes("/guide?revision=") &&
         req.method !== "GET" &&
         req.headers["content-type"] !== "application/json"

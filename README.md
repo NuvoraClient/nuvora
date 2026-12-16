@@ -36,6 +36,14 @@ Use **Browse titles** on any enabled playlist to search within it. Back from its
 
 **Connected imports send playback links containing your provider username and password to Nuvora Server.** Only use a trusted server and devices. Choose the local library to keep the import on this device.
 
+### Stalker / MAG live TV on Android
+
+1. Confirm that your provider authorizes this Android device and third-party playback. Open **Playlists → Stalker / MAG**.
+2. Enter the full HTTPS endpoint ending in `/portal.php` or `/server/load.php` and the MAC address registered for this device. Choose **Test connection**.
+3. Choose a live category, review the destination and select **Import**. Open **Browse titles** to play. Use **Refresh** to update channels or **Browse provider** to add another category.
+
+Only the importing device can resolve these channels. In connected mode update Nuvora Server first. It receives channel metadata and references. Android retains the encrypted portal registration. See [portal compatibility](docs/providers.md#stalker--mag-live-tv) for requirements and limits.
+
 ### Add a TV guide
 
 Open **Playlists**, select a playlist with live channels and choose **Import TV guide**. Choose a UTF-8 XMLTV file (plain or gzip) or enter a direct HTTPS link. Connected libraries require server migration 14 and import permission.

@@ -60,7 +60,7 @@ private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
 // Bound lines before decoding so even a file without newlines stays bounded.
 internal fun parseLocalPlaylist(
     input: InputStream, checkActive: () -> Unit, limit: Int = 512 * 1024 * 1024,
-    accept: (LocalEntry) -> Unit
+    portal: Boolean = false, accept: (LocalEntry) -> Unit
 ): ImportSummary {
     var pending: Metadata? = null
     var invalid = false
@@ -80,7 +80,14 @@ internal fun parseLocalPlaylist(
             line.startsWith("#EXTGRP:") -> group = line.substring(8).trim()
             line.startsWith("#") -> Unit
             else -> {
-                val item = if (invalid) null else entry(line, pending, group)
+                val item = if (portal) {
+                    val info = pending ?: throw InvalidPlaylist()
+                    val channel = info.tags["tvg-id"] ?: throw InvalidPlaylist()
+                    val category = info.tags["group-title"] ?: throw InvalidPlaylist()
+                    if (!portalReference.matches(line) || info.title.isBlank() || category.isBlank() || channel.isBlank())
+                        throw InvalidPlaylist()
+                    LocalEntry(line, info.title.take(512), category.take(256), channel.take(256), "live", null)
+                } else if (invalid) null else entry(line, pending, group)
                 pending = null
                 group = ""
                 invalid = false
@@ -117,6 +124,6 @@ internal fun parseLocalPlaylist(
     }
     if (length > 0) flush()
     if (pending != null || invalid) skipped++
-    if (processed == 0) throw InvalidPlaylist()
+    if (processed == 0 || (portal && skipped > 0)) throw InvalidPlaylist()
     return ImportSummary(processed, skipped)
 }

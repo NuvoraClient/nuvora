@@ -19,6 +19,7 @@ export async function ingest(
   stream: AsyncIterable<Uint8Array>,
   seal: (url: string) => string,
   upload?: string,
+  portal = false,
 ) {
   const stats = { skipped: 0, processed: 0 };
   const batch = new Map<string, Omit<Source, "url"> & { address: string; fingerprint: string }>();
@@ -57,7 +58,7 @@ export async function ingest(
 
     batch.clear();
   }
-  for await (const { url, ...item } of parsePlaylist(stream, stats)) {
+  for await (const { url, ...item } of parsePlaylist(stream, stats, portal)) {
     const fingerprint = digest(`${owner}|${url}`);
     batch.set(fingerprint, { ...item, fingerprint, address: seal(url) });
     if (batch.size === 250) await flush();

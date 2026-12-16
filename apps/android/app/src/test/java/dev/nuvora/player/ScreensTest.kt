@@ -276,6 +276,55 @@ class ScreensTest {
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun tvHomeStartsOnResumeWithSidebarToTheLeft() = checkHome(true)
 
+    private fun checkPortal(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val screens = Screens(activity, LibraryModel(activity.application)) {}
+            val lists = Screen.Playlists(member, "https://server.invalid", emptyList())
+            fun idle() = shadowOf(Looper.getMainLooper()).idle()
+            val root = screens.playlists(lists, Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            idle()
+            root.button("Stalker / MAG").performClick()
+            idle()
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            val panel = dialog.window!!.decorView as ViewGroup
+            val inputs = panel.descendants.filterIsInstance<EditText>().toList()
+            assertEquals(2, inputs.size)
+            assertFalse(inputs.any { it.isSaveEnabled })
+            assertTrue(inputs.last().transformationMethod is android.text.method.PasswordTransformationMethod)
+            assertTrue(dialog.window!!.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0)
+            capture(panel, if (tv) "portal-tv" else "portal-phone")
+            inputs.first().setText("https://example.invalid/portal.php?mac=invalid")
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            assertNotNull(inputs.first().error)
+            inputs.first().setText("https://example.invalid/portal.php")
+            inputs.last().setText("bad")
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            assertNotNull(inputs.last().error)
+            screens.dismissDialog()
+            val categories = Choices(listOf(Choice(Catalog.LIVE, "News", "1")))
+            val screen = Screen.Provider(lists, Choice(Catalog.LIVE, "Stalker / MAG"), categories, portal = true)
+            val view = screens.provider(screen, Design(activity)) as ViewGroup
+            activity.setContentView(view)
+            idle()
+            val list = view.descendants.filterIsInstance<ListView>().single()
+            list.performItemClick(list.getChildAt(0), 0, 0)
+            idle()
+            val confirmation = ShadowAlertDialog.getLatestAlertDialog().window!!.decorView as ViewGroup
+            val text = confirmation.descendants.filterIsInstance<TextView>().joinToString(" ") { it.text }
+            assertTrue(text.contains("https://server.invalid") && text.contains("only be played here"))
+            assertFalse(text.contains("password"))
+            screens.dismissDialog()
+        }
+    }
+
+    @Test @Config(qualifiers="w360dp-h720dp-port")
+    fun phonePortalLoginAndReview() = checkPortal(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvPortalLoginAndReview() = checkPortal(true)
+
     private fun checkProvider(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

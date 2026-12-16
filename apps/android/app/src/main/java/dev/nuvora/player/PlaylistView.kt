@@ -12,7 +12,7 @@ import androidx.core.graphics.drawable.toDrawable
 
 internal fun playlistView(
     design: Design, state: Screen.Playlists, back: () -> Unit,
-    add: (Boolean) -> Unit, xtream: () -> Unit, select: (Playlist) -> Unit
+    add: (Boolean) -> Unit, xtream: () -> Unit, portal: () -> Unit, select: (Playlist) -> Unit
 ): View = with(design) {
     val rows = state.rows
     val list = ListView(context).apply {
@@ -36,6 +36,7 @@ internal fun playlistView(
                 (row.getChildAt(1) as TextView).text = context.getString(R.string.playlist_status,
                     context.getString(if (item.enabled) R.string.active_list else R.string.inactive_list),
                     context.getString(when {
+                        item.portal -> R.string.portal
                         item.xtream -> R.string.xtream
                         item.linked -> R.string.saved_link
                         else -> R.string.no_link
@@ -60,9 +61,11 @@ internal fun playlistView(
             flex(remote)
             flex(button(context.getString(R.string.add_file)) { add(false) }, gap = 10)
         })
-        stack(button(context.getString(R.string.xtream), click = xtream).apply {
-            setCompoundDrawablesRelative(icon(R.drawable.ic_live, accent), null, null, null)
+        stack(row().apply {
+            flex(button(context.getString(R.string.xtream), click = xtream))
+            flex(button(context.getString(R.string.portal), click = portal), gap = 10)
         }, 8)
+
         val message = state.notice?.let(context::getString) ?: state.result?.let {
             context.getString(if (state.guide) R.string.guide_summary else R.string.summary, it.processed, it.skipped)
         }

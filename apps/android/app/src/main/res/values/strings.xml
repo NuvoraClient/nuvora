@@ -22,6 +22,14 @@
     <string name="switch_pair">Use a pairing code</string>
     <string name="username">Username</string>
     <string name="password">Password</string>
+    <string name="portal">Stalker / MAG</string>
+    <string name="portal_endpoint">HTTPS portal endpoint</string>
+    <string name="portal_device">Registered MAC address</string>
+    <string name="portal_help">Use the HTTPS endpoint and MAC your provider registered for this device. The address must end in /portal.php or /server/load.php. Live TV only.</string>
+    <string name="portal_address_error">Enter the full HTTPS portal endpoint without a query or credentials.</string>
+    <string name="portal_device_error">Enter six pairs of hexadecimal digits separated by colons.</string>
+    <string name="portal_shared">Channel names, groups and identifiers will be sent to %1$s. The encrypted portal login stays on this device. These channels can only be played here.</string>
+    <string name="portal_unavailable">Could not open this channel. Use the Android device that imported it and check the portal connection and channel access.</string>
     <string name="xtream">Xtream Codes</string>
     <string name="xtream_server">HTTPS provider address</string>
     <string name="provider_login_help">Use your authorized provider account. Android saves your credentials encrypted on this device when you import.</string>

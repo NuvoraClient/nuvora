@@ -181,6 +181,49 @@ class LocalLibraryTest {
         }
     }
 
+    @Test fun portalRegistrationAndReferencesAreDeviceAndPlaylistScoped() {
+        val endpoint = "https://media.invalid/stalker_portal/server/load.php"
+        val mac = "02:00:00:00:01:02"
+        for (invalid in listOf("http://media.invalid/portal.php", "https://a:b@media.invalid/portal.php",
+            "$endpoint?token=bad", "$endpoint#bad", "https://media.invalid/../portal.php")) {
+            assertThrows(invalid, Exception::class.java) { Portal(invalid, mac) }
+        }
+        for (bad in listOf("invalid", "00:00:00:00:00:00", "01:00:00:00:00:00", "$mac; extra")) {
+            assertThrows(IllegalArgumentException::class.java) { Portal(endpoint, bad) }
+        }
+        val category = Choice(Catalog.LIVE, "News", "1")
+        val portal = Portal(endpoint, mac)
+        val store = PlaylistLinks(app, null, "local") { secret }
+        val row = Playlist(9, "News", true, 1, "portal-test", 1)
+        store.save(row.handle, portal.serialized(category), portal = true)
+        val saved = store.list(listOf(row)).single()
+        assertTrue(saved.portal && !saved.xtream)
+        assertFalse(saved.toString().contains(mac))
+        val (restored, selection) = store.account(saved)
+        assertEquals(category, selection)
+        assertEquals(portal.serialized(category), restored.serialized(selection))
+        assertNotEquals(portal.serialized(category), store.account(saved, fresh = true).first.serialized(selection))
+        val ref = "nuvora-portal:1234567890abcdef1234567890abcdef:77"
+        assertThrows(PortalUnavailable::class.java) { store.resolve(row.handle, ref) }
+        assertThrows(PortalUnavailable::class.java) {
+            PlaylistLinks(app, "https://example.invalid", "viewer") { secret }.resolve(row.handle, ref)
+        }
+        val text = "#EXTINF:-1 tvg-id=\"demo\" group-title=\"News\",Portal News\n$ref"
+        library().use { local ->
+            assertThrows(InvalidPlaylist::class.java) { local.importPlaylist(text.byteInputStream(), {}, {}) }
+            local.publish(PlaylistTarget("News", portal = true), text.byteInputStream(), {}, {})
+            val item = local.library(Filter()).items.single()
+            assertEquals("live", item.kind)
+            assertThrows(PortalUnavailable::class.java) { local.stream(item.id) }
+            val stream = local.stream(item.id) { handle, reference ->
+                assertEquals(ref, reference)
+                assertEquals(local.playlists().single().handle, handle)
+                "https://media.invalid/live/77"
+            }
+            assertEquals("https://media.invalid/live/77", stream.url)
+        }
+    }
+
     @Test fun xtreamCredentialsStayBoundToTheSelectedSource() {
         val account = Xtream("https://fixture.invalid", "viewer", "fixture-password")
         val item = Choice(Catalog.MOVIES, "Cinema", "1")

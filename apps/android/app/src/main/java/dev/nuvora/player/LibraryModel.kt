@@ -33,7 +33,8 @@ sealed interface Screen {
     ) : Screen
     data class Provider(
         val lists: Playlists, val parent: Choice?, val options: Choices,
-        val page: Int = 0, val previous: Provider? = null, val focus: Int = 0, val notice: Int? = null
+        val page: Int = 0, val previous: Provider? = null, val focus: Int = 0, val notice: Int? = null,
+        val portal: Boolean = false
     ) : Screen
     class Connecting(val back: Screen) : Screen
     data class Devices(
@@ -85,7 +86,7 @@ class LibraryModel @JvmOverloads constructor(
     var homeFocus: String? = null
     var homeOffset = 0
     var focusSearch = false
-    private var provider: Xtream? = null
+    private var provider: CatalogAccount? = null
     private var scopedList: Playlist? = null
     private var filter = Filter()
     private val cursors = mutableListOf<Int>()
@@ -148,6 +149,7 @@ class LibraryModel @JvmOverloads constructor(
             return
         }
         val message = when {
+            error is PortalUnavailable -> R.string.portal_unavailable
             error is ProviderDenied -> R.string.provider_denied
             error is ProviderExpired -> R.string.provider_expired
             error is InvalidGuide || ((state.value as? Screen.Importing)?.guide == true &&
@@ -420,20 +422,27 @@ class LibraryModel @JvmOverloads constructor(
         }
     }
 
-    internal fun testProvider(account: Xtream? = null, saved: Playlist? = null) {
+    internal fun testProvider(account: CatalogAccount? = null, saved: Playlist? = null) {
         val lists = state.value as? Screen.Playlists ?: return
         val api = source ?: return
-        if (saved != null && (!saved.xtream || saved !in lists.rows)) return
+        if (saved != null && (!(saved.xtream || saved.portal) || saved !in lists.rows)) return
         providerRequest(lists) {
             val connected = withContext(io) {
                 val member = api.me()
                 if (!member.canImport) throw ServerError(403)
-                val xtream = account ?: Xtream.restore(links(api, member).read(requireNotNull(saved).handle)).first
-                xtream.test()
-                xtream
+                val login = account ?: links(api, member).account(requireNotNull(saved), fresh = true).first
+                login.test()
+                login
+            }
+            val app = getApplication<Application>()
+            if (connected is Portal) {
+                val root = Choice(Catalog.LIVE, app.getString(R.string.portal))
+                val options = withContext(io) { connected.browse(root, 0) { ensureActive() } }
+                provider = connected
+                return@providerRequest Screen.Provider(lists, root, options, portal = true)
             }
             provider = connected
-            val app = getApplication<Application>()
+
             Screen.Provider(lists, null, Choices(listOf(
                 Choice(Catalog.LIVE, app.getString(R.string.live_tv)),
                 Choice(Catalog.MOVIES, app.getString(R.string.movies)),
@@ -451,7 +460,8 @@ class LibraryModel @JvmOverloads constructor(
         val back = if (paging) current else current.copy(focus = focus, notice = null)
         providerRequest(back) {
             val options = withContext(io) { account.browse(item, page) { ensureActive() } }
-            Screen.Provider(current.lists, item, options, page, if (paging) current.previous else back)
+            Screen.Provider(current.lists, item, options, page, if (paging) current.previous else back,
+                portal = current.portal)
         }
     }
 
@@ -492,7 +502,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     private fun importSource(target: PlaylistTarget, url: String?, file: (() -> InputStream?)?,
-                             selected: Pair<Xtream, Choice>?) {
+                             selected: Pair<CatalogAccount, Choice>?) {
         val row = target.previous
         managePlaylists(row?.id, importing = true, guide = target.guide) { api, links ->
             val job = kotlinx.coroutines.currentCoroutineContext()
@@ -507,14 +517,15 @@ class LibraryModel @JvmOverloads constructor(
                 return@managePlaylists if (file != null) requireNotNull(file()).use(::guide)
                     else downloadPlaylist(requireNotNull(url), ::guide)
             }
-            fun publish(input: InputStream) = api.publish(target, input, ::report) { job.ensureActive() }
+            val isPortal = selected?.first is Portal || (row?.portal == true && url == null && file == null)
+            fun publish(input: InputStream) = api.publish(target.copy(portal = isPortal), input, ::report) { job.ensureActive() }
             val result = when {
                 file != null -> requireNotNull(file()).use(::publish)
-                selected != null || (row?.xtream == true && url == null) -> {
-                    val (account, choice) = selected ?: Xtream.restore(links.read(requireNotNull(row).handle))
+                selected != null || isPortal || (row?.xtream == true && url == null) -> {
+                    val (account, choice) = selected ?: links.account(requireNotNull(row))
                     if (selected == null) account.test()
                     account.playlist(choice, { job.ensureActive() }, ::publish).also {
-                        links.save(it.handle, account.serialized(choice), xtream = true)
+                        links.save(it.handle, account.serialized(choice), xtream = !isPortal, portal = isPortal)
                     }
                 }
                 else -> {
@@ -662,7 +673,17 @@ class LibraryModel @JvmOverloads constructor(
         activeStream?.let(::releasePlayback)
         runAction {
             val stream = try {
-                withContext(io) { api.stream(item.id) }
+                withContext(io) {
+                    api.stream(item.id) { handle, reference ->
+                        val storage = links(api, api.me())
+                        try {
+                            storage.resolve(handle, reference)
+                        } catch (e: Exception) {
+                            if (e is CancellationException || e is ProviderDenied || e is ProviderExpired) throw e
+                            throw PortalUnavailable()
+                        }
+                    }
+                }
             } catch (e: ServerError) {
                 if (e.status == 409) return@runAction Screen.Problem(R.string.playback_limit)
                 throw e

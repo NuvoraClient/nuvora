@@ -12,6 +12,7 @@ import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
 import { androidTLS } from "./android-tls.ts";
+import { portalFixture } from "./portal-fixture.ts";
 import { xtreamFixture } from "./xtream-fixture.ts";
 
 const serial = process.env.ANDROID_SERIAL;
@@ -183,9 +184,16 @@ try {
   const server = createServer(
     { cert: await readFile(cert), key: await readFile(key) },
     (req, res) => {
-      if (xtreamFixture(req, res)) return;
+      if (portalFixture(req, res) || xtreamFixture(req, res)) return;
       if (req.url === "/movie/test%20user/sample%2Bpass%26key/42.mp4") req.url = "/movie.mp4";
       if (req.url?.startsWith("/api/")) apiRequests++;
+      if (
+        req.url?.startsWith("/live.m3u8?lease=") &&
+        (req.headers.cookie || req.headers.authorization)
+      ) {
+        res.writeHead(403).end();
+        return;
+      }
       if (req.url === "/guide.xml.gz") {
         if (req.headers.cookie || req.headers["x-nuvora"]) res.writeHead(403).end();
         else {

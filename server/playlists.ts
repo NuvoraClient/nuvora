@@ -146,19 +146,22 @@ export function registerPlaylists(
   );
   // A truncated client download must never replace a good playlist. Publishing
   // requires a second, authenticated request after Android reaches EOF.
-  app.post("/api/playlist-uploads", { schema: { consumes: ["text/plain"] } }, async (req) => {
+  async function stage(req: FastifyRequest, portal: boolean) {
     const account = await owner(req);
     const upload = token();
     await db.query("DELETE FROM playlist_uploads WHERE expires<=now()");
     await db.query("INSERT INTO playlist_uploads(token,owner) VALUES($1,$2)", [upload, account]);
     try {
-      const result = await ingest(db, account, limitedPlaylist(req), seal, upload);
+      const result = await ingest(db, account, limitedPlaylist(req), seal, upload, portal);
       return { ...result, upload };
     } catch (e) {
       await db.query("DELETE FROM playlist_uploads WHERE token=$1", [upload]);
       throw e;
     }
-  });
+  }
+  const options = { schema: { consumes: ["text/plain"] } };
+  app.post("/api/playlist-uploads", options, (req) => stage(req, false));
+  app.post("/api/portal-uploads", options, (req) => stage(req, true));
   app.post(
     "/api/playlists",
     { schema: { body: contract.schema(contract.createPlaylist) } },

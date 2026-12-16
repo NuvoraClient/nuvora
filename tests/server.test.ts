@@ -421,6 +421,45 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     },
   );
 
+  await t.test(
+    "portal references require an authorized upload and playback reservation",
+    async () => {
+      const ref = "nuvora-portal:1234567890abcdef1234567890abcdef:77";
+      const file = `#EXTINF:-1 tvg-id="news.example" group-title="News",DailyStation\n${ref}\n`;
+      await api("POST", "playlist-uploads", 422, client, file);
+      await api("POST", "portal-uploads", 422, client, file.replace(ref, "https://media.invalid"));
+      await api("POST", "portal-uploads", 422, client, file.replace(":77", ":../77"));
+      const upload = async () =>
+        (await api("POST", "portal-uploads", 200, client, file)).json().upload;
+      const created = (
+        await api("POST", "playlists", 200, client, { name: "Daily", upload: await upload() })
+      ).json();
+      const library = await api("GET", `library?playlist=${created.id}`, 200, client);
+      assert.ok(!library.body.includes(ref));
+      const [item] = library.json().items;
+      assert.equal(item.providerId, "news.example");
+      const path = `media/${item.id}/playback`;
+      await api("POST", path, 404, owner);
+      const play = async (handle: string) => {
+        const result = (await api("POST", path, 201, client)).json();
+        assert.equal(result.portal, ref);
+        assert.equal(result.handle, handle);
+        assert.equal(result.url, undefined);
+        await api("DELETE", `playback/${result.playbackId}`, 204, client);
+      };
+      await play(created.handle);
+      const list = `playlists/${created.id}`;
+      const refreshed = (
+        await api("PUT", list, 200, client, { revision: 1, upload: await upload() })
+      ).json();
+      assert.notEqual(refreshed.handle, created.handle);
+      await play(refreshed.handle);
+      await api("PUT", list, 200, client, { revision: 2, name: "Daily", enabled: false });
+      await api("POST", path, 404, client);
+      await api("DELETE", list, 200, client, { revision: 3 });
+    },
+  );
+
   const limitPath = `${policy}/playback-limit`;
   const start = `${media}/playback`;
   await t.test(
@@ -500,6 +539,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     await api("PUT", policy, 200, owner, { canImport: false, disabled: false });
     await api("GET", "playlists", 403, client);
     await api("PUT", "playlists/1/guide?revision=1", 403, client, "test");
+    await api("POST", "portal-uploads", 403, client, "test");
     await api("POST", "playlist-uploads", 403, client, "https://media.invalid");
     await api("POST", "playlist", 403, client, playlist);
     await api("POST", "logout", 204, client);

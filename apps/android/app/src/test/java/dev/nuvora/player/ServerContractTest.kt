@@ -83,6 +83,76 @@ class ServerContractTest {
         }
     }
 
+    private fun checkPortal(model: LibraryModel, origin: String, store: SessionStore) {
+        val endpoint = "$origin/fixture/portal.php"
+        fun portal(suffix: String) = Portal(endpoint, "02:00:00:00:01:$suffix")
+        for (suffix in listOf("03", "04", "05", "07")) {
+            model.testProvider(portal(suffix))
+            val expected = if (suffix == "05") R.string.provider_expired else R.string.provider_denied
+            assertEquals(expected, await<Screen.Playlists>(model).notice)
+            assertNotNull(store.restore())
+        }
+        model.testProvider(portal("02"))
+        val options = await<Screen.Provider>(model)
+        assertTrue(options.portal)
+        assertEquals(listOf("News", "Invalid link"), options.options.rows.map { it.name })
+        assertFalse(options.toString().contains("02:00:00"))
+        model.addSelection(options.options.rows.first(), "Portal")
+        val row = await<Screen.Playlists>(model).rows.single()
+        assertTrue(row.portal && row.linked && !row.xtream)
+        val api = Connect(requireNotNull(store.restore()))
+        val item = api.library(Filter(playlist = row.id)).items.single()
+        assertEquals("Portal News", item.title)
+        assertEquals("live", item.kind)
+        assertThrows(PortalUnavailable::class.java) { api.stream(item.id) }
+        fun noLease() = assertEquals(0, api.devices().single { it.current }.activePlaybacks)
+        noLease()
+        val stopped = assertThrows(ServerError::class.java) {
+            api.stream(item.id) { _, _ ->
+                api.changeDevice(api.devices().single { it.current }, DeviceAction.STOP)
+                "$origin/live.m3u8"
+            }
+        }
+        assertEquals(404, stopped.status)
+        noLease()
+        model.openPlaylist(row)
+        await<Screen.Library>(model)
+        fun play(): String {
+            model.play(item)
+            val stream = await<Screen.Playing>(model).stream
+            assertTrue(stream.url.startsWith("$origin/live.m3u8?lease="))
+            model.reload()
+            await<Screen.Library>(model)
+            noLease()
+            return stream.url
+        }
+        val url = play()
+        assertNotEquals(url, play())
+        model.libraryBack()
+        await<Screen.Playlists>(model)
+        model.publishPlaylist(PlaylistTarget(row.name, row))
+        val refreshed = await<Screen.Playlists>(model).rows.single()
+        assertNotEquals(row.handle, refreshed.handle)
+        assertEquals(item, api.library(Filter(playlist = row.id)).items.single())
+        model.testProvider(portal("06"))
+        model.addSelection(await<Screen.Provider>(model).options.rows.first(), "Truncated")
+        assertEquals(R.string.invalid_playlist, await<Screen.Problem>(model).message)
+        model.playlists()
+        assertEquals(refreshed, await<Screen.Playlists>(model).rows.single())
+        model.testProvider(saved = refreshed)
+        model.addSelection(await<Screen.Provider>(model).options.rows.last(), "Bad link")
+        val bad = await<Screen.Playlists>(model).rows.first()
+        model.play(api.library(Filter(playlist = bad.id)).items.single())
+        assertEquals(R.string.portal_unavailable, await<Screen.Problem>(model).message)
+        noLease()
+        model.playlists()
+        for (saved in await<Screen.Playlists>(model).rows) {
+            model.changePlaylist(saved, null, false)
+            await<Screen.Playlists>(model)
+        }
+        assertTrue(api.playlists().isEmpty())
+    }
+
     private fun checkXtream(model: LibraryModel, origin: String, store: SessionStore) {
         model.testProvider(Xtream(origin, "wrong", "wrong"))
         assertEquals(R.string.provider_denied, await<Screen.Playlists>(model).notice)
@@ -232,6 +302,7 @@ class ServerContractTest {
             assertTrue(await<Screen.Home>(model).member.canImport)
             model.playlists()
             assertTrue(await<Screen.Playlists>(model).rows.isEmpty())
+            checkPortal(model, origin, store)
             checkXtream(model, origin, store)
             model.publishPlaylist(PlaylistTarget("News"), "$origin/provider/playlist?token=test")
             val added = await<Screen.Playlists>(model).rows.single()

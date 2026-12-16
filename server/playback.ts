@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Account } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database } from "../packages/database/index.ts";
+import { portalReference } from "../packages/iptv/m3u.ts";
 import { Failure } from "./failure.ts";
 import { session } from "./sessions.ts";
 
@@ -118,9 +119,20 @@ export function registerPlayback(
         [device.id],
       );
       if (!lease) throw Error("Missing playback reservation");
+      const address = open(media.address);
+      let source: { url: string } | { portal: string; handle: string } = { url: address };
+      if (portalReference.test(address)) {
+        const [membership] = await q<{ handle: string }>(
+          `SELECT p.handle FROM playlists p JOIN playlist_items i ON i.playlist=p.id
+          WHERE p.owner=$1 AND p.enabled AND i.media=$2 AND i.kind='live' ORDER BY p.id LIMIT 1`,
+          [user.id, itemId(req)],
+        );
+        if (!membership) throw new Failure(404, "Channel unavailable");
+        source = { portal: address, handle: membership.handle };
+      }
       return {
         playbackId: lease.id,
-        url: open(media.address),
+        ...source,
         seconds: media.seconds,
         revision: media.revision,
       };

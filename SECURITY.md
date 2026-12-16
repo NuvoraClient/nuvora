@@ -40,6 +40,12 @@ The provider receives the username and password in HTTPS query parameters during
 
 Android saves the encrypted account and selection after import, using the same account and content binding as refresh links. In connected mode the server and devices authorized to play a title can recover the credentials from its playback URL. Use standalone mode if that access is inappropriate. Rotate exposed credentials at the provider.
 
+### Stalker / MAG registration
+
+Use only provider-authorized registrations for the current Android device. The device saves the endpoint, MAC, category and random source scope with AES-GCM after import. Only Android contacts the provider with the MAC and bearer. Connected imports share titles, groups, guide IDs and scoped channel references. Treat channel metadata as readable by the server.
+
+Portal sessions, commands and resolved playback URLs are transient. Playback links can still include secrets visible to the player and media host. Keep provider requests, responses, cookies and resolved links out of logs and screenshots. Signing out leaves the encrypted registration available when the same account returns.
+
 ### TV guides
 
 Use trusted XMLTV files and direct HTTPS links. Android does not persist the guide URL. Connected imports upload normalized channel IDs, programme times, titles and descriptions for matching on the server. Keep private information out of those fields. They are stored unencrypted and may be present in backups. Removing a playlist deletes its active guide data.

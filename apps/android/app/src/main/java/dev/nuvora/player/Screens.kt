@@ -282,11 +282,11 @@ internal class Screens(
 
     fun playlists(state: Screen.Playlists, design: Design) =
         playlistView(design, state, model::reload, { remote -> playlistForm(state, null, remote) },
-            { providerLogin() }) { row ->
+            { providerLogin() }, { portalLogin() }) { row ->
             val options = buildList {
                 if (row.linked) add(R.string.refresh)
                 if (row.enabled) add(R.string.browse_titles)
-                if (row.xtream) add(R.string.browse_provider)
+                if (row.xtream || row.portal) add(R.string.browse_provider)
                 add(R.string.import_guide)
                 add(R.string.replace_url)
                 add(R.string.replace_file)
@@ -348,6 +348,38 @@ internal class Screens(
         }
     }
 
+    private fun portalLogin() = with(ui) {
+        val endpoint = input(R.string.portal_endpoint, URL_TYPE, 1024)
+        val mac = input(R.string.portal_device, SECRET, 17)
+        val body = column().apply {
+            setPadding(dp(20), dp(12), dp(20), dp(6))
+            addView(text(string(R.string.portal_help), 14))
+            stack(endpoint)
+            stack(mac)
+        }
+        AlertDialog.Builder(context).setTitle(R.string.portal).setView(scroll(body))
+            .setPositiveButton(R.string.test_provider, null)
+            .setNegativeButton(android.R.string.cancel, null).present()
+        val dialog = requireNotNull(activeDialog)
+        dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val address = try { portalEndpoint(endpoint.text.toString()) }
+                catch (_: Exception) {
+                    endpoint.error = string(R.string.portal_address_error)
+                    return@setOnClickListener
+                }
+            val account = try { Portal(address, mac.text.toString()) }
+                catch (_: Exception) {
+                    mac.error = string(R.string.portal_device_error)
+                    return@setOnClickListener
+                }
+            mac.text.clear()
+            endpoint.text.clear()
+            dialog.dismiss()
+            model.testProvider(account)
+        }
+    }
+
     private fun providerLogin() = with(ui) {
         val server = input(R.string.xtream_server, URL_TYPE, 1024)
         val user = input(R.string.username, limit = 256)
@@ -399,8 +431,11 @@ internal class Screens(
                 .dropWhile { !it.isLetterOrDigit() }.ifBlank { string(R.string.xtream) }
             val suggested = cleaned.take(48 - suffix.length) + suffix
             name.setText(suggested)
-            val warning = if (state.lists.origin == null) string(R.string.provider_local)
-                else context.getString(R.string.provider_shared, state.lists.origin)
+            val warning = when {
+                state.lists.origin == null -> string(R.string.provider_local)
+                state.portal -> context.getString(R.string.portal_shared, state.lists.origin)
+                else -> context.getString(R.string.provider_shared, state.lists.origin)
+            }
             AlertDialog.Builder(context)
                 .setTitle(if (choice.kind == Catalog.SEASON) R.string.import_season else R.string.import_category)
                 .setView(ui.scroll(ui.column().apply {

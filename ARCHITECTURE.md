@@ -130,6 +130,12 @@ The adapter uses the [Xtream-compatible player endpoints](https://xtreamcode.cod
 
 One live or movie category or series season becomes a named playlist. The adapter validates identifiers and extensions and streams generated M3U entries directly into the local transaction or connected upload. It ignores alternate hosts and direct links from the response. The first media route identifies the content type even when credentials contain words like `series`. Live entries use the EPG channel ID when available. The encrypted refresh record includes the account and selection, with a separate authenticated prefix for Xtream data.
 
+## Stalker / MAG live channels
+
+Android uses the shared catalog and playlist screens with a separate [portal adapter](docs/providers.md#stalker--mag-live-tv). A new category import generates a random scope. The scope and numeric channel ID form a stable reference, encrypted in the existing address column. Refresh preserves the scope and rotates the content handle. A separate upload route limits these references to the portal flow. Server migration 14 and SQLite schema 3 remain current.
+
+Playback uses the normal visibility and reservation checks. Android verifies the playlist handle and reference against its encrypted registration, then obtains a fresh provider link. The server never contacts the portal. Channel commands come only from the registered endpoint during playback. The connected client renews the reservation before opening the resolved link so that a remote stop during lookup takes effect. Missing registrations and resolution failures release the reservation. Local playback uses the same resolver without a server session.
+
 ## XMLTV schedules
 
 Android streams UTF-8 [XMLTV programme data](https://raw.githubusercontent.com/XMLTV/xmltv/master/xmltv.dtd) through a pull parser. It detects gzip by signature, bounds decompressed input at 512 MiB and disables DTD processing. The reader accepts full dates with hours and minutes, optional seconds, and a numeric offset or UTC. Omitted offsets mean UTC. This implementation requires explicit start and stop times and a title. It uses the first nonempty title and description. Programmes are stored as half-open intervals in Unix seconds.

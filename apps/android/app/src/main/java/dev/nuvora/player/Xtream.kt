@@ -18,8 +18,8 @@ internal class ProviderExpired : IOException()
 private val number = Regex("[0-9]{1,18}")
 private val extension = Regex("[a-zA-Z0-9]{1,8}")
 private val controls = Regex("""[\p{Cc}\u2028\u2029]""")
-private fun encoded(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
-private fun label(value: String) = value.replace(controls, " ").trim().take(200)
+internal fun encoded(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+internal fun label(value: String) = value.replace(controls, " ").trim().take(200)
 
 private inline fun JsonReader.fields(field: (String) -> Unit) {
     beginObject()
@@ -85,14 +85,14 @@ private fun JsonReader.episodes(check: () -> Unit) = sequence {
 }
 
 private const val PAGE_SIZE = 50
-private fun Sequence<Choice>.page(page: Int): Choices {
+internal fun Sequence<Choice>.page(page: Int): Choices {
     val rows = drop(page * PAGE_SIZE).take(PAGE_SIZE + 1).toList()
     return Choices(rows.take(PAGE_SIZE), rows.size > PAGE_SIZE)
 }
 
 // Emit directly to the existing incremental importers. A parse failure, including
 // one after many valid rows, propagates before either importer can publish.
-private class PlaylistStream(private val entries: Iterator<ByteArray>) : InputStream() {
+internal class PlaylistStream(private val entries: Iterator<ByteArray>) : InputStream() {
     private var line = ByteArray(0)
     private var offset = 0
     override fun read(): Int {
@@ -116,8 +116,15 @@ private class PlaylistStream(private val entries: Iterator<ByteArray>) : InputSt
     }
 }
 
+internal interface CatalogAccount {
+    fun test()
+    fun browse(parent: Choice, page: Int, check: () -> Unit): Choices
+    fun <T> playlist(choice: Choice, check: () -> Unit, consume: (InputStream) -> T): T
+    fun serialized(choice: Choice): String
+}
+
 // This class intentionally has no generated toString or saved UI representation.
-internal class Xtream(address: String, private val username: String, private val password: String) {
+internal class Xtream(address: String, private val username: String, private val password: String) : CatalogAccount {
     private val origin = serverOrigin(address)
     private val user = encoded(username)
     private val secret = encoded(password)
@@ -136,7 +143,7 @@ internal class Xtream(address: String, private val username: String, private val
         }
     }
 
-    fun test() {
+    override fun test() {
         request("") { json ->
             var auth = false
             var status = ""
@@ -170,7 +177,7 @@ internal class Xtream(address: String, private val username: String, private val
         }
     }
 
-    fun browse(parent: Choice, page: Int, check: () -> Unit): Choices {
+    override fun browse(parent: Choice, page: Int, check: () -> Unit): Choices {
         require(parent.id.isEmpty() || number.matches(parent.id))
         val action = when (parent.kind) {
             Catalog.LIVE -> "get_live_categories"
@@ -197,7 +204,7 @@ internal class Xtream(address: String, private val username: String, private val
         }
     }
 
-    fun <T> playlist(choice: Choice, check: () -> Unit, consume: (InputStream) -> T): T {
+    override fun <T> playlist(choice: Choice, check: () -> Unit, consume: (InputStream) -> T): T {
         require(choice.importable && number.matches(choice.id))
         val live = choice.kind == Catalog.LIVE
         val series = choice.kind == Catalog.SEASON
@@ -233,7 +240,7 @@ internal class Xtream(address: String, private val username: String, private val
         }
     }
 
-    fun serialized(choice: Choice): String = JSONObject()
+    override fun serialized(choice: Choice): String = JSONObject()
         .put("origin", origin).put("user", username).put("password", password)
         .put("kind", choice.kind.name).put("id", choice.id).put("name", choice.name)
         .put("season", choice.season).toString()

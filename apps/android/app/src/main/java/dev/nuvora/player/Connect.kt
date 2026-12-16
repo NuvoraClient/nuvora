@@ -184,7 +184,7 @@ interface LibrarySource {
     fun setTheme(theme: String?, device: Boolean = false): Member
     fun home(): Shelves
     fun library(filter: Filter): Page
-    fun stream(id: Int): Stream
+    fun stream(id: Int, resolve: (String, String) -> String = { _, _ -> throw PortalUnavailable() }): Stream
     fun favorite(id: Int, enabled: Boolean)
     fun save(id: Int, position: Position): Position
     fun importPlaylist(input: InputStream, report: (Int) -> Unit, checkActive: () -> Unit): ImportSummary
@@ -357,7 +357,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
 
     override fun publish(target: PlaylistTarget, input: InputStream, report: (Int) -> Unit,
                          checkActive: () -> Unit): Published {
-        val staged = request(origin, "playlist-uploads", "POST", null, session) { output ->
+        val path = if (target.portal) "portal-uploads" else "playlist-uploads"
+        val staged = request(origin, path, "POST", null, session) { output ->
             copyPlaylist(input, output, checkActive = checkActive)
         }.json
         checkActive()
@@ -387,11 +388,17 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         return Page(items, next)
     }
 
-    override fun stream(id: Int): Stream {
+    override fun stream(id: Int, resolve: (String, String) -> String): Stream {
         val json = call("media/$id/playback", "POST")
         val playbackId = json.getInt("playbackId")
         try {
-            return Stream(playbackUrl(json.getString("url")), json.position(), playbackId)
+            val address = if (json.has("portal")) {
+                val url = resolve(json.getString("handle"), json.getString("portal"))
+                // The provider round trips may outlast the reservation or a remote stop.
+                renewPlayback(playbackId)
+                url
+            } else json.getString("url")
+            return Stream(playbackUrl(address), json.position(), playbackId)
         } catch (e: Exception) {
             runCatching { releasePlayback(playbackId) }
             throw e

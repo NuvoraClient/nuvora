@@ -117,7 +117,8 @@ internal class LocalLibrary(
         }).toInt()
     }
 
-    private fun ingest(input: InputStream, target: Int?, report: (Int) -> Unit, checkActive: () -> Unit): ImportSummary {
+    private fun ingest(input: InputStream, target: Int?, report: (Int) -> Unit, checkActive: () -> Unit,
+                       portal: Boolean = false): ImportSummary {
         val db = writableDatabase
         val secret = key
         val digest = MessageDigest.getInstance("SHA-256")
@@ -155,7 +156,7 @@ internal class LocalLibrary(
             batch.clear()
             report(committed)
         }
-        val result = parseLocalPlaylist(input, checkActive) {
+        val result = parseLocalPlaylist(input, checkActive, portal = portal) {
             batch.add(it)
             if (batch.size == 250) flush()
         }
@@ -235,7 +236,7 @@ internal class LocalLibrary(
             previous.id
         }
         // Each batch joins this outer transaction. A late read or parse failure rolls back the replacement.
-        val result = ingest(input, id, report, checkActive)
+        val result = ingest(input, id, report, checkActive, target.portal)
         execSQL("INSERT OR IGNORE INTO affected SELECT media FROM playlist_items WHERE playlist=?", arrayOf(id))
         reconcile()
         checkActive()
@@ -362,13 +363,21 @@ internal class LocalLibrary(
         return query(clauses.joinToString(" AND "), if (history) "watched DESC" else "id", 50, args.toTypedArray(), filter.playlist != null)
     }
 
-    override fun stream(id: Int): Stream {
+    override fun stream(id: Int, resolve: (String, String) -> String): Stream {
         val sql = "SELECT address,fingerprint,seconds,revision FROM media WHERE id=? AND visible=1"
-        return readableDatabase.rawQuery(sql, arrayOf(id.toString())).use {
+        val (address, position) = readableDatabase.rawQuery(sql, arrayOf(id.toString())).use {
             check(it.moveToFirst())
             val bytes = Envelope.decrypt(key, it.getBlob(0), it.getString(1).toByteArray())
-            Stream(playbackUrl(String(bytes, Charsets.UTF_8)), Position(it.getDouble(2), it.getInt(3)))
+            String(bytes, Charsets.UTF_8) to Position(it.getDouble(2), it.getInt(3))
         }
+        if (!portalReference.matches(address)) return Stream(playbackUrl(address), position)
+        val handle = readableDatabase.rawQuery("""SELECT p.handle FROM playlists p JOIN playlist_items i
+            ON i.playlist=p.id WHERE p.enabled=1 AND i.kind='live' AND i.media=? ORDER BY p.id LIMIT 1""",
+            arrayOf(id.toString())).use {
+            if (!it.moveToFirst()) throw PortalUnavailable()
+            it.getString(0)
+        }
+        return Stream(playbackUrl(resolve(handle, address)), position)
     }
 
     override fun favorite(id: Int, enabled: Boolean) {

@@ -17,7 +17,7 @@ Errors carry an `error` string. Expect 401 on expiry, 403 on policy denial, 422 
 
 ## Connected playback
 
-- `POST /media/{id}/playback` with no body reserves one slot and returns 201 with `playbackId`, private `url`, `seconds` and `revision`. Only the importing account can start playback. A full account returns 409. Each player needs a separate start, including tabs sharing the same session.
+- `POST /media/{id}/playback` with no body reserves one slot and returns 201 with `playbackId`, private `url`, `seconds` and `revision`. For a portal channel the response replaces `url` with an opaque `portal` reference and current playlist `handle`. Resolve the channel on its registered Android device and release the slot if resolution fails. Only the importing account can start playback. A full account returns 409. Each player needs a separate start, including tabs sharing the same session.
 - Send `PUT /playback/{playbackId}` every ten seconds while opening, buffering or playing. A 204 extends the reservation to 45 seconds. Only the original session can renew it. A missing, foreign or expired reservation returns 404. Stop on failure and open the title again for a new reservation.
 - Send `DELETE /playback/{playbackId}` on pause, completion, failure or close. It returns 204 even for an absent or foreign reservation. It only releases the caller’s own reservation. Sign-out and revocation also release slots.
 - Administrators set a member’s limit using `PUT /users/{id}/playback-limit` with `{ "playbackLimit": 2 }`. Use a positive integer or null for unlimited. The operation returns the updated account and records an audit event. Lowering a limit preserves current reservations. `GET /overview` reports `activePlaybacks` across enabled accounts.
@@ -87,6 +87,7 @@ These routes require the current member's import permission. The server never fe
 
 - `GET /playlists` returns the member's lists with `id`, `name`, `enabled`, `revision`, `entries` and an opaque content `handle`. Refresh rotates the handle.
 - Stream an M3U as `text/plain` to `POST /playlist-uploads` for `processed`, `skipped` and a private, single-use `upload` token. Publish only after successfully reading the entire source. Uploads expire after 30 minutes. The next upload removes expired staging data.
+- Android stages portal channels separately at `POST /portal-uploads` with the same permission, size cap and publication flow. Each entry requires a title, group, guide ID and `nuvora-portal:<32 lowercase hex characters>:<numeric channel ID>`. Direct URLs are rejected here. Normal playlist imports cannot introduce portal references.
 - Send `{ "name": "News", "upload": "…" }` to `POST /playlists` to create a list. Use a display name of up to 48 characters.
 - Send `{ "revision": 1, "upload": "…" }` to `PUT /playlists/{id}` to replace its contents. To change settings, send `{ "revision": 1, "name": "News", "enabled": false }`. The response contains the ID and handle.
 - Send `{ "revision": 1 }` to `DELETE /playlists/{id}` to remove a list and titles exclusive to it. On HTTP 409 reload the lists and review the change again.

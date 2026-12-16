@@ -13,8 +13,10 @@ import javax.crypto.SecretKey
 import javax.net.ssl.HttpsURLConnection
 
 data class Playlist(val id: Int, val name: String, val enabled: Boolean, val revision: Int,
-                    val handle: String, val entries: Int, val linked: Boolean = false, val xtream: Boolean = false)
-data class PlaylistTarget(val name: String, val previous: Playlist? = null, val guide: Boolean = false)
+                    val handle: String, val entries: Int, val linked: Boolean = false, val xtream: Boolean = false,
+                    val portal: Boolean = false)
+data class PlaylistTarget(val name: String, val previous: Playlist? = null, val guide: Boolean = false,
+                          val portal: Boolean = false)
 data class Published(val handle: String, val result: ImportSummary)
 
 internal val playlistName = Regex("""[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'()-]{0,47}""")
@@ -33,22 +35,40 @@ internal class PlaylistLinks(context: Context, origin: String?, member: String,
         if (stale.isNotEmpty()) prefs.edit { stale.forEach { remove(it) } }
         return rows.map {
             val value = prefs.getString(it.handle, null)
-            it.copy(linked = value != null, xtream = value?.startsWith("xc:") == true)
+            it.copy(linked = value != null, xtream = value?.startsWith("xc:") == true,
+                portal = value?.startsWith("mag:") == true)
         }
     }
 
     private fun binding(handle: String) = digest + handle.toByteArray()
 
     @Suppress("UseKtx") // An unsuccessful commit must be reported.
-    fun save(handle: String, value: String, xtream: Boolean = false) {
-        val prefix = if (xtream) "xc:" else ""
+    fun save(handle: String, value: String, xtream: Boolean = false, portal: Boolean = false) {
+        val prefix = when {
+            portal -> "mag:"
+            xtream -> "xc:"
+            else -> ""
+        }
         val encrypted = Envelope.encrypt(key(), value.toByteArray(), binding(prefix + handle))
         check(prefs.edit().putString(handle, prefix + Base64.encodeToString(encrypted, Base64.NO_WRAP)).commit())
     }
 
+    fun account(row: Playlist, fresh: Boolean = false): Pair<CatalogAccount, Choice> =
+        if (row.portal) Portal.restore(read(row.handle), fresh) else Xtream.restore(read(row.handle))
+
+    fun resolve(handle: String, reference: String): String {
+        if (prefs.getString(handle, null)?.startsWith("mag:") != true) throw PortalUnavailable()
+        val (portal, category) = Portal.restore(read(handle))
+        return portal.resolve(reference, category)
+    }
+
     fun read(handle: String): String {
         val value = requireNotNull(prefs.getString(handle, null))
-        val prefix = if (value.startsWith("xc:")) "xc:" else ""
+        val prefix = when {
+            value.startsWith("mag:") -> "mag:"
+            value.startsWith("xc:") -> "xc:"
+            else -> ""
+        }
         val bytes = Base64.decode(value.removePrefix(prefix), Base64.NO_WRAP)
         return String(Envelope.decrypt(key(), bytes, binding(prefix + handle)), Charsets.UTF_8)
     }
@@ -61,7 +81,11 @@ internal fun playlistUrl(value: String): String {
 }
 
 // Provider requests are independent of Connect and never carry a Nuvora cookie.
-internal fun <T> downloadPlaylist(value: String, use: (InputStream) -> T): T {
+internal fun <T> downloadPlaylist(value: String, use: (InputStream) -> T): T =
+    providerRequest(value, {}, use)
+
+internal fun <T> providerRequest(value: String, configure: HttpsURLConnection.() -> Unit,
+                                use: (InputStream) -> T): T {
     val connection = URL(playlistUrl(value)).openConnection() as HttpsURLConnection
     try {
         connection.instanceFollowRedirects = false
@@ -69,6 +93,8 @@ internal fun <T> downloadPlaylist(value: String, use: (InputStream) -> T): T {
         connection.readTimeout = 12000
         connection.useCaches = false
         connection.setRequestProperty("Accept-Encoding", "identity")
+        connection.configure()
+        if (connection.responseCode == 401 || connection.responseCode == 403) throw ProviderDenied()
         if (connection.responseCode != 200) throw IOException("Playlist unavailable")
         val expected = connection.contentLengthLong
         if (expected > 512L * 1024 * 1024) throw PlaylistTooLarge()

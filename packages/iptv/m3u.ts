@@ -3,6 +3,10 @@ import type { Source } from "../../core/media.ts";
 import { classify } from "../metadata/classify.ts";
 import { directAddress } from "../providers/direct.ts";
 
+// Internal references are accepted only from the dedicated portal upload route.
+// They never contain a network location, provider command or device identifier.
+export const portalReference = /^nuvora-portal:([a-f0-9]{32}):([0-9]{1,18})$/;
+
 export class PlaylistError extends Error {}
 
 // Bound incomplete lines, including a hostile stream with no newlines.
@@ -45,6 +49,7 @@ function metadata(line: string) {
 export async function* parsePlaylist(
   chunks: AsyncIterable<Uint8Array>,
   stats = { skipped: 0 },
+  portal = false,
 ): AsyncGenerator<Source> {
   let pending: ReturnType<typeof metadata>;
   let group = "";
@@ -66,6 +71,26 @@ export async function* parsePlaylist(
     pending = undefined;
     const category = info?.attributes.get("group-title") || group;
     group = "";
+    if (portal) {
+      const providerId = info?.attributes.get("tvg-id");
+      if (
+        !portalReference.test(line) ||
+        invalid ||
+        !info?.title ||
+        !category ||
+        !providerId ||
+        [info.title, category, providerId].some((value) => value?.includes("\0"))
+      )
+        throw new PlaylistError("Invalid portal channel");
+      yield {
+        title: info.title.slice(0, 512).toWellFormed(),
+        group: category.slice(0, 256).toWellFormed(),
+        kind: "live",
+        providerId: providerId.slice(0, 256).toWellFormed(),
+        url: line,
+      };
+      continue;
+    }
     const url = directAddress(line);
     if (
       invalid ||
@@ -92,4 +117,5 @@ export async function* parsePlaylist(
     };
   }
   if (pending || invalid) stats.skipped++;
+  if (portal && stats.skipped) throw new PlaylistError("Incomplete portal import");
 }
