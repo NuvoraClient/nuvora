@@ -1,0 +1,8 @@
+{
+  "id": "dev.nuvora.fixture",
+  "name": "Nuvora test catalog",
+  "version": "1.0.0",
+  "types": ["movie"],
+  "resources": ["catalog", { "name": "stream", "types": ["movie"], "idPrefixes": ["sample:"] }],
+  "catalogs": [{ "type": "movie", "id": "examples" }]
+}

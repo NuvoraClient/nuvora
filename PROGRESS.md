@@ -18,10 +18,16 @@ Section 31 passed locally with a temporary server, an administrator and two inde
 
 ## Platform and deployment checks
 
-Built the Linux x86_64 image using Podman. Docker Compose with the Podman API and PostgreSQL 18.7 passed health, web serving, administrator setup and restart persistence. The OCI build ignored Docker HEALTHCHECK, so the check used HTTP directly. ARM64 and restore procedures are unverified.
+Built the Linux x86_64 image using Podman. Docker Compose with the Podman API and PostgreSQL 18.7 passed health, web serving, administrator setup and restart persistence. The Docker-format image passed its health check. A disposable pg_dump restore preserved the owner account. ARM64 and a full media restore are unverified.
 
 The pinned Android wrapper built the debug APK and ran lint with zero errors and four version advisories (target SDK, Gradle, plugin and AndroidX Core). Device playback and TV navigation are untested. The Apple project YAML parses, but Swift compilation and playback need macOS. Remote CI has not run. See [platforms](docs/platforms.md).
 
 ## Nuvora Connect
 
-The full check passed 13 tests. API checks on both database engines verified pairing expiration, single-use redemption and owner-scoped revocation. Chrome paired the second profile and confirmed it lost access after revocation. The Compose smoke test predates this migration. Next implement provider boundaries and verify a populated database upgrade.
+The full check passed 13 tests. API checks on both database engines verified pairing expiration, single-use redemption and owner-scoped revocation. Chrome paired the second profile and confirmed it lost access after revocation.
+
+## Provider and performance checks
+
+Verified a populated v1 upgrade and unknown-version rejection, offline manifest and catalog validation, source classification, clean npm install, build, 17 tests, local startup, graceful shutdown, Chrome workflow and both database benchmarks. See [measurements](docs/performance.md). The container verification covered the pairing migration before the import planner improvement.
+
+Next exercise a user preference with an administrator-enforced value. Continue native client integration, provider testing and hardware validation separately.

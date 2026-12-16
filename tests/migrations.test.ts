@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+import { connect } from "../packages/database/index.ts";
+import { migrations } from "../packages/database/schema.ts";
+
+test("upgrading a v1 database retains media progress and assigns existing sessions device IDs", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "nuvora-v1-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "db");
+  const old = new PGlite(path);
+  try {
+    await old.exec(`CREATE TABLE migrations(version integer primary key);INSERT INTO migrations VALUES(1);
+ ${migrations[0]}
+ INSERT INTO accounts(username,password,admin) VALUES('test','synthetic',true);
+ INSERT INTO sessions VALUES('one',1,now()),('two',1,now());
+ INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,seconds)
+ VALUES(1,'fp','synthetic','test','vod','','',42);`);
+  } finally {
+    await old.close();
+  }
+  const db = await connect(path);
+  try {
+    assert.deepEqual(await db.query("SELECT seconds FROM media"), [{ seconds: 42 }]);
+    assert.deepEqual(await db.query("SELECT count(DISTINCT id)::int AS total FROM sessions"), [
+      { total: 2 },
+    ]);
+    await db.query("INSERT INTO migrations VALUES (999)");
+  } finally {
+    await db.close();
+  }
+  await assert.rejects(connect(path), /Unsupported database version/);
+});

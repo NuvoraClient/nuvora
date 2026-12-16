@@ -1,5 +1,7 @@
+#!/usr/bin/env node
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { connect } from "../packages/database/index.ts";
 import { createApp } from "./app.ts";
 import { localKey } from "./security.ts";
@@ -22,7 +24,9 @@ const app = await createApp(db, {
   code,
   origin,
   secure: origin?.startsWith("https://"),
-  web: resolve("dist/web"),
+  web: fileURLToPath(
+    new URL(import.meta.url.endsWith(".ts") ? "../dist/web" : "../web", import.meta.url),
+  ),
 });
 for (const event of ["SIGTERM", "SIGINT"]) process.once(event, () => void app.close());
 console.log(

@@ -1,5 +1,8 @@
 import type { Source } from "../../core/media.ts";
 
+import { classify } from "../metadata/classify.ts";
+import { directAddress } from "../providers/direct.ts";
+
 export class PlaylistError extends Error {}
 
 // Bound incomplete lines, including a hostile stream with no newlines.
@@ -28,7 +31,7 @@ function metadata(line: string) {
     if (line[i] === '"') quoted = !quoted;
     if (!quoted && line[i] === ",") {
       const attributes = new Map<string, string>();
-      for (const match of line.slice(8, i).matchAll(/([\w-]+)="([^"]*)"/g)) {
+      for (const match of line.slice(8, i).matchAll(/(?:^|\s)([\w-]+)="([^"]*)"/g)) {
         if (match[1]) attributes.set(match[1].toLowerCase(), match[2] ?? "");
       }
       const title = line.slice(i + 1).trim() || attributes.get("tvg-name") || "";
@@ -61,32 +64,24 @@ export async function* parsePlaylist(
     pending = undefined;
     const category = info?.attributes.get("group-title") || group;
     group = "";
-    const url = URL.parse(line);
+    const url = directAddress(line);
     if (
       invalid ||
       !url ||
-      !/^https?:$/.test(url.protocol) ||
-      url.username ||
-      url.password ||
-      url.href.length > 8192
+      category.includes("\0") ||
+      info?.title.includes("\0") ||
+      info?.attributes.get("tvg-id")?.includes("\0")
     ) {
       stats.skipped++;
       invalid = false;
       continue;
     }
-    const kind =
-      info?.attributes.get("radio") === "true"
-        ? "radio"
-        : /\/series\//i.test(url.pathname)
-          ? "episode"
-          : (info?.duration ?? 0) > 0 || /\/movie\/|\.(mp4|mkv|webm|mov|avi)$/i.test(url.pathname)
-            ? "vod"
-            : "live";
+    const kind = classify(url.pathname, info?.attributes.get("radio") === "true", info?.duration);
     yield {
-      title: (info?.title || url.hostname).slice(0, 512),
-      group: category.slice(0, 256),
+      title: (info?.title || url.hostname).slice(0, 512).toWellFormed(),
+      group: category.slice(0, 256).toWellFormed(),
       kind,
-      providerId: info?.attributes.get("tvg-id")?.slice(0, 256) ?? "",
+      providerId: info?.attributes.get("tvg-id")?.slice(0, 256).toWellFormed() ?? "",
       url: url.href,
     };
   }

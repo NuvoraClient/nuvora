@@ -53,6 +53,10 @@ function App() {
       if (document.hidden) return;
       try {
         const current = await api<Account>("me");
+        if (current.id !== userId) {
+          location.reload();
+          return;
+        }
         setUser((previous) => (previous?.id === current.id ? current : previous));
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) window.dispatchEvent(new Event("expired"));

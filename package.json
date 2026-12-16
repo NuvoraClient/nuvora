@@ -41,6 +41,11 @@
     "bench": "node tests/benchmark.ts",
     "start": "node dist/server/main.js",
     "dev": "node --watch server/main.ts",
-    "e2e": "node tests/browser.ts"
+    "e2e": "node tests/browser.ts",
+    "addon": "node packages/addons/inspect.ts"
+  },
+  "bin": {
+    "nuvora": "dist/apps/desktop/main.js",
+    "nuvora-server": "dist/server/main.js"
   }
 }

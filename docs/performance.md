@@ -1,0 +1,15 @@
+# Performance checks
+
+Measurements on the Linux x86_64 development host with Node.js 24.22.1 are single runs. Device and NAS performance remains unverified.
+
+- `npm run bench` streams 100,000 live channels, 500,000 movie entries and two million episode records without writing them to storage. One run took 3.893 seconds and peaked at 245,364 KiB process RSS.
+- `node tests/library-benchmark.ts` streams 100,000 channels through address encryption and batched SQL writes. It then verifies 50 individual full-text lookups through the authenticated in-process HTTP handler. This excludes network latency and rendering. The 95th percentile uses nearest rank.
+
+| Store | Import | Search p95 | Peak Node process RSS |
+| --- | ---: | ---: | ---: |
+| Embedded PGlite | 3.037 s | 2.71 ms | 1,153,972 KiB |
+| PostgreSQL 18.7 | 2.711 s | 2.22 ms | 142,252 KiB |
+
+The embedded measurement includes the database process memory. The external measurement excludes PostgreSQL memory. Prefer external PostgreSQL for large libraries. Before refreshing planner statistics, the embedded search p95 was 168 ms. Query plans showed that the initial search scanned the owner's rows. Running ANALYZE after large imports enabled the text index.
+
+Section 24 targets local search below 100 ms. Measure concurrent refresh, general text queries, guide navigation, startup and playback on representative hardware before claiming that target.

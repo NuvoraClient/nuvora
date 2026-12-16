@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { connect } from "../packages/database/index.ts";
+import { createApp } from "../server/app.ts";
+import { ingest } from "../server/library.ts";
+import { digest, token, vault } from "../server/security.ts";
+
+const dir = await mkdtemp(join(tmpdir(), "nuvora-bench-"));
+const db = await connect(join(dir, "database"), process.env.NUVORA_TEST_DATABASE_URL);
+const key = token();
+const app = await createApp(db, { key });
+const session = token();
+const count = 100000;
+async function* channels() {
+  for (let n = 0; n < count; n += 100) {
+    let text = "";
+    for (let i = n; i < n + 100; i++) {
+      text += `#EXTINF:-1 tvg-id="${i}" group-title="Demo",Channel ${i}\nhttps://media.invalid/live/${i}\n`;
+    }
+    yield Buffer.from(text);
+  }
+}
+try {
+  await db.query(
+    "INSERT INTO accounts(username,password,admin) VALUES('benchmark','unusable',true)",
+  );
+  await db.query(
+    "INSERT INTO sessions(account,digest,expires) VALUES(1,$1,now()+interval '1 hour')",
+    [digest(session)],
+  );
+  const start = performance.now();
+  const stats = await ingest(db, 1, channels(), vault(key).seal);
+  assert.equal(stats.processed, count);
+  const elapsedMs = Math.round(performance.now() - start);
+  const samples: number[] = [];
+  for (let i = 0; i < 50; i++) {
+    const number = (i * 65537) % count;
+    const before = performance.now();
+    const result = await app.inject({
+      url: `/api/library?q=${number}`,
+      headers: { cookie: `nuvora=${session}` },
+    });
+    samples.push(performance.now() - before);
+    assert.equal(result.statusCode, 200);
+    assert.equal(result.json().items[0].title, `Channel ${number}`);
+  }
+  samples.sort((a, b) => a - b);
+  console.log({
+    count,
+    elapsedMs,
+    searchP95Ms: samples[47],
+    peakRssKiB: process.resourceUsage().maxRSS,
+  });
+} finally {
+  await app.close();
+  await rm(dir, { recursive: true, force: true });
+}

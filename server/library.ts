@@ -33,5 +33,7 @@ export async function ingest(
   }
   await flush();
   if (!stats.processed) throw new PlaylistError("No supported HTTP or HTTPS entries found");
+  // Refresh planner statistics before the first searches on a newly populated library.
+  if (stats.processed >= 5000) await db.query("ANALYZE media");
   return stats;
 }

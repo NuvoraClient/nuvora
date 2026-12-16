@@ -1,0 +1,7 @@
+{
+  "metas": [
+    { "id": "sample:1", "type": "movie", "name": "Synthetic clip" },
+    { "id": "sample:1", "type": "movie", "name": "Synthetic clip" },
+    { "id": "sample:2", "type": "movie" }
+  ]
+}
