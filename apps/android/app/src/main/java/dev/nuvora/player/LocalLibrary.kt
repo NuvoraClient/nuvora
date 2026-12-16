@@ -24,7 +24,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 7), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 8), LibrarySource {
     init { setWriteAheadLoggingEnabled(true) }
     override val origin: String? = null
 
@@ -46,16 +46,13 @@ internal class LocalLibrary(
         db.execSQL("""CREATE TRIGGER index_title AFTER INSERT ON media BEGIN
             INSERT INTO titles(docid,title,category) VALUES(new.id,new.title,new.category);
             END""")
-        db.execSQL("""CREATE TRIGGER replace_title AFTER UPDATE OF title,category ON media
-            WHEN old.title != new.title OR old.category != new.category BEGIN
-            UPDATE titles SET title=new.title,category=new.category WHERE docid=new.id;
-            END""")
         createPlaylists(db)
         createGuide(db)
         indexGuide(db)
         createGuideSettings(db)
         addPlaylistOrder(db)
         createChannelGroups(db)
+        createChannelLabels(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -65,7 +62,26 @@ internal class LocalLibrary(
         if (oldVersion < 5) createGuideSettings(db)
         if (oldVersion < 6) addPlaylistOrder(db)
         if (oldVersion < 7) createChannelGroups(db)
+        if (oldVersion < 8) createChannelLabels(db)
     }
+
+    private fun createChannelLabels(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE channel_labels(media INTEGER PRIMARY KEY, label_name TEXT,
+            label_number INTEGER UNIQUE CHECK(label_number BETWEEN 1 AND 999999), label_version INTEGER NOT NULL)""")
+        db.execSQL("""CREATE TRIGGER delete_channel_label AFTER DELETE ON media BEGIN
+            DELETE FROM channel_labels WHERE media=old.id;
+            END""")
+        // Keep both the original and the personal label searchable, including after a refresh.
+        db.execSQL("DROP TRIGGER IF EXISTS replace_title")
+        db.execSQL("""CREATE TRIGGER replace_title AFTER UPDATE OF title,category,kind ON media
+            WHEN old.title != new.title OR old.category != new.category OR old.kind != new.kind BEGIN
+            UPDATE titles SET title=(${indexedTitle("new.id")}),category=new.category WHERE docid=new.id;
+            END""")
+    }
+
+    private fun indexedTitle(id: String) = """SELECT m.title || CASE WHEN m.kind='live'
+        THEN ' ' || coalesce(l.label_name,'') || ' ' || coalesce(l.label_number,'') ELSE '' END
+        FROM media m LEFT JOIN channel_labels l ON l.media=m.id WHERE m.id=$id"""
 
     private fun createChannelGroups(db: SQLiteDatabase) {
         // A stale editor must never target a different channel after a playlist refresh.
@@ -426,11 +442,49 @@ internal class LocalLibrary(
         }
     }
 
-    private fun mediaSource(scoped: Boolean) = if (!scoped) "media" else """(
-        SELECT m.id,m.visible,m.seconds,m.revision,m.favorite,m.watched,
-            i.title,i.category,i.kind,i.duration FROM playlist_items i
-            JOIN media m ON m.id=i.media JOIN playlists p ON p.id=i.playlist
-            WHERE p.id=? AND p.enabled=1)"""
+    private fun channelTitle(source: String) = """CASE WHEN $source.kind='live' THEN
+        coalesce(l.label_number || ' · ','') || coalesce(l.label_name,$source.title) ELSE $source.title END"""
+
+    private fun mediaSource(scoped: Boolean): String {
+        val source = if (scoped) "i" else "m"
+        val playlist = if (!scoped) "" else """JOIN playlist_items i ON i.media=m.id
+            JOIN playlists p ON p.id=i.playlist AND p.enabled=1 AND p.id=?"""
+        return """(SELECT m.id,m.visible,m.seconds,m.revision,m.favorite,m.watched,$source.title AS original,
+            $source.kind,$source.category,$source.duration,${channelTitle(source)} AS title,
+            l.label_name,l.label_number,coalesce(l.label_version,0) AS label_version
+            FROM media m $playlist LEFT JOIN channel_labels l ON l.media=m.id)"""
+    }
+
+    override fun channelLabel(media: Int, playlist: Int?): ChannelLabel {
+        val sql = """SELECT original,label_name,label_number,label_version FROM ${mediaSource(playlist != null)}
+            WHERE visible=1 AND id=? AND kind='live'"""
+        val args = listOfNotNull(playlist?.toString(), media.toString()).toTypedArray()
+        return readableDatabase.rawQuery(sql, args).use { row ->
+            if (!row.moveToFirst()) throw ServerError(404)
+            ChannelLabel(row.getString(0), row.getString(1), if (row.isNull(2)) null else row.getInt(2), row.getInt(3))
+        }
+    }
+
+    override fun saveChannelLabel(media: Int, playlist: Int?, label: ChannelLabel) {
+        if (label.name != null && !validChannelName(label.name) ||
+            label.number != null && label.number !in 1..999999) throw ServerError(400)
+        writableDatabase.transaction {
+            if (channelLabel(media, playlist).revision != label.revision) throw ServerError(409)
+            val values = ContentValues().apply {
+                put("media", media)
+                put("label_name", label.name?.trim())
+                put("label_number", label.number)
+                put("label_version", label.revision + 1)
+            }
+            // Never use REPLACE here. A conflicting number must not evict another channel.
+            val changed = if (label.revision == 0)
+                insertWithOnConflict("channel_labels", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+            else updateWithOnConflict("channel_labels", values, "media=?", arrayOf(media.toString()),
+                SQLiteDatabase.CONFLICT_IGNORE) == 1
+            if (!changed) throw ServerError(409)
+            execSQL("UPDATE titles SET title=(${indexedTitle("?")}) WHERE docid=?", arrayOf(media, media))
+        }
+    }
 
     private fun query(where: String, order: String, limit: Int, args: Array<String> = emptyArray(),
                       scoped: Boolean = false, window: Long? = null): Page {
@@ -571,13 +625,14 @@ internal class LocalLibrary(
         val args = listOfNotNull(tokens, request.playlist?.toString(), request.group, request.customGroup?.toString(),
             after?.start?.toString(), after?.start?.toString(), after?.channel?.toString())
         // Arithmetic expressions have no SQLite column affinity. Compare numeric cursor values explicitly.
-        val sql = """SELECT m.id,$labels.title,$start,g.ends+coalesce(s.minutes,0)*60,g.title FROM programme_search
+        val sql = """SELECT m.id,${channelTitle(labels)},$start,g.ends+coalesce(s.minutes,0)*60,g.title FROM programme_search
             JOIN programmes g ON g.rowid=programme_search.docid
             JOIN playlist_items i ON i.playlist=g.playlist AND i.media IN (
                 SELECT media FROM playlist_items WHERE playlist=g.playlist AND provider=g.channel AND kind='live'
                 UNION ALL SELECT media FROM guide_settings WHERE playlist=g.playlist AND channel=g.channel)
             LEFT JOIN guide_settings s ON s.playlist=i.playlist AND s.media=i.media
             JOIN playlists p ON p.id=i.playlist JOIN media m ON m.id=i.media
+            LEFT JOIN channel_labels l ON l.media=m.id
             WHERE programme_search MATCH ? AND p.enabled=1 AND i.kind='live' AND m.visible=1
               AND coalesce(s.channel,i.provider)=g.channel AND $source $favorites $group${request.membership("m.id")} $cursor
             ORDER BY $start,m.id LIMIT ${GUIDE_RESULTS + 1}"""
@@ -623,7 +678,7 @@ internal class LocalLibrary(
                 args.add(tokens)
             } else {
                 for (word in words.findAll(filter.query)) {
-                    clauses.add("instr(lower(title || ' ' || category),lower(?))>0")
+                    clauses.add("instr(lower(original || ' ' || title || ' ' || category),lower(?))>0")
                     args.add(word.value)
                 }
             }

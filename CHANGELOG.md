@@ -54,3 +54,4 @@
 - Added optional Android background refresh for HTTPS playlists and XMLTV guides, separate intervals, encrypted guide links, manual guide refresh and per-source status.
 - Added manual playlist ordering in standalone and connected Android with D-pad and touch controls, conflict detection and focus restoration. Server migration 17 and SQLite schema 6 preserve existing order on upgrade.
 - Added personal channel groups in the Android guide with immediate membership updates, rename and removal, filtered programme search and conflict handling. Connected mode uses server migration 18 and standalone mode uses SQLite schema 7.
+- Added personal names and numbers for live channels on Android. The guide, library, Home and search show saved labels. Reset restores provider defaults. Connected mode requires server migration 19 and standalone libraries upgrade to SQLite schema 8.

@@ -12,6 +12,7 @@ import { accountPage } from "./accounts.ts";
 import { accountFields, registerAppearance } from "./appearance.ts";
 import { type AuditRow, auditEntry } from "./audit.ts";
 import { channelGroupFilter, registerChannelGroups } from "./channel-groups.ts";
+import { channelTitle, registerChannelLabels } from "./channel-labels.ts";
 import { Failure } from "./failure.ts";
 import { attachGuide, type GuideItem, guideGroups, searchGuide } from "./guide.ts";
 import { home, ingest } from "./library.ts";
@@ -425,6 +426,7 @@ export async function createApp(
   );
   registerPlaylists(app, db, current, addresses.seal);
   registerChannelGroups(app, db, current);
+  registerChannelLabels(app, db, current);
   app.addContentTypeParser("text/plain", (_req, stream, done) => done(null, stream));
   app.post(
     "/api/playlist",
@@ -485,7 +487,7 @@ export async function createApp(
         ? "media"
         : `(
         SELECT m.id,m.owner,m.visible,m.seconds,m.revision,m.favorite,
-               i.title,i.kind,i.category,i.provider,i.duration
+               i.title,i.kind,i.category,i.provider,i.duration,m.channel_name,m.channel_number
         FROM playlist_items i JOIN playlists p ON p.id=i.playlist
         JOIN media m ON m.id=i.media AND m.owner=p.owner
         WHERE p.enabled AND p.owner=$1 AND p.id=$${values.push(playlist)}
@@ -497,13 +499,15 @@ export async function createApp(
     if (window?.favorites) where += " AND favorite";
     if (window?.group !== undefined) where += ` AND category=$${values.push(window.group)}`;
     where += channelGroupFilter("id", window?.customGroup, values);
-    if (q)
-      where +=
-        " AND to_tsvector('simple',title || ' ' || category) @@ plainto_tsquery('simple',$" +
-        values.push(q) +
-        ")";
+    if (q) {
+      const term = `plainto_tsquery('simple',$${values.push(q)})`;
+      where += ` AND (to_tsvector('simple',title || ' ' || category) @@ ${term}
+        OR (kind='live' AND (channel_name IS NOT NULL OR channel_number IS NOT NULL)
+          AND to_tsvector('simple',${channelTitle()} || ' ' || category) @@ ${term}))`;
+    }
+
     const rows = await db.query<GuideItem>(
-      `SELECT id,title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration FROM ${source} WHERE ${where} AND id>$2 ORDER BY id LIMIT ${limit + 1}`,
+      `SELECT id,${channelTitle()} AS title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration FROM ${source} WHERE ${where} AND id>$2 ORDER BY id LIMIT ${limit + 1}`,
       values,
     );
     const items = rows.slice(0, limit);

@@ -26,7 +26,8 @@ internal data class Reminder(
     val position get() = GuidePosition(playlist, show.start, after = channel - 1, channel = channel)
 
     fun matches(item: Title?, time: Long): Boolean {
-        if (item?.id != channel || item.title != station) return false
+        // Channel IDs remain stable across personal renames. The station is the saved alert label.
+        if (item?.id != channel) return false
         val listing = item.programmeAt(time) ?: return false
         return show.start == listing.start && show.stop == listing.stop && show.title == listing.title
     }

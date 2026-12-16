@@ -34,7 +34,7 @@ class LocalChannelGroupTest {
             db.playlists()
         }
         val media = library().use { db ->
-            assertEquals(7, db.readableDatabase.version)
+            assertEquals(8, db.readableDatabase.version)
             assertEquals(original, db.playlists())
             assertTrue(db.channelGroups().isEmpty())
             val item = db.timeline(GuideRequest(now, favorites = true)).items.single()

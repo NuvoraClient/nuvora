@@ -61,6 +61,7 @@ data class Title(val id: Int, val title: String, val group: String, val kind: St
     val canResume get() = kind == "vod" || kind == "episode"
     val canRestart get() = canResume && seconds > 0 && revision != null
 }
+data class ChannelLabel(val original: String, val name: String?, val number: Int?, val revision: Int)
 data class GuideSettings(val revision: Int, val provider: String, val channel: String?, val minutes: Int,
                          val ids: GuidePage<String>)
 data class Page(val items: List<Title>, val next: Int?, val previous: Int? = null)
@@ -192,6 +193,8 @@ interface LibrarySource {
     fun home(): Shelves
     fun library(filter: Filter): Page
     fun timeline(request: GuideRequest): Page
+    fun channelLabel(media: Int, playlist: Int?): ChannelLabel
+    fun saveChannelLabel(media: Int, playlist: Int?, label: ChannelLabel)
     fun channelGroups(media: Int? = null): List<ChannelGroup>
     fun createChannelGroup(name: String, media: Int?): Int
     fun changeChannelGroup(group: ChannelGroup, name: String?)
@@ -418,6 +421,20 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         playlist?.let { append("&playlist=$it") }
         if (includeGroup && customGroup != null) append("&customGroup=$customGroup")
         if (includeGroup && group != null) append("&group=${encoded(group)}")
+    }
+
+    override fun channelLabel(media: Int, playlist: Int?): ChannelLabel {
+        val scope = playlist?.let { "?playlist=$it" }.orEmpty()
+        val data = call("media/$media/channel$scope")
+        return ChannelLabel(data.getString("original"), if (data.isNull("name")) null else data.getString("name"),
+            if (data.isNull("number")) null else data.getInt("number"), data.getInt("revision"))
+    }
+
+    override fun saveChannelLabel(media: Int, playlist: Int?, label: ChannelLabel) {
+        val data = JSONObject().put("revision", label.revision).put("name", label.name ?: JSONObject.NULL)
+            .put("number", label.number ?: JSONObject.NULL)
+        if (playlist != null) data.put("playlist", playlist)
+        call("media/$media/channel", "PUT", data)
     }
 
     override fun channelGroups(media: Int?): List<ChannelGroup> {

@@ -304,8 +304,16 @@ Passed 50 repository tests, 38 PostgreSQL 18.7 checks, 89 Android JVM tests and 
 
 The [Shield test](docs/platforms.md#android-tv-hardware-test) verified D-pad membership changes, provider categories and personal guide filtering in both modes. Playback, pairing, process restart and Keystore restoration passed. Confirmed test cleanup and matching debug APK hashes after installation. Cold launch took 1,293 ms. Physical phones, tablets, real provider feeds and large-library performance on the Shield remain unverified.
 
+## Phase 4 · Custom channel names and numbers
+
+Android now offers [Edit channel](README.md#rename-or-number-a-live-channel) in the TV guide. A name and unique number follow the same live stream across playlists and refreshes. Search accepts either the provider or personal name and the number. Reset restores the latest provider name. Standalone libraries upgrade to SQLite schema 8. Connected editing requires Nuvora Server migration 19.
+
+Passed 51 repository tests, 39 checks on PostgreSQL 18.7, 94 Android JVM tests and the Android HTTPS contract. Android lint reported ten version warnings and zero errors. Tested migrations, permissions, concurrent edits, number conflicts, reset, guide filters, reminders and playback. Reviewed phone and TV renders. On the workstation, Robolectric imported 100,000 synthetic channels in 4,574 ms. Searching by personal name and number took 1 ms combined.
+
+All five [Shield test](docs/platforms.md#android-tv-hardware-test) phases passed after a standby interruption and a fix to request pairing codes immediately before use. The D-pad saved a channel name and number in both modes. The guide retained focus, group membership and listings. Playback, restart, Keystore restoration and sign-out passed. Confirmed test cleanup and matching debug APK hashes. Warm launch took 844 ms. Physical phones, tablets, remote control input, real providers and large-library performance on the Shield remain unverified.
+
 ## Resume here
 
-1. Add custom channel names and numbers in standalone and connected Android. Preserve provider metadata, support resetting overrides and test guide, search and playback after refresh. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+1. Add hidden channels and provider groups in standalone and connected Android. Let users review and restore hidden entries. Preserve choices through playlist refresh and keep the guide, search and Home consistent. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
 2. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 3. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.

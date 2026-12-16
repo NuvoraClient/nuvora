@@ -33,6 +33,10 @@ sealed interface Screen {
         val rows: List<ChannelGroup> = emptyList(), val focusId: Int? = null,
         val notice: Int? = null, val loading: Boolean = false, val saving: Boolean = false
     ) : Screen
+    data class ChannelEditor(
+        val guide: Timeline, val item: Title, val label: ChannelLabel,
+        val draft: ChannelDraft = ChannelDraft(label), val notice: Int? = null, val saving: Boolean = false
+    ) : Screen
     data class GuideEditor(
         val guide: Timeline, val item: Title, val settings: GuideSettings,
         val query: String = "", val cursors: List<String> = emptyList(),
@@ -398,6 +402,58 @@ class LibraryModel @JvmOverloads constructor(
         val visible = state.value as? Screen.Timeline ?: return
         val api = source ?: return
         runAction(visible) { readGuidePage(api, position, visible.member) }
+    }
+
+    fun editChannel(item: Title) {
+        val guide = state.value as? Screen.Timeline ?: return
+        val api = source ?: return
+        if (item.kind != "live" || item !in guide.page.items) return
+        runAction { channelEditor(api, guide, item) }
+    }
+
+    private suspend fun channelEditor(api: LibrarySource, guide: Screen.Timeline, item: Title,
+                                      previous: Screen.ChannelEditor? = null): Screen {
+        val label = try {
+            withContext(io) { api.channelLabel(item.id, guide.position.playlist) }
+        } catch (e: ServerError) {
+            if (e.status != 404) throw e
+            return readGuidePage(api, guide.position).copy(notice = R.string.channel_unavailable)
+        }
+        if (previous == null) return Screen.ChannelEditor(guide, item, label)
+        // Keep the draft on a number collision. A newer revision needs fresh review.
+        if (label.revision == previous.label.revision)
+            return previous.copy(label = label, notice = R.string.number_in_use)
+        val current = readGuidePage(api, guide.position)
+        val row = current.page.items.find { it.id == item.id }
+            ?: return current.copy(notice = R.string.channel_unavailable)
+        return Screen.ChannelEditor(current, row, label, notice = R.string.channel_stale)
+    }
+
+    fun cancelChannelEdit() {
+        val editor = state.value as? Screen.ChannelEditor ?: return
+        if (!editor.saving) state.value = editor.guide
+    }
+
+    fun saveChannel() {
+        val editor = state.value as? Screen.ChannelEditor ?: return
+        val api = source ?: return
+        val draft = editor.draft
+        if (editor.saving || draft.error() != null) return
+        val updated = editor.label.copy(name = draft.name.trim().ifEmpty { null }, number = draft.number.toIntOrNull())
+        val position = editor.guide.position
+        runAction(editor.copy(saving = true)) {
+            val notice = try {
+                withContext(io) { api.saveChannelLabel(editor.item.id, position.playlist, updated) }
+                R.string.channel_saved
+            } catch (e: ServerError) {
+                when (e.status) {
+                    409 -> return@runAction channelEditor(api, editor.guide, editor.item, editor)
+                    404 -> R.string.channel_unavailable
+                    else -> throw e
+                }
+            }
+            readGuidePage(api, position).copy(notice = notice)
+        }
     }
 
     fun editChannelGuide(item: Title) {
@@ -1148,7 +1204,7 @@ class LibraryModel @JvmOverloads constructor(
         val api = client ?: return
         val visible = state.value
         if (checking) return
-        if (visible !is Screen.ChannelGroups && visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
+        if (visible !is Screen.ChannelEditor && visible !is Screen.ChannelGroups && visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
             visible !is Screen.PlaylistOrder && visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream
         val playbackId = stream?.playbackId
@@ -1169,6 +1225,7 @@ class LibraryModel @JvmOverloads constructor(
                     is Screen.Home -> visible.copy(member = current)
                     is Screen.Library -> visible.copy(member = current)
                     is Screen.Timeline -> visible.copy(member = current)
+                    is Screen.ChannelEditor -> visible.copy(guide = visible.guide.copy(member = current))
                     is Screen.ChannelGroups -> visible.copy(guide = visible.guide.copy(member = current))
                     is Screen.GuideLookup -> visible.copy(guide = visible.guide.copy(member = current))
                     is Screen.GuideEditor -> if (current.canImport) visible.copy(guide = visible.guide.copy(member = current))

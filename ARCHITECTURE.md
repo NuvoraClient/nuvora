@@ -176,6 +176,12 @@ Private preferences hold up to 100 reminders per installation. Each stores a ran
 
 One inexact wakeup targets the earliest alert or expiry. Boot and app replacement rearm the queue. While visible, the app checks for due reminders every ten seconds. An alert carries an opaque ID and displays the saved time. The receiver makes no account requests. Opening a reminder checks membership and reads a fresh guide window on the existing library connection. A changed channel, title or time invalidates the reminder. The guide never starts playback from a notification.
 
+## Personal channel names and numbers
+
+A label belongs to a media ID within one library. Server migration 19 adds three fields on media. SQLite schema 8 stores an optional row keyed by media ID and removes it on final deletion. Provider titles remain in media and playlist items. Only live projections apply the personal name and number, including when a shared URL is a movie in another source. The channel number is unique within an account or standalone library. Ordering and programme cursors continue to use media IDs.
+
+The label revision starts at zero and advances even on reset. It is independent of playlist, guide and playback revisions. An account lock or SQLite transaction serializes edits with refreshes. Both stores check that the reviewed source is still available. SQLite updates its existing FTS4 index on save and on provider title, kind or category changes. PostgreSQL retains the provider text index and adds a partial index for customized channels. Reminders match the stable media ID and programme details. Previously scheduled alerts keep the station name captured at scheduling time.
+
 ## Personal channel groups
 
 Server migration 18 and Android SQLite schema 7 store groups separately from provider categories and appearance settings. A group belongs to one account or the standalone library. Membership references the shared media ID. Rebuilding playlist items preserves those links. Final deletion of a media row or group cascades through PostgreSQL foreign keys or SQLite triggers. SQLite records the last issued media ID once per import batch in the same transaction, so an open editor cannot target a recycled ID after a refresh.

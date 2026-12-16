@@ -1,6 +1,7 @@
 import type { Source } from "../core/media.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { PlaylistError, parsePlaylist } from "../packages/iptv/m3u.ts";
+import { channelTitle } from "./channel-labels.ts";
 import { Failure } from "./failure.ts";
 import type { GuideItem } from "./guide.ts";
 import { digest } from "./security.ts";
@@ -75,7 +76,7 @@ export async function ingest(
 export async function home(db: Database, owner: number) {
   const shelf = (condition: string, order: string) => `(
     SELECT COALESCE(jsonb_agg(items),'[]'::jsonb) FROM (
-      SELECT id,title,kind,category AS "group",seconds,favorite,duration,revision
+      SELECT id,${channelTitle()} AS title,kind,category AS "group",seconds,favorite,duration,revision
       FROM media WHERE owner=$1 AND visible ${condition} ORDER BY ${order} LIMIT 10
     ) items
   )`;

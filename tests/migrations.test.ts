@@ -66,6 +66,13 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
       "INSERT INTO media(owner,fingerprint,address,title,kind,category,provider) VALUES(1,'tv','synthetic','test','live','News','')",
     );
     await db.query("INSERT INTO channel_group_members(group_id,media) VALUES(1,2)");
+    assert.deepEqual(
+      await db.query("SELECT channel_name,channel_number,channel_version FROM media WHERE id=1"),
+      [{ channel_name: null, channel_number: null, channel_version: 0 }],
+    );
+    await db.query(
+      "UPDATE media SET channel_name='Weekend',channel_number=718,channel_version=1 WHERE id=2",
+    );
     await db.query("UPDATE playlists SET display_position=1");
   } finally {
     await db.close();
@@ -77,9 +84,19 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
     ]);
     assert.deepEqual(
       await reopened.query(
-        "SELECT g.name,g.revision,m.category FROM channel_groups g JOIN channel_group_members c ON c.group_id=g.id JOIN media m ON m.id=c.media",
+        "SELECT g.name,g.revision,m.category,m.title,m.channel_name,m.channel_number,m.channel_version FROM channel_groups g JOIN channel_group_members c ON c.group_id=g.id JOIN media m ON m.id=c.media",
       ),
-      [{ name: "Personal", revision: 1, category: "News" }],
+      [
+        {
+          name: "Personal",
+          revision: 1,
+          category: "News",
+          title: "test",
+          channel_name: "Weekend",
+          channel_number: 718,
+          channel_version: 1,
+        },
+      ],
     );
     await reopened.query("INSERT INTO migrations VALUES (999)");
   } finally {

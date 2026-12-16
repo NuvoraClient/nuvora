@@ -528,6 +528,47 @@ class ScreensTest {
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun tvChannelGroupManagement() = checkChannelGroups(true)
 
+    @Test @Config(qualifiers="w360dp-h720dp-port")
+    fun phoneEditChannelNameAndNumber() = checkChannelEditor(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvEditChannelNameAndNumber() = checkChannelEditor(true)
+
+    private fun checkChannelEditor(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val item = Title(42, "World News HD", "News", "live", 0.0, false)
+            val guide = Screen.Timeline(member, Page(listOf(item), null), GuidePosition())
+            val editor = Screen.ChannelEditor(guide, item, ChannelLabel(item.title, null, null, 0))
+            fun render(): ViewGroup {
+                val root = channelEditorView(Design(activity), editor, model) as ViewGroup
+                activity.setContentView(root)
+                shadowOf(Looper.getMainLooper()).idle()
+                return root
+            }
+            val form = render()
+            val (name, number) = form.descendants.filterIsInstance<EditText>().toList()
+            if (tv) assertTrue(name.hasFocus())
+            assertEquals(item.title, name.hint)
+            name.setText("Evening news")
+            number.setText("0")
+            form.button("Save").performClick()
+            assertNotNull(number.error)
+            number.setText("718")
+            assertEquals("718", editor.draft.number)
+            val restored = render()
+            val inputs = restored.descendants.filterIsInstance<EditText>().toList()
+            assertEquals(listOf("Evening news", "718"), inputs.map { it.text.toString() })
+            assertTrue(restored.button("Save").bottom <= restored.height)
+            capture(restored, if (tv) "channel-editor-tv" else "channel-editor-phone")
+            restored.button("Reset").performClick()
+            assertTrue(inputs.all { it.text.isEmpty() })
+            assertNull(editor.draft.error())
+            assertEquals("World News HD", editor.label.original)
+        }
+    }
+
     private fun checkChannelGroups(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
@@ -624,6 +665,7 @@ class ScreensTest {
             assertTrue(details.descendants.filterIsInstance<TextView>().any { it.text == "The forecast" })
             assertTrue(details.button("Watch live").isEnabled)
             assertTrue(details.button("My groups").isEnabled)
+            assertTrue(details.button("Edit channel").isEnabled)
             if (tv) assertTrue(details.button("Watch live").hasFocus())
             shadowOf(activity.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
             capture(details, if (tv) "reminder-tv" else "reminder-phone")

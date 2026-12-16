@@ -55,6 +55,9 @@ class TvSmoke : Instrumentation() {
     }
 
     private fun key(code: Int) {
+        check(targetContext.getSystemService(android.os.PowerManager::class.java).isInteractive) {
+            "The TV is asleep. Stop sending D-pad events."
+        }
         check(uiAutomation.rootInActiveWindow?.packageName == targetContext.packageName)
         val events = uiAutomation.executeShellCommand("input dpad keyevent $code")
         android.os.ParcelFileDescriptor.AutoCloseInputStream(events).use { it.readBytes() }
@@ -340,12 +343,36 @@ class TvSmoke : Instrumentation() {
         }
         reminder("Weather", 3)
         customGroups(4)
+        editChannel(5)
         key(KeyEvent.KEYCODE_BACK)
         await("back to sources") { model.screen.value is Screen.Playlists }
         val updated = (model.screen.value as Screen.Playlists).rows.first { it.id == saved.id }
         check(updated.revision == saved.revision + 1)
         ui { model.changePlaylist(updated, null, false) }
         await("guide removed") { (model.screen.value as? Screen.Playlists)?.rows?.size == 1 }
+    }
+
+    private fun editChannel(steps: Int) {
+        val original = model.screen.value as Screen.Timeline
+        val channel = original.page.items.single()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("channel menu for name and number") { !activity.hasWindowFocus() }
+        repeat(steps) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("channel editor shows provider name") {
+            (model.screen.value as? Screen.ChannelEditor)?.label?.original == channel.title && activity.currentFocus is EditText
+        }
+        enter("Local highlights")
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("channel number field") { (activity.currentFocus as? EditText)?.hint == activity.getString(R.string.number_hint) }
+        enter("718")
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        select(R.string.guide_save)
+        await("renamed channel keeps group and schedule") {
+            val current = model.screen.value as? Screen.Timeline
+            current?.position?.custom == original.position.custom && current?.page?.items?.singleOrNull() ==
+                channel.copy(title = "718 · Local highlights") && activity.currentFocus is GuideGrid
+        }
     }
 
     private fun customGroups(steps: Int) {
@@ -498,6 +525,7 @@ class TvSmoke : Instrumentation() {
         await("upcoming bulletin") { activity.currentFocus?.contentDescription.toString().contains("Bulletin") }
         reminder("Bulletin", 2)
         customGroups(3)
+        editChannel(4)
         ui { model.playlists() }
         await("connected playlist") { model.screen.value is Screen.Playlists }
         val station = (model.screen.value as Screen.Playlists).rows.single()
@@ -608,6 +636,8 @@ class TvSmoke : Instrumentation() {
             ui { activity.finish() }
         }
         result.exceptionOrNull()?.let { error ->
+            if (!targetContext.getSystemService(android.os.PowerManager::class.java).isInteractive)
+                results.appendLine("The TV entered standby.")
             results.appendLine("Failure during $step: ${error.javaClass.simpleName}")
             results.appendLine(error.stackTrace.firstOrNull { it.fileName == "TvSmoke.kt" })
             if (::model.isInitialized) results.appendLine(model.screen.value.javaClass.simpleName)

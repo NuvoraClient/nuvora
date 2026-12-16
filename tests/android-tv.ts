@@ -73,7 +73,7 @@ async function build(cert: string) {
 let mediaUnavailable = false;
 let apiRequests = 0;
 
-async function test(port: number, code: string) {
+async function test(port: number, issueCode: () => Promise<string>) {
   const socket = `tcp:${port}`;
   const component = `${pkg}/dev.nuvora.player.TvSmoke`;
   await adb("reverse", "--no-rebind", socket, socket);
@@ -101,7 +101,7 @@ async function test(port: number, code: string) {
           "-e",
           "port",
           String(port),
-          ...(phase === "pair" ? ["-e", "code", code] : []),
+          ...(phase === "pair" ? ["-e", "code", await issueCode()] : []),
           component,
         );
         console.log(output);
@@ -268,9 +268,12 @@ try {
        SELECT playlist,provider,$1,$2,'Bulletin','' FROM playlist_items WHERE provider='demo'`,
       [start, start + 1800],
     );
-    const { code } = (await post("pairing", undefined, viewer)).json();
-    assert.match(code, /^[A-F0-9]{12}$/);
-    await test(address.port, code);
+    // The standalone checks can outlast the two-minute pairing window.
+    await test(address.port, async () => {
+      const { code } = (await post("pairing", undefined, viewer)).json();
+      assert.match(code, /^[A-F0-9]{12}$/);
+      return code;
+    });
     console.log(
       "TV playback, D-pad navigation, pairing, progress and Keystore restoration passed.",
     );

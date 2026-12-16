@@ -146,3 +146,14 @@ Migration 18 adds private channel groups for each signed-in account. Playlist im
 Successful updates and deletions return HTTP 204. Each update advances the group revision. Reload groups after editing. Malformed input returns 400. On 409, review current names, group count, membership and channel availability before retrying.
 
 Supply `customGroup=7` on `GET /guide` and `GET /guide/search`. This intersects with playlist, favorites and provider category filters. Unknown or inaccessible group IDs yield empty results. Omit the parameter to clear it. The provider group picker at `GET /guide/groups` stays independent.
+
+### Channel names and numbers
+
+Server migration 19 supports personal labels for live streams. Both operations require a signed-in owner of the media. An optional playlist ID selects an enabled live source for validation and the provider title. The override applies across all live sources of that stream.
+
+- `GET /media/42/channel?playlist=7` returns `{"original":"Regional TV","name":null,"number":null,"revision":0}`. Omit the query parameter when editing from the global guide.
+- `PUT /media/42/channel` accepts `{"playlist":7,"revision":0,"name":"Evening news","number":718}`. Omit `playlist` for the global guide. Both label fields are required. Use null to clear either field. A name must be nonblank, on one line and at most 80 characters. Numbers are integers from 1 to 999999.
+
+Success returns 204 and advances the label revision. Reload after editing. Malformed input returns 400. A missing, inaccessible or non-live channel returns 404. On 409, fetch the current label. A changed revision requires review. If unchanged, the number belongs to another stream in the account.
+
+Home, library and guide responses use the effective title, such as `718 · Evening news`. Programme search uses the same label for `channel`. Library queries also match the provider title. The label revision is separate from the progress revision.

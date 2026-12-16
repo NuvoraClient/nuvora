@@ -223,6 +223,53 @@ class ServerContractTest {
         model.leaveLookup()
     }
 
+    private fun checkChannelLabel(model: LibraryModel, api: Connect) {
+        val window = await<Screen.Timeline>(model)
+        val playlist = window.position.playlist
+        val channel = window.page.items.single()
+        model.editChannel(channel)
+        val initial = await<Screen.ChannelEditor>(model)
+        assertEquals(ChannelLabel(channel.title, null, null, 0), initial.label)
+        initial.draft.name = "Discard"
+        model.cancelChannelEdit()
+        assertEquals(window, await<Screen.Timeline>(model))
+        model.editChannel(channel)
+        val editor = await<Screen.ChannelEditor>(model)
+        assertEquals("", editor.draft.name)
+        editor.draft.name = "Stale edit"
+        api.saveChannelLabel(channel.id, playlist, initial.label.copy(number = 2))
+        model.saveChannel()
+        val stale = await<Screen.ChannelEditor>(model) { !it.saving }
+        assertEquals(R.string.channel_stale, stale.notice)
+        assertEquals("2", stale.draft.number)
+        assertEquals("2 · ${channel.title}", stale.guide.page.items.single().title)
+        stale.draft.name = "Local & regional"
+        stale.draft.number = "718"
+        model.saveChannel()
+        val saved = await<Screen.Timeline>(model)
+        val renamed = channel.copy(title = "718 · Local & regional")
+        assertEquals(R.string.channel_saved, saved.notice)
+        assertEquals(renamed, saved.page.items.single())
+        assertEquals(window.position, saved.position)
+        assertEquals(renamed.title, api.home().recent.first().title)
+        assertEquals(renamed.title, api.searchGuide(window.position.request, "Forecast", null).items.single().channel)
+        assertEquals(renamed.title, api.library(Filter("live", "718")).items.single().title)
+        assertEquals(channel.title, api.channelLabel(channel.id, null).original)
+        model.play(renamed)
+        val playing = await<Screen.Playing>(model)
+        assertEquals(renamed, playing.title)
+        model.reload()
+        val returned = await<Screen.Timeline>(model)
+        assertEquals(renamed, returned.page.items.single())
+        model.editChannel(renamed)
+        val reset = await<Screen.ChannelEditor>(model)
+        reset.draft.name = ""
+        reset.draft.number = ""
+        model.saveChannel()
+        assertEquals(channel, await<Screen.Timeline>(model).page.items.single())
+        assertEquals(ChannelLabel(channel.title, null, null, 3), api.channelLabel(channel.id, playlist))
+    }
+
     private fun checkXtream(model: LibraryModel, origin: String, store: SessionStore) {
         model.testProvider(Xtream(origin, "wrong", "wrong"))
         assertEquals(R.string.provider_denied, await<Screen.Playlists>(model).notice)
@@ -256,6 +303,7 @@ class ServerContractTest {
         val window = await<Screen.Timeline>(model)
         assertEquals(entry.guide, window.page.items.single().guide)
         checkChannelGroups(model, api, window)
+        checkChannelLabel(model, api)
         val context = RuntimeEnvironment.getApplication()
         shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         val reminder = Reminder(model.scope(window.member), channels.id, entry.id, entry.title, entry.guide.last())

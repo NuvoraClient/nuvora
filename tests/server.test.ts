@@ -421,6 +421,95 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   });
 
   await t.test(
+    "channel names and numbers are private, searchable, unique and independent of refresh",
+    async () => {
+      const source =
+        '#EXTINF:-1 tvg-id="tv" group-title="News",Station\nhttps://media.invalid/channel-1\n#EXTINF:-1,Other\nhttps://media.invalid/channel-2';
+      const stage = async (data: string) =>
+        (await api("POST", "playlist-uploads", 200, client, data)).json().upload;
+      const list = (
+        await api("POST", "playlists", 200, client, { name: "TV", upload: await stage(source) })
+      ).json().id;
+      const guide = async () =>
+        (await api("GET", `guide?start=0&playlist=${list}`, 200, second)).json().items;
+      const [first, other] = await guide();
+      const path = `media/${first.id}/channel`;
+      const read = async () => (await api("GET", path, 200, second)).json();
+      const update = { name: "Nord & Süd", number: 718, revision: 0, playlist: list };
+      assert.deepEqual(await read(), {
+        original: "Station",
+        name: null,
+        number: null,
+        revision: 0,
+      });
+      await api("GET", path, 401);
+      await api("GET", path, 404, owner);
+      await api("PUT", path, 404, owner, update);
+      await api("PUT", `${media}/channel`, 404, client, { ...update, playlist: undefined });
+      for (const bad of [
+        { number: 0 },
+        { number: 1000000 },
+        { number: 1.5 },
+        { name: "  " },
+        { name: "Bad\nLine" },
+        { name: "X".repeat(81) },
+        { revision: -1 },
+        { owner: user.id },
+      ])
+        await api("PUT", path, 400, client, { ...update, ...bad });
+      const results = await Promise.all(
+        [client, second].map((cookie) =>
+          app.inject({
+            method: "PUT",
+            url: `/api/${path}`,
+            headers: { cookie, "x-nuvora": "1" },
+            payload: update,
+          }),
+        ),
+      );
+      assert.deepEqual(results.map((r) => r.statusCode).sort(), [204, 409]);
+      await api("PUT", `media/${other.id}/channel`, 409, client, update);
+      const title = "718 · Nord & Süd";
+      assert.deepEqual((await guide())[0], { ...first, title });
+      assert.equal(
+        (await api("GET", "home", 200, client))
+          .json()
+          .recent.find((r: { id: number }) => r.id === first.id).title,
+        title,
+      );
+      for (const query of ["Station", "718", "Nord%20News", `S%C3%BCd&playlist=${list}`]) {
+        const matches = (await api("GET", `library?q=${query}`, 200, client)).json().items;
+        assert.equal(matches.find((r: { id: number }) => r.id === first.id).title, title);
+      }
+      await api("PUT", `playlists/${list}`, 200, client, {
+        revision: 1,
+        upload: await stage(source.replace("Station", "Regional")),
+      });
+      assert.deepEqual(await read(), {
+        original: "Regional",
+        name: update.name,
+        number: 718,
+        revision: 1,
+      });
+      assert.equal((await guide())[0].title, title);
+      await api("PUT", path, 204, client, { ...update, name: null, revision: 1 });
+      assert.equal((await guide())[0].title, "718 · Regional");
+      await api("PUT", path, 204, client, { name: null, number: null, revision: 2 });
+      assert.deepEqual(await read(), {
+        original: "Regional",
+        name: null,
+        number: null,
+        revision: 3,
+      });
+      assert.equal((await guide())[0].title, "Regional");
+      await api("PUT", path, 409, client, update);
+      await api("PUT", `media/${other.id}/channel`, 204, client, update);
+      await api("DELETE", `playlists/${list}`, 200, client, { revision: 2 });
+      await api("GET", path, 404, client);
+    },
+  );
+
+  await t.test(
     "personal channel groups validate names, ownership, limits and revisions",
     async () => {
       const path = "channel-groups";
@@ -530,6 +619,18 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       ).json();
       const personal = `customGroup=${id}`;
       const filter = `${personal}&playlist=${tv}`;
+      const labelPath = `media/${channel}/channel`;
+      await api("GET", labelPath, 404, client);
+      await api("PUT", labelPath, 204, client, {
+        playlist: tv,
+        name: "Breakfast",
+        number: 99,
+        revision: 0,
+      });
+      assert.equal(
+        (await api("GET", `library?playlist=${film}`, 200, client)).json().items[0].title,
+        "Station",
+      );
       const member = async () =>
         (await api("GET", `channel-groups?media=${channel}`, 200, client)).json().groups[0].member;
       const search = async (extra: string) =>
@@ -542,6 +643,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       const both = `${filter}&group=News&favorites=true`;
       assert.equal((await page(both)).items[0].id, channel);
       assert.equal((await search(both))[0].id, channel);
+      assert.equal((await search(both))[0].channel, "99 · Breakfast");
       assert.equal((await page(`${both}&after=${channel}`)).previous, 0);
       assert.equal((await page(`${filter}&group=Other&after=${channel}`)).previous, null);
       assert.deepEqual(
@@ -978,6 +1080,16 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     await api("PUT", policy, 200, owner, { canImport: false, disabled: false });
     await api("GET", "playlists", 403, client);
     const live = (await api("GET", "guide?start=0", 200, client)).json().items[0].id;
+    await api("PUT", `media/${live}/channel`, 204, client, {
+      name: "My station",
+      number: null,
+      revision: 0,
+    });
+    await api("PUT", `media/${live}/channel`, 204, client, {
+      name: null,
+      number: null,
+      revision: 1,
+    });
     const { id } = (
       await api("POST", "channel-groups", 200, client, { name: "Personal", media: live })
     ).json();

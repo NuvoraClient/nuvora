@@ -92,10 +92,16 @@ internal fun titleDetails(
                 compoundDrawablePadding = dp(8)
             })
         }
-        if (selectedTime != null && item.kind == "live") stack(button(context.getString(R.string.my_groups)) {
-            close()
-            model.openChannelGroups(item)
-        })
+        if (selectedTime != null && item.kind == "live") {
+            stack(button(context.getString(R.string.my_groups)) {
+                close()
+                model.openChannelGroups(item)
+            })
+            stack(button(context.getString(R.string.edit_channel)) {
+                close()
+                model.editChannel(item)
+            })
+        }
         stack(button(context.getString(R.string.back), click = close).apply {
             gravity = Gravity.CENTER
             setTextColor(secondary)

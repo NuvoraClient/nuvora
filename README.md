@@ -97,6 +97,15 @@ Each playlist has one guide. Android encrypts its HTTPS guide link on this devic
 
 Each standalone library or connected account supports 100 personal groups. Names are case-sensitive. Membership follows the same stream across playlist refreshes. Disabling a source hides its exclusive channels until reactivation. Removing a stream from its last source clears its memberships. Connected mode requires Nuvora Server migration 18. Members can manage their own groups even with playlist imports disabled.
 
+### Rename or number a live channel
+
+Open **TV guide**, select a channel and choose **Edit channel**. Enter a name, a number or both. Choose **Save**. Clear one field to restore its default, or choose **Reset → Save** to restore both. Back discards an unsaved draft.
+
+- Names allow up to 80 characters on one line. Numbers range from 1 to 999999 and must be unique within the library. They label channels without changing guide order or assigning remote shortcuts.
+- Library search accepts the personal name, number or original provider name. Programme search still matches programme titles and shows the updated channel label.
+- The same stream shares one label across playlists. Disabling a source preserves its labels and reserves its numbers. Removing the stream from its last source clears the label. Reset shows the latest provider name, including changes made during refresh.
+- Standalone changes stay on this device. Connected changes follow your account and require Nuvora Server migration 19. Members can edit labels with imports disabled. If another device edits the same channel, review the new values before saving.
+
 ### Set a programme reminder
 
 In **TV guide**, open a future listing and choose **Remind me 5 min before**. Allow notifications when prompted. If the programme starts in less than five minutes, the alert appears immediately. Android may delay background delivery. Use the bell beside Search to see reminders for the current library on this device. Choose **Show in guide** or **Cancel reminder**. You can also cancel from the listing.

@@ -72,6 +72,18 @@ export const group = z.strictObject({
   theme: z.enum(themes),
 });
 export const deviceName = z.strictObject({ name: group.shape.name.nullable() });
+export const channelScope = z.strictObject({ playlist: id.shape.id.optional() });
+export const channelEdit = channelScope.extend({
+  revision: position.shape.revision,
+  name: z
+    .string()
+    .min(1)
+    .max(80)
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: Keep user-entered names on one line.
+    .regex(/^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/)
+    .nullable(),
+  number: z.int().min(1).max(999999).nullable(),
+});
 export const channelGroups = z.strictObject({ media: id.shape.id.optional() });
 // Trim first, then apply group.shape.name to the resulting label.
 export const createChannelGroup = channelGroups.extend({ name: z.string() });

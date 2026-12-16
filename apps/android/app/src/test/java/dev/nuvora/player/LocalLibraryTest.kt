@@ -6,7 +6,9 @@ import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Looper
+import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.Button
 import androidx.core.view.descendants
 import androidx.lifecycle.ViewModelProvider
@@ -24,7 +26,14 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
+internal fun removeChannelLabels(db: SQLiteDatabase) {
+    db.execSQL("DROP TRIGGER delete_channel_label")
+    db.execSQL("DROP TRIGGER replace_title")
+    db.execSQL("DROP TABLE channel_labels")
+}
+
 internal fun removeChannelGroups(db: SQLiteDatabase) {
+    removeChannelLabels(db)
     db.execSQL("DROP TABLE media_sequence")
     db.execSQL("DROP TRIGGER delete_channel_memberships")
     db.execSQL("DROP TABLE channel_groups")
@@ -176,6 +185,91 @@ class LocalLibraryTest {
         }
     }
 
+    @Test fun personalChannelLabelSurvivesUpgradeRefreshAndPlaybackWithoutChangingGuideData() {
+        val now = System.currentTimeMillis() / 1000
+        val source = "#EXTINF:-1 tvg-id=\"one\" group-title=\"News\",Station\nhttps://media.invalid/local"
+        val request = GuideRequest(now)
+        val before = library().use { local ->
+            local.publish(PlaylistTarget("TV"), source.byteInputStream(), {}, {})
+            local.importGuide(local.playlists().single(), fixtureGuide("one", now).inputStream(), {}, {})
+            val item = local.timeline(request).items.single()
+            local.favorite(item.id, true)
+            local.createChannelGroup("Weekend", item.id)
+            removeChannelLabels(local.writableDatabase)
+            local.writableDatabase.version = 7
+            item.copy(favorite = true)
+        }
+        val id = before.id
+        val title = "718 · Nord & Süd"
+        library().use { local ->
+            val playlist = local.playlists().single()
+            val old = local.channelLabel(id, playlist.id)
+            assertEquals(ChannelLabel("Station", null, null, 0), old)
+            local.saveChannelLabel(id, playlist.id, old.copy(name = "Nord & Süd", number = 718))
+            assertEquals(before.copy(title = title), local.timeline(request).items.single())
+            assertEquals(playlist, local.playlists().single())
+            local.publish(PlaylistTarget("TV", playlist), source.replace("Station", "Regional").byteInputStream(), {}, {})
+        }
+        library().use { local ->
+            val custom = request.copy(customGroup = local.channelGroups().single().id, favorites = true)
+            val item = local.timeline(custom).items.single()
+            assertEquals(before.copy(title = title), item)
+            assertEquals(title, local.searchGuide(custom, "News", null).items.single().channel)
+            assertEquals(title, local.home().favorites.single().title)
+            for (list in listOf(null, local.playlists().single().id)) {
+                for (term in listOf("718", "Regional", "Nord News")) {
+                    assertEquals(title, local.library(Filter("live", term, playlist = list)).items.single().title)
+                }
+            }
+            assertEquals("https://media.invalid/local", local.stream(id).url)
+            assertTrue(Reminder("local", null, id, before.title, before.guide.first()).matches(item, before.guide.first().start))
+            val saved = local.channelLabel(id, null)
+            assertEquals(ChannelLabel("Regional", "Nord & Süd", 718, 1), saved)
+            local.saveChannelLabel(id, null, saved.copy(name = null, number = null))
+            assertEquals("Regional", local.home().favorites.single().title)
+            assertTrue(local.library(Filter("live", "Nord")).items.isEmpty())
+            assertEquals(2, local.channelLabel(id, null).revision)
+        }
+    }
+
+    @Test fun channelEditsRejectStaleRevisionsDuplicateNumbersAndHiddenSources() {
+        val live = "#EXTINF:-1,Station\nhttps://media.invalid/live"
+        library().use { local ->
+            local.publish(PlaylistTarget("Films"), live.replace(":-1", ":90").byteInputStream(), {}, {})
+            local.publish(PlaylistTarget("TV"), (live + "\n" + live.replace("/live", "/second")).byteInputStream(), {}, {})
+            val list = local.playlists().first()
+            val request = GuideRequest(0, playlist = list.id)
+            val (first, second) = local.timeline(request).items
+            val old = local.channelLabel(first.id, list.id)
+            fun rejected(code: Int, block: () -> Unit) {
+                assertEquals(code, assertThrows(ServerError::class.java) { block() }.status)
+            }
+            rejected(404) { local.channelLabel(first.id, null) }
+            for (bad in listOf(old.copy(name = "bad\nname"), old.copy(name = " "), old.copy(number = 0),
+                old.copy(number = 1000000), old.copy(name = "b".repeat(81)))) {
+                rejected(400) { local.saveChannelLabel(first.id, list.id, bad) }
+            }
+            val assigned = old.copy(number = 17)
+            local.saveChannelLabel(first.id, list.id, assigned)
+            rejected(409) { local.saveChannelLabel(first.id, list.id, old) }
+            rejected(409) { local.saveChannelLabel(second.id, list.id, assigned) }
+            assertEquals(old, local.channelLabel(second.id, list.id))
+            assertEquals("17 · Station", local.timeline(request).items.first().title)
+            assertEquals("Station", local.library(Filter("vod")).items.single().title)
+            assertTrue(local.library(Filter("vod", "17")).items.isEmpty())
+            local.changePlaylist(list, "TV", false)
+            rejected(404) { local.channelLabel(first.id, list.id) }
+            local.changePlaylist(local.playlists().first(), "TV", true)
+            assertEquals(17, local.channelLabel(first.id, list.id).number)
+            local.changePlaylist(local.playlists().first(), null, false)
+            local.changePlaylist(local.playlists().single(), null, false)
+            local.importPlaylist(live.byteInputStream(), {}, {})
+            val id = local.timeline(GuideRequest(0)).items.single().id
+            assertEquals(old, local.channelLabel(id, null))
+            local.saveChannelLabel(id, null, assigned)
+        }
+    }
+
     @Test fun playlistOrderUpgradesFromFiveAndSurvivesRefreshAndNewImports() {
         val original = library().use { local ->
             local.importPlaylist(one.byteInputStream(), {}, {})
@@ -190,7 +284,7 @@ class LocalLibraryTest {
         val moved = listOf(original.last(), original.first(), original[1])
         library().use { local ->
             assertEquals(original, local.playlists())
-            assertEquals(7, local.readableDatabase.version)
+            assertEquals(8, local.readableDatabase.version)
             local.reorderPlaylists(original.map { it.id }, moved.map { it.id })
         }
         library().use { local ->
@@ -408,6 +502,12 @@ class LocalLibraryTest {
             val startGroup = System.nanoTime()
             assertEquals(count, local.timeline(filter).items.single().id)
             println("Single channel group in $count titles: ${(System.nanoTime() - startGroup)/1000000} ms")
+            val channel = local.channelLabel(count, null)
+            local.saveChannelLabel(count, null, channel.copy(name = "Mountain TV", number = 918273))
+            val search = System.nanoTime()
+            assertEquals(count, local.library(Filter("live", "Mountain")).items.single().id)
+            assertEquals(count, local.library(Filter("live", "918273")).items.single().id)
+            println("Personal name and number searches in $count titles: ${(System.nanoTime() - search)/1000000} ms")
             println("Local titles $count, import ${(imported - start)/1000000} ms, Home and search ${(read - imported)/1000000} ms")
         }
     }
@@ -474,6 +574,67 @@ class LocalLibraryTest {
             val shelves = await<Screen.Home>(model).shelves
             assertTrue(shelves.ongoing.isEmpty() && shelves.history.isEmpty())
             assertEquals(0.0, shelves.favorites.single().seconds, 0.001)
+        }
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvChannelEditorRestoresGridFocusAndHandlesReservedNumbers() {
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        library().use { local ->
+            val playlist = "#EXTINF:-1,One\nhttps://media.invalid/1\n#EXTINF:-1,Two\nhttps://media.invalid/2"
+            local.importPlaylist(playlist.byteInputStream(), {}, {})
+            local.saveChannelLabel(2, null, local.channelLabel(2, null).copy(number = 2))
+        }
+        Robolectric.buildActivity(MainActivity::class.java).create().use { controller ->
+            val activity = controller.get()
+            ViewModelProvider(activity, viewModelFactory { initializer { model } })[LibraryModel::class.java]
+            controller.start().resume().visible()
+            val root = activity.findViewById<ViewGroup>(android.R.id.content)
+            fun idle() = shadowOf(Looper.getMainLooper()).idleFor(80, java.util.concurrent.TimeUnit.MILLISECONDS)
+            fun grid() = root.descendants.filterIsInstance<GuideGrid>().single()
+            fun edit() {
+                grid().performClick()
+                idle()
+                val details = ShadowAlertDialog.getLatestAlertDialog().window!!.decorView as ViewGroup
+                details.descendants.filterIsInstance<Button>().single { it.text == "Edit channel" }.performClick()
+                await<Screen.ChannelEditor>(model)
+                idle()
+            }
+            await<Screen.Welcome>(model)
+            model.openLocal()
+            await<Screen.Home>(model)
+            model.openGuide()
+            await<Screen.Timeline>(model)
+            idle()
+            edit()
+            val name = root.descendants.filterIsInstance<EditText>().first()
+            assertTrue(name.hasFocus())
+            name.setText("Evening")
+            val number = name.focusSearch(View.FOCUS_DOWN) as EditText
+            number.requestFocus()
+            number.setText("2")
+            val save = number.focusSearch(View.FOCUS_DOWN) as Button
+            assertEquals("Save", save.text)
+            save.performClick()
+            for (attempt in 1..300) {
+                idle()
+                if ((model.screen.value as? Screen.ChannelEditor)?.notice != null) break
+                Thread.sleep(10)
+            }
+            assertEquals(R.string.number_in_use, (model.screen.value as Screen.ChannelEditor).notice)
+            idle()
+            val retry = root.descendants.filterIsInstance<EditText>().last()
+            assertTrue(retry.hasFocus())
+            assertEquals("2", retry.text.toString())
+            retry.setText("718")
+            retry.focusSearch(View.FOCUS_DOWN).performClick()
+            assertEquals("718 · Evening", await<Screen.Timeline>(model).page.items.first().title)
+            idle()
+            assertTrue(grid().hasFocus())
+            edit()
+            root.descendants.filterIsInstance<Button>().single { it.text == "Reset" }.performClick()
+            root.descendants.filterIsInstance<Button>().single { it.hasFocus() }.performClick()
+            assertEquals("One", await<Screen.Timeline>(model).page.items.first().title)
         }
     }
 

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type * as contract from "../packages/api/contracts.ts";
 import type { Database } from "../packages/database/index.ts";
 import { channelGroupFilter } from "./channel-groups.ts";
+import { channelTitle } from "./channel-labels.ts";
 import { Failure } from "./failure.ts";
 import { lockLibrary } from "./library.ts";
 import { token } from "./security.ts";
@@ -297,7 +298,7 @@ export async function searchGuide(
     return query(
       `
     WITH channels AS (
-      SELECT DISTINCT ON (m.id) m.id,${labels}.title AS channel,i.playlist,
+      SELECT DISTINCT ON (m.id) m.id,${channelTitle(scoped ? "i." : "m.", "m.")} AS channel,i.playlist,
         coalesce(s.channel,i.provider) AS provider,coalesce(s.minutes,0)*60 AS delta
       FROM playlist_items i JOIN playlists p ON p.id=i.playlist
       JOIN media m ON m.id=i.media AND m.owner=p.owner
