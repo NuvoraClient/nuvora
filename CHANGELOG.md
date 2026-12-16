@@ -3,3 +3,4 @@
 ## Unreleased
 
 - Established the Nuvora architecture, contributor workflow and ten-phase roadmap.
+- Added the M3U parser, standalone mpv player and SQLite recent-file history.

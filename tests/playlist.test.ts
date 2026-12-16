@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import { Readable } from "node:stream";
+import test from "node:test";
+import { PlaylistError, parsePlaylist } from "../packages/iptv/m3u.ts";
+
+test("preserves UTF-8 across chunks, quoted commas, metadata and partial successes", async () => {
+  const input = Buffer.from(
+    '\uFEFF#EXTM3U\r\n#EXTINF:-1 tvg-id="c" group-title="A, B",München, TV\r\nhttps://media.test/1\n#EXTINF:bad\nhttps://bad.test\nfile:///etc\nhttps://x:y@media.test\nhttps://media.test/movie/2',
+  );
+  const stats = { skipped: 0 };
+  assert.deepEqual(
+    await Array.fromAsync(parsePlaylist(Readable.from([...input].map((b) => Buffer.of(b))), stats)),
+    [
+      {
+        title: "München, TV",
+        providerId: "c",
+        group: "A, B",
+        url: "https://media.test/1",
+        kind: "live",
+      },
+      {
+        title: "media.test",
+        providerId: "",
+        group: "",
+        url: "https://media.test/movie/2",
+        kind: "vod",
+      },
+    ],
+  );
+  assert.equal(stats.skipped, 3);
+});
+test("rejects oversized lines and HLS segment lists", async () => {
+  for (const bad of ["a".repeat(20000), "#EXTM3U\n#EXT-X-TARGETDURATION:5"]) {
+    await assert.rejects(
+      Array.fromAsync(parsePlaylist(Readable.from([Buffer.from(bad)]))),
+      PlaylistError,
+    );
+  }
+});
+test("stopping after one channel cancels upstream reads", async () => {
+  let closed = false;
+  async function* source() {
+    try {
+      yield Buffer.from("https://media.test\n");
+      throw Error("overread");
+    } finally {
+      closed = true;
+    }
+  }
+  for await (const entry of parsePlaylist(source())) {
+    assert.equal(entry.kind, "live");
+    break;
+  }
+  assert.ok(closed);
+});

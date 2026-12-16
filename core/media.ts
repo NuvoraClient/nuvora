@@ -1,0 +1,20 @@
+export type MediaKind = "live" | "vod" | "radio" | "episode";
+export interface Source {
+  title: string;
+  kind: MediaKind;
+  group: string;
+  providerId: string;
+  url: string;
+}
+export interface Entry extends Omit<Source, "url"> {
+  id: number;
+  seconds: number;
+  revision: number;
+  favorite: boolean;
+}
+export interface Account {
+  id: number;
+  username: string;
+  admin: boolean;
+  canImport: boolean;
+}
