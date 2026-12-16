@@ -224,12 +224,17 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.equal(before.recent.length, 10);
       assert.ok(before.recent[0].id > before.recent[9].id);
       assert.equal(before.continueWatching[0].seconds, 10);
+      assert.equal(before.continueWatching[0].duration, 30);
+      assert.equal(before.continueWatching[0].revision, 1);
+      assert.equal(before.recent[0].duration, null);
       assert.deepEqual(before.favorites, before.continueWatching);
       assert.deepEqual(Object.keys(before.favorites[0]).sort(), [
+        "duration",
         "favorite",
         "group",
         "id",
         "kind",
+        "revision",
         "seconds",
         "title",
       ]);
@@ -241,6 +246,9 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       await api("POST", "playlist", 200, client, extra);
       const films = (await api("GET", "library?kind=vod&q=film", 200, client)).json().items;
       assert.equal(films.length, 12);
+      assert.equal(films[0].duration, 60);
+      await api("POST", "playlist", 200, client, extra.replaceAll("EXTINF:60", "EXTINF:75"));
+      assert.equal((await read()).recent[0].duration, 75);
       for (const film of films.toReversed()) {
         await api("PUT", `media/${film.id}/favorite`, 200, client, { favorite: true });
         await api("PUT", `media/${film.id}/progress`, 200, client, { seconds: 5, revision: 0 });

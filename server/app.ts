@@ -464,7 +464,7 @@ export async function createApp(
           values.push(q) +
           ")";
       const rows = await db.query<{ id: number }>(
-        `SELECT id,title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite FROM media WHERE ${where} ORDER BY id LIMIT 51`,
+        `SELECT id,title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration FROM media WHERE ${where} ORDER BY id LIMIT 51`,
         values,
       );
       return { items: rows.slice(0, 50), next: rows.length > 50 ? rows[49]?.id : null };

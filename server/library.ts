@@ -14,11 +14,11 @@ export async function ingest(
   async function flush() {
     if (!batch.size) return;
     const rows = await db.query(
-      `INSERT INTO media(owner,fingerprint,address,title,kind,category,provider)
- SELECT $1,x.fingerprint,x.address,x.title,x.kind,x."group",x."providerId"
- FROM jsonb_to_recordset($2::jsonb) AS x(fingerprint text,address text,title text,kind text,"group" text,"providerId" text)
+      `INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,duration)
+ SELECT $1,x.fingerprint,x.address,x.title,x.kind,x."group",x."providerId",x.duration
+ FROM jsonb_to_recordset($2::jsonb) AS x(fingerprint text,address text,title text,kind text,"group" text,"providerId" text,duration integer)
  WHERE EXISTS(SELECT 1 FROM accounts WHERE id=$1 AND can_import AND NOT disabled)
- ON CONFLICT(owner,fingerprint) DO UPDATE SET title=excluded.title,kind=excluded.kind,category=excluded.category,provider=excluded.provider
+ ON CONFLICT(owner,fingerprint) DO UPDATE SET title=excluded.title,kind=excluded.kind,category=excluded.category,provider=excluded.provider,duration=excluded.duration
  RETURNING id`,
       [owner, JSON.stringify([...batch.values()])],
     );
@@ -43,7 +43,7 @@ export async function ingest(
 export async function home(db: Database, owner: number) {
   const shelf = (condition: string, order: string) => `(
     SELECT COALESCE(jsonb_agg(items),'[]'::jsonb) FROM (
-      SELECT id,title,kind,category AS "group",seconds,favorite
+      SELECT id,title,kind,category AS "group",seconds,favorite,duration,revision
       FROM media WHERE owner=$1 ${condition} ORDER BY ${order} LIMIT 10
     ) items
   )`;

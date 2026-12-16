@@ -147,31 +147,57 @@ class TvSmoke : Instrumentation() {
         }
     }
 
+    private fun restart(unavailable: Boolean) {
+        await("Keystore restoration after process restart") {
+            (model.screen.value as? Screen.Home)?.member?.name == "viewer"
+        }
+        await("home restores Continue watching") {
+            (model.screen.value as? Screen.Home)?.shelves?.ongoing?.singleOrNull()?.title == "Movie"
+        }
+        await("home playback focus") { activity.currentFocus is Button }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("continue card") {
+            activity.currentFocus?.contentDescription?.startsWith("Movie,") == true
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("resume details") { !activity.hasWindowFocus() }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("play from beginning") { (model.screen.value as? Screen.Playing)?.restart == true }
+        if (unavailable) await("unavailable movie") { engine?.playerError != null }
+        else frames("restarted movie")
+        key(KeyEvent.KEYCODE_BACK)
+        await("home card restored") {
+            model.screen.value is Screen.Home &&
+                activity.currentFocus?.contentDescription?.startsWith("Movie,") == true
+        }
+    }
+
+    private fun verifySessionActions() {
+        ui { model.devices() }
+        await("device list after token rotation") {
+            (model.screen.value as? Screen.Devices)?.rows?.singleOrNull { it.current } != null
+        }
+        ui { model.issueCode() }
+        await("pairing code issued") { model.screen.value is Screen.Pairing }
+        ui { model.cancelCode() }
+        await("pairing code cancelled") {
+            (model.screen.value as? Screen.Devices)?.notice == R.string.code_cancelled
+        }
+        ui { model.disconnect() }
+        await("signed out") { model.screen.value is Screen.Welcome }
+        check(SessionStore(targetContext).restore() == null)
+    }
+
     override fun onStart() {
         val result = runCatching {
             activity = startActivitySync(Intent(targetContext, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
             model = ui { ViewModelProvider(activity)[LibraryModel::class.java] }
             if (args.getString("phase") == "pair") pair() else {
-                await("Keystore restoration after process restart") {
-                    (model.screen.value as? Screen.Home)?.member?.name == "viewer"
-                }
-                await("home restores Continue watching") {
-                    (model.screen.value as? Screen.Home)?.shelves?.ongoing?.singleOrNull()?.title == "Movie"
-                }
-                ui { model.devices() }
-                await("device list after token rotation") {
-                    (model.screen.value as? Screen.Devices)?.rows?.singleOrNull { it.current } != null
-                }
-                ui { model.issueCode() }
-                await("pairing code issued") { model.screen.value is Screen.Pairing }
-                ui { model.cancelCode() }
-                await("pairing code cancelled") {
-                    (model.screen.value as? Screen.Devices)?.notice == R.string.code_cancelled
-                }
-                ui { model.disconnect() }
-                await("signed out") { model.screen.value is Screen.Welcome }
-                check(SessionStore(targetContext).restore() == null)
+                val unavailable = args.getString("phase") == "unavailable"
+                restart(unavailable)
+                if (!unavailable) verifySessionActions()
             }
             ui { activity.finish() }
         }

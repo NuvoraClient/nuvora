@@ -101,3 +101,9 @@ Android sends an explicit JSON object for every API write except streamed playli
 The [hardware test](docs/platforms.md#android-tv-hardware-test) builds a separate application ID in a temporary directory. Only that copy includes the instrumentation and a [custom trust anchor](https://developer.android.com/privacy-and-security/security-config) scoped to the loopback address. The regular APK uses platform trust.
 
 The Kotlin adapter sends requests only to an explicit HTTPS server origin. It disables API redirects and sends the session cookie only to application endpoints. Media3 opens selected HTTPS media independently. Persist the origin and both cookies together using AES-GCM with an [Android Keystore](https://developer.android.com/privacy-and-security/keystore) key in private, backup-excluded storage. Keep passwords, pairing codes and provider URLs out of persisted UI state.
+
+## Title details and restart
+
+Migration 12 adds a nullable runtime for movies and episodes. M3U imports take whole seconds from positive `#EXTINF` values up to one year. Reimport refreshes the runtime independently of progress. Never infer completion from playlist duration.
+
+Android compares the progress revision shown in title details with the one returned by the playback reservation. A mismatch releases the slot and requests a refresh. **Play from beginning** starts at zero locally. The first playing event submits zero using the reserved revision. A failed prepare preserves the resume point, and concurrent writes remain subject to the server revision check.

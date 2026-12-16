@@ -33,9 +33,9 @@ Phases 4–6 have initial source classification, offline manifest checks and sco
 
 Phase 9 includes dark, light and OLED themes. Custom accents, layout editing, remote controls and additional device preferences remain open.
 
-## Phase 3 · Home
+## Phase 3 · Home and title details
 
-The authenticated Home API delivers up to ten titles each for Continue watching, Favorites and Recently added. Android opens Home after login, pairing and session restoration. TV uses a sidebar and phones use bottom navigation. Next, build title details and standalone library support.
+The authenticated Home API delivers up to ten titles each for Continue watching, Favorites and Recently added. Android opens Home after login, pairing and session restoration. TV uses a sidebar and phones use bottom navigation. Title cards open details with favorites, runtime when known, resume and restart. Next, build an isolated on-device Android library with local M3U import and playback history.
 
 ## Android integration
 

@@ -107,6 +107,9 @@
     <string name="page">Page %1$d</string>
     <string name="favorite">Add favorite</string>
     <string name="unfavorite">Remove favorite</string>
+    <string name="restart">Play from beginning</string>
+    <string name="runtime">Runtime %1$s</string>
+    <string name="elapsed">%1$s of %2$s</string>
     <string name="resume">Resume at %1$s</string>
     <string name="appearance">Appearance</string>
     <string name="this_device">This device</string>

@@ -53,3 +53,17 @@ test("stopping after one channel cancels upstream reads", async () => {
   }
   assert.ok(closed);
 });
+
+test("runtime is bounded to whole seconds and applies only to movies and episodes", async () => {
+  const input = ["30.75", "0", "-1", "bad", "300oops", "31536001", "Infinity", "999", "90"]
+    .map(
+      (value, index) =>
+        `#EXTINF:${value},Item ${index}\nhttps://media.test/${index === 7 ? "live" : index === 8 ? "series" : "movie"}/${index}`,
+    )
+    .join("\n");
+  const items = await Array.fromAsync(parsePlaylist(Readable.from([Buffer.from(input)])));
+  assert.deepEqual(
+    items.map((item) => item.duration),
+    [30, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 90],
+  );
+});

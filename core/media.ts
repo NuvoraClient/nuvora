@@ -5,6 +5,7 @@ export interface Source {
   kind: MediaKind;
   group: string;
   providerId: string;
+  duration?: number | null;
   url: string;
 }
 export interface Entry extends Omit<Source, "url"> {

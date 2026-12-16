@@ -204,8 +204,14 @@ Android Home now features an in-progress title or the latest import. Rows open t
 
 The debug build, 22 JVM tests, HTTPS contract and physical Shield test passed. Verified the D-pad path to Library, playback, focus restoration and Continue watching after process restart. Reviewed synthetic phone and TV renders. Lint reported ten version warnings and zero errors. Physical phones and tablets remain unverified.
 
+## Phase 3 · Android title details
+
+Migration 12 stores optional M3U runtimes. Update the server and reimport existing playlists for runtime labels. Android details show the group, favorite action, saved position and available runtime. Restart checks for newer progress and waits for playback to begin before resetting the checkpoint.
+
+All 42 repository tests, 31 PostgreSQL 18.7 checks, 22 Android JVM tests, the HTTPS contract and debug build passed. Lint reported ten version warnings and zero errors. Reviewed phone and TV renders. The HTTPS test covered a concurrent progress change. The Shield test verified that a movie returning HTTP 404 preserved the checkpoint and released its slot. Restoring the movie allowed restart and Back restored focus. The normal debug APK matched the installed SHA-256 and launched in 1,253 ms. The temporary app and port forward were removed.
+
 ## Resume here
 
-1. Build title details with playlist runtimes, favorites and restart playback. Follow with the standalone Android library. Continue Phase 2 with a reviewed sign-out of other devices on the current account. Show the sessions affected and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
-
-2. Keep Apple work deferred. Run the [TV hardware test](docs/platforms.md#android-tv-hardware-test) with an explicitly selected authorized target when available. Extend it to cover revocation during playback and lifecycle transitions.
+1. Build the standalone Android library with local streaming M3U import and private playback history. Keep server sessions, credentials and configuration separate. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+2. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
+3. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.

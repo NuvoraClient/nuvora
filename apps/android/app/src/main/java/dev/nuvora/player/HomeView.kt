@@ -21,7 +21,7 @@ private fun TextView.linesAtMost(count: Int) {
     ellipsize = TruncateAt.END
 }
 
-private fun Design.category(title: Title): String {
+internal fun Design.category(title: Title): String {
     val index = when (title.kind) {
         "live" -> 1
         "vod" -> 2
@@ -42,7 +42,7 @@ private fun Design.tile(item: Title, click: () -> Unit): View {
     val tint = context.getColor(swatches[item.id % swatches.size])
     val white = context.getColor(R.color.text)
     val caption = if (item.canResume && item.seconds > 0) DateUtils.formatElapsedTime(item.seconds.toLong())
-        else item.group.ifBlank { category(item) }
+        else item.duration?.let { DateUtils.formatElapsedTime(it.toLong()) } ?: item.group.ifBlank { category(item) }
     return column().apply {
         isFocusable = true
         setOnClickListener { click() }
@@ -75,7 +75,8 @@ private fun Design.hero(state: Screen.Home, main: Button, favorite: Button?): Vi
     val white = context.getColor(R.color.text)
     val caption = when {
         item == null -> context.getString(if (state.member.canImport) R.string.home_import else R.string.home_managed)
-        else -> listOf(category(item), item.group).filter { it.isNotBlank() }.joinToString("   ·   ")
+        else -> listOfNotNull(category(item), item.group, item.duration?.let { DateUtils.formatElapsedTime(it.toLong()) })
+            .filter { it.isNotBlank() }.joinToString("   ·   ")
     }
     val copy = column().apply {
         val inset = dp(if (wide) 30 else 19)

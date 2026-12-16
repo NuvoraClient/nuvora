@@ -15,6 +15,7 @@ class Playback(
 ) : Player.Listener {
     private val engine = ExoPlayer.Builder(context).build()
     val view = PlayerView(context).also { it.player = engine }
+    private var pendingRestart = state.restart
     private var ready = false
     private var ended = false
     private val reservation = state.title?.let { title ->
@@ -38,6 +39,7 @@ class Playback(
         engine.addListener(this)
         reservation?.let(engine::addListener)
         val start = when {
+            state.restart -> 0L
             state.title == null -> model.localPosition
             state.title.canResume -> (state.stream.position.seconds * 1000).toLong()
             else -> 0L
@@ -49,7 +51,7 @@ class Playback(
     }
 
     private fun save() {
-        if (!ready || ended || reservation?.closed == true) return
+        if (!ready || pendingRestart || ended || reservation?.closed == true) return
         if (state.title == null) model.localPosition = engine.currentPosition
         else if (state.title.canResume) model.checkpoint(engine.currentPosition)
     }
@@ -61,6 +63,11 @@ class Playback(
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         view.removeCallbacks(ticker)
         if (isPlaying && reservation?.closed != true) {
+            if (pendingRestart) {
+                // A failed prepare must leave the saved resume point intact.
+                pendingRestart = false
+                model.checkpoint(0)
+            }
             ended = false
             view.postDelayed(ticker, 5000)
         } else if (engine.playbackState != Player.STATE_ENDED) save()
@@ -77,6 +84,7 @@ class Playback(
             Player.STATE_READY -> { ready = true; status(null) }
             Player.STATE_ENDED -> {
                 ended = true
+                if (pendingRestart) return
                 if (state.title == null) model.localPosition = 0
                 else if (state.title.canResume) model.checkpoint(0)
             }

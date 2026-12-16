@@ -39,3 +39,4 @@
 - Added an opt-in Android TV hardware test with disposable accounts, generated HTTPS video and session restoration after process restart.
 - Added a private Home API with recently saved resume points, favorites and recent imports.
 - Added connected Android Home with TV sidebar, phone tabs, search, featured playback and favorites.
+- Added playlist runtimes and Android title details with resume, favorites and restart. A failed restart preserves saved progress.

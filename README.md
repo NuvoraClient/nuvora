@@ -16,6 +16,8 @@ Active development targets Android phones, tablets and TV alongside Nuvora Serve
 
 Update the server before installing the Android client. After sign-in, Home shows recent imports, favorites and saved playback. On TV, press Left from Play to reach the sidebar. On a phone, use the bottom tabs. Select the account name to change appearance, import an authorized playlist or sign out. Back from the first Library page returns to Home.
 
+Open a movie or episode card to resume, restart or change its favorite status. Server migration 12 adds runtime support. Reimport older playlists to populate runtimes where the M3U includes a duration. Matching URLs keep their saved progress.
+
 ## Standalone desktop
 
 Install mpv on PATH. Use `npm run desktop -- /path/to/movie.mp4` to play a file. Pass an authorized M3U file to list entries, then append a one-based number to play one. Local history and mpv resume files live in `~/.config/nuvora` or `NUVORA_HOME`. This is a command-line client. FFmpeg and mpv enable the headless playback test.

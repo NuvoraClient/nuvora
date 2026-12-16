@@ -67,6 +67,8 @@ async function build(cert: string) {
   );
 }
 
+let mediaUnavailable = false;
+
 async function test(port: number, code: string) {
   const socket = `tcp:${port}`;
   const component = `${pkg}/dev.nuvora.player.TvSmoke`;
@@ -77,7 +79,10 @@ async function test(port: number, code: string) {
       /Success/,
     );
     try {
-      for (const phase of ["pair", "restore"]) {
+      type Checkpoint = { seconds: number; revision: number };
+      let saved: Checkpoint | undefined;
+      for (const phase of ["pair", "unavailable", "restore"]) {
+        mediaUnavailable = phase === "unavailable";
         const output = await adb(
           "shell",
           "am",
@@ -95,17 +100,21 @@ async function test(port: number, code: string) {
         );
         console.log(output);
         assert.match(output, /INSTRUMENTATION_CODE: -1/);
-        const [progress] = await db.query<{ seconds: number }>(
-          "SELECT max(seconds) AS seconds FROM media",
+        const [progress] = await db.query<Checkpoint>(
+          "SELECT seconds,revision FROM media WHERE kind='vod'",
         );
         assert.ok(progress && progress.seconds > 0, "No playback checkpoint");
         assert.deepEqual(await db.query("SELECT id FROM playbacks"), []);
         if (phase === "pair") {
+          saved = progress;
           const expired = await db.query(
             "UPDATE sessions SET access_expires=now() WHERE device LIKE 'Nuvora Android%' RETURNING id",
           );
           assert.equal(expired.length, 1);
+        } else if (mediaUnavailable) {
+          assert.deepEqual(progress, saved, "A failed restart changed the checkpoint");
         } else {
+          assert.ok(saved && progress.revision > saved.revision);
           assert.deepEqual(
             await db.query("SELECT id FROM sessions WHERE device LIKE 'Nuvora Android%'"),
             [],
@@ -160,7 +169,10 @@ try {
   await app.ready();
   const server = createServer(
     { cert: await readFile(cert), key: await readFile(key) },
-    (req, res) => app.routing(req, res),
+    (req, res) => {
+      if (mediaUnavailable && req.url === "/movie.mp4") res.writeHead(404).end();
+      else app.routing(req, res);
+    },
   );
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

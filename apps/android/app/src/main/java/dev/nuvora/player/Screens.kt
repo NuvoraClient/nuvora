@@ -271,18 +271,14 @@ internal class Screens(
         }
     }
 
-    private fun titleActions(item: Title) {
-        val playLabel = if (item.canResume && item.seconds > 0) {
-            context.getString(R.string.resume, DateUtils.formatElapsedTime(item.seconds.toLong()))
-        } else string(R.string.play)
-        AlertDialog.Builder(context).setTitle(item.title)
-            .setItems(arrayOf(playLabel, string(if (item.favorite) R.string.unfavorite else R.string.favorite))) { _, choice ->
-                if (choice == 0) model.play(item) else model.favorite(item)
-            }.setNegativeButton(android.R.string.cancel, null).present()
+    private fun titleActions(item: Title, design: Design) {
+        val content = titleDetails(design, item, model, ::dismissDialog)
+        AlertDialog.Builder(context).setView(content).present()
+        activeDialog?.window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
     }
 
     fun home(state: Screen.Home, design: Design) =
-        homeView(design, state, model, ::titleActions, { importPlaylist(state.member, state.origin) }) {
+        homeView(design, state, model, { titleActions(it, design) }, { importPlaylist(state.member, state.origin) }) {
             val member = state.member
             AlertDialog.Builder(context).setTitle(member.name)
                 .setItems(arrayOf(string(R.string.appearance), string(R.string.import_m3u),
@@ -371,7 +367,7 @@ internal class Screens(
                 model.topRow = firstVisiblePosition
                 model.topOffset = getChildAt(0)?.top ?: 0
                 val item = page.items[index]
-                titleActions(item)
+                titleActions(item, design)
             }
         }
         val results = column().apply {

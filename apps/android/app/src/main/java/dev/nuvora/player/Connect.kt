@@ -56,8 +56,10 @@ data class Device(
 enum class DeviceAction { STOP, REVOKE }
 data class ImportSummary(val processed: Int, val skipped: Int)
 data class Title(val id: Int, val title: String, val group: String, val kind: String,
-                 val seconds: Double, val favorite: Boolean) {
+                 val seconds: Double, val favorite: Boolean, val duration: Int? = null,
+                 val revision: Int? = null) {
     val canResume get() = kind == "vod" || kind == "episode"
+    val canRestart get() = canResume && seconds > 0 && revision != null
 }
 data class Page(val items: List<Title>, val next: Int?)
 data class Shelves(val ongoing: List<Title>, val favorites: List<Title>, val recent: List<Title>) {
@@ -290,7 +292,9 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) {
         return List(length()) { index ->
             val row = getJSONObject(index)
             Title(row.getInt("id"), row.getString("title"), row.getString("group"),
-                row.getString("kind"), row.getDouble("seconds"), row.getBoolean("favorite"))
+                row.getString("kind"), row.getDouble("seconds"), row.getBoolean("favorite"),
+                row.optInt("duration").takeIf { it in 1..31536000 },
+                row.optInt("revision", -1).takeIf { it >= 0 })
         }
     }
 

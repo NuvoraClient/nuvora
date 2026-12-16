@@ -31,7 +31,7 @@ sealed interface Screen {
     class ConfirmPair(val origin: String, val username: String, val code: String) : Screen
     class Issuing(val previous: Devices) : Screen
     class Pairing(val previous: Devices, val origin: String, val code: String, val deadline: Long) : Screen
-    class Playing(val stream: Stream, val title: Title?) : Screen
+    class Playing(val stream: Stream, val title: Title?, val restart: Boolean = false) : Screen
 }
 
 // Calls are serialized on the same IO lane as navigation and session changes.
@@ -389,7 +389,8 @@ class LibraryModel @JvmOverloads constructor(
         viewModelScope.launch(io) { runCatching { api.releasePlayback(id) } }
     }
 
-    fun play(item: Title) {
+    fun play(item: Title, restart: Boolean = false) {
+        if (restart && !item.canRestart) return
         val api = client ?: return
         activeStream?.let(::releasePlayback)
         runAction {
@@ -400,8 +401,12 @@ class LibraryModel @JvmOverloads constructor(
                 throw e
             }
             activeStream = stream
+            if (restart && stream.position.revision != item.revision) {
+                releasePlayback(stream)
+                return@runAction Screen.Problem(R.string.conflict)
+            }
             progress = if (item.canResume) ProgressWriter(stream.position) { api.save(item.id, it) } else null
-            Screen.Playing(stream, item)
+            Screen.Playing(stream, item, restart)
         }
     }
 

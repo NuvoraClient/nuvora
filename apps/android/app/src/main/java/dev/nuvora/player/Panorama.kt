@@ -103,8 +103,8 @@ internal class Panorama(context: Context) : FrameLayout(context) {
                     val half = tree * 0.043f * j
                     val tip = base - tree * (1.23f - j * .23f)
                     moveTo(dx, tip)
-                    lineTo(dx - half, tip + tree * .38f)
                     lineTo(dx + half, tip + tree * .38f)
+                    lineTo(dx - half, tip + tree * .38f)
                     close()
                 }
             }

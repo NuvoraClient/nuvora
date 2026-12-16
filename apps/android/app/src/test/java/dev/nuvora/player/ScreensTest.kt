@@ -97,8 +97,9 @@ class ScreensTest {
             assertTrue(root.button("Next").isEnabled)
             list.performItemClick(list.getChildAt(0), 0, 1)
             val actions = ShadowAlertDialog.getLatestAlertDialog()
-            assertEquals("Resume at 00:18", actions.listView.adapter.getItem(0))
-            assertEquals("Remove favorite", actions.listView.adapter.getItem(1))
+            val panel = actions.window!!.decorView as ViewGroup
+            assertTrue(panel.button("Resume at 00:18").isEnabled)
+            assertTrue(panel.button("Remove favorite").isEnabled)
             actions.dismiss()
             root.button("viewer  ·  Dark").performClick()
             val dialog = ShadowAlertDialog.getLatestAlertDialog()
@@ -222,7 +223,7 @@ class ScreensTest {
             val screens = Screens(activity, model) {}
             val items = listOf("Beyond the Horizon", "The Silent City", "Northern Lights",
                 "The Deep", "A very long title ".repeat(20)).mapIndexed { i, name ->
-                Title(i + 1, name, "Cinema", "vod", if (i < 2) 672.0 else 0.0, i == 1)
+                Title(i + 1, name, "Cinema", "vod", if (i < 2) 672.0 else 0.0, i == 1, duration = 5400, revision = 1)
             }
             val shelves = Shelves(items.take(2), listOf(items[1]), items.reversed())
             val state = Screen.Home(member, shelves, "https://server.invalid")
@@ -244,7 +245,13 @@ class ScreensTest {
             val card = root.descendants.first { it.contentDescription?.startsWith("The Silent City,") == true }
             card.performClick()
             val dialog = ShadowAlertDialog.getLatestAlertDialog()
-            assertEquals("Remove favorite", dialog.listView.adapter.getItem(1))
+            main.idle()
+            val details = dialog.window!!.decorView as ViewGroup
+            assertTrue(details.button("Remove favorite").isEnabled)
+            assertTrue(details.button("Play from beginning").isEnabled)
+            assertTrue(details.descendants.filterIsInstance<TextView>().any { it.text == "11:12 of 1:30:00" })
+            if (tv) assertTrue(details.button("Resume at 11:12").hasFocus())
+            capture(details, if (tv) "details-tv" else "details-phone")
             screens.dismissDialog()
             val empty = state.copy(member = member.copy(canImport = false),
                 shelves = Shelves(emptyList(),emptyList(),emptyList()))

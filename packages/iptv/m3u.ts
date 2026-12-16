@@ -35,7 +35,9 @@ function metadata(line: string) {
         if (match[1]) attributes.set(match[1].toLowerCase(), match[2] ?? "");
       }
       const title = line.slice(i + 1).trim() || attributes.get("tvg-name") || "";
-      return { title, attributes, duration: Number.parseFloat(line.slice(8)) };
+      const seconds = line.slice(8, i).trim().split(/\s+/, 1)[0] ?? "";
+      const duration = /^\d+(?:\.\d+)?$/.test(seconds) ? Number(seconds) : 0;
+      return { title, attributes, duration };
     }
   }
 }
@@ -77,7 +79,11 @@ export async function* parsePlaylist(
       continue;
     }
     const kind = classify(url.pathname, info?.attributes.get("radio") === "true", info?.duration);
+    const duration = Math.floor(info?.duration ?? 0);
     yield {
+      ...((kind === "vod" || kind === "episode") && duration > 0 && duration <= 31536000
+        ? { duration }
+        : {}),
       title: (info?.title || url.hostname).slice(0, 512).toWellFormed(),
       group: category.slice(0, 256).toWellFormed(),
       kind,
