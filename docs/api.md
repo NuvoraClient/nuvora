@@ -22,3 +22,7 @@ Use `GET /devices` for current-account sessions, then `DELETE /devices/{id}` for
 `PUT /settings/appearance` accepts a JSON `theme` of `dark`, `light` or `oled`. Administrators can use `PUT /users/{id}/appearance` with `lockedTheme` set to one of these values or null to release the lock. A managed user receives 403 on a direct settings change. The preference remains stored when locked. The effective value and nullable lock are returned on login, pairing and `GET /me`.
 
 The browser refreshes account policy on focus and every ten seconds while visible. Enforcement on new API requests is immediate. The current implementation has no push notifications or offline managed cache.
+
+## Android contract test
+
+With the Android prerequisites in [platforms.md](platforms.md), npm dependencies and OpenSSL installed, run `npm run test:android` at the repository root. It generates an ephemeral certificate, starts Nuvora Server with a disposable embedded database, runs the Kotlin client against the loopback HTTPS endpoint and removes the fixture. The test process trusts only the generated certificate for this check. Plain Gradle runs skip this fixture-dependent test.

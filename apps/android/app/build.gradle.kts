@@ -5,6 +5,7 @@ plugins {
 android {
     namespace = "dev.nuvora.player"
     compileSdk = 36
+    testOptions.unitTests.isIncludeAndroidResources = true
     defaultConfig {
         applicationId = providers.gradleProperty("nuvoraId").orElse("dev.nuvora.player").get()
         minSdk = 24
@@ -15,6 +16,13 @@ android {
 }
 
 dependencies {
+    implementation("androidx.activity:activity-ktx:1.10.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
+    testImplementation("org.robolectric:robolectric:4.16.1")
     implementation("androidx.core:core:1.17.0")
     val media3 = "1.11.1"
     implementation("androidx.media3:media3-exoplayer:$media3")

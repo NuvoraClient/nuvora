@@ -45,9 +45,15 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
-      - run: ./gradlew :app:assembleDebug :app:lintDebug
+      - run: ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
         working-directory: apps/android
+      - run: npm run test:android
   apple:
     runs-on: macos-latest
     steps:

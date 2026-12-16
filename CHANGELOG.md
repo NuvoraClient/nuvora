@@ -10,3 +10,4 @@
 - Added Nuvora Connect single-use codes and device session management.
 - Added offline addon inspection, upgrade tests and a 100,000-channel database benchmark. Refreshing query statistics improved first searches after bulk imports.
 - Added dark, light and OLED preferences with audited per-user theme locks, server-side enforcement and automatic restoration on unlock.
+- Added the Kotlin HTTPS client, encrypted session storage and an Android contract test against Nuvora Server.

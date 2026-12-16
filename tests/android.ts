@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:https";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { connect } from "../packages/database/index.ts";
+import { createApp } from "../server/app.ts";
+import { token } from "../server/security.ts";
+
+const dir = await mkdtemp(join(tmpdir(), "nuvora-android-"));
+const app = await createApp(await connect(), { key: token(), secure: true });
+const cert = join(dir, "test.crt");
+const key = join(dir, "test.key");
+try {
+  execFileSync(
+    "openssl",
+    [
+      "req",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-days",
+      "1",
+      "-subj",
+      "/CN=localhost",
+      "-addext",
+      "subjectAltName=IP:127.0.0.1",
+      "-keyout",
+      key,
+      "-out",
+      cert,
+    ],
+    { stdio: "ignore" },
+  );
+  const owner = { username: "owner", password: token() };
+  const member = { username: "viewer", password: token() };
+  async function post(path: string, payload: object | string, cookie = "") {
+    const res = await app.inject({
+      method: "POST",
+      url: `/api/${path}`,
+      headers: {
+        cookie,
+        "x-nuvora": "1",
+        "content-type": typeof payload === "string" ? "text/plain" : "application/json",
+      },
+      payload,
+    });
+    assert.ok(res.statusCode < 300, path);
+    return res;
+  }
+  await post("setup", owner);
+  const cookie = async (user: typeof owner) =>
+    `nuvora=${(await post("login", user)).cookies[0]?.value}`;
+  await post("users", member, await cookie(owner));
+  const other = await cookie(member);
+  const entries = Array.from(
+    { length: 53 },
+    (_, index) =>
+      `#EXTINF:30 group-title="Test",Film ${index}\nhttps://media.invalid/${index}.webm`,
+  ).join("\n");
+  await post("playlist", entries, other);
+  const code = (
+    await app.inject({
+      url: "/api/pairing",
+      method: "POST",
+      headers: { cookie: other, "x-nuvora": "1" },
+    })
+  ).json().code;
+  assert.ok(code);
+  let revocations = 0;
+  const server = createServer(
+    { key: await readFile(key), cert: await readFile(cert) },
+    (req, res) => {
+      if (req.url === "/fixture/revoke") {
+        void (async () => {
+          const sessions = (
+            await app.inject({ url: "/api/devices", headers: { cookie: other } })
+          ).json();
+          const paired = sessions.find((s: { device: string }) =>
+            s.device.startsWith("Nuvora Android"),
+          );
+          if (!paired) {
+            res.writeHead(404).end();
+            return;
+          }
+          const result = await app.inject({
+            url: `/api/devices/${paired.id}`,
+            method: "DELETE",
+            headers: { cookie: other, "x-nuvora": "1" },
+          });
+          revocations++;
+          res.writeHead(result.statusCode).end();
+        })().catch(() => res.writeHead(500).end());
+      } else app.routing(req, res);
+    },
+  );
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const child = spawn(
+      "./gradlew",
+      [
+        "--no-daemon",
+        "--max-workers=4",
+        ":app:testDebugUnitTest",
+        "--rerun",
+        "--tests",
+        "*ServerContractTest",
+      ],
+      {
+        cwd: "apps/android",
+        stdio: "inherit",
+        env: {
+          ...process.env,
+          NUVORA_FIXTURE_ORIGIN: `https://127.0.0.1:${address.port}`,
+          NUVORA_FIXTURE_CERT: cert,
+          NUVORA_FIXTURE_CODE: code,
+          NUVORA_FIXTURE_PASSWORD: member.password,
+        },
+      },
+    );
+    const [exit] = await once(child, "exit");
+    assert.equal(exit, 0);
+    assert.equal(revocations, 1);
+  } finally {
+    server.close();
+  }
+} finally {
+  await app.close();
+  await rm(dir, { recursive: true, force: true });
+}

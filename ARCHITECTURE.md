@@ -25,3 +25,7 @@ The primary work area pairs a searchable channel list with a persistent player. 
 ## Implemented settings precedence
 
 Appearance is the first shared setting. `core/settings.ts` defines theme keys, the API validates writes, and PostgreSQL constrains both the preference and the optional lock. Effective precedence is administrator lock, user preference, then dark by default. Unlocking restores the user choice. The database checks lock state in the same statement as a user write. Separate server, group and device defaults remain planned.
+
+## Android transport
+
+The Kotlin adapter sends requests only to an explicit HTTPS server origin. It disables API redirects and sends the session cookie only to application endpoints. Media3 opens selected HTTPS media independently. Persist the origin and cookie together using AES-GCM with an [Android Keystore](https://developer.android.com/privacy-and-security/keystore) key in private, backup-excluded storage. Keep passwords, pairing codes and provider URLs out of persisted UI state.

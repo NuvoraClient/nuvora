@@ -34,8 +34,13 @@ Verified a populated v1 upgrade and unknown-version rejection, offline manifest 
 
 All 18 tests in `npm run check` passed, with no skips. The eight server tests also passed on PostgreSQL 18.7. `npm run e2e` passed with a managed OLED theme, paired browser, device revocation and media resume. Both database adapters verified lock enforcement and preference restoration after unlock. Vite reports a lazy HLS chunk above 500 kB and client-only directives in Lucide. No browser runtime errors were observed.
 
+## Android Connect transport
+
+Apple work is deferred by user request. Keep the permanent platform scope intact and continue Android, desktop and server work independently.
+
+The debug build and lint passed. Two JVM tests check address validation and the authenticated encryption format. A separate `npm run test:android` test used the actual server over temporary loopback TLS. It exercised pairing, login, 53 records over two pages, search, favorites, progress, stale-write rejection, themes, sign-out and remote revocation. The Android Keystore provider still needs device verification. All 18 repository tests and Chrome checks passed.
+
 ## Resume here
 
-1. Close the remaining Phase 1 platform checks in [docs/platforms.md](docs/platforms.md). Run the Apple builds on macOS and exercise media playback on Android and TV hardware. Keep untested combinations explicitly unverified.
-2. Connect the native players to Nuvora Connect. Start with `/api/pairing/redeem`, secure platform storage and paginated library access. Verify revocation before exposing managed media offline.
-3. Continue Phase 2 with refresh rotation, recovery, account management and settings precedence. Add migration, permission and browser tests with each change. Keep configuration import and export unavailable to regular managed users.
+1. Wire the Kotlin client to the Android library, player and secure storage. Verify phone and TV focus and lifecycle behavior.
+2. Continue Phase 2 with refresh rotation, recovery, account management and settings precedence. Add migration, permission and browser tests with each change. Keep configuration import and export unavailable to regular managed users.

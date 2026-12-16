@@ -42,7 +42,8 @@
     "start": "node dist/server/main.js",
     "dev": "node --watch server/main.ts",
     "e2e": "node tests/browser.ts",
-    "addon": "node packages/addons/inspect.ts"
+    "addon": "node packages/addons/inspect.ts",
+    "test:android": "node tests/android.ts"
   },
   "bin": {
     "nuvora": "dist/apps/desktop/main.js",

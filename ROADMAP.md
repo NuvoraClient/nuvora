@@ -19,10 +19,14 @@
 
 Before broadening provider coverage, test section 31 end to end. Start a server, create the owner and a user, connect, import authorized M3U, browse live and on-demand media, play a stream, save and resume on a second client, and verify an enforced setting. This crosses phase boundaries without closing those phases.
 
-The section 31 workflow passed in Chrome using synthetic media. Linux container restart and Android compilation passed. Apple compilation, device tests and client integration remain open. No phase has met every acceptance criterion.
+The section 31 workflow passed in Chrome using synthetic media. Linux container restart and Android compilation passed. Apple work is deferred by user request. Continue Android and server milestones independently. No phase has met every acceptance criterion.
 
 Phase 2 now supports one-time code pairing, revocation and per-user appearance overrides. QR pairing, recovery, refresh rotation and full settings precedence remain open.
 
 Phases 4–6 have initial source classification, offline manifest checks and scoped identifier handling. The 100,000-channel benchmark passed. Full dataset, XMLTV, remote addons and provider integrations remain open.
 
 Phase 9 includes dark, light and OLED themes. Custom accents, layout editing, remote controls and device preferences remain open.
+
+## Android integration
+
+The Kotlin client passed the server contract over HTTPS, including revocation, conflict handling and paging. Connect the phone and TV screens to this adapter next. Verify secure storage, playback and D-pad focus on devices when available.
