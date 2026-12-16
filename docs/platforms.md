@@ -4,16 +4,20 @@
 | --- | --- | --- |
 | Browser | Chrome on Linux decoded synthetic WebM and segmented H.264 HLS, with 375 and 1280 pixel views | Safari, Firefox, real live streams, mobile devices, advanced codec and subtitle matrix |
 | Desktop | Linux CLI played generated WebM headlessly via mpv | Windowed UX, installers, Windows and macOS |
-| Android | Debug APK compilation and lint on Linux | Phone, Android TV, Google TV and Fire TV playback, D-pad focus and lifecycle |
+| Android | Debug APK, lint, Robolectric phone and TV layouts, simulated D-pad, HTTPS server test | Phone, Android TV, Google TV and Fire TV playback, D-pad focus and lifecycle |
 | Apple | SwiftUI and AVPlayer sources plus XcodeGen targets | Xcode builds, signing, iPhone, iPad and Apple TV tests |
 | Server | Linux x86_64 API tests on PGlite and PostgreSQL 18.7 | ARM64, power-loss recovery and representative NAS load |
 
 ## Android
 
-Install JDK 17, Android SDK 36 and Build Tools 36.0.0. Set `ANDROID_HOME`. In `apps/android` run `./gradlew :app:assembleDebug :app:lintDebug`. Override the development identifier with `-PnuvoraId=org.example.nuvora`. Install `app/build/outputs/apk/debug/app-debug.apk` on a test device. Enter an authorized HTTPS URL and press Play. Check player controls, pause and return from background, invalid addresses and playback failure messaging.
+Install JDK 17, Android SDK 36 and Build Tools 36.0.0. Set `ANDROID_HOME`. In `apps/android` run `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`. Override the development identifier with `-PnuvoraId=org.example.nuvora`. Run `npm run test:android` at the repository root with Node 24, npm dependencies and OpenSSL installed. This runs the separate server test with a temporary HTTPS origin, disposable accounts and a software AES key.
+
+Install `app/build/outputs/apk/debug/app-debug.apk` on a test device. Choose **Play a direct link**, enter an authorized HTTPS URL and press Play. Check player controls, pause and return from background, invalid addresses and playback failure messaging.
+
+For connected testing, pair using **Devices → Pair a device** in a signed-in browser. Check pagination and D-pad focus after returning from a title. Pause a movie and resume from another login. Apply a theme lock in the Dashboard. Background and reopen the app, disconnect the network, restore it, then revoke the session in Devices. Verify that playback and open dialogs close and a new sign-in is required.
 
 ## Apple
 
 On macOS install Xcode with iOS and tvOS simulator runtimes and XcodeGen. In `apps/apple` run `xcodegen generate` and open `Nuvora.xcodeproj`. Select Nuvora or NuvoraTV. Set `NUVORA_BUNDLE_PREFIX` and a signing team for device builds. Test HTTPS playback and unavailable media. The workflow includes unsigned simulator builds.
 
-Both native players currently accept direct addresses. They have no account connection or offline library yet. Use short-lived URLs without embedded credentials. Never submit playlist secrets in screenshots or diagnostics.
+The Apple client currently supports direct addresses only. Neither native app has an offline library yet. Use short-lived URLs without embedded credentials. Never submit playlist secrets in screenshots or diagnostics.

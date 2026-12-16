@@ -1,104 +1,119 @@
 package dev.nuvora.player
 
-import android.app.Activity
-import android.net.Uri
 import android.os.Bundle
-import android.text.InputType
+import android.view.Gravity
 import android.view.View
-import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
+import androidx.activity.viewModels
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-class MainActivity : Activity() {
-    private lateinit var screen: PlayerView
-    private lateinit var status: TextView
-    private var player: ExoPlayer? = null
-    private var source: Uri? = null
-    private var position = 0L
+class MainActivity : ComponentActivity() {
+    private val model by viewModels<LibraryModel>()
+    private val screens by lazy { Screens(this, model) }
+    private lateinit var root: FrameLayout
+    private var playback: Playback? = null
+    private var stopped = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val padding = (24 * resources.displayMetrics.density).toInt()
-        val address = EditText(this).apply {
-            hint = getString(R.string.address)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            isSingleLine = true
-            isSaveEnabled = false
+        stopped = savedInstanceState != null
+        root = FrameLayout(this)
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val bars = WindowInsetsCompat.toWindowInsetsCompat(insets, view)
+                .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
         }
-        status = TextView(this).apply {
-            textSize = 20f
-            text = getString(R.string.player)
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        setContentView(root)
+        onBackPressedDispatcher.addCallback(this) {
+            when (model.screen.value) {
+                is Screen.Playing -> leavePlayer()
+                is Screen.Library -> if (!model.previous()) finish()
+                else -> finish()
+            }
         }
-        screen = PlayerView(this)
-        val play = Button(this).apply {
-            text = getString(R.string.play)
-            setOnClickListener {
-                val uri = Uri.parse(address.text.toString().trim())
-                if (uri.scheme != "https" || uri.host.isNullOrEmpty() || uri.userInfo != null) {
-                    status.setText(R.string.invalid)
-                    return@setOnClickListener
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { model.screen.collect { render(it) } }
+                while (true) {
+                    delay(10000)
+                    model.verifySession()
                 }
-                source = uri
-                position = 0L
-                startPlayback()
-                screen.requestFocus()
             }
         }
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(padding, padding, padding, padding)
-            setBackgroundColor(getColor(R.color.midnight))
-            setOnApplyWindowInsetsListener { view, insets ->
-                val bars = androidx.core.view.WindowInsetsCompat.toWindowInsetsCompat(insets,view)
-                    .getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-                view.setPadding(padding+bars.left, padding+bars.top, padding+bars.right, padding+bars.bottom)
-                insets
-            }
-            addView(status)
-            addView(address)
-            addView(play)
-            addView(screen, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    private fun leavePlayer() {
+        release()
+        model.reload()
+    }
+
+    private fun release() {
+        playback?.release()
+        playback = null
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun render(state: Screen) {
+        release()
+        screens.dismissDialog()
+        root.removeAllViews()
+        val design = Design(this, (state as? Screen.Library)?.member?.theme ?: "dark")
+        root.setBackgroundColor(design.background)
+        val content = when (state) {
+            is Screen.Welcome -> screens.welcome(state.message)
+            is Screen.Library -> screens.library(state, design)
+            is Screen.Problem -> screens.problem(state.message)
+            is Screen.Playing -> player(state, design)
+            Screen.Working -> design.text(getString(R.string.working)).apply { gravity = Gravity.CENTER }
+        }
+        val gutter = if (state is Screen.Playing) 0 else design.dp(if (design.tv) 32 else 16)
+        root.addView(content, FrameLayout.LayoutParams(MATCH, MATCH).apply {
+            setMargins(gutter, gutter / 2, gutter, gutter / 2)
         })
     }
 
-    private fun startPlayback() {
-        val uri = source ?: return
-        val engine = player ?: ExoPlayer.Builder(this).build().also {
-            player = it
-            screen.player = it
-            it.addListener(object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) {
-                    status.setText(R.string.failed)
-                }
-
-                override fun onPlaybackStateChanged(state: Int) {
-                    if (state == Player.STATE_READY) status.setText(R.string.player)
-                    if (state == Player.STATE_BUFFERING) status.setText(R.string.loading)
-                }
-            })
+    private fun player(state: Screen.Playing, design: Design): View = with(design) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val status = text(getString(R.string.loading)).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        engine.setMediaItem(MediaItem.fromUri(uri), position)
-        engine.prepare()
-        engine.play()
+        val video = Playback(this@MainActivity, state, model) { message ->
+            status.visibility = if (message == null) View.GONE else View.VISIBLE
+            if (message != null) status.setText(message)
+        }
+        playback = video
+        column().apply {
+            addView(row().apply {
+                addView(button(getString(R.string.back)) { leavePlayer() })
+                flex(text(state.title?.title ?: getString(R.string.player), 16, true).apply {
+                    maxLines = 1
+                }, gap = 12)
+            })
+            flex(video.view)
+            addView(status)
+            video.view.requestFocus()
+        }
     }
 
     override fun onStart() {
+        if (stopped) model.resume()
+        stopped = false
         super.onStart()
-        startPlayback()
     }
 
     override fun onStop() {
-        position = player?.currentPosition ?: 0L
-        screen.player = null
-        player?.release()
-        player = null
+        screens.dismissDialog()
+        stopped = true
+        release()
         super.onStop()
     }
 }

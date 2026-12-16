@@ -1,0 +1,134 @@
+package dev.nuvora.player
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import java.io.File
+import org.robolectric.annotation.GraphicsMode
+import android.view.KeyEvent
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ListView
+import androidx.core.view.descendants
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlertDialog
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTest {
+    private fun capture(root: ViewGroup, name: String) {
+        val dir = System.getenv("NUVORA_SCREENSHOTS") ?: return
+        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Design(root.context).background)
+        root.draw(canvas)
+        File(dir).mkdirs()
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private val page = Page(List(50) { Title(it+1, "Movie $it", "Demo", "vod", 18.5, it == 0) }, 50)
+    private val member = Member("viewer", "dark", true)
+    private fun ViewGroup.button(text: String) = descendants.filterIsInstance<Button>().first { it.text == text }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun welcomeValidatesAddressesAndNeverSavesSensitiveFields() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val root = activity.findViewById<ViewGroup>(android.R.id.content)
+            val looper = shadowOf(Looper.getMainLooper())
+            for (attempt in 1..100) {
+                looper.idle()
+                if (root.descendants.any { it is EditText }) break
+                Thread.sleep(10)
+            }
+            capture(root, "welcome")
+            val server = root.descendants.filterIsInstance<EditText>().first()
+            server.setText("http://server.invalid")
+            root.button("Pair this device").performClick()
+            assertNotNull(server.error)
+            root.button("Use a password").performClick()
+            val inputs = root.descendants.filterIsInstance<EditText>().toList()
+            assertEquals(3, inputs.size)
+            assertTrue(inputs.none { it.isSaveEnabled })
+            root.button("Play a direct link").performClick()
+            val source = root.descendants.filterIsInstance<EditText>().single()
+            source.setText("https://user:pw@example.invalid/movie")
+            root.button("Play").performClick()
+            assertNotNull(source.error)
+            root.button("Connect to a server").performClick()
+            assertEquals(2, root.descendants.filterIsInstance<EditText>().count())
+        }
+    }
+
+    @Test @Config(qualifiers="w360dp-h720dp-port")
+    fun phoneLibraryShowsResumeActionsAndLockedAppearance() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val state = Screen.Library(member, page, Filter(), 1)
+            val screens = Screens(activity, model)
+            val root = screens.library(state, Design(activity)) as LinearLayout
+            activity.setContentView(root)
+            shadowOf(Looper.getMainLooper()).idle()
+            capture(root, "phone")
+            assertEquals(LinearLayout.VERTICAL, root.orientation)
+            val list = root.descendants.filterIsInstance<ListView>().single()
+            assertEquals(50, list.count)
+            assertTrue(list.height > 0)
+            assertTrue(list.childCount < 50)
+            assertTrue(root.button("Next").isEnabled)
+            list.performItemClick(list.getChildAt(0), 0, 1)
+            val actions = ShadowAlertDialog.getLatestAlertDialog()
+            assertEquals("Resume at 00:18", actions.listView.adapter.getItem(0))
+            assertEquals("Remove favorite", actions.listView.adapter.getItem(1))
+            actions.dismiss()
+            root.button("viewer  ·  Dark").performClick()
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            assertNull(dialog.listView)
+            assertTrue(dialog.isShowing)
+            screens.dismissDialog()
+            assertFalse(dialog.isShowing)
+        }
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvStartsAtPreviousSelectionAndMovesWithDpad() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            model.selection = 4
+            val design = Design(activity)
+            assertTrue(design.tv)
+            val root = Screens(activity, model).library(
+                Screen.Library(member, page, Filter(), 1), design
+            ) as LinearLayout
+            activity.setContentView(root)
+            shadowOf(Looper.getMainLooper()).idle()
+            capture(root, "tv")
+            assertEquals(LinearLayout.HORIZONTAL, root.orientation)
+            val list = root.descendants.filterIsInstance<ListView>().single()
+            assertTrue(list.hasFocus())
+            assertEquals(4, list.selectedItemPosition)
+            list.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
+            assertEquals(5, list.selectedItemPosition)
+        }
+    }
+
+    @Test fun unavailableScreenOffersRetryAndExplicitSignOutOnly() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val root = Screens(activity, LibraryModel(activity.application)).problem(R.string.unavailable)
+            assertEquals(listOf("Reload library", "Sign out"),
+                root.descendants.filterIsInstance<Button>().map { it.text.toString() }.toList())
+        }
+    }
+}

@@ -29,4 +29,4 @@ Phase 9 includes dark, light and OLED themes. Custom accents, layout editing, re
 
 ## Android integration
 
-The Kotlin client passed the server contract over HTTPS, including revocation, conflict handling and paging. Connect the phone and TV screens to this adapter next. Verify secure storage, playback and D-pad focus on devices when available.
+Phone and TV screens now use the Kotlin adapter. JVM checks cover focus, encrypted session restoration, revocation, conflict handling and paging. Add permission-aware Android playlist import next. Verify Android Keystore, Media3 playback and physical remote behavior on devices when available.

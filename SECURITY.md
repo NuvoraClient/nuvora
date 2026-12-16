@@ -5,3 +5,5 @@ Use private development environments until deployment hardening is complete. Nev
 Report vulnerabilities privately to the repository owner. Include affected versions and a minimal reproduction with synthetic data. Do not publish live credentials, sensitive logs or private media.
 
 The default loopback setup assumes a trusted local machine. Set a random `NUVORA_SETUP_CODE` before first start on shared systems. Keep `NUVORA_MEDIA_KEY` or the generated media.key with protected backups, separate from database dumps. Losing it prevents playback of encrypted URLs. Use HTTPS at a trusted reverse proxy for remote access. The current rate limit is per server process and peer IP. No recovery or second factor is implemented yet.
+
+Android encrypts the server origin and session cookie with an Android Keystore key in backup-excluded app storage. Managed playback requires a reachable server. If you sign out while offline, revoke the remaining session through **Devices** in another browser. Revocation blocks subsequent API requests. Already disclosed provider links may remain usable until the provider expires them.

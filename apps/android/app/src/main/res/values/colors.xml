@@ -1,0 +1,12 @@
+<resources>
+    <color name="midnight">#09090F</color>
+    <color name="oled">#000000</color>
+    <color name="surface">#14141F</color>
+    <color name="violet">#6440C9</color>
+    <color name="highlight">#A78BFA</color>
+    <color name="text">#F5F5FA</color>
+    <color name="secondary">#A1A1B5</color>
+    <color name="paper">#F4F4FA</color>
+    <color name="light_surface">#FFFFFF</color>
+    <color name="light_secondary">#57576C</color>
+</resources>

@@ -40,7 +40,13 @@ Apple work is deferred by user request. Keep the permanent platform scope intact
 
 The debug build and lint passed. Two JVM tests check address validation and the authenticated encryption format. A separate `npm run test:android` test used the actual server over temporary loopback TLS. It exercised pairing, login, 53 records over two pages, search, favorites, progress, stale-write rejection, themes, sign-out and remote revocation. The Android Keystore provider still needs device verification. All 18 repository tests and Chrome checks passed.
 
+## Connected Android screens
+
+Pair or sign in, browse, search, favorite and open HTTPS titles on phone and TV. The player checkpoints movies and episodes every five seconds and at pause or release. A stale write stops synchronization. Managed sessions revalidate every ten seconds in the foreground and on reopening. Network loss offers retry or explicit sign-out.
+
+Nine JVM tests passed, including rendered phone and TV layouts, D-pad selection, dialog dismissal and revision handling. The separate HTTPS contract test verified the Android view model against a temporary server, including session restoration, an outage, retry and revocation. The debug APK built and lint reported zero errors, ten version advisories and two Kotlin style suggestions. All 18 repository tests and Chrome checks passed. Device decoding, real key storage, physical remotes and background transitions still need hardware.
+
 ## Resume here
 
-1. Wire the Kotlin client to the Android library, player and secure storage. Verify phone and TV focus and lifecycle behavior.
+1. Add authorized M3U import to the connected Android library and test permission changes and interrupted uploads.
 2. Continue Phase 2 with refresh rotation, recovery, account management and settings precedence. Add migration, permission and browser tests with each change. Keep configuration import and export unavailable to regular managed users.

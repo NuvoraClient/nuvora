@@ -1,5 +1,12 @@
 package dev.nuvora.player
 
+import android.os.Looper
+import javax.crypto.KeyGenerator
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import java.io.File
 import java.net.URL
 import java.security.KeyStore
@@ -11,7 +18,30 @@ import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class ServerContractTest {
+    private inline fun <reified T : Screen> await(model: LibraryModel): T {
+        val main = shadowOf(Looper.getMainLooper())
+        for (i in 0..1000) {
+            main.idle()
+            val screen = model.screen.value
+            if (screen is T) return screen
+            Thread.sleep(10)
+        }
+        throw AssertionError("Expected ${T::class.simpleName}, saw ${model.screen.value.javaClass.simpleName}")
+    }
+
+    private fun fixture(path: String) {
+        val address = System.getenv("NUVORA_FIXTURE_ORIGIN")
+        val request = URL("$address/fixture/$path").openConnection() as HttpsURLConnection
+        try {
+            assertEquals(204, request.responseCode)
+        } finally {
+            request.disconnect()
+        }
+    }
+
     @Test fun connectedClientUsesTheServerContract() {
         val env = System.getenv()
         assumeTrue("Run npm run test:android for a live fixture", env.containsKey("NUVORA_FIXTURE_CERT"))
@@ -30,21 +60,34 @@ class ServerContractTest {
         HttpsURLConnection.setDefaultSSLSocketFactory(tls.socketFactory)
         try {
             val code = env.getValue("NUVORA_FIXTURE_CODE")
-            val paired = Connect.pair(origin, code)
+            val app = RuntimeEnvironment.getApplication()
+            val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+            val store = SessionStore(app, key)
+            val model = LibraryModel(app, store)
+            await<Screen.Welcome>(model)
+            model.authenticate { Connect.pair(origin, code) }
+            val library = await<Screen.Library>(model)
+            assertEquals(50, library.page.items.size)
+            model.next(requireNotNull(library.page.next))
+            assertEquals(3, await<Screen.Library>(model).page.items.size)
+            assertTrue(model.previous())
+            assertEquals(1, await<Screen.Library>(model).pageNumber)
+            val paired = Connect(requireNotNull(store.restore()))
             assertEquals(401, assertThrows(ServerError::class.java) { Connect.pair(origin, code) }.status)
             assertEquals("viewer", paired.me().name)
-            val first = paired.library(Filter())
-            assertEquals(50, first.items.size)
-            val second = paired.library(Filter(after = requireNotNull(first.next)))
-            assertEquals(3, second.items.size)
-            assertNull(second.next)
-            val item = paired.library(Filter("vod", "Film 51")).items.single()
+            model.search("vod", "Film 51")
+            val item = await<Screen.Library>(model).page.items.single()
             assertTrue(item.canResume)
-            paired.favorite(item.id, true)
+            model.favorite(item)
+            assertTrue(await<Screen.Library>(model).page.items.single().favorite)
             assertEquals(item.id, paired.library(Filter("favorites")).items.single().id)
-            val initial = paired.stream(item.id)
+            model.play(item)
+            val initial = await<Screen.Playing>(model).stream
             assertEquals("https://media.invalid/51.webm", initial.url)
-            val saved = paired.save(item.id, initial.position.copy(seconds = 8.5))
+            model.checkpoint(8500)
+            model.resume()
+            val saved = await<Screen.Playing>(model).stream.position
+            assertEquals(8.5, saved.seconds, 0.001)
             val other = Connect.login(origin, "viewer", env.getValue("NUVORA_FIXTURE_PASSWORD"))
             assertEquals(saved, other.stream(item.id).position)
             assertEquals(409, assertThrows(ServerError::class.java) {
@@ -54,12 +97,20 @@ class ServerContractTest {
             assertEquals("oled", other.me().theme)
             other.logout()
             assertEquals(401, assertThrows(ServerError::class.java) { other.me() }.status)
-            val revoke = URL("$origin/fixture/revoke").openConnection() as HttpsURLConnection
-            try {
-                assertEquals(204, revoke.responseCode)
-            } finally {
-                revoke.disconnect()
-            }
+            val restored = LibraryModel(app, SessionStore(app, key))
+            assertEquals("oled", await<Screen.Library>(restored).member.theme)
+            fixture("offline")
+            restored.verifySession()
+            assertEquals(R.string.unavailable, await<Screen.Problem>(restored).message)
+            assertNotNull(store.restore())
+            restored.direct("https://media.invalid/example.webm")
+            assertTrue(restored.screen.value is Screen.Problem)
+            restored.reload()
+            await<Screen.Library>(restored)
+            fixture("revoke")
+            restored.verifySession()
+            assertEquals(R.string.expired, await<Screen.Welcome>(restored).message)
+            assertNull(store.restore())
             assertEquals(401, assertThrows(ServerError::class.java) { paired.stream(item.id) }.status)
         } finally {
             HttpsURLConnection.setDefaultSSLSocketFactory(original)

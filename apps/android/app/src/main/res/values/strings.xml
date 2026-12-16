@@ -5,5 +5,51 @@
     <string name="invalid">Enter an HTTPS address without embedded credentials.</string>
     <string name="loading">Opening stream…</string>
     <string name="failed">Playback failed. Check media access and device support.</string>
-    <color name="midnight">#09090F</color>
+    <string name="app_name">Nuvora</string>
+    <string name="connect">Nuvora Connect</string>
+    <string name="tagline">Your entertainment. Your universe.</string>
+    <string name="server">HTTPS server address</string>
+    <string name="invalid_server">Enter an HTTPS origin without a path, query or credentials.</string>
+    <string name="code">12-character pairing code</string>
+    <string name="code_help">On a signed-in browser, choose Devices → Pair a device.</string>
+    <string name="code_error">Enter the 12 letters and numbers from your other device.</string>
+    <string name="pair">Pair this device</string>
+    <string name="login">Sign in</string>
+    <string name="switch_login">Use a password</string>
+    <string name="switch_pair">Use a pairing code</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="direct">Play a direct link</string>
+    <string name="standalone">Standalone playback</string>
+    <string name="access">Connect to a server</string>
+    <string name="credentials_error">Check your login or generate a new pairing code.</string>
+    <string name="storage_error">Secure storage is unavailable. Sign in again.</string>
+    <string name="expired">This session expired or was revoked. Sign in again.</string>
+    <string name="denied">This action is restricted by your administrator.</string>
+    <string name="throttled">Too many attempts. Try again in a minute.</string>
+    <string name="unavailable">Cannot reach Nuvora Server. Check the address, network and certificate.</string>
+    <string name="local_logout">Signed out locally. Revoke this session from Devices on another browser.</string>
+    <string name="conflict">Progress changed on another device. Reload the library before resuming.</string>
+    <string name="retry">Reload library</string>
+    <string name="logout">Sign out</string>
+    <string name="logout_prompt">Sign out of this server on this device?</string>
+    <string name="working">Connecting…</string>
+    <string name="library">Library</string>
+    <string name="search_hint">Search titles and groups</string>
+    <string name="search">Search</string>
+    <string name="empty">No titles here. Try a different filter or import a playlist in your browser.</string>
+    <string name="previous">Previous</string>
+    <string name="next">Next</string>
+    <string name="page">Page %1$d</string>
+    <string name="favorite">Add favorite</string>
+    <string name="unfavorite">Remove favorite</string>
+    <string name="resume">Resume at %1$s</string>
+    <string name="appearance">Appearance</string>
+    <string name="locked">Theme managed by your administrator</string>
+    <string name="back">Back</string>
+    <string-array name="categories">
+        <item>All titles</item><item>Live TV</item><item>Movies</item><item>Episodes</item>
+        <item>Radio</item><item>Favorites</item><item>Continue watching</item>
+    </string-array>
+    <string-array name="themes"><item>Dark</item><item>Light</item><item>OLED</item></string-array>
 </resources>

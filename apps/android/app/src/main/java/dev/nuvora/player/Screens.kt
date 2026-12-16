@@ -1,0 +1,261 @@
+package dev.nuvora.player
+
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.text.InputType
+import android.text.format.DateUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.BaseAdapter
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
+
+private enum class Mode { PAIR, LOGIN, DIRECT }
+private const val URL_TYPE = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+private const val SECRET = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+private val categories = listOf("", "live", "vod", "episode", "radio", "favorites", "continue")
+private val themes = listOf("dark", "light", "oled")
+
+internal class Screens(private val context: Context, private val model: LibraryModel) {
+    private val ui = Design(context)
+    private fun string(id: Int) = context.getString(id)
+
+    private var activeDialog: AlertDialog? = null
+
+    fun dismissDialog() {
+        activeDialog?.dismiss()
+        activeDialog = null
+    }
+
+    private fun AlertDialog.Builder.present() {
+        dismissDialog()
+        activeDialog = show()
+    }
+
+    fun welcome(message: Int?): View = with(ui) {
+        val fields = column()
+        val address = input(R.string.server, URL_TYPE, 1024)
+        val banner = column().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(brand())
+            addView(text(string(R.string.tagline)))
+        }
+        fun render(mode: Mode) {
+            fields.removeAllViews()
+            val direct = mode == Mode.DIRECT
+            fields.addView(text(string(if (direct) R.string.standalone else R.string.connect), 25, true))
+            val user = input(R.string.username, limit = 48)
+            val secret = input(if (mode == Mode.PAIR) R.string.code else R.string.password,
+                SECRET, if (mode == Mode.PAIR) 12 else 256)
+            val source = input(R.string.address, URL_TYPE, 8192)
+            if (direct) fields.stack(source) else {
+                if (mode == Mode.PAIR) fields.addView(text(string(R.string.code_help)))
+                fields.stack(address)
+                if (mode == Mode.LOGIN) fields.stack(user)
+                fields.stack(secret)
+            }
+            val action = when (mode) {
+                Mode.PAIR -> R.string.pair
+                Mode.LOGIN -> R.string.login
+                Mode.DIRECT -> R.string.play
+            }
+            val submit = button(string(action), true) {
+                if (direct) {
+                    try { model.direct(source.text.toString()) }
+                    catch (_: UnsupportedStream) { source.error = string(R.string.invalid) }
+                } else {
+                    val origin = try { serverOrigin(address.text.toString()) }
+                    catch (_: Exception) {
+                        address.error = string(R.string.invalid_server)
+                        address.requestFocus()
+                        return@button
+                    }
+                    val name = user.text.toString().trim()
+                    val value = secret.text.toString()
+                    if (mode == Mode.PAIR && !value.matches(Regex("[a-fA-F0-9]{12}"))) {
+                        secret.error = string(R.string.code_error)
+                        return@button
+                    }
+                    if (mode == Mode.LOGIN && (name.isBlank() || value.isEmpty())) {
+                        secret.error = string(R.string.credentials_error)
+                        return@button
+                    }
+                    secret.text.clear()
+                    model.authenticate {
+                        if (mode == Mode.PAIR) Connect.pair(origin, value)
+                        else Connect.login(origin, name, value)
+                    }
+                }
+            }
+            fields.stack(submit)
+            if (!direct) fields.stack(button(string(if (mode == Mode.PAIR) R.string.switch_login else R.string.switch_pair)) {
+                render(if (mode == Mode.PAIR) Mode.LOGIN else Mode.PAIR)
+            })
+            fields.stack(button(string(if (direct) R.string.access else R.string.direct)) {
+                render(if (direct) Mode.PAIR else Mode.DIRECT)
+            })
+            if (tv) (if (direct) source else address).requestFocus()
+        }
+        render(Mode.PAIR)
+        if (message != null) fields.stack(text(string(message)).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        })
+        val layout = if (wide) row() else column()
+        layout.gravity = Gravity.CENTER_VERTICAL
+        val inset = dp(if (wide) 40 else 6)
+        layout.setPadding(inset, dp(12), inset, dp(12))
+        if (wide) {
+            layout.flex(banner)
+            layout.flex(fields, gap = 24)
+        } else {
+            layout.stack(banner)
+            layout.stack(fields, 32)
+        }
+        scroll(layout)
+    }
+
+    fun problem(message: Int) = with(ui) {
+        scroll(column().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(brand())
+            stack(text(string(message), 18))
+            stack(button(string(R.string.retry), true) { model.reload() })
+            stack(button(string(R.string.logout)) { confirmLogout() })
+        })
+    }
+
+    private fun confirmLogout() {
+        AlertDialog.Builder(context).setMessage(R.string.logout_prompt)
+            .setPositiveButton(R.string.logout) { _, _ -> model.disconnect() }
+            .setNegativeButton(android.R.string.cancel, null).present()
+    }
+
+    private fun chooseTheme(member: Member) {
+        val dialog = AlertDialog.Builder(context).setTitle(R.string.appearance)
+        if (member.managed) {
+            dialog.setIcon(android.R.drawable.ic_lock_lock).setMessage(R.string.locked)
+        } else {
+            dialog.setSingleChoiceItems(R.array.themes, themes.indexOf(member.theme)) { view, index ->
+                view.dismiss()
+                model.theme(themes[index])
+            }
+        }
+        dialog.setNegativeButton(android.R.string.cancel, null).present()
+    }
+
+    internal fun library(state: Screen.Library, design: Design): View = with(design) {
+        val filter = state.filter
+        val page = state.page
+        val labels = context.resources.getStringArray(R.array.categories)
+        val heading = text(string(R.string.library), 26, true)
+        val searchBox = input(R.string.search_hint, limit = 120).apply {
+            setText(filter.query)
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setOnEditorActionListener { _, action, _ ->
+                if (action == EditorInfo.IME_ACTION_SEARCH) {
+                    model.search(filter.kind, text.toString())
+                    true
+                } else false
+            }
+        }
+        val controls = column().apply {
+            if (wide) stack(brand(), 0)
+            stack(row().apply {
+                flex(heading)
+                addView(button(string(R.string.logout)) { confirmLogout() })
+            }, 0)
+            val appearance = context.resources.getStringArray(R.array.themes)[themes.indexOf(state.member.theme).coerceAtLeast(0)]
+            stack(button("${state.member.name}  ·  $appearance") { chooseTheme(state.member) }.apply {
+                if (state.member.managed) {
+                    val lock = context.getDrawable(android.R.drawable.ic_lock_lock)?.mutate()
+                    lock?.setTint(accent)
+                    setCompoundDrawablesWithIntrinsicBounds(lock, null, null, null)
+                    contentDescription = "$text · ${string(R.string.locked)}"
+                }
+            }, 4)
+            stack(row().apply {
+                flex(searchBox)
+                flex(button(string(R.string.search), true) {
+                    model.search(filter.kind, searchBox.text.toString())
+                }, 0.45f, 6)
+            })
+            stack(button(labels[categories.indexOf(filter.kind)]) {
+                AlertDialog.Builder(context).setTitle(R.string.library)
+                    .setSingleChoiceItems(labels, categories.indexOf(filter.kind)) { dialog, index ->
+                        dialog.dismiss()
+                        model.search(categories[index], searchBox.text.toString())
+                    }.present()
+            })
+        }
+        val list = ListView(context).apply {
+            divider = ColorDrawable(Color.TRANSPARENT)
+            dividerHeight = dp(6)
+            selector = control(Color.TRANSPARENT)
+            setDrawSelectorOnTop(true)
+            cacheColorHint = Color.TRANSPARENT
+            adapter = TitleAdapter(design, page.items, labels)
+            setOnItemClickListener { _, _, index, _ ->
+                model.selection = index
+                model.topRow = firstVisiblePosition
+                model.topOffset = getChildAt(0)?.top ?: 0
+                val item = page.items[index]
+                val playLabel = if (item.canResume && item.seconds > 0) {
+                    context.getString(R.string.resume, DateUtils.formatElapsedTime(item.seconds.toLong()))
+                } else string(R.string.play)
+                AlertDialog.Builder(context).setTitle(item.title)
+                    .setItems(arrayOf(playLabel, string(if (item.favorite) R.string.unfavorite else R.string.favorite))) { _, choice ->
+                        if (choice == 0) model.play(item) else model.favorite(item)
+                    }.setNegativeButton(android.R.string.cancel, null).present()
+            }
+        }
+        val results = column().apply {
+            if (page.items.isEmpty()) flex(text(string(R.string.empty))) else flex(list)
+            stack(row().apply {
+                if (state.pageNumber > 1) flex(button(string(R.string.previous)) { model.previous() })
+                flex(text(context.getString(R.string.page, state.pageNumber), 14).apply { gravity = Gravity.CENTER })
+                page.next?.let { cursor -> flex(button(string(R.string.next)) { model.next(cursor) }) }
+            })
+        }
+        if (page.items.isNotEmpty()) list.post {
+            if (tv || !list.isInTouchMode) {
+                if (tv && list.isInTouchMode) list.requestFocusFromTouch()
+                else list.requestFocus()
+                list.setSelection(model.selection.coerceAtMost(page.items.lastIndex))
+            } else list.setSelectionFromTop(model.topRow.coerceAtMost(page.items.lastIndex), model.topOffset)
+        }
+        if (wide) row().apply {
+            addView(scroll(controls), LinearLayout.LayoutParams(0, MATCH, 1f))
+            addView(results, LinearLayout.LayoutParams(0, MATCH, 1.65f).apply { marginStart = dp(22) })
+        } else column().apply {
+            stack(controls, 0)
+            flex(results, gap = 12)
+        }
+    }
+}
+
+private class TitleAdapter(
+    private val design: Design,
+    private val items: List<Title>,
+    private val categoriesText: Array<String>
+) : BaseAdapter() {
+    override fun getCount() = items.size
+    override fun getItem(position: Int) = items[position]
+    override fun getItemId(position: Int) = items[position].id.toLong()
+    override fun hasStableIds() = true
+    override fun getView(position: Int, recycled: View?, parent: ViewGroup): View {
+        val row = recycled as? LinearLayout ?: design.titleRow()
+        val item = items[position]
+        (row.getChildAt(0) as TextView).text = if (item.favorite) "★  ${item.title}" else item.title
+        (row.getChildAt(1) as TextView).text = listOfNotNull(
+            categoriesText.getOrNull(categories.indexOf(item.kind)),
+            item.group.takeIf { it.isNotBlank() },
+            if (item.canResume && item.seconds > 0) DateUtils.formatElapsedTime(item.seconds.toLong()) else null
+        ).joinToString("  ·  ")
+        return row
+    }
+}

@@ -71,10 +71,17 @@ try {
   ).json().code;
   assert.ok(code);
   let revocations = 0;
+  let offline = false;
   const server = createServer(
     { key: await readFile(key), cert: await readFile(cert) },
     (req, res) => {
-      if (req.url === "/fixture/revoke") {
+      if (req.url === "/fixture/offline") {
+        offline = true;
+        res.writeHead(204).end();
+      } else if (offline && req.url === "/api/me") {
+        offline = false;
+        res.writeHead(503).end();
+      } else if (req.url === "/fixture/revoke") {
         void (async () => {
           const sessions = (
             await app.inject({ url: "/api/devices", headers: { cookie: other } })

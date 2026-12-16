@@ -29,23 +29,10 @@ internal object Envelope {
     }
 }
 
-class SessionStore(context: Context) {
+class SessionStore private constructor(context: Context, private val key: () -> SecretKey) {
+    constructor(context: Context) : this(context, ::keystoreKey)
+    internal constructor(context: Context, secret: SecretKey) : this(context, { secret })
     private val file = AtomicFile(File(context.noBackupFilesDir, "connect.v1"))
-    private val alias = "nuvora.connect.v1"
-
-    private fun key(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(alias, null) as? SecretKey)?.let { return it }
-        val spec = KeyGenParameterSpec.Builder(alias,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .build()
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-            .apply { init(spec) }.generateKey()
-    }
-
     fun save(session: Session) {
         val encrypted = Envelope.seal(key(), session)
         val stream = file.startWrite()
@@ -69,4 +56,19 @@ class SessionStore(context: Context) {
     }
 
     fun clear() = file.delete()
+}
+
+private const val alias = "nuvora.connect.v1"
+
+private fun keystoreKey(): SecretKey {
+    val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    (store.getKey(alias, null) as? SecretKey)?.let { return it }
+    val spec = KeyGenParameterSpec.Builder(alias,
+        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+        .setKeySize(256)
+        .build()
+    return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        .apply { init(spec) }.generateKey()
 }
