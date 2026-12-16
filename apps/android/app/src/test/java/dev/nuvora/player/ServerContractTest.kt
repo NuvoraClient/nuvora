@@ -30,12 +30,12 @@ import org.junit.Test
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ServerContractTest {
-    private inline fun <reified T : Screen> await(model: LibraryModel): T {
+    private inline fun <reified T : Screen> await(model: LibraryModel, ready: (T) -> Boolean = { true }): T {
         val main = shadowOf(Looper.getMainLooper())
         for (i in 0..1000) {
             main.idle()
             val screen = model.screen.value
-            if (screen is T) return screen
+            if (screen is T && ready(screen)) return screen
             Thread.sleep(10)
         }
         throw AssertionError("Expected ${T::class.simpleName}, saw ${model.screen.value.javaClass.simpleName}")
@@ -153,6 +153,76 @@ class ServerContractTest {
         assertTrue(api.playlists().isEmpty())
     }
 
+    private fun checkChannelGroups(model: LibraryModel, api: Connect, window: Screen.Timeline) {
+        val channel = window.page.items.single()
+        fun editor() = await<Screen.ChannelGroups>(model) { !it.loading }
+        fun openPicker() {
+            model.chooseGuideGroup()
+            val lookup = await<Screen.GuideLookup>(model) { !it.loading }
+            assertEquals(listOf(channel.group), lookup.groups.items)
+            model.openChannelGroups()
+        }
+
+        fixture("deny")
+        model.openChannelGroups(channel)
+        assertTrue(editor().rows.isEmpty())
+        model.saveChannelGroup(null, channel.group)
+        val added = editor().rows.single()
+        assertTrue(added.member)
+        assertEquals(added, api.channelGroups(channel.id).single())
+        // A second device renamed the group while this editor was open.
+        api.changeChannelGroup(added, "Weekend")
+        model.selectChannelGroup(added)
+        model.leaveChannelGroups()
+        val revised = editor()
+        assertEquals(R.string.groups_changed, revised.notice)
+        assertTrue(revised.rows.single().member)
+        assertEquals("Weekend", revised.rows.single().name)
+        model.leaveChannelGroups()
+        openPicker()
+        val current = editor().rows.single()
+        api.changeChannelGroup(current, "Weekend news")
+        model.selectChannelGroup(current)
+        val filtered = await<Screen.Timeline>(model)
+        assertEquals("Weekend news", filtered.position.custom?.name)
+        assertNull(filtered.position.group)
+        assertEquals(added.id, filtered.position.request.customGroup)
+        assertEquals(channel, filtered.page.items.single())
+        assertFalse(filtered.member.canImport)
+        model.findProgramme()
+        model.searchGuide("Forecast")
+        assertEquals(channel.id, await<Screen.GuideLookup>(model) { !it.loading }.hits.items.single().id)
+
+        model.selectGuideResult(0)
+        val jump = await<Screen.Timeline>(model)
+        assertEquals(added.id, jump.position.custom?.id)
+        assertEquals(channel.guide.last().start, jump.position.time)
+        model.openChannelGroups(jump.page.items.single())
+        model.selectChannelGroup(editor().rows.single())
+        // Back immediately after a toggle must wait for the pending write.
+        model.leaveChannelGroups()
+        val empty = await<Screen.Timeline>(model)
+        assertTrue(empty.page.items.isEmpty())
+        assertTrue(api.searchGuide(empty.position.request, "Forecast", null).items.isEmpty())
+        openPicker()
+        model.saveChannelGroup(editor().rows.single(), "Today")
+        assertEquals("Today", editor().rows.single().name)
+        model.saveChannelGroup(editor().rows.single(), null)
+        assertTrue(editor().rows.isEmpty())
+        model.saveChannelGroup(null, "New")
+        val removed = editor().rows.single()
+        api.changeChannelGroup(removed, null)
+        model.selectChannelGroup(removed)
+        assertEquals(R.string.group_removed, editor().notice)
+        assertTrue(editor().rows.isEmpty())
+        fixture("allow")
+        model.leaveChannelGroups()
+        val unfiltered = await<Screen.GuideLookup>(model)
+        assertNull(unfiltered.guide.position.custom)
+        assertEquals(channel, unfiltered.guide.page.items.single())
+        model.leaveLookup()
+    }
+
     private fun checkXtream(model: LibraryModel, origin: String, store: SessionStore) {
         model.testProvider(Xtream(origin, "wrong", "wrong"))
         assertEquals(R.string.provider_denied, await<Screen.Playlists>(model).notice)
@@ -185,6 +255,7 @@ class ServerContractTest {
         model.openGuide(channels)
         val window = await<Screen.Timeline>(model)
         assertEquals(entry.guide, window.page.items.single().guide)
+        checkChannelGroups(model, api, window)
         val context = RuntimeEnvironment.getApplication()
         shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         val reminder = Reminder(model.scope(window.member), channels.id, entry.id, entry.title, entry.guide.last())

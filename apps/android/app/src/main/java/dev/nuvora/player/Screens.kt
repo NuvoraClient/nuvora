@@ -591,6 +591,51 @@ internal class Screens(
         }
     }
 
+    fun channelGroups(state: Screen.ChannelGroups, design: Design) =
+        channelGroupsView(design, state, model::leaveChannelGroups, { groupNameDialog(state, design, null) }) { group ->
+            if (state.item != null) model.selectChannelGroup(group)
+            else {
+                val actions = listOf(R.string.show_group, R.string.playlist_rename, R.string.playlist_remove)
+                AlertDialog.Builder(context).setTitle(group.name)
+                    .setItems(actions.map(::string).toTypedArray()) { _, index ->
+                        when (actions[index]) {
+                            R.string.show_group -> model.selectChannelGroup(group)
+                            R.string.playlist_rename -> groupNameDialog(state, design, group)
+                            R.string.playlist_remove -> AlertDialog.Builder(context)
+                                .setMessage(context.getString(R.string.delete_group, group.name))
+                                .setNegativeButton(android.R.string.cancel, null)
+                                .setPositiveButton(R.string.playlist_remove) { _, _ ->
+                                    model.saveChannelGroup(group, null)
+                                }.present()
+                        }
+                    }.setNegativeButton(android.R.string.cancel, null).present()
+            }
+        }
+
+    private fun groupNameDialog(state: Screen.ChannelGroups, design: Design, group: ChannelGroup?) {
+        val field = design.input(R.string.group_name, limit = 48).apply {
+            setText(group?.name)
+            selectAll()
+        }
+        AlertDialog.Builder(context).setTitle(if (group == null) R.string.create_group else R.string.playlist_rename)
+            .setView(field)
+            .setPositiveButton(R.string.guide_save, null)
+            .setNegativeButton(android.R.string.cancel, null).present()
+        val dialog = requireNotNull(activeDialog)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val name = field.text.toString().trim()
+            when {
+                !playlistName.matches(name) -> field.error = string(R.string.invalid_name)
+                state.rows.any { it.id != group?.id && it.name == name } -> field.error = string(R.string.group_exists)
+                else -> {
+                    dialog.dismiss()
+                    if (name != group?.name) model.saveChannelGroup(group, name)
+                }
+            }
+        }
+        field.requestFocus()
+    }
+
     fun timeline(state: Screen.Timeline, design: Design) =
         timelineView(design, state, model, { reminders(state) }, { days, select ->
             AlertDialog.Builder(context).setTitle(R.string.guide_day)

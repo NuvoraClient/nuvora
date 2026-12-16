@@ -28,6 +28,11 @@ sealed interface Screen {
         val playlistName: String? = null
     ) : Screen
     data class Timeline(val member: Member, val page: Page, val position: GuidePosition, val notice: Int? = null) : Screen
+    data class ChannelGroups(
+        val guide: Timeline, val item: Title?, val picker: GuideLookup?,
+        val rows: List<ChannelGroup> = emptyList(), val focusId: Int? = null,
+        val notice: Int? = null, val loading: Boolean = false, val saving: Boolean = false
+    ) : Screen
     data class GuideEditor(
         val guide: Timeline, val item: Title, val settings: GuideSettings,
         val query: String = "", val cursors: List<String> = emptyList(),
@@ -459,6 +464,99 @@ class LibraryModel @JvmOverloads constructor(
         }
     }
 
+    fun openChannelGroups(item: Title? = null) {
+        val visible = state.value
+        val picker = visible as? Screen.GuideLookup
+        val guide = if (item != null) {
+            val current = visible as? Screen.Timeline ?: return
+            if (item.kind != "live" || item !in current.page.items) return
+            current
+        } else {
+            if (picker == null || picker.query != null || picker.loading) return
+            picker.guide
+        }
+        loadChannelGroups(Screen.ChannelGroups(guide, item, picker, focusId = guide.position.custom?.id))
+    }
+
+    private var closeAfterGroupSave = false
+
+    private fun loadChannelGroups(editor: Screen.ChannelGroups, change: ((LibrarySource) -> Int)? = null) {
+        val api = source ?: return
+        closeAfterGroupSave = false
+        runAction(editor.copy(loading = true, saving = change != null, notice = null)) {
+            val result = withContext(io) {
+                var notice: Int? = null
+                val focus = try {
+                    change?.invoke(api) ?: editor.focusId
+                } catch (e: ServerError) {
+                    if (e.status != 409) throw e
+                    notice = R.string.groups_changed
+                    editor.focusId
+                }
+                val rows = api.channelGroups(editor.item?.id)
+                editor.copy(rows = rows, focusId = focus, notice = notice)
+            }
+            if (closeAfterGroupSave && result.notice == null) groupDestination(api, result) else result
+        }
+    }
+
+    fun saveChannelGroup(group: ChannelGroup?, name: String?) {
+        val editor = state.value as? Screen.ChannelGroups ?: return
+        if (editor.loading || group != null && group !in editor.rows) return
+        if (group == null && name == null || name != null && !playlistName.matches(name)) return
+        loadChannelGroups(editor) { api ->
+            if (group == null) api.createChannelGroup(requireNotNull(name), editor.item?.id)
+            else {
+                api.changeChannelGroup(group, name)
+                group.id
+            }
+        }
+    }
+
+    fun selectChannelGroup(group: ChannelGroup) {
+        val editor = state.value as? Screen.ChannelGroups ?: return
+        if (editor.loading || group !in editor.rows) return
+        val item = editor.item
+        if (item == null) {
+            val api = source ?: return
+            runAction(editor.copy(loading = true)) {
+                val rows = withContext(io) { api.channelGroups() }
+                val current = rows.find { it.id == group.id }
+                if (current == null) editor.copy(rows = rows, notice = R.string.group_removed)
+                else readGuidePage(api, editor.guide.position.page(0).copy(group = null, custom = current))
+            }
+        } else loadChannelGroups(editor) { api ->
+            api.setChannelGroup(group, item.id, !group.member)
+            group.id
+        }
+    }
+
+    fun leaveChannelGroups() {
+        val editor = state.value as? Screen.ChannelGroups ?: return
+        if (editor.saving) {
+            // Let the write finish, and keep conflicts visible for review.
+            closeAfterGroupSave = true
+            return
+        }
+        val api = source ?: return
+        if (editor.loading) {
+            action?.cancel()
+            state.value = editor.picker?.copy(guide = editor.guide) ?: editor.guide
+        } else runAction { groupDestination(api, editor) }
+    }
+
+    private suspend fun groupDestination(api: LibrarySource, editor: Screen.ChannelGroups): Screen {
+        val pos = editor.guide.position
+        val active = pos.custom
+        // A membership edit can remove the last visible row. A deletion clears the filter.
+        val updated = if (active == null) editor.guide else {
+            val group = editor.rows.find { it.id == active.id }
+            val target = if (group == null) pos.page(0).copy(custom = null) else pos.copy(custom = group)
+            readGuidePage(api, target)
+        }
+        return editor.picker?.copy(guide = updated) ?: updated
+    }
+
     fun findProgramme() {
         val guide = state.value as? Screen.Timeline ?: return
         action?.cancel()
@@ -520,8 +618,8 @@ class LibraryModel @JvmOverloads constructor(
         val target = when {
             hit != null -> pos.locate(hit)
             current.query != null -> return
-            index == -1 -> pos.page(0).copy(group = null)
-            else -> pos.page(0).copy(group = current.groups.items.getOrNull(index) ?: return)
+            index == -1 -> pos.page(0).copy(group = null, custom = null)
+            else -> pos.page(0).copy(group = current.groups.items.getOrNull(index) ?: return, custom = null)
         }
         runAction(current.copy(loading = true)) {
             val result = readGuidePage(api, target)
@@ -1050,7 +1148,7 @@ class LibraryModel @JvmOverloads constructor(
         val api = client ?: return
         val visible = state.value
         if (checking) return
-        if (visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
+        if (visible !is Screen.ChannelGroups && visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
             visible !is Screen.PlaylistOrder && visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream
         val playbackId = stream?.playbackId
@@ -1071,6 +1169,7 @@ class LibraryModel @JvmOverloads constructor(
                     is Screen.Home -> visible.copy(member = current)
                     is Screen.Library -> visible.copy(member = current)
                     is Screen.Timeline -> visible.copy(member = current)
+                    is Screen.ChannelGroups -> visible.copy(guide = visible.guide.copy(member = current))
                     is Screen.GuideLookup -> visible.copy(guide = visible.guide.copy(member = current))
                     is Screen.GuideEditor -> if (current.canImport) visible.copy(guide = visible.guide.copy(member = current))
                         else Screen.Problem(R.string.denied)

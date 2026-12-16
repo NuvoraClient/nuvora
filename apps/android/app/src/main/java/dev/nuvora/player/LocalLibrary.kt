@@ -24,7 +24,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 6), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 7), LibrarySource {
     init { setWriteAheadLoggingEnabled(true) }
     override val origin: String? = null
 
@@ -55,6 +55,7 @@ internal class LocalLibrary(
         indexGuide(db)
         createGuideSettings(db)
         addPlaylistOrder(db)
+        createChannelGroups(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -63,6 +64,26 @@ internal class LocalLibrary(
         if (oldVersion < 4) indexGuide(db)
         if (oldVersion < 5) createGuideSettings(db)
         if (oldVersion < 6) addPlaylistOrder(db)
+        if (oldVersion < 7) createChannelGroups(db)
+    }
+
+    private fun createChannelGroups(db: SQLiteDatabase) {
+        // A stale editor must never target a different channel after a playlist refresh.
+        // Track the last issued ID without rebuilding media and its search index.
+        db.execSQL("CREATE TABLE media_sequence(last_id INTEGER NOT NULL)")
+        db.execSQL("INSERT INTO media_sequence SELECT coalesce(max(id),0) FROM media")
+        db.execSQL("""CREATE TABLE channel_groups(id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL DEFAULT 1)""")
+        db.execSQL("""CREATE TABLE channel_group_members(group_id INTEGER NOT NULL, media INTEGER NOT NULL,
+            PRIMARY KEY(group_id,media))""")
+        db.execSQL("CREATE INDEX member_channel ON channel_group_members(media)")
+        // Playlist refresh rebuilds playlist_items. Only final removal of a stream drops membership.
+        db.execSQL("""CREATE TRIGGER delete_channel_memberships AFTER DELETE ON media BEGIN
+            DELETE FROM channel_group_members WHERE media=old.id;
+            END""")
+        db.execSQL("""CREATE TRIGGER delete_group_members AFTER DELETE ON channel_groups BEGIN
+            DELETE FROM channel_group_members WHERE group_id=old.id;
+            END""")
     }
 
     private fun addPlaylistOrder(db: SQLiteDatabase) {
@@ -161,6 +182,8 @@ internal class LocalLibrary(
             if (batch.isEmpty()) return
             db.transaction {
                 val playlist = target ?: quick(this)
+                val previous = compileStatement("SELECT last_id FROM media_sequence").use { it.simpleQueryForLong() }
+                var lastId = previous
                 for (item in batch) {
                     checkActive()
                     val bytes = item.url.toByteArray()
@@ -175,6 +198,8 @@ internal class LocalLibrary(
                     }
                     // Older Android SQLite versions lack ON CONFLICT DO UPDATE.
                     if (update("media", values, "fingerprint=?", arrayOf(hash)) == 0) {
+                        if (lastId >= Int.MAX_VALUE) throw PlaylistTooLarge()
+                        values.put("id", ++lastId)
                         values.put("fingerprint", hash)
                         values.put("address", Envelope.encrypt(secret, bytes, hash.toByteArray()))
                         insertOrThrow("media", null, values)
@@ -183,6 +208,7 @@ internal class LocalLibrary(
                         SELECT ?,id,title,kind,category,provider,duration FROM media WHERE fingerprint=?""",
                         arrayOf(playlist, hash))
                 }
+                if (lastId != previous) execSQL("UPDATE media_sequence SET last_id=?", arrayOf(lastId))
                 checkActive()
             }
             committed += batch.size
@@ -432,11 +458,79 @@ internal class LocalLibrary(
         query("watched>0", "watched DESC", 10).items
     )
 
+    override fun channelGroups(media: Int?): List<ChannelGroup> {
+        if (media != null && media <= 0) throw ServerError(400)
+        val sql = """SELECT g.id,g.name,g.revision,EXISTS(SELECT 1 FROM channel_group_members
+            WHERE group_id=g.id AND media=?) FROM channel_groups g ORDER BY g.id"""
+        return readableDatabase.rawQuery(sql, arrayOf((media ?: 0).toString())).use { rows ->
+            buildList {
+                while (rows.moveToNext()) add(ChannelGroup(rows.getInt(0), rows.getString(1),
+                    rows.getInt(2), rows.getInt(3) == 1))
+            }
+        }
+    }
+
+    private fun groupName(name: String): String =
+        name.trim().takeIf { playlistName.matches(it) } ?: throw ServerError(400)
+
+    override fun createChannelGroup(name: String, media: Int?): Int = writableDatabase.transaction {
+        val values = ContentValues().apply { put("name", groupName(name)) }
+        val count = compileStatement("SELECT count(*) FROM channel_groups").use { it.simpleQueryForLong() }
+        if (count >= MAX_CHANNEL_GROUPS) throw ServerError(409)
+        val id = insertWithOnConflict("channel_groups", null, values, SQLiteDatabase.CONFLICT_IGNORE).toInt()
+        if (id <= 0) throw ServerError(409)
+        if (media != null) editMembership(id, media, true)
+        id
+    }
+
+    private fun SQLiteDatabase.editGroup(group: ChannelGroup, values: ContentValues?) {
+        if (group.id <= 0 || group.revision <= 0) throw ServerError(400)
+        val where = "id=? AND revision=?"
+        val args = arrayOf(group.id.toString(), group.revision.toString())
+        val changed = if (values == null) delete("channel_groups", where, args) else {
+            values.put("revision", group.revision + 1)
+            updateWithOnConflict("channel_groups", values, where, args, SQLiteDatabase.CONFLICT_IGNORE)
+        }
+        if (changed != 1) throw ServerError(409)
+    }
+
+    override fun changeChannelGroup(group: ChannelGroup, name: String?) {
+        writableDatabase.transaction {
+            editGroup(group, name?.let { ContentValues().apply { put("name", groupName(it)) } })
+        }
+    }
+
+    override fun setChannelGroup(group: ChannelGroup, media: Int, member: Boolean) {
+        writableDatabase.transaction {
+            editGroup(group, ContentValues())
+            editMembership(group.id, media, member)
+        }
+    }
+
+    private fun SQLiteDatabase.editMembership(groupId: Int, media: Int, member: Boolean) {
+        if (media <= 0) throw ServerError(400)
+        // A shared URL can be VOD globally and live in another enabled playlist.
+        val eligible = if (!member) "" else """AND visible=1 AND EXISTS(SELECT 1 FROM playlist_items i
+            JOIN playlists p ON p.id=i.playlist WHERE i.media=m.id AND i.kind='live' AND p.enabled=1)"""
+        rawQuery("SELECT 1 FROM media m WHERE m.id=? $eligible", arrayOf(media.toString())).use {
+            if (!it.moveToFirst()) throw ServerError(409)
+        }
+        if (member) {
+            execSQL("INSERT OR IGNORE INTO channel_group_members(group_id,media) VALUES(?,?)", arrayOf(groupId, media))
+        } else {
+            delete("channel_group_members", "group_id=? AND media=?", arrayOf(groupId.toString(), media.toString()))
+        }
+    }
+
+    private fun GuideRequest.membership(column: String) = if (customGroup == null) "" else
+        " AND $column IN (SELECT media FROM channel_group_members WHERE group_id=?)"
+
     override fun timeline(request: GuideRequest): Page {
         val scope = request.playlist != null
-        val args = listOfNotNull(request.playlist?.toString(), request.group, request.after.toString()).toTypedArray()
+        val args = listOfNotNull(request.playlist?.toString(), request.group,
+            request.customGroup?.toString(), request.after.toString()).toTypedArray()
         val where = "kind='live'" + (if (request.favorites) " AND favorite=1" else "") +
-            (if (request.group != null) " AND category=?" else "")
+            (if (request.group != null) " AND category=?" else "") + request.membership("id")
         val page = query("$where AND id>?", "id", GUIDE_ROWS, args, scope, request.start)
         if (request.after == 0) return page
         val earlier = """SELECT id FROM ${mediaSource(scope)} WHERE visible=1 AND $where AND id<=?
@@ -474,7 +568,7 @@ internal class LocalLibrary(
         val group = if (request.group == null) "" else "AND $labels.category=?"
         val start = "(g.starts+coalesce(s.minutes,0)*60)"
         val cursor = if (after == null) "" else "AND ($start>CAST(? AS INTEGER) OR ($start=CAST(? AS INTEGER) AND m.id>?))"
-        val args = listOfNotNull(tokens, request.playlist?.toString(), request.group,
+        val args = listOfNotNull(tokens, request.playlist?.toString(), request.group, request.customGroup?.toString(),
             after?.start?.toString(), after?.start?.toString(), after?.channel?.toString())
         // Arithmetic expressions have no SQLite column affinity. Compare numeric cursor values explicitly.
         val sql = """SELECT m.id,$labels.title,$start,g.ends+coalesce(s.minutes,0)*60,g.title FROM programme_search
@@ -485,7 +579,7 @@ internal class LocalLibrary(
             LEFT JOIN guide_settings s ON s.playlist=i.playlist AND s.media=i.media
             JOIN playlists p ON p.id=i.playlist JOIN media m ON m.id=i.media
             WHERE programme_search MATCH ? AND p.enabled=1 AND i.kind='live' AND m.visible=1
-              AND coalesce(s.channel,i.provider)=g.channel AND $source $favorites $group $cursor
+              AND coalesce(s.channel,i.provider)=g.channel AND $source $favorites $group${request.membership("m.id")} $cursor
             ORDER BY $start,m.id LIMIT ${GUIDE_RESULTS + 1}"""
         return readableDatabase.rawQuery(sql, args.toTypedArray()).use { rows ->
             val hits = buildList {

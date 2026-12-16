@@ -35,6 +35,7 @@ export const filters = z.strictObject({
 const guideScope = z.strictObject({
   playlist: id.shape.id.optional(),
   favorites: z.boolean().optional(),
+  customGroup: id.shape.id.optional(),
   group: z
     .string()
     .max(256)
@@ -42,7 +43,7 @@ const guideScope = z.strictObject({
     .regex(/^[^\u0000]*$/)
     .optional(),
 });
-export const guideGroups = guideScope.omit({ group: true }).extend({
+export const guideGroups = guideScope.omit({ group: true, customGroup: true }).extend({
   afterGroup: guideScope.shape.group,
 });
 export const guideSearch = guideScope.extend({
@@ -71,6 +72,13 @@ export const group = z.strictObject({
   theme: z.enum(themes),
 });
 export const deviceName = z.strictObject({ name: group.shape.name.nullable() });
+export const channelGroups = z.strictObject({ media: id.shape.id.optional() });
+// Trim first, then apply group.shape.name to the resulting label.
+export const createChannelGroup = channelGroups.extend({ name: z.string() });
+export const channelGroupRevision = z.strictObject({ revision: id.shape.id });
+export const renameChannelGroup = channelGroupRevision.extend({ name: z.string() });
+export const channelGroupMember = id.extend({ media: id.shape.id });
+export const setChannelGroupMember = channelGroupRevision.extend({ member: z.boolean() });
 const upload = z.string().regex(/^[a-f0-9]{64}$/);
 export const createPlaylist = z.strictObject({ name: group.shape.name, upload });
 const playlistIds = z.array(id.shape.id).min(1).max(10_000);

@@ -296,8 +296,16 @@ Passed 48 repository tests, 36 checks on PostgreSQL 18.7, 80 Android JVM tests a
 
 The [Shield test](docs/platforms.md#android-tv-hardware-test) moved a playlist and restored focus after saving in each mode. Standalone order survived a process restart and scheduled refresh. A separate API read verified connected order. Playback, pairing and restoration passed. Confirmed test cleanup and matching debug APK hashes after installation. Warm launch took 1,183 ms. Physical phones, tablets, real feeds and a 10,000-playlist library on hardware remain unverified.
 
+## Phase 4 · Personal channel groups
+
+Android supports [My groups](README.md#create-custom-channel-groups) in channel details and the group picker. Each library or account can have up to 100 groups. Membership survives refresh of the same stream and reactivation of a disabled source. Group changes leave provider categories intact. Server migration 18 adds per-account groups. Standalone SQLite schema 7 also prevents reuse of media IDs after deletion.
+
+Passed 50 repository tests, 38 PostgreSQL 18.7 checks, 89 Android JVM tests and the Android HTTPS contract. Android lint reported ten version warnings and zero errors. Tested restricted imports, cross-account isolation, stale revisions, simultaneous writes, immediate Back, media removal during editing, name validation, limits, paging and programme search. Reviewed phone and TV renders. On the workstation, Robolectric imported 100,000 synthetic channels in 4,846 ms. Reading a group containing only the last channel took 10 ms.
+
+The [Shield test](docs/platforms.md#android-tv-hardware-test) verified D-pad membership changes, provider categories and personal guide filtering in both modes. Playback, pairing, process restart and Keystore restoration passed. Confirmed test cleanup and matching debug APK hashes after installation. Cold launch took 1,293 ms. Physical phones, tablets, real provider feeds and large-library performance on the Shield remain unverified.
+
 ## Resume here
 
-1. Add custom channel groups in standalone and connected Android with membership editing and filtering in the guide. Keep provider groups intact through playlist refresh and enforce account isolation. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+1. Add custom channel names and numbers in standalone and connected Android. Preserve provider metadata, support resetting overrides and test guide, search and playback after refresh. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
 2. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 3. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.

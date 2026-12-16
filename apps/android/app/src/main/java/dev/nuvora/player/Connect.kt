@@ -192,6 +192,10 @@ interface LibrarySource {
     fun home(): Shelves
     fun library(filter: Filter): Page
     fun timeline(request: GuideRequest): Page
+    fun channelGroups(media: Int? = null): List<ChannelGroup>
+    fun createChannelGroup(name: String, media: Int?): Int
+    fun changeChannelGroup(group: ChannelGroup, name: String?)
+    fun setChannelGroup(group: ChannelGroup, media: Int, member: Boolean)
     fun guideGroups(request: GuideRequest, after: String?): GuidePage<String>
     fun searchGuide(request: GuideRequest, query: String, after: ProgrammeCursor?): GuidePage<ProgrammeHit>
     fun stream(id: Int, resolve: (String, String) -> String = { _, _ -> throw PortalUnavailable() }): Stream
@@ -412,7 +416,35 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     private fun GuideRequest.scope(includeGroup: Boolean = true) = buildString {
         append("favorites=$favorites")
         playlist?.let { append("&playlist=$it") }
+        if (includeGroup && customGroup != null) append("&customGroup=$customGroup")
         if (includeGroup && group != null) append("&group=${encoded(group)}")
+    }
+
+    override fun channelGroups(media: Int?): List<ChannelGroup> {
+        val path = if (media == null) "channel-groups" else "channel-groups?media=$media"
+        val rows = call(path).getJSONArray("groups")
+        require(rows.length() <= MAX_CHANNEL_GROUPS)
+        return List(rows.length()) {
+            val row = rows.getJSONObject(it)
+            ChannelGroup(row.getInt("id"), row.getString("name"), row.getInt("revision"), row.getBoolean("member"))
+        }
+    }
+
+    override fun createChannelGroup(name: String, media: Int?): Int {
+        val body = JSONObject().put("name", name)
+        if (media != null) body.put("media", media)
+        return call("channel-groups", "POST", body).getInt("id")
+    }
+
+    override fun changeChannelGroup(group: ChannelGroup, name: String?) {
+        val body = JSONObject().put("revision", group.revision)
+        if (name == null) call("channel-groups/${group.id}", "DELETE", body)
+        else call("channel-groups/${group.id}", "PUT", body.put("name", name))
+    }
+
+    override fun setChannelGroup(group: ChannelGroup, media: Int, member: Boolean) {
+        call("channel-groups/${group.id}/members/$media", "PUT",
+            JSONObject().put("revision", group.revision).put("member", member))
     }
 
     override fun guideGroups(request: GuideRequest, after: String?): GuidePage<String> {

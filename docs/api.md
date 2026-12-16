@@ -133,3 +133,16 @@ Migration 16 adds playlist-specific guide corrections. Both operations below req
 The grid, current and next listings and programme search all report adjusted Unix seconds. Use adjusted starts in search cursors. The original XMLTV records stay unchanged.
 
 Live titles in `GET /library` and `GET /home` may include a `guide` array with the current programme and the next scheduled one. Each contains `start`, `stop`, `title` and `description`. A future listing may appear without a current one.
+
+### Personal channel groups
+
+Migration 18 adds private channel groups for each signed-in account. Playlist import permission is unnecessary. Names are trimmed, case-sensitive and unique per account. Use 1–48 characters following the playlist name rules. The limit is 100 groups.
+
+- `GET /channel-groups?media=42` returns `{"groups":[{"id":7,"name":"Weekend","revision":1,"member":true}]}` in ID order. Omit `media` to list groups with every membership flag false.
+- `POST /channel-groups` accepts `{"name":"Weekend","media":42}`. Omit `media` for an empty group. Creation and initial membership commit together. Success returns HTTP 200 with `{"id":7}`.
+- `PUT /channel-groups/7/members/42` accepts `{"revision":1,"member":true}`. Set `member` to false to remove the channel. Adding requires a live channel in an enabled source.
+- `PUT /channel-groups/7` accepts `{"revision":2,"name":"Saturday"}`. Use `DELETE /channel-groups/7` with `{"revision":3}` to remove the group and its memberships. Channels remain in the library.
+
+Successful updates and deletions return HTTP 204. Each update advances the group revision. Reload groups after editing. Malformed input returns 400. On 409, review current names, group count, membership and channel availability before retrying.
+
+Supply `customGroup=7` on `GET /guide` and `GET /guide/search`. This intersects with playlist, favorites and provider category filters. Unknown or inaccessible group IDs yield empty results. Omit the parameter to clear it. The provider group picker at `GET /guide/groups` stays independent.

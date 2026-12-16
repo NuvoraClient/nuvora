@@ -24,8 +24,16 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
+internal fun removeChannelGroups(db: SQLiteDatabase) {
+    db.execSQL("DROP TABLE media_sequence")
+    db.execSQL("DROP TRIGGER delete_channel_memberships")
+    db.execSQL("DROP TABLE channel_groups")
+    db.execSQL("DROP TABLE channel_group_members")
+}
+
 // The SQLite build used by these upgrade fixtures predates ALTER TABLE DROP COLUMN.
 internal fun legacyPlaylists(db: SQLiteDatabase) {
+    removeChannelGroups(db)
     db.execSQL("ALTER TABLE playlists RENAME TO ranked_playlists")
     db.execSQL("""CREATE TABLE playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
         enabled INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1,
@@ -182,7 +190,7 @@ class LocalLibraryTest {
         val moved = listOf(original.last(), original.first(), original[1])
         library().use { local ->
             assertEquals(original, local.playlists())
-            assertEquals(6, local.readableDatabase.version)
+            assertEquals(7, local.readableDatabase.version)
             local.reorderPlaylists(original.map { it.id }, moved.map { it.id })
         }
         library().use { local ->
@@ -279,6 +287,7 @@ class LocalLibraryTest {
             local.save(local.home().featured!!.id, Position(2.0,0))
             // Recreate the v1 column layout and preserve its encrypted settings and address.
             val db = local.writableDatabase
+            removeChannelGroups(db)
             db.execSQL("DROP TABLE guide_settings")
             db.execSQL("DROP TABLE programme_search")
             db.execSQL("DROP TABLE programmes")
@@ -394,6 +403,11 @@ class LocalLibraryTest {
             assertEquals(count, local.home().recent.first().id)
             assertEquals(count, local.library(Filter("live", "Station $count")).items.single().id)
             val read = System.nanoTime()
+            val group = local.createChannelGroup("Last station", count)
+            val filter = GuideRequest(System.currentTimeMillis() / 1000, customGroup = group)
+            val startGroup = System.nanoTime()
+            assertEquals(count, local.timeline(filter).items.single().id)
+            println("Single channel group in $count titles: ${(System.nanoTime() - startGroup)/1000000} ms")
             println("Local titles $count, import ${(imported - start)/1000000} ms, Home and search ${(read - imported)/1000000} ms")
         }
     }

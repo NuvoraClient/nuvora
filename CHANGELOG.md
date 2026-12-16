@@ -53,3 +53,4 @@
 - Added device-local Android programme reminders, a guide bell for opening or cancelling saved listings and a schedule check before navigation in either library mode.
 - Added optional Android background refresh for HTTPS playlists and XMLTV guides, separate intervals, encrypted guide links, manual guide refresh and per-source status.
 - Added manual playlist ordering in standalone and connected Android with D-pad and touch controls, conflict detection and focus restoration. Server migration 17 and SQLite schema 6 preserve existing order on upgrade.
+- Added personal channel groups in the Android guide with immediate membership updates, rename and removal, filtered programme search and conflict handling. Connected mode uses server migration 18 and standalone mode uses SQLite schema 7.

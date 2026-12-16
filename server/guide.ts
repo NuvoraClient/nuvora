@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type * as contract from "../packages/api/contracts.ts";
 import type { Database } from "../packages/database/index.ts";
+import { channelGroupFilter } from "./channel-groups.ts";
 import { Failure } from "./failure.ts";
 import { lockLibrary } from "./library.ts";
 import { token } from "./security.ts";
@@ -283,6 +284,7 @@ export async function searchGuide(
   const source = scoped ? `i.playlist=$${values.push(scope.playlist)}` : "m.kind='live'";
   const group =
     scope.group === undefined ? "" : `AND ${labels}.category=$${values.push(scope.group)}`;
+  const personal = channelGroupFilter("m.id", scope.customGroup, values);
   const after =
     scope.afterStart === undefined
       ? ""
@@ -301,7 +303,7 @@ export async function searchGuide(
       JOIN media m ON m.id=i.media AND m.owner=p.owner
       LEFT JOIN guide_settings s ON s.playlist=i.playlist AND s.media=i.media
       WHERE p.owner=$1 AND p.enabled AND m.visible AND i.kind='live'
-        AND ${source} ${scope.favorites ? "AND m.favorite" : ""} ${group}
+        AND ${source} ${scope.favorites ? "AND m.favorite" : ""} ${group} ${personal}
       ORDER BY m.id,p.quick DESC,p.id
     )
     SELECT c.id,c.channel,g.title,(g.starts+c.delta)::float8 AS start,(g.ends+c.delta)::float8 AS stop

@@ -16,8 +16,11 @@ internal const val GUIDE_SHOWS = 48
 internal const val GUIDE_WINDOW = 10800L
 internal const val TICK = 1800L
 
+internal const val MAX_CHANNEL_GROUPS = 100
+data class ChannelGroup(val id: Int, val name: String, val revision: Int, val member: Boolean)
+
 data class GuideRequest(val start: Long, val after: Int = 0, val favorites: Boolean = false,
-                        val playlist: Int? = null, val group: String? = null)
+                        val playlist: Int? = null, val group: String? = null, val customGroup: Int? = null)
 
 data class ProgrammeCursor(val start: Long, val channel: Int)
 data class ProgrammeHit(val id: Int, val channel: String, val show: Programme) {
@@ -46,9 +49,10 @@ data class GuidePosition(
     var row: Int = 0,
     var first: Int = 0,
     var channel: Int? = null,
-    var left: Long = time / TICK * TICK
+    var left: Long = time / TICK * TICK,
+    val custom: ChannelGroup? = null
 ) {
-    val request get() = GuideRequest(start, after, favorites, playlist, group)
+    val request get() = GuideRequest(start, after, favorites, playlist, group, custom?.id)
 
     fun jump(target: Long) = copy(time = target, start = windowStart(target), left = target / TICK * TICK)
 
@@ -100,9 +104,9 @@ internal fun timelineView(
         compoundDrawablePadding = dp(7)
         contentDescription = context.getString(R.string.find_programme)
     }
-    val group = button(pos.group?.let { groupName(context, it) } ?: context.getString(R.string.all_groups),
+    val group = button(pos.filterLabel(context) ?: context.getString(R.string.all_groups),
         click = model::chooseGuideGroup).apply {
-        if (pos.group != null) setTextColor(accent)
+        if (pos.group != null || pos.custom != null) setTextColor(accent)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         if (wide) maxWidth = dp(148)
@@ -145,11 +149,13 @@ internal fun timelineView(
         if (state.page.items.isEmpty()) {
             val empty = when {
                 pos.favorites -> R.string.guide_no_favorites
+                pos.custom != null -> R.string.empty_custom_group
                 pos.group != null -> R.string.empty_group
                 else -> R.string.guide_empty
             }
             flex(text(context.getString(empty)).apply { gravity = Gravity.CENTER })
-            if (tv) favorites.post { favorites.requestFocus() }
+            val target = if (pos.custom != null && !pos.favorites) group else favorites
+            if (tv) target.post { target.requestFocus() }
         } else {
             stack(heading, if (compact) 4 else 12)
             stack(info, 2)

@@ -60,6 +60,12 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
     );
     assert.deepEqual(await db.query("SELECT * FROM playbacks"), []);
     assert.deepEqual(await db.query("SELECT * FROM appearance_templates"), []);
+    assert.deepEqual(await db.query("SELECT * FROM channel_groups"), []);
+    await db.query("INSERT INTO channel_groups(owner,name) VALUES(1,'Personal')");
+    await db.query(
+      "INSERT INTO media(owner,fingerprint,address,title,kind,category,provider) VALUES(1,'tv','synthetic','test','live','News','')",
+    );
+    await db.query("INSERT INTO channel_group_members(group_id,media) VALUES(1,2)");
     await db.query("UPDATE playlists SET display_position=1");
   } finally {
     await db.close();
@@ -69,6 +75,12 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
     assert.deepEqual(await reopened.query("SELECT display_position FROM playlists"), [
       { display_position: 1 },
     ]);
+    assert.deepEqual(
+      await reopened.query(
+        "SELECT g.name,g.revision,m.category FROM channel_groups g JOIN channel_group_members c ON c.group_id=g.id JOIN media m ON m.id=c.media",
+      ),
+      [{ name: "Personal", revision: 1, category: "News" }],
+    );
     await reopened.query("INSERT INTO migrations VALUES (999)");
   } finally {
     await reopened.close();

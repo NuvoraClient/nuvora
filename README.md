@@ -88,6 +88,15 @@ Search and group selection require Nuvora Server migration 15 in connected mode.
 
 Each playlist has one guide. Android encrypts its HTTPS guide link on this device and remembers **Keep unmatched IDs**. Use **Refresh TV guide** for an immediate update or enable automatic guide refresh. Reimport older guide links once to save them. Importing a guide from a file clears the saved guide link and its schedule. Connected imports send programme information to your server, including unmatched listings.
 
+### Create custom channel groups
+
+1. Open a channel in **TV guide**, then choose **My groups → New group**. Name the group and save. This adds the channel immediately, even when it has no programme listings.
+2. On another channel, choose **My groups** and select a group to add or remove that channel. A check mark shows membership. Changes save immediately.
+3. In the guide toolbar, choose **All groups → My groups**, pick a group and choose **Show in guide**. Search and Favorites respect the filter. To clear it, open the active group button and choose **All groups**.
+4. To rename or remove a group, open the active group button and choose **My groups** again. Removing a group keeps its channels and provider categories.
+
+Each standalone library or connected account supports 100 personal groups. Names are case-sensitive. Membership follows the same stream across playlist refreshes. Disabling a source hides its exclusive channels until reactivation. Removing a stream from its last source clears its memberships. Connected mode requires Nuvora Server migration 18. Members can manage their own groups even with playlist imports disabled.
+
 ### Set a programme reminder
 
 In **TV guide**, open a future listing and choose **Remind me 5 min before**. Allow notifications when prompted. If the programme starts in less than five minutes, the alert appears immediately. Android may delay background delivery. Use the bell beside Search to see reminders for the current library on this device. Choose **Show in guide** or **Cancel reminder**. You can also cancel from the listing.

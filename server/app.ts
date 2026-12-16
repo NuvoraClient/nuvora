@@ -11,6 +11,7 @@ import { PlaylistError } from "../packages/iptv/m3u.ts";
 import { accountPage } from "./accounts.ts";
 import { accountFields, registerAppearance } from "./appearance.ts";
 import { type AuditRow, auditEntry } from "./audit.ts";
+import { channelGroupFilter, registerChannelGroups } from "./channel-groups.ts";
 import { Failure } from "./failure.ts";
 import { attachGuide, type GuideItem, guideGroups, searchGuide } from "./guide.ts";
 import { home, ingest } from "./library.ts";
@@ -423,6 +424,7 @@ export async function createApp(
     },
   );
   registerPlaylists(app, db, current, addresses.seal);
+  registerChannelGroups(app, db, current);
   app.addContentTypeParser("text/plain", (_req, stream, done) => done(null, stream));
   app.post(
     "/api/playlist",
@@ -494,6 +496,7 @@ export async function createApp(
     else if (kind) where += ` AND kind=$${values.push(kind)}`;
     if (window?.favorites) where += " AND favorite";
     if (window?.group !== undefined) where += ` AND category=$${values.push(window.group)}`;
+    where += channelGroupFilter("id", window?.customGroup, values);
     if (q)
       where +=
         " AND to_tsvector('simple',title || ' ' || category) @@ plainto_tsquery('simple',$" +

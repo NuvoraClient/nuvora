@@ -16,6 +16,9 @@ import androidx.core.graphics.drawable.toDrawable
 
 internal fun groupName(context: Context, group: String) = group.ifBlank { context.getString(R.string.ungrouped) }
 
+internal fun GuidePosition.filterLabel(context: Context) =
+    custom?.let { context.getString(R.string.personal_filter, it.name) } ?: group?.let { groupName(context, it) }
+
 internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: LibraryModel): View = with(design) {
     val search = state.query != null
     val pos = state.guide.position
@@ -86,15 +89,21 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }, gap = 12)
-            if (!search) addView(all)
+            if (!search && wide) addView(all)
         }, 0)
+        if (!search) stack(row().apply {
+            if (!wide) flex(all)
+            flex(button(context.getString(R.string.my_groups), pos.custom != null) {
+                model.openChannelGroups()
+            }.apply { isEnabled = !state.loading }, gap = if (wide) 0 else 8)
+        }, 6)
         if (search) stack(row().apply {
             flex(field)
             addView(button(context.getString(R.string.search), true, ::submit),
                 LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) })
         })
         val filters = listOfNotNull(
-            if (search) pos.group?.let { groupName(context, it) } else null,
+            if (search) pos.filterLabel(context) else null,
             if (pos.favorites) context.getString(R.string.favorites) else null
         )
         if (filters.isNotEmpty()) stack(text(filters.joinToString("   ·   "), 14, true).apply {

@@ -515,8 +515,69 @@ class ScreensTest {
             capture(found, if (tv) "search-tv" else "search-phone")
             val groups = show(Screen.GuideLookup(guide, groups = GuidePage(listOf("", "News", "Travel"))))
             assertTrue(groups.button("All groups").isEnabled)
+            assertTrue(groups.button("My groups").isEnabled)
+            capture(groups, if (tv) "groups-tv" else "groups-phone")
             assertTrue(groups.descendants.filterIsInstance<TextView>().any { it.text == "Ungrouped" })
             if (tv) assertEquals(2, groups.descendants.filterIsInstance<ListView>().single().selectedItemPosition)
+        }
+    }
+
+    @Test @Config(qualifiers="w360dp-h720dp-port")
+    fun phoneChannelGroupManagement() = checkChannelGroups(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvChannelGroupManagement() = checkChannelGroups(true)
+
+    private fun checkChannelGroups(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val screens = Screens(activity, LibraryModel(activity.application)) {}
+            val design = Design(activity)
+            val item = Title(7, "World News", "News", "live", 0.0, false)
+            val rows = listOf("Morning", "Weekend", "Local news", "Documentaries", "Travel").mapIndexed { i, name ->
+                ChannelGroup(i + 1, name, 1, i == 1 || i == 2)
+            }
+            val guide = Screen.Timeline(member, Page(listOf(item), null), GuidePosition(custom = rows[1]))
+            val state = Screen.ChannelGroups(guide, item, null, rows, focusId = 2)
+            fun show(editor: Screen.ChannelGroups): ViewGroup {
+                val root = screens.channelGroups(editor, design) as ViewGroup
+                activity.setContentView(root)
+                shadowOf(Looper.getMainLooper()).idle()
+                return root
+            }
+            val root = show(state)
+            val list = root.descendants.filterIsInstance<ListView>().single()
+            assertEquals(2, root.descendants.filterIsInstance<TextView>().count { it.text == "Added" })
+            if (tv) assertEquals(2L, list.selectedItemId)
+            capture(root, if (tv) "membership-tv" else "membership-phone")
+            root.button("New group").performClick()
+            val form = ShadowAlertDialog.getLatestAlertDialog()
+            val field = (form.window!!.decorView as ViewGroup).descendants.filterIsInstance<EditText>().single()
+            val save = form.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+            for (name in listOf("  ", "!!!", " Weekend ")) {
+                field.setText(name)
+                save.performClick()
+                assertNotNull(field.error)
+                assertTrue(form.isShowing)
+            }
+            screens.dismissDialog()
+            val manager = show(state.copy(item = null, picker = Screen.GuideLookup(guide)))
+            val groups = manager.descendants.filterIsInstance<ListView>().single()
+            groups.performItemClick(groups.getChildAt(0), 0, 1)
+            val actions = ShadowAlertDialog.getLatestAlertDialog().listView
+            assertEquals("Show in guide", actions.adapter.getItem(0))
+            actions.performItemClick(actions.getChildAt(2), 2, 0)
+            shadowOf(Looper.getMainLooper()).idle()
+            val prompt = ShadowAlertDialog.getLatestAlertDialog()
+            assertEquals("Remove", prompt.getButton(android.content.DialogInterface.BUTTON_POSITIVE).text)
+            prompt.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+            val empty = show(state.copy(rows = emptyList()))
+            if (tv) assertTrue(empty.button("New group").hasFocus())
+            val filtered = screens.timeline(guide.copy(page = Page(emptyList(), null)), design) as ViewGroup
+            activity.setContentView(filtered)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(filtered.button("My · Weekend").isEnabled)
+            if (tv) assertTrue(filtered.button("My · Weekend").hasFocus())
         }
     }
 
@@ -562,6 +623,7 @@ class ScreensTest {
             val details = ShadowAlertDialog.getLatestAlertDialog().window!!.decorView as ViewGroup
             assertTrue(details.descendants.filterIsInstance<TextView>().any { it.text == "The forecast" })
             assertTrue(details.button("Watch live").isEnabled)
+            assertTrue(details.button("My groups").isEnabled)
             if (tv) assertTrue(details.button("Watch live").hasFocus())
             shadowOf(activity.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
             capture(details, if (tv) "reminder-tv" else "reminder-phone")

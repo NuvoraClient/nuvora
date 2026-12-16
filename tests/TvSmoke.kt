@@ -339,12 +339,56 @@ class TvSmoke : Instrumentation() {
             selected("Weather") && position?.playlist == saved.id && position.group == "News" && position.time == selectedTime
         }
         reminder("Weather", 3)
+        customGroups(4)
         key(KeyEvent.KEYCODE_BACK)
         await("back to sources") { model.screen.value is Screen.Playlists }
         val updated = (model.screen.value as Screen.Playlists).rows.first { it.id == saved.id }
         check(updated.revision == saved.revision + 1)
         ui { model.changePlaylist(updated, null, false) }
         await("guide removed") { (model.screen.value as? Screen.Playlists)?.rows?.size == 1 }
+    }
+
+    private fun customGroups(steps: Int) {
+        val original = model.screen.value as Screen.Timeline
+        val channel = original.page.items.single()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("channel menu for personal groups") { !activity.hasWindowFocus() }
+        repeat(steps) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        fun editor() = (model.screen.value as? Screen.ChannelGroups)?.takeUnless { it.loading }
+        await("empty personal groups") {
+            editor()?.item == channel && (activity.currentFocus as? Button)?.text == activity.getString(R.string.create_group)
+        }
+        ui { model.saveChannelGroup(null, "Weekend") }
+        await("group created with current channel") {
+            editor()?.rows?.singleOrNull()?.member == true && activity.currentFocus is ListView
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("channel removed with D-pad") {
+            editor()?.rows?.singleOrNull()?.member == false && activity.currentFocus is ListView
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("channel added with D-pad") {
+            editor()?.rows?.singleOrNull()?.member == true && activity.currentFocus is ListView
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("back to guide after membership edits") { activity.currentFocus is GuideGrid }
+        ui { model.chooseGuideGroup() }
+        await("provider categories preserved") {
+            (model.screen.value as? Screen.GuideLookup)?.groups?.items?.contains(channel.group) == true &&
+                activity.currentFocus is ListView
+        }
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        select(R.string.my_groups)
+        await("personal group choices") { editor()?.rows?.singleOrNull()?.name == "Weekend" && activity.currentFocus is ListView }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("personal group actions") { !activity.hasWindowFocus() }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("personal filter applied") {
+            val guide = model.screen.value as? Screen.Timeline
+            guide?.position?.custom?.name == "Weekend" && guide.page.items.singleOrNull()?.id == channel.id &&
+                guide.position.playlist == original.position.playlist && activity.currentFocus is GuideGrid
+        }
     }
 
     private fun reminder(title: String, steps: Int) {
@@ -453,6 +497,7 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
         await("upcoming bulletin") { activity.currentFocus?.contentDescription.toString().contains("Bulletin") }
         reminder("Bulletin", 2)
+        customGroups(3)
         ui { model.playlists() }
         await("connected playlist") { model.screen.value is Screen.Playlists }
         val station = (model.screen.value as Screen.Playlists).rows.single()

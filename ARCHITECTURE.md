@@ -176,6 +176,12 @@ Private preferences hold up to 100 reminders per installation. Each stores a ran
 
 One inexact wakeup targets the earliest alert or expiry. Boot and app replacement rearm the queue. While visible, the app checks for due reminders every ten seconds. An alert carries an opaque ID and displays the saved time. The receiver makes no account requests. Opening a reminder checks membership and reads a fresh guide window on the existing library connection. A changed channel, title or time invalidates the reminder. The guide never starts playback from a notification.
 
+## Personal channel groups
+
+Server migration 18 and Android SQLite schema 7 store groups separately from provider categories and appearance settings. A group belongs to one account or the standalone library. Membership references the shared media ID. Rebuilding playlist items preserves those links. Final deletion of a media row or group cascades through PostgreSQL foreign keys or SQLite triggers. SQLite records the last issued media ID once per import batch in the same transaction, so an open editor cannot target a recycled ID after a refresh.
+
+Writes run under the account lock or SQLite write transaction. Membership changes and renames advance the group revision. A stale write reloads the list for review. Users can organize their own live channels without import permission. Adding a channel requires an enabled live source. Both stores apply indexed membership filters before paging the grid or searching programmes. The Android picker keeps personal IDs distinct from provider labels, including blank labels.
+
 ## Guide search and channel groups
 
 SQLite schema 4 indexes existing programme titles with FTS4 and maintains the index with insert and delete triggers in the guide transaction. Server migration 15 adds a GIN index on titles and both stores index channel groups. Search treats input as word prefixes, combines them with AND and binds the resulting query as data. PostgreSQL uses the simple text search configuration and SQLite uses unicode61. Punctuation, accents and word boundaries can differ between these tokenizers.
