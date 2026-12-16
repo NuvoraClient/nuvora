@@ -20,4 +20,4 @@
 Before broadening provider coverage, test section 31 end to end. Start a server, create the owner and a user, connect, import authorized M3U, browse live and on-demand media, play a stream, save and resume on a second client, and verify an enforced setting. This crosses phase boundaries without closing those phases.
 
 
-The section 31 workflow passed in Chrome using synthetic media. Next validate native clients and packaging. Phases 1–10 remain open.
+The section 31 workflow passed in Chrome using synthetic media. Linux container restart and Android compilation passed. Apple compilation, device tests and client integration remain open. Phases 1–10 remain open.

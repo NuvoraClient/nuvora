@@ -1,0 +1,10 @@
+**
+!package.json
+!package-lock.json
+!tsconfig*.json
+!server/**
+!core/**
+!packages/**
+!apps/web/**
+!apps/admin-web/**
+!infrastructure/Dockerfile

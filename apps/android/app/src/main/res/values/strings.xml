@@ -1,0 +1,9 @@
+<resources>
+    <string name="address">Authorized HTTPS media URL</string>
+    <string name="player">Nuvora Player</string>
+    <string name="play">Play</string>
+    <string name="invalid">Enter an HTTPS address without embedded credentials.</string>
+    <string name="loading">Opening stream…</string>
+    <string name="failed">Playback failed. Check media access and device support.</string>
+    <color name="midnight">#09090F</color>
+</resources>

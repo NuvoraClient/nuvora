@@ -21,3 +21,7 @@ For the deployment database integration test, set `NUVORA_TEST_DATABASE_URL` to 
 Open the local address and create the administrator. Choose **Dashboard** to add a user. Sign in as that user, select **Import playlist** and choose an authorized M3U file. Select a channel or movie. The server stores VOD progress every five seconds and on pause. Sign in through another browser profile and select **Continue watching** to resume. Each account owns its imports.
 
 Run `npm run e2e` after building with Chrome and FFmpeg (libvpx and libx264) installed. The test starts an isolated server, generates HLS and WebM fixtures and checks setup, filtering, playback, progress and an enforced import policy. Set `NUVORA_SCREENSHOTS` to an output directory for UI captures. Streams must be accessible from the client. HLS providers may need CORS and HTTPS.
+
+## Deployment and native players
+
+See [Compose setup and recovery](docs/deployment.md) and [platform builds and verification](docs/platforms.md). The Android and Apple applications are early direct-play clients. Use the browser for the connected library workflow.

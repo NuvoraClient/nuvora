@@ -17,3 +17,9 @@ build/
 local.properties
 *.keystore
 *.pem
+.kotlin/
+*.xcodeproj/
+DerivedData/
+*.mobileprovision
+*.p12
+*.dump

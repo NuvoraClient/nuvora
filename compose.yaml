@@ -1,0 +1,34 @@
+name: nuvora
+services:
+  db:
+    image: docker.io/library/postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nuvora
+      POSTGRES_USER: nuvora
+      POSTGRES_PASSWORD: ${NUVORA_DB_PASSWORD:?Generate a hexadecimal password}
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nuvora -d nuvora"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  server:
+    image: nuvora-server:local
+    build:
+      context: .
+      dockerfile: infrastructure/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${NUVORA_PORT:-8787}:8787"
+    environment:
+      NUVORA_DATABASE_URL: postgresql://nuvora:${NUVORA_DB_PASSWORD}@db:5432/nuvora
+      NUVORA_ORIGIN: ${NUVORA_ORIGIN:-http://127.0.0.1:8787}
+      NUVORA_SETUP_CODE: ${NUVORA_SETUP_CODE:?Set a private setup code}
+      NUVORA_MEDIA_KEY: ${NUVORA_MEDIA_KEY:?Set a stable encryption key}
+volumes:
+  database:

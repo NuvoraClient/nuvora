@@ -1,0 +1,27 @@
+name: Nuvora
+settings:
+  base:
+    GENERATE_INFOPLIST_FILE: YES
+    SWIFT_VERSION: "5.0"
+    NUVORA_BUNDLE_PREFIX: dev.nuvora
+    INFOPLIST_KEY_CFBundleDisplayName: Nuvora
+targets:
+  Nuvora:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Nuvora]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(NUVORA_BUNDLE_PREFIX).player
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+  NuvoraTV:
+    type: application
+    platform: tvOS
+    deploymentTarget: "17.0"
+    sources: [Nuvora]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(NUVORA_BUNDLE_PREFIX).player.tv
