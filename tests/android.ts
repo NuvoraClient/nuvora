@@ -60,6 +60,7 @@ try {
       if (
         req.url?.startsWith("/api/") &&
         req.url !== "/api/playlist" &&
+        req.url !== "/api/playlist-uploads" &&
         req.method !== "GET" &&
         req.headers["content-type"] !== "application/json"
       ) {
@@ -72,6 +73,12 @@ try {
         req.url !== "/api/logout"
       ) {
         res.writeHead(400).end();
+      } else if (req.url === "/provider/redirect") {
+        res.writeHead(302, { location: "/provider/playlist?token=test" }).end();
+      } else if (req.url === "/provider/playlist?token=test") {
+        if (req.headers.cookie || req.headers["x-nuvora"]) res.writeHead(403).end();
+        else
+          res.writeHead(200).end("#EXTM3U\n#EXTINF:90,Named movie\nhttps://media.invalid/demo.mp4");
       } else if (req.url === "/fixture/expire") {
         void db
           .query(

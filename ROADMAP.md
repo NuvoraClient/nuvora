@@ -39,7 +39,7 @@ The authenticated Home API delivers up to ten titles each for Continue watching,
 
 ## Phase 4 · IPTV sources
 
-Server migration 13 supports named uploads, independent refresh and visibility controls. Next, connect Android and add remote HTTPS playlist URLs. Refresh individual sources while retaining customizations and handling partial failures. Follow with Xtream Codes, XMLTV and Stalker/MAG integration. Keep server and standalone Android behavior aligned.
+Android supports named file and HTTPS playlist imports, manual refresh, replacement, rename, enable, disable and removal in both modes. Server migration 13 preserves existing imports. Next, add Xtream Codes, followed by XMLTV and Stalker/MAG integration. Scheduled refresh, source reordering and per-source browsing remain open. Keep server and standalone Android behavior aligned.
 
 ## Android integration
 

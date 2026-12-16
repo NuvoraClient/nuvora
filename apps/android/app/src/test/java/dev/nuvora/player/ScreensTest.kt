@@ -276,6 +276,62 @@ class ScreensTest {
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun tvHomeStartsOnResumeWithSidebarToTheLeft() = checkHome(true)
 
+    private fun checkPlaylists(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            var pending: PlaylistTarget? = null
+            val screens = Screens(activity, model) { pending = it }
+            val rows = listOf(Playlist(7, "World News", true, 2, "private-handle", 138, true),
+                Playlist(9, "Local sports", false, 1, "other", 12))
+            val screen = Screen.Playlists(member, "https://server.invalid", rows, 9)
+            val root = screens.playlists(screen, Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            fun idle() = shadowOf(Looper.getMainLooper()).idle()
+            idle()
+            val list = root.descendants.filterIsInstance<ListView>().single()
+            assertEquals(2, list.count)
+            assertFalse(root.descendants.filterIsInstance<TextView>().any { "private-handle" in it.text })
+            capture(root, if (tv) "playlists-tv" else "playlists-phone")
+            root.button("Add URL").performClick()
+            idle()
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            val form = dialog.window!!.decorView as ViewGroup
+            val inputs = form.descendants.filterIsInstance<EditText>().toList()
+            assertEquals(2, inputs.size)
+            assertFalse(inputs.last().isSaveEnabled)
+            inputs.first().setText("Test")
+            inputs.last().setText("http://insecure.invalid")
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            assertNotNull(inputs.last().error)
+            assertTrue(dialog.isShowing)
+            screens.dismissDialog()
+            root.button("Add file").performClick()
+            idle()
+            val file = ShadowAlertDialog.getLatestAlertDialog()
+            (file.window!!.decorView as ViewGroup).descendants.filterIsInstance<EditText>().single().setText("Sports")
+            file.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            assertEquals(PlaylistTarget("Sports"), pending)
+            list.performItemClick(list.getChildAt(0), 0, 7)
+            idle()
+            val actions = ShadowAlertDialog.getLatestAlertDialog().listView
+            assertEquals("Refresh", actions.adapter.getItem(0))
+            actions.performItemClick(actions.getChildAt(actions.count - 1), actions.count - 1, 0)
+            idle()
+            val confirmation = ShadowAlertDialog.getLatestAlertDialog()
+            assertEquals("Remove", confirmation.getButton(android.content.DialogInterface.BUTTON_POSITIVE).text)
+            confirmation.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+            idle()
+            assertEquals(2, list.count)
+        }
+    }
+
+    @Test @Config(qualifiers="w360dp-h720dp-port")
+    fun phonePlaylistsMaskLinksAndConfirmRemoval() = checkPlaylists(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvPlaylistsMaskLinksAndConfirmRemoval() = checkPlaylists(true)
+
     private fun checkPairing(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

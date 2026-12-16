@@ -8,6 +8,7 @@ import android.util.Base64
 import androidx.core.database.sqlite.transaction
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.UUID
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
@@ -22,7 +23,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 1), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 2), LibrarySource {
     override val origin: String? = null
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -47,10 +48,30 @@ internal class LocalLibrary(
             WHEN old.title != new.title OR old.category != new.category BEGIN
             UPDATE titles SET title=new.title,category=new.category WHERE docid=new.id;
             END""")
+        createPlaylists(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) =
-        error("Unsupported standalone library version")
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        check(oldVersion == 1 && newVersion == 2)
+        createPlaylists(db)
+    }
+
+    private fun createPlaylists(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE media ADD COLUMN visible INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("""CREATE TABLE playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1,
+            quick INTEGER NOT NULL DEFAULT 0, handle TEXT NOT NULL)""")
+        db.execSQL("CREATE UNIQUE INDEX quick_import ON playlists(quick) WHERE quick=1")
+        db.execSQL("""CREATE TABLE playlist_items(playlist INTEGER NOT NULL, media INTEGER NOT NULL,
+            title TEXT,kind TEXT,category TEXT,provider TEXT,duration INTEGER,PRIMARY KEY(playlist,media))""")
+        db.execSQL("CREATE INDEX item_membership ON playlist_items(media,playlist)")
+        db.execSQL("""CREATE TRIGGER delete_title AFTER DELETE ON media BEGIN
+            DELETE FROM titles WHERE docid=old.id;
+            END""")
+        db.execSQL("""INSERT INTO playlists(name,quick,handle)
+            SELECT 'Imported files',1,? WHERE EXISTS(SELECT 1 FROM media)""", arrayOf(UUID.randomUUID().toString()))
+        db.execSQL("INSERT INTO playlist_items SELECT 1,id,title,kind,category,provider,duration FROM media")
+    }
 
     // Unwrap once per open library so large imports avoid a Keystore call per title.
     private val key by lazy {
@@ -71,7 +92,24 @@ internal class LocalLibrary(
         return me()
     }
 
-    override fun importPlaylist(input: InputStream, report: (Int) -> Unit, checkActive: () -> Unit): ImportSummary {
+    override fun importPlaylist(input: InputStream, report: (Int) -> Unit, checkActive: () -> Unit) =
+        ingest(input, null, report, checkActive)
+
+    private fun quick(db: SQLiteDatabase): Int {
+        db.rawQuery("SELECT id FROM playlists WHERE quick=1", null).use {
+            if (it.moveToFirst()) {
+                db.execSQL("UPDATE playlists SET revision=revision+1 WHERE quick=1")
+                return it.getInt(0)
+            }
+        }
+        return db.insertOrThrow("playlists", null, ContentValues().apply {
+            put("name", "Imported files")
+            put("quick", 1)
+            put("handle", UUID.randomUUID().toString())
+        }).toInt()
+    }
+
+    private fun ingest(input: InputStream, target: Int?, report: (Int) -> Unit, checkActive: () -> Unit): ImportSummary {
         val db = writableDatabase
         val secret = key
         val digest = MessageDigest.getInstance("SHA-256")
@@ -80,11 +118,13 @@ internal class LocalLibrary(
         fun flush() {
             if (batch.isEmpty()) return
             db.transaction {
+                val playlist = target ?: quick(this)
                 for (item in batch) {
                     checkActive()
                     val bytes = item.url.toByteArray()
                     val hash = Base64.encodeToString(digest.digest(bytes), Base64.NO_WRAP)
                     val values = ContentValues().apply {
+                        put("visible", 1)
                         put("title", item.title)
                         put("category", item.group)
                         put("provider", item.provider)
@@ -97,6 +137,9 @@ internal class LocalLibrary(
                         values.put("address", Envelope.encrypt(secret, bytes, hash.toByteArray()))
                         insertOrThrow("media", null, values)
                     }
+                    execSQL("""INSERT OR REPLACE INTO playlist_items
+                        SELECT ?,id,title,kind,category,provider,duration FROM media WHERE fingerprint=?""",
+                        arrayOf(playlist, hash))
                 }
                 checkActive()
             }
@@ -112,10 +155,88 @@ internal class LocalLibrary(
         return result
     }
 
+    override fun playlists(): List<Playlist> = readableDatabase.rawQuery(
+        """SELECT p.id,p.name,p.enabled,p.revision,p.handle,count(i.media) FROM playlists p
+           LEFT JOIN playlist_items i ON i.playlist=p.id GROUP BY p.id ORDER BY p.id DESC""", null
+    ).use { rows ->
+        buildList {
+            while (rows.moveToNext()) add(Playlist(rows.getInt(0), rows.getString(1), rows.getInt(2) == 1,
+                rows.getInt(3), rows.getString(4), rows.getInt(5)))
+        }
+    }
+
+    private fun SQLiteDatabase.beginEdit(previous: Playlist?) {
+        execSQL("CREATE TEMP TABLE affected(media INTEGER PRIMARY KEY)")
+        if (previous != null) {
+            val changed = update("playlists", ContentValues().apply {
+                put("revision", previous.revision + 1)
+                put("quick", 0)
+            }, "id=? AND revision=?", arrayOf(previous.id.toString(), previous.revision.toString()))
+            if (changed != 1) throw ServerError(409)
+            execSQL("INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=?", arrayOf(previous.id))
+        }
+    }
+
+    private fun SQLiteDatabase.reconcile() {
+        // Choose one metadata row per URL, even when the last active source is hidden.
+        execSQL("""CREATE TEMP TABLE chosen AS SELECT i.*,p.enabled FROM affected a
+            JOIN playlist_items i ON i.rowid=(SELECT x.rowid FROM playlist_items x
+                JOIN playlists s ON s.id=x.playlist WHERE x.media=a.media
+                ORDER BY s.enabled DESC,s.quick DESC,s.id LIMIT 1)
+            JOIN playlists p ON p.id=i.playlist""")
+        execSQL("CREATE UNIQUE INDEX temp.by_media ON chosen(media)")
+        execSQL("""DELETE FROM media WHERE id IN (SELECT media FROM affected)
+            AND id NOT IN (SELECT media FROM chosen)""")
+        val metadata = listOf("title","kind","category","provider","duration").joinToString(",") {
+            "$it=(SELECT c.$it FROM chosen c WHERE c.media=media.id)"
+        }
+        execSQL("""UPDATE media SET $metadata,visible=(SELECT enabled FROM chosen c WHERE c.media=media.id)
+            WHERE id IN (SELECT media FROM chosen)""")
+        execSQL("DROP TABLE chosen")
+        execSQL("DROP TABLE affected")
+    }
+
+    override fun changePlaylist(previous: Playlist, name: String?, enabled: Boolean) {
+        writableDatabase.transaction {
+            beginEdit(previous)
+            if (name == null) {
+                execSQL("DELETE FROM playlist_items WHERE playlist=?", arrayOf(previous.id))
+                execSQL("DELETE FROM playlists WHERE id=?", arrayOf(previous.id))
+            } else {
+                execSQL("UPDATE playlists SET name=?,enabled=? WHERE id=?",
+                    arrayOf<Any>(name, if (enabled) 1 else 0, previous.id))
+            }
+            reconcile()
+        }
+    }
+
+    override fun publish(target: PlaylistTarget, input: InputStream, report: (Int) -> Unit,
+                         checkActive: () -> Unit): Published = writableDatabase.transaction {
+        val previous = target.previous
+        beginEdit(previous)
+        val handle = UUID.randomUUID().toString()
+        val id = if (previous == null) {
+            insertOrThrow("playlists", null, ContentValues().apply {
+                put("name", target.name)
+                put("handle", handle)
+            }).toInt()
+        } else {
+            execSQL("DELETE FROM playlist_items WHERE playlist=?", arrayOf(previous.id))
+            execSQL("UPDATE playlists SET handle=? WHERE id=?", arrayOf<Any>(handle, previous.id))
+            previous.id
+        }
+        // Each batch joins this outer transaction. A late read or parse failure rolls back the replacement.
+        val result = ingest(input, id, report, checkActive)
+        execSQL("INSERT OR IGNORE INTO affected SELECT media FROM playlist_items WHERE playlist=?", arrayOf(id))
+        reconcile()
+        checkActive()
+        Published(handle, result)
+    }
+
     private fun query(where: String, order: String, limit: Int, args: Array<String> = emptyArray()): Page {
         val items = mutableListOf<Title>()
         var cursor = 0
-        val sql = "SELECT $FIELDS FROM media WHERE $where ORDER BY $order LIMIT ${limit + 1}"
+        val sql = "SELECT $FIELDS FROM media WHERE visible=1 AND $where ORDER BY $order LIMIT ${limit + 1}"
         readableDatabase.rawQuery(sql, args).use { rows ->
             while (rows.moveToNext()) {
                 if (items.size == limit) return Page(items, cursor)
@@ -169,7 +290,7 @@ internal class LocalLibrary(
     }
 
     override fun stream(id: Int): Stream {
-        val sql = "SELECT address,fingerprint,seconds,revision FROM media WHERE id=?"
+        val sql = "SELECT address,fingerprint,seconds,revision FROM media WHERE id=? AND visible=1"
         return readableDatabase.rawQuery(sql, arrayOf(id.toString())).use {
             check(it.moveToFirst())
             val bytes = Envelope.decrypt(key, it.getBlob(0), it.getString(1).toByteArray())
@@ -178,7 +299,7 @@ internal class LocalLibrary(
     }
 
     override fun favorite(id: Int, enabled: Boolean) {
-        writableDatabase.execSQL("UPDATE media SET favorite=? WHERE id=?", arrayOf(if (enabled) 1 else 0, id))
+        writableDatabase.execSQL("UPDATE media SET favorite=? WHERE id=? AND visible=1", arrayOf(if (enabled) 1 else 0, id))
     }
 
     fun clearHistory() {

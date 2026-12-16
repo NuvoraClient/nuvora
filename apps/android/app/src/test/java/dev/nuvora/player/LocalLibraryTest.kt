@@ -113,6 +113,81 @@ class LocalLibraryTest {
         }
     }
 
+    @Test fun namedSourcesSurviveFailedRefreshAndShareOnlyMatchingUrls() {
+        library().use { local ->
+            val first = PlaylistTarget("First")
+            local.publish(first, one.byteInputStream(), {}, {})
+            val item = local.home().featured!!
+            local.favorite(item.id, true)
+            local.played(item.id)
+            local.save(item.id, Position(8.0, 0))
+            val original = local.playlists().single()
+            val refresh = first.copy(previous = original)
+            assertThrows(InvalidPlaylist::class.java) {
+                local.publish(refresh, (many(260) + "#EXT-X-VERSION:4").byteInputStream(), {}, {})
+            }
+            assertEquals(original, local.playlists().single())
+            assertEquals(1, local.library(Filter()).items.size)
+            local.changePlaylist(original, "Hidden", false)
+            assertNull(local.home().featured)
+            assertThrows(IllegalStateException::class.java) { local.stream(item.id) }
+            val hidden = local.playlists().single()
+            local.publish(PlaylistTarget("Second"), one.replace("Northern Lights", "South").byteInputStream(), {}, {})
+            assertEquals("South", local.home().favorites.single().title)
+            assertEquals(8.0, local.home().featured!!.seconds, 0.001)
+            assertThrows(ServerError::class.java) { local.changePlaylist(original, null, false) }
+            local.publish(PlaylistTarget(hidden.name, hidden), many(3).byteInputStream(), {}, {})
+            assertEquals(1, local.library(Filter()).items.size)
+            val updated = local.playlists().last()
+            assertNotEquals(hidden.handle, updated.handle)
+            local.changePlaylist(updated, "New", true)
+            assertEquals(4, local.library(Filter()).items.size)
+            local.changePlaylist(local.playlists().last(), null, false)
+            assertEquals(item.id, local.home().history.single().id)
+            local.changePlaylist(local.playlists().single(), null, false)
+            assertNull(local.home().featured)
+            assertTrue(local.library(Filter(query="South")).items.isEmpty())
+        }
+    }
+
+    @Test fun standaloneUpgradeCreatesQuickListWithoutLosingProgress() {
+        library().use { local ->
+            local.importPlaylist(one.byteInputStream(), {}, {})
+            local.save(local.home().featured!!.id, Position(2.0,0))
+            // Recreate the v1 column layout and preserve its encrypted settings and address.
+            val db = local.writableDatabase
+            db.execSQL("DROP TRIGGER delete_title")
+            db.execSQL("DROP TABLE playlist_items")
+            db.execSQL("DROP TABLE playlists")
+            db.execSQL("""CREATE TABLE previous AS SELECT id,fingerprint,address,title,category,provider,
+                kind,duration,favorite,seconds,revision,watched FROM media""")
+            db.execSQL("DROP TABLE media")
+            db.execSQL("ALTER TABLE previous RENAME TO media")
+            db.version = 1
+        }
+        library().use { local ->
+            val quick = local.playlists().single()
+            assertEquals(1, quick.entries)
+            assertEquals(2.0, local.home().featured!!.seconds, 0.001)
+            local.changePlaylist(quick, null, false)
+            assertNull(local.home().featured)
+        }
+    }
+
+    @Test fun remoteLinksAreEncryptedAndBoundToTheDeviceLibrary() {
+        val store = PlaylistLinks(app, null, "local") { secret }
+        val server = PlaylistLinks(app, "https://example.invalid", "viewer") { secret }
+        val row = Playlist(1, "TV", true, 1, "opaque", 5)
+        store.save(row.handle, url)
+        assertTrue(store.list(listOf(row)).single().linked)
+        assertFalse(server.list(listOf(row)).single().linked)
+        assertEquals(url, store.read(row.handle))
+        store.list(emptyList())
+        assertThrows(IllegalArgumentException::class.java) { store.read(row.handle) }
+        assertThrows(UnsupportedStream::class.java) { playlistUrl("http://server.invalid/test") }
+        assertThrows(UnsupportedStream::class.java) { playlistUrl("https://a:b@server.invalid/test") }
+    }
+
     @Test fun streamLargeLibraryAndSearchTheFinalBatch() {
         val count = if (System.getenv("NUVORA_LOCAL_BENCH") == "1") 100_000 else 1000
         val chunks = object : java.util.Enumeration<java.io.InputStream> {
@@ -149,7 +224,7 @@ class LocalLibraryTest {
 
     @Test @Config(qualifiers="w375dp-h780dp-port")
     fun localFilePickerReadsTheSelectedDocumentAndHistoryNeedsConfirmation() {
-        val model = LibraryModel(app, SessionStore(app, secret)) { secret }
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
         Robolectric.buildActivity(MainActivity::class.java).create().use { controller ->
             val activity = controller.get()
             ViewModelProvider(activity, viewModelFactory { initializer { model } })[LibraryModel::class.java]
@@ -204,7 +279,7 @@ class LocalLibraryTest {
 
     @Test fun standaloneDoesNotAuthenticateUploadOrAcceptLatePickerResults() {
         val store = SessionStore(app, secret)
-        val model = LibraryModel(app, store) { secret }
+        val model = LibraryModel(app, store, { secret }, { secret })
         await<Screen.Welcome>(model)
         model.openLocal()
         assertNull(await<Screen.Home>(model).origin)

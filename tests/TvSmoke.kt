@@ -137,6 +137,29 @@ class TvSmoke : Instrumentation() {
         await("local playback checkpoint") {
             (model.screen.value as? Screen.Home)?.shelves?.ongoing?.singleOrNull()?.seconds?.let { it > 0 } == true
         }
+        ui { model.playlists() }
+        await("playlist list focus") { activity.currentFocus is ListView && model.screen.value is Screen.Playlists }
+        fun linked() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.linked }
+        if (!restore) {
+            val url = "https://127.0.0.1:${args.getString("port")}/source.m3u?token=fixture"
+            ui { model.publishPlaylist(PlaylistTarget("Remote"), url) }
+            await("encrypted remote playlist") { linked()?.entries == 1 }
+        } else {
+            val saved = requireNotNull(linked())
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("playlist actions") { !activity.hasWindowFocus() }
+            key(KeyEvent.KEYCODE_BACK)
+            ui { model.publishPlaylist(PlaylistTarget(saved.name, saved)) }
+            await("refresh after process restart") { linked()?.revision == saved.revision + 1 }
+            ui { model.changePlaylist(requireNotNull(linked()), "Updated", false) }
+            await("disabled source") { linked()?.enabled == false }
+            ui { model.changePlaylist(requireNotNull(linked()), null, false) }
+            await("removed source") { (model.screen.value as? Screen.Playlists)?.rows?.size == 1 }
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("shared playback survives playlist changes") {
+            (model.screen.value as? Screen.Home)?.shelves?.ongoing?.singleOrNull()?.favorite == true
+        }
         key(KeyEvent.KEYCODE_BACK)
         await("exit to welcome") { model.screen.value is Screen.Welcome }
         check(SessionStore(targetContext).restore() == null)

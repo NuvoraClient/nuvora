@@ -18,13 +18,19 @@ Active development targets Android phones, tablets and TV alongside Nuvora Serve
 
 Choose **Open local library → Import M3U → Choose file** while signed out. Select an authorized UTF-8 M3U or M3U8 channel list up to 512 MiB. Media entries need absolute HTTPS URLs. To play an HLS stream directly, use **Play a direct link**.
 
-No server account is required. Search by title or group, open a card to favorite it, or use **History** to find previously played titles. Choose **On device** to change the theme, import more titles, clear history and resume points, or exit. Reopening the local library restores your data. Imports merge by URL into one library. Remote playlist refresh is still pending.
+No server account is required. Search by title or group, open a card to favorite it, or use **History** to find previously played titles. Choose **On device** to change the theme, import more titles, clear history and resume points, or exit. Reopening the local library restores your data. Quick imports go into **Imported files**.
+
+### Manage playlists on Android
+
+From Home open **Playlists**. Choose **Add file** or **Add URL**, enter a display name and select an authorized file or direct HTTPS playlist URL. Links that redirect require the final address. Android saves the refresh URL encrypted on this device. Connected imports upload the playlist contents, including media links, to the displayed server. Members need import permission.
+
+Select a playlist to rename it, disable or enable it, refresh a saved URL, replace its contents from a file or URL, or remove it. On another device use **Replace from URL** to supply the address again. Refresh is manual. Unsupported entries are skipped, so a replacement keeps only the accepted entries. Matching media URLs share favorites and progress. Removing a title from its final playlist deletes that data. Use **Disable** to hide titles temporarily.
 
 ### Connected Android
 
 Update the server before connecting the Android client. After sign-in, Home shows recent imports, favorites and saved playback. On TV, press Left from Play to reach the sidebar. On a phone, use the bottom tabs. Select the account name to change appearance, import an authorized playlist or sign out. Back from the first Library page returns to Home.
 
-Open a movie or episode card to resume, restart or change its favorite status. Server migration 12 adds runtime support. Reimport older playlists to populate runtimes where the M3U includes a duration. Matching URLs keep their saved progress.
+Open a movie or episode card to resume, restart or change its favorite status. Connected playlist management requires server migration 13. Migration 12 added runtime support. Reimport older playlists to populate runtimes where the M3U includes a duration. Matching URLs keep their saved progress.
 
 ## Standalone desktop
 

@@ -189,6 +189,7 @@ internal fun homeView(
     destination(R.string.favorites,R.drawable.ic_heart) { model.search("favorites","") }
     if (state.origin == null) destination(R.string.history, R.drawable.ic_history) { model.search("history","") }
     else destination(R.string.devices,R.drawable.ic_devices,model::devices)
+    if (state.member.canImport) destination(R.string.playlists, R.drawable.ic_playlists, model::playlists)
     if (side) rail.stack(profile,12)
 
     val label = when {

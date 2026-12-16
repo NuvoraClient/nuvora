@@ -175,6 +175,9 @@ internal fun copyPlaylist(input: InputStream, output: OutputStream, limit: Int =
 // Only the shared library operations are available in standalone mode.
 interface LibrarySource {
     val origin: String?
+    fun playlists(): List<Playlist>
+    fun changePlaylist(previous: Playlist, name: String?, enabled: Boolean)
+    fun publish(target: PlaylistTarget, input: InputStream, report: (Int) -> Unit, checkActive: () -> Unit): Published
     fun me(): Member
     fun setTheme(theme: String?, device: Boolean = false): Member
     fun home(): Shelves
@@ -311,6 +314,34 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
                 row.optInt("duration").takeIf { it in 1..31536000 },
                 row.optInt("revision", -1).takeIf { it >= 0 })
         }
+    }
+
+    override fun playlists(): List<Playlist> {
+        val rows = JSONArray(exchange("playlists").body)
+        return List(rows.length()) { index ->
+            val item = rows.getJSONObject(index)
+            Playlist(item.getInt("id"), item.getString("name"), item.getBoolean("enabled"),
+                item.getInt("revision"), item.getString("handle"), item.getInt("entries"))
+        }
+    }
+
+    override fun changePlaylist(previous: Playlist, name: String?, enabled: Boolean) {
+        val body = JSONObject().put("revision", previous.revision)
+        if (name == null) call("playlists/${previous.id}", "DELETE", body)
+        else call("playlists/${previous.id}", "PUT", body.put("name", name).put("enabled", enabled))
+    }
+
+    override fun publish(target: PlaylistTarget, input: InputStream, report: (Int) -> Unit,
+                         checkActive: () -> Unit): Published {
+        val staged = request(origin, "playlist-uploads", "POST", null, session) { output ->
+            copyPlaylist(input, output, checkActive = checkActive)
+        }.json
+        checkActive()
+        val body = JSONObject().put("upload", staged.getString("upload"))
+        val previous = target.previous
+        val row = if (previous == null) call("playlists", "POST", body.put("name", target.name))
+            else call("playlists/${previous.id}", "PUT", body.put("revision", previous.revision))
+        return Published(row.getString("handle"), ImportSummary(staged.getInt("processed"), staged.getInt("skipped")))
     }
 
     override fun home(): Shelves {

@@ -24,7 +24,7 @@ private val themes = listOf("dark", "light", "oled")
 internal class Screens(
     private val context: Context,
     private val model: LibraryModel,
-    private val pick: () -> Unit
+    private val pick: (PlaylistTarget?) -> Unit
 ) {
     private val ui = Design(context)
     private fun string(id: Int) = context.getString(id)
@@ -158,13 +158,13 @@ internal class Screens(
         })
     }
 
-    fun importStatus(result: ImportSummary?, committed: Int = 0) = with(ui) {
+    fun importStatus(result: ImportSummary?, committed: Int = 0, named: Boolean = false) = with(ui) {
         scroll(column().apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(brand())
             if (result == null) {
-                stack(text(string(R.string.uploading)))
-                if (committed > 0) stack(text(context.getString(R.string.committed, committed)))
+                stack(text(string(if (named) R.string.named_loading else R.string.uploading)))
+                if (committed > 0) stack(text(context.getString(if (named) R.string.named_count else R.string.committed, committed)))
                 stack(button(string(android.R.string.cancel)) { model.cancelImport() })
             } else {
                 stack(text(context.getString(R.string.summary, result.processed, result.skipped)))
@@ -269,11 +269,94 @@ internal class Screens(
         if (member.canImport) {
             AlertDialog.Builder(context)
                 .setMessage(if (origin == null) string(R.string.local_notice) else context.getString(R.string.import_notice, origin))
-                .setPositiveButton(R.string.choose) { _, _ -> pick() }
+                .setPositiveButton(R.string.choose) { _, _ -> pick(null) }
+                .setNeutralButton(R.string.playlists) { _, _ -> model.playlists() }
                 .setNegativeButton(android.R.string.cancel, null).present()
         } else {
             AlertDialog.Builder(context).setIcon(android.R.drawable.ic_lock_lock)
                 .setMessage(R.string.denied).setPositiveButton(android.R.string.ok, null).present()
+        }
+    }
+
+    fun playlists(state: Screen.Playlists, design: Design) =
+        playlistView(design, state, model::reload, { remote -> playlistForm(state, null, remote) }) { row ->
+            val options = buildList {
+                if (row.linked) add(R.string.refresh)
+                add(R.string.replace_url)
+                add(R.string.replace_file)
+                add(R.string.playlist_rename)
+                add(if (row.enabled) R.string.playlist_disable else R.string.playlist_enable)
+                add(R.string.playlist_remove)
+            }
+            AlertDialog.Builder(context).setTitle(row.name)
+                .setItems(options.map(::string).toTypedArray()) { _, position ->
+                    when (options[position]) {
+                        R.string.playlist_rename -> playlistForm(state, row, null)
+                        R.string.replace_url -> playlistForm(state, row, true)
+                        R.string.replace_file -> playlistForm(state, row, false)
+                        R.string.playlist_remove -> AlertDialog.Builder(context)
+                            .setMessage(context.getString(R.string.remove_prompt, row.name))
+                            .setPositiveButton(R.string.playlist_remove) { _, _ ->
+                                model.changePlaylist(row, null, false)
+                            }.setNegativeButton(android.R.string.cancel, null).present()
+                        R.string.refresh -> AlertDialog.Builder(context)
+                            .setMessage(context.getString(R.string.replace_prompt, row.name) + "\n\n" + destination(state))
+                            .setPositiveButton(R.string.refresh) { _, _ ->
+                                model.publishPlaylist(PlaylistTarget(row.name, row))
+                            }.setNegativeButton(android.R.string.cancel, null).present()
+                        else -> model.changePlaylist(row, row.name, !row.enabled)
+                    }
+                }.setNegativeButton(android.R.string.cancel, null).present()
+        }
+
+    private fun destination(state: Screen.Playlists) = state.origin?.let {
+        context.getString(R.string.server_destination, it)
+    } ?: string(R.string.local_destination)
+
+    private fun playlistForm(state: Screen.Playlists, row: Playlist?, remote: Boolean?) = with(ui) {
+        val rename = remote == null
+        val name = input(R.string.playlist_name, limit = 48).apply { setText(row?.name.orEmpty()) }
+        val link = input(R.string.playlist_link, SECRET, 8192)
+        val body = column().apply {
+            setPadding(dp(20), dp(12), dp(20), dp(6))
+            if (rename || row == null) stack(name, 0)
+            if (remote == true) {
+                stack(link)
+                stack(text(string(R.string.url_notice), 14))
+            }
+            if (!rename) {
+                if (row != null) stack(text(context.getString(R.string.replace_prompt, row.name), 14))
+                stack(text(destination(state), 14))
+            }
+        }
+        val action = when (remote) {
+            null -> R.string.save_name
+            true -> R.string.import_m3u
+            false -> R.string.choose
+        }
+        AlertDialog.Builder(context).setTitle(if (rename) R.string.playlist_rename else R.string.playlists)
+            .setView(scroll(body)).setPositiveButton(action, null)
+            .setNegativeButton(android.R.string.cancel, null).present()
+        val dialog = requireNotNull(activeDialog)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val label = name.text.toString().trim()
+            if (!playlistName.matches(label)) {
+                name.error = string(R.string.invalid_name)
+                return@setOnClickListener
+            }
+            val value = if (remote == true) try { playlistUrl(link.text.toString()) }
+                catch (_: Exception) {
+                    link.error = string(R.string.playlist_link_error)
+                    return@setOnClickListener
+                } else null
+            link.text.clear()
+            dialog.dismiss()
+            val target = PlaylistTarget(label, row)
+            when {
+                row != null && rename -> model.changePlaylist(row, label, row.enabled)
+                value != null -> model.publishPlaylist(target, value)
+                else -> pick(target)
+            }
         }
     }
 

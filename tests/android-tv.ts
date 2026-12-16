@@ -182,6 +182,14 @@ try {
     { cert: await readFile(cert), key: await readFile(key) },
     (req, res) => {
       if (req.url?.startsWith("/api/")) apiRequests++;
+      if (req.url === "/source.m3u?token=fixture") {
+        if (req.headers.cookie || req.headers["x-nuvora"]) res.writeHead(403).end();
+        else
+          res
+            .writeHead(200)
+            .end(`#EXTM3U\n#EXTINF:45,Shared film\nhttps://${req.headers.host}/movie.mp4`);
+        return;
+      }
       if (mediaUnavailable && req.url === "/movie.mp4") res.writeHead(404).end();
       else app.routing(req, res);
     },

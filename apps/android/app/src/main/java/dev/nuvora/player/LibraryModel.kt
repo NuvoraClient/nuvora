@@ -19,12 +19,16 @@ import kotlinx.coroutines.withContext
 sealed interface Screen {
     data class Welcome(val message: Int? = null) : Screen
     data object Working : Screen
-    data class Importing(val committed: Int = 0) : Screen
+    data class Importing(val committed: Int = 0, val named: Boolean = false) : Screen
     data class Imported(val result: ImportSummary) : Screen
     data class Problem(val message: Int) : Screen
     data class Home(val member: Member, val shelves: Shelves, val origin: String?) : Screen
     data class Library(
         val member: Member, val page: Page, val filter: Filter, val pageNumber: Int, val origin: String?
+    ) : Screen
+    data class Playlists(
+        val member: Member, val origin: String?, val rows: List<Playlist>,
+        val focusId: Int? = null, val result: ImportSummary? = null, val notice: Int? = null
     ) : Screen
     data class Devices(
         val member: Member, val rows: List<Device>, val notice: Int? = null, val focusId: Int? = null
@@ -56,7 +60,8 @@ class ProgressWriter(initial: Position, private val send: (Position) -> Position
 class LibraryModel @JvmOverloads constructor(
     application: Application,
     private val store: SessionStore = SessionStore(application),
-    private val localKey: () -> SecretKey = ::libraryKey
+    private val localKey: () -> SecretKey = ::libraryKey,
+    private val playlistKey: () -> SecretKey = { keystoreKey("nuvora.playlists.v1") }
 ) : AndroidViewModel(application) {
     private val io = Dispatchers.IO.limitedParallelism(1)
     private val state = MutableStateFlow<Screen>(Screen.Working)
@@ -68,7 +73,8 @@ class LibraryModel @JvmOverloads constructor(
     private var activeStream: Stream? = null
     private var action: Job? = null
     private var checking = false
-    private var picker: LibrarySource? = null
+    private class Pick(val source: LibrarySource, val target: PlaylistTarget?)
+    private var picker: Pick? = null
     private var atHome = true
     var homeFocus: String? = null
     var homeOffset = 0
@@ -134,6 +140,7 @@ class LibraryModel @JvmOverloads constructor(
         val message = when {
             error is InvalidPlaylist -> R.string.invalid_playlist
             error is PlaylistTooLarge -> R.string.too_large
+            (state.value as? Screen.Importing)?.named == true && error !is ServerError -> R.string.source_failed
             standalone && state.value is Screen.Importing -> R.string.local_import_failed
             standalone -> R.string.local_error
             error is ServerError && error.status == 413 -> R.string.too_large
@@ -272,21 +279,28 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     // A result from a previous login must never be sent to a different server.
-    fun startPick(): Boolean {
+    fun startPick(target: PlaylistTarget? = null): Boolean {
         val member = when (val visible = state.value) {
             is Screen.Home -> visible.member
             is Screen.Library -> visible.member
+            is Screen.Playlists -> visible.member
             else -> return false
         }
         if (!member.canImport || picker != null) return false
-        picker = source
-        return picker != null
+        if ((target != null) != (state.value is Screen.Playlists)) return false
+        picker = Pick(source ?: return false, target)
+        return true
     }
 
     fun finishPick(open: (() -> InputStream?)?) {
-        val api = picker ?: return
+        val pick = picker ?: return
         picker = null
+        val api = pick.source
         if (api !== source) return
+        if (pick.target != null) {
+            if (open != null) publishPlaylist(pick.target, file = open)
+            return
+        }
         if (open == null) {
             reload()
             return
@@ -311,10 +325,66 @@ class LibraryModel @JvmOverloads constructor(
         }
     }
 
+    private fun links(api: LibrarySource, member: Member) =
+        PlaylistLinks(getApplication(), api.origin, member.name, playlistKey)
+
+    private fun managePlaylists(
+        focusId: Int?, importing: Boolean = false,
+        change: suspend (LibrarySource, PlaylistLinks) -> ImportSummary? = { _, _ -> null }
+    ) {
+        val api = source ?: return
+        runAction(if (importing) Screen.Importing(named = true) else Screen.Working) {
+            withContext(io) {
+                val member = api.me()
+                if (!member.canImport) throw ServerError(403)
+                val links = links(api, member)
+                var notice: Int? = null
+                val result = try {
+                    change(api, links)
+                } catch (e: ServerError) {
+                    if (e.status != 409) throw e
+                    notice = R.string.playlist_stale
+                    null
+                }
+                Screen.Playlists(member, api.origin, links.list(api.playlists()), focusId, result, notice)
+            }
+        }
+    }
+
+    fun playlists() = managePlaylists(null)
+
+    fun changePlaylist(row: Playlist, name: String?, enabled: Boolean) {
+        if ((state.value as? Screen.Playlists)?.rows?.contains(row) != true) return
+        managePlaylists(row.id) { api, _ ->
+            api.changePlaylist(row, name, enabled)
+            null
+        }
+    }
+
+    fun publishPlaylist(target: PlaylistTarget, url: String? = null, file: (() -> InputStream?)? = null) {
+        val shown = state.value as? Screen.Playlists ?: return
+        val row = target.previous
+        if (row != null && !shown.rows.contains(row)) return
+        managePlaylists(row?.id, importing = true) { api, links ->
+            val job = kotlinx.coroutines.currentCoroutineContext()
+            fun publish(input: InputStream) = api.publish(target, input, { count ->
+                if (count % 1000 == 0) {
+                    val current = state.value
+                    if (current is Screen.Importing) state.compareAndSet(current, current.copy(committed = count))
+                }
+            }) { job.ensureActive() }
+            val result = if (file != null) requireNotNull(file()).use(::publish) else {
+                val link = url ?: links.read(requireNotNull(row).handle)
+                downloadPlaylist(link, ::publish).also { links.save(it.handle, link) }
+            }
+            result.result
+        }
+    }
+
     fun cancelImport() {
-        if (state.value !is Screen.Importing) return
+        val importing = state.value as? Screen.Importing ?: return
         action?.cancel()
-        state.value = Screen.Problem(R.string.import_cancelled)
+        state.value = Screen.Problem(if (importing.named) R.string.named_cancelled else R.string.import_cancelled)
     }
 
     fun search(kind: String, query: String, focusField: Boolean = false) {
@@ -491,6 +561,7 @@ class LibraryModel @JvmOverloads constructor(
             is Screen.Playing -> visible.title?.let { play(it) }
             is Screen.Library, is Screen.Home -> reload()
             is Screen.Devices -> devices()
+            is Screen.Playlists -> playlists()
             else -> Unit
         }
     }
@@ -500,7 +571,7 @@ class LibraryModel @JvmOverloads constructor(
         val visible = state.value
         if (checking) return
         if (visible !is Screen.Home && visible !is Screen.Library && visible !is Screen.Playing &&
-            visible !is Screen.Devices && visible !is Screen.Pairing) return
+            visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream
         val playbackId = stream?.playbackId
         checking = true
@@ -520,6 +591,8 @@ class LibraryModel @JvmOverloads constructor(
                     is Screen.Home -> visible.copy(member = current)
                     is Screen.Library -> visible.copy(member = current)
                     is Screen.Devices -> visible.copy(member = current)
+                    is Screen.Playlists -> if (current.canImport) visible.copy(member = current)
+                        else Screen.Problem(R.string.denied)
                     else -> visible
                 }
             } catch (e: Exception) {

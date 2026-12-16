@@ -29,8 +29,8 @@ class MainActivity : ComponentActivity() {
         } else model.finishPick(null)
     }
 
-    private fun choosePlaylist() {
-        if (!model.startPick()) return
+    private fun choosePlaylist(target: PlaylistTarget?) {
+        if (!model.startPick(target)) return
         try {
             picker.launch(arrayOf("*/*"))
         } catch (_: ActivityNotFoundException) {
@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
                 is Screen.Importing -> model.cancelImport()
                 is Screen.Home -> if (model.standalone) model.exitLocal() else finish()
                 is Screen.Problem -> if (model.standalone) model.reload() else finish()
-                is Screen.Imported, is Screen.Devices -> model.reload()
+                is Screen.Playlists, is Screen.Imported, is Screen.Devices -> model.reload()
                 is Screen.Library -> if (!model.previous()) model.home()
                 else -> finish()
             }
@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Home -> state.member.theme
             is Screen.Library -> state.member.theme
             is Screen.Devices -> state.member.theme
+            is Screen.Playlists -> state.member.theme
             else -> "dark"
         })
         root.setBackgroundColor(design.background)
@@ -116,9 +117,10 @@ class MainActivity : ComponentActivity() {
             is Screen.Home -> screens.home(state, design)
             is Screen.Library -> screens.library(state, design)
             is Screen.Devices -> screens.devices(state, design)
+            is Screen.Playlists -> screens.playlists(state, design)
             is Screen.Problem -> screens.problem(state.message)
             is Screen.Playing -> player(state, design)
-            is Screen.Importing -> screens.importStatus(null, state.committed)
+            is Screen.Importing -> screens.importStatus(null, state.committed, state.named)
             is Screen.Imported -> screens.importStatus(state.result)
             is Screen.Pairing -> pairingView(design, state, model)
             Screen.CheckingCode, is Screen.Issuing, Screen.Working -> design.text(getString(R.string.working)).apply { gravity = Gravity.CENTER }

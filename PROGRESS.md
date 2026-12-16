@@ -222,8 +222,16 @@ The physical Shield passed standalone playback, favorite and history persistence
 
 Migration 13, private staging and versioned playlist controls passed 43 repository tests and 32 PostgreSQL checks. Tests cover ownership, permissions, disabled playback, legacy migration, consumed uploads, shared progress, removal and competing edits. Android integration follows.
 
+## Phase 4 · Android playlist management
+
+Android supports named file and remote HTTPS sources, manual refresh, replacement, rename, enable, disable and removal locally and through server migration 13. Existing quick imports migrate to **Imported files**. Matching URLs keep progress and favorites. A saved playlist link stays encrypted on the importing device. Replacing the list elsewhere invalidates that link at the next listing. A valid import may skip unsupported entries. Accepted entries become the new membership on replacement.
+
+All 43 repository tests, 32 PostgreSQL checks, 35 Android JVM tests and the separate Android HTTPS contract passed. Reviewed phone and TV renders. Verified legacy upgrades, malformed refresh rollback, masked input, cancellation of removal, shared URLs and a redirect rejection. The synthetic 100,000-channel quick import took 3,026 ms on the workstation. Android lint reported ten version warnings and zero errors.
+
+The Shield fetched a synthetic HTTPS playlist in standalone mode and refreshed it from the encrypted link after process restart. Disabling and removing that list preserved the shared movie's favorite and resume point. Connected playback and session checks also passed. Verified cleanup, matching APK hashes and a 1,188 ms cold launch. The hardware test supplied file contents directly and used automated D-pad events.
+
 ## Resume here
 
-1. Add named M3U sources and remote HTTPS playlist support. Keep reimport and refresh isolated per source, retain favorites and resume points, and protect credential-bearing links. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+1. Add Xtream Codes support with authorized fixtures, encrypted credentials and category browsing. Follow with XMLTV and Stalker/MAG. Track scheduled refresh, playlist reordering, per-source browsing and larger benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
 2. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 3. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.

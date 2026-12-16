@@ -1,0 +1,82 @@
+package dev.nuvora.player
+
+import android.content.Context
+import android.util.Base64
+import androidx.core.content.edit
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
+import java.net.URI
+import java.net.URL
+import java.security.MessageDigest
+import javax.crypto.SecretKey
+import javax.net.ssl.HttpsURLConnection
+
+data class Playlist(val id: Int, val name: String, val enabled: Boolean, val revision: Int,
+                    val handle: String, val entries: Int, val linked: Boolean = false)
+data class PlaylistTarget(val name: String, val previous: Playlist? = null)
+data class Published(val handle: String, val result: ImportSummary)
+
+internal val playlistName = Regex("""[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'()-]{0,47}""")
+
+// A new handle on each publication prevents another device's refresh from
+// silently reusing this device's old URL. Never return the link in screen state.
+internal class PlaylistLinks(context: Context, origin: String?, member: String,
+                             private val key: () -> SecretKey) {
+    private val scope = if (origin == null) "local" else "$origin\n$member"
+    private val digest = MessageDigest.getInstance("SHA-256").digest(scope.toByteArray())
+    private val prefs = context.getSharedPreferences(
+        "playlist-" + Base64.encodeToString(digest, Base64.NO_WRAP or Base64.URL_SAFE), Context.MODE_PRIVATE)
+
+    fun list(rows: List<Playlist>): List<Playlist> {
+        val stale = prefs.all.keys - rows.map { it.handle }.toSet()
+        if (stale.isNotEmpty()) prefs.edit { stale.forEach { remove(it) } }
+        return rows.map { it.copy(linked = prefs.contains(it.handle)) }
+    }
+
+    private fun binding(handle: String) = digest + handle.toByteArray()
+
+    @Suppress("UseKtx") // An unsuccessful commit must be reported.
+    fun save(handle: String, value: String) {
+        val encrypted = Envelope.encrypt(key(), value.toByteArray(), binding(handle))
+        check(prefs.edit().putString(handle, Base64.encodeToString(encrypted, Base64.NO_WRAP)).commit())
+    }
+
+    fun read(handle: String): String {
+        val bytes = Base64.decode(requireNotNull(prefs.getString(handle, null)), Base64.NO_WRAP)
+        return String(Envelope.decrypt(key(), bytes, binding(handle)), Charsets.UTF_8)
+    }
+}
+
+internal fun playlistUrl(value: String): String {
+    val url = playbackUrl(value)
+    require(url.length <= 8192 && URI(url).rawFragment == null)
+    return url
+}
+
+// Provider requests are independent of Connect and never carry a Nuvora cookie.
+internal fun <T> downloadPlaylist(value: String, use: (InputStream) -> T): T {
+    val connection = URL(playlistUrl(value)).openConnection() as HttpsURLConnection
+    try {
+        connection.instanceFollowRedirects = false
+        connection.connectTimeout = 8000
+        connection.readTimeout = 12000
+        connection.useCaches = false
+        connection.setRequestProperty("Accept-Encoding", "identity")
+        if (connection.responseCode != 200) throw IOException("Playlist unavailable")
+        val expected = connection.contentLengthLong
+        if (expected > 512L * 1024 * 1024) throw PlaylistTooLarge()
+        val checked = object : FilterInputStream(connection.inputStream) {
+            private var received = 0L
+            override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                val count = super.read(bytes, offset, length)
+                if (count > 0) received += count
+                if (count == -1 && expected >= 0 && received != expected) throw IOException("Incomplete playlist")
+                return count
+            }
+        }
+        return checked.use(use)
+    } finally {
+        connection.disconnect()
+    }
+}
