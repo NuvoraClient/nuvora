@@ -160,9 +160,30 @@ try {
   await first.getByText("Revoke", { exact: true }).waitFor({ state: "detached" });
   await second.reload();
   await second.getByText("Welcome back", { exact: true }).waitFor();
+  await admin.getByRole("button", { name: "Reset password", exact: true }).click();
+  const dialog = admin.getByRole("dialog", { name: "Reset user password" });
+  await admin.setViewportSize({ width: 375, height: 720 });
+  await capture(admin, "password-reset");
+  assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  const nextPassword = token();
+  await dialog.getByLabel("Your administrator password").fill(password);
+  await dialog.getByLabel("New user password").fill(nextPassword);
+  await dialog.getByLabel("Repeat new password").fill(token());
+  const reset = dialog.getByRole("button", { name: "Reset and sign out devices" });
+  await reset.click();
+  await dialog.getByText("The new passwords do not match.").waitFor();
+  await dialog.getByLabel("Repeat new password").fill(nextPassword);
+  await reset.click();
+  await admin.getByText(/Password reset for viewer/).waitFor();
+  await first.reload();
+  await first.getByText("Welcome back", { exact: true }).waitFor();
+  await first.getByLabel("Username").fill("viewer");
+  await first.getByLabel("Password", { exact: true }).fill(nextPassword);
+  await first.getByRole("button", { name: "Sign in", exact: true }).click();
+  await first.getByText("Test pattern", { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Verified administrator setup, account policy, import, filtering, favorites, HLS and WebM decode and resume across two browser profiles.",
+    "Verified administrator setup, account policy, import, filtering, favorites, HLS and WebM decode and resume across two browser profiles, password reset and sign-in after revocation.",
   );
 } finally {
   await browser.close();

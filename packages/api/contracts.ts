@@ -5,6 +5,10 @@ export const credentials = z.strictObject({
   username: z.string().regex(/^[a-zA-Z0-9_.-]{3,48}$/),
   password: z.string().min(12).max(256),
 });
+export const passwordReset = z.strictObject({
+  adminPassword: credentials.shape.password,
+  newPassword: credentials.shape.password,
+});
 export const setup = credentials.extend({ code: z.string().max(256).optional() });
 export const policy = z.strictObject({ canImport: z.boolean(), disabled: z.boolean() });
 export const favorite = z.strictObject({ favorite: z.boolean() });

@@ -163,9 +163,50 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     },
   );
   await app.close();
-  app = await createApp(await connect(join(dir, "database"), url), { key, code });
+  const reopened = await connect(join(dir, "database"), url);
+  app = await createApp(reopened, { key, code });
   const again = await auth(credentials);
   assert.equal((await api("GET", media, 200, again)).json().seconds, 10);
   await api("POST", "playlist", 403, again, playlist);
   assert.equal((await api("GET", "me", 200, again)).json().theme, "light");
+  await t.test(
+    "password reset reauthenticates the owner and revokes devices and pairing codes",
+    async () => {
+      const endpoint = `${policy}/password`;
+      const reset = { adminPassword: admin.password, newPassword: token() };
+      const paired = await auth(credentials);
+      const pending = (await api("POST", "pairing", 200, again)).json();
+      const adminId = (await api("GET", "me", 200, owner)).json().id;
+      await api("PUT", endpoint, 401, "", reset);
+      await api("PUT", endpoint, 403, again, reset);
+      await api("PUT", endpoint, 400, owner, { ...reset, newPassword: "short" });
+      await api("PUT", endpoint, 400, owner, { ...reset, newPassword: admin.password });
+      await api("PUT", endpoint, 403, owner, { ...reset, adminPassword: token() });
+      await api("PUT", `users/${adminId}/password`, 404, owner, reset);
+      await api("GET", "me", 200, again);
+      // Finish a real reset after login verifies the old password, before session issuance.
+      const query = reopened.query;
+      let resetCompleted = false;
+      reopened.query = async (sql, params) => {
+        if (sql.includes("INSERT INTO sessions")) {
+          reopened.query = query;
+          await api("PUT", endpoint, 204, owner, reset);
+          resetCompleted = true;
+        }
+        return query(sql, params);
+      };
+      await api("POST", "login", 401, "", credentials);
+      assert.ok(resetCompleted);
+      await api("GET", "me", 401, again);
+      await api("GET", "me", 401, paired);
+      await api("POST", "pairing/redeem", 401, "", pending);
+      await api("POST", "login", 401, "", credentials);
+      const replacement = await auth({ ...credentials, password: reset.newPassword });
+      assert.equal((await api("GET", media, 200, replacement)).json().seconds, 10);
+      const audit = await api("GET", "audit", 200, owner);
+      assert.equal(audit.json()[0].action, "password_reset");
+      assert.equal(audit.json()[0].username, user.username);
+      assert.ok(!audit.body.includes(reset.newPassword) && !audit.body.includes(admin.password));
+    },
+  );
 });

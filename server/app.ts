@@ -115,14 +115,19 @@ export async function createApp(
       return issue(req, reply, user);
     },
   );
-  async function issue(req: FastifyRequest, reply: FastifyReply, user: Account) {
+  async function issue(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    user: Account & { password: string },
+  ) {
     const value = token();
     const device = req.headers["user-agent"]?.slice(0, 160) || "Unknown device";
     await db.query("DELETE FROM sessions WHERE expires<=now()");
+    // Serialize issuance with resets and check the hash again after password verification.
     const created = await db.query(
       `INSERT INTO sessions(digest,account,expires,device)
-    SELECT $1,id,now()+interval '12 hours',$3 FROM accounts WHERE id=$2 AND NOT disabled RETURNING id`,
-      [digest(value), user.id, device],
+    SELECT $1,id,now()+interval '12 hours',$3 FROM accounts WHERE id=$2 AND NOT disabled AND password=$4 FOR SHARE RETURNING id`,
+      [digest(value), user.id, device, user.password],
     );
     if (!created.length) throw new Failure(401, "Account unavailable");
     reply.setCookie("nuvora", value, {
@@ -158,11 +163,11 @@ export async function createApp(
     { config: authLimit, schema: body(contract.pairing) },
     async (req, reply) => {
       const code = contract.pairing.parse(req.body).code.toUpperCase();
-      const [user] = await db.query<Account>(
+      const [user] = await db.query<Account & { password: string }>(
         `DELETE FROM pairing p USING sessions s,accounts a
       WHERE p.digest=$1 AND p.issuer=s.id AND s.account=a.id AND NOT a.disabled
       AND s.expires>now() AND p.expires>now()
-      RETURNING a.${accountFields}`,
+      RETURNING a.${accountFields},a.password`,
         [digest(code)],
       );
       if (!user) throw new Failure(401, "Invalid or expired pairing code");
@@ -221,6 +226,44 @@ export async function createApp(
         ]);
         return account;
       });
+    },
+  );
+  app.put(
+    "/api/users/:id/password",
+    { schema: { params, ...body(contract.passwordReset) }, config: authLimit },
+    async (req, reply) => {
+      const actor = await current(req, true);
+      const { adminPassword, newPassword } = contract.passwordReset.parse(req.body);
+      const [owner] = await db.query<{ password: string }>(
+        "SELECT password FROM accounts WHERE id=$1 AND admin",
+        [actor.id],
+      );
+      if (!owner || !(await matches(adminPassword, owner.password)))
+        throw new Failure(403, "Check your administrator password");
+      if (adminPassword === newPassword)
+        throw new Failure(400, "Choose a password different from the administrator password");
+      const secret = await hash(newPassword);
+      const target = itemId(req);
+      await db.transaction(async (q) => {
+        const [active] = await q(
+          `SELECT 1 FROM accounts a JOIN sessions s ON a.id=s.account
+          WHERE a.id=$1 AND a.admin AND NOT a.disabled AND a.password=$2
+          AND s.digest=$3 AND s.expires>now() FOR SHARE`,
+          [actor.id, owner.password, session(req)],
+        );
+        if (!active) throw new Failure(401, "Sign in to continue");
+        const [updated] = await q(
+          "UPDATE accounts SET password=$1 WHERE id=$2 AND NOT admin RETURNING id",
+          [secret, target],
+        );
+        if (!updated) throw new Failure(404, "User not found");
+        await q("DELETE FROM sessions WHERE account=$1", [target]);
+        await q("INSERT INTO audit(actor,action,subject) VALUES($1,'password_reset',$2)", [
+          actor.id,
+          target,
+        ]);
+      });
+      return reply.code(204).send();
     },
   );
   app.get("/api/users", async (req) => {

@@ -13,3 +13,4 @@
 - Added the Kotlin HTTPS client, encrypted session storage and an Android contract test against Nuvora Server.
 - Connected Android phone and TV screens to pairing, library search, favorites, managed themes and revision-aware playback progress.
 - Added streamed Android M3U uploads with permission checks, destination confirmation and cancellation.
+- Added audited Dashboard password resets for regular users with administrator verification and device sign-out.

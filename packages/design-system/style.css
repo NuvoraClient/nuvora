@@ -388,6 +388,9 @@ dialog {
   width: min(92vw, 540px);
   padding: 24px;
 }
+dialog h2 {
+  overflow-wrap: anywhere;
+}
 dialog::backdrop {
   background: color-mix(in srgb, var(--bg) 80%, transparent);
 }

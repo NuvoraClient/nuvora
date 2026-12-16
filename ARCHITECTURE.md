@@ -14,6 +14,8 @@ Use [PostgreSQL 18](https://www.postgresql.org/support/versioning/) for deployed
 
 Stream M3U input into bounded batches. Deduplicate within an owner, retain existing entries on partial failure, and page results by stable key. Never fetch playlist URLs on the server. Reveal the selected stream only to its owner at playback. Encrypt source addresses at rest and keep secrets out of logs. Reject stale progress writes by revision. Settings precedence from lowest to highest is application, server, group, user, device, enforced policy.
 
+Reset a member password, revoke sessions and write the audit event in one transaction. Cascading deletes invalidate pairing codes. Login and pairing recheck the account hash under a [shared row lock](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS) during session creation. This prevents a login verified before the reset from creating a usable session afterward.
+
 ## Playback adapters
 
 Use browser video with optional HLS support for the first connected client. Choose mpv for desktop direct play and evaluate packaging and licenses before distribution. Target SwiftUI with [AVPlayer](https://developer.apple.com/documentation/avfoundation/avplayer) on Apple devices and Kotlin with [Media3](https://developer.android.com/media/media3/exoplayer/supported-formats) on Android and Fire TV. Native clients consume the HTTP contract. Share test vectors for offline implementations. Native focus, remote input and device decoding need hardware checks. Browser success cannot certify TV playback.

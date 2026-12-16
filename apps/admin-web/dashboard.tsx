@@ -3,6 +3,7 @@ import type { Account } from "../../core/media.ts";
 import { themeNames, themes } from "../../core/settings.ts";
 import { api, message } from "../../packages/api/client.ts";
 import { Credentials } from "../web/credentials.tsx";
+import { PasswordReset } from "./password-reset.tsx";
 
 type User = Account & { disabled: boolean };
 export function Dashboard() {
@@ -77,6 +78,7 @@ export function Dashboard() {
                       ))}
                     </select>
                   </label>
+                  <PasswordReset user={user} disabled={busy} />
                   <button
                     type="button"
                     disabled={busy}

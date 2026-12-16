@@ -52,7 +52,13 @@ The Android system picker supplies a single content URI. The client confirms the
 
 The debug build and ten JVM tests passed. Lint had zero errors and ten version advisories. The separate HTTPS test confirmed denial before file access, rejected an HLS manifest and processed 53 titles with one skipped entry in a multi-chunk upload. Bounded copy and cancellation were tested in isolation. All 18 repository tests and Chrome checks passed. Check the real system picker and interruptions on hardware.
 
+## Phase 2 · Member password reset
+
+The Dashboard now requires administrator reauthentication to reset a regular user’s password. The reset clears device sessions and pending pairing codes, preserves the library and records an audit event. No migration was required.
+
+All 19 repository tests passed. Nine server checks passed on disposable PostgreSQL 18.7 and the embedded engine, including a login interrupted between password verification and session creation. Chrome verified mismatch validation, reset, forced sign-in and library access with the replacement password. Reviewed 375 and 1280 pixel views. The Android HTTPS contract test passed against the updated server.
+
 ## Resume here
 
-1. Continue Phase 2 with administrator password resets for regular users, session invalidation and audit events. Then tackle recovery, refresh rotation and settings precedence. Add migration, permission and browser tests with each change. Keep configuration import and export unavailable to regular managed users.
+1. Continue Phase 2 with owner recovery under local server control. Test recovery against both databases, including session invalidation and preservation of encrypted media. Then tackle refresh rotation and settings precedence. Add migration, permission and browser tests with each change. Keep configuration import and export unavailable to regular managed users.
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).
