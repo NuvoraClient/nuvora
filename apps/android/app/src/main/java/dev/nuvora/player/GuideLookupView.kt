@@ -90,6 +90,9 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
                 ellipsize = TextUtils.TruncateAt.END
             }, gap = 12)
             if (!search && wide) addView(all)
+            if (!search) addView(button(context.getString(R.string.hidden), click = model::openHidden).apply {
+                isEnabled = !state.loading
+            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) })
         }, 0)
         if (!search) stack(row().apply {
             if (!wide) flex(all)

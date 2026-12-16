@@ -157,3 +157,13 @@ Server migration 19 supports personal labels for live streams. Both operations r
 Success returns 204 and advances the label revision. Reload after editing. Malformed input returns 400. A missing, inaccessible or non-live channel returns 404. On 409, fetch the current label. A changed revision requires review. If unchanged, the number belongs to another stream in the account.
 
 Home, library and guide responses use the effective title, such as `718 · Evening news`. Programme search uses the same label for `channel`. Library queries also match the provider title. The label revision is separate from the progress revision.
+
+### Hidden live channels and provider groups
+
+Migration 20 adds account-scoped display preferences. All three routes require authentication. Playlist import permission is independent. Use these operations with IDs from the guide.
+
+- `POST /guide/hidden` with `{"media":42,"playlist":7}` hides that stream in all live sources. Omit `playlist` when selecting from the global guide. To hide a provider category instead, include `"group":"News"`. An empty string selects ungrouped channels. The group must match the selected live entry in the reviewed source.
+- `GET /guide/hidden` returns `{"items":[{"id":13,"media":null,"name":"News"},{"id":12,"media":42,"name":"718 · Evening News"}],"more":false}`. A null media ID identifies a group. Channel names reflect the label at hide time. Pages contain up to 50 entries, newest first. Pass `?before=12` using the last entry ID to read older rows.
+- `DELETE /guide/hidden/13` restores that entry. Use its hidden entry ID, distinct from the channel ID. Restoring one entry leaves other filters in effect.
+
+Writes return 204. Invalid input returns 400. An unavailable source or missing entry returns 404. Duplicate hides and a changed category return 409. Reload before retrying. Hiding affects browsing queries only. It grants no permissions and provides no playback restrictions.

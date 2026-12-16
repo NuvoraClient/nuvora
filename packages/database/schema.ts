@@ -175,4 +175,12 @@ CREATE INDEX channel_memberships ON channel_group_members(media);`,
     ADD COLUMN channel_version integer NOT NULL DEFAULT 0 CHECK(channel_version >= 0);
 CREATE UNIQUE INDEX assigned_numbers ON media(owner,channel_number) WHERE channel_number IS NOT NULL;
 CREATE INDEX edited_channels ON media(owner,id) WHERE channel_name IS NOT NULL OR channel_number IS NOT NULL;`,
+  `CREATE TABLE hidden_channels(
+ id serial PRIMARY KEY,
+ owner integer NOT NULL REFERENCES accounts ON DELETE CASCADE,
+ media integer UNIQUE REFERENCES media ON DELETE CASCADE,
+ name text NOT NULL
+);
+CREATE UNIQUE INDEX hidden_provider_group ON hidden_channels(owner,name) WHERE media IS NULL;
+CREATE INDEX hidden_page ON hidden_channels(owner,id);`,
 ];

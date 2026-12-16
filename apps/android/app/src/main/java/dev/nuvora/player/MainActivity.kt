@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
                 is Screen.Home -> if (model.standalone) model.exitLocal() else finish()
                 is Screen.PlaylistOrder -> model.cancelPlaylistOrder()
                 is Screen.ChannelGroups -> model.leaveChannelGroups()
+                is Screen.Hidden -> model.leaveHidden()
                 is Screen.ChannelEditor -> model.cancelChannelEdit()
                 is Screen.GuideEditor -> model.cancelGuideEdit()
                 is Screen.GuideLookup -> model.leaveLookup()
@@ -168,6 +169,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Issuing -> state.previous.member.theme
             is Screen.Home -> state.member.theme
             is Screen.ChannelGroups -> state.guide.member.theme
+            is Screen.Hidden -> state.guide.member.theme
             is Screen.ChannelEditor -> state.guide.member.theme
             is Screen.GuideEditor -> state.guide.member.theme
             is Screen.GuideLookup -> state.guide.member.theme
@@ -186,6 +188,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Home -> screens.home(state, design)
             is Screen.Timeline -> screens.timeline(state, design)
             is Screen.ChannelGroups -> screens.channelGroups(state, design)
+            is Screen.Hidden -> hiddenView(design, state, model)
             is Screen.ChannelEditor -> channelEditorView(design, state, model)
             is Screen.GuideEditor -> guideEditorView(design, state, model)
             is Screen.GuideLookup -> guideLookupView(design, state, model)

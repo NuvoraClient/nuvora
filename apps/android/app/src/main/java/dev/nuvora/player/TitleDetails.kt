@@ -19,7 +19,7 @@ internal fun Design.guideTime(show: Programme, now: Long, includeEnd: Boolean = 
 
 internal fun titleDetails(
     design: Design, item: Title, model: LibraryModel, close: () -> Unit, selectedTime: Long? = null,
-    editGuide: Boolean = false, reminder: Pair<Int, () -> Unit>? = null
+    editGuide: Boolean = false, hide: (() -> Unit)? = null, reminder: Pair<Int, () -> Unit>? = null
 ): ScrollView = with(design) {
     val resume = item.canResume && item.seconds > 0
     val position = DateUtils.formatElapsedTime(item.seconds.toLong())
@@ -100,6 +100,10 @@ internal fun titleDetails(
             stack(button(context.getString(R.string.edit_channel)) {
                 close()
                 model.editChannel(item)
+            })
+            if (hide != null) stack(button(context.getString(R.string.hide_menu)) {
+                close()
+                hide()
             })
         }
         stack(button(context.getString(R.string.back), click = close).apply {

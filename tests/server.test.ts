@@ -590,6 +590,84 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   );
 
   await t.test(
+    "hidden live channels and provider groups survive refresh and restore independently",
+    async () => {
+      const source = (count: number) =>
+        Array.from(
+          { length: count },
+          (_, i) =>
+            `#EXTINF:-1 tvg-id="c${i}" group-title="Coast",Coastal ${i}\nhttps://media.invalid/coast/${i}`,
+        ).join("\n");
+      const stage = async (count: number) =>
+        (await api("POST", "playlist-uploads", 200, client, source(count))).json().upload;
+      const playlist = (
+        await api("POST", "playlists", 200, client, { name: "TV", upload: await stage(52) })
+      ).json().id;
+      const path = "guide/hidden";
+      const hidden = async (suffix = "") => (await api("GET", path + suffix, 200, second)).json();
+      const page = async () =>
+        (await api("GET", `guide?start=0&playlist=${playlist}`, 200, second)).json().items;
+      const [first, other] = await page();
+      const request = { media: first.id, playlist };
+      await api("GET", path, 401);
+      await api("GET", `${path}?before=0`, 400, client);
+      await api("POST", path, 400, client, { ...request, owner: user.id });
+      await api("POST", path, 404, owner, request);
+      await api("POST", path, 409, client, { ...request, group: "Moved" });
+      await api("PUT", `media/${first.id}/favorite`, 200, client, { favorite: true });
+      await api("POST", path, 204, client, request);
+      await api("POST", path, 409, second, request);
+      const [entry] = (await hidden()).items;
+      assert.deepEqual(entry, { id: entry.id, media: first.id, name: first.title });
+      assert.deepEqual((await api("GET", path, 200, owner)).json().items, []);
+      await api("DELETE", `${path}/${entry.id}`, 404, owner);
+      assert.equal((await page())[0].id, other.id);
+      await api("POST", path, 204, second, { media: other.id, group: "Coast" });
+      await api("PUT", `playlists/${playlist}`, 200, client, {
+        revision: 1,
+        upload: await stage(53),
+      });
+      assert.deepEqual(await page(), []);
+      assert.deepEqual((await api("GET", "library?q=Coastal", 200, client)).json().items, []);
+      assert.deepEqual(
+        (await api("GET", `guide/groups?playlist=${playlist}`, 200, client)).json().groups,
+        [],
+      );
+      const shelves = (await api("GET", "home", 200, client)).json();
+      for (const rows of [shelves.recent, shelves.favorites])
+        assert.ok(rows.every((r: { title: string }) => !r.title.startsWith("Coastal")));
+      const [group] = (await hidden()).items;
+      assert.equal(group.media, null);
+      assert.equal(group.name, "Coast");
+      const restored = await Promise.all(
+        [client, second].map((cookie) =>
+          app.inject({
+            method: "DELETE",
+            url: `/api/${path}/${group.id}`,
+            headers: { cookie, "x-nuvora": "1" },
+          }),
+        ),
+      );
+      assert.deepEqual(restored.map((r) => r.statusCode).sort(), [204, 404]);
+      assert.equal((await page())[0].id, other.id);
+      await api("DELETE", `${path}/${entry.id}`, 204, client);
+      assert.equal((await page())[0].favorite, true);
+      const titles = (await api("GET", `library?playlist=${playlist}`, 200, client)).json().items;
+      for (const row of titles) await api("POST", path, 204, client, { media: row.id });
+      await api("DELETE", `${path}/${entry.id}`, 404, second);
+      await api("POST", path, 204, client, { media: (await page())[0].id });
+      const result = await hidden();
+      assert.equal(result.items.length, 50);
+      assert.equal(result.more, true);
+      const last = await hidden(`?before=${result.items[49].id}`);
+      assert.equal(last.items[0].media, first.id);
+      assert.equal(last.more, false);
+      await api("DELETE", `playlists/${playlist}`, 200, client, { revision: 2 });
+      assert.deepEqual((await hidden()).items, []);
+    },
+  );
+
+  await t.test(
     "custom guide filters intersect provider labels, favorites and playlists through refresh",
     async () => {
       const source =
@@ -650,6 +728,20 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
         (await api("GET", `guide/groups?playlist=${tv}`, 200, client)).json().groups,
         ["News"],
       );
+      await api("POST", "guide/hidden", 404, client, { media: channel });
+      for (const extra of [{ group: "News" }, {}]) {
+        await api("POST", "guide/hidden", 204, client, { playlist: tv, media: channel, ...extra });
+        assert.deepEqual(await search(both), []);
+        assert.deepEqual((await page(both)).items, []);
+        assert.equal((await page(`${both}&after=${channel}`)).previous, null);
+        assert.equal(
+          (await api("GET", `library?playlist=${film}`, 200, client)).json().items[0].id,
+          channel,
+        );
+        const [row] = (await api("GET", "guide/hidden", 200, second)).json().items;
+        await api("DELETE", `guide/hidden/${row.id}`, 204, second);
+        assert.equal((await search(both))[0].id, channel);
+      }
       const foreign = (await api("POST", "channel-groups", 200, owner, { name })).json().id;
       for (const custom of [foreign, 2147483647]) {
         const invisible = `playlist=${tv}&customGroup=${custom}`;
@@ -1080,6 +1172,9 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     await api("PUT", policy, 200, owner, { canImport: false, disabled: false });
     await api("GET", "playlists", 403, client);
     const live = (await api("GET", "guide?start=0", 200, client)).json().items[0].id;
+    await api("POST", "guide/hidden", 204, client, { media: live });
+    const [hidden] = (await api("GET", "guide/hidden", 200, client)).json().items;
+    await api("DELETE", `guide/hidden/${hidden.id}`, 204, client);
     await api("PUT", `media/${live}/channel`, 204, client, {
       name: "My station",
       number: null,

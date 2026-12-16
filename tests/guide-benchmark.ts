@@ -84,7 +84,34 @@ try {
   assert.equal(broad.json().items[0].id, 51);
   assert.equal(broad.json().items[49].id, 100);
   assert.equal(broad.json().more, true);
+  // Exclude alternating channels before both forward and reverse paging.
+  await db.query(`INSERT INTO hidden_channels(owner,media,name)
+    SELECT owner,id,title FROM media WHERE id%2=1`);
+  const filteredStart = performance.now();
+  const filtered = await app.inject({
+    url: `/api/guide?start=${start}&after=100`,
+    headers: { cookie: `nuvora=${session}` },
+  });
+  const filteredMs = performance.now() - filteredStart;
+  assert.equal(filtered.statusCode, 200);
+  assert.equal(filtered.json().previous, 76);
+  assert.equal(filtered.json().next, 124);
+  assert.deepEqual(
+    filtered.json().items.map((item: { id: number }) => item.id),
+    Array.from({ length: 12 }, (_, i) => 102 + i * 2),
+  );
+  await db.query("INSERT INTO hidden_channels(owner,name) VALUES(1,'Demo')");
+  const hiddenStart = performance.now();
+  const none = await app.inject({
+    url: "/api/guide/search?q=Show%20450",
+    headers: { cookie: `nuvora=${session}` },
+  });
+  const hiddenSearchMs = performance.now() - hiddenStart;
+  assert.equal(none.statusCode, 200);
+  assert.deepEqual(none.json().items, []);
   console.log({
+    filteredMs,
+    hiddenSearchMs,
     channels: count,
     programmes: count * 504,
     medianMs: samples[24],

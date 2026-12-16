@@ -176,6 +176,14 @@ Private preferences hold up to 100 reminders per installation. Each stores a ran
 
 One inexact wakeup targets the earliest alert or expiry. Boot and app replacement rearm the queue. While visible, the app checks for due reminders every ten seconds. An alert carries an opaque ID and displays the saved time. The receiver makes no account requests. Opening a reminder checks membership and reads a fresh guide window on the existing library connection. A changed channel, title or time invalidates the reminder. The guide never starts playback from a notification.
 
+## Hidden live channels and provider groups
+
+Server migration 20 and Android SQLite schema 9 store one row per hidden stream or provider category. A media ID means an individual channel. Its saved name records the label shown when it was hidden, even if a refresh changes the provider title. A null media ID denotes an exact category name, including the empty string. Individual entries disappear on final media deletion. Group entries survive temporary or permanent gaps in the catalog.
+
+The account lock or SQLite write transaction protects live source validation and category comparison against playlist changes. Unique indexes reject duplicate entries. Restore deletes the reviewed ID only. New entries receive fresh IDs, so a stale restore cannot undo a later hide. The review list pages by descending ID.
+
+Browsing queries apply both exclusions before ordering, cursor checks and limits. They use the displayed source’s category and kind. This keeps movies visible even if a second playlist treats the same URL as a hidden live stream. The source availability flag, playback checks and reminder queue remain independent of display preferences.
+
 ## Personal channel names and numbers
 
 A label belongs to a media ID within one library. Server migration 19 adds three fields on media. SQLite schema 8 stores an optional row keyed by media ID and removes it on final deletion. Provider titles remain in media and playlist items. Only live projections apply the personal name and number, including when a shared URL is a movie in another source. The channel number is unique within an account or standalone library. Ordering and programme cursors continue to use media IDs.

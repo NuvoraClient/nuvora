@@ -4,6 +4,7 @@ import type { Database } from "../packages/database/index.ts";
 import { channelGroupFilter } from "./channel-groups.ts";
 import { channelTitle } from "./channel-labels.ts";
 import { Failure } from "./failure.ts";
+import { shownChannels } from "./hidden-channels.ts";
 import { lockLibrary } from "./library.ts";
 import { token } from "./security.ts";
 
@@ -262,7 +263,7 @@ export async function guideGroups(
     `
     SELECT DISTINCT ${category} AS name FROM ${source}
     WHERE m.owner=$1 AND m.visible AND ${scoped ? "i" : "m"}.kind='live'
-    ${scope.favorites ? "AND m.favorite" : ""} ${after}
+    AND ${shownChannels(scoped ? "i." : "m.", "m.")} ${scope.favorites ? "AND m.favorite" : ""} ${after}
     ORDER BY name LIMIT 51`,
     values,
   );
@@ -304,7 +305,7 @@ export async function searchGuide(
       JOIN media m ON m.id=i.media AND m.owner=p.owner
       LEFT JOIN guide_settings s ON s.playlist=i.playlist AND s.media=i.media
       WHERE p.owner=$1 AND p.enabled AND m.visible AND i.kind='live'
-        AND ${source} ${scope.favorites ? "AND m.favorite" : ""} ${group} ${personal}
+        AND ${source} AND ${shownChannels(scoped ? "i." : "m.", "m.")} ${scope.favorites ? "AND m.favorite" : ""} ${group} ${personal}
       ORDER BY m.id,p.quick DESC,p.id
     )
     SELECT c.id,c.channel,g.title,(g.starts+c.delta)::float8 AS start,(g.ends+c.delta)::float8 AS stop

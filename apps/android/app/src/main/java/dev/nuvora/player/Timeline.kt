@@ -154,8 +154,16 @@ internal fun timelineView(
                 else -> R.string.guide_empty
             }
             flex(text(context.getString(empty)).apply { gravity = Gravity.CENTER })
-            val target = if (pos.custom != null && !pos.favorites) group else favorites
-            if (tv) target.post { target.requestFocus() }
+            val hidden = button(context.getString(R.string.hidden_entries), click = model::openHidden)
+            stack(hidden)
+            val target = when {
+                state.notice == R.string.channel_hidden || state.notice == R.string.group_hidden -> hidden
+                pos.custom != null && !pos.favorites -> group
+                else -> favorites
+            }
+            if (tv) target.post {
+                if (target.isInTouchMode) target.requestFocusFromTouch() else target.requestFocus()
+            }
         } else {
             stack(heading, if (compact) 4 else 12)
             stack(info, 2)

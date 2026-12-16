@@ -26,7 +26,13 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
+internal fun removeHiddenChannels(db: SQLiteDatabase) {
+    db.execSQL("DROP TRIGGER delete_hidden_channel")
+    db.execSQL("DROP TABLE hidden_channels")
+}
+
 internal fun removeChannelLabels(db: SQLiteDatabase) {
+    removeHiddenChannels(db)
     db.execSQL("DROP TRIGGER delete_channel_label")
     db.execSQL("DROP TRIGGER replace_title")
     db.execSQL("DROP TABLE channel_labels")
@@ -284,7 +290,7 @@ class LocalLibraryTest {
         val moved = listOf(original.last(), original.first(), original[1])
         library().use { local ->
             assertEquals(original, local.playlists())
-            assertEquals(8, local.readableDatabase.version)
+            assertEquals(9, local.readableDatabase.version)
             local.reorderPlaylists(original.map { it.id }, moved.map { it.id })
         }
         library().use { local ->
@@ -508,6 +514,12 @@ class LocalLibraryTest {
             assertEquals(count, local.library(Filter("live", "Mountain")).items.single().id)
             assertEquals(count, local.library(Filter("live", "918273")).items.single().id)
             println("Personal name and number searches in $count titles: ${(System.nanoTime() - search)/1000000} ms")
+            local.hideChannel(count)
+            val hide = System.nanoTime()
+            assertTrue(local.timeline(filter).items.isEmpty())
+            assertTrue(local.library(Filter("live", "Mountain")).items.isEmpty())
+            assertEquals(count, local.hiddenEntries().items.single().media)
+            println("Hidden group member, search and review in $count titles: ${(System.nanoTime() - hide)/1000000} ms")
             println("Local titles $count, import ${(imported - start)/1000000} ms, Home and search ${(read - imported)/1000000} ms")
         }
     }

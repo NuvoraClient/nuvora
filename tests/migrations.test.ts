@@ -73,6 +73,9 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
     await db.query(
       "UPDATE media SET channel_name='Weekend',channel_number=718,channel_version=1 WHERE id=2",
     );
+    await db.query(
+      "INSERT INTO hidden_channels(owner,media,name) VALUES(1,2,'718 · Weekend'),(1,NULL,'')",
+    );
     await db.query("UPDATE playlists SET display_position=1");
   } finally {
     await db.close();
@@ -98,6 +101,10 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
         },
       ],
     );
+    assert.deepEqual(await reopened.query("SELECT media,name FROM hidden_channels ORDER BY id"), [
+      { media: 2, name: "718 · Weekend" },
+      { media: null, name: "" },
+    ]);
     await reopened.query("INSERT INTO migrations VALUES (999)");
   } finally {
     await reopened.close();

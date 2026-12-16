@@ -344,6 +344,7 @@ class TvSmoke : Instrumentation() {
         reminder("Weather", 3)
         customGroups(4)
         editChannel(5)
+        hideAndRestore(6, wholeGroup = true)
         key(KeyEvent.KEYCODE_BACK)
         await("back to sources") { model.screen.value is Screen.Playlists }
         val updated = (model.screen.value as Screen.Playlists).rows.first { it.id == saved.id }
@@ -372,6 +373,41 @@ class TvSmoke : Instrumentation() {
             val current = model.screen.value as? Screen.Timeline
             current?.position?.custom == original.position.custom && current?.page?.items?.singleOrNull() ==
                 channel.copy(title = "718 · Local highlights") && activity.currentFocus is GuideGrid
+        }
+    }
+
+    private fun hideAndRestore(steps: Int, wholeGroup: Boolean) {
+        val original = model.screen.value as Screen.Timeline
+        val channel = original.page.items.single()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("channel menu for hiding") { !activity.hasWindowFocus() }
+        repeat(steps) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("hide options") {
+            uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(activity.getString(R.string.hide_channel))
+                ?.isNotEmpty() == true
+        }
+        if (wholeGroup) key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("hidden entry leaves an empty filtered guide") {
+            (model.screen.value as? Screen.Timeline)?.page?.items?.isEmpty() == true
+        }
+        select(R.string.hidden_entries)
+        await("review hidden entry") {
+            val entry = (model.screen.value as? Screen.Hidden)?.page?.items?.singleOrNull()
+            entry != null && activity.currentFocus is ListView &&
+                if (wholeGroup) entry.media == null && entry.name == channel.group
+                else entry.media == channel.id && entry.name == channel.title
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("restored from hidden list") {
+            (model.screen.value as? Screen.Hidden)?.notice == R.string.entry_restored
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("restored channel keeps label, listings and group filter") {
+            val current = model.screen.value as? Screen.Timeline
+            current?.page?.items?.singleOrNull() == channel && current.position.custom == original.position.custom &&
+                activity.currentFocus is GuideGrid
         }
     }
 
@@ -526,6 +562,7 @@ class TvSmoke : Instrumentation() {
         reminder("Bulletin", 2)
         customGroups(3)
         editChannel(4)
+        hideAndRestore(5, wholeGroup = false)
         ui { model.playlists() }
         await("connected playlist") { model.screen.value is Screen.Playlists }
         val station = (model.screen.value as Screen.Playlists).rows.single()

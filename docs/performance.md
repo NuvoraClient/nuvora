@@ -26,6 +26,8 @@ With search indexes, reverse paging and the channel settings lookup, one Postgre
 
 The benchmark also searches for ten two-word titles matching 4,000 listings each, with a group filter. The median was 19.35 ms and the slowest request took 24.19 ms. A second-page query matching all 2,016,000 titles took 544 ms. This dataset used automatic IDs and zero offsets. A previous plan underestimated the channel count after bulk import and repeatedly scanned the same title index, taking 48 seconds for a targeted search. The server discourages nested loops only inside the search transaction.
 
+The same PostgreSQL benchmark now hides every other channel and checks the next and previous cursors and every visible ID. One such page took 3.30 ms. After hiding the remaining provider group, a targeted programme search returned no matches in 2.89 ms. The unfiltered grid p95 for this run was 5.57 ms. These are workstation measurements with synthetic data.
+
 For a separate standalone measurement run `NUVORA_LOCAL_BENCH=1 ./gradlew :app:testDebugUnitTest --tests '*GuideTest' --rerun-tasks` from `apps/android`. Under Robolectric, one run imported and indexed 100,000 minute-long listings in 1,376 ms. Across 50 windows for that single channel, each returning the 48-listing limit, SQLite took 0.85 ms at p95. A prefix query for the final title took 0.68 ms. This measures the host test environment. Repeat on physical devices before drawing conclusions about touch or remote latency.
 
 ## Android TV launch

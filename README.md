@@ -106,6 +106,16 @@ Open **TV guide**, select a channel and choose **Edit channel**. Enter a name, a
 - The same stream shares one label across playlists. Disabling a source preserves its labels and reserves its numbers. Removing the stream from its last source clears the label. Reset shows the latest provider name, including changes made during refresh.
 - Standalone changes stay on this device. Connected changes follow your account and require Nuvora Server migration 19. Members can edit labels with imports disabled. If another device edits the same channel, review the new values before saving.
 
+### Hide or restore channels and groups
+
+In **TV guide**, select a channel and choose **Hide…**. Choose **Hide this channel** to hide the same stream across playlists or select its provider group to hide all live channels with that exact group name. **Ungrouped** matches the empty category. A playlist’s own guide uses that playlist’s categories. The combined guide uses the library’s preferred source.
+
+Open **All groups** (or the active filter) and choose **Hidden**. Select a row to restore it. An empty guide also offers **Hidden channels and groups** directly. Channel and group choices are independent. If both apply, restore both.
+
+Hidden channels disappear from Home, Library, favorites, the guide and searches. Your favorites, viewing history, custom labels and group memberships stay saved. Hiding is a display preference. It does not restrict access, stop playback or cancel scheduled alerts.
+
+Refreshing a playlist preserves hidden streams and hides new channels in matching groups. Removing the last copy of a stream drops its individual entry. Group choices persist until restored. Standalone choices stay on this device. Connected choices follow your account and require Nuvora Server migration 20.
+
 ### Set a programme reminder
 
 In **TV guide**, open a future listing and choose **Remind me 5 min before**. Allow notifications when prompted. If the programme starts in less than five minutes, the alert appears immediately. Android may delay background delivery. Use the bell beside Search to see reminders for the current library on this device. Choose **Show in guide** or **Cancel reminder**. You can also cancel from the listing.

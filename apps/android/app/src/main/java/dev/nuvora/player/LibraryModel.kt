@@ -33,6 +33,11 @@ sealed interface Screen {
         val rows: List<ChannelGroup> = emptyList(), val focusId: Int? = null,
         val notice: Int? = null, val loading: Boolean = false, val saving: Boolean = false
     ) : Screen
+    data class Hidden(
+        val guide: Timeline, val fromPicker: Boolean, val page: GuidePage<HiddenEntry> = GuidePage(),
+        val cursors: List<Int> = emptyList(), val focus: Int = 0, val notice: Int? = null,
+        val loading: Boolean = false, val restoring: Boolean = false
+    ) : Screen
     data class ChannelEditor(
         val guide: Timeline, val item: Title, val label: ChannelLabel,
         val draft: ChannelDraft = ChannelDraft(label), val notice: Int? = null, val saving: Boolean = false
@@ -402,6 +407,96 @@ class LibraryModel @JvmOverloads constructor(
         val visible = state.value as? Screen.Timeline ?: return
         val api = source ?: return
         runAction(visible) { readGuidePage(api, position, visible.member) }
+    }
+
+    fun hideChannel(item: Title, wholeGroup: Boolean) {
+        val guide = state.value as? Screen.Timeline ?: return
+        val api = source ?: return
+        if (item.kind != "live" || item !in guide.page.items) return
+        val pos = guide.position
+        runAction {
+            val notice = try {
+                withContext(io) { api.hideChannel(item.id, pos.playlist, if (wholeGroup) item.group else null) }
+                if (wholeGroup) R.string.group_hidden else R.string.channel_hidden
+            } catch (e: ServerError) {
+                if (e.status != 404 && e.status != 409) throw e
+                R.string.visibility_changed
+            }
+            val target = if (wholeGroup && pos.group == item.group && notice == R.string.group_hidden)
+                pos.page(0).copy(group = null) else pos.copy()
+            readGuidePage(api, target).copy(notice = notice)
+        }
+    }
+
+    fun openHidden() {
+        val visible = state.value
+        val guide = when (visible) {
+            is Screen.GuideLookup -> if (!visible.loading && visible.query == null) visible.guide else return
+            is Screen.Timeline -> visible
+            else -> return
+        }
+        loadHidden(Screen.Hidden(guide, visible is Screen.GuideLookup))
+    }
+
+    fun pageHidden(forward: Boolean) {
+        val current = state.value as? Screen.Hidden ?: return
+        if (current.loading) return
+        val cursors = when {
+            forward && current.page.more -> current.cursors + (current.page.items.lastOrNull()?.id ?: return)
+            !forward && current.cursors.isNotEmpty() -> current.cursors.dropLast(1)
+            else -> return
+        }
+        loadHidden(current.copy(cursors = cursors, focus = 0))
+    }
+
+    fun restoreHidden(index: Int) {
+        val current = state.value as? Screen.Hidden ?: return
+        if (current.loading) return
+        val entry = current.page.items.getOrNull(index) ?: return
+        loadHidden(current.copy(focus = index), entry)
+    }
+
+    private var leaveAfterRestore = false
+
+    private fun loadHidden(request: Screen.Hidden, restore: HiddenEntry? = null) {
+        val api = source ?: return
+        leaveAfterRestore = false
+        runAction(request.copy(loading = true, restoring = restore != null, notice = null)) {
+            val result = withContext(io) {
+                val notice = if (restore == null) null else try {
+                    api.restoreHidden(restore.id)
+                    R.string.entry_restored
+                } catch (e: ServerError) {
+                    if (e.status != 404) throw e
+                    R.string.visibility_changed
+                }
+                var cursors = request.cursors
+                var page = api.hiddenEntries(cursors.lastOrNull())
+                if (page.items.isEmpty() && cursors.isNotEmpty()) {
+                    cursors = cursors.dropLast(1)
+                    page = api.hiddenEntries(cursors.lastOrNull())
+                }
+                request.copy(page = page, cursors = cursors, notice = notice)
+            }
+            if (leaveAfterRestore && result.notice == R.string.entry_restored) hiddenDestination(api, result) else result
+        }
+    }
+
+    fun leaveHidden() {
+        val current = state.value as? Screen.Hidden ?: return
+        val api = source ?: return
+        if (current.restoring) {
+            leaveAfterRestore = true
+            return
+        }
+        runAction { hiddenDestination(api, current) }
+    }
+
+    private suspend fun hiddenDestination(api: LibrarySource, current: Screen.Hidden): Screen {
+        val guide = readGuidePage(api, current.guide.position.copy())
+        if (!current.fromPicker) return guide
+        val groups = withContext(io) { api.guideGroups(guide.position.request, null) }
+        return Screen.GuideLookup(guide, groups = groups)
     }
 
     fun editChannel(item: Title) {
@@ -1204,7 +1299,7 @@ class LibraryModel @JvmOverloads constructor(
         val api = client ?: return
         val visible = state.value
         if (checking) return
-        if (visible !is Screen.ChannelEditor && visible !is Screen.ChannelGroups && visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
+        if (visible !is Screen.Hidden && visible !is Screen.ChannelEditor && visible !is Screen.ChannelGroups && visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
             visible !is Screen.PlaylistOrder && visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream
         val playbackId = stream?.playbackId
@@ -1225,6 +1320,7 @@ class LibraryModel @JvmOverloads constructor(
                     is Screen.Home -> visible.copy(member = current)
                     is Screen.Library -> visible.copy(member = current)
                     is Screen.Timeline -> visible.copy(member = current)
+                    is Screen.Hidden -> visible.copy(guide = visible.guide.copy(member = current))
                     is Screen.ChannelEditor -> visible.copy(guide = visible.guide.copy(member = current))
                     is Screen.ChannelGroups -> visible.copy(guide = visible.guide.copy(member = current))
                     is Screen.GuideLookup -> visible.copy(guide = visible.guide.copy(member = current))

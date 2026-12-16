@@ -24,7 +24,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 8), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 9), LibrarySource {
     init { setWriteAheadLoggingEnabled(true) }
     override val origin: String? = null
 
@@ -53,6 +53,7 @@ internal class LocalLibrary(
         addPlaylistOrder(db)
         createChannelGroups(db)
         createChannelLabels(db)
+        createHiddenChannels(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -63,6 +64,16 @@ internal class LocalLibrary(
         if (oldVersion < 6) addPlaylistOrder(db)
         if (oldVersion < 7) createChannelGroups(db)
         if (oldVersion < 8) createChannelLabels(db)
+        if (oldVersion < 9) createHiddenChannels(db)
+    }
+
+    private fun createHiddenChannels(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE hidden_channels(id INTEGER PRIMARY KEY AUTOINCREMENT,
+            media INTEGER UNIQUE, name TEXT NOT NULL)""")
+        db.execSQL("CREATE UNIQUE INDEX hidden_provider_group ON hidden_channels(name) WHERE media IS NULL")
+        db.execSQL("""CREATE TRIGGER delete_hidden_channel AFTER DELETE ON media BEGIN
+            DELETE FROM hidden_channels WHERE media=old.id;
+            END""")
     }
 
     private fun createChannelLabels(db: SQLiteDatabase) {
@@ -486,12 +497,52 @@ internal class LocalLibrary(
         }
     }
 
+    override fun hiddenEntries(before: Int?): GuidePage<HiddenEntry> {
+        val cursor = if (before == null) "" else "WHERE id<?"
+        val sql = "SELECT id,media,name FROM hidden_channels $cursor ORDER BY id DESC LIMIT ${GUIDE_RESULTS + 1}"
+        return readableDatabase.rawQuery(sql, listOfNotNull(before?.toString()).toTypedArray()).use { rows ->
+            val entries = buildList {
+                while (rows.moveToNext()) add(HiddenEntry(rows.getInt(0),
+                    if (rows.isNull(1)) null else rows.getInt(1), rows.getString(2)))
+            }
+            GuidePage(entries.take(GUIDE_RESULTS), entries.size > GUIDE_RESULTS)
+        }
+    }
+
+    override fun hideChannel(media: Int, playlist: Int?, group: String?) {
+        writableDatabase.transaction {
+            val sql = """SELECT title,category FROM ${mediaSource(playlist != null)}
+                WHERE visible=1 AND id=? AND kind='live'"""
+            val args = listOfNotNull(playlist?.toString(), media.toString()).toTypedArray()
+            val name = rawQuery(sql, args).use { row ->
+                if (!row.moveToFirst()) throw ServerError(404)
+                if (group != null && group != row.getString(1)) throw ServerError(409)
+                group ?: row.getString(0)
+            }
+            val values = ContentValues().apply {
+                if (group == null) put("media", media)
+                put("name", name)
+            }
+            if (insertWithOnConflict("hidden_channels", null, values, SQLiteDatabase.CONFLICT_IGNORE) == -1L)
+                throw ServerError(409)
+        }
+    }
+
+    override fun restoreHidden(id: Int) {
+        if (writableDatabase.delete("hidden_channels", "id=?", arrayOf(id.toString())) != 1)
+            throw ServerError(404)
+    }
+
+    private fun shownChannels(source: String = "", media: String = "") = """(${source}kind<>'live' OR (
+        ${media}id NOT IN (SELECT media FROM hidden_channels WHERE media IS NOT NULL)
+        AND ${source}category NOT IN (SELECT name FROM hidden_channels WHERE media IS NULL)))"""
+
     private fun query(where: String, order: String, limit: Int, args: Array<String> = emptyArray(),
                       scoped: Boolean = false, window: Long? = null): Page {
         val now = System.currentTimeMillis() / 1000
         val items = mutableListOf<Title>()
         var cursor = 0
-        val sql = "SELECT $FIELDS FROM ${mediaSource(scoped)} WHERE visible=1 AND $where ORDER BY $order LIMIT ${limit + 1}"
+        val sql = "SELECT $FIELDS FROM ${mediaSource(scoped)} WHERE visible=1 AND ${shownChannels()} AND $where ORDER BY $order LIMIT ${limit + 1}"
         readableDatabase.rawQuery(sql, args).use { rows ->
             while (rows.moveToNext()) {
                 if (items.size == limit) return Page(items, cursor)
@@ -587,7 +638,7 @@ internal class LocalLibrary(
             (if (request.group != null) " AND category=?" else "") + request.membership("id")
         val page = query("$where AND id>?", "id", GUIDE_ROWS, args, scope, request.start)
         if (request.after == 0) return page
-        val earlier = """SELECT id FROM ${mediaSource(scope)} WHERE visible=1 AND $where AND id<=?
+        val earlier = """SELECT id FROM ${mediaSource(scope)} WHERE visible=1 AND ${shownChannels()} AND $where AND id<=?
             ORDER BY id DESC LIMIT ${GUIDE_ROWS + 1}"""
         return readableDatabase.rawQuery(earlier, args).use { rows ->
             page.copy(previous = when {
@@ -603,7 +654,7 @@ internal class LocalLibrary(
         val source = mediaSource(request.playlist != null)
         val favorites = if (request.favorites) "AND favorite=1" else ""
         val cursor = if (after == null) "" else "AND category>?"
-        val sql = """SELECT DISTINCT category FROM $source WHERE visible=1 AND kind='live' $favorites $cursor
+        val sql = """SELECT DISTINCT category FROM $source WHERE visible=1 AND kind='live' AND ${shownChannels()} $favorites $cursor
             ORDER BY category LIMIT ${GUIDE_RESULTS + 1}"""
         return readableDatabase.rawQuery(sql, args).use { rows ->
             val groups = buildList { while (rows.moveToNext()) add(rows.getString(0)) }
@@ -634,7 +685,7 @@ internal class LocalLibrary(
             JOIN playlists p ON p.id=i.playlist JOIN media m ON m.id=i.media
             LEFT JOIN channel_labels l ON l.media=m.id
             WHERE programme_search MATCH ? AND p.enabled=1 AND i.kind='live' AND m.visible=1
-              AND coalesce(s.channel,i.provider)=g.channel AND $source $favorites $group${request.membership("m.id")} $cursor
+              AND ${shownChannels("$labels.", "m.")} AND coalesce(s.channel,i.provider)=g.channel AND $source $favorites $group${request.membership("m.id")} $cursor
             ORDER BY $start,m.id LIMIT ${GUIDE_RESULTS + 1}"""
         return readableDatabase.rawQuery(sql, args.toTypedArray()).use { rows ->
             val hits = buildList {

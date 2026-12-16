@@ -270,6 +270,39 @@ class ServerContractTest {
         assertEquals(ChannelLabel(channel.title, null, null, 3), api.channelLabel(channel.id, playlist))
     }
 
+    private fun checkHidden(model: LibraryModel, api: Connect) {
+        val guide = await<Screen.Timeline>(model)
+        val channel = guide.page.items.single()
+        fun hidden() = await<Screen.Hidden>(model) { !it.loading }
+        model.hideChannel(channel, true)
+        val empty = await<Screen.Timeline>(model)
+        assertTrue(empty.page.items.isEmpty())
+        assertEquals(R.string.group_hidden, empty.notice)
+        assertTrue(api.searchGuide(guide.position.request, "Forecast", null).items.isEmpty())
+        model.openHidden()
+        val group = hidden().page.items.single()
+        assertNull(group.media)
+        assertEquals(channel.group, group.name)
+        api.restoreHidden(group.id)
+        model.restoreHidden(0)
+        assertEquals(R.string.visibility_changed, hidden().notice)
+        model.leaveHidden()
+        assertEquals(channel, await<Screen.Timeline>(model).page.items.single())
+        model.hideChannel(channel, false)
+        assertTrue(await<Screen.Timeline>(model).page.items.isEmpty())
+        model.chooseGuideGroup()
+        assertTrue(await<Screen.GuideLookup>(model) { !it.loading }.groups.items.isEmpty())
+        model.openHidden()
+        assertEquals(channel.id, hidden().page.items.single().media)
+        model.restoreHidden(0)
+        model.leaveHidden()
+        val picker = await<Screen.GuideLookup>(model) { !it.loading }
+        assertEquals(channel.group, picker.groups.items.single())
+        model.leaveLookup()
+        assertEquals(channel, await<Screen.Timeline>(model).page.items.single())
+        assertTrue(api.hiddenEntries().items.isEmpty())
+    }
+
     private fun checkXtream(model: LibraryModel, origin: String, store: SessionStore) {
         model.testProvider(Xtream(origin, "wrong", "wrong"))
         assertEquals(R.string.provider_denied, await<Screen.Playlists>(model).notice)
@@ -304,6 +337,7 @@ class ServerContractTest {
         assertEquals(entry.guide, window.page.items.single().guide)
         checkChannelGroups(model, api, window)
         checkChannelLabel(model, api)
+        checkHidden(model, api)
         val context = RuntimeEnvironment.getApplication()
         shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         val reminder = Reminder(model.scope(window.member), channels.id, entry.id, entry.title, entry.guide.last())

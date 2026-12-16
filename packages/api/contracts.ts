@@ -73,6 +73,11 @@ export const group = z.strictObject({
 });
 export const deviceName = z.strictObject({ name: group.shape.name.nullable() });
 export const channelScope = z.strictObject({ playlist: id.shape.id.optional() });
+export const hiddenPage = z.strictObject({ before: id.shape.id.optional() });
+export const hideChannel = channelScope.extend({
+  media: id.shape.id,
+  group: guideScope.shape.group,
+});
 export const channelEdit = channelScope.extend({
   revision: position.shape.revision,
   name: z

@@ -312,8 +312,16 @@ Passed 51 repository tests, 39 checks on PostgreSQL 18.7, 94 Android JVM tests a
 
 All five [Shield test](docs/platforms.md#android-tv-hardware-test) phases passed after a standby interruption and a fix to request pairing codes immediately before use. The D-pad saved a channel name and number in both modes. The guide retained focus, group membership and listings. Playback, restart, Keystore restoration and sign-out passed. Confirmed test cleanup and matching debug APK hashes. Warm launch took 844 ms. Physical phones, tablets, remote control input, real providers and large-library performance on the Shield remain unverified.
 
+## Phase 4 · Hidden channels and provider groups
+
+Android supports [hiding and restoring](README.md#hide-or-restore-channels-and-groups) live streams and exact provider categories. The group picker and empty guide both lead to the hidden list. Nuvora Server migration 20 stores per-account choices. Standalone libraries upgrade to SQLite schema 9. Hiding affects browsing only. Playback authorization, scheduled alerts and saved favorites are independent.
+
+Passed 52 repository tests, 40 PostgreSQL 18.7 checks, 99 Android JVM tests and the Android HTTPS contract. Android lint reported ten version warnings and zero errors. Tested migrations, restricted imports, account isolation, stale restores, immediate Back, blank groups, overlapping choices, mixed live and movie sources, pagination and refresh. Reviewed phone and TV renders. Robolectric imported 100,000 synthetic channels in 4,884 ms. Reading a filtered group, searching and reviewing the hidden entry took 7 ms combined. See [PostgreSQL guide timings](docs/performance.md#multi-day-guide).
+
+All five [Shield test](docs/platforms.md#android-tv-hardware-test) phases passed. Automated D-pad input hid a standalone provider group and a connected channel, restored each from an empty guide and verified focus, labels, listings and the personal group filter. Verified test cleanup and matching debug APK hashes after installation. Warm launch took 1,187 ms, above the 500 ms target. Physical phones, tablets, remote control input, real providers and large libraries on the Shield remain unverified.
+
 ## Resume here
 
-1. Add hidden channels and provider groups in standalone and connected Android. Let users review and restore hidden entries. Preserve choices through playlist refresh and keep the guide, search and Home consistent. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+1. Add manual live channel ordering in standalone and connected Android. Preserve ordering through refresh. Test filtered paging, programme search jumps and focus on large libraries. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
 2. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 3. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.

@@ -61,6 +61,8 @@ data class Title(val id: Int, val title: String, val group: String, val kind: St
     val canResume get() = kind == "vod" || kind == "episode"
     val canRestart get() = canResume && seconds > 0 && revision != null
 }
+// media is null for a provider category, including the empty (ungrouped) category.
+data class HiddenEntry(val id: Int, val media: Int?, val name: String)
 data class ChannelLabel(val original: String, val name: String?, val number: Int?, val revision: Int)
 data class GuideSettings(val revision: Int, val provider: String, val channel: String?, val minutes: Int,
                          val ids: GuidePage<String>)
@@ -193,6 +195,9 @@ interface LibrarySource {
     fun home(): Shelves
     fun library(filter: Filter): Page
     fun timeline(request: GuideRequest): Page
+    fun hiddenEntries(before: Int? = null): GuidePage<HiddenEntry>
+    fun hideChannel(media: Int, playlist: Int? = null, group: String? = null)
+    fun restoreHidden(id: Int)
     fun channelLabel(media: Int, playlist: Int?): ChannelLabel
     fun saveChannelLabel(media: Int, playlist: Int?, label: ChannelLabel)
     fun channelGroups(media: Int? = null): List<ChannelGroup>
@@ -421,6 +426,27 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         playlist?.let { append("&playlist=$it") }
         if (includeGroup && customGroup != null) append("&customGroup=$customGroup")
         if (includeGroup && group != null) append("&group=${encoded(group)}")
+    }
+
+    override fun hiddenEntries(before: Int?): GuidePage<HiddenEntry> {
+        val data = call("guide/hidden" + (before?.let { "?before=$it" } ?: ""))
+        val items = data.getJSONArray("items")
+        require(items.length() <= GUIDE_RESULTS)
+        return GuidePage(List(items.length()) {
+            val row = items.getJSONObject(it)
+            HiddenEntry(row.getInt("id"), if (row.isNull("media")) null else row.getInt("media"), row.getString("name"))
+        }, data.getBoolean("more"))
+    }
+
+    override fun hideChannel(media: Int, playlist: Int?, group: String?) {
+        val body = JSONObject().put("media", media)
+        if (playlist != null) body.put("playlist", playlist)
+        if (group != null) body.put("group", group)
+        call("guide/hidden", "POST", body)
+    }
+
+    override fun restoreHidden(id: Int) {
+        call("guide/hidden/$id", "DELETE")
     }
 
     override fun channelLabel(media: Int, playlist: Int?): ChannelLabel {

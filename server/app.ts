@@ -15,6 +15,7 @@ import { channelGroupFilter, registerChannelGroups } from "./channel-groups.ts";
 import { channelTitle, registerChannelLabels } from "./channel-labels.ts";
 import { Failure } from "./failure.ts";
 import { attachGuide, type GuideItem, guideGroups, searchGuide } from "./guide.ts";
+import { registerHiddenChannels, shownChannels } from "./hidden-channels.ts";
 import { home, ingest } from "./library.ts";
 import { overviewReader } from "./overview.ts";
 import { listDevices, registerPlayback } from "./playback.ts";
@@ -427,6 +428,7 @@ export async function createApp(
   registerPlaylists(app, db, current, addresses.seal);
   registerChannelGroups(app, db, current);
   registerChannelLabels(app, db, current);
+  registerHiddenChannels(app, db, current);
   app.addContentTypeParser("text/plain", (_req, stream, done) => done(null, stream));
   app.post(
     "/api/playlist",
@@ -492,7 +494,7 @@ export async function createApp(
         JOIN media m ON m.id=i.media AND m.owner=p.owner
         WHERE p.enabled AND p.owner=$1 AND p.id=$${values.push(playlist)}
       ) scoped`;
-    let where = "owner=$1 AND visible";
+    let where = `owner=$1 AND visible AND ${shownChannels()}`;
     if (kind === "favorites") where += " AND favorite";
     else if (kind === "continue") where += " AND seconds>0";
     else if (kind) where += ` AND kind=$${values.push(kind)}`;

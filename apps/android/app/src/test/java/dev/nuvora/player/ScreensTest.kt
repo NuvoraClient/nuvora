@@ -569,6 +569,39 @@ class ScreensTest {
         }
     }
 
+    @Test @Config(qualifiers="w360dp-h720dp-port")
+    fun phoneHiddenEntries() = checkHiddenEntries(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvHiddenEntries() = checkHiddenEntries(true)
+
+    private fun checkHiddenEntries(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val guide = Screen.Timeline(member, Page(emptyList(), null), GuidePosition())
+            val entries = listOf(HiddenEntry(6, 42, "718 · Evening News"), HiddenEntry(5, null, "Regional"),
+                HiddenEntry(4, null, ""), HiddenEntry(3, 21, "Travel HD"), HiddenEntry(2, 15, "Studio 15"))
+            val state = Screen.Hidden(guide, true, GuidePage(entries, true), focus = 1)
+            fun show(page: Screen.Hidden): ViewGroup {
+                val root = hiddenView(Design(activity), page, model) as ViewGroup
+                activity.setContentView(root)
+                shadowOf(Looper.getMainLooper()).idle()
+                return root
+            }
+            val view = show(state)
+            val list = view.descendants.filterIsInstance<ListView>().single()
+            assertEquals(5, list.count)
+            assertTrue(view.button("Next").isEnabled)
+            assertTrue(view.descendants.filterIsInstance<TextView>().any { it.text == "Ungrouped" })
+            if (tv) assertTrue(list.hasFocus())
+            capture(view, if (tv) "hidden-tv" else "hidden-phone")
+            val empty = show(state.copy(page = GuidePage()))
+            assertTrue(empty.descendants.none { it is ListView })
+            if (tv) assertTrue(empty.button("Back").hasFocus())
+        }
+    }
+
     private fun checkChannelGroups(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

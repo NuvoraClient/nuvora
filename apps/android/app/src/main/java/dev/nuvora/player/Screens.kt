@@ -646,6 +646,13 @@ internal class Screens(
         }) { item, time ->
             val content = titleDetails(design, item, model, ::dismissDialog, time,
                 editGuide = state.position.playlist != null && state.member.canImport,
+                hide = {
+                    val options = arrayOf(string(R.string.hide_channel),
+                        context.getString(R.string.hide_group, groupName(context, item.group)))
+                    AlertDialog.Builder(context).setTitle(R.string.hide_scope)
+                        .setItems(options) { _, choice -> model.hideChannel(item, choice == 1) }
+                        .setNegativeButton(android.R.string.cancel, null).present()
+                },
                 reminder = reminderAction(state, item, time))
             AlertDialog.Builder(context).setView(content).present()
         }
