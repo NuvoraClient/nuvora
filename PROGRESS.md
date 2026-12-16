@@ -230,6 +230,10 @@ All 43 repository tests, 32 PostgreSQL checks, 35 Android JVM tests and the sepa
 
 The Shield fetched a synthetic HTTPS playlist in standalone mode and refreshed it from the encrypted link after process restart. Disabling and removing that list preserved the shared movie's favorite and resume point. Connected playback and session checks also passed. Verified cleanup, matching APK hashes and a 1,188 ms cold launch. The hardware test supplied file contents directly and used automated D-pad events.
 
+## Phase 4 · Server playlist browsing
+
+The library endpoint supports filtering by playlist ID, with each source's own metadata and the viewer's shared playback state. All 43 repository tests and 32 PostgreSQL checks passed. Verified disabled sources, other accounts, search, favorites, identical streams in different categories and cursors. No schema migration was needed.
+
 ## Resume here
 
 1. Add Xtream Codes support with authorized fixtures, encrypted credentials and category browsing. Follow with XMLTV and Stalker/MAG. Track scheduled refresh, playlist reordering, per-source browsing and larger benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

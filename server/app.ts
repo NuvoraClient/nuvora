@@ -444,8 +444,19 @@ export async function createApp(
     { schema: { querystring: contract.schema(contract.filters) } },
     async (req) => {
       const user = await current(req);
-      const { kind, q, after } = contract.filters.parse(req.query);
+      const { kind, q, after, playlist } = contract.filters.parse(req.query);
       const values: unknown[] = [user.id, after ?? 0];
+      // Each source keeps its own labels while viewing state belongs to the shared media ID.
+      const source =
+        playlist === undefined
+          ? "media"
+          : `(
+        SELECT m.id,m.owner,m.visible,m.seconds,m.revision,m.favorite,
+               i.title,i.kind,i.category,i.provider,i.duration
+        FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+        JOIN media m ON m.id=i.media AND m.owner=p.owner
+        WHERE p.enabled AND p.owner=$1 AND p.id=$${values.push(playlist)}
+      ) scoped`;
       let where = "owner=$1 AND visible AND id>$2";
       if (kind === "favorites") where += " AND favorite";
       else if (kind === "continue") where += " AND seconds>0";
@@ -456,7 +467,7 @@ export async function createApp(
           values.push(q) +
           ")";
       const rows = await db.query<{ id: number }>(
-        `SELECT id,title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration FROM media WHERE ${where} ORDER BY id LIMIT 51`,
+        `SELECT id,title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration FROM ${source} WHERE ${where} ORDER BY id LIMIT 51`,
         values,
       );
       return { items: rows.slice(0, 50), next: rows.length > 50 ? rows[49]?.id : null };

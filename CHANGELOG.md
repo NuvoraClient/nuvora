@@ -43,3 +43,4 @@
 - Added a standalone Android library with local M3U import, encrypted media URLs, search, favorites, themes, history controls and playback resume across restarts.
 - Added named playlists to Nuvora Server with versioned controls, staged imports, atomic refresh and shared progress for matching media URLs.
 - Added Android playlist management in both modes with encrypted HTTPS refresh links, named file imports, visibility controls and confirmed removal.
+- Added playlist-scoped library queries with per-source labels and shared favorites and progress.

@@ -300,6 +300,11 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
           upload: await upload(source("Second")),
         })
       ).json();
+      await api("GET", "library?playlist=0", 400, client);
+      const scoped = async (id: number, account = client, extra = "") =>
+        (await api("GET", `library?playlist=${id}${extra}`, 200, account)).json().items;
+      assert.deepEqual(await scoped(first.id), []);
+      assert.deepEqual(await scoped(second.id, owner), []);
       const shared = (await api("GET", "library?q=Second", 200, client)).json().items[0];
       assert.equal(shared.id, item.id);
       assert.equal(shared.seconds, 14);
@@ -319,6 +324,11 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
         (await api("GET", "library?q=Changed", 200, client)).json().items[0].seconds,
         14,
       );
+      const onlySecond = await scoped(second.id, client, "&kind=favorites&q=second");
+      assert.deepEqual(onlySecond, [shared]);
+      assert.doesNotMatch(JSON.stringify(onlySecond), /private|media.invalid/);
+      assert.deepEqual(await scoped(second.id, client, `&after=${shared.id}`), []);
+      assert.equal((await scoped(first.id)).length, 2);
       await api("PUT", path, 200, client, { revision: 4, upload: await upload(source("Changed")) });
       assert.equal((await api("GET", "library?q=new", 200, client)).json().items.length, 0);
       await api("DELETE", path, 409, client, { revision: 4 });
