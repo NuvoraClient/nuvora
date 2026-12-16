@@ -30,6 +30,8 @@ See [Compose setup and recovery](docs/deployment.md) and [platform builds and ve
 
 Pair without retyping your password by opening **Devices** on a signed-in browser and choosing **Pair a device**. On the other browser choose **Sign in with a pairing code**. Codes grant account access, expire after two minutes and work once. Reopen Devices to review and revoke sessions.
 
+Browser and Android sessions automatically renew access for up to 12 hours from sign-in. Sign in again when prompted. On shared devices use **Sign out** before leaving. See [session renewal](docs/api.md#session-renewal).
+
 ## Diagnostics
 
 Use [offline addon inspection](docs/providers.md) for manifest and catalog fixtures. Run `node tests/library-benchmark.ts` to benchmark imports and indexed searches in a temporary embedded database. To compare external PostgreSQL, supply a new, empty, disposable `NUVORA_TEST_DATABASE_URL` for each run. See [measurements](docs/performance.md).

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
-import { token, vault } from "../server/security.ts";
+import { digest, token, vault } from "../server/security.ts";
 
 test("encrypted stream URLs reject modification and wrong keys", () => {
   const secrets = vault(token());
@@ -170,6 +170,101 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   assert.equal((await api("GET", media, 200, again)).json().seconds, 10);
   await api("POST", "playlist", 403, again, playlist);
   assert.equal((await api("GET", "me", 200, again)).json().theme, "light");
+  const tokens = (res: Awaited<ReturnType<typeof api>>) => {
+    const access = res.cookies.find((c) => c.name === "nuvora");
+    const refresh = res.cookies.find((c) => c.name === "nuvora_refresh");
+    assert.ok(access?.httpOnly && refresh?.httpOnly);
+    assert.equal(refresh.path, "/api");
+    assert.equal(access.maxAge, 900);
+    assert.ok(refresh.maxAge && refresh.maxAge <= 43200);
+    assert.notEqual(access.value, refresh.value);
+    return {
+      access: access.value,
+      refresh: refresh.value,
+      cookie: `nuvora=${access.value}; nuvora_refresh=${refresh.value}`,
+    };
+  };
+  await t.test(
+    "rotation preserves the device and deadline and revokes the family on replay",
+    async () => {
+      const first = tokens(await api("POST", "login", 200, "", credentials));
+      const [device] = await reopened.query<{ id: number; expires: Date; refresh_digest: string }>(
+        "UPDATE sessions SET access_expires=now()-interval '1 second' WHERE digest=$1 RETURNING id,expires,refresh_digest",
+        [digest(first.access)],
+      );
+      assert.ok(device);
+      assert.equal(device.refresh_digest, digest(first.refresh));
+      const expired = await api("GET", "me", 401, first.cookie);
+      assert.equal(expired.headers["x-nuvora-renew"], "1");
+      await api("POST", "refresh", 401, `nuvora=${first.access}`);
+      const next = tokens(await api("POST", "refresh", 204, first.cookie));
+      assert.notEqual(next.access, first.access);
+      assert.notEqual(next.refresh, first.refresh);
+      const latest = tokens(await api("POST", "refresh", 204, next.cookie));
+      await api("GET", "me", 401, next.cookie);
+      const rows = await reopened.query("SELECT id,expires FROM sessions WHERE digest=$1", [
+        digest(latest.access),
+      ]);
+      assert.deepEqual(rows, [{ id: device.id, expires: device.expires }]);
+      const pending = (await api("POST", "pairing", 200, latest.cookie)).json();
+      await api("POST", "refresh", 401, first.cookie);
+      await api("POST", "refresh", 401, latest.cookie);
+      await api("GET", "me", 401, latest.cookie);
+      await api("POST", "pairing/redeem", 401, "", pending);
+      await api("GET", "me", 200, again);
+      assert.deepEqual(
+        await reopened.query("SELECT device FROM used_refresh WHERE device=$1", [device.id]),
+        [],
+      );
+    },
+  );
+  await t.test("a stale browser tab cannot submit a change for another account", async () => {
+    const result = await app.inject({
+      method: "PUT",
+      url: "/api/settings/appearance",
+      payload: { theme: "oled" },
+      headers: { "x-nuvora": "1", "x-nuvora-account": String(user.id), cookie: owner },
+    });
+    assert.equal(result.statusCode, 401);
+    assert.equal(result.headers["x-nuvora-renew"], undefined);
+    assert.equal((await api("GET", "me", 200, owner)).json().theme, "dark");
+  });
+  await t.test("two simultaneous exchanges cannot leave a replayed session active", async () => {
+    const code = (await api("POST", "pairing", 200, again)).json();
+    const first = tokens(await api("POST", "pairing/redeem", 200, "", code));
+    const exchange = () =>
+      app.inject({
+        method: "POST",
+        url: "/api/refresh",
+        headers: { "x-nuvora": "1", cookie: first.cookie },
+      });
+    const responses = await Promise.all([exchange(), exchange()]);
+    assert.deepEqual(responses.map((r) => r.statusCode).sort(), [204, 401]);
+    const success = responses.find((r) => r.statusCode === 204);
+    assert.ok(success);
+    await api("GET", "me", 401, tokens(success).cookie);
+  });
+  await t.test("expiry, logout and remote revocation block refresh", async () => {
+    for (const action of ["expire", "logout", "revoke"]) {
+      const code = (await api("POST", "pairing", 200, again)).json();
+      const session = tokens(await api("POST", "pairing/redeem", 200, "", code));
+      if (action === "expire")
+        await reopened.query("UPDATE sessions SET expires=now() WHERE digest=$1", [
+          digest(session.access),
+        ]);
+      else if (action === "logout") {
+        const response = await api("POST", "logout", 204, `nuvora_refresh=${session.refresh}`);
+        assert.equal(response.cookies.filter((c) => c.maxAge === 0).length, 2);
+      } else {
+        const device = (await api("GET", "devices", 200, session.cookie))
+          .json()
+          .find((d: { current: boolean }) => d.current);
+        await api("DELETE", `devices/${device.id}`, 204, again);
+      }
+      await api("POST", "refresh", 401, session.cookie);
+      await api("GET", "me", 401, session.cookie);
+    }
+  });
   await t.test(
     "password reset reauthenticates the owner and revokes devices and pairing codes",
     async () => {

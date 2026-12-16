@@ -16,7 +16,8 @@ internal object Envelope {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
         check(cipher.iv.size == 12)
-        val payload = "${session.origin}\n${session.token}".toByteArray()
+        val payload = listOfNotNull(session.origin, session.token, session.refresh)
+            .joinToString("\n").toByteArray()
         return cipher.iv + cipher.doFinal(payload)
     }
 
@@ -25,7 +26,9 @@ internal object Envelope {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, 12))
         val data = String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8)
-        return Session(data.substringBefore('\n'), data.substringAfter('\n'))
+        val fields = data.split('\n')
+        require(fields.size in 2..3)
+        return Session(fields[0], fields[1], fields.getOrNull(2))
     }
 }
 

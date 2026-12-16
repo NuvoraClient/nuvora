@@ -71,7 +71,7 @@ class LibraryModel @JvmOverloads constructor(
             }
             if (session == null) state.value = Screen.Welcome()
             else {
-                client = Connect(session)
+                client = Connect(session, store::save)
                 reload()
             }
         }
@@ -95,11 +95,15 @@ class LibraryModel @JvmOverloads constructor(
     private suspend fun handle(error: Exception) {
         if (error is CancellationException) throw error
         progress = null
-        if (error is ServerError && error.status == 401) {
+        if (error is SessionStorageError || (error is ServerError && error.status == 401)) {
             val hadSession = client != null
             reset()
             withContext(io) { store.clear() }
-            state.value = Screen.Welcome(if (hadSession) R.string.expired else R.string.credentials_error)
+            state.value = Screen.Welcome(when {
+                error is SessionStorageError -> R.string.storage_error
+                hadSession -> R.string.expired
+                else -> R.string.credentials_error
+            })
             return
         }
         val message = when {
@@ -137,8 +141,9 @@ class LibraryModel @JvmOverloads constructor(
             withContext(io) { runCatching { connected.logout() } }
             return@runAction Screen.Welcome(R.string.storage_error)
         }
-        client = connected
-        load(connected)
+        val stored = Connect(connected.session, store::save)
+        client = stored
+        load(stored)
     }
 
     fun disconnect() {

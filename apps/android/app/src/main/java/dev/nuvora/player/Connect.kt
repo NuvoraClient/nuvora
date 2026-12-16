@@ -33,9 +33,12 @@ fun playbackUrl(value: String): String = try {
 }
 
 // Avoid generated toString methods for secrets and playable URLs.
-class Session(address: String, val token: String) {
+class Session(address: String, val token: String, val refresh: String? = null) {
     val origin = serverOrigin(address)
-    init { require(token.matches(Regex("[a-f0-9]{64}"))) }
+    init {
+        val format = Regex("[a-f0-9]{64}")
+        require(token.matches(format) && (refresh == null || refresh.matches(format)))
+    }
 }
 
 data class Member(val name: String, val theme: String, val managed: Boolean, val canImport: Boolean)
@@ -52,12 +55,23 @@ class Stream(val url: String, val position: Position)
 private fun JSONObject.position() = Position(getDouble("seconds"), getInt("revision"))
 private fun JSONObject.member() = Member(getString("username"), getString("theme"), !isNull("lockedTheme"), getBoolean("canImport"))
 
-private class Response(val json: JSONObject, val cookie: String?)
+private class Response(val json: JSONObject, private val cookies: List<String>) {
+    fun session(origin: String, rotating: Boolean = false): Session {
+        fun cookie(name: String) = cookies.singleOrNull { it.startsWith("$name=") }
+            ?.substringBefore(';')?.substringAfter('=')
+        val token = cookie("nuvora") ?: throw IOException("Missing session")
+        val refresh = cookie("nuvora_refresh")
+        if (rotating && refresh == null) throw IOException("Missing refresh cookie")
+        return Session(origin, token, refresh)
+    }
+}
+
+class SessionStorageError : IOException()
 
 // Only relative, application-defined API paths enter this transport. Provider traffic
 // belongs to Media3 and must never carry an account cookie.
 private fun request(
-    origin: String, path: String, method: String, payload: JSONObject?, token: String?,
+    origin: String, path: String, method: String, payload: JSONObject?, session: Session?,
     upload: ((OutputStream) -> Unit)? = null
 ): Response {
     val connection = URL("$origin/api/$path").openConnection() as HttpsURLConnection
@@ -71,7 +85,12 @@ private fun request(
             setRequestProperty("User-Agent", "Nuvora Android/0.1")
             setRequestProperty("X-Nuvora", "1")
             setRequestProperty("Accept", "application/json")
-            if (token != null) setRequestProperty("Cookie", "nuvora=$token")
+            if (session != null) {
+                require(session.origin == origin)
+                val renewal = if (session.refresh != null && path in listOf("refresh", "logout"))
+                    "; nuvora_refresh=${session.refresh}" else ""
+                setRequestProperty("Cookie", "nuvora=${session.token}$renewal")
+            }
             if (upload != null) {
                 doOutput = true
                 setChunkedStreamingMode(64 * 1024)
@@ -87,7 +106,9 @@ private fun request(
         }
         val status = connection.responseCode
         if (status !in 200..299) throw ServerError(status)
-        if (status == 204) return Response(JSONObject(), null)
+        val cookies = connection.headerFields.entries
+            .firstOrNull { it.key.equals("Set-Cookie", ignoreCase = true) }?.value.orEmpty()
+        if (status == 204) return Response(JSONObject(), cookies)
         val buffer = ByteArrayOutputStream()
         connection.inputStream.use { input ->
             val bytes = ByteArray(8192)
@@ -98,7 +119,7 @@ private fun request(
                 buffer.write(bytes, 0, size)
             }
         }
-        return Response(JSONObject(buffer.toString("UTF-8")), connection.getHeaderField("Set-Cookie"))
+        return Response(JSONObject(buffer.toString("UTF-8")), cookies)
     } finally {
         connection.disconnect()
     }
@@ -119,14 +140,15 @@ internal fun copyPlaylist(input: InputStream, output: OutputStream, limit: Int =
     }
 }
 
-class Connect(val session: Session) {
+class Connect(initial: Session, private val persist: (Session) -> Unit = {}) {
+    @Volatile var session = initial
+        private set
+
     companion object {
         private fun authenticate(address: String, path: String, body: JSONObject): Connect {
             val origin = serverOrigin(address)
             val response = request(origin, path, "POST", body, null)
-            val cookie = response.cookie?.substringBefore(';') ?: throw IOException("Missing session")
-            if (!cookie.startsWith("nuvora=")) throw IOException("Invalid session")
-            return Connect(Session(origin, cookie.substringAfter('=')))
+            return Connect(response.session(origin))
         }
 
         fun pair(address: String, code: String): Connect {
@@ -138,15 +160,37 @@ class Connect(val session: Session) {
             authenticate(address, "login", JSONObject().put("username", username).put("password", password))
     }
 
-    private fun call(path: String, method: String = "GET", data: JSONObject? = null) =
-        request(session.origin, path, method, data, session.token).json
+    // A concurrent request may have already renewed the same expired access token.
+    @Synchronized private fun renew(previous: Session) {
+        if (session !== previous) return
+        val next = request(previous.origin, "refresh", "POST", null, previous)
+            .session(previous.origin, rotating = true)
+        try {
+            persist(next)
+        } catch (_: Exception) {
+            runCatching { request(next.origin, "logout", "POST", null, next) }
+            throw SessionStorageError()
+        }
+        session = next
+    }
+
+    private fun call(path: String, method: String = "GET", data: JSONObject? = null): JSONObject {
+        val current = session
+        try {
+            return request(current.origin, path, method, data, current).json
+        } catch (error: ServerError) {
+            if (error.status != 401 || current.refresh == null) throw error
+            renew(current)
+            return request(current.origin, path, method, data, session).json
+        }
+    }
 
     fun me(): Member = call("me").member()
-    fun logout() { call("logout", "POST") }
+    @Synchronized fun logout() { request(session.origin, "logout", "POST", null, session) }
     fun setTheme(theme: String) = call("settings/appearance", "PUT", JSONObject().put("theme", theme)).member()
 
     fun importPlaylist(input: InputStream, checkActive: () -> Unit): ImportSummary {
-        val json = request(session.origin, "playlist", "POST", null, session.token) { output ->
+        val json = request(session.origin, "playlist", "POST", null, session) { output ->
             copyPlaylist(input, output, checkActive = checkActive)
         }.json
         return ImportSummary(json.getInt("processed"), json.getInt("skipped"))

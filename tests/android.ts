@@ -10,7 +10,8 @@ import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "nuvora-android-"));
-const app = await createApp(await connect(), { key: token(), secure: true });
+const db = await connect();
+const app = await createApp(db, { key: token(), secure: true });
 const cert = join(dir, "test.crt");
 const key = join(dir, "test.key");
 try {
@@ -70,7 +71,20 @@ try {
   const server = createServer(
     { key: await readFile(key), cert: await readFile(cert) },
     (req, res) => {
-      if (req.url === "/fixture/offline") {
+      if (
+        req.headers.cookie?.includes("nuvora_refresh=") &&
+        req.url !== "/api/refresh" &&
+        req.url !== "/api/logout"
+      ) {
+        res.writeHead(400).end();
+      } else if (req.url === "/fixture/expire") {
+        void db
+          .query(
+            "UPDATE sessions SET access_expires=now() WHERE device LIKE 'Nuvora Android%' RETURNING id",
+          )
+          .then((rows) => res.writeHead(rows.length === 1 ? 204 : 500).end())
+          .catch(() => res.writeHead(500).end());
+      } else if (req.url === "/fixture/offline") {
         offline = true;
         res.writeHead(204).end();
       } else if (offline && req.url === "/api/me") {

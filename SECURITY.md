@@ -6,8 +6,10 @@ Report vulnerabilities privately to the repository owner. Include affected versi
 
 The default loopback setup assumes a trusted local machine. Set a random `NUVORA_SETUP_CODE` before first start on shared systems. Keep `NUVORA_MEDIA_KEY` or the generated media.key with protected backups, separate from database dumps. Losing it prevents playback of encrypted URLs. Use HTTPS at a trusted reverse proxy for remote access. The current rate limit is per server process and peer IP. Second-factor authentication remains open.
 
-Android encrypts the server origin and session cookie with an Android Keystore key in backup-excluded app storage. Managed playback requires a reachable server. If you sign out while offline, revoke the remaining session through **Devices** in another browser. Revocation blocks subsequent API requests. Already disclosed provider links may remain usable until the provider expires them.
+Android encrypts the server origin and both session cookies with an Android Keystore key in backup-excluded app storage. Managed playback requires a reachable server. If you sign out while offline, revoke the remaining session through **Devices** in another browser. Revocation blocks subsequent API requests. Already disclosed provider links may remain usable until the provider expires them.
 
 Treat server shell and database write access as owner-level privileges. The [local owner recovery command](docs/deployment.md#recover-the-owner-password) uses that access. No HTTP route or setup code can trigger it. Restrict access to deployment credentials, database files, backups and the container runtime.
 
 The Dashboard requires [reauthentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) for member password resets. Verify the member’s identity before resetting access. Use a unique password and a private delivery channel. The application does not send notifications or force a password change on the next login.
+
+Nuvora Server stores digests of live and spent refresh tokens. It revokes the affected device on replay and removes its token history on session deletion. A lost renewal response can require signing in again. Use a trusted HTTPS origin and preserve both Set-Cookie fields through your proxy. Never log cookie headers. Legacy sessions keep their original deadline without renewal until the next sign-in.

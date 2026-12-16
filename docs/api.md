@@ -3,7 +3,7 @@
 Run the built server from the repository root. Read the generated request schemas at `GET /api/openapi.json`. All routes below use the `/api` prefix. Include `X-Nuvora: 1` on writes and use the same origin. Send JSON unless importing a playlist. Never log request bodies or cookies.
 
 - `GET /status` indicates whether to create the administrator. `POST /setup` accepts username, password and optional setup code once. Usernames are case insensitive. Passwords require 12–256 characters.
-- `POST /login` issues a 12-hour HttpOnly cookie. `GET /me` reads current permissions. `POST /logout` revokes this session.
+- `POST /login` issues an access cookie and a rotating refresh cookie. `GET /me` reads current permissions. `POST /logout` revokes this session.
 - Administrators list and create regular users at `GET /users` and `POST /users`. `PUT /users/{id}` accepts both `disabled` and `canImport` booleans. Disabling an account revokes its sessions. `GET /audit` lists the last 50 administrative changes.
 - `PUT /users/{id}/password` requires an administrator session and JSON fields `adminPassword` and `newPassword`, each 12–256 characters. The two values must differ. Success returns 204, invalidates the member’s sessions and pending codes, and records `password_reset`. A wrong administrator password returns 403. The owner and nonexistent targets return 404 after reauthentication.
 - `POST /playlist` accepts a raw UTF-8 extended M3U body as text/plain up to 512 MiB. It returns processed and skipped counts. Each batch of 250 distinct addresses commits separately. Retry interrupted imports safely. Reimport merges by exact normalized URL within the signed-in library. Playlist permission grants no configuration import or export rights.
@@ -11,6 +11,14 @@ Run the built server from the repository root. Read the generated request schema
 - `GET /media/{id}` returns the private playback URL, seconds and revision. Save `{ "seconds": 42, "revision": 0 }` to `PUT /media/{id}/progress`. Keep the returned revision for the next update. On 409 reopen the item before writing. `PUT /media/{id}/favorite` accepts a boolean `favorite`.
 
 Errors carry an `error` string. Expect 401 on expiry, 403 on policy denial, 422 on invalid playlists and 429 on repeated login attempts.
+
+## Session renewal
+
+Login and pairing redemption set two HttpOnly, SameSite=Strict cookies. `nuvora` grants up to 15 minutes of access. `nuvora_refresh` is scoped to `/api` and expires at the original 12-hour device deadline. HTTPS deployments set Secure. Clients must handle both Set-Cookie fields separately.
+
+Send `POST /refresh` with the current refresh cookie and `X-Nuvora: 1`. A 204 response replaces both cookies. The old access cookie stops working immediately. Reusing any spent refresh token revokes this device, including its pending pairing code. Serialize exchanges across tabs and requests. A 401 from refresh requires a new sign-in. Sign-out clears both cookies even after access expiry.
+
+Protected requests rejected before processing with a refresh cookie present return 401 and `X-Nuvora-Renew: 1`. Retry once after a successful exchange. Never automatically replay an ambiguous write. Native clients can keep the refresh cookie off regular requests, renew on access rejection and preflight a non-rewindable upload with `GET /me`. The browser sends `X-Nuvora-Account` with its expected account ID so a stale tab cannot resubmit changes under a different login. The server still derives identity and permissions from the session.
 
 ## Nuvora Connect
 

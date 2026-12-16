@@ -29,6 +29,12 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
     assert.deepEqual(await db.query("SELECT count(DISTINCT id)::int AS total FROM sessions"), [
       { total: 2 },
     ]);
+    assert.deepEqual(
+      await db.query(
+        "SELECT count(*)::int AS legacy FROM sessions WHERE access_expires=expires AND refresh_digest IS NULL",
+      ),
+      [{ legacy: 2 }],
+    );
     await db.query("INSERT INTO migrations VALUES (999)");
   } finally {
     await db.close();

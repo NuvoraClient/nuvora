@@ -64,7 +64,13 @@ The operator command in [deployment](docs/deployment.md#recover-the-owner-passwo
 
 All 20 repository tests passed, including the migration guard. Ten server checks passed on PostgreSQL 18.7 and the embedded engine. Recovery rejected mismatched entries and a member target. The owner’s encrypted media remained readable, the previous password, sessions and pending code failed, and a member session stayed active. An isolated pseudo-terminal check verified both prompts hide input in the compiled command. Chrome passed. A rebuilt Linux image passed owner setup, recovery via a one-off Compose container with piped input, restart, health and owner login on the Podman API. Remote CI has not run.
 
+## Phase 2 · Session rotation
+
+Migration 4 preserves legacy deadlines. New sign-ins receive 15-minute access and one-use refresh cookies with a 12-hour absolute deadline. Both database engines verified concurrent reuse, earlier-token replay, sign-out, expiry, revocation, stale account rejection and clean migration installs. The v1 upgrade fixture uses the embedded engine.
+
+All 24 repository tests and 14 PostgreSQL 18.7 server checks passed. Chrome renewed two tabs once and repeated an authorized upload after access expiry. The Android debug build, ten JVM tests and separate HTTPS fixture passed, including rotation after reopening and a simulated storage failure. Lint had zero errors and ten version advisories. The embedded 100,000-channel benchmark completed in 3.026 s with 2.90 ms search p95. Hardware and remote CI remain unverified.
+
 ## Resume here
 
-1. Continue Phase 2 with session refresh rotation across the browser and Android, including replay, concurrent requests, revocation and expiry. Follow with ownership transfer and settings precedence. Add migration, permission and browser tests with each change. Keep configuration import and export unavailable to regular managed users.
+1. Continue Phase 2 with ownership transfer and settings precedence. Add migration, permission and browser tests with each change. Keep configuration import and export unavailable to regular managed users.
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

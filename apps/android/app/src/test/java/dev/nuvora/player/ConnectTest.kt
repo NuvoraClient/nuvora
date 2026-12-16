@@ -40,6 +40,12 @@ class ConnectTest {
         val restored = Envelope.open(key, ciphertext)
         assertEquals(session.origin, restored.origin)
         assertEquals(session.token, restored.token)
+        assertNull(restored.refresh)
+        val pair = Session(session.origin, session.token, "b".repeat(64))
+        val encrypted = Envelope.seal(key, pair)
+        assertFalse(String(encrypted).contains(requireNotNull(pair.refresh)))
+        assertEquals(pair.refresh, Envelope.open(key, encrypted).refresh)
+        assertThrows(IllegalArgumentException::class.java) { Session(pair.origin, pair.token, "bad") }
         ciphertext[15] = ciphertext[15].inc()
         assertThrows(java.security.GeneralSecurityException::class.java) { Envelope.open(key, ciphertext) }
     }

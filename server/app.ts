@@ -9,6 +9,7 @@ import type { Database } from "../packages/database/index.ts";
 import { PlaylistError } from "../packages/iptv/m3u.ts";
 import { ingest } from "./library.ts";
 import { digest, hash, matches, token, vault } from "./security.ts";
+import { session, sessions } from "./sessions.ts";
 
 class Failure extends Error {
   statusCode: number;
@@ -17,6 +18,7 @@ class Failure extends Error {
     this.statusCode = status;
   }
 }
+class SessionRequired extends Failure {}
 const preferences = 'coalesce(locked_theme,preferred_theme) AS theme,locked_theme AS "lockedTheme"';
 const accountFields = `id,username,admin,can_import AS "canImport",disabled,${preferences}`;
 const authLimit = { rateLimit: { max: 10, timeWindow: "1 minute" } };
@@ -55,7 +57,7 @@ export async function createApp(
         throw new Failure(403, "Invalid request origin");
     }
   });
-  app.setErrorHandler((error: Error & { statusCode?: number }, _req, reply) => {
+  app.setErrorHandler((error: Error & { statusCode?: number }, req, reply) => {
     const status = error instanceof PlaylistError ? 422 : (error.statusCode ?? 500);
     const message =
       error instanceof Failure || error instanceof PlaylistError
@@ -65,16 +67,21 @@ export async function createApp(
           : status >= 500
             ? "Nuvora Server could not complete the request"
             : "Invalid request";
+    if (error instanceof SessionRequired && req.cookies.nuvora_refresh)
+      reply.header("X-Nuvora-Renew", "1");
     if (status >= 500) console.error(JSON.stringify({ event: "server_error", type: error.name }));
     reply.code(status).send({ error: message });
   });
-  const session = (req: FastifyRequest) => digest(req.cookies.nuvora ?? "");
+  const devices = sessions(db, options.secure ?? false);
   async function current(req: FastifyRequest, admin = false) {
     const [user] = await db.query<Account>(
-      `SELECT a.${accountFields} FROM accounts a JOIN sessions s ON a.id=s.account WHERE s.digest=$1 AND s.expires>now() AND NOT a.disabled`,
+      `SELECT a.${accountFields} FROM accounts a JOIN sessions s ON a.id=s.account WHERE s.digest=$1 AND s.expires>now() AND s.access_expires>now() AND NOT a.disabled`,
       [session(req)],
     );
-    if (!user) throw new Failure(401, "Sign in to continue");
+    if (!user) throw new SessionRequired(401, "Sign in to continue");
+    const expected = req.headers["x-nuvora-account"];
+    if (expected && expected !== String(user.id))
+      throw new Failure(401, "Account changed. Sign in again.");
     if (admin && !user.admin) throw new Failure(403, "Administrator access required");
     return user;
   }
@@ -120,23 +127,7 @@ export async function createApp(
     reply: FastifyReply,
     user: Account & { password: string },
   ) {
-    const value = token();
-    const device = req.headers["user-agent"]?.slice(0, 160) || "Unknown device";
-    await db.query("DELETE FROM sessions WHERE expires<=now()");
-    // Serialize issuance with resets and check the hash again after password verification.
-    const created = await db.query(
-      `INSERT INTO sessions(digest,account,expires,device)
-    SELECT $1,id,now()+interval '12 hours',$3 FROM accounts WHERE id=$2 AND NOT disabled AND password=$4 FOR SHARE RETURNING id`,
-      [digest(value), user.id, device, user.password],
-    );
-    if (!created.length) throw new Failure(401, "Account unavailable");
-    reply.setCookie("nuvora", value, {
-      path: "/",
-      sameSite: "strict",
-      secure: options.secure ?? false,
-      httpOnly: true,
-      maxAge: 43200,
-    });
+    if (!(await devices.issue(req, reply, user))) throw new Failure(401, "Account unavailable");
     return {
       id: user.id,
       username: user.username,
@@ -151,7 +142,7 @@ export async function createApp(
     const code = token().slice(0, 12).toUpperCase();
     const inserted = await db.query(
       `INSERT INTO pairing(digest,issuer,expires)
-      SELECT $1,id,now()+interval '2 minutes' FROM sessions WHERE digest=$2 AND expires>now()
+      SELECT $1,id,now()+interval '2 minutes' FROM sessions WHERE digest=$2 AND expires>now() AND access_expires>now()
       ON CONFLICT(issuer) DO UPDATE SET digest=excluded.digest,expires=excluded.expires RETURNING issuer`,
       [digest(code), session(req)],
     );
@@ -191,8 +182,12 @@ export async function createApp(
     return reply.code(204).send();
   });
   app.post("/api/logout", async (req, reply) => {
-    await db.query("DELETE FROM sessions WHERE digest=$1", [session(req)]);
-    return reply.clearCookie("nuvora", { path: "/" }).code(204).send();
+    await devices.logout(req, reply);
+    return reply.code(204).send();
+  });
+  app.post("/api/refresh", { config: authLimit }, async (req, reply) => {
+    if (!(await devices.rotate(req, reply))) throw new Failure(401, "Sign in to continue");
+    return reply.code(204).send();
   });
   app.get("/api/me", async (req) => current(req));
   app.put("/api/settings/appearance", { schema: body(contract.appearance) }, async (req) => {
@@ -248,7 +243,7 @@ export async function createApp(
         const [active] = await q(
           `SELECT 1 FROM accounts a JOIN sessions s ON a.id=s.account
           WHERE a.id=$1 AND a.admin AND NOT a.disabled AND a.password=$2
-          AND s.digest=$3 AND s.expires>now() FOR SHARE`,
+          AND s.digest=$3 AND s.expires>now() AND s.access_expires>now() FOR SHARE`,
           [actor.id, owner.password, session(req)],
         );
         if (!active) throw new Failure(401, "Sign in to continue");

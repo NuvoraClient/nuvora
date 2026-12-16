@@ -9,7 +9,8 @@ import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
 
 const web = await mkdtemp(join(tmpdir(), "nuvora-web-"));
-const app = await createApp(await connect(), { key: token(), web });
+const db = await connect();
+const app = await createApp(db, { key: token(), web });
 const browser = await chromium.launch({
   channel: process.env.NUVORA_BROWSER || "chrome",
   headless: true,
@@ -76,7 +77,8 @@ try {
   ]);
   const url = await app.listen({ host: "127.0.0.1", port: 0 });
   async function open(width = 1280) {
-    const page = await browser.newPage({ viewport: { width, height: 800 } });
+    const profile = await browser.newContext({ viewport: { width, height: 800 } });
+    const page = await profile.newPage();
     page.setDefaultTimeout(7500);
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(url);
@@ -93,6 +95,30 @@ try {
   await capture(admin, "accounts");
   const first = await open();
   await account(first, "viewer", "Sign in");
+  await first.getByLabel("Playlist file").waitFor({ state: "attached" });
+  const context = first.context();
+  const original = (await context.cookies()).find((c) => c.name === "nuvora_refresh");
+  assert.ok(original?.httpOnly);
+  const another = await context.newPage();
+  another.setDefaultTimeout(7500);
+  let rotations = 0;
+  context.on("request", (r) => {
+    if (r.url() === `${url}/api/refresh`) rotations++;
+  });
+  await db.query(
+    "UPDATE sessions SET access_expires=now() WHERE account=(SELECT id FROM accounts WHERE username='viewer')",
+  );
+  await Promise.all([first.reload(), another.goto(url)]);
+  await Promise.all(
+    [first, another].map((page) => page.getByLabel("Playlist file").waitFor({ state: "attached" })),
+  );
+  assert.equal(rotations, 1);
+  assert.notEqual(
+    (await context.cookies()).find((c) => c.name === "nuvora_refresh")?.value,
+    original.value,
+  );
+  await another.close();
+  await context.clearCookies({ name: "nuvora" });
   const playlist = `#EXTM3U\n#EXTINF:-1 group-title="Channels",Station One\n${url}/station.m3u8\n#EXTINF:20 group-title="Studio",Test pattern\n${url}/clip.webm`;
   await first.getByLabel("Playlist file").setInputFiles({
     name: "local.m3u",
@@ -101,6 +127,7 @@ try {
   });
   await first.getByText("Live TV", { exact: true }).click();
   await first.getByText("Station One").click();
+  assert.equal(rotations, 2);
   await first.waitForFunction(() => {
     const v = document.querySelector("video");
     return v && v.currentTime > 0.1 && v.videoWidth === 256;
@@ -181,6 +208,9 @@ try {
   await first.getByLabel("Password", { exact: true }).fill(nextPassword);
   await first.getByRole("button", { name: "Sign in", exact: true }).click();
   await first.getByText("Test pattern", { exact: true }).waitFor();
+  await first.getByRole("button", { name: "Sign out", exact: true }).click();
+  await first.getByText("Welcome back", { exact: true }).waitFor();
+  assert.ok(!(await context.cookies()).some((c) => c.name.startsWith("nuvora")));
   assert.deepEqual(errors, []);
   console.log(
     "Verified administrator setup, account policy, import, filtering, favorites, HLS and WebM decode and resume across two browser profiles, password reset and sign-in after revocation.",

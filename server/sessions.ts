@@ -1,0 +1,99 @@
+import type { FastifyReply, FastifyRequest } from "fastify";
+import type { Database } from "../packages/database/index.ts";
+import { digest, token } from "./security.ts";
+
+const accessSeconds = 15 * 60;
+const sessionSeconds = 12 * 60 * 60;
+const refreshCookie = "nuvora_refresh";
+export const session = (req: FastifyRequest) => digest(req.cookies.nuvora ?? "");
+const refreshDigest = (req: FastifyRequest) => digest(req.cookies[refreshCookie] ?? "");
+
+export function sessions(db: Database, secure: boolean) {
+  const policy = { httpOnly: true, sameSite: "strict", secure } as const;
+
+  function setCookies(reply: FastifyReply, access: string, refresh: string, remaining: number) {
+    reply.setCookie("nuvora", access, {
+      ...policy,
+      path: "/",
+      maxAge: Math.min(accessSeconds, remaining),
+    });
+    reply.setCookie(refreshCookie, refresh, { ...policy, path: "/api", maxAge: remaining });
+  }
+
+  async function issue(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    user: { id: number; password: string },
+  ) {
+    const access = token();
+    const refresh = token();
+    const device = req.headers["user-agent"]?.slice(0, 160) || "Unknown device";
+    await db.query("DELETE FROM sessions WHERE expires<=now()");
+    // Serialize issuance with resets and check the hash again after password verification.
+    const created = await db.query(
+      `INSERT INTO sessions(digest,account,expires,device,refresh_digest,access_expires)
+       SELECT $1,id,now()+make_interval(secs=>$6),$3,$5,now()+make_interval(secs=>$7)
+       FROM accounts WHERE id=$2 AND NOT disabled AND password=$4 FOR SHARE RETURNING id`,
+      [
+        digest(access),
+        user.id,
+        device,
+        user.password,
+        digest(refresh),
+        sessionSeconds,
+        accessSeconds,
+      ],
+    );
+    if (!created.length) return false;
+    setCookies(reply, access, refresh, sessionSeconds);
+    return true;
+  }
+
+  async function rotate(req: FastifyRequest, reply: FastifyReply) {
+    if (!req.cookies[refreshCookie]) return false;
+    const old = refreshDigest(req);
+    const access = token();
+    const refresh = token();
+    const remaining = await db.transaction(async (q) => {
+      // Only one transaction can replace this digest. A later statement at
+      // READ COMMITTED also sees a competing rotation that just committed.
+      const [row] = await q<{ id: number; remaining: number }>(
+        `UPDATE sessions s SET digest=$1,refresh_digest=$2,
+           access_expires=least(s.expires,now()+make_interval(secs=>$4))
+         FROM accounts a WHERE s.refresh_digest=$3 AND s.expires>now()
+           AND a.id=s.account AND NOT a.disabled
+         RETURNING s.id,ceil(extract(epoch from s.expires-now()))::integer AS remaining`,
+        [digest(access), digest(refresh), old, accessSeconds],
+      );
+      if (!row) {
+        // Commit revocation before reporting the failure to the client.
+        await q("DELETE FROM sessions WHERE id=(SELECT device FROM used_refresh WHERE digest=$1)", [
+          old,
+        ]);
+        return 0;
+      }
+      await q("INSERT INTO used_refresh(digest,device) VALUES($1,$2)", [old, row.id]);
+      return row.remaining;
+    });
+    if (!remaining) return false;
+    setCookies(reply, access, refresh, remaining);
+    return true;
+  }
+
+  async function logout(req: FastifyRequest, reply: FastifyReply) {
+    await db.transaction(async (q) => {
+      await q("DELETE FROM sessions WHERE digest=$1 OR refresh_digest=$2", [
+        session(req),
+        refreshDigest(req),
+      ]);
+      // Logout may have raced a rotation. Invalidate its successor too.
+      if (req.cookies[refreshCookie])
+        await q("DELETE FROM sessions WHERE id=(SELECT device FROM used_refresh WHERE digest=$1)", [
+          refreshDigest(req),
+        ]);
+    });
+    reply.clearCookie("nuvora", { ...policy, path: "/" });
+    reply.clearCookie(refreshCookie, { ...policy, path: "/api" });
+  }
+  return { issue, rotate, logout };
+}

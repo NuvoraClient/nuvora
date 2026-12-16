@@ -27,7 +27,7 @@ try {
     "INSERT INTO accounts(username,password,admin) VALUES('benchmark','unusable',true)",
   );
   await db.query(
-    "INSERT INTO sessions(account,digest,expires) VALUES(1,$1,now()+interval '1 hour')",
+    "INSERT INTO sessions(account,digest,expires,access_expires) VALUES(1,$1,now()+interval '1 hour',now()+interval '15 minutes')",
     [digest(session)],
   );
   const start = performance.now();
