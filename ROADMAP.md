@@ -1,0 +1,20 @@
+# Nuvora roadmap
+
+[PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
+
+| Phase | Acceptance gate |
+| --- | --- |
+| 1 · Foundation (active) | Build and test the shared core, database migrations, API contract, design tokens, client shells and real playback on supported targets. Reproduce checks in CI. |
+| 2 · Server and accounts | Deploy persistent services, bootstrap exactly one administrator, manage users, pair and revoke devices, enforce overrides through the API and Dashboard. Test recovery. |
+| 3 · Application interface | Navigate home, discovery, library, details, search and settings with keyboard, touch and TV remote. Restore focus after back navigation. |
+| 4 · IPTV | Stream M3U, Xtream, Stalker and XMLTV imports. Refresh without losing favorites. Benchmark section 12 datasets and navigate the virtualized guide while importing. |
+| 5 · Providers and addons | Validate documented addon contracts, media servers, debrid, local and network sources against authorized fixtures. Isolate provider failures. |
+| 6 · Unified library | Merge metadata without losing source choices. Verify search, recommendations, collections, favorites and watchlists. |
+| 7 · Playback | Measure startup and recovery on hardware. Record codecs, subtitles, audio, HDR, multiview, catch-up and recording capabilities per platform. |
+| 8 · Synchronization | Reconcile offline edits and intentional resets across two devices. Enforce settings and export restrictions. Rehearse versioned backup rollback. |
+| 9 · Customization | Persist and reset themes, home layouts, navigation, remote mappings and device preferences under policy. |
+| 10 · Release | Pass security, accessibility, localization and section 24 performance checks. Test installers, upgrades and restores. Publish compatibility, licensing and release evidence. |
+
+## Early integration gate
+
+Before broadening provider coverage, test section 31 end to end. Start a server, create the owner and a user, connect, import authorized M3U, browse live and on-demand media, play a stream, save and resume on a second client, and verify an enforced setting. This crosses phase boundaries without closing those phases.

@@ -1,0 +1,23 @@
+# Nuvora architecture
+
+The permanent requirements live in [PROJECT_SPEC.md](PROJECT_SPEC.md). The first acceptance path is section 31. These decisions separate the working foundation from planned adapters.
+
+## Runtime and boundaries
+
+Use strict TypeScript for Nuvora Core, Nuvora Server and the React browser surfaces. A shared type system keeps parsing, validation and API changes testable together. The server handles metadata and control traffic. It never needs to decode video. This makes [Node 24 LTS](https://nodejs.org/en/about/previous-releases) and [Fastify](https://fastify.dev/docs/latest/Reference/LTS/) practical on the available toolchain. Benchmark parsing and database throughput before introducing Rust or a native bridge. Keep unbounded work off the UI thread.
+
+The browser client and Nuvora Dashboard share [React 19](https://react.dev/versions) and a [Vite](https://vite.dev/guide/) build. Serve both from the API origin. The dashboard is an administrator view. Verify every privileged request independently. Zod schemas describe the HTTP boundary and feed OpenAPI. Use REST for authoritative reads and writes. Add WebSocket invalidations for Nuvora Connect after versioned writes are reliable.
+
+## Persistence and trust
+
+Use [PostgreSQL 18](https://www.postgresql.org/support/versioning/) for deployed servers and [PGlite](https://pglite.dev/docs/) for single-process development and tests. Share parameterized SQL and migrations. Isolate standalone SQLite files from managed accounts, including during network outages. Never downgrade a managed session to standalone. Store individual provider records separately from future canonical metadata.
+
+Stream M3U input into bounded batches. Deduplicate within an owner, retain existing entries on partial failure, and page results by stable key. Never fetch playlist URLs on the server. Reveal the selected stream only to its owner at playback. Encrypt source addresses at rest and keep secrets out of logs. Reject stale progress writes by revision. Settings precedence from lowest to highest is application, server, group, user, device, enforced policy.
+
+## Playback adapters
+
+Use browser video with optional HLS support for the first connected client. Choose mpv for desktop direct play and evaluate packaging and licenses before distribution. Target SwiftUI with [AVPlayer](https://developer.apple.com/documentation/avfoundation/avplayer) on Apple devices and Kotlin with [Media3](https://developer.android.com/media/media3/exoplayer/supported-formats) on Android and Fire TV. Native clients consume the HTTP contract. Share test vectors for offline implementations. Native focus, remote input and device decoding need hardware checks. Browser success cannot certify TV playback.
+
+## Interface
+
+The primary work area pairs a searchable channel list with a persistent player. On narrow screens the player sits above the list. Keep administrative controls in a separate view. Use the specified violet, indigo, lavender and midnight palette with system type, strong focus rings and reduced-motion support. Keep the N mark legible without color.
