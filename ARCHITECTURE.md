@@ -52,6 +52,10 @@ Migration 6 adds a single optional appearance group per member. Deletion [clears
 
 Unlocking restores saved choices. An explicit administrator reset clears the lock, account preference and all device preferences, retaining group membership. The database checks lock state when writing a user preference.
 
+### Account directory
+
+The Dashboard searches and sorts accounts on the server. A window count supplies the matching total before pagination. Only the requested page needs theme resolution. The template picker requests the complete account list when opened so selections can span pages and filters.
+
 ### Appearance templates
 
 Migration 8 stores named, versioned theme changes. A template writes one account column once. The existing resolver applies device choices and locks without adding a new precedence level. The server checks the revision under a [shared row lock](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS), locks up to 100 regular accounts in ascending ID order, then updates the selection and writes one audit record per target in a single transaction. History retains the template ID, revision and change even after deletion.

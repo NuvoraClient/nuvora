@@ -124,8 +124,14 @@ Administrators can copy a regular member’s saved theme preference to other mem
 
 All 32 repository tests, 22 PostgreSQL 18.7 server checks and Chrome passed. Verified direct role denials, invalid batches, preserved locks and device choices, null inheritance and audit history. Chrome changed the source in another session during review, verified rejection, reloaded and completed the copy.
 
+## Phase 2 · Account directory
+
+The Dashboard shows ten accounts at a time. It supports literal username search, status filters, creation and name order, retry and page recovery after changes. Template selection still spans all regular members.
+
+All 33 repository tests and 23 PostgreSQL 18.7 server checks passed. Chrome checked a 15-account directory, retry, paging, sorting, editing a filtered member and template access across filters. Reviewed 375 and 1280 pixel views. Android debug build, lint and JVM tests passed.
+
 ## Resume here
 
-1. Continue Phase 2 with Dashboard account search, filtering, sorting and pagination. Keep template recipients independent of the visible accounts page. Preserve configuration transfer restrictions.
+1. Continue Phase 2 with an administrator-only overview. Separate valid sessions from live presence and show only metrics the server can measure. Preserve configuration transfer restrictions.
 
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

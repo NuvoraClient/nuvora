@@ -2,27 +2,25 @@ import { useState } from "react";
 import type { Account } from "../../core/media.ts";
 import { api, message } from "../../packages/api/client.ts";
 
-export function DeviceLimit({
-  member,
-  saved,
-}: {
-  member: Account;
-  saved: (limit: number | null) => void;
-}) {
+export function DeviceLimit({ member, saved }: { member: Account; saved: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [done, setDone] = useState(false);
+  const [notice, setNotice] = useState("");
   async function save(form: FormData) {
     const value = form.get("deviceLimit");
     setBusy(true);
-    setDone(false);
+    setNotice("");
     setError("");
     try {
       const updated = await api<Account>(`users/${member.id}/device-limit`, "PUT", {
         deviceLimit: value ? Number(value) : null,
       });
-      saved(updated.deviceLimit);
-      setDone(true);
+      saved();
+      setNotice(
+        updated.deviceLimit
+          ? `Device limit saved (${updated.deviceLimit}).`
+          : "Device limit removed.",
+      );
     } catch (e) {
       setError(message(e));
     } finally {
@@ -49,7 +47,7 @@ export function DeviceLimit({
           defaultValue={member.deviceLimit ?? ""}
           disabled={busy}
           onChange={() => {
-            setDone(false);
+            setNotice("");
             setError("");
           }}
         />
@@ -61,13 +59,7 @@ export function DeviceLimit({
         Leave blank for unlimited devices. Each sign-in counts once. Existing sessions stay active.
       </small>
       {error && <span role="alert">{error}</span>}
-      {done && (
-        <span role="status">
-          {member.deviceLimit
-            ? `Device limit saved (${member.deviceLimit}).`
-            : "Device limit removed."}
-        </span>
-      )}
+      {notice && <span role="status">{notice}</span>}
     </form>
   );
 }

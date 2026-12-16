@@ -17,12 +17,16 @@ type View =
   | { page: "apply"; item: AppearanceTemplate };
 const path = "appearance-templates";
 type Props = {
-  refresh: () => Promise<void>;
-  members: Account[];
-  saved: (changes: Account[]) => void;
+  saved: () => void;
 };
 
-function TemplateManager({ members, saved, refresh }: Props) {
+function TemplateManager({ saved }: Props) {
+  const [members, setMembers] = useState<Account[]>([]);
+  function updateMembers(changes: Account[]) {
+    const updated = new Map(changes.map((member) => [member.id, member]));
+    setMembers((current) => current.map((row) => updated.get(row.id) ?? row));
+    saved();
+  }
   const [items, setItems] = useState<AppearanceTemplate[]>();
   const [view, setView] = useState<View>({ page: "list" });
   const [error, setError] = useState("");
@@ -35,22 +39,22 @@ function TemplateManager({ members, saved, refresh }: Props) {
     setError("");
     if (next.page === "edit") setMode(next.item?.mode ?? "preference");
   }
-  const load = useCallback(
-    async (signal?: AbortSignal) => {
-      setError("");
-      setItems(undefined);
-      try {
-        const [templates] = await Promise.all([
-          api<AppearanceTemplate[]>(path, "GET", undefined, signal),
-          refresh(),
-        ]);
-        if (!signal?.aborted) setItems(templates);
-      } catch (e) {
-        if (!signal?.aborted) setError(message(e));
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setError("");
+    setItems(undefined);
+    try {
+      const [templates, users] = await Promise.all([
+        api<AppearanceTemplate[]>(path, "GET", undefined, signal),
+        api<Account[]>("users", "GET", undefined, signal),
+      ]);
+      if (!signal?.aborted) {
+        setItems(templates);
+        setMembers(users.filter((user) => !user.admin));
       }
-    },
-    [refresh],
-  );
+    } catch (e) {
+      if (!signal?.aborted) setError(message(e));
+    }
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     void load(controller.signal);
@@ -213,7 +217,7 @@ function TemplateManager({ members, saved, refresh }: Props) {
                 preferredTheme: source.preferredTheme,
                 members,
               });
-              saved(updated);
+              updateMembers(updated);
               return `Copied the preference from ${source.username} to ${updated.length} ${updated.length === 1 ? "member" : "members"}.`;
             })
           }
@@ -233,7 +237,7 @@ function TemplateManager({ members, saved, refresh }: Props) {
                   revision: view.item.revision,
                   members,
                 });
-                saved(updated);
+                updateMembers(updated);
                 return `Applied ${view.item.name} to ${updated.length} ${updated.length === 1 ? "member" : "members"}.`;
               })
             }

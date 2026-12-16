@@ -20,6 +20,8 @@ For the deployment database integration test, set `NUVORA_TEST_DATABASE_URL` to 
 
 Open the local address and create the administrator. Choose **Dashboard** to add a user. Sign in as that user, select **Import playlist** and choose an authorized M3U file. Select a channel or movie. The server stores VOD progress every five seconds and on pause. Sign in through another browser profile and select **Continue watching** to resume. Each account owns its imports.
 
+In **Dashboard → Accounts**, search by part of a username. Filter by enabled or disabled accounts, blocked playlist imports or locked themes. Sort by creation order or username and use the arrows to see ten accounts at a time. **Templates** searches all regular accounts independently of these filters.
+
 Open **Dashboard → Audit log** to review administrative changes, newest first. Each row shows the action, the actor and target, and the time in your browser’s time zone. Choose **Show older changes** for earlier events.
 
 To replace a regular user’s password, open **Dashboard → Accounts → Reset password**. Confirm your administrator password and enter the new user password twice. The user must sign in again on each device. Their library, settings and playback progress remain available. For a lost administrator password use [local owner recovery](docs/deployment.md#recover-the-owner-password).
@@ -48,7 +50,7 @@ Use [offline addon inspection](docs/providers.md) for manifest and catalog fixtu
 
 Open **Appearance** in the browser or select your account in Android. Choose Dark, Light or OLED for **My account** or **This device**. Choose **Use account theme** to clear a device choice. The account can follow its group or server default. Device choices survive sign-out on the same browser profile or Android installation when local storage is available.
 
-In **Dashboard → Accounts**, choose a server default. Use **Groups** to create, edit or remove appearance groups and **Appearance group** to assign each member to at most one group. Removing a group preserves personal choices.
+Choose the default under **Dashboard → Server default theme**. Use **Groups** to create, edit or remove appearance groups and **Appearance group** to assign each member to at most one group. Removing a group preserves personal choices.
 
 **Theme policy** locks a theme across all devices. **User choice** releases the lock and restores saved choices. **Reset theme choices** removes the lock and all personal and device choices after confirmation. The member keeps their group.
 

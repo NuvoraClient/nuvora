@@ -487,6 +487,54 @@ try {
     "true",
   );
   await guest.close();
+  await db.query(
+    `INSERT INTO accounts(username,password,disabled,can_import)
+     SELECT 'team_'||n,'unused',n=11,n<>12 FROM generate_series(10,21) n`,
+  );
+  const directory = admin.getByLabel("Search accounts");
+  const filter = admin.getByLabel("Filter accounts");
+  const sort = admin.getByLabel("Sort accounts");
+  const names = admin.locator(".account-title strong");
+  await admin.route(
+    "**/api/users/page?*",
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: "Could not list accounts" },
+      }),
+    { times: 1 },
+  );
+  await directory.fill("TEAM_");
+  await admin.getByRole("button", { name: "Retry", exact: true }).click();
+  await admin.getByText("Page 1 of 2").waitFor();
+  assert.equal(await names.count(), 10);
+  assert.equal(await names.first().innerText(), "team_21");
+  await capture(admin, "account-search");
+  await admin.getByLabel("Next accounts").click();
+  await admin.getByText("Page 2 of 2").waitFor();
+  assert.equal(await names.count(), 2);
+  assert.ok(await admin.getByLabel("Next accounts").isDisabled());
+  await admin.getByLabel("Previous accounts").click();
+  await admin.getByText("Page 1 of 2").waitFor();
+  await sort.selectOption("name");
+  await admin.getByText("team_10", { exact: true }).waitFor();
+  assert.equal(await names.first().innerText(), "team_10");
+  await filter.selectOption("disabled");
+  await admin.getByText("1 account", { exact: true }).waitFor();
+  assert.equal(await names.first().innerText(), "team_11");
+  await admin.getByRole("button", { name: "Enable", exact: true }).click();
+  await admin.getByText("No matching accounts.").waitFor();
+  await filter.selectOption("restricted");
+  await admin.getByText("team_12", { exact: true }).waitFor();
+  await manage.click();
+  await copy.click();
+  await source.selectOption({ label: "viewer · Dark" });
+  assert.equal(await templates.getByRole("checkbox", { name: "guest", exact: true }).count(), 1);
+  await templates.getByLabel("Close templates").click();
+  await admin.getByRole("button", { name: "Clear filters" }).click();
+  await admin.getByText("15 accounts", { exact: true }).waitFor();
+  await admin.setViewportSize({ width: 1280, height: 800 });
+  await capture(admin, "directory");
   await first.getByLabel("Close appearance").click();
   await first.getByRole("button", { name: "Sign out", exact: true }).click();
   await first.getByText("Welcome back", { exact: true }).waitFor();

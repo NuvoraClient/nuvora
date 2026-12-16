@@ -533,10 +533,6 @@ form select,
 .template-row button {
   padding-inline: 12px;
 }
-.choices button:disabled {
-  opacity: 1;
-  cursor: default;
-}
 @media (max-width: 550px) {
   nav {
     flex-wrap: wrap;
@@ -608,4 +604,100 @@ form select,
 .copy-source select {
   min-width: 0;
   margin-left: 0;
+}
+.account-filters,
+.account-settings,
+.account-actions,
+.row-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.account-filters {
+  margin-block: 18px 8px;
+}
+.account-filters .search {
+  flex: 2 1 190px;
+  min-width: 0;
+}
+.account-filters select {
+  flex: 1 1 120px;
+  min-width: 0;
+  padding-block: 11px;
+  margin: 0;
+}
+.account-count {
+  min-height: 42px;
+  border-bottom: 1px solid var(--edge);
+}
+.account-count button {
+  padding: 8px;
+}
+.account-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.account-title {
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+}
+.account-import {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 0.9rem;
+}
+.account-settings,
+.account-actions {
+  grid-column: 1 / -1;
+}
+.account-settings label,
+.server-default label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.9rem;
+}
+.account-settings label {
+  flex: 1 1 145px;
+  min-width: 0;
+}
+.account-settings select,
+.server-default select {
+  min-width: 0;
+  margin: 0;
+}
+.account-actions {
+  margin-left: -10px;
+  gap: 2px;
+}
+.account-actions > button {
+  padding: 10px;
+  font-size: 0.9rem;
+}
+.server-default {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--edge);
+  margin-top: 32px;
+  padding-block: 24px;
+}
+.server-default span {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+@media (max-width: 550px) {
+  .account-entry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .account-filters .search {
+    flex-basis: 100%;
+  }
+}
+.choices button:disabled {
+  opacity: 1;
+  cursor: default;
 }

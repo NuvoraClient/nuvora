@@ -475,6 +475,45 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.equal((await me()).theme, "light");
     },
   );
+  await t.test(
+    "account pages restrict access and filter and sort literal username matches",
+    async () => {
+      const page = "users/page";
+      await api("GET", page, 401);
+      await api("GET", page, 403, again);
+      for (const param of [
+        "page=0",
+        "sort=password",
+        "status=unknown",
+        `q=${"a".repeat(49)}`,
+        "admin=true",
+      ])
+        await api("GET", `${page}?${param}`, 400, owner);
+      await reopened.query(`INSERT INTO accounts(username,password,disabled,can_import,locked_theme)
+      SELECT 'page_'||n,'private-test-value',n%2=0,n<>11,CASE WHEN n=12 THEN 'oled' END
+      FROM generate_series(10,22) n`);
+      const url = `${page}?q=PAGE_`;
+      const results = async (params = "") => (await api("GET", url + params, 200, owner)).json();
+      const first = await results();
+      assert.equal(first.total, 13);
+      assert.equal(first.items.length, 10);
+      assert.equal(first.items[0].username, "page_22");
+      assert.ok(!JSON.stringify(first).includes("private-test-value"));
+      const next = await results("&page=2");
+      assert.equal(next.page, 2);
+      assert.equal(next.items.length, 3);
+      assert.equal(next.items.at(-1).username, "page_10");
+      assert.deepEqual(await results("&page=3"), first);
+      assert.equal((await results("&sort=name")).items[0].username, "page_10");
+      assert.equal((await results("&sort=reverse")).items[0].username, "page_22");
+      assert.equal((await results("&sort=oldest")).items[0].username, "page_10");
+      assert.equal((await results("&status=enabled")).total, 6);
+      assert.equal((await results("&status=disabled")).total, 7);
+      assert.equal((await results("&status=locked")).items[0].username, "page_12");
+      assert.equal((await results("&status=restricted")).items[0].username, "page_11");
+      assert.deepEqual(await results("%25"), { items: [], total: 0, page: 1 });
+    },
+  );
   const tokens = (res: Awaited<ReturnType<typeof api>>) => {
     const access = res.cookies.find((c) => c.name === "nuvora");
     const refresh = res.cookies.find((c) => c.name === "nuvora_refresh");

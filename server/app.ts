@@ -8,6 +8,7 @@ import type { Account } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database } from "../packages/database/index.ts";
 import { PlaylistError } from "../packages/iptv/m3u.ts";
+import { accountPage } from "./accounts.ts";
 import { accountFields, registerAppearance } from "./appearance.ts";
 import { type AuditRow, auditEntry } from "./audit.ts";
 import { Failure } from "./failure.ts";
@@ -302,6 +303,14 @@ export async function createApp(
         ]);
       });
       return reply.code(204).send();
+    },
+  );
+  app.get(
+    "/api/users/page",
+    { schema: { querystring: contract.schema(contract.accountSearch) } },
+    async (req) => {
+      await current(req, true);
+      return accountPage(db, req.query);
     },
   );
   app.get("/api/users", async (req) => {

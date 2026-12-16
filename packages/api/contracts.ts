@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { accountFilters, accountSorts } from "../../core/accounts.ts";
 import { maxRecipients, templateModes, themes } from "../../core/settings.ts";
 
 export const credentials = z.strictObject({
@@ -53,3 +54,9 @@ export const recipients = z.strictObject({
 });
 export const applyTemplate = recipients.extend(templateVersion.shape);
 export const copyAppearance = recipients.extend({ preferredTheme: appearance.shape.theme });
+export const accountSearch = z.strictObject({
+  q: z.string().max(48).optional(),
+  sort: z.enum(accountSorts).optional(),
+  status: z.enum(accountFilters).optional(),
+  page: id.shape.id.optional(),
+});
