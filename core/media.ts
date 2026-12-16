@@ -1,3 +1,4 @@
+import type { Theme } from "./settings.ts";
 export type MediaKind = "live" | "vod" | "radio" | "episode";
 export interface Source {
   title: string;
@@ -17,4 +18,6 @@ export interface Account {
   username: string;
   admin: boolean;
   canImport: boolean;
+  theme: Theme;
+  lockedTheme: Theme | null;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Account } from "../../core/media.ts";
+import { themeNames, themes } from "../../core/settings.ts";
 import { api, message } from "../../packages/api/client.ts";
 import { Credentials } from "../web/credentials.tsx";
 
@@ -13,14 +14,20 @@ export function Dashboard() {
       .then(setUsers)
       .catch((e) => setError(message(e)));
   }, []);
-  async function update(user: User) {
+  async function update(user: User, appearance = false) {
     setBusy(true);
     setError("");
     try {
-      const saved = await api<User>(`users/${user.id}`, "PUT", {
-        canImport: user.canImport,
-        disabled: user.disabled,
-      });
+      const saved = await api<User>(
+        `users/${user.id}${appearance ? "/appearance" : ""}`,
+        "PUT",
+        appearance
+          ? { lockedTheme: user.lockedTheme }
+          : {
+              canImport: user.canImport,
+              disabled: user.disabled,
+            },
+      );
       setUsers((current) => current.map((row) => (row.id === user.id ? saved : row)));
     } catch (e) {
       setError(message(e));
@@ -50,6 +57,25 @@ export function Dashboard() {
                       onChange={() => update({ ...user, canImport: !user.canImport })}
                     />{" "}
                     Allow playlist imports
+                  </label>
+                  <label>
+                    Theme policy
+                    <select
+                      value={user.lockedTheme ?? ""}
+                      disabled={busy}
+                      onChange={(event) => {
+                        const lockedTheme =
+                          themes.find((value) => value === event.target.value) ?? null;
+                        void update({ ...user, lockedTheme }, true);
+                      }}
+                    >
+                      <option value="">User choice</option>
+                      {themes.map((value) => (
+                        <option key={value} value={value}>
+                          {themeNames[value]}
+                        </option>
+                      ))}
+                    </select>
                   </label>
                   <button
                     type="button"

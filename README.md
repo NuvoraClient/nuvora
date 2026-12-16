@@ -31,3 +31,5 @@ Pair without retyping your password by opening **Devices** on a signed-in browse
 ## Diagnostics
 
 Use [offline addon inspection](docs/providers.md) for manifest and catalog fixtures. Run `node tests/library-benchmark.ts` to benchmark imports and indexed searches in a temporary embedded database. To compare external PostgreSQL, supply a new, empty, disposable `NUVORA_TEST_DATABASE_URL` for each run. See [measurements](docs/performance.md).
+
+Use **Appearance** to choose Dark, Light or OLED. Administrators can enforce a theme for an account in **Dashboard → Theme policy**. Selecting **User choice** restores the member’s previous preference.

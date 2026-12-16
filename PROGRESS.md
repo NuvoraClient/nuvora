@@ -10,7 +10,7 @@ The standalone CLI and streaming M3U parser passed `npm run check` on Linux with
 
 ## Connected server
 
-Seven server assertions and subtests passed against embedded PostgreSQL and a disposable PostgreSQL 18.7 Linux instance. Coverage includes migrations and reopen, session revocation, administrator permissions, batched import, pagination, encrypted URLs, favorites and stale progress rejection. The API has fixed-lifetime cookies. Refresh rotation, QR pairing, recovery and comprehensive settings remain open.
+Eight server assertions and subtests passed against embedded PostgreSQL and a disposable PostgreSQL 18.7 Linux instance. Coverage includes migrations and reopen, session revocation, administrator permissions, batched import, pagination, encrypted URLs, favorites and stale progress rejection. The API has fixed-lifetime cookies. Refresh rotation, QR pairing, recovery and comprehensive settings remain open.
 
 ## Browser workflow
 
@@ -24,10 +24,18 @@ The pinned Android wrapper built the debug APK and ran lint with zero errors and
 
 ## Nuvora Connect
 
-The full check passed 13 tests. API checks on both database engines verified pairing expiration, single-use redemption and owner-scoped revocation. Chrome paired the second profile and confirmed it lost access after revocation.
+API checks on both database engines verified pairing expiration, single-use redemption and owner-scoped revocation. Chrome paired the second profile and confirmed it lost access after revocation.
 
 ## Provider and performance checks
 
-Verified a populated v1 upgrade and unknown-version rejection, offline manifest and catalog validation, source classification, clean npm install, build, 17 tests, local startup, graceful shutdown, Chrome workflow and both database benchmarks. See [measurements](docs/performance.md). The container verification covered the pairing migration before the import planner improvement.
+Verified a populated v1 upgrade and unknown-version rejection, offline manifest and catalog validation, source classification, clean npm install, build, local startup, graceful shutdown, Chrome workflow and both database benchmarks. See [measurements](docs/performance.md).
 
-Next exercise a user preference with an administrator-enforced value. Continue native client integration, provider testing and hardware validation separately.
+## Settings and current verification
+
+All 18 tests in `npm run check` passed, with no skips. The eight server tests also passed on PostgreSQL 18.7. `npm run e2e` passed with a managed OLED theme, paired browser, device revocation and media resume. Both database adapters verified lock enforcement and preference restoration after unlock. Vite reports a lazy HLS chunk above 500 kB and client-only directives in Lucide. No browser runtime errors were observed.
+
+## Resume here
+
+1. Close the remaining Phase 1 platform checks in [docs/platforms.md](docs/platforms.md). Run the Apple builds on macOS and exercise media playback on Android and TV hardware. Keep untested combinations explicitly unverified.
+2. Connect the native players to Nuvora Connect. Start with `/api/pairing/redeem`, secure platform storage and paginated library access. Verify revocation before exposing managed media offline.
+3. Continue Phase 2 with refresh rotation, recovery, account management and settings precedence. Add migration, permission and browser tests with each change. Keep configuration import and export unavailable to regular managed users.

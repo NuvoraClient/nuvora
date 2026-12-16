@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import type { Account } from "../../core/media.ts";
 import { ApiError, api, message } from "../../packages/api/client.ts";
 import { Dashboard } from "../admin-web/dashboard.tsx";
+import { Appearance } from "./appearance.tsx";
 import { Credentials } from "./credentials.tsx";
 import { Devices, PairLogin } from "./devices.tsx";
 import { Library } from "./library.tsx";
@@ -21,6 +22,9 @@ function Brand() {
 function App() {
   const [user, setUser] = useState<Account>();
   const userId = user?.id;
+  useEffect(() => {
+    document.documentElement.dataset.theme = user?.theme ?? "dark";
+  }, [user?.theme]);
   const [status, setStatus] = useState<Status>();
   const [error, setError] = useState("");
   const [dashboard, setDashboard] = useState(false);
@@ -119,6 +123,7 @@ function App() {
       <header>
         <Brand />
         <nav>
+          <Appearance user={user} saved={setUser} />
           <Devices />
           {user.admin && (
             <button type="button" onClick={() => setDashboard(!dashboard)}>

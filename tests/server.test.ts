@@ -143,9 +143,29 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     await api("GET", "me", 401, second);
     assert.equal((await api("GET", "audit", 200, owner)).json().length, 4);
   });
+  await t.test(
+    "a locked theme wins across logins without destroying the user preference",
+    async () => {
+      const active = await auth(credentials);
+      const preferences = "settings/appearance";
+      const lock = `${policy}/appearance`;
+      await api("PUT", preferences, 400, active, { theme: "unknown" });
+      await api("PUT", preferences, 200, active, { theme: "light" });
+      await api("PUT", lock, 403, active, { lockedTheme: "dark" });
+      await api("PUT", lock, 200, owner, { lockedTheme: "oled" });
+      await api("PUT", preferences, 403, active, { theme: "dark" });
+      const loggedIn = await auth(credentials);
+      const managed = (await api("GET", "me", 200, loggedIn)).json();
+      assert.equal(managed.theme, "oled");
+      assert.equal(managed.lockedTheme, "oled");
+      await api("PUT", lock, 200, owner, { lockedTheme: null });
+      assert.equal((await api("GET", "me", 200, active)).json().theme, "light");
+    },
+  );
   await app.close();
   app = await createApp(await connect(join(dir, "database"), url), { key, code });
   const again = await auth(credentials);
   assert.equal((await api("GET", media, 200, again)).json().seconds, 10);
   await api("POST", "playlist", 403, again, playlist);
+  assert.equal((await api("GET", "me", 200, again)).json().theme, "light");
 });

@@ -9,3 +9,4 @@
 - Added a PostgreSQL Compose deployment, Android Media3 player and SwiftUI AVPlayer targets.
 - Added Nuvora Connect single-use codes and device session management.
 - Added offline addon inspection, upgrade tests and a 100,000-channel database benchmark. Refreshing query statistics improved first searches after bulk imports.
+- Added dark, light and OLED preferences with audited per-user theme locks, server-side enforcement and automatic restoration on unlock.

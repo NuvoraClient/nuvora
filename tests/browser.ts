@@ -28,7 +28,10 @@ async function capture(page: Page, name: string) {
     "Tabs must not overlap",
   );
   if (process.env.NUVORA_SCREENSHOTS)
-    await page.screenshot({ path: join(process.env.NUVORA_SCREENSHOTS, `${name}.png`) });
+    await page.screenshot({
+      animations: "disabled",
+      path: join(process.env.NUVORA_SCREENSHOTS, `${name}.png`),
+    });
 }
 async function account(page: Page, username: string, action: string) {
   await page.getByLabel("Username").fill(username);
@@ -133,12 +136,24 @@ try {
     return v && v.currentTime >= 8 && v.readyState >= 2;
   });
   await capture(second, "resumed");
+  await second.getByRole("button", { name: "Appearance", exact: true }).click();
+  await second.getByText("Light", { exact: true }).click();
+  await second.locator('html[data-theme="light"]').waitFor();
+  await second.getByLabel("Close appearance").click();
+  await capture(second, "light");
+  const lock = admin.waitForResponse((r) => r.url().endsWith("/appearance") && r.ok());
+  await admin.getByLabel("Theme policy").selectOption("oled");
+  await lock;
   await permission.click();
   await admin.locator("input[type=checkbox]:not(:checked)").waitFor();
   await second.reload();
   await second.getByText(/Imports managed/).waitFor();
   assert.equal(await second.getByLabel("Playlist file").count(), 0);
   await capture(second, "restricted");
+  await second.locator('html[data-theme="oled"]').waitFor();
+  await second.getByRole("button", { name: "Appearance", exact: true }).click();
+  await second.getByText(/Theme managed/).waitFor();
+  assert.ok(await second.getByText("Dark", { exact: true }).isDisabled());
   await first.getByRole("button", { name: "Devices" }).click();
   first.once("dialog", (dialog) => dialog.accept());
   await first.getByText("Revoke", { exact: true }).click();

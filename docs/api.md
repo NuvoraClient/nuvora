@@ -16,3 +16,9 @@ Errors carry an `error` string. Expect 401 on expiry, 403 on policy denial, 422 
 Use authenticated `POST /pairing` to replace the current session’s pending code. Submit the returned 12-character hex code in the JSON field `code` to `POST /pairing/redeem` from the target browser within two minutes. Redemption consumes the code atomically. Treat codes as passwords. Signing out invalidates codes still pending for the session.
 
 Use `GET /devices` for current-account sessions, then `DELETE /devices/{id}` for another device. Sign out locally with `POST /logout`. User-agent strings are untrusted display metadata.
+
+## Appearance and policy
+
+`PUT /settings/appearance` accepts a JSON `theme` of `dark`, `light` or `oled`. Administrators can use `PUT /users/{id}/appearance` with `lockedTheme` set to one of these values or null to release the lock. A managed user receives 403 on a direct settings change. The preference remains stored when locked. The effective value and nullable lock are returned on login, pairing and `GET /me`.
+
+The browser refreshes account policy on focus and every ten seconds while visible. Enforcement on new API requests is immediate. The current implementation has no push notifications or offline managed cache.

@@ -17,7 +17,8 @@ class Failure extends Error {
     this.statusCode = status;
   }
 }
-const accountFields = 'id,username,admin,can_import AS "canImport",disabled';
+const preferences = 'coalesce(locked_theme,preferred_theme) AS theme,locked_theme AS "lockedTheme"';
+const accountFields = `id,username,admin,can_import AS "canImport",disabled,${preferences}`;
 const authLimit = { rateLimit: { max: 10, timeWindow: "1 minute" } };
 const body = (type: Parameters<typeof contract.schema>[0]) => ({ body: contract.schema(type) });
 const params = contract.schema(contract.id);
@@ -70,7 +71,7 @@ export async function createApp(
   const session = (req: FastifyRequest) => digest(req.cookies.nuvora ?? "");
   async function current(req: FastifyRequest, admin = false) {
     const [user] = await db.query<Account>(
-      `SELECT a.id,username,admin,can_import AS "canImport",disabled FROM accounts a JOIN sessions s ON a.id=s.account WHERE s.digest=$1 AND s.expires>now() AND NOT a.disabled`,
+      `SELECT a.${accountFields} FROM accounts a JOIN sessions s ON a.id=s.account WHERE s.digest=$1 AND s.expires>now() AND NOT a.disabled`,
       [session(req)],
     );
     if (!user) throw new Failure(401, "Sign in to continue");
@@ -131,7 +132,14 @@ export async function createApp(
       httpOnly: true,
       maxAge: 43200,
     });
-    return { id: user.id, username: user.username, admin: user.admin, canImport: user.canImport };
+    return {
+      id: user.id,
+      username: user.username,
+      admin: user.admin,
+      canImport: user.canImport,
+      theme: user.theme,
+      lockedTheme: user.lockedTheme,
+    };
   }
   app.post("/api/pairing", { config: authLimit }, async (req) => {
     await current(req);
@@ -154,7 +162,7 @@ export async function createApp(
         `DELETE FROM pairing p USING sessions s,accounts a
       WHERE p.digest=$1 AND p.issuer=s.id AND s.account=a.id AND NOT a.disabled
       AND s.expires>now() AND p.expires>now()
-      RETURNING a.id,a.username,a.admin,a.can_import AS "canImport"`,
+      RETURNING a.${accountFields}`,
         [digest(code)],
       );
       if (!user) throw new Failure(401, "Invalid or expired pairing code");
@@ -182,6 +190,39 @@ export async function createApp(
     return reply.clearCookie("nuvora", { path: "/" }).code(204).send();
   });
   app.get("/api/me", async (req) => current(req));
+  app.put("/api/settings/appearance", { schema: body(contract.appearance) }, async (req) => {
+    const actor = await current(req);
+    const { theme } = contract.appearance.parse(req.body);
+    const [account] = await db.query<Account>(
+      `UPDATE accounts SET preferred_theme=$1
+      WHERE id=$2 AND locked_theme IS NULL AND NOT disabled RETURNING ${accountFields}`,
+      [theme, actor.id],
+    );
+    if (!account) throw new Failure(403, "Appearance is managed by your administrator");
+    return account;
+  });
+  app.put(
+    "/api/users/:id/appearance",
+    { schema: { params, ...body(contract.appearancePolicy) } },
+    async (req) => {
+      const actor = await current(req, true);
+      const { lockedTheme } = contract.appearancePolicy.parse(req.body);
+      return db.transaction(async (q) => {
+        const [account] = await q<Account>(
+          `UPDATE accounts SET locked_theme=$1
+        WHERE id=$2 AND NOT admin RETURNING ${accountFields}`,
+          [lockedTheme, itemId(req)],
+        );
+        if (!account) throw new Failure(404, "User not found");
+        await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
+          actor.id,
+          JSON.stringify({ lockedTheme }),
+          account.id,
+        ]);
+        return account;
+      });
+    },
+  );
   app.get("/api/users", async (req) => {
     await current(req, true);
     return db.query(`SELECT ${accountFields} FROM accounts ORDER BY id`);

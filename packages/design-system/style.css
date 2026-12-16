@@ -412,3 +412,48 @@ summary {
     gap: 0;
   }
 }
+:root[data-theme="oled"] {
+  --bg: #000;
+  --raised: #15151b;
+  --surface: #0b0b0d;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f4fa;
+  --surface: #fff;
+  --raised: #e8e5fb;
+  --text: #171725;
+  --muted: #57576c;
+  --highlight: #542aad;
+  --accent: #592fbf;
+  --indigo: #4441a3;
+}
+:root[data-theme="light"] button.primary {
+  color: var(--surface);
+  background: var(--accent);
+}
+:root[data-theme="light"] .idle .orbit {
+  opacity: 0.42;
+}
+select {
+  font: inherit;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 8px;
+  margin-left: 10px;
+}
+.choices button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+@media (max-width: 550px) {
+  nav {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  nav button {
+    padding-inline: 7px;
+  }
+}

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { themes } from "../../core/settings.ts";
 
 export const credentials = z.strictObject({
   username: z.string().regex(/^[a-zA-Z0-9_.-]{3,48}$/),
@@ -22,3 +23,5 @@ export const schema = (type: z.ZodType) => {
   return rest;
 };
 export const pairing = z.strictObject({ code: z.string().regex(/^[A-Fa-f0-9]{12}$/) });
+export const appearance = z.strictObject({ theme: z.enum(themes) });
+export const appearancePolicy = z.strictObject({ lockedTheme: z.enum(themes).nullable() });

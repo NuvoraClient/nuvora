@@ -21,3 +21,7 @@ Use browser video with optional HLS support for the first connected client. Choo
 ## Interface
 
 The primary work area pairs a searchable channel list with a persistent player. On narrow screens the player sits above the list. Keep administrative controls in a separate view. Use the specified violet, indigo, lavender and midnight palette with system type, strong focus rings and reduced-motion support. Keep the N mark legible without color.
+
+## Implemented settings precedence
+
+Appearance is the first shared setting. `core/settings.ts` defines theme keys, the API validates writes, and PostgreSQL constrains both the preference and the optional lock. Effective precedence is administrator lock, user preference, then dark by default. Unlocking restores the user choice. The database checks lock state in the same statement as a user write. Separate server, group and device defaults remain planned.
