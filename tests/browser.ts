@@ -450,6 +450,44 @@ try {
     .first()
     .waitFor();
   await log.getByLabel("Close audit log").click();
+  await first.getByRole("button", { name: "Appearance", exact: true }).click();
+  await first.getByRole("button", { name: "Light", exact: true }).click();
+  await first.locator('html[data-theme="light"]').waitFor();
+  await first.getByLabel("Close appearance").click();
+  const guest = await open();
+  await account(guest, "guest", "Sign in");
+  await guest.locator('html[data-theme="oled"]').waitFor();
+  await manage.click();
+  const copy = templates.getByRole("button", { name: "Copy from member" });
+  await copy.click();
+  const source = templates.getByRole("combobox", { name: "Copy from" });
+  await source.selectOption({ label: "viewer · Light" });
+  assert.equal(await templates.getByRole("checkbox", { name: "viewer" }).count(), 0);
+  await templates.getByRole("checkbox", { name: "guest" }).check();
+  await review.click();
+  await first.getByRole("button", { name: "Appearance", exact: true }).click();
+  await first.getByRole("button", { name: "Dark", exact: true }).click();
+  await first.locator('html[data-theme="dark"]').waitFor();
+  await templates.getByText("Confirm changes").click();
+  await templates.getByText(/source preference changed/).waitFor();
+  await templates.getByRole("button", { name: "Reload templates" }).click();
+  await copy.click();
+  await source.selectOption({ label: "viewer · Dark" });
+  await templates.getByRole("checkbox", { name: "guest" }).check();
+  await review.click();
+  await capture(admin, "copy-review");
+  await templates.getByText("Confirm changes").click();
+  await templates.getByText("Copied the preference from viewer to 1 member.").waitFor();
+  await templates.getByLabel("Close templates").click();
+  await guest.reload();
+  await guest.getByRole("button", { name: "Appearance", exact: true }).click();
+  await guest.locator('html[data-theme="dark"]').waitFor();
+  assert.equal(
+    await guest.getByRole("button", { name: "Dark", exact: true }).getAttribute("aria-pressed"),
+    "true",
+  );
+  await guest.close();
+  await first.getByLabel("Close appearance").click();
   await first.getByRole("button", { name: "Sign out", exact: true }).click();
   await first.getByText("Welcome back", { exact: true }).waitFor();
   assert.ok(!(await context.cookies()).some((c) => c.name.startsWith("nuvora")));

@@ -24,3 +24,4 @@
 - Added a paginated administrator audit log with readable actions, actors, targets and redaction of unknown event data.
 - Added audited per-member device limits for login and pairing. Browser and Android show managed limits. Request bodies now require the documented JSON types.
 - Added versioned appearance templates with searchable member selection, review and atomic updates in the Dashboard.
+- Added administrator copying of account theme preferences with a stale-source check and per-recipient audit events.

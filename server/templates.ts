@@ -120,23 +120,56 @@ export function registerTemplates(
       });
     },
   );
+  app.post(
+    "/api/users/:id/appearance/copy",
+    { schema: { params, body: contract.schema(contract.copyAppearance) } },
+    async (req) => {
+      const actor = await current(req, true);
+      const source = itemId(req);
+      const { members, preferredTheme } = contract.copyAppearance.parse(req.body);
+      if (members.includes(source))
+        throw new Failure(400, "Exclude the source account from the selection");
+      return db.transaction((q) =>
+        applyChange(q, actor.id, members, {
+          action: "copied",
+          source,
+          mode: "preference",
+          theme: preferredTheme,
+        }),
+      );
+    },
+  );
 }
 
 async function applyChange(
   q: Query,
   actor: number,
   members: number[],
-  change: ThemeChange & { template: number; revision: number; action: "applied" },
+  change: ThemeChange &
+    (
+      | { template: number; revision: number; action: "applied" }
+      | { source: number; mode: "preference"; action: "copied" }
+    ),
 ) {
   if (new Set(members).size !== members.length)
     throw new Failure(400, "Select each member only once");
   // Acquire account locks in a consistent order, including for overlapping batches.
-  const selected = await q(
-    "SELECT id FROM accounts WHERE id=ANY($1::int[]) AND NOT admin ORDER BY id FOR UPDATE",
-    [members],
+  const ids = change.action === "copied" ? [...members, change.source] : members;
+  const selected = await q<Pick<Account, "id" | "preferredTheme">>(
+    `SELECT id,preferred_theme AS "preferredTheme" FROM accounts
+    WHERE id=ANY($1::int[]) AND NOT admin ORDER BY id FOR UPDATE`,
+    [ids],
   );
-  if (selected.length !== members.length)
+  if (selected.length !== ids.length)
     throw new Failure(404, "Select only existing regular members");
+  if (change.action === "copied") {
+    const source = selected.find((user) => user.id === change.source);
+    if (source?.preferredTheme !== change.theme)
+      throw new Failure(
+        409,
+        "The source preference changed. Reload templates and review it again.",
+      );
+  }
   const field = change.mode === "lock" ? "locked_theme" : "preferred_theme";
   const updated = await q<Account>(
     `UPDATE accounts SET ${field}=$1 WHERE id=ANY($2::int[]) AND NOT admin RETURNING ${accountFields}`,

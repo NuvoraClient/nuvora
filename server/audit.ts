@@ -19,6 +19,11 @@ const actions = new Map([
 ]);
 const templateRecord = z.strictObject({ template: id.shape.id, revision: id.shape.id });
 const details = z.union([
+  themeChange.extend({
+    action: z.literal("copied"),
+    source: id.shape.id,
+    mode: z.literal("preference"),
+  }),
   templateRecord.extend({ action: z.literal("deleted") }),
   templateRecord.extend({
     ...themeChange.shape,
@@ -62,6 +67,11 @@ export function auditEntry(row: AuditRow) {
   if (!parsed.success) return unknown;
   const event = parsed.data;
   const entry = { ...row, action: JSON.stringify(event), target };
+  if ("source" in event)
+    return {
+      ...entry,
+      description: `Copied from member #${event.source} · ${describeChange(event)}`,
+    };
   if ("template" in event) {
     const template = `Template #${event.template} v${event.revision}`;
     if (event.action === "deleted")

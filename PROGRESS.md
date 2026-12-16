@@ -118,8 +118,14 @@ Migration 8 stores reusable account preference and theme lock changes. The Dashb
 
 All 31 repository tests, 21 PostgreSQL 18.7 server checks, Chrome and the separate Android HTTPS contract test passed. Verified restart persistence, a forced audit failure rolling back two member changes, stale revision rejection and regular account denial. Chrome covered retry, search across selections, review at 375 pixels, locking and unlocking. Android verified enforcement and restoration on two sessions.
 
+## Phase 2 · Copy member preferences
+
+Administrators can copy a regular member’s saved theme preference to other members. The source is checked again on submission. Inheritance stays relative to the recipient. Locks, device choices and permissions are preserved.
+
+All 32 repository tests, 22 PostgreSQL 18.7 server checks and Chrome passed. Verified direct role denials, invalid batches, preserved locks and device choices, null inheritance and audit history. Chrome changed the source in another session during review, verified rejection, reloaded and completed the copy.
+
 ## Resume here
 
-1. Continue Phase 2 with copying settings between members. Keep locks, group membership, device choices, credentials and permissions separate from account preferences. Test direct requests, stale source values, rollback and audit history. Preserve configuration transfer restrictions.
+1. Continue Phase 2 with Dashboard account search, filtering, sorting and pagination. Keep template recipients independent of the visible accounts page. Preserve configuration transfer restrictions.
 
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

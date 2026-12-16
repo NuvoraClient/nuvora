@@ -1,4 +1,4 @@
-import { Layers, Plus, X } from "lucide-react";
+import { Copy, Layers, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Account } from "../../core/media.ts";
 import {
@@ -12,6 +12,7 @@ import { Recipients } from "./recipients.tsx";
 
 type View =
   | { page: "list" }
+  | { page: "copy"; source?: Account }
   | { page: "edit"; item?: AppearanceTemplate }
   | { page: "apply"; item: AppearanceTemplate };
 const path = "appearance-templates";
@@ -113,6 +114,11 @@ function TemplateManager({ members, saved, refresh }: Props) {
           >
             <Plus /> New template
           </button>
+          {members.length >= 2 && (
+            <button type="button" disabled={busy} onClick={() => navigate({ page: "copy" })}>
+              <Copy /> Copy from member
+            </button>
+          )}
           {!items.length && <p>No saved templates yet.</p>}
           {items.map((item) => (
             <div className="template-row" key={item.id}>
@@ -194,6 +200,25 @@ function TemplateManager({ members, saved, refresh }: Props) {
           </div>
         </form>
       )}
+      {view.page === "copy" && (
+        <CopyPreference
+          members={members}
+          source={view.source}
+          busy={busy}
+          select={(source) => navigate({ page: "copy", source })}
+          cancel={() => navigate({ page: "list" })}
+          apply={(source, members) =>
+            void submit(async () => {
+              const updated = await api<Account[]>(`users/${source.id}/appearance/copy`, "POST", {
+                preferredTheme: source.preferredTheme,
+                members,
+              });
+              saved(updated);
+              return `Copied the preference from ${source.username} to ${updated.length} ${updated.length === 1 ? "member" : "members"}.`;
+            })
+          }
+        />
+      )}
       {view.page === "apply" && (
         <>
           <h3>{view.item.name}</h3>
@@ -229,6 +254,63 @@ function TemplateManager({ members, saved, refresh }: Props) {
             Reload templates
           </button>
         </p>
+      )}
+    </>
+  );
+}
+
+function CopyPreference({
+  members,
+  source,
+  busy,
+  select,
+  apply,
+  cancel,
+}: {
+  members: Account[];
+  source?: Account;
+  busy: boolean;
+  select: (source?: Account) => void;
+  apply: (source: Account, members: number[]) => void;
+  cancel: () => void;
+}) {
+  return (
+    <>
+      <p>
+        Copy a member’s saved account preference once. An inherited preference follows each
+        recipient’s own group or server default.
+      </p>
+      <label className="copy-source">
+        Copy from
+        <select
+          value={source?.id ?? ""}
+          disabled={busy}
+          onChange={(e) =>
+            select(members.find((user) => user.id === Number(e.currentTarget.value)))
+          }
+        >
+          <option value="">Choose a member</option>
+          {members.map((member) => (
+            <option key={member.id} value={member.id}>
+              {member.username} ·{" "}
+              {member.preferredTheme ? themeNames[member.preferredTheme] : "Inherit default"}
+            </option>
+          ))}
+        </select>
+      </label>
+      {source ? (
+        <Recipients
+          key={source.id}
+          members={members.filter((member) => member.id !== source.id)}
+          change={{ mode: "preference", theme: source.preferredTheme }}
+          busy={busy}
+          apply={(ids) => apply(source, ids)}
+          cancel={cancel}
+        />
+      ) : (
+        <button type="button" onClick={cancel}>
+          Back
+        </button>
       )}
     </>
   );

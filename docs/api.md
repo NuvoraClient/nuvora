@@ -55,6 +55,10 @@ All routes require administrator access. Use `GET /appearance-templates` to list
 
 Duplicate names or stale revisions return 409. Reload and review before retrying. Editing and deletion leave applied settings in place.
 
+### Copy a member preference
+
+Administrators send `POST /users/{id}/appearance/copy` with `{ "preferredTheme": "light", "members": [3, 5] }`. The URL identifies the source member. Supply their observed account preference, including null for inheritance. The server verifies the value while holding the account locks. A changed value returns 409. Reload and review before retrying. The same selection limits and transaction rules apply as for templates. The source cannot be a recipient. Only the account preference is copied.
+
 ## Android contract test
 
 With the Android prerequisites in [platforms.md](platforms.md), npm dependencies and OpenSSL installed, run `npm run test:android` at the repository root. It generates an ephemeral certificate, starts Nuvora Server with a disposable embedded database, runs the Kotlin client against the loopback HTTPS endpoint and removes the fixture. The client starts with an empty library and streams its test playlist after exercising an administrator policy change. The test process trusts only the generated certificate for this check. Plain Gradle runs skip this fixture-dependent test.

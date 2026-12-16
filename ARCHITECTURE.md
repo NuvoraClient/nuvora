@@ -56,6 +56,8 @@ Unlocking restores saved choices. An explicit administrator reset clears the loc
 
 Migration 8 stores named, versioned theme changes. A template writes one account column once. The existing resolver applies device choices and locks without adding a new precedence level. The server checks the revision under a [shared row lock](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS), locks up to 100 regular accounts in ascending ID order, then updates the selection and writes one audit record per target in a single transaction. History retains the template ID, revision and change even after deletion.
 
+Copying a preference locks the source and recipients in the same order, verifies the source still has the reviewed value and updates only `preferred_theme`. A null preference preserves inheritance using each recipient’s group. Each audit entry identifies the source by ID. Both bulk operations use the same validation, write and audit transaction.
+
 ## Android transport
 
 The Kotlin adapter sends requests only to an explicit HTTPS server origin. It disables API redirects and sends the session cookie only to application endpoints. Media3 opens selected HTTPS media independently. Persist the origin and both cookies together using AES-GCM with an [Android Keystore](https://developer.android.com/privacy-and-security/keystore) key in private, backup-excluded storage. Keep passwords, pairing codes and provider URLs out of persisted UI state.

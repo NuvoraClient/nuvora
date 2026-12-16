@@ -57,3 +57,5 @@ In **Dashboard → Accounts**, choose a server default. Use **Groups** to create
 In **Dashboard → Templates**, choose **New template**. Pick **Account preference** to set a personal theme or return to inheritance. Pick **Administrator lock** to enforce a theme or release a lock. Existing device choices stay saved.
 
 Choose **Apply**, search for members and select up to 100. **Select shown** adds the visible matches. Selections persist across searches. Review the full list and confirm. Each application is a one-time change. Editing or deleting a template leaves previous changes in place.
+
+With at least two regular accounts, use **Templates → Copy from member** to copy a saved account preference once. If the source inherits its theme, recipients follow their own group or server default. Locks, device choices, permissions and group assignments stay with their original accounts.

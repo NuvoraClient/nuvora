@@ -52,3 +52,4 @@ export const recipients = z.strictObject({
   members: z.array(id.shape.id).min(1).max(maxRecipients),
 });
 export const applyTemplate = recipients.extend(templateVersion.shape);
+export const copyAppearance = recipients.extend({ preferredTheme: appearance.shape.theme });

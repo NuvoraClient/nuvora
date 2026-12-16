@@ -82,7 +82,9 @@ export function Recipients({
           )}
           {review && (
             <p>
-              Review all {count} selected {count === 1 ? "member" : "members"} before applying.
+              {count === 1
+                ? "Review the selected member before applying."
+                : `Review all ${count} selected members before applying.`}
             </p>
           )}
           <div className="member-list">

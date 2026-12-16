@@ -418,6 +418,63 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       await api("PUT", "settings/appearance", 200, again, { theme: "light" });
     },
   );
+  await t.test(
+    "copying a preference checks the source and preserves target policy and devices",
+    async () => {
+      const sourcePath = `${policy}/appearance/copy`;
+      const me = async () => (await api("GET", "me", 200, again)).json();
+      const adminId = (await api("GET", "me", 200, owner)).json().id;
+      const target = (
+        await api("POST", "users", 201, owner, { username: "copy-target", password: token() })
+      ).json();
+      const targetPath = `users/${target.id}`;
+      const request = { members: [target.id], preferredTheme: "light" };
+      await api("POST", sourcePath, 403, again, request);
+      await api("POST", sourcePath, 400, owner, { ...request, lockedTheme: "dark" });
+      await api("POST", sourcePath, 400, owner, { ...request, members: [user.id] });
+      await api("POST", sourcePath, 404, owner, { ...request, members: [target.id, adminId] });
+      await api("POST", `users/${adminId}/appearance/copy`, 404, owner, request);
+      await api("POST", sourcePath, 409, owner, { ...request, preferredTheme: null });
+      await api("PUT", `${targetPath}/appearance`, 200, owner, { lockedTheme: "oled" });
+      await api("PUT", "settings/device/appearance", 200, again, { theme: "dark" });
+      const [changed] = (await api("POST", sourcePath, 200, owner, request)).json();
+      assert.equal(changed.preferredTheme, "light");
+      assert.equal(changed.theme, "oled");
+      assert.equal(changed.lockedTheme, "oled");
+      assert.equal(changed.canImport, true);
+      const [event] = (await api("GET", "audit", 200, owner)).json();
+      assert.equal(event.username, target.username);
+      assert.match(event.description, /Copied from member #.*Light/);
+      const { id: groupId } = (
+        await api("POST", "groups", 201, owner, { name: "Copy group", theme: "oled" })
+      ).json();
+      await api("PUT", `${policy}/group`, 200, owner, { groupId });
+      await api("PUT", "settings/appearance", 200, again, { theme: null });
+      await api("POST", sourcePath, 409, owner, request);
+      await api("POST", `${targetPath}/appearance/copy`, 200, owner, {
+        members: [user.id],
+        preferredTheme: "light",
+      });
+      const copied = await me();
+      assert.equal(copied.theme, "dark");
+      assert.equal(copied.preferredTheme, "light");
+      assert.equal(copied.groupId, groupId);
+      assert.equal(copied.lockedTheme, null);
+      assert.equal(copied.canImport, false);
+      await api("PUT", "settings/device/appearance", 200, again, { theme: null });
+      await api("PUT", `${policy}/group`, 200, owner, { groupId: null });
+      await api("PUT", "settings/appearance", 200, again, { theme: null });
+      const [inherited] = (
+        await api("POST", sourcePath, 200, owner, { ...request, preferredTheme: null })
+      ).json();
+      assert.equal(inherited.preferredTheme, null);
+      assert.equal(inherited.lockedTheme, "oled");
+      assert.equal(inherited.groupId, null);
+      await api("PUT", "settings/appearance", 200, again, { theme: "light" });
+      await api("DELETE", `groups/${groupId}`, 204, owner);
+      assert.equal((await me()).theme, "light");
+    },
+  );
   const tokens = (res: Awaited<ReturnType<typeof api>>) => {
     const access = res.cookies.find((c) => c.name === "nuvora");
     const refresh = res.cookies.find((c) => c.name === "nuvora_refresh");

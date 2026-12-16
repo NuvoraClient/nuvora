@@ -600,3 +600,12 @@ form select,
   width: 14px;
   height: 14px;
 }
+.copy-source {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.copy-source select {
+  min-width: 0;
+  margin-left: 0;
+}
