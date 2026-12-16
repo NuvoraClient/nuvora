@@ -191,7 +191,7 @@ internal class Screens(
     }
 
     fun devices(state: Screen.Devices, design: Design) =
-        deviceList(design, state, model::reload, model::devices) { device ->
+        deviceList(design, state, model::reload, model::devices, model::issueCode) { device ->
             val title = context.getString(if (device.current) R.string.current_device else R.string.device_label, device.id)
             fun confirm(action: DeviceAction) {
                 val stop = action == DeviceAction.STOP

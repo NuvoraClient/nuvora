@@ -1,6 +1,15 @@
 package dev.nuvora.player
 
 import android.os.Looper
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.TextView
+import androidx.core.view.descendants
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import org.robolectric.Robolectric
 import javax.crypto.KeyGenerator
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -30,6 +39,38 @@ class ServerContractTest {
             Thread.sleep(10)
         }
         throw AssertionError("Expected ${T::class.simpleName}, saw ${model.screen.value.javaClass.simpleName}")
+    }
+
+    private fun checkPairingLifecycle(model: LibraryModel) {
+        Robolectric.buildActivity(MainActivity::class.java).create().use { controller ->
+            val activity = controller.get()
+            val factory = viewModelFactory { initializer { model } }
+            ViewModelProvider(activity, factory)[LibraryModel::class.java]
+            controller.start().resume().visible()
+            val main = shadowOf(Looper.getMainLooper())
+            main.idle()
+            val root = activity.findViewById<ViewGroup>(android.R.id.content)
+            fun shows(code: String) = root.descendants.filterIsInstance<TextView>().any { it.text == code }
+            root.descendants.filterIsInstance<Button>().single { it.text == "Pair a device" }.performClick()
+            val code = await<Screen.Pairing>(model).code
+            main.idle()
+            assertTrue(shows(code))
+            assertTrue(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+            controller.pause()
+            main.idle()
+            assertFalse(shows(code))
+            assertEquals(R.string.code_hidden, await<Screen.Devices>(model).notice)
+            controller.resume()
+            main.idle()
+            assertFalse(shows(code))
+            model.issueCode()
+            val timed = await<Screen.Pairing>(model)
+            main.idle()
+            assertTrue(shows(timed.code))
+            main.idleFor(121, java.util.concurrent.TimeUnit.SECONDS)
+            assertFalse(shows(timed.code))
+            assertEquals(R.string.code_expired, await<Screen.Devices>(model).notice)
+        }
     }
 
     private fun fixture(path: String) {
@@ -209,9 +250,52 @@ class ServerContractTest {
             val signedOut = await<Screen.Devices>(model)
             assertEquals(R.string.device_revoked, signedOut.notice)
             assertFalse(signedOut.rows.any { it.id == old.id })
+            model.issueCode()
+            val first = await<Screen.Pairing>(model)
+            assertTrue(paired.remaining(first.code) in 1..120)
+            model.issueCode()
+            val next = await<Screen.Pairing>(model)
+            assertEquals(0, paired.remaining(first.code))
+            assertFalse(paired.cancelCode(first.code))
+            assertTrue(paired.remaining(next.code) > 0)
+            model.cancelCode()
+            assertEquals(R.string.code_cancelled, await<Screen.Devices>(model).notice)
+            assertEquals(401, assertThrows(ServerError::class.java) { Connect.pair(origin, next.code) }.status)
+
+            model.issueCode()
+            val abandoned = await<Screen.Pairing>(model)
+            model.hideCode()
+            assertEquals(R.string.code_hidden, await<Screen.Devices>(model).notice)
+            model.issueCode()
+            val expired = await<Screen.Pairing>(model)
+            assertEquals(0, paired.remaining(abandoned.code))
+            fixture("pair-expire")
+            model.verifySession()
+            assertEquals(R.string.code_inactive, await<Screen.Devices>(model).notice)
+            assertEquals(401, assertThrows(ServerError::class.java) { Connect.pair(origin, expired.code) }.status)
+
+            model.issueCode()
+            val valid = await<Screen.Pairing>(model)
+            fixture("limit")
+            assertEquals(409, assertThrows(ServerError::class.java) { Connect.pair(origin, valid.code) }.status)
+            assertTrue(paired.remaining(valid.code) > 0)
+            fixture("unlimited")
+            val linked = Connect.pair(origin, valid.code)
+            assertEquals("viewer", linked.me().name)
+            model.verifySession()
+            assertEquals(R.string.code_inactive, await<Screen.Devices>(model).notice)
+            assertEquals(401, assertThrows(ServerError::class.java) { Connect.pair(origin, valid.code) }.status)
+            linked.logout()
+            model.issueCode()
+            model.hideCode()
+            model.devices()
+            assertEquals(1, await<Screen.Devices>(model).rows.count { it.current })
             model.reload()
             assertEquals(item.id, await<Screen.Library>(model).page.items.single().id)
             assertEquals(401, assertThrows(ServerError::class.java) { other.me() }.status)
+            model.devices()
+            await<Screen.Devices>(model)
+            checkPairingLifecycle(model)
             fixture("expire")
             val restored = LibraryModel(app, SessionStore(app, key))
             assertEquals("light", await<Screen.Library>(restored).member.theme)

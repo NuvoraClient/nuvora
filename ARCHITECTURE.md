@@ -26,11 +26,13 @@ Sample process CPU over the query interval with a minimum window of 250 ms. Repo
 
 Audit records share the transaction that changes account, device or appearance policy. The read route joins the actor and subject separately. Local owner recovery has no account actor. Return at most 50 events in descending ID order with an exclusive cursor. Validate historical action strings and structured fields against known formats before returning them. Unknown content stays in storage and appears as an unrecognized change.
 
-## Browser QR pairing
+## QR pairing
 
-The issuing browser renders a local QR code for its own origin using `qrcode.react`. A [URI fragment](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment) carries the same one-time code used for manual pairing. The receiving browser [replaces the history entry](https://developer.mozilla.org/en-US/docs/Web/API/History/replaceState), previews the issuing username through a rate-limited POST and waits for confirmation. The server checks the confirmed username during atomic redemption. It refuses to replace an active session. Android uses manual entry. The browser test decodes canvas pixels with an independent library.
+The issuing browser renders a local QR code for its own origin using `qrcode.react`. A [URI fragment](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment) carries the same one-time code used for manual pairing. The receiving browser [replaces the history entry](https://developer.mozilla.org/en-US/docs/Web/API/History/replaceState), previews the issuing username through a rate-limited POST and waits for confirmation. The server checks the confirmed username during atomic redemption. It refuses to replace an active session. Android accepts manual entry and renders the same HTTPS link locally with [ZXing Core 3.5.4](https://github.com/zxing/zxing/releases/tag/zxing-3.5.4). The browser test decodes canvas pixels with an independent library.
 
 The issuer checks and cancels codes by sending a POST body. The query requires both the authenticated session and the digest of the displayed code. A stale cancellation leaves a replacement untouched. The browser checks every five seconds while the code is open and also has a local display deadline. Closing the dialog lets a user enter the code on a second device until it expires.
+
+Android uses a monotonic display deadline and its existing foreground session check. It requests [FLAG_SECURE](https://developer.android.com/security/fraud-prevention/activities#flag_secure) on the pairing screen. Pausing discards the code and cancels pending display requests. Only an explicit cancellation or replacement invalidates an unused code early while the issuing session is active.
 
 ## Device sessions
 

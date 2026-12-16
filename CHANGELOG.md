@@ -32,3 +32,4 @@
 - Added Android phone and TV device lists with active player counts, confirmed remote stops and sign-out of other sessions.
 - Fixed Android replay after a completed stream so seeking back requires a fresh playback reservation.
 - Added pairing code status and cancellation. The browser hides inactive codes and shows the remaining time.
+- Added one-time pairing codes and locally rendered QR links on Android phones and TVs with countdown, replacement and cancellation.

@@ -11,7 +11,7 @@ import androidx.core.graphics.drawable.toDrawable
 
 internal fun deviceList(
     design: Design, state: Screen.Devices, back: () -> Unit,
-    refresh: () -> Unit, select: (Device) -> Unit
+    refresh: () -> Unit, pair: () -> Unit, select: (Device) -> Unit
 ): View = with(design) {
     val rows = state.rows
     val list = ListView(context).apply {
@@ -52,7 +52,10 @@ internal fun deviceList(
             flex(text(context.getString(R.string.devices), 22, true), gap = 12)
             addView(button(context.getString(R.string.refresh), click = refresh))
         }, 0)
-        stack(text(context.getString(R.string.devices_for, state.member.name)), 4)
+        stack(row().apply {
+            flex(text(context.getString(R.string.devices_for, state.member.name)))
+            addView(button(context.getString(R.string.issue_code), true, pair))
+        }, 4)
         state.notice?.let { notice ->
             stack(text(context.getString(notice)).apply {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE

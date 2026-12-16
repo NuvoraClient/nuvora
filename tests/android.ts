@@ -105,6 +105,11 @@ try {
         )
           .then(() => res.writeHead(204).end())
           .catch(() => res.writeHead(500).end());
+      } else if (req.url === "/fixture/pair-expire") {
+        void db
+          .query("UPDATE pairing SET expires=now() RETURNING issuer")
+          .then((rows) => res.writeHead(rows.length === 1 ? 204 : 500).end())
+          .catch(() => res.writeHead(500).end());
       } else if (req.url === "/fixture/playback-expire") {
         void db
           .query("UPDATE playbacks SET expires=now() RETURNING id")

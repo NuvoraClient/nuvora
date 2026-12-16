@@ -12,7 +12,7 @@ Concurrent playback limits control new URL issuance and renewal in connected Nuv
 
 The installation identifier only selects a theme within an authenticated account. Keep `X-Nuvora-Installation` out of logs. Clearing browser storage or Android app data creates a new identifier at the next login. A Dashboard theme reset clears saved choices even for signed-out installations.
 
-Keep pairing codes, QR images and scanned links private. Use a trusted scanner and verify the server address and account before confirming. Avoid shared clipboard history, screenshots and request body logging. If someone else sees a code, cancel it or generate a replacement and check Devices for unfamiliar sessions. Cancelling a code leaves any completed sign-in active.
+Keep pairing codes, QR images and scanned links private. Android requests screen-capture protection while showing a code and hides it on pause. Treat the displayed code as visible to anyone nearby. Use a trusted scanner and verify the server address and account before confirming. Avoid shared clipboard history, screenshots and request body logging. If someone else sees a code, cancel it or generate a replacement and check Devices for unfamiliar sessions. Cancelling a code leaves any completed sign-in active.
 
 A device entry represents one session. Device limits govern new sessions. Use revocation or account disablement to stop existing access. Match the device number and sign-in time with the member. Device descriptions come from the client. If the member’s password is compromised, reset it to sign out all devices.
 

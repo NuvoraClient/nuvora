@@ -213,6 +213,18 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) {
     private fun call(path: String, method: String = "GET", data: JSONObject? = null): JSONObject =
         exchange(path, method, data).json
 
+    fun issueCode(): String {
+        val code = call("pairing", "POST").getString("code")
+        if (!code.matches(Regex("[A-Fa-f0-9]{12}"))) throw IOException("Invalid pairing response")
+        return code
+    }
+
+    fun remaining(code: String): Int =
+        call("pairing/status", "POST", JSONObject().put("code", code)).getInt("remaining")
+
+    fun cancelCode(code: String): Boolean =
+        call("pairing/cancel", "POST", JSONObject().put("code", code)).getBoolean("cancelled")
+
     fun devices(): List<Device> {
         val rows = JSONArray(exchange("devices").body)
         return List(rows.length()) { index ->

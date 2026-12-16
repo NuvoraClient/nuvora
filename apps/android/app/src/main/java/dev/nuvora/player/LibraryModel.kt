@@ -1,6 +1,7 @@
 package dev.nuvora.player
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.InputStream
@@ -25,6 +26,8 @@ sealed interface Screen {
     data class Devices(
         val member: Member, val rows: List<Device>, val notice: Int? = null, val focusId: Int? = null
     ) : Screen
+    class Issuing(val previous: Devices) : Screen
+    class Pairing(val previous: Devices, val origin: String, val code: String, val deadline: Long) : Screen
     class Playing(val stream: Stream, val title: Title?) : Screen
 }
 
@@ -247,6 +250,44 @@ class LibraryModel @JvmOverloads constructor(
         }
     }
 
+    fun issueCode() {
+        val api = client ?: return
+        val previous = when (val visible = state.value) {
+            is Screen.Devices -> visible
+            is Screen.Pairing -> visible.previous
+            else -> return
+        }
+        runAction(Screen.Issuing(previous)) {
+            val deadline = SystemClock.elapsedRealtime() + 120_000L
+            val code = withContext(io) { api.issueCode() }
+            Screen.Pairing(previous, api.session.origin, code, deadline)
+        }
+    }
+
+    fun hideCode(notice: Int = R.string.code_hidden) {
+        val previous = when (val visible = state.value) {
+            is Screen.Pairing -> visible.previous
+            is Screen.Issuing -> visible.previous
+            else -> return
+        }
+        action?.cancel()
+        state.value = previous.copy(notice = notice)
+    }
+
+    fun cancelCode() {
+        val api = client ?: return
+        val shown = state.value as? Screen.Pairing ?: return
+        runAction(Screen.Issuing(shown.previous)) {
+            val cancelled = try {
+                withContext(io) { api.cancelCode(shown.code) }
+            } catch (e: java.io.IOException) {
+                if (e is SessionStorageError || (e is ServerError && e.status == 401)) throw e
+                return@runAction shown.previous.copy(notice = R.string.cancel_unknown)
+            }
+            shown.previous.copy(notice = if (cancelled) R.string.code_cancelled else R.string.code_inactive)
+        }
+    }
+
     fun devices() = loadDevices(null, null)
 
     fun changeDevice(device: Device, action: DeviceAction) {
@@ -331,12 +372,19 @@ class LibraryModel @JvmOverloads constructor(
     fun verifySession() {
         val api = client ?: return
         val visible = state.value
-        if (checking || (visible !is Screen.Library && visible !is Screen.Playing && visible !is Screen.Devices)) return
+        if (checking) return
+        if (visible !is Screen.Library && visible !is Screen.Playing &&
+            visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream
         val playbackId = stream?.playbackId
         checking = true
         viewModelScope.launch {
             try {
+                if (visible is Screen.Pairing) {
+                    val remaining = withContext(io) { api.remaining(visible.code) }
+                    if (state.value === visible && remaining <= 0) hideCode(R.string.code_inactive)
+                    return@launch
+                }
                 if (playbackId != null) {
                     withContext(io) { api.renewPlayback(playbackId) }
                     return@launch

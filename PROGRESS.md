@@ -166,8 +166,14 @@ The issuer can check the remaining time or cancel a specific pending code. The b
 
 All 39 repository tests, 29 PostgreSQL 18.7 server checks and Chrome passed. Tested same-account session isolation, stale cancellation, expiry, retry, redemption denial after cancellation and automatic removal after a successful scan.
 
+## Phase 2 · Android pairing codes
+
+Signed-in Android devices can issue, replace and cancel single-use codes. The QR image opens the existing browser confirmation flow. Back and backgrounding hide the code. Codes remain usable until cancellation, replacement, redemption, expiry or session revocation.
+
+The debug APK and 18 JVM tests passed, including QR decoding on phone and TV layouts. The separate HTTPS fixture verified activity pause, no restoration, local timeout, server expiry, stale cancellation, replacement, denial at capacity, retry and single-use redemption. Reviewed synthetic renders and checked the packaged ZXing license. Physical scanning, app switching and screen capture restrictions remain unverified.
+
 ## Resume here
 
-1. Continue Phase 2 with Android pairing code issuance. Keep codes ephemeral, hide them on backgrounding and verify expiry, replacement, denial and redemption. Preserve configuration transfer restrictions.
+1. Continue Phase 2 with explicit account and server confirmation before manual pairing on Android and the web. Keep codes out of persistent UI state and preserve configuration transfer restrictions.
 
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

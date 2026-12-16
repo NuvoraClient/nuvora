@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this) {
             when (model.screen.value) {
                 is Screen.Playing -> leavePlayer()
+                is Screen.Pairing, is Screen.Issuing -> model.hideCode()
                 Screen.Importing -> model.cancelImport()
                 is Screen.Imported, is Screen.Devices -> model.reload()
                 is Screen.Library -> if (!model.previous()) finish()
@@ -89,7 +90,11 @@ class MainActivity : ComponentActivity() {
         release()
         screens.dismissDialog()
         root.removeAllViews()
+        if (state is Screen.Pairing) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val design = Design(this, when (state) {
+            is Screen.Pairing -> state.previous.member.theme
+            is Screen.Issuing -> state.previous.member.theme
             is Screen.Library -> state.member.theme
             is Screen.Devices -> state.member.theme
             else -> "dark"
@@ -103,7 +108,8 @@ class MainActivity : ComponentActivity() {
             is Screen.Playing -> player(state, design)
             Screen.Importing -> screens.importStatus(null)
             is Screen.Imported -> screens.importStatus(state.result)
-            Screen.Working -> design.text(getString(R.string.working)).apply { gravity = Gravity.CENTER }
+            is Screen.Pairing -> pairingView(design, state, model)
+            is Screen.Issuing, Screen.Working -> design.text(getString(R.string.working)).apply { gravity = Gravity.CENTER }
         }
         val gutter = if (state is Screen.Playing) 0 else design.dp(if (design.tv) 32 else 16)
         root.addView(content, FrameLayout.LayoutParams(MATCH, MATCH).apply {
@@ -138,6 +144,12 @@ class MainActivity : ComponentActivity() {
         if (stopped) model.resume()
         stopped = false
         super.onStart()
+    }
+
+    override fun onPause() {
+        // Do not restore an issued code on return or accept a late response.
+        model.hideCode()
+        super.onPause()
     }
 
     override fun onStop() {

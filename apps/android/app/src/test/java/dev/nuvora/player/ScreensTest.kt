@@ -3,6 +3,13 @@ package dev.nuvora.player
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.os.SystemClock
+import android.widget.ImageView
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
 import android.os.Looper
 import java.io.File
 import org.robolectric.annotation.GraphicsMode
@@ -175,6 +182,41 @@ class ScreensTest {
             assertEquals(5, list.selectedItemPosition)
         }
     }
+
+    private fun checkPairing(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val state = Screen.Pairing(Screen.Devices(member, emptyList()), "https://server.invalid",
+                "ABC012345678", SystemClock.elapsedRealtime() + 120000)
+            val root = pairingView(Design(activity), state, model) as ViewGroup
+            activity.setContentView(root)
+            shadowOf(Looper.getMainLooper()).idle()
+            capture(root, if (tv) "pair-tv" else "pair-phone")
+            val image = root.descendants.filterIsInstance<ImageView>().single()
+            assertTrue(image.width > 0 && image.height > 0)
+            assertFalse(image.isSaveEnabled)
+            val manual = root.descendants.filterIsInstance<TextView>().single { it.text == state.code }
+            assertFalse(manual.isSaveEnabled)
+            assertFalse(state.toString().contains(state.code))
+            val bitmap = (image.drawable as BitmapDrawable).bitmap
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            val source = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
+            assertEquals("https://server.invalid/#pair=ABC012345678",
+                QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text)
+            assertTrue(root.button("Cancel code").isEnabled)
+            assertTrue(root.button("New code").isEnabled)
+            activity.setContentView(LinearLayout(activity))
+            assertNull(image.drawable)
+        }
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun phonePairingRendersPrivateCode() = checkPairing(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvPairingRendersPrivateCode() = checkPairing(true)
 
     private fun checkDevices(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
