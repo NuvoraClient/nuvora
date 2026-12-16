@@ -78,4 +78,6 @@ Copying a preference locks the source and recipients in the same order, verifies
 
 ## Android transport
 
+The connected Android device list uses the account’s own session endpoints. The server checks every device action. A stale selection reloads the device list and asks for a fresh review. The screen preserves the account theme, uses recycled rows and returns focus by session ID after actions. It keeps device details in memory.
+
 The Kotlin adapter sends requests only to an explicit HTTPS server origin. It disables API redirects and sends the session cookie only to application endpoints. Media3 opens selected HTTPS media independently. Persist the origin and both cookies together using AES-GCM with an [Android Keystore](https://developer.android.com/privacy-and-security/keystore) key in private, backup-excluded storage. Keep passwords, pairing codes and provider URLs out of persisted UI state.

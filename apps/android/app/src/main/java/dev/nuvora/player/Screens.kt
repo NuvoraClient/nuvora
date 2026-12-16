@@ -190,6 +190,30 @@ internal class Screens(
         dialog.setNegativeButton(android.R.string.cancel, null).present()
     }
 
+    fun devices(state: Screen.Devices, design: Design) =
+        deviceList(design, state, model::reload, model::devices) { device ->
+            val title = context.getString(if (device.current) R.string.current_device else R.string.device_label, device.id)
+            fun confirm(action: DeviceAction) {
+                val stop = action == DeviceAction.STOP
+                AlertDialog.Builder(context).setTitle(title)
+                    .setMessage(context.getString(if (stop) R.string.stop_prompt else R.string.revoke_prompt, device.id))
+                    .setPositiveButton(if (stop) R.string.stop_players else R.string.logout) { _, _ ->
+                        model.changeDevice(device, action)
+                    }
+                    .setNegativeButton(android.R.string.cancel, null).present()
+            }
+            val dialog = AlertDialog.Builder(context).setTitle(title)
+                .setMessage(device.description + "\n" + context.getString(R.string.players, device.activePlaybacks))
+                .setNegativeButton(android.R.string.cancel, null)
+            if (device.activePlaybacks > 0) {
+                dialog.setPositiveButton(R.string.stop_players) { _, _ -> confirm(DeviceAction.STOP) }
+            }
+            if (!device.current) {
+                dialog.setNeutralButton(R.string.logout) { _, _ -> confirm(DeviceAction.REVOKE) }
+            }
+            dialog.present()
+        }
+
     internal fun library(state: Screen.Library, design: Design): View = with(design) {
         val filter = state.filter
         val page = state.page
@@ -212,13 +236,18 @@ internal class Screens(
                 addView(button(string(R.string.logout)) { confirmLogout() })
             }, 0)
             val appearance = context.resources.getStringArray(R.array.themes)[themes.indexOf(state.member.theme).coerceAtLeast(0)]
-            stack(button("${state.member.name}  ·  $appearance") { chooseTheme(state.member, state.member.deviceTheme != null) }.apply {
+            val account = button("${state.member.name}  ·  $appearance") { chooseTheme(state.member, state.member.deviceTheme != null) }.apply {
                 if (state.member.managed) {
                     val lock = context.getDrawable(android.R.drawable.ic_lock_lock)?.mutate()
                     lock?.setTint(accent)
                     setCompoundDrawablesWithIntrinsicBounds(lock, null, null, null)
                     contentDescription = "$text · ${string(R.string.locked)}"
                 }
+            }
+            stack(row().apply {
+                flex(account)
+                addView(button(string(R.string.devices)) { model.devices() },
+                    LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
             }, 4)
             fun showLimit(label: Int, limit: Int) {
                 stack(text(context.getString(label, limit), 14).apply {

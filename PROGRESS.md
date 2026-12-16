@@ -148,8 +148,14 @@ Browser users can inspect player counts and stop playback on a device while keep
 
 All 38 repository tests, 28 PostgreSQL 18.7 server checks, Chrome and the Android HTTPS fixture passed. Tested multiple players, same-count replacement, permission denial, cancellation, stale selection, reload and stop. Chrome verified the player stopped at renewal and the session stayed connected.
 
+## Phase 2 · Android device management
+
+Android users can inspect connected devices and confirm a remote stop or sign-out. The device screen refreshes on a stale selection. It preserves the library filter on return and restores TV focus by session ID.
+
+The debug APK and 14 JVM tests passed. Lint reported zero errors and ten dependency or toolchain warnings. The separate HTTPS test exercised stale replacement, refresh, successful stop, continued access, remote revocation and return to a filtered library. Reviewed rendered phone and TV layouts. Physical remote and device behavior remain unverified.
+
 ## Resume here
 
-1. Continue Phase 2 with self-service Android device management. Support account-scoped lists, reviewed stops, revocation of other sessions and recovery after a stale selection. Preserve configuration transfer restrictions.
+1. Continue Phase 2 with Android pairing code issuance. Keep codes ephemeral, hide them on backgrounding and verify expiry, replacement, denial and redemption. Preserve configuration transfer restrictions.
 
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

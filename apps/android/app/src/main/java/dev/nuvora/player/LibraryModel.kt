@@ -22,6 +22,9 @@ sealed interface Screen {
     data class Library(
         val member: Member, val page: Page, val filter: Filter, val pageNumber: Int, val origin: String
     ) : Screen
+    data class Devices(
+        val member: Member, val rows: List<Device>, val notice: Int? = null, val focusId: Int? = null
+    ) : Screen
     class Playing(val stream: Stream, val title: Title?) : Screen
 }
 
@@ -244,6 +247,35 @@ class LibraryModel @JvmOverloads constructor(
         }
     }
 
+    fun devices() = loadDevices(null, null)
+
+    fun changeDevice(device: Device, action: DeviceAction) {
+        val current = state.value as? Screen.Devices ?: return
+        if (device !in current.rows) return
+        loadDevices(device, action)
+    }
+
+    private fun loadDevices(device: Device?, change: DeviceAction?) {
+        val api = client ?: return
+        val member = when (val visible = state.value) {
+            is Screen.Library -> visible.member
+            is Screen.Devices -> visible.member
+            else -> return
+        }
+        runAction {
+            withContext(io) {
+                val notice = if (device == null || change == null) null else try {
+                    api.changeDevice(device, change)
+                    if (change == DeviceAction.STOP) R.string.slots_released else R.string.device_revoked
+                } catch (e: ServerError) {
+                    if (e.status != 409 && e.status != 404) throw e
+                    R.string.devices_changed
+                }
+                Screen.Devices(member, api.devices(), notice, device?.id)
+            }
+        }
+    }
+
     fun direct(url: String) {
         if (client != null) return
         localPosition = 0L
@@ -291,6 +323,7 @@ class LibraryModel @JvmOverloads constructor(
         when (val visible = state.value) {
             is Screen.Playing -> visible.title?.let { play(it) }
             is Screen.Library -> reload()
+            is Screen.Devices -> devices()
             else -> Unit
         }
     }
@@ -298,7 +331,7 @@ class LibraryModel @JvmOverloads constructor(
     fun verifySession() {
         val api = client ?: return
         val visible = state.value
-        if (checking || (visible !is Screen.Library && visible !is Screen.Playing)) return
+        if (checking || (visible !is Screen.Library && visible !is Screen.Playing && visible !is Screen.Devices)) return
         val stream = activeStream
         val playbackId = stream?.playbackId
         checking = true
@@ -310,6 +343,8 @@ class LibraryModel @JvmOverloads constructor(
                 }
                 val current = withContext(io) { api.me() }
                 if (state.value === visible && visible is Screen.Library && visible.member != current) {
+                    state.value = visible.copy(member = current)
+                } else if (state.value === visible && visible is Screen.Devices && visible.member != current) {
                     state.value = visible.copy(member = current)
                 }
             } catch (e: Exception) {

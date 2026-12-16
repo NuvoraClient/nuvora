@@ -8,6 +8,7 @@ import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 import javax.net.ssl.HttpsURLConnection
+import org.json.JSONArray
 import org.json.JSONObject
 
 class ServerError(val status: Int) : IOException()
@@ -48,6 +49,11 @@ data class Member(
     val supportsDeviceTheme: Boolean = false, val deviceLimit: Int? = null,
     val playbackLimit: Int? = null
 )
+data class Device(
+    val id: Int, val description: String, val current: Boolean, val started: String,
+    val activePlaybacks: Int, val lastPlaybackId: Int?
+)
+enum class DeviceAction { STOP, REVOKE }
 data class ImportSummary(val processed: Int, val skipped: Int)
 data class Title(val id: Int, val title: String, val group: String, val kind: String,
                  val seconds: Double, val favorite: Boolean) {
@@ -69,7 +75,8 @@ private fun JSONObject.member() = Member(
     if (isNull("playbackLimit")) null else getInt("playbackLimit")
 )
 
-private class Response(val json: JSONObject, private val cookies: List<String>) {
+private class Response(val body: String, private val cookies: List<String>) {
+    val json: JSONObject get() = JSONObject(body)
     fun session(origin: String, rotating: Boolean = false): Session {
         fun cookie(name: String) = cookies.singleOrNull { it.startsWith("$name=") }
             ?.substringBefore(';')?.substringAfter('=')
@@ -126,7 +133,7 @@ private fun request(
         if (status !in 200..299) throw ServerError(status)
         val cookies = connection.headerFields.entries
             .firstOrNull { it.key.equals("Set-Cookie", ignoreCase = true) }?.value.orEmpty()
-        if (status == 204) return Response(JSONObject(), cookies)
+        if (status == 204) return Response("{}", cookies)
         val buffer = ByteArrayOutputStream()
         connection.inputStream.use { input ->
             val bytes = ByteArray(8192)
@@ -137,7 +144,7 @@ private fun request(
                 buffer.write(bytes, 0, size)
             }
         }
-        return Response(JSONObject(buffer.toString("UTF-8")), cookies)
+        return Response(buffer.toString("UTF-8"), cookies)
     } finally {
         connection.disconnect()
     }
@@ -192,14 +199,43 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) {
         session = next
     }
 
-    private fun call(path: String, method: String = "GET", data: JSONObject? = null): JSONObject {
+    private fun exchange(path: String, method: String = "GET", data: JSONObject? = null): Response {
         val current = session
         try {
-            return request(current.origin, path, method, data, current).json
+            return request(current.origin, path, method, data, current)
         } catch (error: ServerError) {
             if (error.status != 401 || current.refresh == null) throw error
             renew(current)
-            return request(current.origin, path, method, data, session).json
+            return request(current.origin, path, method, data, session)
+        }
+    }
+
+    private fun call(path: String, method: String = "GET", data: JSONObject? = null): JSONObject =
+        exchange(path, method, data).json
+
+    fun devices(): List<Device> {
+        val rows = JSONArray(exchange("devices").body)
+        return List(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            Device(row.getInt("id"), row.getString("device"), row.getBoolean("current"),
+                row.getString("started"), row.getInt("activePlaybacks"),
+                if (row.isNull("lastPlaybackId")) null else row.getInt("lastPlaybackId"))
+        }
+    }
+
+    fun changeDevice(device: Device, action: DeviceAction) {
+        val path = "devices/${device.id}"
+        when (action) {
+            DeviceAction.REVOKE -> {
+                require(!device.current)
+                call(path, "DELETE")
+            }
+            DeviceAction.STOP -> {
+                require(device.activePlaybacks > 0)
+                call("$path/stop-playback", "POST", JSONObject()
+                    .put("activePlaybacks", device.activePlaybacks)
+                    .put("lastPlaybackId", requireNotNull(device.lastPlaybackId)))
+            }
         }
     }
 

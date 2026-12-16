@@ -176,6 +176,59 @@ class ScreensTest {
         }
     }
 
+    private fun checkDevices(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val screens = Screens(activity, LibraryModel(activity.application)) {}
+            val rows = List(25) { index ->
+                Device(index + 1, "Nuvora Android", index == 0, "2026-12-16T12:15:00.000Z",
+                    if (index == 1) 1 else 0, if (index == 1) 9 else null)
+            }
+            val state = Screen.Devices(member, rows)
+            val root = screens.devices(state, Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            val main = shadowOf(Looper.getMainLooper())
+            main.idle()
+            capture(root, if (tv) "devices-tv" else "devices-phone")
+            val list = root.descendants.filterIsInstance<ListView>().single()
+            assertTrue(list.childCount in 2 until rows.size)
+            if (tv) {
+                assertTrue(list.hasFocus())
+                list.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
+                assertEquals(1, list.selectedItemPosition)
+            }
+            val positive = android.content.DialogInterface.BUTTON_POSITIVE
+            val neutral = android.content.DialogInterface.BUTTON_NEUTRAL
+            list.performItemClick(list.getChildAt(0), 0, 1)
+            val self = ShadowAlertDialog.getLatestAlertDialog()
+            assertFalse(self.getButton(neutral).isShown)
+            assertFalse(self.getButton(positive).isShown)
+            screens.dismissDialog()
+            for ((action, label) in listOf(positive to "Stop playback", neutral to "Sign out")) {
+                list.performItemClick(list.getChildAt(1), 1, 2)
+                ShadowAlertDialog.getLatestAlertDialog().getButton(action).performClick()
+                main.idle()
+                val confirm = ShadowAlertDialog.getLatestAlertDialog()
+                assertTrue(confirm.isShowing)
+                assertEquals(label, confirm.getButton(positive).text.toString())
+                screens.dismissDialog()
+                assertFalse(confirm.isShowing)
+            }
+            if (tv) {
+                val refreshed = screens.devices(state.copy(focusId = rows[10].id), Design(activity)) as ViewGroup
+                activity.setContentView(refreshed)
+                main.idle()
+                assertEquals(10, refreshed.descendants.filterIsInstance<ListView>().single().selectedItemPosition)
+            }
+        }
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun phoneDeviceActionsRequireConfirmation() = checkDevices(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvDeviceListSupportsDpadAndConfirmation() = checkDevices(true)
+
     @Test fun unavailableScreenOffersRetryAndExplicitSignOutOnly() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

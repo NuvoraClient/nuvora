@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
             when (model.screen.value) {
                 is Screen.Playing -> leavePlayer()
                 Screen.Importing -> model.cancelImport()
-                is Screen.Imported -> model.reload()
+                is Screen.Imported, is Screen.Devices -> model.reload()
                 is Screen.Library -> if (!model.previous()) finish()
                 else -> finish()
             }
@@ -89,11 +89,16 @@ class MainActivity : ComponentActivity() {
         release()
         screens.dismissDialog()
         root.removeAllViews()
-        val design = Design(this, (state as? Screen.Library)?.member?.theme ?: "dark")
+        val design = Design(this, when (state) {
+            is Screen.Library -> state.member.theme
+            is Screen.Devices -> state.member.theme
+            else -> "dark"
+        })
         root.setBackgroundColor(design.background)
         val content = when (state) {
             is Screen.Welcome -> screens.welcome(state.message)
             is Screen.Library -> screens.library(state, design)
+            is Screen.Devices -> screens.devices(state, design)
             is Screen.Problem -> screens.problem(state.message)
             is Screen.Playing -> player(state, design)
             Screen.Importing -> screens.importStatus(null)

@@ -29,3 +29,4 @@
 - Added an administrator overview with process and disk usage, database size, signed-in accounts, devices and library totals.
 - Added concurrent playback limits, expiring player reservations and Dashboard activity counts. Connected clients must now use `POST /media/{id}/playback` to obtain stream URLs.
 - Added per-device player counts and confirmed remote playback stops for members and administrators without exposing viewing details.
+- Added Android phone and TV device lists with active player counts, confirmed remote stops and sign-out of other sessions.
