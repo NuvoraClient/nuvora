@@ -8,6 +8,7 @@ import * as contract from "../packages/api/contracts.ts";
 import type { Database } from "../packages/database/index.ts";
 import { PlaylistError } from "../packages/iptv/m3u.ts";
 import { accountFields, registerAppearance } from "./appearance.ts";
+import { type AuditRow, auditEntry } from "./audit.ts";
 import { Failure } from "./failure.ts";
 import { ingest } from "./library.ts";
 import { digest, hash, matches, token, vault } from "./security.ts";
@@ -312,12 +313,22 @@ export async function createApp(
       return user;
     });
   });
-  app.get("/api/audit", async (req) => {
-    await current(req, true);
-    return db.query(
-      "SELECT audit.id,created,action,username FROM audit JOIN accounts ON subject=accounts.id ORDER BY audit.id DESC LIMIT 50",
-    );
-  });
+  app.get(
+    "/api/audit",
+    { schema: { querystring: contract.schema(contract.audit) } },
+    async (req) => {
+      await current(req, true);
+      const { before } = contract.audit.parse(req.query);
+      const rows = await db.query<AuditRow>(
+        `SELECT e.id,e.created,e.action,u.username,a.username AS actor
+       FROM audit e JOIN accounts u ON e.subject=u.id
+       LEFT JOIN accounts a ON e.actor=a.id
+       WHERE ($1::integer IS NULL OR e.id < $1) ORDER BY e.id DESC LIMIT 50`,
+        [before ?? null],
+      );
+      return rows.map(auditEntry);
+    },
+  );
   app.addContentTypeParser("text/plain", (_req, stream, done) => done(null, stream));
   app.post(
     "/api/playlist",

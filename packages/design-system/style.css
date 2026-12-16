@@ -242,6 +242,24 @@ footer {
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   align-items: start;
 }
+.dashboard-heading {
+  flex-wrap: wrap;
+}
+.audit {
+  list-style: none;
+  padding: 0;
+}
+.audit li {
+  display: grid;
+  gap: 4px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--edge);
+  overflow-wrap: anywhere;
+}
+.audit time {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
 .admin {
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   margin-top: 48px;

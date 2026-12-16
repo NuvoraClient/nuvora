@@ -100,8 +100,14 @@ Browser pairing now offers a locally generated QR code alongside manual entry. A
 
 All 28 repository tests, 18 PostgreSQL 18.7 server checks and the Android HTTPS contract test passed. Chrome decoded actual QR pixels, checked URL cleanup, cancellation, confirmation, replay and an already signed-in browser. Reviewed the 375-pixel confirmation screen. Physical phone camera handoff remains unverified.
 
+## Phase 2 · Administrative history
+
+The Dashboard audit log shows who changed an account, device or policy and when. Local recovery is labeled separately. The API filters unknown payloads and pages by event ID.
+
+All 29 repository tests, 19 PostgreSQL 18.7 server checks and Chrome passed. Verified role enforcement after ownership transfer, redaction of malformed and unexpected fields, cursor stability during inserts, empty history and retry. Reviewed the log at 375 pixels.
+
 ## Resume here
 
-1. Continue Phase 2 with an administrator audit log view. Show the actor and affected account, protect administrator-only access and test redaction. Keep configuration import and export unavailable to regular managed users.
+1. Continue Phase 2 with per-member device limits. Enforce the limit on login and pairing, allow renewal, and test simultaneous attempts and existing sessions. Keep configuration import and export unavailable to regular managed users.
 
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

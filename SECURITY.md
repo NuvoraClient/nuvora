@@ -14,6 +14,8 @@ Keep pairing codes, QR images and scanned links private. Use a trusted scanner a
 
 A device entry represents one session. Match the device number and sign-in time with the member. Device descriptions come from the client. If the member’s password is compromised, reset it to sign out all devices.
 
+The Dashboard audit log is available only to the current administrator. It includes account names, policy changes and session numbers. Protect database access and backups. An operator with write access to the database can alter history.
+
 Treat server shell and database write access as owner-level privileges. The [local owner recovery command](docs/deployment.md#recover-the-owner-password) uses that access. No HTTP route or setup code can trigger it. Restrict access to deployment credentials, database files, backups and the container runtime.
 
 The Dashboard requires [reauthentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) for member password resets. Verify the member’s identity before resetting access. Use a unique password and a private delivery channel. The application does not send notifications or force a password change on the next login.

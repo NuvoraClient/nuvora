@@ -90,6 +90,11 @@ try {
   await capture(admin, "setup");
   await account(admin, "owner", "Create administrator");
   await admin.getByText("Dashboard", { exact: true }).click();
+  const log = admin.getByRole("dialog", { name: "Audit log" });
+  const auditButton = admin.getByRole("button", { name: "Audit log" });
+  await auditButton.click();
+  await log.getByText("No administrative changes yet.").waitFor();
+  await log.getByLabel("Close audit log").click();
   await account(admin, "viewer", "Create user");
   const permission = admin.getByLabel("Allow playlist imports");
   await permission.waitFor();
@@ -283,6 +288,24 @@ try {
   await revoke.click();
   await sessions.getByText("No active devices.").waitFor();
   await sessions.getByLabel("Close", { exact: true }).click();
+  await admin.route(
+    "**/api/audit",
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: "Cannot list changes" },
+      }),
+    { times: 1 },
+  );
+  await auditButton.click();
+  await log.getByRole("button", { name: "Retry" }).click();
+  await log.getByText(/Revoked device #/).waitFor();
+  await log.getByText("Reset password and signed out devices").waitFor();
+  await log.getByText("owner → viewer").first().waitFor();
+  await log.getByText("owner → Server").waitFor();
+  assert.ok(await log.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await capture(admin, "audit");
+  await log.getByLabel("Close audit log").click();
   await first.reload();
   await first.getByText("Welcome back", { exact: true }).waitFor();
   await first.getByLabel("Username").fill("viewer");
@@ -348,7 +371,7 @@ try {
   assert.ok(!(await context.cookies()).some((c) => c.name.startsWith("nuvora")));
   assert.deepEqual(errors, []);
   console.log(
-    "Verified administrator setup, manual and QR pairing, account policy, import, filtering, favorites, HLS and WebM decode and resume across two browser profiles, password reset, member device revocation and sign-in.",
+    "Verified administrator setup, manual and QR pairing, account policy, import, filtering, favorites, HLS and WebM decode and resume across two browser profiles, password reset, member device revocation, audit history and sign-in.",
   );
 } finally {
   await browser.close();

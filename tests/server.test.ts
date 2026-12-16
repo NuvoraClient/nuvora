@@ -417,6 +417,40 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.deepEqual(JSON.parse(event.action), { action: "device_revoked", device: id });
     },
   );
+  await t.test("audit history is owner-only, redacted and stable across pages", async () => {
+    await api("GET", "audit", 401);
+    await api("GET", "audit", 403, again);
+    await api("GET", "audit?before=0", 400, owner);
+    assert.deepEqual((await api("GET", "audit?before=1", 200, owner)).json(), []);
+    const previous = (await api("GET", "audit", 200, owner)).json();
+    assert.equal(previous[0].actor, "owner");
+    assert.equal(previous[0].target, "member");
+    assert.match(previous[0].description, /^Revoked device #/);
+    assert.ok(previous.every((item: { action: string }) => item.action !== "unknown"));
+    const secret = token();
+    const adminId = (await api("GET", "me", 200, owner)).json().id;
+    await reopened.query(
+      "INSERT INTO audit(actor,action,subject) SELECT $1,'created',$2 FROM generate_series(1,48)",
+      [adminId, user.id],
+    );
+    for (const action of [secret, JSON.stringify({ lockedTheme: "dark", secret })])
+      await reopened.query("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
+        adminId,
+        action,
+        user.id,
+      ]);
+    const page = await api("GET", "audit", 200, owner);
+    assert.ok(!page.body.includes(secret));
+    assert.equal(page.json().length, 50);
+    assert.equal(page.json()[0].action, "unknown");
+    assert.equal(page.json()[1].action, "unknown");
+    const cursor = page.json().at(-1).id;
+    await reopened.query("INSERT INTO audit(actor,action,subject) VALUES($1,'created',$2)", [
+      adminId,
+      user.id,
+    ]);
+    assert.deepEqual((await api("GET", `audit?before=${cursor}`, 200, owner)).json(), previous);
+  });
   await t.test(
     "password reset reauthenticates the owner and revokes devices and pairing codes",
     async () => {
@@ -494,7 +528,9 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       await api("POST", "login", 401, "", admin);
       const fresh = await auth(account);
       assert.match((await api("GET", `media/${item.id}`, 200, fresh)).json().url, /secret=hidden/);
-      assert.equal((await api("GET", "audit", 200, fresh)).json()[0].action, "owner_recovery");
+      const [recovery] = (await api("GET", "audit", 200, fresh)).json();
+      assert.equal(recovery.action, "owner_recovery");
+      assert.equal(recovery.actor, null);
       assert.equal(
         (await api("GET", "users", 200, fresh))
           .json()
@@ -589,6 +625,8 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
         assert.equal((await api("GET", "library", 200, cookie)).json().items.length, 2);
       const event = (await api("GET", "audit", 200, fresh)).json()[0];
       assert.equal(event.action, "ownership_transfer");
+      assert.equal(event.actor, "owner");
+      await api("GET", "audit", 403, former);
       assert.equal(event.username, incoming.username);
     },
   );

@@ -16,6 +16,10 @@ Stream M3U input into bounded batches. Deduplicate within an owner, retain exist
 
 Reset a member password, revoke sessions and write the audit event in one transaction. Cascading deletes invalidate pairing codes. Login and pairing recheck the account hash under a [shared row lock](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS) during session creation. This prevents a login verified before the reset from creating a usable session afterward.
 
+## Administrative history
+
+Audit records share the transaction that changes account, device or appearance policy. The read route joins the actor and subject separately. Local owner recovery has no account actor. Return at most 50 events in descending ID order with an exclusive cursor. Validate historical action strings and structured fields against known formats before returning them. Unknown content stays in storage and appears as an unrecognized change.
+
 ## Browser QR pairing
 
 The issuing browser renders a local QR code for its own origin using `qrcode.react`. A [URI fragment](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment) carries the same one-time code used for manual pairing. The receiving browser [replaces the history entry](https://developer.mozilla.org/en-US/docs/Web/API/History/replaceState), previews the issuing username through a rate-limited POST and waits for confirmation. The server checks the confirmed username during atomic redemption. It refuses to replace an active session. Android uses manual entry. The browser test decodes canvas pixels with an independent library.

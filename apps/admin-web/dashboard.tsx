@@ -4,6 +4,7 @@ import { type AppearanceGroup, themeNames, themes } from "../../core/settings.ts
 import { api, message } from "../../packages/api/client.ts";
 import { Credentials } from "../web/credentials.tsx";
 import { Devices } from "../web/devices.tsx";
+import { AuditLog } from "./audit-log.tsx";
 import { Groups } from "./groups.tsx";
 import { PasswordReset } from "./password-reset.tsx";
 
@@ -61,7 +62,10 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
   }
   return (
     <main>
-      <h1>Nuvora Dashboard</h1>
+      <div className="bar dashboard-heading">
+        <h1>Nuvora Dashboard</h1>
+        <AuditLog />
+      </div>
       <div className="columns admin">
         <section>
           <div className="bar">

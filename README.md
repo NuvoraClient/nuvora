@@ -20,6 +20,8 @@ For the deployment database integration test, set `NUVORA_TEST_DATABASE_URL` to 
 
 Open the local address and create the administrator. Choose **Dashboard** to add a user. Sign in as that user, select **Import playlist** and choose an authorized M3U file. Select a channel or movie. The server stores VOD progress every five seconds and on pause. Sign in through another browser profile and select **Continue watching** to resume. Each account owns its imports.
 
+Open **Dashboard → Audit log** to review administrative changes, newest first. Each row shows the action, the actor and target, and the time in your browser’s time zone. Choose **Show older changes** for earlier events.
+
 To replace a regular user’s password, open **Dashboard → Accounts → Reset password**. Confirm your administrator password and enter the new user password twice. The user must sign in again on each device. Their library, settings and playback progress remain available. For a lost administrator password use [local owner recovery](docs/deployment.md#recover-the-owner-password).
 
 Run `npm run e2e` after building with Chrome and FFmpeg (libvpx and libx264) installed. The test starts an isolated server, generates HLS and WebM fixtures and checks setup, filtering, playback, progress and an enforced import policy. Set `NUVORA_SCREENSHOTS` to an output directory for UI captures. Streams must be accessible from the client. HLS providers may need CORS and HTTPS.
