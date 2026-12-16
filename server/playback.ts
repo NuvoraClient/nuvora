@@ -99,7 +99,7 @@ export function registerPlayback(
       );
       if (!account || !device) throw new Failure(401, "Sign in to continue");
       const [media] = await q<{ address: string; seconds: number; revision: number }>(
-        "SELECT address,seconds,revision FROM media WHERE id=$1 AND owner=$2",
+        "SELECT address,seconds,revision FROM media WHERE id=$1 AND owner=$2 AND visible",
         [itemId(req), user.id],
       );
       if (!media) throw new Failure(404, "Media not found");

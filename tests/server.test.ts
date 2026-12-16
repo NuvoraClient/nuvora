@@ -268,6 +268,71 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       ]);
     },
   );
+  await t.test(
+    "named refresh is isolated, versioned and preserves shared viewing data",
+    async () => {
+      const source = (name: string) =>
+        `#EXTINF:60,${name}\nhttps://media.invalid/unique.mp4?token=private`;
+      const upload = async (data: string) =>
+        (await api("POST", "playlist-uploads", 200, client, data)).json().upload;
+      const pending = await upload(source("First"));
+      await api("POST", "playlists", 409, owner, { name: "Other", upload: pending });
+      const first = (
+        await api("POST", "playlists", 200, client, { name: "First", upload: pending })
+      ).json();
+      await api("POST", "playlists", 409, client, { name: "Duplicate", upload: pending });
+      const path = `playlists/${first.id}`;
+      const read = async () => (await api("GET", "library?q=First", 200, client)).json().items;
+      const item = (await read())[0];
+      const url = `media/${item.id}`;
+      await api("PUT", `${url}/favorite`, 200, client, { favorite: true });
+      await api("PUT", `${url}/progress`, 200, client, { seconds: 14, revision: 0 });
+      await api("POST", "playlist-uploads", 422, client, "#EXTM3U\n#EXT-X-VERSION:3");
+      await api("PUT", path, 409, owner, { name: "changed", revision: 1, enabled: false });
+      await api("PUT", path, 200, client, { name: "News", revision: 1, enabled: false });
+      assert.equal((await read()).length, 0);
+      assert.doesNotMatch((await api("GET", "home", 200, client)).body, /First/);
+      await api("POST", `${url}/playback`, 404, client);
+      await api("PUT", `${url}/favorite`, 404, client, { favorite: false });
+      const second = (
+        await api("POST", "playlists", 200, client, {
+          name: "Second",
+          upload: await upload(source("Second")),
+        })
+      ).json();
+      const shared = (await api("GET", "library?q=Second", 200, client)).json().items[0];
+      assert.equal(shared.id, item.id);
+      assert.equal(shared.seconds, 14);
+      assert.equal(shared.favorite, true);
+      const refresh = await upload(`${source("Changed")}\nhttps://media.invalid/new.mp4`);
+      await api("PUT", path, 409, client, { revision: 1, upload: refresh });
+      await api("PUT", path, 200, client, { revision: 2, upload: refresh });
+      const rows = await api("GET", "playlists", 200, client);
+      assert.doesNotMatch(rows.body, /private|media.invalid|upload/);
+      const current = rows.json().find((r: { id: number }) => r.id === first.id);
+      assert.equal(current.name, "News");
+      assert.equal(current.entries, 2);
+      assert.equal(current.enabled, false);
+      assert.notEqual(current.handle, first.handle);
+      await api("PUT", path, 200, client, { name: "News", revision: 3, enabled: true });
+      assert.equal(
+        (await api("GET", "library?q=Changed", 200, client)).json().items[0].seconds,
+        14,
+      );
+      await api("PUT", path, 200, client, { revision: 4, upload: await upload(source("Changed")) });
+      assert.equal((await api("GET", "library?q=new", 200, client)).json().items.length, 0);
+      await api("DELETE", path, 409, client, { revision: 4 });
+      await api("DELETE", path, 200, client, { revision: 5 });
+      assert.equal(
+        (await api("GET", "library?q=Second", 200, client)).json().items[0].favorite,
+        true,
+      );
+      await api("DELETE", `playlists/${second.id}`, 200, client, { revision: 1 });
+      await api("GET", url, 404, client);
+      assert.deepEqual(await db.query("SELECT upload FROM playlist_stage"), []);
+    },
+  );
+
   const limitPath = `${policy}/playback-limit`;
   const start = `${media}/playback`;
   await t.test(
@@ -345,6 +410,8 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   );
   await t.test("policy applies immediately, logout and disable revoke sessions", async () => {
     await api("PUT", policy, 200, owner, { canImport: false, disabled: false });
+    await api("GET", "playlists", 403, client);
+    await api("POST", "playlist-uploads", 403, client, "https://media.invalid");
     await api("POST", "playlist", 403, client, playlist);
     await api("POST", "logout", 204, client);
     await api("GET", "me", 401, client);

@@ -1,29 +1,59 @@
 import type { Source } from "../core/media.ts";
-import type { Database } from "../packages/database/index.ts";
+import type { Database, Query } from "../packages/database/index.ts";
 import { PlaylistError, parsePlaylist } from "../packages/iptv/m3u.ts";
+import { Failure } from "./failure.ts";
 import { digest } from "./security.ts";
+
+export async function lockLibrary(q: Query, owner: number) {
+  const [allowed] = await q(
+    "SELECT id FROM accounts WHERE id=$1 AND can_import AND NOT disabled FOR UPDATE",
+    [owner],
+  );
+  if (!allowed) throw new Failure(403, "Playlist imports are restricted");
+}
 
 export async function ingest(
   db: Database,
   owner: number,
   stream: AsyncIterable<Uint8Array>,
   seal: (url: string) => string,
+  upload?: string,
 ) {
   const stats = { skipped: 0, processed: 0 };
   const batch = new Map<string, Omit<Source, "url"> & { address: string; fingerprint: string }>();
   async function flush() {
     if (!batch.size) return;
-    const rows = await db.query(
-      `INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,duration)
- SELECT $1,x.fingerprint,x.address,x.title,x.kind,x."group",x."providerId",x.duration
- FROM jsonb_to_recordset($2::jsonb) AS x(fingerprint text,address text,title text,kind text,"group" text,"providerId" text,duration integer)
- WHERE EXISTS(SELECT 1 FROM accounts WHERE id=$1 AND can_import AND NOT disabled)
- ON CONFLICT(owner,fingerprint) DO UPDATE SET title=excluded.title,kind=excluded.kind,category=excluded.category,provider=excluded.provider,duration=excluded.duration
- RETURNING id`,
-      [owner, JSON.stringify([...batch.values()])],
-    );
-    if (!rows.length) throw new PlaylistError("Import permission changed");
-    stats.processed += rows.length;
+    const data = JSON.stringify([...batch.values()]);
+    if (upload) {
+      await db.query(
+        `INSERT INTO playlist_stage(upload,fingerprint,address,metadata)
+         SELECT $1,x->>'fingerprint',x->>'address',x - 'address' - 'fingerprint'
+         FROM jsonb_array_elements($2::jsonb) x
+         ON CONFLICT(upload,fingerprint) DO UPDATE SET metadata=excluded.metadata`,
+        [upload, data],
+      );
+    } else {
+      await db.transaction(async (q) => {
+        await lockLibrary(q, owner);
+        const [quick] = await q<{ id: number }>(
+          `INSERT INTO playlists(owner,name,quick) VALUES($1,'Imported files',true)
+           ON CONFLICT(owner) WHERE quick DO UPDATE SET revision=playlists.revision+1 RETURNING id`,
+          [owner],
+        );
+        await q(
+          `WITH saved AS (INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,duration)
+           SELECT $1,x.fingerprint,x.address,x.title,x.kind,x."group",x."providerId",x.duration
+           FROM jsonb_to_recordset($2::jsonb) AS x(fingerprint text,address text,title text,kind text,"group" text,"providerId" text,duration integer)
+           ON CONFLICT(owner,fingerprint) DO UPDATE SET visible=true,title=excluded.title,kind=excluded.kind,category=excluded.category,provider=excluded.provider,duration=excluded.duration
+           RETURNING id,title,kind,category,provider,duration)
+           INSERT INTO playlist_items SELECT $3,* FROM saved
+           ON CONFLICT(playlist,media) DO UPDATE SET title=excluded.title,kind=excluded.kind,category=excluded.category,provider=excluded.provider,duration=excluded.duration`,
+          [owner, data, quick?.id],
+        );
+      });
+    }
+    stats.processed += batch.size;
+
     batch.clear();
   }
   for await (const { url, ...item } of parsePlaylist(stream, stats)) {
@@ -34,7 +64,7 @@ export async function ingest(
   await flush();
   if (!stats.processed) throw new PlaylistError("No supported HTTP or HTTPS entries found");
   // Refresh planner statistics before the first searches on a newly populated library.
-  if (stats.processed >= 5000) await db.query("ANALYZE media");
+  if (!upload && stats.processed >= 5000) await db.query("ANALYZE media");
   return stats;
 }
 
@@ -44,7 +74,7 @@ export async function home(db: Database, owner: number) {
   const shelf = (condition: string, order: string) => `(
     SELECT COALESCE(jsonb_agg(items),'[]'::jsonb) FROM (
       SELECT id,title,kind,category AS "group",seconds,favorite,duration,revision
-      FROM media WHERE owner=$1 ${condition} ORDER BY ${order} LIMIT 10
+      FROM media WHERE owner=$1 AND visible ${condition} ORDER BY ${order} LIMIT 10
     ) items
   )`;
   const [result] = await db.query(

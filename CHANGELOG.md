@@ -41,3 +41,4 @@
 - Added connected Android Home with TV sidebar, phone tabs, search, featured playback and favorites.
 - Added playlist runtimes and Android title details with resume, favorites and restart. A failed restart preserves saved progress.
 - Added a standalone Android library with local M3U import, encrypted media URLs, search, favorites, themes, history controls and playback resume across restarts.
+- Added named playlists to Nuvora Server with versioned controls, staged imports, atomic refresh and shared progress for matching media URLs.

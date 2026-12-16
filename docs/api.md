@@ -78,3 +78,17 @@ Administrators send `POST /users/{id}/appearance/copy` with `{ "preferredTheme":
 ## Android contract test
 
 With the Android prerequisites in [platforms.md](platforms.md), npm dependencies and OpenSSL installed, run `npm run test:android` at the repository root. It generates an ephemeral certificate, starts Nuvora Server with a disposable embedded database, runs the Kotlin client against the loopback HTTPS endpoint and removes the fixture. The client starts with an empty library and streams its test playlist after exercising an administrator policy change. The test process trusts only the generated certificate for this check. Plain Gradle runs skip this fixture-dependent test.
+
+## Named playlists
+
+Migration 13 groups previous media under **Imported files**. The existing `POST /playlist` continues to append there. Managing that group converts it to a regular named list. The next quick import creates a fresh group.
+
+These routes require the current member's import permission. The server never fetches a supplied playlist URL.
+
+- `GET /playlists` returns the member's lists with `id`, `name`, `enabled`, `revision`, `entries` and an opaque content `handle`. Refresh rotates the handle.
+- Stream an M3U as `text/plain` to `POST /playlist-uploads` for `processed`, `skipped` and a private, single-use `upload` token. Publish only after successfully reading the entire source. Uploads expire after 30 minutes. The next upload removes expired staging data.
+- Send `{ "name": "News", "upload": "…" }` to `POST /playlists` to create a list. Use a display name of up to 48 characters.
+- Send `{ "revision": 1, "upload": "…" }` to `PUT /playlists/{id}` to replace its contents. To change settings, send `{ "revision": 1, "name": "News", "enabled": false }`. The response contains the ID and handle.
+- Send `{ "revision": 1 }` to `DELETE /playlists/{id}` to remove a list and titles exclusive to it. On HTTP 409 reload the lists and review the change again.
+
+Matched URLs retain favorites and progress. Only enabled memberships contribute to Home, browsing and new playback. Existing streams may continue. Removing the last membership deletes the media record and its progress.

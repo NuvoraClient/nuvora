@@ -218,6 +218,10 @@ The debug build, all 42 repository tests, 30 Android JVM tests and the separate 
 
 The physical Shield passed standalone playback, favorite and history persistence, resume after process restart and the existing connected workflow. No calls reached the account API in standalone mode. The test supplied synthetic file contents directly. The real picker still needs a manual check. The temporary app and forwarding rule were removed. The installed regular debug APK matched the local SHA-256 and launched in 1,190 ms.
 
+## Phase 4 · Named playlists on the server
+
+Migration 13, private staging and versioned playlist controls passed 43 repository tests and 32 PostgreSQL checks. Tests cover ownership, permissions, disabled playback, legacy migration, consumed uploads, shared progress, removal and competing edits. Android integration follows.
+
 ## Resume here
 
 1. Add named M3U sources and remote HTTPS playlist support. Keep reimport and refresh isolated per source, retain favorites and resume points, and protect credential-bearing links. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

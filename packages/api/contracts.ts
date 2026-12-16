@@ -45,6 +45,13 @@ export const group = z.strictObject({
   theme: z.enum(themes),
 });
 export const deviceName = z.strictObject({ name: group.shape.name.nullable() });
+const upload = z.string().regex(/^[a-f0-9]{64}$/);
+export const createPlaylist = z.strictObject({ name: group.shape.name, upload });
+export const playlistRevision = z.strictObject({ revision: id.shape.id });
+export const changePlaylist = z.union([
+  playlistRevision.extend({ name: group.shape.name, enabled: z.boolean() }),
+  playlistRevision.extend({ upload }),
+]);
 export const membership = z.strictObject({ groupId: id.shape.id.nullable() });
 
 export const themeChange = appearance.extend({ mode: z.enum(templateModes) });

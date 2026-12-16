@@ -15,6 +15,7 @@ import { Failure } from "./failure.ts";
 import { home, ingest } from "./library.ts";
 import { overviewReader } from "./overview.ts";
 import { listDevices, registerPlayback } from "./playback.ts";
+import { limitedPlaylist, registerPlaylists } from "./playlists.ts";
 import { digest, hash, matches, token, vault } from "./security.ts";
 import { session, sessions } from "./sessions.ts";
 import { registerTemplates } from "./templates.ts";
@@ -420,6 +421,7 @@ export async function createApp(
       return rows.map(auditEntry);
     },
   );
+  registerPlaylists(app, db, current, addresses.seal);
   app.addContentTypeParser("text/plain", (_req, stream, done) => done(null, stream));
   app.post(
     "/api/playlist",
@@ -434,17 +436,7 @@ export async function createApp(
       const user = await current(req);
       if (!user.canImport)
         throw new Failure(403, "Playlist imports are managed by your administrator");
-      if (req.headers["content-type"]?.split(";")[0] !== "text/plain")
-        throw new Failure(415, "Use text/plain");
-      async function* limited() {
-        let size = 0;
-        for await (const chunk of req.body as AsyncIterable<Buffer>) {
-          size += chunk.length;
-          if (size > 512 * 1024 * 1024) throw new Failure(413, "Playlist exceeds 512 MiB");
-          yield chunk;
-        }
-      }
-      return ingest(db, user.id, limited(), addresses.seal);
+      return ingest(db, user.id, limitedPlaylist(req), addresses.seal);
     },
   );
   app.get(
@@ -454,7 +446,7 @@ export async function createApp(
       const user = await current(req);
       const { kind, q, after } = contract.filters.parse(req.query);
       const values: unknown[] = [user.id, after ?? 0];
-      let where = "owner=$1 AND id>$2";
+      let where = "owner=$1 AND visible AND id>$2";
       if (kind === "favorites") where += " AND favorite";
       else if (kind === "continue") where += " AND seconds>0";
       else if (kind) where += ` AND kind=$${values.push(kind)}`;
@@ -475,7 +467,7 @@ export async function createApp(
   app.get("/api/media/:id", { schema: { params } }, async (req) => {
     const user = await current(req);
     const [row] = await db.query<{ seconds: number; revision: number }>(
-      "SELECT seconds,revision FROM media WHERE id=$1 AND owner=$2",
+      "SELECT seconds,revision FROM media WHERE id=$1 AND owner=$2 AND visible",
       [itemId(req), user.id],
     );
     if (!row) throw new Failure(404, "Media not found");
@@ -487,7 +479,7 @@ export async function createApp(
     async (req) => {
       const user = await current(req);
       const [row] = await db.query(
-        "UPDATE media SET favorite=$1 WHERE id=$2 AND owner=$3 RETURNING favorite",
+        "UPDATE media SET favorite=$1 WHERE id=$2 AND owner=$3 AND visible RETURNING favorite",
         [contract.favorite.parse(req.body).favorite, itemId(req), user.id],
       );
       if (!row) throw new Failure(404, "Media not found");
@@ -501,7 +493,7 @@ export async function createApp(
       const user = await current(req);
       const { seconds, revision } = contract.position.parse(req.body);
       const [saved] = await db.query(
-        "UPDATE media SET seconds=$1,revision=revision+1,progress_updated=statement_timestamp() WHERE id=$2 AND owner=$3 AND revision=$4 RETURNING seconds,revision",
+        "UPDATE media SET seconds=$1,revision=revision+1,progress_updated=statement_timestamp() WHERE id=$2 AND owner=$3 AND visible AND revision=$4 RETURNING seconds,revision",
         [seconds, itemId(req), user.id, revision],
       );
       if (!saved) throw new Failure(409, "Playback changed. Reopen this title to sync.");
