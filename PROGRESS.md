@@ -154,6 +154,12 @@ Android users can inspect connected devices and confirm a remote stop or sign-ou
 
 The debug APK and 14 JVM tests passed. Lint reported zero errors and ten dependency or toolchain warnings. The separate HTTPS test exercised stale replacement, refresh, successful stop, continued access, remote revocation and return to a filtered library. Reviewed rendered phone and TV layouts. Physical remote and device behavior remain unverified.
 
+## Phase 2 · Android replay
+
+Managed Android playback handles both play intent and actual playback changes after a reservation closes. Buffering keeps the current slot. End, pause and failure release it. Replay starts a new authorization once even if multiple callbacks arrive.
+
+The debug APK and 16 JVM tests passed, including simulated pause and replay after seeking from the end. Lint reported ten warnings and zero errors. Verify actual Media3 callback ordering on hardware using [platforms](docs/platforms.md).
+
 ## Resume here
 
 1. Continue Phase 2 with Android pairing code issuance. Keep codes ephemeral, hide them on backgrounding and verify expiry, replacement, denial and redemption. Preserve configuration transfer restrictions.

@@ -1,5 +1,6 @@
 package dev.nuvora.player
 
+import androidx.media3.common.Player
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -20,6 +21,39 @@ class ProgressTest {
         assertThrows(ServerError::class.java) { writer.record(10.0) }
         writer.record(15.0)
         assertEquals(1, attempts)
+    }
+
+    @Test fun replayAfterEndRequiresANewReservationEvenWithoutPlayIntentChange() {
+        val actions = mutableListOf<String>()
+        val listener = ReservationListener(
+            pause = { actions.add("pause") },
+            release = { actions.add("release") },
+            reopen = { actions.add("reopen") }
+        )
+        listener.onIsPlayingChanged(true)
+        listener.onIsPlayingChanged(false)
+        listener.onPlaybackStateChanged(Player.STATE_BUFFERING)
+        assertTrue(actions.isEmpty())
+        listener.onPlaybackStateChanged(Player.STATE_ENDED)
+        assertEquals(listOf("release", "pause"), actions)
+        listener.onIsPlayingChanged(true)
+        listener.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        listener.close()
+        assertEquals(listOf("release", "pause", "pause", "reopen"), actions)
+    }
+
+    @Test fun pauseAndResumeReleasesOnceAndReopensBeforePlaying() {
+        val actions = mutableListOf<String>()
+        val listener = ReservationListener(
+            pause = { actions.add("pause") },
+            release = { actions.add("release") },
+            reopen = { actions.add("reopen") }
+        )
+        listener.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        listener.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        listener.onIsPlayingChanged(true)
+        listener.close()
+        assertEquals(listOf("release", "pause", "reopen"), actions)
     }
 
     @Test fun liveChannelsAndRadioDoNotResume() {

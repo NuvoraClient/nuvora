@@ -17,24 +17,12 @@ class Playback(
     val view = PlayerView(context).also { it.player = engine }
     private var ready = false
     private var ended = false
-    private var released = false
-
-    private fun releaseSlot() {
-        if (state.title == null || released) return
-        released = true
-        model.releasePlayback(state.stream)
-    }
-
-    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-        val title = state.title ?: return
-        if (!playWhenReady) {
-            save()
-            releaseSlot()
-        } else if (released) {
-            // Native replay controls must obtain a fresh reservation before resuming.
-            engine.pause()
-            model.play(title)
-        }
+    private val reservation = state.title?.let { title ->
+        ReservationListener(
+            pause = engine::pause,
+            release = { model.releasePlayback(state.stream) },
+            reopen = { model.play(title) }
+        )
     }
 
     private val ticker = object : Runnable {
@@ -48,6 +36,7 @@ class Playback(
 
     init {
         engine.addListener(this)
+        reservation?.let(engine::addListener)
         val start = when {
             state.title == null -> model.localPosition
             state.title.canResume -> (state.stream.position.seconds * 1000).toLong()
@@ -60,21 +49,24 @@ class Playback(
     }
 
     private fun save() {
-        if (!ready || ended) return
+        if (!ready || ended || reservation?.closed == true) return
         if (state.title == null) model.localPosition = engine.currentPosition
         else if (state.title.canResume) model.checkpoint(engine.currentPosition)
     }
 
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (!playWhenReady) save()
+    }
+
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         view.removeCallbacks(ticker)
-        if (isPlaying) {
+        if (isPlaying && reservation?.closed != true) {
             ended = false
             view.postDelayed(ticker, 5000)
         } else if (engine.playbackState != Player.STATE_ENDED) save()
     }
 
     override fun onPlayerError(error: PlaybackException) {
-        releaseSlot()
         status(R.string.failed)
     }
 
@@ -85,7 +77,6 @@ class Playback(
             Player.STATE_READY -> { ready = true; status(null) }
             Player.STATE_ENDED -> {
                 ended = true
-                releaseSlot()
                 if (state.title == null) model.localPosition = 0
                 else if (state.title.canResume) model.checkpoint(0)
             }
@@ -94,10 +85,57 @@ class Playback(
 
     fun release() {
         save()
-        releaseSlot()
         view.removeCallbacks(ticker)
         engine.removeListener(this)
+        reservation?.let {
+            engine.removeListener(it)
+            it.close()
+        }
         view.player = null
         engine.release()
     }
+}
+
+// Media3 can start playing after a seek without a change in playWhenReady.
+// Once released, this player can only hand off to a newly authorized player.
+internal class ReservationListener(
+    private val pause: () -> Unit,
+    private val release: () -> Unit,
+    private val reopen: () -> Unit
+) : Player.Listener {
+    var closed = false
+        private set
+    private var reopening = false
+
+    fun close() {
+        if (closed) return
+        closed = true
+        release()
+    }
+
+    private fun finish() {
+        close()
+        pause()
+    }
+
+    private fun checkStart() {
+        if (!closed || reopening) return
+        reopening = true
+        pause()
+        reopen()
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (playWhenReady) checkStart() else close()
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (isPlaying) checkStart()
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_ENDED) finish()
+    }
+
+    override fun onPlayerError(error: PlaybackException) = finish()
 }
