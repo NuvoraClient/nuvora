@@ -1,0 +1,12 @@
+# Nuvora Server API
+
+Run the built server from the repository root. Read the generated request schemas at `GET /api/openapi.json`. All routes below use the `/api` prefix. Include `X-Nuvora: 1` on writes and use the same origin. Send JSON unless importing a playlist. Never log request bodies or cookies.
+
+- `GET /status` indicates whether to create the administrator. `POST /setup` accepts username, password and optional setup code once. Usernames are case insensitive. Passwords require 12–256 characters.
+- `POST /login` issues a 12-hour HttpOnly cookie. `GET /me` reads current permissions. `POST /logout` revokes this session.
+- Administrators list and create regular users at `GET /users` and `POST /users`. `PUT /users/{id}` accepts both `disabled` and `canImport` booleans. Disabling an account revokes its sessions. `GET /audit` lists the last 50 administrative changes.
+- `POST /playlist` accepts a raw UTF-8 extended M3U body as text/plain up to 512 MiB. It returns processed and skipped counts. Each batch of 250 distinct addresses commits separately. Retry interrupted imports safely. Reimport merges by exact normalized URL within the signed-in library. Playlist permission grants no configuration import or export rights.
+- `GET /library` accepts `kind`, full-word search `q` and an exclusive `after` cursor. Use the returned `next` until null. Responses omit stream URLs.
+- `GET /media/{id}` returns the private playback URL, seconds and revision. Save `{ "seconds": 42, "revision": 0 }` to `PUT /media/{id}/progress`. Keep the returned revision for the next update. On 409 reopen the item before writing. `PUT /media/{id}/favorite` accepts a boolean `favorite`.
+
+Errors carry an `error` string. Expect 401 on expiry, 403 on policy denial, 422 on invalid playlists and 429 on repeated login attempts.

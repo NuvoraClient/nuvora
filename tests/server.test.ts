@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { connect } from "../packages/database/index.ts";
+import { createApp } from "../server/app.ts";
+import { token, vault } from "../server/security.ts";
+
+test("encrypted stream URLs reject modification and wrong keys", () => {
+  const secrets = vault(token());
+  const data = secrets.seal("https://example.invalid/");
+  assert.throws(() => vault(token()).open(data));
+  assert.throws(() => secrets.open(`${data.slice(0, -5)}abcd=`));
+});
+
+test("connected workflow enforces roles, ownership, permissions and revisions across restarts", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nuvora-db-"));
+  const key = token();
+  const code = token();
+  const url = process.env.NUVORA_TEST_DATABASE_URL;
+  const db = await connect(join(dir, "database"), url);
+  let app = await createApp(db, { key, code });
+  t.after(async () => {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  async function api(
+    method: "POST" | "GET" | "PUT",
+    path: string,
+    expected: number,
+    cookie = "",
+    payload?: object | string,
+  ) {
+    const res = await app.inject({
+      method,
+      url: `/api/${path}`,
+      headers: {
+        "x-nuvora": "1",
+        cookie,
+        ...(typeof payload === "string" ? { "content-type": "text/plain" } : {}),
+      },
+      payload,
+    });
+    assert.equal(res.statusCode, expected, `${path} ${res.body.slice(0, 200)}`);
+    return res;
+  }
+  const admin = { username: "Owner", password: token() };
+  const credentials = { username: "member", password: token() };
+  const auth = async (user: typeof admin) =>
+    `nuvora=${(await api("POST", "login", 200, "", user)).cookies[0]?.value}`;
+  await t.test("one owner, no public registration or cross-site mutations", async () => {
+    assert.equal(
+      (await app.inject({ method: "POST", url: "/api/setup", payload: admin })).statusCode,
+      403,
+    );
+    await api("POST", "setup", 403, "", admin);
+    await api("POST", "setup", 201, "", { ...admin, code });
+    await api("POST", "setup", 409, "", { ...admin, code });
+    await api("GET", "users", 401);
+    await api("POST", "login", 401, "", credentials);
+    assert.ok((await api("GET", "openapi.json", 200)).json().paths["/api/setup"]);
+  });
+  const owner = await auth(admin);
+  await api("POST", "users", 400, owner, { ...credentials, admin: true });
+  const user = (await api("POST", "users", 201, owner, credentials)).json();
+  const client = await auth(credentials);
+  const second = await auth(credentials);
+  const policy = `users/${user.id}`;
+  await api("GET", "users", 403, client);
+  await api("PUT", policy, 403, client, { canImport: true, disabled: false });
+  const playlist =
+    '#EXTM3U\n#EXTINF:-1 group-title="News",Live station\nhttps://media.invalid/live\n#EXTINF:30,Demo movie\nhttps://media.invalid/demo.mp4?secret=hidden\nftp://bad.test';
+  let media = "";
+  await t.test(
+    "reimport deduplicates, playback stays private, favorites and progress survive conflicts",
+    async () => {
+      await api("POST", "playlist", 422, client, "file:///test");
+      assert.deepEqual((await api("POST", "playlist", 200, client, playlist)).json(), {
+        processed: 2,
+        skipped: 1,
+      });
+      const list = await api("GET", "library?kind=vod&q=movie", 200, client);
+      assert.ok(!list.body.includes("secret"));
+      const entry = list.json().items[0];
+      media = `media/${entry.id}`;
+      await api("GET", media, 404, owner);
+      assert.match((await api("GET", media, 200, client)).json().url, /secret=hidden/);
+      await api("PUT", `${media}/favorite`, 200, client, { favorite: true });
+      await api("PUT", `${media}/progress`, 200, client, { seconds: 10, revision: 0 });
+      await api("PUT", `${media}/progress`, 409, second, { seconds: 1, revision: 0 });
+      await api("POST", "playlist", 200, client, playlist);
+      assert.equal((await api("GET", "library", 200, second)).json().items.length, 2);
+      assert.equal(
+        (await api("GET", "library?kind=favorites", 200, second)).json().items[0].seconds,
+        10,
+      );
+      const stored = await db.query<{ address: string }>("SELECT address FROM media");
+      assert.ok(stored.every((row) => !row.address.includes("https")));
+    },
+  );
+  await t.test("imports more than one batch and supports cursor pagination", async () => {
+    const batch = Array.from({ length: 501 }, (_, i) => `https://example.invalid/${i}`).join("\n");
+    await api("POST", "playlist", 200, client, batch);
+    const page = (await api("GET", "library?kind=live", 200, client)).json();
+    assert.equal(page.items.length, 50);
+    const next = (await api("GET", `library?kind=live&after=${page.next}`, 200, client)).json();
+    assert.ok(next.items[0].id > page.next);
+  });
+  await t.test("policy applies immediately, logout and disable revoke sessions", async () => {
+    await api("PUT", policy, 200, owner, { canImport: false, disabled: false });
+    await api("POST", "playlist", 403, client, playlist);
+    await api("POST", "logout", 204, client);
+    await api("GET", "me", 401, client);
+    await api("PUT", policy, 200, owner, { canImport: false, disabled: true });
+    await api("GET", "me", 401, second);
+    await api("PUT", policy, 200, owner, { canImport: false, disabled: false });
+    await api("GET", "me", 401, second);
+    assert.equal((await api("GET", "audit", 200, owner)).json().length, 4);
+  });
+  await app.close();
+  app = await createApp(await connect(join(dir, "database"), url), { key, code });
+  const again = await auth(credentials);
+  assert.equal((await api("GET", media, 200, again)).json().seconds, 10);
+  await api("POST", "playlist", 403, again, playlist);
+});

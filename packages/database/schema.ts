@@ -1,0 +1,39 @@
+export const migrations = [
+  `CREATE TABLE accounts(
+ id serial primary key,
+ username text not null unique,
+ password text not null,
+ admin boolean not null default false,
+ can_import boolean not null default true,
+ disabled boolean not null default false
+);
+CREATE UNIQUE INDEX one_admin ON accounts(admin) WHERE admin;
+CREATE TABLE sessions(
+ digest text primary key,
+ account integer not null references accounts on delete cascade,
+ expires timestamptz not null
+);
+CREATE INDEX session_owner ON sessions(account);
+CREATE TABLE audit(
+ id serial primary key, actor integer references accounts,
+ action text not null, subject integer references accounts, created timestamptz default now()
+);
+CREATE TABLE media(
+ id serial primary key,
+ owner integer not null references accounts on delete cascade,
+ fingerprint text not null,
+ address text not null,
+ title text not null,
+ kind text not null,
+ category text not null,
+ provider text not null,
+ seconds double precision not null default 0,
+ revision integer not null default 0,
+ favorite boolean not null default false,
+ unique(owner,fingerprint)
+);
+CREATE INDEX library_page ON media(owner,id);
+CREATE INDEX library_kind ON media(owner,kind,id);
+CREATE INDEX library_favorites ON media(owner,id) WHERE favorite;
+CREATE INDEX library_text ON media USING gin(to_tsvector('simple',title || ' ' || category));`,
+];

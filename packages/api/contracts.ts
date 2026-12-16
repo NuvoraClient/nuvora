@@ -1,0 +1,23 @@
+import { z } from "zod";
+
+export const credentials = z.strictObject({
+  username: z.string().regex(/^[a-zA-Z0-9_.-]{3,48}$/),
+  password: z.string().min(12).max(256),
+});
+export const setup = credentials.extend({ code: z.string().max(256).optional() });
+export const policy = z.strictObject({ canImport: z.boolean(), disabled: z.boolean() });
+export const favorite = z.strictObject({ favorite: z.boolean() });
+export const position = z.strictObject({
+  seconds: z.number().min(0).max(31536000),
+  revision: z.int().nonnegative().max(2147483646),
+});
+export const id = z.strictObject({ id: z.int().positive().max(2147483647) });
+export const filters = z.strictObject({
+  kind: z.enum(["live", "vod", "radio", "episode", "favorites", "continue"]).optional(),
+  q: z.string().max(120).optional(),
+  after: z.int().nonnegative().max(2147483647).optional(),
+});
+export const schema = (type: z.ZodType) => {
+  const { $schema, ...rest } = z.toJSONSchema(type, { target: "draft-7" });
+  return rest;
+};

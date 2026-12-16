@@ -20,3 +20,5 @@
 Before broadening provider coverage, test section 31 end to end. Start a server, create the owner and a user, connect, import authorized M3U, browse live and on-demand media, play a stream, save and resume on a second client, and verify an enforced setting. This crosses phase boundaries without closing those phases.
 
 The first Linux playback and parser checks pass. The connected workflow is next.
+
+The server API passes account, policy and library integration checks. Browser playback and two-client verification remain open.

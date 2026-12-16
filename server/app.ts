@@ -1,0 +1,269 @@
+import cookie from "@fastify/cookie";
+import rateLimit from "@fastify/rate-limit";
+import files from "@fastify/static";
+import swagger from "@fastify/swagger";
+import Fastify, { type FastifyRequest } from "fastify";
+import type { Account } from "../core/media.ts";
+import * as contract from "../packages/api/contracts.ts";
+import type { Database } from "../packages/database/index.ts";
+import { PlaylistError } from "../packages/iptv/m3u.ts";
+import { ingest } from "./library.ts";
+import { digest, hash, matches, token, vault } from "./security.ts";
+
+class Failure extends Error {
+  statusCode: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.statusCode = status;
+  }
+}
+const accountFields = 'id,username,admin,can_import AS "canImport",disabled';
+const authLimit = { rateLimit: { max: 10, timeWindow: "1 minute" } };
+const body = (type: Parameters<typeof contract.schema>[0]) => ({ body: contract.schema(type) });
+const params = contract.schema(contract.id);
+const itemId = (req: FastifyRequest) => contract.id.parse(req.params).id;
+
+export async function createApp(
+  db: Database,
+  options: { key: string; code?: string; web?: string; secure?: boolean; origin?: string },
+) {
+  const app = Fastify({
+    bodyLimit: 8192,
+    requestTimeout: 120000,
+    ajv: { customOptions: { removeAdditional: false, coerceTypes: true } },
+  });
+  const addresses = vault(options.key);
+  await app.register(cookie);
+  await app.register(rateLimit, { global: false });
+  await app.register(swagger, { openapi: { info: { title: "Nuvora Server", version: "0.1.0" } } });
+  app.addHook("onClose", () => db.close());
+  app.addHook("onRequest", async (req, reply) => {
+    reply
+      .header("Cache-Control", "no-store")
+      .header("Referrer-Policy", "no-referrer")
+      .header("X-Content-Type-Options", "nosniff")
+      .header(
+        "Content-Security-Policy",
+        "default-src 'self'; frame-ancestors 'none'; media-src http: https: blob:; connect-src 'self' http: https:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'",
+      );
+    if (!options.origin && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.host))
+      throw new Failure(403, "Unexpected host");
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      const origin = options.origin ?? `http://${req.host}`;
+      if (req.headers["x-nuvora"] !== "1" || (req.headers.origin && req.headers.origin !== origin))
+        throw new Failure(403, "Invalid request origin");
+    }
+  });
+  app.setErrorHandler((error: Error & { statusCode?: number }, _req, reply) => {
+    const status = error instanceof PlaylistError ? 422 : (error.statusCode ?? 500);
+    const message =
+      error instanceof Failure || error instanceof PlaylistError
+        ? error.message
+        : status === 429
+          ? "Too many attempts. Try again in a minute."
+          : status >= 500
+            ? "Nuvora Server could not complete the request"
+            : "Invalid request";
+    if (status >= 500) console.error(JSON.stringify({ event: "server_error", type: error.name }));
+    reply.code(status).send({ error: message });
+  });
+  const session = (req: FastifyRequest) => digest(req.cookies.nuvora ?? "");
+  async function current(req: FastifyRequest, admin = false) {
+    const [user] = await db.query<Account>(
+      `SELECT ${accountFields} FROM accounts a JOIN sessions s ON a.id=s.account WHERE s.digest=$1 AND s.expires>now() AND NOT a.disabled`,
+      [session(req)],
+    );
+    if (!user) throw new Failure(401, "Sign in to continue");
+    if (admin && !user.admin) throw new Failure(403, "Administrator access required");
+    return user;
+  }
+  app.get("/health", async () => {
+    await db.query("SELECT 1");
+    return { status: "ok" };
+  });
+  app.get("/api/openapi.json", { schema: { hide: true } }, async () => app.swagger());
+  app.get("/api/status", async () => ({
+    setupRequired: !(await db.query("SELECT 1 FROM accounts WHERE admin")).length,
+    codeRequired: !!options.code,
+  }));
+  app.post(
+    "/api/setup",
+    { schema: body(contract.setup), config: authLimit },
+    async (req, reply) => {
+      const { username, password, code } = contract.setup.parse(req.body);
+      if (options.code && code !== options.code) throw new Failure(403, "Invalid setup code");
+      const [user] = await db.query(
+        `INSERT INTO accounts(username,password,admin) VALUES($1,$2,true) ON CONFLICT DO NOTHING RETURNING ${accountFields}`,
+        [username.toLowerCase(), await hash(password)],
+      );
+      if (!user) throw new Failure(409, "Server already configured");
+      return reply.code(201).send(user);
+    },
+  );
+  app.post(
+    "/api/login",
+    { schema: body(contract.credentials), config: authLimit },
+    async (req, reply) => {
+      const { username, password } = contract.credentials.parse(req.body);
+      const [user] = await db.query<Account & { password: string; disabled: boolean }>(
+        `SELECT ${accountFields},password FROM accounts WHERE username=$1`,
+        [username.toLowerCase()],
+      );
+      if (!(await matches(password, user?.password)) || !user || user.disabled)
+        throw new Failure(401, "Invalid username or password");
+      const value = token();
+      await db.query("DELETE FROM sessions WHERE expires<=now()");
+      await db.query("INSERT INTO sessions VALUES($1,$2,now()+interval '12 hours')", [
+        digest(value),
+        user.id,
+      ]);
+      reply.setCookie("nuvora", value, {
+        path: "/",
+        sameSite: "strict",
+        secure: options.secure ?? false,
+        httpOnly: true,
+        maxAge: 43200,
+      });
+      return { id: user.id, username: user.username, admin: user.admin, canImport: user.canImport };
+    },
+  );
+  app.post("/api/logout", async (req, reply) => {
+    await db.query("DELETE FROM sessions WHERE digest=$1", [session(req)]);
+    return reply.clearCookie("nuvora", { path: "/" }).code(204).send();
+  });
+  app.get("/api/me", async (req) => current(req));
+  app.get("/api/users", async (req) => {
+    await current(req, true);
+    return db.query(`SELECT ${accountFields} FROM accounts ORDER BY id`);
+  });
+  app.post("/api/users", { schema: body(contract.credentials) }, async (req, reply) => {
+    const actor = await current(req, true);
+    const { username, password } = contract.credentials.parse(req.body);
+    const secret = await hash(password);
+    const user = await db.transaction(async (q) => {
+      const [created] = await q<Account>(
+        `INSERT INTO accounts(username,password) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING ${accountFields}`,
+        [username.toLowerCase(), secret],
+      );
+      if (!created) throw new Failure(409, "Username already in use");
+      await q("INSERT INTO audit(actor,action,subject) VALUES($1,'created',$2)", [
+        actor.id,
+        created.id,
+      ]);
+      return created;
+    });
+    return reply.code(201).send(user);
+  });
+  app.put("/api/users/:id", { schema: { params, ...body(contract.policy) } }, async (req) => {
+    const actor = await current(req, true);
+    const { canImport, disabled } = contract.policy.parse(req.body);
+    return db.transaction(async (q) => {
+      const [user] = await q<Account>(
+        `UPDATE accounts SET can_import=$1, disabled=$2 WHERE id=$3 AND NOT admin RETURNING ${accountFields}`,
+        [canImport, disabled, itemId(req)],
+      );
+      if (!user) throw new Failure(404, "User not found");
+      if (disabled) await q("DELETE FROM sessions WHERE account=$1", [user.id]);
+      await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
+        actor.id,
+        JSON.stringify({ canImport, disabled }),
+        user.id,
+      ]);
+      return user;
+    });
+  });
+  app.get("/api/audit", async (req) => {
+    await current(req, true);
+    return db.query(
+      "SELECT audit.id,created,action,username FROM audit JOIN accounts ON subject=accounts.id ORDER BY audit.id DESC LIMIT 50",
+    );
+  });
+  app.addContentTypeParser("text/plain", (_req, stream, done) => done(null, stream));
+  app.post(
+    "/api/playlist",
+    {
+      schema: {
+        description:
+          "Stream an authorized M3U file as text/plain. Completed batches survive interrupted imports.",
+        consumes: ["text/plain"],
+      },
+    },
+    async (req) => {
+      const user = await current(req);
+      if (!user.canImport)
+        throw new Failure(403, "Playlist imports are managed by your administrator");
+      if (req.headers["content-type"]?.split(";")[0] !== "text/plain")
+        throw new Failure(415, "Use text/plain");
+      async function* limited() {
+        let size = 0;
+        for await (const chunk of req.body as AsyncIterable<Buffer>) {
+          size += chunk.length;
+          if (size > 512 * 1024 * 1024) throw new Failure(413, "Playlist exceeds 512 MiB");
+          yield chunk;
+        }
+      }
+      return ingest(db, user.id, limited(), addresses.seal);
+    },
+  );
+  app.get(
+    "/api/library",
+    { schema: { querystring: contract.schema(contract.filters) } },
+    async (req) => {
+      const user = await current(req);
+      const { kind, q, after } = contract.filters.parse(req.query);
+      const values: unknown[] = [user.id, after ?? 0];
+      let where = "owner=$1 AND id>$2";
+      if (kind === "favorites") where += " AND favorite";
+      else if (kind === "continue") where += " AND seconds>0";
+      else if (kind) where += ` AND kind=$${values.push(kind)}`;
+      if (q)
+        where +=
+          " AND to_tsvector('simple',title || ' ' || category) @@ plainto_tsquery('simple',$" +
+          values.push(q) +
+          ")";
+      const rows = await db.query<{ id: number }>(
+        `SELECT id,title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite FROM media WHERE ${where} ORDER BY id LIMIT 51`,
+        values,
+      );
+      return { items: rows.slice(0, 50), next: rows.length > 50 ? rows[49]?.id : null };
+    },
+  );
+  app.get("/api/media/:id", { schema: { params } }, async (req) => {
+    const user = await current(req);
+    const [row] = await db.query<{ address: string; seconds: number; revision: number }>(
+      "SELECT address,seconds,revision FROM media WHERE id=$1 AND owner=$2",
+      [itemId(req), user.id],
+    );
+    if (!row) throw new Failure(404, "Media not found");
+    return { url: addresses.open(row.address), seconds: row.seconds, revision: row.revision };
+  });
+  app.put(
+    "/api/media/:id/favorite",
+    { schema: { params, ...body(contract.favorite) } },
+    async (req) => {
+      const user = await current(req);
+      const [row] = await db.query(
+        "UPDATE media SET favorite=$1 WHERE id=$2 AND owner=$3 RETURNING favorite",
+        [contract.favorite.parse(req.body).favorite, itemId(req), user.id],
+      );
+      if (!row) throw new Failure(404, "Media not found");
+      return row;
+    },
+  );
+  app.put(
+    "/api/media/:id/progress",
+    { schema: { params, ...body(contract.position) } },
+    async (req) => {
+      const user = await current(req);
+      const { seconds, revision } = contract.position.parse(req.body);
+      const [saved] = await db.query(
+        "UPDATE media SET seconds=$1,revision=revision+1 WHERE id=$2 AND owner=$3 AND revision=$4 RETURNING seconds,revision",
+        [seconds, itemId(req), user.id, revision],
+      );
+      if (!saved) throw new Failure(409, "Playback changed. Reopen this title to sync.");
+      return saved;
+    },
+  );
+  if (options.web) await app.register(files, { root: options.web });
+  return app;
+}
