@@ -215,6 +215,60 @@ class ScreensTest {
         }
     }
 
+    private fun checkHome(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val screens = Screens(activity, model) {}
+            val items = listOf("Beyond the Horizon", "The Silent City", "Northern Lights",
+                "The Deep", "A very long title ".repeat(20)).mapIndexed { i, name ->
+                Title(i + 1, name, "Cinema", "vod", if (i < 2) 672.0 else 0.0, i == 1)
+            }
+            val shelves = Shelves(items.take(2), listOf(items[1]), items.reversed())
+            val state = Screen.Home(member, shelves, "https://server.invalid")
+            val root = screens.home(state, Design(activity)) as LinearLayout
+            activity.setContentView(root)
+            val main = shadowOf(Looper.getMainLooper())
+            main.idle()
+            capture(root, if (tv) "home-tv" else "home-phone")
+            assertEquals(if (tv) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL, root.orientation)
+            val play = root.button("Resume at 11:12")
+            val nav = root.button("Home")
+            assertTrue(play.isShown)
+            assertTrue(root.descendants.filterIsInstance<Panorama>().single().height > 0)
+            assertTrue(nav.isShown)
+            if (tv) {
+                assertTrue(play.hasFocus())
+                assertSame(nav, play.focusSearch(android.view.View.FOCUS_LEFT))
+            }
+            val card = root.descendants.first { it.contentDescription?.startsWith("The Silent City,") == true }
+            card.performClick()
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            assertEquals("Remove favorite", dialog.listView.adapter.getItem(1))
+            screens.dismissDialog()
+            val empty = state.copy(member = member.copy(canImport = false),
+                shelves = Shelves(emptyList(),emptyList(),emptyList()))
+            val restricted = screens.home(empty, Design(activity, "light")) as ViewGroup
+            activity.setContentView(restricted)
+            main.idle()
+            assertTrue(restricted.button("Refresh").isEnabled)
+            assertTrue(restricted.descendants.filterIsInstance<Button>().none { it.text == "Import M3U" })
+            val available = screens.home(empty.copy(member = member), Design(activity)) as ViewGroup
+            activity.setContentView(available)
+            main.idle()
+            capture(available, if (tv) "empty-tv" else "empty-phone")
+            available.button("Import M3U").performClick()
+            assertTrue(ShadowAlertDialog.getLatestAlertDialog().isShowing)
+            screens.dismissDialog()
+        }
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun phoneHomeUsesBottomNavigationAndRespectsImportPolicy() = checkHome(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvHomeStartsOnResumeWithSidebarToTheLeft() = checkHome(true)
+
     private fun checkPairing(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

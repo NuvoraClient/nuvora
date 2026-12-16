@@ -114,6 +114,14 @@ class TvSmoke : Instrumentation() {
         await("preview without sign-in") { (model.screen.value as? Screen.ConfirmPair)?.username == "viewer" }
         check(SessionStore(targetContext).restore() == null)
         select(R.string.confirm_sign_in)
+        await("home with newest movie") {
+            (model.screen.value as? Screen.Home)?.shelves?.featured?.title == "Movie" &&
+                (activity.currentFocus as? Button)?.text == activity.getString(R.string.play)
+        }
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        await("sidebar focus") { (activity.currentFocus as? Button)?.text == activity.getString(R.string.home) }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        select(R.string.library)
         await("connected library") { (activity.currentFocus as? ListView)?.count == 2 }
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         await("movie selected") { (activity.currentFocus as? ListView)?.selectedItemPosition == 1 }
@@ -146,7 +154,10 @@ class TvSmoke : Instrumentation() {
             model = ui { ViewModelProvider(activity)[LibraryModel::class.java] }
             if (args.getString("phase") == "pair") pair() else {
                 await("Keystore restoration after process restart") {
-                    (model.screen.value as? Screen.Library)?.member?.name == "viewer"
+                    (model.screen.value as? Screen.Home)?.member?.name == "viewer"
+                }
+                await("home restores Continue watching") {
+                    (model.screen.value as? Screen.Home)?.shelves?.ongoing?.singleOrNull()?.title == "Movie"
                 }
                 ui { model.devices() }
                 await("device list after token rotation") {

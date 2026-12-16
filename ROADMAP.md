@@ -35,7 +35,7 @@ Phase 9 includes dark, light and OLED themes. Custom accents, layout editing, re
 
 ## Phase 3 · Home
 
-The authenticated Home API delivers up to ten titles each for Continue watching, Favorites and Recently added. Android integration and navigation are the next acceptance checks.
+The authenticated Home API delivers up to ten titles each for Continue watching, Favorites and Recently added. Android opens Home after login, pairing and session restoration. TV uses a sidebar and phones use bottom navigation. Next, build title details and standalone library support.
 
 ## Android integration
 

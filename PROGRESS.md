@@ -198,8 +198,14 @@ Build the complete Android client first. Continue server, Dashboard and shared s
 
 Migration 11 and the Home endpoint passed 41 repository tests and 31 PostgreSQL checks. Verified isolation, empty rows, limits, conflict rejection, reset, upgrade and ordering. One warmed in-process request on 100,000 channels took 2.1 ms.
 
+## Phase 3 · Connected Android Home
+
+Android Home now features an in-progress title or the latest import. Rows open title actions and the paged Library. Phone tabs, a TV sidebar, search, devices, account actions and the empty-library import flow use existing authenticated operations. Android requires the updated server. Standalone direct links remain separate.
+
+The debug build, 22 JVM tests, HTTPS contract and physical Shield test passed. Verified the D-pad path to Library, playback, focus restoration and Continue watching after process restart. Reviewed synthetic phone and TV renders. Lint reported ten version warnings and zero errors. Physical phones and tablets remain unverified.
+
 ## Resume here
 
-1. Connect Android Home, D-pad sidebar and phone navigation to the new endpoint. Then continue Phase 2 with a reviewed sign-out of other devices on the current account. Show the sessions affected and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
+1. Build title details with playlist runtimes, favorites and restart playback. Follow with the standalone Android library. Continue Phase 2 with a reviewed sign-out of other devices on the current account. Show the sessions affected and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 
 2. Keep Apple work deferred. Run the [TV hardware test](docs/platforms.md#android-tv-hardware-test) with an explicitly selected authorized target when available. Extend it to cover revocation during playback and lifecycle transitions.

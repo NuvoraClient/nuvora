@@ -20,6 +20,7 @@ sealed interface Screen {
     data object Importing : Screen
     data class Imported(val result: ImportSummary) : Screen
     data class Problem(val message: Int) : Screen
+    data class Home(val member: Member, val shelves: Shelves, val origin: String) : Screen
     data class Library(
         val member: Member, val page: Page, val filter: Filter, val pageNumber: Int, val origin: String
     ) : Screen
@@ -63,6 +64,10 @@ class LibraryModel @JvmOverloads constructor(
     private var action: Job? = null
     private var checking = false
     private var picker: Connect? = null
+    private var atHome = true
+    var homeFocus: String? = null
+    var homeOffset = 0
+    var focusSearch = false
     private var filter = Filter()
     private val cursors = mutableListOf<Int>()
     var selection = 0
@@ -89,6 +94,10 @@ class LibraryModel @JvmOverloads constructor(
     private fun reset() {
         activeStream = null
         client = null
+        atHome = true
+        homeFocus = null
+        homeOffset = 0
+        focusSearch = false
         picker = null
         progress = null
         filter = Filter()
@@ -193,10 +202,21 @@ class LibraryModel @JvmOverloads constructor(
         }
     }
 
-    private suspend fun load(api: Connect): Screen.Library {
+    private suspend fun load(api: Connect): Screen {
         val request = filter
         val number = cursors.size + 1
-        return withContext(io) { Screen.Library(api.me(), api.library(request), request, number, api.session.origin) }
+        val home = atHome
+        return withContext(io) {
+            val member = api.me()
+            if (home) Screen.Home(member, api.home(), api.session.origin)
+            else Screen.Library(member, api.library(request), request, number, api.session.origin)
+        }
+    }
+
+    fun home() {
+        atHome = true
+        focusSearch = false
+        reload()
     }
 
     fun reload() {
@@ -209,8 +229,12 @@ class LibraryModel @JvmOverloads constructor(
 
     // A result from a previous login must never be sent to a different server.
     fun startPick(): String? {
-        val library = state.value as? Screen.Library ?: return null
-        if (!library.member.canImport || picker != null) return null
+        val member = when (val visible = state.value) {
+            is Screen.Home -> visible.member
+            is Screen.Library -> visible.member
+            else -> return null
+        }
+        if (!member.canImport || picker != null) return null
         picker = client
         return picker?.session?.origin
     }
@@ -242,7 +266,9 @@ class LibraryModel @JvmOverloads constructor(
         state.value = Screen.Problem(R.string.import_cancelled)
     }
 
-    fun search(kind: String, query: String) {
+    fun search(kind: String, query: String, focusField: Boolean = false) {
+        atHome = false
+        focusSearch = focusField
         cursors.clear()
         filter = Filter(kind, query.trim())
         resetFocus()
@@ -331,6 +357,7 @@ class LibraryModel @JvmOverloads constructor(
 
         val member = when (val visible = state.value) {
             is Screen.Library -> visible.member
+            is Screen.Home -> visible.member
             is Screen.Devices -> visible.member
             else -> return
         }
@@ -393,7 +420,7 @@ class LibraryModel @JvmOverloads constructor(
         if (picker != null) return
         when (val visible = state.value) {
             is Screen.Playing -> visible.title?.let { play(it) }
-            is Screen.Library -> reload()
+            is Screen.Library, is Screen.Home -> reload()
             is Screen.Devices -> devices()
             else -> Unit
         }
@@ -403,7 +430,7 @@ class LibraryModel @JvmOverloads constructor(
         val api = client ?: return
         val visible = state.value
         if (checking) return
-        if (visible !is Screen.Library && visible !is Screen.Playing &&
+        if (visible !is Screen.Home && visible !is Screen.Library && visible !is Screen.Playing &&
             visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream
         val playbackId = stream?.playbackId
@@ -420,10 +447,11 @@ class LibraryModel @JvmOverloads constructor(
                     return@launch
                 }
                 val current = withContext(io) { api.me() }
-                if (state.value === visible && visible is Screen.Library && visible.member != current) {
-                    state.value = visible.copy(member = current)
-                } else if (state.value === visible && visible is Screen.Devices && visible.member != current) {
-                    state.value = visible.copy(member = current)
+                if (state.value === visible) state.value = when (visible) {
+                    is Screen.Home -> visible.copy(member = current)
+                    is Screen.Library -> visible.copy(member = current)
+                    is Screen.Devices -> visible.copy(member = current)
+                    else -> visible
                 }
             } catch (e: Exception) {
                 if (state.value !== visible || activeStream !== stream) return@launch

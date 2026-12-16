@@ -9,4 +9,18 @@
     <color name="paper">#F4F4FA</color>
     <color name="light_surface">#FFFFFF</color>
     <color name="light_secondary">#57576C</color>
+    <color name="sky_night">#12152F</color>
+    <color name="sky_dusk">#6855B6</color>
+    <color name="sky_rose">#DF8B9F</color>
+    <color name="sky_sun">#FFE0AA</color>
+    <color name="sky_mist">#8F649F</color>
+    <color name="sky_ridge">#483A81</color>
+    <color name="sky_hill">#282354</color>
+    <color name="sky_pine">#101128</color>
+    <color name="sky_lake">#312C62</color>
+    <color name="tile_sea">#12657C</color>
+    <color name="tile_ember">#AC4D53</color>
+    <color name="tile_orchid">#8C448B</color>
+    <color name="tile_cobalt">#345999</color>
+    <color name="tile_forest">#256761</color>
 </resources>

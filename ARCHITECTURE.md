@@ -68,6 +68,8 @@ Migration 11 records the time of each accepted progress write. A partial index c
 
 One authenticated query returns three bounded rows from the same snapshot. Favorites and recent titles use the existing owner indexes. Home omits provider identifiers and playback addresses. Starting playback still requires the reservation endpoint.
 
+Android starts connected accounts on Home. Screen state distinguishes Home and paged Library so closing Devices or the player returns to the originating surface. The view model retains the selected Home control and scroll offset in memory for the session. Narrow layouts use bottom tabs. TV and landscape layouts use a sidebar. The built-in landscape is drawn from cached paths and the cards use media-type icons until trusted artwork is available.
+
 ## Interface
 
 The primary work area pairs a searchable channel list with a persistent player. On narrow screens the player sits above the list. Keep administrative controls in a separate view. Use the specified violet, indigo, lavender and midnight palette with system type, strong focus rings and reduced-motion support. Keep the N mark legible without color.

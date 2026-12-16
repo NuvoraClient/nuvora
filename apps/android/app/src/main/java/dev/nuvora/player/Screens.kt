@@ -259,11 +259,47 @@ internal class Screens(
             dialog.present()
         }
 
+    private fun importPlaylist(member: Member, origin: String) {
+        if (member.canImport) {
+            AlertDialog.Builder(context)
+                .setMessage(context.getString(R.string.import_notice, origin))
+                .setPositiveButton(R.string.choose) { _, _ -> pick() }
+                .setNegativeButton(android.R.string.cancel, null).present()
+        } else {
+            AlertDialog.Builder(context).setIcon(android.R.drawable.ic_lock_lock)
+                .setMessage(R.string.denied).setPositiveButton(android.R.string.ok, null).present()
+        }
+    }
+
+    private fun titleActions(item: Title) {
+        val playLabel = if (item.canResume && item.seconds > 0) {
+            context.getString(R.string.resume, DateUtils.formatElapsedTime(item.seconds.toLong()))
+        } else string(R.string.play)
+        AlertDialog.Builder(context).setTitle(item.title)
+            .setItems(arrayOf(playLabel, string(if (item.favorite) R.string.unfavorite else R.string.favorite))) { _, choice ->
+                if (choice == 0) model.play(item) else model.favorite(item)
+            }.setNegativeButton(android.R.string.cancel, null).present()
+    }
+
+    fun home(state: Screen.Home, design: Design) =
+        homeView(design, state, model, ::titleActions, { importPlaylist(state.member, state.origin) }) {
+            val member = state.member
+            AlertDialog.Builder(context).setTitle(member.name)
+                .setItems(arrayOf(string(R.string.appearance), string(R.string.import_m3u),
+                    string(R.string.logout))) { _, choice ->
+                    when (choice) {
+                        0 -> chooseTheme(member, member.deviceTheme != null)
+                        1 -> importPlaylist(member, state.origin)
+                        2 -> confirmLogout()
+                    }
+                }.setNegativeButton(android.R.string.cancel, null).present()
+        }
+
     internal fun library(state: Screen.Library, design: Design): View = with(design) {
         val filter = state.filter
         val page = state.page
         val labels = context.resources.getStringArray(R.array.categories)
-        val heading = text(string(R.string.library), 26, true)
+        val heading = text(string(R.string.library), 18, true).apply { gravity = Gravity.CENTER }
         val searchBox = input(R.string.search_hint, limit = 120).apply {
             setText(filter.query)
             imeOptions = EditorInfo.IME_ACTION_SEARCH
@@ -275,8 +311,8 @@ internal class Screens(
             }
         }
         val controls = column().apply {
-            if (wide) stack(brand(), 0)
             stack(row().apply {
+                addView(button(string(R.string.home)) { model.home() })
                 flex(heading)
                 addView(button(string(R.string.logout)) { confirmLogout() })
             }, 0)
@@ -319,15 +355,7 @@ internal class Screens(
             stack(row().apply {
                 flex(category)
                 flex(button(string(R.string.import_m3u)) {
-                    if (state.member.canImport) {
-                        AlertDialog.Builder(context)
-                            .setMessage(context.getString(R.string.import_notice, state.origin))
-                            .setPositiveButton(R.string.choose) { _, _ -> pick() }
-                            .setNegativeButton(android.R.string.cancel, null).present()
-                    } else {
-                        AlertDialog.Builder(context).setIcon(android.R.drawable.ic_lock_lock)
-                            .setMessage(R.string.denied).setPositiveButton(android.R.string.ok, null).present()
-                    }
+                    importPlaylist(state.member, state.origin)
                 }, gap = 6)
             })
         }
@@ -343,13 +371,7 @@ internal class Screens(
                 model.topRow = firstVisiblePosition
                 model.topOffset = getChildAt(0)?.top ?: 0
                 val item = page.items[index]
-                val playLabel = if (item.canResume && item.seconds > 0) {
-                    context.getString(R.string.resume, DateUtils.formatElapsedTime(item.seconds.toLong()))
-                } else string(R.string.play)
-                AlertDialog.Builder(context).setTitle(item.title)
-                    .setItems(arrayOf(playLabel, string(if (item.favorite) R.string.unfavorite else R.string.favorite))) { _, choice ->
-                        if (choice == 0) model.play(item) else model.favorite(item)
-                    }.setNegativeButton(android.R.string.cancel, null).present()
+                titleActions(item)
             }
         }
         val results = column().apply {
@@ -360,7 +382,10 @@ internal class Screens(
                 page.next?.let { cursor -> flex(button(string(R.string.next)) { model.next(cursor) }) }
             })
         }
-        if (page.items.isNotEmpty()) list.post {
+        if (model.focusSearch) {
+            model.focusSearch = false
+            searchBox.post { searchBox.requestFocus() }
+        } else if (page.items.isNotEmpty()) list.post {
             if (tv || !list.isInTouchMode) {
                 if (tv && list.isInTouchMode) list.requestFocusFromTouch()
                 else list.requestFocus()

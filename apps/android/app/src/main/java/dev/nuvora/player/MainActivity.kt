@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
                 is Screen.ConfirmPair, Screen.CheckingCode -> model.dismissReview()
                 Screen.Importing -> model.cancelImport()
                 is Screen.Imported, is Screen.Devices -> model.reload()
-                is Screen.Library -> if (!model.previous()) finish()
+                is Screen.Library -> if (!model.previous()) model.home()
                 else -> finish()
             }
         }
@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
         val design = Design(this, when (state) {
             is Screen.Pairing -> state.previous.member.theme
             is Screen.Issuing -> state.previous.member.theme
+            is Screen.Home -> state.member.theme
             is Screen.Library -> state.member.theme
             is Screen.Devices -> state.member.theme
             else -> "dark"
@@ -110,6 +111,7 @@ class MainActivity : ComponentActivity() {
         val content = when (state) {
             is Screen.Welcome -> screens.welcome(state.message)
             is Screen.ConfirmPair -> screens.confirmPair(state)
+            is Screen.Home -> screens.home(state, design)
             is Screen.Library -> screens.library(state, design)
             is Screen.Devices -> screens.devices(state, design)
             is Screen.Problem -> screens.problem(state.message)
@@ -119,7 +121,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Pairing -> pairingView(design, state, model)
             Screen.CheckingCode, is Screen.Issuing, Screen.Working -> design.text(getString(R.string.working)).apply { gravity = Gravity.CENTER }
         }
-        val gutter = if (state is Screen.Playing) 0 else design.dp(if (design.tv) 32 else 16)
+        val gutter = if (state is Screen.Playing || state is Screen.Home) 0 else design.dp(if (design.tv) 32 else 16)
         root.addView(content, FrameLayout.LayoutParams(MATCH, MATCH).apply {
             setMargins(gutter, gutter / 2, gutter, gutter / 2)
         })

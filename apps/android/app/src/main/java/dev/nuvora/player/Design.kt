@@ -55,6 +55,12 @@ internal class Design(val context: Context, theme: String = "dark") {
         addView(content, MATCH, WRAP)
     }
 
+    fun icon(resource: Int, tint: Int, size: Int = 20) =
+        requireNotNull(context.getDrawable(resource)).mutate().apply {
+            setTint(tint)
+            setBounds(0, 0, dp(size), dp(size))
+        }
+
     private fun shape(fill: Int, focused: Boolean) = GradientDrawable().apply {
         cornerRadius = dp(12).toFloat()
         setColor(fill)

@@ -60,6 +60,9 @@ data class Title(val id: Int, val title: String, val group: String, val kind: St
     val canResume get() = kind == "vod" || kind == "episode"
 }
 data class Page(val items: List<Title>, val next: Int?)
+data class Shelves(val ongoing: List<Title>, val favorites: List<Title>, val recent: List<Title>) {
+    val featured get() = ongoing.firstOrNull() ?: recent.firstOrNull()
+}
 data class Filter(val kind: String = "", val query: String = "", val after: Int = 0)
 data class Position(val seconds: Double, val revision: Int)
 class Stream(val url: String, val position: Position, val playbackId: Int? = null)
@@ -282,18 +285,28 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) {
         return ImportSummary(json.getInt("processed"), json.getInt("skipped"))
     }
 
+    private fun JSONArray.titles(limit: Int): List<Title> {
+        require(length() <= limit)
+        return List(length()) { index ->
+            val row = getJSONObject(index)
+            Title(row.getInt("id"), row.getString("title"), row.getString("group"),
+                row.getString("kind"), row.getDouble("seconds"), row.getBoolean("favorite"))
+        }
+    }
+
+    fun home(): Shelves {
+        val json = call("home")
+        return Shelves(json.getJSONArray("continueWatching").titles(10),
+            json.getJSONArray("favorites").titles(10), json.getJSONArray("recent").titles(10))
+    }
+
     fun library(filter: Filter): Page {
         require(filter.query.length <= 120 && filter.after >= 0)
         val query = URLEncoder.encode(filter.query, "UTF-8")
         val category = if (filter.kind.isEmpty()) "" else "&kind=" + URLEncoder.encode(filter.kind, "UTF-8")
         val json = call("library?after=${filter.after}&q=$query$category")
-        val rows = json.getJSONArray("items")
-        require(rows.length() <= 50)
-        val items = List(rows.length()) { index ->
-            val row = rows.getJSONObject(index)
-            Title(row.getInt("id"), row.getString("title"), row.getString("group"),
-                row.getString("kind"), row.getDouble("seconds"), row.getBoolean("favorite"))
-        }
+        val items = json.getJSONArray("items").titles(50)
+
         val next = if (json.isNull("next")) null else json.getInt("next")
         require(next == null || next > filter.after)
         return Page(items, next)
