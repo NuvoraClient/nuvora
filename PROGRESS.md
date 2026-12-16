@@ -58,7 +58,13 @@ The Dashboard now requires administrator reauthentication to reset a regular use
 
 All 19 repository tests passed. Nine server checks passed on disposable PostgreSQL 18.7 and the embedded engine, including a login interrupted between password verification and session creation. Chrome verified mismatch validation, reset, forced sign-in and library access with the replacement password. Reviewed 375 and 1280 pixel views. The Android HTTPS contract test passed against the updated server.
 
+## Phase 2 · Local owner recovery
+
+The operator command in [deployment](docs/deployment.md#recover-the-owner-password) resets only an existing active owner. It requires direct database access, rejects outdated schemas and never runs migrations. The password update, session revocation and audit event share one transaction.
+
+All 20 repository tests passed, including the migration guard. Ten server checks passed on PostgreSQL 18.7 and the embedded engine. Recovery rejected mismatched entries and a member target. The owner’s encrypted media remained readable, the previous password, sessions and pending code failed, and a member session stayed active. An isolated pseudo-terminal check verified both prompts hide input in the compiled command. Chrome passed. A rebuilt Linux image passed owner setup, recovery via a one-off Compose container with piped input, restart, health and owner login on the Podman API. Remote CI has not run.
+
 ## Resume here
 
-1. Continue Phase 2 with owner recovery under local server control. Test recovery against both databases, including session invalidation and preservation of encrypted media. Then tackle refresh rotation and settings precedence. Add migration, permission and browser tests with each change. Keep configuration import and export unavailable to regular managed users.
+1. Continue Phase 2 with session refresh rotation across the browser and Android, including replay, concurrent requests, revocation and expiry. Follow with ownership transfer and settings precedence. Add migration, permission and browser tests with each change. Keep configuration import and export unavailable to regular managed users.
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

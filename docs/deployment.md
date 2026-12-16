@@ -7,6 +7,17 @@ This is a development deployment. The Compose file keeps PostgreSQL private and 
 3. Open `http://127.0.0.1:8787`, enter the setup code and create the administrator. The unique database constraint prevents a second owner.
 4. For a trusted HTTPS reverse proxy, set `NUVORA_ORIGIN` to the exact public origin without a trailing slash. Forward the Host header. Disable proxy buffering on playlist uploads and match the API size and timeout limits. Keep direct access private. Changing `NUVORA_PORT` requires a matching origin for direct connections.
 
+## Recover the owner password
+
+Use a private terminal on the server host. Confirm the deployment and backup first. Replace `OWNER_USERNAME` with the existing administrator username. The command needs direct access to the current database schema. It cannot create an owner, change a member’s role or recover a missing media key.
+
+- **Local installation** — Stop Nuvora Server. From the matching built release, use the same `NUVORA_HOME` or `NUVORA_DATABASE_URL` as the service. Run `node dist/server/recover-owner.js OWNER_USERNAME`. Never open the embedded database in two processes.
+- **Compose** — Leave PostgreSQL running. Run `docker compose stop server`, then `docker compose run --rm --no-deps server node dist/server/recover-owner.js OWNER_USERNAME`.
+
+Enter the new password twice at the hidden prompts. Use 12–256 characters. Never put passwords in command arguments. Recovery invalidates all owner sessions and pairing codes and records an `owner_recovery` audit event. Member sessions remain active.
+
+Restart the service with `npm start` or `docker compose start server`. Sign in with the new password and verify Dashboard access. If recovery fails, check the username, database path and release version before retrying.
+
 ## Backups and upgrades
 
 For development recovery, stop writes with `docker compose stop server`, then run `docker compose exec -T db pg_dump -U nuvora -Fc nuvora > nuvora.dump` in a private location. Store the encrypted media key backup separately. Dumps include account hashes and session records. Never share them. Restart with `docker compose start server`.

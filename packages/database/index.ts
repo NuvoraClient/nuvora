@@ -43,17 +43,24 @@ function embedded(path?: string): Database {
   };
 }
 
-export async function connect(path?: string, url?: string) {
+export async function connect(
+  path?: string,
+  url?: string,
+  mode: "migrate" | "existing" = "migrate",
+) {
   const db = url ? postgres(url) : embedded(path);
   try {
     await db.transaction(async (q) => {
       await q("SELECT pg_advisory_xact_lock(779319)");
-      await q("CREATE TABLE IF NOT EXISTS migrations (version integer primary key)");
+      if (mode === "migrate")
+        await q("CREATE TABLE IF NOT EXISTS migrations (version integer primary key)");
       const applied = await q<{ version: number }>(
         "SELECT version FROM migrations ORDER BY version",
       );
       if (applied.length > migrations.length || applied.some((row, i) => row.version !== i + 1))
         throw Error("Unsupported database version");
+      if (mode === "existing" && applied.length !== migrations.length)
+        throw Error("Database upgrade required");
       for (const [index, sql] of migrations.entries()) {
         if (index < applied.length) continue;
         // Migrations contain plain DDL with a semicolon between statements.

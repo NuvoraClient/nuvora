@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -207,6 +208,50 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.equal(audit.json()[0].action, "password_reset");
       assert.equal(audit.json()[0].username, user.username);
       assert.ok(!audit.body.includes(reset.newPassword) && !audit.body.includes(admin.password));
+    },
+  );
+  await t.test(
+    "local owner recovery preserves media and member access and revokes owner codes",
+    async () => {
+      const member = { username: "another", password: token() };
+      await api("POST", "users", 201, owner, member);
+      const memberSession = await auth(member);
+      const before = (await api("GET", "devices", 200, owner)).json();
+      assert.ok(before.length > 0);
+      const pending = (await api("POST", "pairing", 200, owner)).json();
+      await api("POST", "playlist", 200, owner, playlist);
+      const item = (await api("GET", "library?kind=vod", 200, owner)).json().items[0];
+      const account = { username: admin.username, password: token() };
+      await app.close();
+      function recover(username: string, confirmation: string, status: number) {
+        const result = spawnSync(process.execPath, ["server/recover-owner.ts", username], {
+          env: { ...process.env, NUVORA_HOME: dir, NUVORA_DATABASE_URL: url ?? "" },
+          input: `${account.password}\n${confirmation}\n`,
+          encoding: "utf8",
+          timeout: 20000,
+        });
+        assert.ifError(result.error);
+        assert.ok(!result.output.join("").includes(account.password));
+        assert.equal(result.status, status, result.stderr);
+        return result.stderr;
+      }
+      assert.match(recover(admin.username, token(), 1), /matching passwords/);
+      assert.match(recover(member.username, account.password, 1), /No matching active owner/);
+      recover(admin.username, account.password, 0);
+      app = await createApp(await connect(join(dir, "database"), url), { key, code });
+      await api("GET", "me", 401, owner);
+      await api("GET", "me", 200, memberSession);
+      await api("POST", "pairing/redeem", 401, "", pending);
+      await api("POST", "login", 401, "", admin);
+      const fresh = await auth(account);
+      assert.match((await api("GET", `media/${item.id}`, 200, fresh)).json().url, /secret=hidden/);
+      assert.equal((await api("GET", "audit", 200, fresh)).json()[0].action, "owner_recovery");
+      assert.equal(
+        (await api("GET", "users", 200, fresh))
+          .json()
+          .filter((user: { admin: boolean }) => user.admin).length,
+        1,
+      );
     },
   );
 });

@@ -14,3 +14,4 @@
 - Connected Android phone and TV screens to pairing, library search, favorites, managed themes and revision-aware playback progress.
 - Added streamed Android M3U uploads with permission checks, destination confirmation and cancellation.
 - Added audited Dashboard password resets for regular users with administrator verification and device sign-out.
+- Added local owner password recovery with hidden terminal prompts, owner session revocation and an audit event.
