@@ -10,6 +10,22 @@ import android.widget.ListView
 import android.widget.TextView
 import androidx.core.graphics.drawable.toDrawable
 
+internal fun Design.refreshDetail(status: RefreshStatus, enabled: Boolean): String {
+    if (!enabled) return context.getString(R.string.auto_paused)
+    fun date(seconds: Long) = android.text.format.DateUtils.formatDateTime(context, seconds * 1000,
+        android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_ABBREV_MONTH or
+            android.text.format.DateUtils.FORMAT_SHOW_TIME)
+    val result = when (status.result) {
+        RefreshResult.WAITING -> null
+        RefreshResult.UPDATED -> context.getString(R.string.auto_updated, date(status.attempted))
+        RefreshResult.RETRY -> context.getString(R.string.auto_retry)
+        RefreshResult.FAILED -> context.getString(R.string.auto_failed)
+        RefreshResult.DENIED -> context.getString(R.string.auto_denied)
+        RefreshResult.CHANGED -> context.getString(R.string.auto_changed)
+    }
+    return listOfNotNull(result, context.getString(R.string.auto_next, date(status.next))).joinToString("  ·  ")
+}
+
 internal fun playlistView(
     design: Design, state: Screen.Playlists, back: () -> Unit,
     add: (Boolean) -> Unit, xtream: () -> Unit, portal: () -> Unit, select: (Playlist) -> Unit
@@ -41,6 +57,25 @@ internal fun playlistView(
                         item.linked -> R.string.saved_link
                         else -> R.string.no_link
                     }), item.entries)
+                val schedules = buildList {
+                    fun display(value: RefreshStatus) = when {
+                        value.result == RefreshResult.CHANGED -> context.getString(R.string.auto_changed)
+                        !item.enabled -> context.getString(R.string.auto_paused)
+                        value.result in listOf(RefreshResult.WAITING, RefreshResult.UPDATED) ->
+                            context.resources.getQuantityString(R.plurals.auto_hours, value.hours, value.hours)
+                        else -> refreshDetail(value, true).substringBefore("  ·  ")
+                    }
+                    if (item.refresh.hours > 0 || item.refresh.result == RefreshResult.CHANGED)
+                        add(context.getString(R.string.auto_summary, display(item.refresh)))
+                    item.guideRefresh?.takeIf { it.hours > 0 }?.let {
+                        add(context.getString(R.string.auto_xml, display(it)))
+                    }
+                }
+                if (row.childCount == 2) row.addView(text("", 13).apply { setTextColor(accent) })
+                (row.getChildAt(2) as TextView).apply {
+                    visibility = if (schedules.isEmpty()) View.GONE else View.VISIBLE
+                    text = schedules.joinToString("     ")
+                }
                 return row
             }
         }

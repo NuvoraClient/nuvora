@@ -24,9 +24,17 @@ No server account is required. Search by title or group, open a card to favorite
 
 From Home open **Playlists**. Choose **Add file** or **Add URL**, enter a display name and select an authorized file or direct HTTPS playlist URL. Links that redirect require the final address. Android saves the refresh URL encrypted on this device. Connected imports upload the playlist contents, including media links, to the displayed server. Members need import permission.
 
-Select a playlist to rename it, disable or enable it, refresh a saved URL, replace its contents from a file or URL, or remove it. On another device use **Replace from URL** to supply the address again. Refresh is manual. Unsupported entries are skipped, so a replacement keeps only the accepted entries. Matching media URLs share favorites and progress. Removing a title from its final playlist deletes that data. Use **Disable** to hide titles temporarily.
+Select a playlist to rename it, disable or enable it, refresh a saved URL, replace its contents from a file or URL, or remove it. On another device use **Replace from URL** to supply the address again. Unsupported entries are skipped, so a replacement keeps only the accepted entries. Matching media URLs share favorites and progress. Removing a title from its final playlist deletes that data. Use **Disable** to hide titles temporarily.
 
 Use **Browse titles** on any enabled playlist to search within it. Back from its first page returns to Playlists.
+
+### Schedule playlist and guide updates
+
+In **Playlists**, select an enabled source and choose **Automatic playlist refresh** or **Automatic guide refresh**. Each has its own setting on this device. Choose **Off** (the default) or every **6**, **12** or **24 hours**. The first update becomes due after that interval. Android checks roughly hourly while online and may delay background work. Reopen the menu to see the last outcome and next due time.
+
+- Playlist scheduling requires a saved HTTPS M3U link. Guide scheduling requires an HTTPS XMLTV import on this device, including for channels from other providers. Files, Xtream and portal catalogs still refresh manually.
+- Disabling a playlist pauses both schedules. Replacing it from a new file or URL clears both schedules and the saved guide link. Reimport a guide to change its link. Changes on another device can invalidate schedules, so review them after editing elsewhere. Signing out clears connected schedules and saved guide links.
+- A failed download or invalid import leaves the previous data for that source in place. Network failures retry after about an hour. Automatic M3U refresh rejects skipped entries. A successful replacement can remove titles and their viewing data. The playlist and guide update independently.
 
 ### Xtream Codes on Android
 
@@ -68,7 +76,7 @@ Use **All groups** to pick a channel group. Choose the active group and then **A
 
 Search and group selection require Nuvora Server migration 15 in connected mode. Standalone Android upgrades its own database automatically. Both upgrades index existing schedules and may take extra time on the first launch.
 
-Import again to refresh. Each playlist has one guide. Android does not save guide URLs. Connected imports send programme information to your server, including unmatched listings.
+Each playlist has one guide. Android encrypts its HTTPS guide link on this device and remembers **Keep unmatched IDs**. Use **Refresh TV guide** for an immediate update or enable automatic guide refresh. Reimport older guide links once to save them. Importing a guide from a file clears the saved guide link and its schedule. Connected imports send programme information to your server, including unmatched listings.
 
 ### Set a programme reminder
 

@@ -13,17 +13,10 @@ import android.os.Build
 import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
-import java.security.MessageDigest
 import java.util.Date
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.json.JSONObject
-
-internal fun reminderScope(origin: String?, member: Member): String {
-    if (origin == null) return "local"
-    return MessageDigest.getInstance("SHA-256").digest("$origin\u0000${member.name}".toByteArray())
-        .joinToString("") { "%02x".format(it) }
-}
 
 internal data class Reminder(
     val scope: String, val playlist: Int?, val channel: Int, val station: String, val show: Programme,

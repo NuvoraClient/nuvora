@@ -287,12 +287,15 @@ internal class Screens(
             { providerLogin() }, { portalLogin() }) { row ->
             val options = buildList {
                 if (row.linked) add(R.string.refresh)
+                if (row.guideRefresh != null) add(R.string.refresh_guide)
                 if (row.enabled) {
                     add(R.string.browse_titles)
                     add(R.string.tv_guide)
                 }
                 if (row.xtream || row.portal) add(R.string.browse_provider)
                 add(R.string.import_guide)
+                if (row.remotePlaylist && (row.enabled || row.refresh.hours > 0)) add(R.string.auto_playlist)
+                if (row.guideRefresh != null && (row.enabled || row.guideRefresh.hours > 0)) add(R.string.auto_guide)
                 add(R.string.replace_url)
                 add(R.string.replace_file)
                 add(R.string.playlist_rename)
@@ -307,6 +310,13 @@ internal class Screens(
                         R.string.browse_provider -> model.testProvider(saved = row)
                         R.string.playlist_rename -> playlistForm(state, row, null)
                         R.string.import_guide -> guideForm(state, row)
+                        R.string.auto_playlist, R.string.auto_guide ->
+                            refreshForm(state, row, options[position] == R.string.auto_guide)
+                        R.string.refresh_guide -> AlertDialog.Builder(context)
+                            .setTitle(R.string.refresh_guide).setMessage(destination(state))
+                            .setPositiveButton(R.string.refresh) { _, _ ->
+                                model.publishPlaylist(PlaylistTarget(row.name, row, guide = true))
+                            }.setNegativeButton(android.R.string.cancel, null).present()
                         R.string.replace_url -> playlistForm(state, row, true)
                         R.string.replace_file -> playlistForm(state, row, false)
                         R.string.playlist_remove -> AlertDialog.Builder(context)
@@ -323,6 +333,25 @@ internal class Screens(
                     }
                 }.setNegativeButton(android.R.string.cancel, null).present()
         }
+
+    private fun refreshForm(state: Screen.Playlists, row: Playlist, xml: Boolean) = with(ui) {
+        val status = if (xml) requireNotNull(row.guideRefresh) else row.refresh
+        val options = if (row.enabled) listOf(0, 6, 12, 24) else listOf(0)
+        val labels = options.map { if (it == 0) string(R.string.auto_off) else context.resources.getQuantityString(R.plurals.auto_hours, it, it) }
+        val heading = column().apply {
+            setPadding(dp(22), dp(14), dp(22), dp(4))
+            addView(text(string(if (xml) R.string.auto_guide else R.string.auto_playlist), 18, true))
+            addView(text(row.name + "  ·  " + (state.origin ?: string(R.string.local_device)), 14))
+            val help = string(R.string.auto_info) + if (xml) "" else " " + string(R.string.auto_warning)
+            addView(text(help, 14))
+            if (status.hours > 0) addView(text(refreshDetail(status, row.enabled), 14).apply { setTextColor(accent) })
+        }
+        AlertDialog.Builder(context).setCustomTitle(heading)
+            .setSingleChoiceItems(labels.toTypedArray(), options.indexOf(status.hours)) { dialog, index ->
+                dialog.dismiss()
+                model.scheduleRefresh(row, xml, options[index])
+            }.setNegativeButton(android.R.string.cancel, null).present()
+    }
 
     private fun guideForm(state: Screen.Playlists, row: Playlist) = with(ui) {
         val link = input(R.string.guide_url, SECRET, 8192)

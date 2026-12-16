@@ -386,6 +386,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             copyPlaylist(input, output, checkActive = checkActive)
         }.json
         checkActive()
+        if (target.automatic && staged.getInt("skipped") != 0) throw InvalidPlaylist()
         val body = JSONObject().put("upload", staged.getString("upload"))
         val previous = target.previous
         val row = if (previous == null) call("playlists", "POST", body.put("name", target.name))

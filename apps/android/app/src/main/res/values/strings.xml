@@ -127,6 +127,25 @@
     <string name="current_device">Device #%1$d · This device</string>
     <string name="players">Active players · %1$d</string>
     <string name="device_status">Active players · %1$d  ·  Signed in %2$s UTC</string>
+    <string name="auto_playlist">Automatic playlist refresh</string>
+    <string name="auto_guide">Automatic guide refresh</string>
+    <string name="refresh_guide">Refresh TV guide</string>
+    <string name="auto_info">This device checks for updates when online. Android may delay them.</string>
+    <string name="auto_warning">Removed titles can lose favorites and progress.</string>
+    <string name="auto_off">Off</string>
+    <plurals name="auto_hours">
+        <item quantity="one">Every %1$d hour</item>
+        <item quantity="other">Every %1$d hours</item>
+    </plurals>
+    <string name="auto_summary">Playlist · %1$s</string>
+    <string name="auto_xml">Guide · %1$s</string>
+    <string name="auto_paused">Paused</string>
+    <string name="auto_next">Next check after %1$s</string>
+    <string name="auto_updated">Updated %1$s</string>
+    <string name="auto_retry">Connection failed. Retrying when online.</string>
+    <string name="auto_denied">Import access denied. Check your account.</string>
+    <string name="auto_failed">Update failed. Check the source or try a manual import.</string>
+    <string name="auto_changed">Source changed. Review refresh settings.</string>
     <string name="refresh">Refresh</string>
     <string name="stop_players">Stop playback</string>
     <string name="stop_prompt">Stop all players on device #%1$d? Players stop at their next server check. The device stays signed in.</string>
@@ -176,7 +195,7 @@
     <string name="guide_edit_help">Positive minutes move listings later. Negative minutes move them earlier.</string>
     <string name="guide_save">Save</string>
     <string name="guide_reset">Reset</string>
-    <string name="guide_help">Choose an XMLTV or XMLTV.gz file or use a direct HTTPS link. This replaces the guide for %1$s. By default only matching channel IDs are saved. Links are not saved.</string>
+    <string name="guide_help">Choose an XMLTV or XMLTV.gz file or use a direct HTTPS link. This replaces the guide for %1$s. By default only matching channel IDs are saved. HTTPS links are saved encrypted on this device.</string>
     <string name="guide_url">HTTPS guide URL</string>
     <string name="guide_destination">Programme listings will be sent to %1$s.</string>
     <string name="guide_link">Import URL</string>

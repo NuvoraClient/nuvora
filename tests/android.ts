@@ -80,6 +80,14 @@ try {
         res.writeHead(400).end();
       } else if (req.url === "/provider/redirect") {
         res.writeHead(302, { location: "/provider/playlist?token=test" }).end();
+      } else if (req.url === "/provider/guide?token=guide-secret") {
+        if (req.headers.cookie || req.headers["x-nuvora"]) res.writeHead(403).end();
+        else
+          res
+            .writeHead(200)
+            .end(
+              '<tv><programme channel="regional" start="20300101010000 +0000" stop="20300101020000 +0000"><title>Forecast</title></programme></tv>',
+            );
       } else if (req.url === "/provider/playlist?token=test") {
         if (req.headers.cookie || req.headers["x-nuvora"]) res.writeHead(403).end();
         else

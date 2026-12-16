@@ -1,0 +1,167 @@
+package dev.nuvora.player
+
+import android.app.job.JobScheduler
+import java.io.IOException
+import java.io.InputStream
+import java.util.concurrent.CancellationException
+import javax.crypto.KeyGenerator
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class RefreshTest {
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val key = KeyGenerator.getInstance("AES").generateKey()
+    private val store = RefreshStore(app) { key }
+    private val links = PlaylistLinks(app, null, "local") { key }
+    private val job get() = app.getSystemService(JobScheduler::class.java).getPendingJob(RefreshStore.JOB)
+    private val now = refreshTime()
+    private val due = now + 6 * 3600
+    private val source = "https://provider.invalid/list?secret=private"
+    private val guide = "https://provider.invalid/guide?token=hidden"
+    private val m3u = "#EXTM3U\n#EXTINF:-1 tvg-id=\"one\",Station\nhttps://media.invalid/channel"
+    private fun library() = LocalLibrary(app) { key }
+
+    private fun create(): Playlist = library().use { db ->
+        val created = db.publish(PlaylistTarget("Demo"), m3u.byteInputStream(), {}, {})
+        links.save(created.handle, source)
+        val row = db.playlists().single()
+        db.importGuide(row, fixtureGuide("one", now).inputStream(), {}, {}, true)
+        store.importedGuide("local", row, guide, true)
+        rows().single()
+    }
+
+    private fun rows() = library().use { store.decorate("local", links.list(it.playlists())) }
+    private fun worker(load: (String) -> InputStream) =
+        RefreshWorker(app, key = { key }, localKey = { key }) { url, consume -> load(url).use(consume) }
+
+    @Test fun encryptedLinksIndependentCadencesAndRotationSurviveReopen() {
+        val row = create()
+        assertNull(job)
+        assertTrue(row.remotePlaylist)
+        assertEquals(0, row.guideRefresh?.hours)
+        assertFalse(store.plans().single().encode().contains("hidden"))
+        assertFalse(row.toString().contains("private"))
+        val plan = store.plans().single()
+        assertThrows(Exception::class.java) { store.guideUrl(plan.copy(id = row.id + 1)) }
+        assertThrows(Exception::class.java) { store.guideUrl(plan.copy(keep = false)) }
+        store.configure("local", row, false, 6, now)
+        store.configure("local", row, true, 12, now)
+        assertTrue(requireNotNull(job).isPersisted)
+        assertNotNull(job?.requiredNetwork)
+        val calls = mutableListOf<String>()
+        val run = worker { url ->
+            calls.add(url)
+            if (url == source) m3u.replace("Station", "Updated").byteInputStream()
+            else fixtureGuide("one", now + 60).inputStream()
+        }
+        run.run(due - 1)
+        assertTrue(calls.isEmpty())
+        run.run(due)
+        val first = rows().single()
+        assertEquals(listOf(source), calls)
+        assertNotEquals(row.handle, first.handle)
+        assertEquals(source, links.read(first.handle))
+        assertEquals(RefreshResult.UPDATED, first.refresh.result)
+        assertEquals(RefreshResult.WAITING, first.guideRefresh?.result)
+        run.run(due + 6 * 3600)
+        assertEquals(listOf(source, source, guide), calls)
+        val updated = rows().single()
+        assertEquals(row.revision + 3, updated.revision)
+        assertEquals(RefreshResult.UPDATED, updated.guideRefresh?.result)
+        library().use { db ->
+            val item = db.timeline(GuideRequest(now)).items.single()
+            assertEquals("Updated", item.title)
+            assertEquals(now + 180, item.guide.last().stop)
+            assertEquals(listOf("one", "other"), db.guideSettings(row.id, item.id).ids.items)
+        }
+        store.configure("local", updated, true, 0)
+        assertNotNull(job)
+        store.configure("local", updated, false, 0)
+        assertNull(job)
+        assertEquals(0, rows().single().refresh.hours)
+    }
+
+    @Test fun offlineRetryThenPartialPlaylistAndMalformedXmlKeepLastGoodData() {
+        val row = create()
+        store.configure("local", row, false, 6, now)
+        store.configure("local", row, true, 6, now)
+        worker { throw IOException() }.run(due)
+        val retry = rows().single()
+        assertEquals(RefreshResult.RETRY, retry.refresh.result)
+        assertEquals(due + 3600, retry.guideRefresh?.next)
+        worker { fail("Retried too soon"); throw IOException() }.run(due + 3599)
+        worker { url ->
+            if (url == source) (m3u.replace("Station", "Bad") + "\n#EXTINF:20,Missing").byteInputStream()
+            else "<tv><programme".byteInputStream()
+        }.run(due + 3600)
+        val failed = rows().single()
+        assertEquals(row.revision, failed.revision)
+        assertEquals(RefreshResult.FAILED, failed.refresh.result)
+        assertEquals(RefreshResult.FAILED, failed.guideRefresh?.result)
+        library().use { db ->
+            val item = db.timeline(GuideRequest(now)).items.single()
+            assertEquals("Station", item.title)
+            assertEquals("Forecast", item.guide.last().title)
+        }
+    }
+
+    @Test fun turnOffDuringReadAndSystemCancellationRollBack() {
+        val row = create()
+        store.configure("local", row, false, 6, now)
+        worker {
+            object : java.io.ByteArrayInputStream(m3u.replace("Station", "Bad").toByteArray()) {
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    store.configure("local", row, false, 0)
+                    return super.read(b, off, len)
+                }
+            }
+        }.run(due)
+        assertEquals(row, rows().single())
+        assertNull(job)
+        store.configure("local", row, false, 6, now)
+        var reading = false
+        assertThrows(CancellationException::class.java) {
+            worker { reading = true; m3u.byteInputStream() }.run(due) {
+                if (reading) throw CancellationException()
+            }
+        }
+        assertEquals(row.revision, rows().single().revision)
+        assertEquals(due, rows().single().refresh.next)
+    }
+
+    @Test fun staleEditsNeverOverwriteAnotherPublication() {
+        val row = create()
+        store.configure("local", row, true, 6, now)
+        worker {
+            library().use { db -> db.changePlaylist(row, "New name", true) }
+            fixtureGuide("one", now + 120).inputStream()
+        }.run(due)
+        assertEquals("New name", rows().single().name)
+        assertNull(rows().single().guideRefresh)
+        assertNull(job)
+        assertEquals(row.revision + 1, rows().single().revision)
+    }
+
+    @Test fun pauseResumeRemovalAndAccountCleanup() {
+        val row = create()
+        store.configure("local", row, true, 6, now)
+        store.advance("local", row.id, row.revision, enabled = false)
+        assertNull(job)
+        worker { error("Disabled") }.run(due)
+        store.advance("local", row.id, row.revision + 1, enabled = true)
+        assertNotNull(job)
+        store.configure("managed", row, false, 6, now)
+        store.signOut()
+        assertEquals("local", store.plans().single().scope)
+        assertNotNull(job)
+        store.advance("local", row.id, row.revision + 2, remove = true)
+        assertNull(job)
+        assertTrue(store.plans().isEmpty())
+    }
+}

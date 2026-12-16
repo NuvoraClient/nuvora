@@ -642,7 +642,20 @@ class ScreensTest {
             idle()
             val actions = ShadowAlertDialog.getLatestAlertDialog().listView
             assertEquals("Refresh", actions.adapter.getItem(0))
-            actions.performItemClick(actions.getChildAt(actions.count - 1), actions.count - 1, 0)
+            val auto = (0 until actions.count).single { actions.adapter.getItem(it) == "Automatic playlist refresh" }
+            actions.performItemClick(actions.getChildAt(auto), auto, 0)
+            idle()
+            val schedule = ShadowAlertDialog.getLatestAlertDialog()
+            assertEquals(0, schedule.listView.checkedItemPosition)
+            assertEquals("Every 6 hours", schedule.listView.adapter.getItem(1))
+            assertEquals("Every 24 hours", schedule.listView.adapter.getItem(3))
+            val body = schedule.window!!.decorView as ViewGroup
+            capture(body, if (tv) "schedule-tv" else "schedule-phone")
+            screens.dismissDialog()
+            list.performItemClick(list.getChildAt(0), 0, 7)
+            idle()
+            val freshMenu = ShadowAlertDialog.getLatestAlertDialog().listView
+            freshMenu.performItemClick(freshMenu.getChildAt(freshMenu.count - 1), freshMenu.count - 1, 0)
             idle()
             val confirmation = ShadowAlertDialog.getLatestAlertDialog()
             assertEquals("Remove", confirmation.getButton(android.content.DialogInterface.BUTTON_POSITIVE).text)

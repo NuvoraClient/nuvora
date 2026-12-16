@@ -124,6 +124,14 @@ Android SQLite schema 2 upgrades existing titles in place. Quick imports retain 
 
 Android fetches remote documents directly with redirects disabled. The connected adapter streams the response into a private server upload, then publishes it after EOF. Android stores refresh links under a dedicated Keystore key, separate from media and account keys. Updating contents rotates the handle. Rename and visibility changes keep it. File refresh uses a new document selection.
 
+## Android scheduled imports
+
+A single persisted, network-constrained JobScheduler job checks for due sources hourly. Private device preferences hold independent playlist and guide intervals, next attempts and results, scoped by library and playlist. The guide URL uses authenticated encryption with the playlist key, bound to the library, playlist ID and unmatched-ID setting. Only the device fetches provider links. Job parameters and screen state omit URLs.
+
+The worker uses a separate SQLite helper with write-ahead logging for standalone reads. In connected mode the activity and worker share a session client so token rotation remains serialized. Each update checks membership, import permission, playlist handle, visibility and revision before contacting the provider. Existing server publication checks still apply. The worker checks cancellation while reading and before publication. A completed publication cannot be undone by cancelling the job.
+
+Playlist and guide commits are independent. The worker rejects partially parsed M3U content before publication and carries a successful handle and revision change into the next guide check. Local renames, visibility changes, manual refreshes and guide corrections advance the known revision. An unexpected revision or handle stops the old schedule. Transient network failures retry on a subsequent hourly check. Invalid data waits for the configured interval.
+
 ## Xtream Codes on Android
 
 The adapter uses the [Xtream-compatible player endpoints](https://xtreamcode.codes/guides/xtream-api-endpoints/) at the supplied HTTPS origin. It checks account status and expiration before browsing or refreshing. Android reads provider JSON incrementally, keeps up to 50 choices per page and sorts season numbers numerically. Paging reads the provider response again. No full catalog is cached.

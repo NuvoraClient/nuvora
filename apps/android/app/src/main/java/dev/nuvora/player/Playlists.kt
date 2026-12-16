@@ -12,11 +12,20 @@ import java.security.MessageDigest
 import javax.crypto.SecretKey
 import javax.net.ssl.HttpsURLConnection
 
+internal fun libraryScope(origin: String?, member: Member): String {
+    if (origin == null) return "local"
+    return MessageDigest.getInstance("SHA-256").digest("$origin\u0000${member.name}".toByteArray())
+        .joinToString("") { "%02x".format(it) }
+}
+
 data class Playlist(val id: Int, val name: String, val enabled: Boolean, val revision: Int,
                     val handle: String, val entries: Int, val linked: Boolean = false, val xtream: Boolean = false,
-                    val portal: Boolean = false)
+                    val portal: Boolean = false, val refresh: RefreshStatus = RefreshStatus(),
+                    val guideRefresh: RefreshStatus? = null) {
+    val remotePlaylist get() = linked && !xtream && !portal
+}
 data class PlaylistTarget(val name: String, val previous: Playlist? = null, val guide: Boolean = false,
-                          val portal: Boolean = false, val keepUnmatched: Boolean = false)
+                          val portal: Boolean = false, val keepUnmatched: Boolean = false, val automatic: Boolean = false)
 data class Published(val handle: String, val result: ImportSummary)
 
 internal val playlistName = Regex("""[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'()-]{0,47}""")
@@ -30,8 +39,12 @@ internal class PlaylistLinks(context: Context, origin: String?, member: String,
     private val prefs = context.getSharedPreferences(
         "playlist-" + Base64.encodeToString(digest, Base64.NO_WRAP or Base64.URL_SAFE), Context.MODE_PRIVATE)
 
-    fun list(rows: List<Playlist>): List<Playlist> {
-        val stale = prefs.all.keys - rows.map { it.handle }.toSet()
+    // Snapshot candidates before reading the library so a concurrent worker's
+    // newly rotated URL is never deleted based on an older playlist page.
+    fun snapshot() = prefs.all.keys.toSet()
+
+    fun list(rows: List<Playlist>, candidates: Set<String> = snapshot()): List<Playlist> {
+        val stale = candidates - rows.map { it.handle }.toSet()
         if (stale.isNotEmpty()) prefs.edit { stale.forEach { remove(it) } }
         return rows.map {
             val value = prefs.getString(it.handle, null)
@@ -52,6 +65,8 @@ internal class PlaylistLinks(context: Context, origin: String?, member: String,
         val encrypted = Envelope.encrypt(key(), value.toByteArray(), binding(prefix + handle))
         check(prefs.edit().putString(handle, prefix + Base64.encodeToString(encrypted, Base64.NO_WRAP)).commit())
     }
+
+    fun forget(handle: String) = prefs.edit { remove(handle) }
 
     fun account(row: Playlist, fresh: Boolean = false): Pair<CatalogAccount, Choice> =
         if (row.portal) Portal.restore(read(row.handle), fresh) else Xtream.restore(read(row.handle))

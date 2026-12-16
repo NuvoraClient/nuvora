@@ -92,9 +92,9 @@ class RemindersTest {
     @Test fun separateAccountsAndKeepStandaloneOnLogout() {
         allow()
         val viewer = Member("viewer", "dark", false, false)
-        val scope = reminderScope("https://server.example", viewer)
-        assertNotEquals(scope, reminderScope("https://other.example", viewer))
-        assertNotEquals(scope, reminderScope("https://server.example", viewer.copy(name = "other")))
+        val scope = libraryScope("https://server.example", viewer)
+        assertNotEquals(scope, libraryScope("https://other.example", viewer))
+        assertNotEquals(scope, libraryScope("https://server.example", viewer.copy(name = "other")))
         val managed = entry.copy(scope = scope, id = "managed", show = show.copy(start = now + 120))
         assertEquals(R.string.reminder_started, Reminders.save(app, entry.copy(show = show.copy(start = now))))
         Reminders.save(app, entry)

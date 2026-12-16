@@ -84,8 +84,9 @@ class LibraryModel @JvmOverloads constructor(
     application: Application,
     private val store: SessionStore = SessionStore(application),
     private val localKey: () -> SecretKey = ::libraryKey,
-    private val playlistKey: () -> SecretKey = { keystoreKey("nuvora.playlists.v1") }
+    private val playlistKey: () -> SecretKey = ::playlistKey
 ) : AndroidViewModel(application) {
+    private val refresh = RefreshStore(application, playlistKey)
     private val io = Dispatchers.IO.limitedParallelism(1)
     private val state = MutableStateFlow<Screen>(Screen.Working)
     val screen = state.asStateFlow()
@@ -116,14 +117,18 @@ class LibraryModel @JvmOverloads constructor(
     init {
         viewModelScope.launch {
             val session = try {
-                withContext(io) { store.restore() }
+                withContext(io) {
+                    // Android may have removed jobs after a force stop.
+                    runCatching { refresh.rearm() }
+                    store.client()
+                }
             } catch (_: Exception) {
                 state.value = Screen.Welcome(R.string.storage_error)
                 return@launch
             }
             if (session == null) state.value = Screen.Welcome()
             else {
-                source = Connect(session, store::save)
+                source = session
                 reload()
             }
         }
@@ -161,6 +166,7 @@ class LibraryModel @JvmOverloads constructor(
             val hadSession = client != null
             reset()
             withContext(io) {
+                refresh.signOut()
                 Reminders.signOut(getApplication())
                 store.clear()
             }
@@ -268,14 +274,13 @@ class LibraryModel @JvmOverloads constructor(
 
     private suspend fun connect(login: () -> Connect): Screen {
         val connected = withContext(io) { login() }
-        try {
-            withContext(io) { store.save(connected.session) }
+        val stored = try {
+            withContext(io) { requireNotNull(store.client(connected.session)) }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             withContext(io) { runCatching { connected.logout() } }
             return Screen.Welcome(R.string.storage_error)
         }
-        val stored = Connect(connected.session, store::save)
         source = stored
         return load(stored)
     }
@@ -285,6 +290,7 @@ class LibraryModel @JvmOverloads constructor(
         reset()
         runAction {
             val revoked = withContext(io) {
+                refresh.signOut()
                 Reminders.signOut(getApplication())
                 store.clear()
                 runCatching { connected.logout() }.isSuccess
@@ -322,7 +328,7 @@ class LibraryModel @JvmOverloads constructor(
 
     internal var permissionRequest: Reminder? = null
 
-    internal fun scope(member: Member) = reminderScope(client?.origin, member)
+    internal fun scope(member: Member) = libraryScope(client?.origin, member)
 
     internal fun openReminder(id: String) {
         val entry = Reminders.find(getApplication(), id)
@@ -441,6 +447,7 @@ class LibraryModel @JvmOverloads constructor(
                 withContext(io) {
                     if (!api.me().canImport) throw ServerError(403)
                     api.saveGuideSettings(playlist, editor.item.id, editor.settings.revision, channel, minutes)
+                    refresh.advance(libraryScope(api.origin, editor.guide.member), playlist, editor.settings.revision)
                 }
                 R.string.guide_saved
             } catch (e: ServerError) {
@@ -601,7 +608,7 @@ class LibraryModel @JvmOverloads constructor(
 
     private fun managePlaylists(
         focusId: Int?, importing: Boolean = false, guide: Boolean = false,
-        change: suspend (LibrarySource, PlaylistLinks) -> ImportSummary? = { _, _ -> null }
+        change: suspend (LibrarySource, PlaylistLinks, String) -> ImportSummary? = { _, _, _ -> null }
     ) {
         val api = source ?: return
         runAction(if (importing) Screen.Importing(named = true, guide = guide) else Screen.Working) {
@@ -609,15 +616,18 @@ class LibraryModel @JvmOverloads constructor(
                 val member = api.me()
                 if (!member.canImport) throw ServerError(403)
                 val links = links(api, member)
+                val scope = libraryScope(api.origin, member)
                 var notice: Int? = null
                 val result = try {
-                    change(api, links)
+                    change(api, links, scope)
                 } catch (e: ServerError) {
                     if (e.status != 409) throw e
                     notice = R.string.playlist_stale
                     null
                 }
-                Screen.Playlists(member, api.origin, links.list(api.playlists()), focusId, result, notice, guide)
+                val candidates = links.snapshot()
+                val rows = refresh.decorate(scope, links.list(api.playlists(), candidates))
+                Screen.Playlists(member, api.origin, rows, focusId, result, notice, guide)
             }
         }
     }
@@ -725,10 +735,33 @@ class LibraryModel @JvmOverloads constructor(
         importSource(PlaylistTarget(name), null, null, account to choice)
     }
 
+    fun scheduleRefresh(row: Playlist, xml: Boolean, hours: Int) {
+        val shown = state.value as? Screen.Playlists ?: return
+        if (!shown.member.canImport || row !in shown.rows || hours !in listOf(0, 6, 12, 24)) return
+        if (if (xml) row.guideRefresh == null else !row.remotePlaylist) return
+        if (hours == 0) {
+            val scope = libraryScope(shown.origin, shown.member)
+            runAction {
+                withContext(io) {
+                    refresh.configure(scope, row, xml, 0)
+                    shown.copy(rows = refresh.decorate(scope, shown.rows), focusId = row.id, result = null)
+                }
+            }
+            return
+        }
+        managePlaylists(row.id) { api, _, scope ->
+            if (api.playlists().none { it.id == row.id && it.enabled && it.revision == row.revision &&
+                    it.handle == row.handle }) throw ServerError(409)
+            refresh.configure(scope, row, xml, hours)
+            null
+        }
+    }
+
     fun changePlaylist(row: Playlist, name: String?, enabled: Boolean) {
         if ((state.value as? Screen.Playlists)?.rows?.contains(row) != true) return
-        managePlaylists(row.id) { api, _ ->
+        managePlaylists(row.id) { api, _, scope ->
             api.changePlaylist(row, name, enabled)
+            refresh.advance(scope, row.id, row.revision, enabled = enabled, remove = name == null)
             null
         }
     }
@@ -743,7 +776,7 @@ class LibraryModel @JvmOverloads constructor(
     private fun importSource(target: PlaylistTarget, url: String?, file: (() -> InputStream?)?,
                              selected: Pair<CatalogAccount, Choice>?) {
         val row = target.previous
-        managePlaylists(row?.id, importing = true, guide = target.guide) { api, links ->
+        managePlaylists(row?.id, importing = true, guide = target.guide) { api, links, scope ->
             val job = kotlinx.coroutines.currentCoroutineContext()
             fun report(count: Int) {
                 if (count % 1000 == 0) {
@@ -752,11 +785,19 @@ class LibraryModel @JvmOverloads constructor(
                 }
             }
             if (target.guide) {
-                fun guide(input: InputStream) = api.importGuide(requireNotNull(row), input, ::report,
-                    { job.ensureActive() }, target.keepUnmatched)
-                return@managePlaylists if (file != null) requireNotNull(file()).use(::guide)
-                    else downloadPlaylist(requireNotNull(url), ::guide)
+                requireNotNull(row)
+                val saved = if (url == null && file == null)
+                    refresh.read("$scope:${row.id}")?.takeIf { it.matches(row) } ?: throw ServerError(409)
+                    else null
+                fun guide(input: InputStream) = api.importGuide(row, input, ::report,
+                    { job.ensureActive() }, saved?.keep ?: target.keepUnmatched)
+                val result = if (file != null) requireNotNull(file()).use(::guide)
+                    else downloadPlaylist(url ?: refresh.guideUrl(requireNotNull(saved)), ::guide)
+                if (saved != null) refresh.advance(scope, row.id, row.revision)
+                else refresh.importedGuide(scope, row, url, target.keepUnmatched)
+                return@managePlaylists result
             }
+
             val isPortal = selected?.first is Portal || (row?.portal == true && url == null && file == null)
             fun publish(input: InputStream) = api.publish(target.copy(portal = isPortal), input, ::report) { job.ensureActive() }
             val result = when {
@@ -774,6 +815,8 @@ class LibraryModel @JvmOverloads constructor(
                 }
             }
 
+            if (row != null) refresh.advance(scope, row.id, row.revision, handle = result.handle,
+                remove = url != null || file != null)
             result.result
         }
     }

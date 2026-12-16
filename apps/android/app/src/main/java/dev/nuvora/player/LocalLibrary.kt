@@ -19,11 +19,12 @@ private val words = Regex("""[\p{L}\p{N}]+""")
 
 internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 
-// Access only on the model's serial IO dispatcher. No server origin or cookie is stored here.
+// Each worker has its own helper. WAL keeps reads available during a background replacement.
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
 ) : SQLiteOpenHelper(context, "standalone.db", null, 5), LibrarySource {
+    init { setWriteAheadLoggingEnabled(true) }
     override val origin: String? = null
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -262,6 +263,7 @@ internal class LocalLibrary(
         }
         // Each batch joins this outer transaction. A late read or parse failure rolls back the replacement.
         val result = ingest(input, id, report, checkActive, target.portal)
+        if (target.automatic && result.skipped != 0) throw InvalidPlaylist()
         execSQL("""DELETE FROM guide_settings WHERE playlist=? AND NOT EXISTS(
             SELECT 1 FROM playlist_items i WHERE i.playlist=guide_settings.playlist
             AND i.media=guide_settings.media AND i.kind='live')""", arrayOf(id))
@@ -330,7 +332,7 @@ internal class LocalLibrary(
                 delete("guide_settings", "playlist=? AND media=?", arrayOf(playlist.toString(), media.toString()))
             } else {
                 execSQL("INSERT OR REPLACE INTO guide_settings(playlist,media,channel,minutes) VALUES(?,?,?,?)",
-                    arrayOf(playlist, media, channel, minutes))
+                    arrayOf<Any?>(playlist, media, channel, minutes))
             }
         }
     }

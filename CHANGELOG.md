@@ -51,3 +51,4 @@
 - Added programme title search and channel group filtering to the Android guide in both modes. Search results open the matching channel and time. Server migration 15 and SQLite schema 4 index existing schedules.
 - Added per-playlist channel guide corrections on Android and Nuvora Server. Select or enter an XMLTV ID, apply a signed offset, reset to automatic matching or explicitly retain unmatched listings during import.
 - Added device-local Android programme reminders, a guide bell for opening or cancelling saved listings and a schedule check before navigation in either library mode.
+- Added optional Android background refresh for HTTPS playlists and XMLTV guides, separate intervals, encrypted guide links, manual guide refresh and per-source status.

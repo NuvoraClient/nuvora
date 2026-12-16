@@ -58,7 +58,37 @@ class SessionStore private constructor(context: Context, private val key: () -> 
     constructor(context: Context) : this(context, { keystoreKey("nuvora.connect.v1") })
     internal constructor(context: Context, secret: SecretKey) : this(context, { secret })
     private val file = AtomicFile(File(context.noBackupFilesDir, "connect.v1"))
-    fun save(session: Session) {
+    // A worker and the activity must share a single rotating token chain. The lock
+    // protects only local state and disk writes, never an HTTP request.
+    private companion object {
+        var active = java.lang.ref.WeakReference<Connect>(null)
+        var activePath: File? = null
+    }
+
+    internal fun client(login: Session? = null): Connect? = synchronized(Companion) {
+        if (login != null) save(login)
+        val current = login ?: restore() ?: return null
+        active.get()?.let {
+            if (activePath == file.baseFile && login == null) return it
+        }
+        lateinit var client: Connect
+        client = Connect(current) { rotated ->
+            synchronized(Companion) {
+                check(active.get() === client)
+                write(rotated)
+            }
+        }
+        activePath = file.baseFile
+        active = java.lang.ref.WeakReference(client)
+        client
+    }
+
+    fun save(session: Session) = synchronized(Companion) {
+        write(session)
+        active.clear()
+    }
+
+    private fun write(session: Session) {
         val encrypted = Envelope.seal(key(), session)
         val stream = file.startWrite()
         try {
@@ -70,7 +100,7 @@ class SessionStore private constructor(context: Context, private val key: () -> 
         }
     }
 
-    fun restore(): Session? {
+    fun restore(): Session? = synchronized(Companion) {
         if (!file.baseFile.exists()) return null
         return try {
             Envelope.open(key(), file.readFully())
@@ -80,7 +110,10 @@ class SessionStore private constructor(context: Context, private val key: () -> 
         }
     }
 
-    fun clear() = file.delete()
+    fun clear() = synchronized(Companion) {
+        active.clear()
+        file.delete()
+    }
 }
 
 @Synchronized internal fun keystoreKey(alias: String): SecretKey {

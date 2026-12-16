@@ -143,8 +143,31 @@ class TvSmoke : Instrumentation() {
         if (!restore) {
             val url = "https://127.0.0.1:${args.getString("port")}/source.m3u?token=fixture"
             ui { model.publishPlaylist(PlaylistTarget("Remote"), url) }
-            await("encrypted remote playlist") { linked()?.entries == 1 }
+            await("encrypted remote playlist") { linked()?.entries == 1 && activity.currentFocus is ListView }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("playlist options") { !activity.hasWindowFocus() }
+            repeat(4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("D-pad schedules six-hour playlist refresh") { linked()?.refresh?.hours == 6 }
+            check(targetContext.getSystemService(android.app.job.JobScheduler::class.java)
+                .getPendingJob(RefreshStore.JOB)?.isPersisted == true)
         } else {
+            val scheduled = requireNotNull(linked())
+            check(scheduled.refresh.hours == 6)
+            val queue = RefreshStore(targetContext)
+            queue.configure("local", scheduled, false, 6, refreshTime() - 6 * 3600 - 1)
+            val command = "cmd jobscheduler run -f ${targetContext.packageName} ${RefreshStore.JOB}"
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand(command))
+                .use { it.readBytes() }
+            await("Android JobScheduler publishes the due playlist") {
+                queue.plans().singleOrNull()?.playlist?.result == RefreshResult.UPDATED
+            }
+            ui { model.playlists() }
+            await("scheduled playlist refresh after restart") {
+                linked()?.refresh?.result == RefreshResult.UPDATED && linked()?.revision == scheduled.revision + 1
+            }
             val saved = requireNotNull(linked())
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("playlist actions") { !activity.hasWindowFocus() }
@@ -153,6 +176,8 @@ class TvSmoke : Instrumentation() {
             await("refresh after process restart") { linked()?.revision == saved.revision + 1 }
             ui { model.changePlaylist(requireNotNull(linked()), "Updated", false) }
             await("disabled source") { linked()?.enabled == false }
+            check(targetContext.getSystemService(android.app.job.JobScheduler::class.java)
+                .getPendingJob(RefreshStore.JOB) == null)
             ui { model.changePlaylist(requireNotNull(linked()), null, false) }
             await("removed source") { (model.screen.value as? Screen.Playlists)?.rows?.size == 1 }
             xtream()
@@ -165,6 +190,20 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_BACK)
         await("exit to welcome") { model.screen.value is Screen.Welcome }
         check(SessionStore(targetContext).restore() == null)
+    }
+
+    private fun scheduledGuide(source: Playlist): Playlist {
+        fun row() = (model.screen.value as? Screen.Playlists)?.rows?.firstOrNull { it.id == source.id }
+        ui { model.scheduleRefresh(source, true, 12) }
+        await("scheduled guide") { row()?.guideRefresh?.hours == 12 }
+        RefreshWorker(targetContext).run(requireNotNull(row()?.guideRefresh).next)
+        ui { model.playlists() }
+        await("automatic guide refresh") {
+            row()?.revision == source.revision + 1 && row()?.guideRefresh?.result == RefreshResult.UPDATED
+        }
+        ui { model.scheduleRefresh(requireNotNull(row()), true, 0) }
+        await("guide refresh turned off") { row()?.guideRefresh?.hours == 0 }
+        return requireNotNull(row())
     }
 
     private fun guide() {
@@ -182,7 +221,7 @@ class TvSmoke : Instrumentation() {
         val row = (model.screen.value as Screen.Playlists).rows.first()
         ui { model.publishPlaylist(PlaylistTarget(row.name, row, guide = true, keepUnmatched = true), "$origin/guide.xml.gz") }
         await("gzip guide import") { (model.screen.value as? Screen.Playlists)?.result?.processed == 4 }
-        val saved = (model.screen.value as Screen.Playlists).rows.first()
+        val saved = scheduledGuide((model.screen.value as Screen.Playlists).rows.first())
         ui { model.openPlaylist(saved) }
         await("current and next programmes") {
             val labels = root.descendants.filterIsInstance<android.widget.TextView>().map { it.text.toString() }.toList()
@@ -381,7 +420,13 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
         await("upcoming bulletin") { activity.currentFocus?.contentDescription.toString().contains("Bulletin") }
         reminder("Bulletin", 2)
-        key(KeyEvent.KEYCODE_BACK)
+        ui { model.playlists() }
+        await("connected playlist") { model.screen.value is Screen.Playlists }
+        val station = (model.screen.value as Screen.Playlists).rows.single()
+        ui { model.publishPlaylist(PlaylistTarget(station.name, station, guide = true), "$origin/guide.xml.gz") }
+        await("connected guide URL") { (model.screen.value as? Screen.Playlists)?.result?.processed == 2 }
+        scheduledGuide((model.screen.value as Screen.Playlists).rows.single())
+        ui { model.home() }
         await("back home after reminder") {
             model.screen.value is Screen.Home && (activity.currentFocus as? Button)?.text == activity.getString(R.string.play)
         }
