@@ -160,6 +160,12 @@ Managed Android playback handles both play intent and actual playback changes af
 
 The debug APK and 16 JVM tests passed, including simulated pause and replay after seeking from the end. Lint reported ten warnings and zero errors. Verify actual Media3 callback ordering on hardware using [platforms](docs/platforms.md).
 
+## Phase 2 · Pairing code controls
+
+The issuer can check the remaining time or cancel a specific pending code. The browser displays a countdown, hides inactive codes and supports retry after failed cancellation. The device list remains available to revoke an existing sign-in.
+
+All 39 repository tests, 29 PostgreSQL 18.7 server checks and Chrome passed. Tested same-account session isolation, stale cancellation, expiry, retry, redemption denial after cancellation and automatic removal after a successful scan.
+
 ## Resume here
 
 1. Continue Phase 2 with Android pairing code issuance. Keep codes ephemeral, hide them on backgrounding and verify expiry, replacement, denial and redemption. Preserve configuration transfer restrictions.

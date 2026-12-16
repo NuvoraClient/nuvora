@@ -33,6 +33,8 @@ Protected requests rejected before processing with a refresh cookie present retu
 
 Use authenticated `POST /pairing` to replace the current session’s pending code. Submit the returned 12-character hex code in the JSON field `code` to `POST /pairing/redeem` from the target browser within two minutes. Redemption consumes the code atomically. Treat codes as passwords. Signing out invalidates codes still pending for the session.
 
+Only the issuing session can check or cancel a code. Send the original `{ "code": "…" }` body to `POST /pairing/status` for `remaining` seconds, or `POST /pairing/cancel` for a `cancelled` boolean. A foreign, superseded, redeemed or expired code returns zero or false. Cancellation cannot revoke an established session. Use the device list for that.
+
 For browser QR pairing send `{ "code": "…" }` to `POST /pairing/preview`. It returns only the account username without consuming the code or issuing cookies. After confirmation submit both `code` and the displayed `username` to `POST /pairing/redeem`. The username is optional for manual entry. An invalid, expired or reused code or mismatched username returns 401. Presenting an existing active session at redemption returns 409. Both endpoints are rate limited.
 
 Use `GET /devices` for current-account sessions, then `DELETE /devices/{id}` for another device. Sign out locally with `POST /logout`. User-agent strings are untrusted display metadata.

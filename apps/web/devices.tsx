@@ -15,14 +15,83 @@ interface Device {
 }
 
 function PairCode() {
-  const [code, setCode] = useState("");
+  const [ticket, setTicket] = useState<{ code: string; deadline: number }>();
+  const [seconds, setSeconds] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   useEffect(() => {
-    if (!code) return;
-    const timer = setTimeout(() => setCode(""), 120000);
-    return () => clearTimeout(timer);
-  }, [code]);
+    if (!ticket) return;
+    const { code } = ticket;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let deadline = ticket.deadline;
+    const tick = () => {
+      const remaining = Math.ceil((deadline - Date.now()) / 1000);
+      if (remaining <= 0) {
+        setTicket(undefined);
+        setError("");
+        setNotice("Code expired.");
+      } else setSeconds(remaining);
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    let next: ReturnType<typeof setTimeout>;
+    async function check() {
+      try {
+        const { remaining } = await api<{ remaining: number }>(
+          "pairing/status",
+          "POST",
+          { code },
+          signal,
+        );
+        if (signal.aborted) return;
+        if (!remaining) {
+          setTicket(undefined);
+          setError("");
+          setNotice("Code no longer active. Refresh the device list to check new sign-ins.");
+          return;
+        }
+        deadline = Math.min(deadline, Date.now() + remaining * 1000);
+      } catch {
+        // Only a successful check can end the display before the local deadline.
+      }
+      if (!signal.aborted) next = setTimeout(check, 5000);
+    }
+    if (!busy) next = setTimeout(check, 5000);
+    return () => {
+      clearTimeout(next);
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [ticket, busy]);
+
+  async function change() {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      if (ticket) {
+        const { cancelled } = await api<{ cancelled: boolean }>("pairing/cancel", "POST", {
+          code: ticket.code,
+        });
+        setTicket(undefined);
+        setNotice(
+          cancelled ? "Code cancelled." : "Code no longer active. Check signed-in devices.",
+        );
+      } else {
+        const deadline = Date.now() + 120000;
+        const { code } = await api<{ code: string }>("pairing", "POST");
+        setSeconds(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+        setTicket({ code, deadline });
+      }
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <>
       <p>
@@ -30,39 +99,32 @@ function PairCode() {
           ? "This address only works on this computer. For phone pairing, open Nuvora at an HTTPS address both devices can reach."
           : "Scan with your other device’s camera or enter the code manually. Keep both private."}
       </p>
-      {code ? (
+      {ticket ? (
         <div className="pair-code">
           <QRCodeCanvas
-            value={`${location.origin}/#pair=${code}`}
+            value={`${location.origin}/#pair=${ticket.code}`}
             size={216}
             style={{ height: "auto" }}
             level="M"
             marginSize={4}
             title="Pair this account in another browser"
           />
-          <output>{code}</output>
-          <small>Valid once for two minutes.</small>
+          <output>{ticket.code}</output>
+          <small>
+            Single use · Expires in {Math.floor(seconds / 60)}:
+            {String(seconds % 60).padStart(2, "0")}
+          </small>
+          <button type="button" disabled={busy} onClick={change}>
+            {busy ? "Cancelling…" : "Cancel code"}
+          </button>
         </div>
       ) : (
-        <button
-          type="button"
-          className="primary"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            setError("");
-            try {
-              setCode((await api<{ code: string }>("pairing", "POST")).code);
-            } catch (e) {
-              setError(message(e));
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
+        <button type="button" className="primary" disabled={busy} onClick={change}>
           {busy ? "Creating code…" : "Pair a device"}
         </button>
       )}
+      {notice && <p role="status">{notice}</p>}
+
       {error && <p role="alert">{error}</p>}
     </>
   );

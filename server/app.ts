@@ -168,6 +168,29 @@ export async function createApp(
     if (!inserted.length) throw new Failure(401, "Sign in to continue");
     return { code };
   });
+  // The issuer can only inspect or cancel the exact code it displayed. A delayed
+  // request from another tab must never invalidate a newer code.
+  const issuedPair =
+    "p.issuer=s.id AND s.digest=$1 AND p.digest=$2 AND p.expires>now() AND s.expires>now()";
+  app.post("/api/pairing/status", { schema: body(contract.pairing) }, async (req) => {
+    await current(req);
+    const { code } = contract.pairing.parse(req.body);
+    const [row] = await db.query<{ remaining: number }>(
+      `SELECT ceil(extract(epoch FROM least(p.expires,s.expires)-now()))::int AS remaining
+       FROM pairing p,sessions s WHERE ${issuedPair}`,
+      [session(req), digest(code.toUpperCase())],
+    );
+    return { remaining: row?.remaining ?? 0 };
+  });
+  app.post("/api/pairing/cancel", { schema: body(contract.pairing) }, async (req) => {
+    await current(req);
+    const { code } = contract.pairing.parse(req.body);
+    const removed = await db.query(
+      `DELETE FROM pairing p USING sessions s WHERE ${issuedPair} RETURNING p.issuer`,
+      [session(req), digest(code.toUpperCase())],
+    );
+    return { cancelled: removed.length === 1 };
+  });
   const validPair = `p.digest=$1 AND p.issuer=s.id AND s.account=a.id AND NOT a.disabled
     AND s.expires>now() AND p.expires>now()`;
   app.post(

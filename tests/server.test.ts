@@ -142,6 +142,39 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       await api("POST", "pairing/redeem", 401, "", expired);
     },
   );
+  await t.test(
+    "only the issuing session can inspect and cancel its current pairing code",
+    async () => {
+      const issue = async () => (await api("POST", "pairing", 200, client)).json();
+      const status = async (value: object, cookie = client) =>
+        (await api("POST", "pairing/status", 200, cookie, value)).json().remaining;
+      const cancel = async (value: object, cookie = client) =>
+        (await api("POST", "pairing/cancel", 200, cookie, value)).json();
+      const first = await issue();
+      for (const action of ["status", "cancel"]) {
+        await api("POST", `pairing/${action}`, 401, "", first);
+        await api("POST", `pairing/${action}`, 400, client, { code: "invalid" });
+      }
+      const next = await issue();
+      assert.deepEqual(await cancel(first), { cancelled: false });
+      assert.equal(await status(first), 0);
+      for (const foreign of [owner, second]) {
+        assert.equal(await status(next, foreign), 0);
+        assert.deepEqual(await cancel(next, foreign), { cancelled: false });
+      }
+      const remaining = await status(next);
+      assert.ok(remaining > 0 && remaining <= 120);
+      assert.deepEqual(await cancel({ code: next.code.toLowerCase() }), { cancelled: true });
+      assert.deepEqual(await cancel(next), { cancelled: false });
+      assert.equal(await status(next), 0);
+      await api("POST", "pairing/preview", 401, "", next);
+      await api("POST", "pairing/redeem", 401, "", next);
+      const expired = await issue();
+      await db.query("UPDATE pairing SET expires=now()");
+      assert.equal(await status(expired), 0);
+      assert.deepEqual(await cancel(expired), { cancelled: false });
+    },
+  );
   const playlist =
     '#EXTM3U\n#EXTINF:-1 group-title="News",Live station\nhttps://media.invalid/live\n#EXTINF:30,Demo movie\nhttps://media.invalid/demo.mp4?secret=hidden\nftp://bad.test';
   let media = "";

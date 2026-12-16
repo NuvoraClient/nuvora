@@ -400,6 +400,26 @@ try {
   await first.getByText("Test pattern", { exact: true }).waitFor();
   await first.getByRole("button", { name: "Devices", exact: true }).click();
   await first.getByText("Pair a device", { exact: true }).click();
+  const withdrawn = await first.locator("output").innerText();
+  await first.route(
+    "**/api/pairing/cancel",
+    (route) => route.fulfill({ status: 503, json: { error: "Cancellation unavailable" } }),
+    { times: 1 },
+  );
+  await first.getByRole("button", { name: "Cancel code" }).click();
+  await first.getByText("Cancellation unavailable").waitFor();
+  assert.ok((await first.locator("output").innerText()) === withdrawn);
+  await first.getByRole("button", { name: "Cancel code" }).click();
+  await first.getByText("Code cancelled.").waitFor();
+  assert.equal(await first.locator(".pair-code canvas").count(), 0);
+  const denied = await app.inject({
+    method: "POST",
+    url: "/api/pairing/preview",
+    headers: { "x-nuvora": "1" },
+    payload: { code: withdrawn },
+  });
+  assert.equal(denied.statusCode, 401);
+  await first.getByText("Pair a device", { exact: true }).click();
   const canvas = first.locator(".pair-code canvas");
   await canvas.waitFor();
   const bounds = await canvas.boundingBox();
@@ -415,7 +435,7 @@ try {
   const link = result.data;
   const manual = await first.locator("output").innerText();
   assert.ok(link === `${url}/#pair=${manual}`);
-  await first.getByLabel("Close", { exact: true }).click();
+  await first.getByText(/Single use · Expires in/).waitFor();
 
   const activeTab = await admin.context().newPage();
   activeTab.setDefaultTimeout(7500);
@@ -446,6 +466,9 @@ try {
   await target.getByText("Test pattern", { exact: true }).waitFor();
   assert.equal(attempts, 1);
   assert.equal(leaked, false);
+  await first.getByText(/Code no longer active/).waitFor({ timeout: 10000 });
+  assert.equal(await first.locator("output").count(), 0);
+  await first.getByLabel("Close", { exact: true }).click();
   await target.getByRole("button", { name: "Sign out", exact: true }).click();
   await target.getByText("Welcome back").waitFor();
   await target.goto(link);

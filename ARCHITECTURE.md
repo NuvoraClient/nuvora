@@ -30,6 +30,8 @@ Audit records share the transaction that changes account, device or appearance p
 
 The issuing browser renders a local QR code for its own origin using `qrcode.react`. A [URI fragment](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment) carries the same one-time code used for manual pairing. The receiving browser [replaces the history entry](https://developer.mozilla.org/en-US/docs/Web/API/History/replaceState), previews the issuing username through a rate-limited POST and waits for confirmation. The server checks the confirmed username during atomic redemption. It refuses to replace an active session. Android uses manual entry. The browser test decodes canvas pixels with an independent library.
 
+The issuer checks and cancels codes by sending a POST body. The query requires both the authenticated session and the digest of the displayed code. A stale cancellation leaves a replacement untouched. The browser checks every five seconds while the code is open and also has a local display deadline. Closing the dialog lets a user enter the code on a second device until it expires.
+
 ## Device sessions
 
 Keep the device ID stable across rotation. Migration 4 separates access expiry from the 12-hour session deadline and links used refresh digests to the device. Use a conditional update and a second statement at READ COMMITTED to detect concurrent reuse. Commit revocation before returning a rejection. This follows the replay handling in [RFC 9700 section 4.14](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14).
