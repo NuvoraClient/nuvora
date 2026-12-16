@@ -51,3 +51,9 @@ Open **Appearance** in the browser or select your account in Android. Choose Dar
 In **Dashboard → Accounts**, choose a server default. Use **Groups** to create, edit or remove appearance groups and **Appearance group** to assign each member to at most one group. Removing a group preserves personal choices.
 
 **Theme policy** locks a theme across all devices. **User choice** releases the lock and restores saved choices. **Reset theme choices** removes the lock and all personal and device choices after confirmation. The member keeps their group.
+
+### Apply a theme to multiple members
+
+In **Dashboard → Templates**, choose **New template**. Pick **Account preference** to set a personal theme or return to inheritance. Pick **Administrator lock** to enforce a theme or release a lock. Existing device choices stay saved.
+
+Choose **Apply**, search for members and select up to 100. **Select shown** adds the visible matches. Selections persist across searches. Review the full list and confirm. Each application is a one-time change. Editing or deleting a template leaves previous changes in place.

@@ -14,6 +14,7 @@ import { Failure } from "./failure.ts";
 import { ingest } from "./library.ts";
 import { digest, hash, matches, token, vault } from "./security.ts";
 import { session, sessions } from "./sessions.ts";
+import { registerTemplates } from "./templates.ts";
 
 class SessionRequired extends Failure {}
 const authLimit = { rateLimit: { max: 10, timeWindow: "1 minute" } };
@@ -264,6 +265,7 @@ export async function createApp(
   });
   app.get("/api/me", async (req) => current(req));
   registerAppearance(app, db, current);
+  registerTemplates(app, db, current);
   app.put(
     "/api/users/:id/password",
     { schema: { params, ...body(contract.passwordReset) }, config: authLimit },

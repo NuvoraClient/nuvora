@@ -1,0 +1,267 @@
+import { Layers, Plus, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Account } from "../../core/media.ts";
+import {
+  type AppearanceTemplate,
+  describeChange,
+  themeNames,
+  themes,
+} from "../../core/settings.ts";
+import { api, message } from "../../packages/api/client.ts";
+import { Recipients } from "./recipients.tsx";
+
+type View =
+  | { page: "list" }
+  | { page: "edit"; item?: AppearanceTemplate }
+  | { page: "apply"; item: AppearanceTemplate };
+const path = "appearance-templates";
+type Props = {
+  refresh: () => Promise<void>;
+  members: Account[];
+  saved: (changes: Account[]) => void;
+};
+
+function TemplateManager({ members, saved, refresh }: Props) {
+  const [items, setItems] = useState<AppearanceTemplate[]>();
+  const [view, setView] = useState<View>({ page: "list" });
+  const [error, setError] = useState("");
+  const [result, setResult] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState("preference");
+  function navigate(next: View) {
+    setView(next);
+    setResult("");
+    setError("");
+    if (next.page === "edit") setMode(next.item?.mode ?? "preference");
+  }
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      setError("");
+      setItems(undefined);
+      try {
+        const [templates] = await Promise.all([
+          api<AppearanceTemplate[]>(path, "GET", undefined, signal),
+          refresh(),
+        ]);
+        if (!signal?.aborted) setItems(templates);
+      } catch (e) {
+        if (!signal?.aborted) setError(message(e));
+      }
+    },
+    [refresh],
+  );
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  async function submit(task: () => Promise<string>) {
+    setBusy(true);
+    setError("");
+    setResult("");
+    try {
+      const notice = await task();
+      navigate({ page: "list" });
+      setResult(notice);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function save(form: FormData, item?: AppearanceTemplate) {
+    const name = String(form.get("name")).trim();
+    const updated = await api<AppearanceTemplate>(
+      item ? `${path}/${item.id}` : path,
+      item ? "PUT" : "POST",
+      {
+        name,
+        mode,
+        theme: form.get("theme") || null,
+        revision: item?.revision,
+      },
+    );
+    setItems(
+      [...(items ?? []).filter((row) => row.id !== updated.id), updated].sort((a, b) =>
+        a.name.localeCompare(b.name),
+      ),
+    );
+    return `Saved ${name}.`;
+  }
+  function remove(item: AppearanceTemplate) {
+    if (!confirm(`Delete ${item.name}? Previously applied changes will remain in place.`)) return;
+    void submit(async () => {
+      await api(`${path}/${item.id}?revision=${item.revision}`, "DELETE");
+      setItems(items?.filter((row) => row.id !== item.id));
+      return `Deleted ${item.name}.`;
+    });
+  }
+  return (
+    <>
+      {view.page === "list" && items && (
+        <>
+          <p>
+            Save a theme preference or lock, then apply it to selected members. Editing a template
+            leaves previous changes in place.
+          </p>
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={() => navigate({ page: "edit" })}
+          >
+            <Plus /> New template
+          </button>
+          {!items.length && <p>No saved templates yet.</p>}
+          {items.map((item) => (
+            <div className="template-row" key={item.id}>
+              <strong>
+                {item.name}{" "}
+                <small>
+                  #{item.id} v{item.revision}
+                </small>
+              </strong>
+              <small>{describeChange(item)}</small>
+              <div className="template-actions">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => navigate({ page: "apply", item })}
+                >
+                  Apply
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => navigate({ page: "edit", item })}
+                >
+                  Edit
+                </button>
+                <button type="button" disabled={busy} onClick={() => remove(item)}>
+                  Delete
+                </button>
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+      {!items && !error && <p role="status">Loading templates…</p>}
+      {view.page === "edit" && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const fields = new FormData(e.currentTarget);
+            void submit(() => save(fields, view.item));
+          }}
+        >
+          <label>
+            Template name
+            <input
+              name="name"
+              required
+              maxLength={48}
+              defaultValue={view.item?.name}
+              title="Start with a letter or number. Use letters, numbers, spaces, periods, underscores, apostrophes, parentheses or hyphens."
+              placeholder="Evening viewing"
+            />
+          </label>
+          <label>
+            Change
+            <select value={mode} onChange={(e) => setMode(e.currentTarget.value)}>
+              <option value="preference">Account preference</option>
+              <option value="lock">Administrator lock</option>
+            </select>
+          </label>
+          <label>
+            Theme
+            <select name="theme" defaultValue={view.item ? (view.item.theme ?? "") : "dark"}>
+              {themes.map((t) => (
+                <option key={t} value={t}>
+                  {themeNames[t]}
+                </option>
+              ))}
+              <option value="">{mode === "lock" ? "Release lock" : "Inherit default"}</option>
+            </select>
+          </label>
+          <div className="template-actions">
+            <button type="button" disabled={busy} onClick={() => navigate({ page: "list" })}>
+              Cancel
+            </button>
+            <button type="submit" className="primary" disabled={busy}>
+              {busy ? "Saving…" : "Save template"}
+            </button>
+          </div>
+        </form>
+      )}
+      {view.page === "apply" && (
+        <>
+          <h3>{view.item.name}</h3>
+          <Recipients
+            change={view.item}
+            members={members}
+            busy={busy}
+            cancel={() => navigate({ page: "list" })}
+            apply={(members) =>
+              void submit(async () => {
+                const updated = await api<Account[]>(`${path}/${view.item.id}/apply`, "POST", {
+                  revision: view.item.revision,
+                  members,
+                });
+                saved(updated);
+                return `Applied ${view.item.name} to ${updated.length} ${updated.length === 1 ? "member" : "members"}.`;
+              })
+            }
+          />
+        </>
+      )}
+      {result && <p role="status">{result}</p>}
+      {error && (
+        <p role="alert">
+          {error}{" "}
+          <button
+            type="button"
+            onClick={() => {
+              navigate({ page: "list" });
+              void load();
+            }}
+          >
+            Reload templates
+          </button>
+        </p>
+      )}
+    </>
+  );
+}
+
+export function Templates(props: Props) {
+  const modal = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setOpen(true);
+          modal.current?.showModal();
+        }}
+      >
+        <Layers /> Templates
+      </button>
+      <dialog
+        className="templates"
+        aria-label="Appearance templates"
+        ref={modal}
+        onClose={() => setOpen(false)}
+      >
+        <div className="bar">
+          <h2>Appearance templates</h2>
+          <button type="button" aria-label="Close templates" onClick={() => modal.current?.close()}>
+            <X />
+          </button>
+        </div>
+        {open && <TemplateManager {...props} />}
+      </dialog>
+    </>
+  );
+}

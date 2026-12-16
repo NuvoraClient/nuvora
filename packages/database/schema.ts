@@ -82,4 +82,12 @@ CREATE TABLE device_preferences(
 CREATE INDEX temporary_preferences ON device_preferences(temporary_session);`,
   `ALTER TABLE accounts ADD COLUMN device_limit integer
     CHECK(device_limit IS NULL OR (device_limit > 0 AND NOT admin));`,
+  `CREATE TABLE appearance_templates(
+ id serial PRIMARY KEY,
+ name text NOT NULL CHECK(length(name) BETWEEN 1 AND 48),
+ mode text NOT NULL CHECK(mode IN ('preference','lock')),
+ theme text CHECK(theme IN ('light','dark','oled')),
+ revision integer NOT NULL DEFAULT 1 CHECK(revision > 0)
+);
+CREATE UNIQUE INDEX appearance_template_name ON appearance_templates(lower(name));`,
 ];

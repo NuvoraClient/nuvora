@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
 import { migrations } from "./schema.ts";
 
-type Query = <T>(sql: string, params?: unknown[]) => Promise<T[]>;
+export type Query = <T>(sql: string, params?: unknown[]) => Promise<T[]>;
 export interface Database {
   query: Query;
   transaction: <T>(fn: (q: Query) => Promise<T>) => Promise<T>;

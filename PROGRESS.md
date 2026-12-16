@@ -112,8 +112,14 @@ Migration 7 leaves existing accounts unlimited. Administrators can set a positiv
 
 All 30 repository tests, 20 PostgreSQL 18.7 server checks and Chrome passed. Tested concurrent logins, simultaneous redemption, renewals, expiry, ownership transfer, policy enforcement and removal. Reviewed the 375-pixel member dialog. The Android debug APK, 12 JVM tests and separate HTTPS fixture passed, including denial and retry with the same code. Lint reported ten version advisories and zero errors. The synthetic 2.6-million-entry parser run took 4.394 seconds. Embedded import of 100,000 channels took 3.324 seconds with search p95 of 2.87 ms.
 
+## Phase 2 · Appearance templates
+
+Migration 8 stores reusable account preference and theme lock changes. The Dashboard supports creation, revision checks, editing, deletion, member search and bulk review. Applying a change keeps group membership and device choices. Each affected member has a separate audit event.
+
+All 31 repository tests, 21 PostgreSQL 18.7 server checks, Chrome and the separate Android HTTPS contract test passed. Verified restart persistence, a forced audit failure rolling back two member changes, stale revision rejection and regular account denial. Chrome covered retry, search across selections, review at 375 pixels, locking and unlocking. Android verified enforcement and restoration on two sessions.
+
 ## Resume here
 
-1. Continue Phase 2 with reusable appearance templates and applying settings to selected members. Preserve device choices unless explicitly reset. Cover lock precedence, role checks and audit events on both database adapters and in Chrome. Keep configuration import and export unavailable to regular managed users.
+1. Continue Phase 2 with copying settings between members. Keep locks, group membership, device choices, credentials and permissions separate from account preferences. Test direct requests, stale source values, rollback and audit history. Preserve configuration transfer restrictions.
 
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

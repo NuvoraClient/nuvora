@@ -8,6 +8,7 @@ import { AuditLog } from "./audit-log.tsx";
 import { DeviceLimit } from "./device-limit.tsx";
 import { Groups } from "./groups.tsx";
 import { PasswordReset } from "./password-reset.tsx";
+import { Templates } from "./templates.tsx";
 
 type User = Account & { disabled: boolean };
 export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Account) => void }) {
@@ -65,7 +66,17 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
     <main>
       <div className="bar dashboard-heading">
         <h1>Nuvora Dashboard</h1>
-        <AuditLog />
+        <div className="template-actions">
+          <Templates
+            refresh={refresh}
+            members={users.filter((user) => !user.admin)}
+            saved={(changes) => {
+              const byId = new Map(changes.map((member) => [member.id, member]));
+              setUsers((current) => current.map((row) => ({ ...row, ...byId.get(row.id) })));
+            }}
+          />
+          <AuditLog />
+        </div>
       </div>
       <div className="columns admin">
         <section>

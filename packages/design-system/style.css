@@ -530,6 +530,9 @@ form select,
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
+.template-row button {
+  padding-inline: 12px;
+}
 .choices button:disabled {
   opacity: 1;
   cursor: default;
@@ -542,4 +545,58 @@ form select,
   nav button {
     padding-inline: 7px;
   }
+}
+.template-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.templates {
+  overflow-wrap: anywhere;
+}
+.templates .primary {
+  margin-top: 0;
+}
+.template-row {
+  display: grid;
+  gap: 4px;
+  padding-top: 16px;
+  border-bottom: 1px solid var(--edge);
+}
+.template-row .template-actions {
+  margin-left: -12px;
+}
+.templates .change-summary {
+  display: grid;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+.change-summary strong {
+  color: var(--highlight);
+}
+.member-list {
+  overflow: auto;
+  max-height: min(32vh, 300px);
+  margin-block: 0 16px;
+}
+.member-list label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--edge);
+  padding: 8px 4px;
+  cursor: pointer;
+}
+.member-list span {
+  display: grid;
+}
+.member-list input {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+}
+.member-list svg {
+  width: 14px;
+  height: 14px;
 }

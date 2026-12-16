@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { themes } from "../../core/settings.ts";
+import { maxRecipients, templateModes, themes } from "../../core/settings.ts";
 
 export const credentials = z.strictObject({
   username: z.string().regex(/^[a-zA-Z0-9_.-]{3,48}$/),
@@ -43,3 +43,12 @@ export const group = z.strictObject({
   theme: z.enum(themes),
 });
 export const membership = z.strictObject({ groupId: id.shape.id.nullable() });
+
+export const themeChange = appearance.extend({ mode: z.enum(templateModes) });
+export const template = themeChange.extend({ name: group.shape.name });
+export const templateVersion = z.strictObject({ revision: id.shape.id });
+export const editTemplate = template.extend(templateVersion.shape);
+export const recipients = z.strictObject({
+  members: z.array(id.shape.id).min(1).max(maxRecipients),
+});
+export const applyTemplate = recipients.extend(templateVersion.shape);

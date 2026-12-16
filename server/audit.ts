@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { themeNames, themes } from "../core/settings.ts";
+import { describeChange, themeNames, themes } from "../core/settings.ts";
 import {
   appearancePolicy,
   defaultAppearance,
@@ -7,6 +7,7 @@ import {
   limit,
   membership,
   policy,
+  themeChange,
 } from "../packages/api/contracts.ts";
 
 const actions = new Map([
@@ -16,7 +17,13 @@ const actions = new Map([
   ["ownership_transfer", "Transferred ownership"],
   ["appearance_reset", "Reset all theme choices"],
 ]);
+const templateRecord = z.strictObject({ template: id.shape.id, revision: id.shape.id });
 const details = z.union([
+  templateRecord.extend({ action: z.literal("deleted") }),
+  templateRecord.extend({
+    ...themeChange.shape,
+    action: z.enum(["created", "updated", "applied"]),
+  }),
   policy,
   limit,
   appearancePolicy,
@@ -55,6 +62,18 @@ export function auditEntry(row: AuditRow) {
   if (!parsed.success) return unknown;
   const event = parsed.data;
   const entry = { ...row, action: JSON.stringify(event), target };
+  if ("template" in event) {
+    const template = `Template #${event.template} v${event.revision}`;
+    if (event.action === "deleted")
+      return { ...entry, target: template, description: "Deleted template" };
+    if (event.action === "applied")
+      return { ...entry, description: `${template} · ${describeChange(event)}` };
+    return {
+      ...entry,
+      target: template,
+      description: `${event.action === "created" ? "Created" : "Updated"} template · ${describeChange(event)}`,
+    };
+  }
   if ("deviceLimit" in event)
     return {
       ...entry,

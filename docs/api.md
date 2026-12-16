@@ -45,6 +45,16 @@ Send an optional `X-Nuvora-Installation` header on login or pairing redemption w
 
 The browser refreshes account policy on focus and every ten seconds while visible. Enforcement on new API requests is immediate. The current implementation has no push notifications or offline managed cache.
 
+### Appearance templates
+
+All routes require administrator access. Use `GET /appearance-templates` to list saved templates. Create one with `POST /appearance-templates` and `{ "name": "Evening", "mode": "lock", "theme": "oled" }`. Names follow the group naming rules. A template starts at revision 1. Mode `preference` replaces the account preference and `lock` replaces the enforced theme. A null theme clears only the selected field.
+
+- `PUT /appearance-templates/{id}` accepts the same fields plus the current `revision`. It returns the updated template with an incremented revision.
+- `DELETE /appearance-templates/{id}?revision=2` removes the saved template.
+- `POST /appearance-templates/{id}/apply` accepts `{ "revision": 2, "members": [3, 5] }` and returns updated member accounts. Supply 1–100 distinct regular account IDs. Any invalid target prevents the entire batch from committing.
+
+Duplicate names or stale revisions return 409. Reload and review before retrying. Editing and deletion leave applied settings in place.
+
 ## Android contract test
 
 With the Android prerequisites in [platforms.md](platforms.md), npm dependencies and OpenSSL installed, run `npm run test:android` at the repository root. It generates an ephemeral certificate, starts Nuvora Server with a disposable embedded database, runs the Kotlin client against the loopback HTTPS endpoint and removes the fixture. The client starts with an empty library and streams its test playlist after exercising an administrator policy change. The test process trusts only the generated certificate for this check. Plain Gradle runs skip this fixture-dependent test.

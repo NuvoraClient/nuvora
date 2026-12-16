@@ -57,6 +57,12 @@ try {
     `nuvora=${(await post("login", user)).cookies[0]?.value}`;
   const admin = await cookie(owner);
   const viewer = (await post("users", member, admin)).json();
+  const lock = (
+    await post("appearance-templates", { name: "Night", mode: "lock", theme: "dark" }, admin)
+  ).json();
+  const release = (
+    await post("appearance-templates", { name: "Release", mode: "lock", theme: null }, admin)
+  ).json();
   const other = await cookie(member);
   const code = (
     await app.inject({
@@ -90,6 +96,15 @@ try {
       } else if (offline && req.url === "/api/me") {
         offline = false;
         res.writeHead(503).end();
+      } else if (req.url === "/fixture/lock" || req.url === "/fixture/release") {
+        const template = req.url === "/fixture/lock" ? lock : release;
+        void post(
+          `appearance-templates/${template.id}/apply`,
+          { revision: template.revision, members: [viewer.id] },
+          admin,
+        )
+          .then(() => res.writeHead(204).end())
+          .catch(() => res.writeHead(500).end());
       } else if (req.url === "/fixture/limit" || req.url === "/fixture/unlimited") {
         void app
           .inject({

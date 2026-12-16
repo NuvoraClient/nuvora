@@ -45,6 +45,7 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
         { preferred_theme: null, appearance_group: null, device_limit: null },
       ],
     );
+    assert.deepEqual(await db.query("SELECT * FROM appearance_templates"), []);
     await db.query("INSERT INTO migrations VALUES (999)");
   } finally {
     await db.close();

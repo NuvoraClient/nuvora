@@ -382,12 +382,80 @@ try {
   await target.getByText("Invalid or expired pairing code").waitFor();
   assert.equal(attempts, 1);
   await target.close();
+
+  await admin.getByLabel("Username", { exact: true }).fill("guest");
+  await admin.getByLabel("Password", { exact: true }).fill(password);
+  await admin.getByRole("button", { name: "Create user" }).click();
+  await admin.getByText("guest", { exact: true }).waitFor();
+  const templates = admin.getByRole("dialog", { name: "Appearance templates" });
+  const manage = admin.getByRole("button", { name: "Templates", exact: true });
+  await admin.route(
+    "**/api/appearance-templates",
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: "Could not load templates" },
+      }),
+    { times: 1 },
+  );
+  await manage.click();
+  await templates.getByRole("button", { name: "Reload templates" }).click();
+  await templates.getByText("No saved templates yet.").waitFor();
+  await templates.getByText("New template", { exact: true }).click();
+  await templates.getByLabel("Template name").fill("Evening");
+  await templates.getByRole("combobox", { name: "Change" }).selectOption("lock");
+  await templates.getByRole("combobox", { name: "Theme" }).selectOption("oled");
+  await templates.getByText("Save template").click();
+  await templates.getByText("Saved Evening.").waitFor();
+  await templates.getByText("Apply", { exact: true }).click();
+  const review = templates.getByText("Review changes");
+  assert.ok(await review.isDisabled());
+  assert.equal(await templates.getByRole("checkbox", { name: "owner" }).count(), 0);
+  const search = templates.getByLabel("Find members");
+  await search.fill("nobody");
+  await templates.getByText("No matching members.").waitFor();
+  await search.fill("VIEW");
+  await templates.getByText("Select shown").click();
+  await search.fill("guest");
+  await templates.getByRole("checkbox", { name: "guest" }).check();
+  await review.click();
+  assert.equal(await templates.getByRole("checkbox").count(), 2);
+  assert.ok(await templates.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await capture(admin, "template-review");
+  await templates.getByText("Back", { exact: true }).click();
+  await review.click();
+  await templates.getByText("Confirm changes").click();
+  await templates.getByText("Applied Evening to 2 members.").waitFor();
+  await first.reload();
+  await first.locator('html[data-theme="oled"]').waitFor();
+  await templates.getByText("Edit", { exact: true }).click();
+  await templates.getByRole("combobox", { name: "Theme" }).selectOption("");
+  await templates.getByText("Save template").click();
+  await templates.getByText("Release theme lock").waitFor();
+  await templates.getByText("Apply", { exact: true }).click();
+  await templates.getByText("Select shown").click();
+  await review.click();
+  await templates.getByText("Confirm changes").click();
+  await templates.getByText("Applied Evening to 2 members.").waitFor();
+  await first.reload();
+  await first.getByText("Test pattern", { exact: true }).waitFor();
+  await first.locator('html[data-theme="dark"]').waitFor();
+  admin.once("dialog", (d) => d.accept());
+  await templates.getByText("Delete", { exact: true }).click();
+  await templates.getByText("No saved templates yet.").waitFor();
+  await templates.getByLabel("Close templates").click();
+  await auditButton.click();
+  await log
+    .getByText(/v1 · Lock to OLED/)
+    .first()
+    .waitFor();
+  await log.getByLabel("Close audit log").click();
   await first.getByRole("button", { name: "Sign out", exact: true }).click();
   await first.getByText("Welcome back", { exact: true }).waitFor();
   assert.ok(!(await context.cookies()).some((c) => c.name.startsWith("nuvora")));
   assert.deepEqual(errors, []);
   console.log(
-    "Verified administrator setup, manual and QR pairing, account policy, import, filtering, favorites, HLS and WebM decode and resume across two browser profiles, password reset, member device revocation, audit history and sign-in.",
+    "Verified administrator setup, manual and QR pairing, account policy, import, filtering, favorites, HLS and WebM decode and resume across two browser profiles, password reset, member device revocation, audit history, template application and sign-in.",
   );
 } finally {
   await browser.close();
