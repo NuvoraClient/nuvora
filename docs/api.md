@@ -103,7 +103,7 @@ Server migration 14 adds a schedule per playlist. With import permission, send `
 {"end":1}
 ```
 
-All fields are required. Times are Unix seconds with an exclusive stop, at most seven days after start. Channel and title allow 256 characters each, description 512. The stream limit is 512 MiB. The first entry per channel and start time wins. Only exact live channel ID matches in the target playlist are saved. The response counts saved entries as `processed` and unmatched or duplicate entries as `skipped`. A successful import advances the playlist revision and retains its content handle. HTTP 422 indicates invalid input or zero matches. HTTP 409 requires reviewing the current playlist.
+All fields are required. Times are Unix seconds with an exclusive stop, at most seven days after start. Channel and title allow 256 characters each, description 512. The stream limit is 512 MiB. The first entry per channel and start time wins. By default only exact live provider IDs and manually assigned IDs in the target playlist are saved. Add `&keepUnmatched=true` to explicitly retain all valid IDs, including feeds with no automatic matches. The response counts saved entries as `processed` and unmatched or duplicate entries as `skipped`. A successful import advances the playlist revision and retains its content handle. HTTP 422 indicates invalid input or zero saved entries. HTTP 409 requires reviewing the current playlist.
 
 Use authenticated `GET /guide?start=1800000000&after=0&favorites=false` for the grid. Supply a nonnegative Unix timestamp in seconds. The optional `playlist` ID scopes both labels and listings to one enabled source. Set `favorites=true` to return only favorite live channels. The result uses the library page format, with at most 12 visible live channels ordered by ID. Pass `next` as `after` until it is null. Keep the same filters when paging.
 
@@ -114,5 +114,12 @@ Migration 15 adds search and group indexes. The three guide reads share the same
 - `GET /guide/groups` returns `groups` and `more`. Pass the last group as `afterGroup` for the next page. The empty string is a valid group.
 - `GET /guide/search?q=eve%20new` searches programme titles across all imported dates. Use 1–120 characters with at least one word. All word prefixes must match. The response has `items` and `more`. Each item carries media `id`, channel name `channel`, programme `title`, `start` and `stop`. Pass the last start and media ID together as `afterStart` and `afterChannel`. Both lists return up to 50 entries.
 - Supply `group` on search or grid requests for exact channel group matching. Omit it for all groups, or use `group=` for ungrouped channels. To jump to a hit, request the grid with `after` equal to the media ID minus one and a time window covering the listing. For backward navigation pass the returned `previous` as `after`. Zero is valid. Missing or null means there is no earlier page.
+
+Migration 16 adds playlist-specific guide corrections. Both operations below require playlist import permission, ownership and an enabled live item. The media ID comes from the playlist’s guide page.
+
+- `GET /playlists/{id}/guide/{media}` returns the playlist `revision`, automatic `provider`, nullable manual `channel`, signed `minutes`, up to 50 distinct imported XMLTV `ids` and `more`. Supply `q` for a literal substring search and `after` with the last ID for the next page.
+- `PUT /playlists/{id}/guide/{media}` accepts `{"revision":2,"channel":"regional","minutes":-60}`. A channel is an exact XMLTV ID of up to 256 characters or null for automatic matching. IDs can be assigned before import. Minutes must be an integer from −1440 to 1440. Positive offsets move start and stop later. Null and zero remove the override. Success returns the new revision. Reload settings on HTTP 409.
+
+The grid, current and next listings and programme search all report adjusted Unix seconds. Use adjusted starts in search cursors. The original XMLTV records stay unchanged.
 
 Live titles in `GET /library` and `GET /home` may include a `guide` array with the current programme and the next scheduled one. Each contains `start`, `stop`, `title` and `description`. A future listing may appear without a current one.

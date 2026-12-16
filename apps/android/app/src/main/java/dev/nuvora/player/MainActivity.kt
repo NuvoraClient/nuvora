@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
                 is Screen.ConfirmPair, Screen.CheckingCode -> model.dismissReview()
                 is Screen.Importing -> model.cancelImport()
                 is Screen.Home -> if (model.standalone) model.exitLocal() else finish()
+                is Screen.GuideEditor -> model.cancelGuideEdit()
                 is Screen.GuideLookup -> model.leaveLookup()
                 is Screen.Timeline -> model.closeGuide()
                 Screen.Working -> if (model.inGuide) model.closeGuide() else finish()
@@ -115,6 +116,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Pairing -> state.previous.member.theme
             is Screen.Issuing -> state.previous.member.theme
             is Screen.Home -> state.member.theme
+            is Screen.GuideEditor -> state.guide.member.theme
             is Screen.GuideLookup -> state.guide.member.theme
             is Screen.Timeline -> state.member.theme
             is Screen.Library -> state.member.theme
@@ -129,6 +131,7 @@ class MainActivity : ComponentActivity() {
             is Screen.ConfirmPair -> screens.confirmPair(state)
             is Screen.Home -> screens.home(state, design)
             is Screen.Timeline -> screens.timeline(state, design)
+            is Screen.GuideEditor -> guideEditorView(design, state, model)
             is Screen.GuideLookup -> guideLookupView(design, state, model)
             is Screen.Library -> screens.library(state, design)
             is Screen.Devices -> screens.devices(state, design)

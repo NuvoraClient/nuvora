@@ -453,6 +453,36 @@ class ScreensTest {
     @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneProgrammeSearch() = checkLookup(false)
     @Test @Config(qualifiers="w960dp-h540dp-land-television") fun televisionProgrammeSearch() = checkLookup(true)
 
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneGuideEditor() = checkEditor(false)
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun televisionGuideEditor() = checkEditor(true)
+
+    private fun checkEditor(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val item = Title(11, "World News", "News", "live", 0.0, false)
+            val timeline = Screen.Timeline(member, Page(listOf(item), null), GuidePosition(playlist = 7))
+            val ids = GuidePage(listOf("news.local", "news.north", "news.south", "news.world"), true)
+            val editor = Screen.GuideEditor(timeline, item, GuideSettings(8, "news", "news.north", -60, ids))
+            val root = guideEditorView(Design(activity), editor, model) as ViewGroup
+            activity.setContentView(root)
+            shadowOf(Looper.getMainLooper()).idle()
+            val fields = root.descendants.filterIsInstance<EditText>().toList()
+            if (tv) assertTrue(fields.first().hasFocus())
+            capture(root, if (tv) "editor-tv" else "editor-phone")
+            val list = root.descendants.filterIsInstance<ListView>().single()
+            list.performItemClick(list.getChildAt(0), 0, 0)
+            assertEquals("news.local", editor.draft.channel)
+            fields.last().setText("-1500")
+            root.button("Save").performClick()
+            assertNotNull(fields.last().error)
+            root.button("Reset").performClick()
+            assertEquals("", editor.draft.channel)
+            assertEquals("0", editor.draft.minutes)
+            assertEquals(-60, editor.settings.minutes)
+        }
+    }
+
     private fun checkLookup(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

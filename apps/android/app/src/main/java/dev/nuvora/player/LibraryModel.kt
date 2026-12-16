@@ -28,6 +28,12 @@ sealed interface Screen {
         val playlistName: String? = null
     ) : Screen
     data class Timeline(val member: Member, val page: Page, val position: GuidePosition, val notice: Int? = null) : Screen
+    data class GuideEditor(
+        val guide: Timeline, val item: Title, val settings: GuideSettings,
+        val query: String = "", val cursors: List<String> = emptyList(),
+        val draft: GuideDraft = GuideDraft(settings.channel.orEmpty(), settings.minutes.toString()),
+        val browsing: Boolean = false
+    ) : Screen
     data class GuideLookup(
         val guide: Timeline,
         val query: String? = null,
@@ -345,6 +351,69 @@ class LibraryModel @JvmOverloads constructor(
         runAction(visible) { readGuidePage(api, position, visible.member) }
     }
 
+    fun editChannelGuide(item: Title) {
+        val guide = state.value as? Screen.Timeline ?: return
+        if (!guide.member.canImport || guide.position.playlist == null || item !in guide.page.items) return
+        loadEditor(guide, item)
+    }
+
+    fun findGuideIds(query: String) {
+        val editor = state.value as? Screen.GuideEditor ?: return
+        loadEditor(editor.guide, editor.item, editor, query.trim())
+    }
+
+    fun pageGuideIds(forward: Boolean) {
+        val editor = state.value as? Screen.GuideEditor ?: return
+        val ids = editor.settings.ids
+        val pages = when {
+            forward && ids.more && ids.items.isNotEmpty() -> editor.cursors + ids.items.last()
+            !forward && editor.cursors.isNotEmpty() -> editor.cursors.dropLast(1)
+            else -> return
+        }
+        loadEditor(editor.guide, editor.item, editor, editor.query, pages)
+    }
+
+    private fun loadEditor(guide: Screen.Timeline, item: Title, editor: Screen.GuideEditor? = null,
+                           query: String = "", cursors: List<String> = emptyList()) {
+        val api = source ?: return
+        val playlist = guide.position.playlist ?: return
+        runAction {
+            val settings = withContext(io) { api.guideSettings(playlist, item.id, query, cursors.lastOrNull()) }
+            when {
+                editor == null -> Screen.GuideEditor(guide, item, settings)
+                settings.revision != editor.settings.revision -> readGuidePage(api, guide.position)
+                    .copy(notice = R.string.guide_changed)
+                else -> editor.copy(settings = settings, query = query, cursors = cursors, browsing = true)
+            }
+        }
+    }
+
+    fun cancelGuideEdit() {
+        val editor = state.value as? Screen.GuideEditor ?: return
+        state.value = editor.guide
+    }
+
+    fun saveGuideEdit() {
+        val editor = state.value as? Screen.GuideEditor ?: return
+        val api = source ?: return
+        val playlist = editor.guide.position.playlist ?: return
+        val minutes = editor.draft.minutes.toIntOrNull()?.takeIf { it in -1440..1440 } ?: return
+        val channel = editor.draft.channel.trim().ifEmpty { null }
+        runAction {
+            val notice = try {
+                withContext(io) {
+                    if (!api.me().canImport) throw ServerError(403)
+                    api.saveGuideSettings(playlist, editor.item.id, editor.settings.revision, channel, minutes)
+                }
+                R.string.guide_saved
+            } catch (e: ServerError) {
+                if (e.status != 409) throw e
+                R.string.guide_changed
+            }
+            readGuidePage(api, editor.guide.position).copy(notice = notice)
+        }
+    }
+
     fun findProgramme() {
         val guide = state.value as? Screen.Timeline ?: return
         action?.cancel()
@@ -646,7 +715,8 @@ class LibraryModel @JvmOverloads constructor(
                 }
             }
             if (target.guide) {
-                fun guide(input: InputStream) = api.importGuide(requireNotNull(row), input, ::report) { job.ensureActive() }
+                fun guide(input: InputStream) = api.importGuide(requireNotNull(row), input, ::report,
+                    { job.ensureActive() }, target.keepUnmatched)
                 return@managePlaylists if (file != null) requireNotNull(file()).use(::guide)
                     else downloadPlaylist(requireNotNull(url), ::guide)
             }
@@ -870,7 +940,7 @@ class LibraryModel @JvmOverloads constructor(
         val api = client ?: return
         val visible = state.value
         if (checking) return
-        if (visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
+        if (visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
             visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream
         val playbackId = stream?.playbackId
@@ -892,6 +962,8 @@ class LibraryModel @JvmOverloads constructor(
                     is Screen.Library -> visible.copy(member = current)
                     is Screen.Timeline -> visible.copy(member = current)
                     is Screen.GuideLookup -> visible.copy(guide = visible.guide.copy(member = current))
+                    is Screen.GuideEditor -> if (current.canImport) visible.copy(guide = visible.guide.copy(member = current))
+                        else Screen.Problem(R.string.denied)
                     is Screen.Devices -> visible.copy(member = current)
                     is Screen.Provider -> if (current.canImport) visible else {
                         provider = null

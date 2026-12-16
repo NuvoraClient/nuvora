@@ -203,7 +203,9 @@ try {
           res.writeHead(200).end(
             gzipSync(`<tv>
           <programme channel="demo" start="${time(-30)} +0000" stop="${time(30)} +0000"><title>Evening news</title></programme>
-          <programme channel="demo" start="${time(30)} +0000" stop="${time(60)} +0000"><title>Weather</title></programme></tv>`),
+          <programme channel="demo" start="${time(30)} +0000" stop="${time(60)} +0000"><title>Weather</title></programme>
+          <programme channel="regional" start="${time(30)} +0000" stop="${time(90)} +0000"><title>Regional news</title></programme>
+          <programme channel="regional" start="${time(90)} +0000" stop="${time(120)} +0000"><title>Weather</title></programme></tv>`),
           );
         }
         return;

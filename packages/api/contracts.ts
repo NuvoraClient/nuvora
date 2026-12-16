@@ -74,6 +74,16 @@ export const deviceName = z.strictObject({ name: group.shape.name.nullable() });
 const upload = z.string().regex(/^[a-f0-9]{64}$/);
 export const createPlaylist = z.strictObject({ name: group.shape.name, upload });
 export const playlistRevision = z.strictObject({ revision: id.shape.id });
+export const guideImport = playlistRevision.extend({ keepUnmatched: z.boolean().optional() });
+export const guideTarget = id.extend({ media: id.shape.id });
+export const guideIds = z.strictObject({
+  after: guideScope.shape.group,
+  q: guideScope.shape.group,
+});
+export const guideEdit = playlistRevision.extend({
+  channel: z.string().min(1).max(256).nullable(),
+  minutes: z.int().min(-1440).max(1440),
+});
 export const changePlaylist = z.union([
   playlistRevision.extend({ name: group.shape.name, enabled: z.boolean() }),
   playlistRevision.extend({ upload }),

@@ -48,7 +48,17 @@ Only the importing device can resolve these channels. In connected mode update N
 
 Open **Playlists**, select a playlist with live channels and choose **Import TV guide**. Choose a UTF-8 XMLTV file (plain or gzip) or enter a direct HTTPS link. Connected libraries require server migration 14 and import permission.
 
-Open **Browse titles → Live TV** to see what’s on now and next. Select a channel for programme times and descriptions. The XMLTV `channel` must match the M3U `tvg-id` or Xtream EPG ID exactly. A guide with no matches leaves the previous schedule intact.
+Open **Browse titles → Live TV** to see what’s on now and next. Select a channel for programme times and descriptions. By default, the XMLTV `channel` must match the playlist’s channel ID or a manual assignment exactly. Without a match, the existing schedule stays intact.
+
+### Correct a channel or programme time
+
+1. Open **Playlists**, choose an enabled playlist, then **TV guide**. Open a channel’s details and choose **Edit channel guide**. You can edit channels without listings. This action is available in the playlist’s own guide with import permission.
+2. Select an imported XMLTV ID or enter one directly. Type part of an ID and use **Find IDs** to narrow the list. Clear the field to use the automatic ID. If you know the ID, you can save it before importing the guide.
+3. Enter a signed offset in minutes from −1440 to 1440. For a schedule running an hour late, use `-60`. Choose **Save**. **Reset** clears both fields to their defaults and takes effect when you save.
+
+When the correct ID is missing, import again with **Keep unmatched IDs** enabled. This saves the whole schedule, uses more storage and replaces the previous schedule even when no channels match. Manual assignments and offsets apply to one playlist and survive refreshes of the same stream. Connected corrections require server migration 16.
+
+### Browse and search the schedule
 
 Choose **TV guide** on Home for all enabled live channels, or open it from a playlist for just that source. On phones use the grid icon beside Search. Connected mode needs a server build with `GET /api/guide`. Browse with the D-pad or swipe across the schedule. Tap a listing to select it, then tap again or press OK for details. **Watch live** always tunes the live channel, including when you select an earlier or later listing. Back restores your selection.
 
@@ -58,7 +68,7 @@ Use **All groups** to pick a channel group. Choose the active group and then **A
 
 Search and group selection require Nuvora Server migration 15 in connected mode. Standalone Android upgrades its own database automatically. Both upgrades index existing schedules and may take extra time on the first launch.
 
-Import again to refresh. Each playlist has one guide. Android does not save guide URLs. Connected imports send programme information to your server, including listings it may discard as unmatched.
+Import again to refresh. Each playlist has one guide. Android does not save guide URLs. Connected imports send programme information to your server, including unmatched listings.
 
 ### Connected Android
 

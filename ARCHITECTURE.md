@@ -132,7 +132,7 @@ One live or movie category or series season becomes a named playlist. The adapte
 
 ## Stalker / MAG live channels
 
-Android uses the shared catalog and playlist screens with a separate [portal adapter](docs/providers.md#stalker--mag-live-tv). A new category import generates a random scope. The scope and numeric channel ID form a stable reference, encrypted in the existing address column. Refresh preserves the scope and rotates the content handle. A separate upload route limits these references to the portal flow. Server migration 14 and SQLite schema 3 remain current.
+Android uses the shared catalog and playlist screens with a separate [portal adapter](docs/providers.md#stalker--mag-live-tv). A new category import generates a random scope. The scope and numeric channel ID form a stable reference, encrypted in the existing address column. Refresh preserves the scope and rotates the content handle. A separate upload route limits these references to the portal flow. The portal adapter uses the existing playlist and media tables.
 
 Playback uses the normal visibility and reservation checks. Android verifies the playlist handle and reference against its encrypted registration, then obtains a fresh provider link. The server never contacts the portal. Channel commands come only from the registered endpoint during playback. The connected client renews the reservation before opening the resolved link so that a remote stop during lookup takes effect. Missing registrations and resolution failures release the reservation. Local playback uses the same resolver without a server session.
 
@@ -142,11 +142,19 @@ Android streams UTF-8 [XMLTV programme data](https://raw.githubusercontent.com/X
 
 SQLite schema 3 replaces a playlist’s listings in one transaction. Server migration 14 stages normalized rows in batches of 500, requires a final record count and checks permission and playlist revision again before publishing. Failed uploads discard staging rows. The next upload prunes abandoned rows after 30 minutes. Programme titles and descriptions are stored in plain text. No media address or guide link is needed for schedule lookup.
 
-The lookup key is playlist, exact live provider ID and start time. A playlist refresh keeps listings for matching IDs. Deleting a playlist removes its guide. For duplicate streams the full library follows playlist metadata precedence. Each library page retrieves the current and next listings. Android updates visible rows at programme boundaries.
+The lookup key is playlist, effective XMLTV ID and start time. A manual assignment takes precedence over the live provider ID. A playlist refresh keeps listings for matching IDs. Deleting a playlist removes its guide. For duplicate streams the full library follows playlist metadata precedence. Each library page retrieves the current and next listings. Android updates visible rows at programme boundaries.
 
 The Android guide reads 12 live channels and a three-hour interval from SQLite or the authenticated server. Both use ID cursors and the indexed playlist, channel and programme start key. Since imports reject durations over seven days, the query can bound the lookback while including programmes already in progress. A channel returns at most 48 listings per window. The server batches schedule reads across the page.
 
 A native canvas draws visible rows and time intervals below a fixed ruler and beside a fixed channel column. The model retains the selected media ID, instant, viewport and page cursors during playback. Page changes keep the current grid visible until the next read completes. The day picker uses local calendar dates across daylight saving changes. Guide playback uses the normal live stream and its existing device and session checks.
+
+## Channel guide corrections
+
+SQLite schema 5 and server migration 16 store the manual ID and signed offset by playlist and media ID. Replacing a playlist rebuilds memberships, then prunes corrections for removed or non-live streams. A stable stream URL or portal reference preserves its settings. Disabling a playlist hides its guide without losing settings. Edits advance the playlist revision and require import permission in connected mode.
+
+Normal XMLTV imports retain provider matches and explicitly assigned IDs. An optional full import keeps unmatched IDs for manual selection, even if none match. It has the same validation, size and transaction limits. The editor lists distinct IDs in pages of 50. It also accepts an ID before its first import.
+
+Offsets apply at read time. Current, next and grid lookups subtract the offset from query bounds so the stored start index stays usable. Displayed times and search results add the offset to both endpoints. Search ordering and pagination use the adjusted start.
 
 ## Guide search and channel groups
 

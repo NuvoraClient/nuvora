@@ -61,6 +61,8 @@ data class Title(val id: Int, val title: String, val group: String, val kind: St
     val canResume get() = kind == "vod" || kind == "episode"
     val canRestart get() = canResume && seconds > 0 && revision != null
 }
+data class GuideSettings(val revision: Int, val provider: String, val channel: String?, val minutes: Int,
+                         val ids: GuidePage<String>)
 data class Page(val items: List<Title>, val next: Int?, val previous: Int? = null)
 data class Shelves(val ongoing: List<Title>, val favorites: List<Title>, val recent: List<Title>,
                    val history: List<Title> = emptyList()) {
@@ -177,7 +179,10 @@ internal fun copyPlaylist(input: InputStream, output: OutputStream, limit: Int =
 // Only the shared library operations are available in standalone mode.
 interface LibrarySource {
     val origin: String?
-    fun importGuide(row: Playlist, input: InputStream, report: (Int) -> Unit, checkActive: () -> Unit): ImportSummary
+    fun importGuide(row: Playlist, input: InputStream, report: (Int) -> Unit, checkActive: () -> Unit,
+                    keepUnmatched: Boolean = false): ImportSummary
+    fun guideSettings(playlist: Int, media: Int, query: String = "", after: String? = null): GuideSettings
+    fun saveGuideSettings(playlist: Int, media: Int, revision: Int, channel: String?, minutes: Int)
     fun playlists(): List<Playlist>
     fun changePlaylist(previous: Playlist, name: String?, enabled: Boolean)
     fun publish(target: PlaylistTarget, input: InputStream, report: (Int) -> Unit, checkActive: () -> Unit): Published
@@ -330,8 +335,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     }
 
     override fun importGuide(row: Playlist, input: InputStream, report: (Int) -> Unit,
-                             checkActive: () -> Unit): ImportSummary {
-        val path = "playlists/${row.id}/guide?revision=${row.revision}"
+                             checkActive: () -> Unit, keepUnmatched: Boolean): ImportSummary {
+        val path = "playlists/${row.id}/guide?revision=${row.revision}&keepUnmatched=$keepUnmatched"
         val result = request(origin, path, "PUT", null, session) { output ->
             val writer = output.bufferedWriter()
             val count = readGuide(input, checkActive, report) { channel, programme ->
@@ -342,6 +347,21 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             writer.flush()
         }.json
         return ImportSummary(result.getInt("processed"), result.getInt("skipped"))
+    }
+
+    override fun guideSettings(playlist: Int, media: Int, query: String, after: String?): GuideSettings {
+        val cursor = after?.let { "&after=${encoded(it)}" }.orEmpty()
+        val data = call("playlists/$playlist/guide/$media?q=${encoded(query)}$cursor")
+        val ids = data.getJSONArray("ids")
+        require(ids.length() <= GUIDE_RESULTS)
+        return GuideSettings(data.getInt("revision"), data.getString("provider"),
+            if (data.isNull("channel")) null else data.getString("channel"), data.getInt("minutes"),
+            GuidePage(List(ids.length()) { ids.getString(it) }, data.getBoolean("more")))
+    }
+
+    override fun saveGuideSettings(playlist: Int, media: Int, revision: Int, channel: String?, minutes: Int) {
+        call("playlists/$playlist/guide/$media", "PUT", JSONObject().put("revision", revision)
+            .put("channel", channel ?: JSONObject.NULL).put("minutes", minutes))
     }
 
     override fun playlists(): List<Playlist> {

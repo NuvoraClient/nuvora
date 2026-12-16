@@ -507,6 +507,114 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   );
 
   await t.test(
+    "manual guide assignment and time corrections follow the live item in one playlist",
+    async () => {
+      const file = '#EXTINF:-1 tvg-id="auto",MapStation\nhttps://media.invalid/live/map';
+      async function stage(text = file) {
+        return (await api("POST", "playlist-uploads", 200, client, text)).json().upload;
+      }
+      const add = async (name: string) =>
+        (await api("POST", "playlists", 200, client, { name, upload: await stage() })).json().id;
+      const a = await add("Mapping"),
+        b = await add("Other");
+      const now = Math.floor(Date.now() / 1000);
+      const show = {
+        channel: "actual.id",
+        title: "Mapped",
+        start: now + 3300,
+        stop: now + 3900,
+        description: "Details",
+      };
+      const feed = `${JSON.stringify(show)}\n{"end":1}\n`;
+      const path = `playlists/${a}`;
+      const read = async (id: number) =>
+        (await api("GET", `library?playlist=${id}`, 200, client)).json().items[0];
+      const media = (await read(a)).id;
+      const settings = `${path}/guide/${media}`;
+      const edit = { revision: 2, channel: show.channel, minutes: -60 };
+      await api("PUT", `${path}/guide?revision=1`, 422, client, feed);
+      await api("PUT", `${path}/guide?revision=1&keepUnmatched=true`, 200, client, feed);
+      assert.equal((await read(a)).guide, undefined);
+      assert.deepEqual((await api("GET", `${settings}?q=ACT`, 200, client)).json(), {
+        revision: 2,
+        provider: "auto",
+        channel: null,
+        minutes: 0,
+        ids: ["actual.id"],
+        more: false,
+      });
+      assert.deepEqual(
+        (await api("GET", `${settings}?after=actual.id`, 200, client)).json().ids,
+        [],
+      );
+      await api("GET", settings, 404, owner);
+      await api("PUT", settings, 409, owner, edit);
+      for (const bad of [
+        { minutes: 1441 },
+        { minutes: -1441 },
+        { minutes: 1.5 },
+        { channel: " " },
+        { channel: "\0" },
+      ])
+        await api("PUT", settings, 400, client, { ...edit, ...bad });
+      assert.deepEqual((await api("PUT", settings, 200, client, edit)).json(), { revision: 3 });
+      await api("PUT", settings, 409, client, edit);
+      const corrected = {
+        title: show.title,
+        start: now - 300,
+        stop: now + 300,
+        description: "Details",
+      };
+      assert.deepEqual((await read(a)).guide, [corrected]);
+      assert.equal((await read(b)).guide, undefined);
+      const grid = async (start: number) =>
+        (await api("GET", `guide?playlist=${a}&start=${start}`, 200, client)).json().items[0].guide;
+      assert.deepEqual(await grid(now), [corrected]);
+      assert.deepEqual(await grid(corrected.stop), []);
+      assert.deepEqual((await api("GET", "guide/search?q=mapped", 200, client)).json().items, [
+        {
+          id: media,
+          channel: "MapStation",
+          title: show.title,
+          start: corrected.start,
+          stop: corrected.stop,
+        },
+      ]);
+      assert.deepEqual(
+        (
+          await api(
+            "GET",
+            `guide/search?q=mapped&afterStart=${corrected.start}&afterChannel=${media}`,
+            200,
+            client,
+          )
+        ).json().items,
+        [],
+      );
+      await api("PUT", `${path}/guide?revision=3`, 200, client, feed);
+      await api("PUT", path, 200, client, {
+        revision: 4,
+        upload: await stage(file.replace("auto", "new")),
+      });
+      assert.deepEqual((await read(a)).guide, [corrected]);
+      await api("PUT", settings, 200, client, { revision: 5, channel: null, minutes: 0 });
+      assert.equal((await read(a)).guide, undefined);
+      await api("PUT", settings, 200, client, { ...edit, revision: 6, minutes: 90 });
+      assert.equal((await read(a)).guide[0].start, show.start + 5400);
+      await api("PUT", path, 200, client, {
+        revision: 7,
+        upload: await stage(file.replace("/map", "/another")),
+      });
+      assert.deepEqual(
+        await db.query("SELECT media FROM guide_settings WHERE playlist=$1", [a]),
+        [],
+      );
+      await api("DELETE", path, 200, client, { revision: 8 });
+      await api("DELETE", `playlists/${b}`, 200, client, { revision: 1 });
+    },
+  );
+
+  await t.test(
     "portal references require an authorized upload and playback reservation",
     async () => {
       const ref = "nuvora-portal:1234567890abcdef1234567890abcdef:77";
@@ -624,6 +732,12 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     await api("PUT", policy, 200, owner, { canImport: false, disabled: false });
     await api("GET", "playlists", 403, client);
     await api("PUT", "playlists/1/guide?revision=1", 403, client, "test");
+    await api("GET", "playlists/1/guide/1", 403, client);
+    await api("PUT", "playlists/1/guide/1", 403, client, {
+      revision: 1,
+      channel: null,
+      minutes: 0,
+    });
     await api("POST", "portal-uploads", 403, client, "test");
     await api("POST", "playlist-uploads", 403, client, "https://media.invalid");
     await api("POST", "playlist", 403, client, playlist);

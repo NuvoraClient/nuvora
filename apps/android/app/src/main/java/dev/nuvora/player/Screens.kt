@@ -325,15 +325,22 @@ internal class Screens(
 
     private fun guideForm(state: Screen.Playlists, row: Playlist) = with(ui) {
         val link = input(R.string.guide_url, SECRET, 8192)
-        val target = PlaylistTarget(row.name, row, guide = true)
+        val keep = android.widget.CheckBox(context).apply {
+            setText(R.string.keep_unmatched)
+            setTextColor(textColor)
+            background = control()
+            minHeight = dp(48)
+        }
+        fun target() = PlaylistTarget(row.name, row, guide = true, keepUnmatched = keep.isChecked)
         val body = column().apply {
             setPadding(dp(20), dp(12), dp(20), dp(6))
             addView(text(context.getString(R.string.guide_help, row.name), 14))
             state.origin?.let { stack(text(context.getString(R.string.guide_destination, it), 14)) }
             stack(link)
+            stack(keep)
             stack(button(string(R.string.choose)) {
                 dismissDialog()
-                pick(target)
+                pick(target())
             })
         }
         AlertDialog.Builder(context).setTitle(R.string.import_guide).setView(scroll(body))
@@ -349,7 +356,7 @@ internal class Screens(
                 }
             link.text.clear()
             dialog.dismiss()
-            model.publishPlaylist(target, value)
+            model.publishPlaylist(target(), value)
         }
     }
 
@@ -525,7 +532,8 @@ internal class Screens(
                     select(index)
                 }.present()
         }) { item, time ->
-            val content = titleDetails(design, item, model, ::dismissDialog, time)
+            val content = titleDetails(design, item, model, ::dismissDialog, time,
+                editGuide = state.position.playlist != null && state.member.canImport)
             AlertDialog.Builder(context).setView(content).present()
         }
 

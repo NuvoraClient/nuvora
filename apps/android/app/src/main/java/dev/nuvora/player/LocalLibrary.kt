@@ -23,7 +23,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 4), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 5), LibrarySource {
     override val origin: String? = null
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -51,12 +51,21 @@ internal class LocalLibrary(
         createPlaylists(db)
         createGuide(db)
         indexGuide(db)
+        createGuideSettings(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createPlaylists(db)
         if (oldVersion < 3) createGuide(db)
         if (oldVersion < 4) indexGuide(db)
+        if (oldVersion < 5) createGuideSettings(db)
+    }
+
+    private fun createGuideSettings(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE guide_settings(playlist INTEGER NOT NULL, media INTEGER NOT NULL,
+            channel TEXT, minutes INTEGER NOT NULL CHECK(minutes BETWEEN -1440 AND 1440),
+            PRIMARY KEY(playlist,media))""")
+        db.execSQL("CREATE INDEX manual_channels ON guide_settings(playlist,channel) WHERE channel IS NOT NULL")
     }
 
     private fun indexGuide(db: SQLiteDatabase) {
@@ -226,6 +235,7 @@ internal class LocalLibrary(
             if (name == null) {
                 execSQL("DELETE FROM playlist_items WHERE playlist=?", arrayOf(previous.id))
                 execSQL("DELETE FROM programmes WHERE playlist=?", arrayOf(previous.id))
+                execSQL("DELETE FROM guide_settings WHERE playlist=?", arrayOf(previous.id))
                 execSQL("DELETE FROM playlists WHERE id=?", arrayOf(previous.id))
             } else {
                 execSQL("UPDATE playlists SET name=?,enabled=? WHERE id=?",
@@ -252,6 +262,9 @@ internal class LocalLibrary(
         }
         // Each batch joins this outer transaction. A late read or parse failure rolls back the replacement.
         val result = ingest(input, id, report, checkActive, target.portal)
+        execSQL("""DELETE FROM guide_settings WHERE playlist=? AND NOT EXISTS(
+            SELECT 1 FROM playlist_items i WHERE i.playlist=guide_settings.playlist
+            AND i.media=guide_settings.media AND i.kind='live')""", arrayOf(id))
         execSQL("INSERT OR IGNORE INTO affected SELECT media FROM playlist_items WHERE playlist=?", arrayOf(id))
         reconcile()
         checkActive()
@@ -259,7 +272,7 @@ internal class LocalLibrary(
     }
 
     override fun importGuide(row: Playlist, input: InputStream, report: (Int) -> Unit,
-                             checkActive: () -> Unit): ImportSummary = writableDatabase.transaction {
+                             checkActive: () -> Unit, keepUnmatched: Boolean): ImportSummary = writableDatabase.transaction {
         val id = row.id.toString()
         val updated = update("playlists", ContentValues().apply { put("revision", row.revision + 1) },
             "id=? AND revision=?", arrayOf(id, row.revision.toString()))
@@ -267,9 +280,11 @@ internal class LocalLibrary(
         delete("programmes", "playlist=?", arrayOf(id))
         var saved = 0
         val total = compileStatement("""INSERT OR IGNORE INTO programmes
-            SELECT ?1,?2,?3,?4,?5,?6 WHERE EXISTS(SELECT 1 FROM playlist_items
-                WHERE playlist=?1 AND provider=?2 AND kind='live')""").use { insert ->
+            SELECT ?1,?2,?3,?4,?5,?6 WHERE ?7 OR EXISTS(SELECT 1 FROM playlist_items
+                WHERE playlist=?1 AND provider=?2 AND kind='live') OR EXISTS(
+                SELECT 1 FROM guide_settings WHERE playlist=?1 AND channel=?2)""").use { insert ->
             insert.bindLong(1, row.id.toLong())
+            insert.bindLong(7, if (keepUnmatched) 1L else 0L)
             readGuide(input, checkActive, report) { channel, show ->
                 insert.bindString(2, channel)
                 insert.bindLong(3, show.start)
@@ -284,29 +299,69 @@ internal class LocalLibrary(
         ImportSummary(saved, total - saved)
     }
 
+    override fun guideSettings(playlist: Int, media: Int, query: String, after: String?): GuideSettings {
+        val db = readableDatabase
+        val sql = """SELECT p.revision,i.provider,s.channel,coalesce(s.minutes,0)
+            FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+            LEFT JOIN guide_settings s ON s.playlist=i.playlist AND s.media=i.media
+            WHERE i.playlist=? AND i.media=? AND p.enabled=1 AND i.kind='live'"""
+        val settings = db.rawQuery(sql, arrayOf(playlist.toString(), media.toString())).use {
+            if (!it.moveToFirst()) throw ServerError(404)
+            GuideSettings(it.getInt(0), it.getString(1), it.getString(2), it.getInt(3), GuidePage())
+        }
+        val ids = db.rawQuery("""SELECT DISTINCT channel FROM programmes WHERE playlist=? AND channel>?
+            AND instr(lower(channel),lower(?))>0 ORDER BY channel LIMIT ${GUIDE_RESULTS + 1}""",
+            arrayOf(playlist.toString(), after.orEmpty(), query)).use { rows ->
+            buildList { while (rows.moveToNext()) add(rows.getString(0)) }
+        }
+        return settings.copy(ids = GuidePage(ids.take(GUIDE_RESULTS), ids.size > GUIDE_RESULTS))
+    }
+
+    override fun saveGuideSettings(playlist: Int, media: Int, revision: Int, channel: String?, minutes: Int) {
+        require(minutes in -1440..1440 && (channel == null ||
+            (channel.isNotBlank() && channel.length <= 256 && '\u0000' !in channel)))
+        writableDatabase.transaction {
+            val changed = update("playlists", ContentValues().apply { put("revision", revision + 1) },
+                """id=? AND revision=? AND enabled=1 AND EXISTS(SELECT 1 FROM playlist_items i
+                    WHERE i.playlist=playlists.id AND i.media=? AND i.kind='live')""",
+                arrayOf(playlist.toString(), revision.toString(), media.toString()))
+            if (changed != 1) throw ServerError(409)
+            if (channel == null && minutes == 0) {
+                delete("guide_settings", "playlist=? AND media=?", arrayOf(playlist.toString(), media.toString()))
+            } else {
+                execSQL("INSERT OR REPLACE INTO guide_settings(playlist,media,channel,minutes) VALUES(?,?,?,?)",
+                    arrayOf(playlist, media, channel, minutes))
+            }
+        }
+    }
+
     private fun guide(media: Int, playlist: String?, now: Long, window: Long?): List<Programme> {
         val args = mutableListOf(media.toString())
         val scope = if (playlist == null) "" else "AND p.id=?".also { args.add(playlist) }
         val schedule = if (window == null) {
             repeat(3) { args.add(now.toString()) }
-            """SELECT * FROM (SELECT * FROM schedule WHERE starts<=? AND ends>? ORDER BY starts DESC LIMIT 1)
-               UNION ALL SELECT * FROM (SELECT * FROM schedule WHERE starts>? ORDER BY starts LIMIT 1)"""
+            """SELECT * FROM (SELECT * FROM schedule WHERE starts<=?-delta AND ends>?-delta ORDER BY starts DESC LIMIT 1)
+               UNION ALL SELECT * FROM (SELECT * FROM schedule WHERE starts>?-delta ORDER BY starts LIMIT 1)"""
         } else {
             args.add((window - 604800).toString())
             args.add((window + GUIDE_WINDOW).toString())
             args.add(window.toString())
-            "SELECT * FROM schedule WHERE starts>? AND starts<? AND ends>? ORDER BY starts LIMIT $GUIDE_SHOWS"
+            "SELECT * FROM schedule WHERE starts>?-delta AND starts<?-delta AND ends>?-delta ORDER BY starts LIMIT $GUIDE_SHOWS"
         }
         return readableDatabase.rawQuery("""WITH source AS (
-            SELECT i.playlist,i.provider FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+            SELECT i.playlist,coalesce(x.channel,i.provider) AS provider,coalesce(x.minutes,0)*60 AS delta
+            FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+            LEFT JOIN guide_settings x ON x.playlist=i.playlist AND x.media=i.media
             WHERE i.media=? AND p.enabled=1 AND i.kind='live' $scope ORDER BY p.quick DESC,p.id LIMIT 1
         ), schedule AS (
-            SELECT starts,ends,title,description FROM programmes g JOIN source s
+            SELECT starts,ends,title,description,delta FROM programmes g JOIN source s
             ON g.playlist=s.playlist AND g.channel=s.provider
-        ) $schedule""",
-            args.toTypedArray()).use { rows ->
+        ) $schedule""", args.toTypedArray()).use { rows ->
             buildList {
-                while (rows.moveToNext()) add(Programme(rows.getLong(0), rows.getLong(1), rows.getString(2), rows.getString(3)))
+                while (rows.moveToNext()) {
+                    val delta = rows.getLong(4)
+                    add(Programme(rows.getLong(0) + delta, rows.getLong(1) + delta, rows.getString(2), rows.getString(3)))
+                }
             }
         }
     }
@@ -383,16 +438,21 @@ internal class LocalLibrary(
             WHERE a.media=m.id AND a.kind='live' AND b.enabled=1 ORDER BY b.quick DESC,b.id LIMIT 1)"""
         val favorites = if (request.favorites) "AND m.favorite=1" else ""
         val group = if (request.group == null) "" else "AND $labels.category=?"
-        val cursor = if (after == null) "" else "AND (g.starts>? OR (g.starts=? AND m.id>?))"
+        val start = "(g.starts+coalesce(s.minutes,0)*60)"
+        val cursor = if (after == null) "" else "AND ($start>CAST(? AS INTEGER) OR ($start=CAST(? AS INTEGER) AND m.id>?))"
         val args = listOfNotNull(tokens, request.playlist?.toString(), request.group,
             after?.start?.toString(), after?.start?.toString(), after?.channel?.toString())
-        val sql = """SELECT m.id,$labels.title,g.starts,g.ends,g.title FROM programme_search
+        // Arithmetic expressions have no SQLite column affinity. Compare numeric cursor values explicitly.
+        val sql = """SELECT m.id,$labels.title,$start,g.ends+coalesce(s.minutes,0)*60,g.title FROM programme_search
             JOIN programmes g ON g.rowid=programme_search.docid
-            JOIN playlist_items i ON i.playlist=g.playlist AND i.provider=g.channel
+            JOIN playlist_items i ON i.playlist=g.playlist AND i.media IN (
+                SELECT media FROM playlist_items WHERE playlist=g.playlist AND provider=g.channel AND kind='live'
+                UNION ALL SELECT media FROM guide_settings WHERE playlist=g.playlist AND channel=g.channel)
+            LEFT JOIN guide_settings s ON s.playlist=i.playlist AND s.media=i.media
             JOIN playlists p ON p.id=i.playlist JOIN media m ON m.id=i.media
             WHERE programme_search MATCH ? AND p.enabled=1 AND i.kind='live' AND m.visible=1
-              AND $source $favorites $group $cursor
-            ORDER BY g.starts,m.id LIMIT ${GUIDE_RESULTS + 1}"""
+              AND coalesce(s.channel,i.provider)=g.channel AND $source $favorites $group $cursor
+            ORDER BY $start,m.id LIMIT ${GUIDE_RESULTS + 1}"""
         return readableDatabase.rawQuery(sql, args.toTypedArray()).use { rows ->
             val hits = buildList {
                 while (rows.moveToNext()) add(ProgrammeHit(rows.getInt(0), rows.getString(1),

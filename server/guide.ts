@@ -71,6 +71,7 @@ export async function publishGuide(
   id: number,
   revision: number,
   stream: AsyncIterable<Buffer>,
+  keepUnmatched = false,
 ) {
   const params = [id, owner, revision];
   const condition = "id=$1 AND owner=$2 AND revision=$3";
@@ -111,11 +112,12 @@ export async function publishGuide(
         `WITH inserted AS (
         INSERT INTO programmes(playlist,channel,starts,ends,title,description)
         SELECT $1,s.channel,s.starts,s.ends,s.title,s.description FROM guide_stage s
-        WHERE s.upload=$2 AND EXISTS(SELECT 1 FROM playlist_items i
+        WHERE s.upload=$2 AND ($3::boolean OR EXISTS(SELECT 1 FROM playlist_items i
           WHERE i.playlist=$1 AND i.kind='live' AND i.provider=s.channel)
+          OR EXISTS(SELECT 1 FROM guide_settings x WHERE x.playlist=$1 AND x.channel=s.channel))
         RETURNING 1)
         SELECT count(*)::int AS processed FROM inserted`,
-        [id, upload],
+        [id, upload, keepUnmatched],
       );
       if (!saved?.processed) throw new Failure(422, "No matching guide entries");
       return { processed: saved.processed, skipped: total - saved.processed };
@@ -125,7 +127,70 @@ export async function publishGuide(
   }
 }
 
+type GuideTarget = z.infer<typeof contract.guideTarget>;
+
+export async function guideSettings(
+  db: Database,
+  owner: number,
+  target: GuideTarget,
+  options: z.infer<typeof contract.guideIds>,
+) {
+  const [settings] = await db.query(
+    `
+    SELECT p.revision,i.provider,s.channel,coalesce(s.minutes,0) AS minutes
+    FROM playlists p JOIN playlist_items i ON i.playlist=p.id
+    LEFT JOIN guide_settings s ON s.playlist=i.playlist AND s.media=i.media
+    WHERE p.id=$1 AND p.owner=$2 AND p.enabled AND i.media=$3 AND i.kind='live'`,
+    [target.id, owner, target.media],
+  );
+  if (!settings) throw new Failure(404, "Live channel not found");
+  const rows = await db.query<{ channel: string }>(
+    `
+    SELECT DISTINCT g.channel FROM programmes g JOIN playlists p ON p.id=g.playlist
+    WHERE p.id=$1 AND p.owner=$2 AND p.enabled AND g.channel>$3
+      AND strpos(lower(g.channel),lower($4))>0
+    ORDER BY g.channel LIMIT 51`,
+    [target.id, owner, options.after ?? "", options.q ?? ""],
+  );
+  return { ...settings, ids: rows.slice(0, 50).map((r) => r.channel), more: rows.length > 50 };
+}
+
+export async function saveGuideSettings(
+  db: Database,
+  owner: number,
+  target: GuideTarget,
+  edit: z.infer<typeof contract.guideEdit>,
+) {
+  if (
+    edit.channel !== null &&
+    (!edit.channel.trim() || !edit.channel.isWellFormed() || edit.channel.includes("\0"))
+  )
+    throw new Failure(400, "Invalid guide channel ID");
+  return db.transaction(async (q) => {
+    await lockLibrary(q, owner);
+    const [updated] = await q(
+      `UPDATE playlists p SET revision=revision+1
+      WHERE p.id=$1 AND p.owner=$2 AND p.enabled AND p.revision=$3 AND EXISTS(
+      SELECT 1 FROM playlist_items i WHERE i.playlist=p.id AND i.media=$4 AND i.kind='live')
+      RETURNING revision`,
+      [target.id, owner, edit.revision, target.media],
+    );
+    if (!updated) throw new Failure(409, "Review the channel again");
+    const keys = [target.id, target.media];
+    if (edit.channel === null && edit.minutes === 0)
+      await q("DELETE FROM guide_settings WHERE playlist=$1 AND media=$2", keys);
+    else
+      await q(
+        `INSERT INTO guide_settings(playlist,media,channel,minutes) VALUES($1,$2,$3,$4)
+      ON CONFLICT(playlist,media) DO UPDATE SET channel=excluded.channel,minutes=excluded.minutes`,
+        [...keys, edit.channel, edit.minutes],
+      );
+    return updated;
+  });
+}
+
 type Listing = Omit<z.infer<typeof programme>, "channel">;
+
 export type GuideItem = { id: number; kind: string; guide?: Listing[] };
 // Match one enabled source per live channel. A shared stream can have different
 // identifiers in each playlist. Read the entire visible page in one query.
@@ -143,24 +208,26 @@ export async function attachGuide(
   const schedule =
     start === undefined
       ? `
-      (SELECT starts AS start,ends AS stop,title,description FROM programmes
-        WHERE playlist=c.playlist AND channel=c.provider AND starts BETWEEN $4::bigint-604800 AND $4 AND ends>$4
+      (SELECT starts+c.delta AS start,ends+c.delta AS stop,title,description FROM programmes
+        WHERE playlist=c.playlist AND channel=c.provider AND starts BETWEEN c.instant-604800 AND c.instant AND ends>c.instant
         ORDER BY starts DESC LIMIT 1)
       UNION ALL
-      (SELECT starts,ends,title,description FROM programmes
-        WHERE playlist=c.playlist AND channel=c.provider AND starts>$4
+      (SELECT starts+c.delta,ends+c.delta,title,description FROM programmes
+        WHERE playlist=c.playlist AND channel=c.provider AND starts>c.instant
         ORDER BY starts LIMIT 1)
 `
       : `
-      SELECT starts AS start,ends AS stop,title,description FROM programmes
+      SELECT starts+c.delta AS start,ends+c.delta AS stop,title,description FROM programmes
       WHERE playlist=c.playlist AND channel=c.provider
-        AND starts>$4::bigint-604800 AND starts<$4::bigint+10800 AND ends>$4
+        AND starts>c.instant-604800 AND starts<c.instant+10800 AND ends>c.instant
       ORDER BY starts LIMIT 48`;
   const rows = await db.query<{ media: number; guide: Listing[] }>(
     `
     WITH channels AS (
-      SELECT DISTINCT ON(i.media) i.media,i.playlist,i.provider
+      SELECT DISTINCT ON(i.media) i.media,i.playlist,coalesce(s.channel,i.provider) AS provider,
+        coalesce(s.minutes,0)*60 AS delta,$4::bigint-coalesce(s.minutes,0)*60 AS instant
       FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+      LEFT JOIN guide_settings s ON s.playlist=i.playlist AND s.media=i.media
       WHERE p.owner=$1 AND p.enabled AND i.media=ANY($2::int[]) AND i.kind='live'
         AND ($3::int IS NULL OR p.id=$3)
       ORDER BY i.media,p.quick DESC,p.id
@@ -219,7 +286,7 @@ export async function searchGuide(
   const after =
     scope.afterStart === undefined
       ? ""
-      : `AND (g.starts,c.id)>($${values.push(scope.afterStart)}::bigint,$${values.push(scope.afterChannel)}::int)`;
+      : `AND (g.starts+c.delta,c.id)>($${values.push(scope.afterStart)}::bigint,$${values.push(scope.afterChannel)}::int)`;
   // Before ANALYZE catches up, the planner can estimate one channel and
   // repeat the entire title index scan for every channel. Prefer a hash or
   // merge join for this read only. The setting expires with the transaction.
@@ -228,17 +295,19 @@ export async function searchGuide(
     return query(
       `
     WITH channels AS (
-      SELECT DISTINCT ON (m.id) m.id,${labels}.title AS channel,i.playlist,i.provider
+      SELECT DISTINCT ON (m.id) m.id,${labels}.title AS channel,i.playlist,
+        coalesce(s.channel,i.provider) AS provider,coalesce(s.minutes,0)*60 AS delta
       FROM playlist_items i JOIN playlists p ON p.id=i.playlist
       JOIN media m ON m.id=i.media AND m.owner=p.owner
+      LEFT JOIN guide_settings s ON s.playlist=i.playlist AND s.media=i.media
       WHERE p.owner=$1 AND p.enabled AND m.visible AND i.kind='live'
         AND ${source} ${scope.favorites ? "AND m.favorite" : ""} ${group}
       ORDER BY m.id,p.quick DESC,p.id
     )
-    SELECT c.id,c.channel,g.title,g.starts::float8 AS start,g.ends::float8 AS stop
+    SELECT c.id,c.channel,g.title,(g.starts+c.delta)::float8 AS start,(g.ends+c.delta)::float8 AS stop
     FROM programmes g JOIN channels c ON c.playlist=g.playlist AND c.provider=g.channel
     WHERE to_tsvector('simple',g.title) @@ to_tsquery('simple',$2) ${after}
-    ORDER BY g.starts,c.id LIMIT 51`,
+    ORDER BY g.starts+c.delta,c.id LIMIT 51`,
       values,
     );
   });

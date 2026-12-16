@@ -180,8 +180,8 @@ class TvSmoke : Instrumentation() {
         }
 
         val row = (model.screen.value as Screen.Playlists).rows.first()
-        ui { model.publishPlaylist(PlaylistTarget(row.name, row, guide = true), "$origin/guide.xml.gz") }
-        await("gzip guide import") { (model.screen.value as? Screen.Playlists)?.result?.processed == 2 }
+        ui { model.publishPlaylist(PlaylistTarget(row.name, row, guide = true, keepUnmatched = true), "$origin/guide.xml.gz") }
+        await("gzip guide import") { (model.screen.value as? Screen.Playlists)?.result?.processed == 4 }
         val saved = (model.screen.value as Screen.Playlists).rows.first()
         ui { model.openPlaylist(saved) }
         await("current and next programmes") {
@@ -212,13 +212,34 @@ class TvSmoke : Instrumentation() {
         await("guide moves to next programme") { selected("Weather") }
         key(KeyEvent.KEYCODE_DPAD_LEFT)
         await("guide moves back") { selected("Evening news") }
+        val originalStart = (model.screen.value as Screen.Timeline).page.items.single().guide.first().start
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("channel details for mapping") { !activity.hasWindowFocus() }
+        repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("guide editor") { model.screen.value is Screen.GuideEditor && activity.currentFocus is EditText }
+        enter("reg")
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        select(R.string.guide_id_find)
+        await("filtered guide IDs") { (activity.currentFocus as? ListView)?.count == 1 }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("guide offset input") {
+            (model.screen.value as? Screen.GuideEditor)?.draft?.channel == "regional" && activity.currentFocus is EditText
+        }
+        enter("-60")
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        select(R.string.guide_save)
+        await("manual ID and offset applied") {
+            selected("Regional news") &&
+                (model.screen.value as Screen.Timeline).page.items.single().guide.first().start == originalStart
+        }
         key(KeyEvent.KEYCODE_DPAD_UP)
         repeat(3) { key(KeyEvent.KEYCODE_DPAD_RIGHT) }
         select(R.string.all_groups)
         await("channel group picker") { activity.currentFocus is ListView }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("group-scoped timeline") {
-            selected("Evening news") && (model.screen.value as Screen.Timeline).position.group == "News"
+            selected("Regional news") && (model.screen.value as Screen.Timeline).position.group == "News"
         }
         key(KeyEvent.KEYCODE_DPAD_UP)
         repeat(4) { key(KeyEvent.KEYCODE_DPAD_RIGHT) }
@@ -247,7 +268,9 @@ class TvSmoke : Instrumentation() {
         }
         key(KeyEvent.KEYCODE_BACK)
         await("back to sources") { model.screen.value is Screen.Playlists }
-        ui { model.changePlaylist(saved, null, false) }
+        val updated = (model.screen.value as Screen.Playlists).rows.first { it.id == saved.id }
+        check(updated.revision == saved.revision + 1)
+        ui { model.changePlaylist(updated, null, false) }
         await("guide removed") { (model.screen.value as? Screen.Playlists)?.rows?.size == 1 }
     }
 

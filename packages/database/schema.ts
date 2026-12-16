@@ -149,4 +149,11 @@ CREATE INDEX guide_expiry ON guide_stage(expires);`,
   `CREATE INDEX programme_titles ON programmes USING gin(to_tsvector('simple',title));
 CREATE INDEX guide_groups ON media(owner,category,id) WHERE visible AND kind='live';
 CREATE INDEX source_groups ON playlist_items(playlist,category,media) WHERE kind='live';`,
+  `CREATE TABLE guide_settings(
+ playlist integer NOT NULL REFERENCES playlists ON DELETE CASCADE,
+ media integer NOT NULL REFERENCES media ON DELETE CASCADE,
+ channel text, minutes integer NOT NULL CHECK(minutes BETWEEN -1440 AND 1440),
+ PRIMARY KEY(playlist,media)
+);
+CREATE INDEX manual_channels ON guide_settings(playlist,channel) WHERE channel IS NOT NULL;`,
 ];

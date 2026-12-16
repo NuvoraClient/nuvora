@@ -3,7 +3,7 @@ import type { Account } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { Failure } from "./failure.ts";
-import { publishGuide } from "./guide.ts";
+import { guideSettings, publishGuide, saveGuideSettings } from "./guide.ts";
 import { ingest, lockLibrary } from "./library.ts";
 import { token } from "./security.ts";
 
@@ -54,6 +54,11 @@ async function publish(q: Query, owner: number, id: number, upload: string) {
   );
   await q(
     "INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1 ON CONFLICT DO NOTHING",
+    [id],
+  );
+  await q(
+    `DELETE FROM guide_settings s WHERE s.playlist=$1 AND NOT EXISTS(
+    SELECT 1 FROM playlist_items i WHERE i.playlist=s.playlist AND i.media=s.media AND i.kind='live')`,
     [id],
   );
   await q("DELETE FROM playlist_uploads WHERE token=$1 AND owner=$2", [upload, owner]);
@@ -131,19 +136,51 @@ export function registerPlaylists(
     {
       schema: {
         params,
-        querystring: contract.schema(contract.playlistRevision),
+        querystring: contract.schema(contract.guideImport),
         consumes: ["text/plain"],
       },
     },
+    async (req) => {
+      const account = await owner(req);
+      const options = contract.guideImport.parse(req.query);
+      return publishGuide(
+        db,
+        account,
+        contract.id.parse(req.params).id,
+        options.revision,
+        limitedPlaylist(req),
+        options.keepUnmatched,
+      );
+    },
+  );
+  const target = contract.schema(contract.guideTarget);
+  app.get(
+    "/api/playlists/:id/guide/:media",
+    {
+      schema: { params: target, querystring: contract.schema(contract.guideIds) },
+    },
     async (req) =>
-      publishGuide(
+      guideSettings(
         db,
         await owner(req),
-        contract.id.parse(req.params).id,
-        contract.playlistRevision.parse(req.query).revision,
-        limitedPlaylist(req),
+        contract.guideTarget.parse(req.params),
+        contract.guideIds.parse(req.query),
       ),
   );
+  app.put(
+    "/api/playlists/:id/guide/:media",
+    {
+      schema: { params: target, body: contract.schema(contract.guideEdit) },
+    },
+    async (req) =>
+      saveGuideSettings(
+        db,
+        await owner(req),
+        contract.guideTarget.parse(req.params),
+        contract.guideEdit.parse(req.body),
+      ),
+  );
+
   // A truncated client download must never replace a good playlist. Publishing
   // requires a second, authenticated request after Android reaches EOF.
   async function stage(req: FastifyRequest, portal: boolean) {

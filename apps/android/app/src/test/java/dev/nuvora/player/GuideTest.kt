@@ -116,6 +116,7 @@ https://media.invalid/live/$number"""
             val sql = db.writableDatabase
             sql.execSQL("DROP TRIGGER add_programme")
             sql.execSQL("DROP TRIGGER remove_programme")
+            sql.execSQL("DROP TABLE guide_settings")
             sql.execSQL("DROP TABLE programme_search")
             sql.execSQL("DROP INDEX source_groups")
             sql.execSQL("DROP INDEX guide_groups")
@@ -128,6 +129,79 @@ https://media.invalid/live/$number"""
             assertTrue(db.searchGuide(scope, "fore", null).items.isEmpty())
             assertEquals("Travel", db.searchGuide(scope, "travel", null).items.single().show.title)
             assertTrue(db.searchGuide(scope, "\"*", null).items.isEmpty())
+        }
+    }
+
+    @Test fun manualGuideAndOffsetSurviveRefreshWithoutChangingOtherPlaylists() {
+        val alternate = fixtureGuide("regional", now + 3600)
+        library().use { db ->
+            db.publish(PlaylistTarget("First"), m3u.byteInputStream(), {}, {})
+            val list = db.playlists().single()
+            db.publish(PlaylistTarget("Second"), m3u.byteInputStream(), {}, {})
+            val media = db.library(Filter()).items.single().id
+            assertThrows(InvalidGuide::class.java) { db.importGuide(list, alternate.inputStream(), {}, {}) }
+            assertEquals(ImportSummary(3, 0), db.importGuide(list, alternate.inputStream(), {}, {}, true))
+            val editor = db.guideSettings(list.id, media, "REG")
+            assertEquals("one", editor.provider)
+            assertEquals(listOf("regional"), editor.ids.items)
+            assertNull(editor.channel)
+            assertTrue(db.guideSettings(list.id, media, "", "regional").ids.items.isEmpty())
+            assertThrows(IllegalArgumentException::class.java) {
+                db.saveGuideSettings(list.id, media, editor.revision, "regional", 1441)
+            }
+            db.saveGuideSettings(list.id, media, editor.revision, "regional", -60)
+            assertThrows(ServerError::class.java) {
+                db.saveGuideSettings(list.id, media, editor.revision, null, 0)
+            }
+            val scope = GuideRequest(now, playlist = list.id)
+            val shows = db.timeline(scope).items.single().guide
+            assertEquals(now - 60, shows.first().start)
+            assertEquals(now + 60, shows.first().stop)
+            assertEquals(shows, db.home().recent.single().guide)
+            assertEquals(shows, db.library(Filter()).items.single().guide)
+            assertEquals("Forecast", db.timeline(scope.copy(start = now + 60)).items.single().guide.single().title)
+            val hit = db.searchGuide(scope, "News", null).items.single()
+            assertEquals(now - 60, hit.show.start)
+            assertTrue(db.searchGuide(scope, "News", hit.cursor).items.isEmpty())
+            val second = scope.copy(playlist = db.playlists().first().id)
+            assertTrue(db.timeline(second).items.single().guide.isEmpty())
+            assertTrue(db.searchGuide(second, "news", null).items.isEmpty())
+            assertEquals(2, db.importGuide(db.playlists().last(), alternate.inputStream(), {}, {}).processed)
+            db.publish(PlaylistTarget("First", db.playlists().last()),
+                m3u.replace("one", "updated").byteInputStream(), {}, {})
+        }
+        library().use { db ->
+            val list = db.playlists().last()
+            val item = db.library(Filter()).items.single()
+            assertEquals(now - 60, item.guide.first().start)
+            val saved = db.guideSettings(list.id, item.id)
+            assertEquals("updated", saved.provider)
+            assertEquals("regional", saved.channel)
+            assertEquals(-60, saved.minutes)
+            db.saveGuideSettings(list.id, item.id, list.revision, null, 0)
+            assertTrue(db.library(Filter()).items.single().guide.isEmpty())
+            assertTrue(db.searchGuide(GuideRequest(now), "News", null).items.isEmpty())
+            db.saveGuideSettings(list.id, item.id, list.revision + 1, "regional", 90)
+            assertEquals(now + 9000 - 60, db.library(Filter()).items.single().guide.single().start)
+            db.publish(PlaylistTarget(list.name, db.playlists().last()),
+                m3u.replace("/1", "/2").byteInputStream(), {}, {})
+            db.readableDatabase.rawQuery("SELECT * FROM guide_settings", null).use { assertEquals(0, it.count) }
+        }
+    }
+
+    @Test fun pendingAssignmentMatchesFirstImportAndOffsetCanUseAutomaticId() {
+        library().use { db ->
+            db.importPlaylist(m3u.byteInputStream(), {}, {})
+            val list = db.playlists().single()
+            val id = db.library(Filter()).items.single().id
+            db.saveGuideSettings(list.id, id, list.revision, "alias", 0)
+            db.importGuide(db.playlists().single(), fixtureGuide("alias", now).inputStream(), {}, {})
+            assertEquals(now - 60, db.home().recent.single().guide.first().start)
+            db.saveGuideSettings(list.id, id, db.playlists().single().revision, null, 60)
+            db.importGuide(db.playlists().single(), fixtureGuide("one", now - 3600).inputStream(), {}, {})
+            assertEquals(now - 60, db.home().recent.single().guide.first().start)
+            db.changePlaylist(db.playlists().single(), null, false)
+            db.readableDatabase.rawQuery("SELECT * FROM guide_settings", null).use { assertEquals(0, it.count) }
         }
     }
 
@@ -159,6 +233,7 @@ https://media.invalid/live/$number"""
     @Test fun schemaTwoUpgradePreservesPlaylistsAndAllowsGuideImport() {
         library().use { db ->
             db.importPlaylist(m3u.byteInputStream(), {}, {})
+            db.writableDatabase.execSQL("DROP TABLE guide_settings")
             db.writableDatabase.execSQL("DROP TABLE programme_search")
             db.writableDatabase.execSQL("DROP INDEX source_groups")
             db.writableDatabase.execSQL("DROP INDEX guide_groups")
@@ -254,7 +329,7 @@ https://media.invalid/live/$number"""
                 assertThrows(Exception::class.java) { db.importGuide(row, bad.byteInputStream(), {}, {}) }
             }
             assertThrows(Exception::class.java) { db.importGuide(row, guide.copyOf(guide.size - 6).inputStream(), {}, {}) }
-            assertThrows(CancellationException::class.java) { db.importGuide(row, guide.inputStream(), {}) { throw CancellationException() } }
+            assertThrows(CancellationException::class.java) { db.importGuide(row, guide.inputStream(), {}, { throw CancellationException() }) }
             assertThrows(PlaylistTooLarge::class.java) { readGuide(guide.inputStream(), {}, {}, 150) { _, _ -> } }
             assertEquals(row, db.playlists().single())
             assertEquals(2, db.home().recent.single().guide.size)
