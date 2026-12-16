@@ -26,6 +26,8 @@ sealed interface Screen {
     data class Devices(
         val member: Member, val rows: List<Device>, val notice: Int? = null, val focusId: Int? = null
     ) : Screen
+    data object CheckingCode : Screen
+    class ConfirmPair(val origin: String, val username: String, val code: String) : Screen
     class Issuing(val previous: Devices) : Screen
     class Pairing(val previous: Devices, val origin: String, val code: String, val deadline: Long) : Screen
     class Playing(val stream: Stream, val title: Title?) : Screen
@@ -139,6 +141,29 @@ class LibraryModel @JvmOverloads constructor(
                 ensureActive()
                 handle(e)
             }
+        }
+    }
+
+    fun previewPair(origin: String, code: String) {
+        if (client != null || state.value !is Screen.Welcome) return
+        runAction(Screen.CheckingCode) {
+            val username = withContext(io) { Connect.preview(origin, code) }
+            Screen.ConfirmPair(origin, username, code)
+        }
+    }
+
+    fun confirmPair(review: Screen.ConfirmPair) {
+        if (client != null || state.value !== review) return
+        authenticate {
+            val id = installation(getApplication(), review.origin)
+            Connect.pair(review.origin, review.code, id, review.username)
+        }
+    }
+
+    fun dismissReview() {
+        if (state.value is Screen.ConfirmPair || state.value === Screen.CheckingCode) {
+            action?.cancel()
+            state.value = Screen.Welcome()
         }
     }
 

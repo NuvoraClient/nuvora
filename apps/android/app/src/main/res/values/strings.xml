@@ -13,7 +13,10 @@
     <string name="code">12-character pairing code</string>
     <string name="code_help">On a signed-in device, choose Devices → Pair a device.</string>
     <string name="code_error">Enter the 12 letters and numbers from your other device.</string>
-    <string name="pair">Pair this device</string>
+    <string name="pair">Check code</string>
+    <string name="review_pair">Pair this device?</string>
+    <string name="confirm_trust">Continue only if this is your account and you created the code on a trusted device.</string>
+    <string name="confirm_sign_in">Confirm sign-in</string>
     <string name="login">Sign in</string>
     <string name="switch_login">Use a password</string>
     <string name="switch_pair">Use a pairing code</string>

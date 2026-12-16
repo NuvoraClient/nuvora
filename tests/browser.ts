@@ -167,7 +167,27 @@ try {
   const second = await open(375);
   await second.getByText("Sign in with a pairing code", { exact: true }).click();
   await second.getByLabel("Pairing code", { exact: true }).fill(code);
-  await second.getByRole("button", { name: "Connect", exact: true }).click();
+  let manualAttempts = 0;
+  second.on("request", (r) => {
+    if (r.url().endsWith("/pairing/redeem")) manualAttempts++;
+  });
+  const checkCode = second.getByRole("button", { name: "Check code" });
+  await checkCode.click();
+  await second.getByText("viewer", { exact: true }).waitFor();
+  assert.equal(manualAttempts, 0);
+  assert.equal((await second.context().cookies()).length, 0);
+  assert.ok(!(await second.locator("body").innerText()).includes(code));
+  await second.getByRole("button", { name: "Back to sign-in" }).click();
+  await second.getByText("Sign in with a pairing code", { exact: true }).click();
+  const manualInput = second.getByLabel("Pairing code", { exact: true });
+  assert.equal(await manualInput.inputValue(), "");
+  await manualInput.fill(code.toLowerCase());
+  await checkCode.click();
+  await second.getByText("viewer", { exact: true }).waitFor();
+  await capture(second, "manual-confirmation");
+  await second.getByRole("button", { name: "Confirm sign-in" }).click();
+  await second.getByText("Continue watching", { exact: true }).waitFor();
+  assert.equal(manualAttempts, 1);
   await second.getByText("Continue watching", { exact: true }).click();
   await second.getByText("Test pattern", { exact: true }).click();
   await second.waitForFunction(() => {

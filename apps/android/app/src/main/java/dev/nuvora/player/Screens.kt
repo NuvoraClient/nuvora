@@ -90,10 +90,10 @@ internal class Screens(
                         return@button
                     }
                     secret.text.clear()
-                    model.authenticate {
+                    if (mode == Mode.PAIR) model.previewPair(origin, value)
+                    else model.authenticate {
                         val id = installation(context.applicationContext, origin)
-                        if (mode == Mode.PAIR) Connect.pair(origin, value, id)
-                        else Connect.login(origin, name, value, id)
+                        Connect.login(origin, name, value, id)
                     }
                 }
             }
@@ -122,6 +122,21 @@ internal class Screens(
             layout.stack(fields, 32)
         }
         scroll(layout)
+    }
+
+    fun confirmPair(state: Screen.ConfirmPair) = with(ui) {
+        val content = column().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(brand())
+            stack(text(string(R.string.review_pair), 24, true), 24)
+            stack(text(state.username, 22, true).apply { setTextColor(accent) })
+            stack(text(state.origin), 0)
+            stack(text(string(R.string.confirm_trust)))
+            stack(button(string(R.string.confirm_sign_in), true) { model.confirmPair(state) }, 20)
+            stack(button(string(R.string.back)) { model.dismissReview() })
+        }
+        if (wide) content.setPadding(dp(72), 0, dp(72), 0)
+        scroll(content)
     }
 
     fun problem(message: Int) = with(ui) {

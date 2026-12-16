@@ -5,10 +5,10 @@ import type { Account } from "../../core/media.ts";
 import { ApiError, api, message } from "../../packages/api/client.ts";
 import { Dashboard } from "../admin-web/dashboard.tsx";
 import { Appearance } from "./appearance.tsx";
+import { ConfirmPair, readPairingLink } from "./confirm-pair.tsx";
 import { Credentials } from "./credentials.tsx";
 import { Devices, PairLogin } from "./devices.tsx";
 import { Library } from "./library.tsx";
-import { readPairingLink, ScannedPair } from "./scanned-pair.tsx";
 import "../../packages/design-system/style.css";
 
 type Status = { setupRequired: boolean; codeRequired: boolean };
@@ -107,7 +107,7 @@ function App() {
           <Brand />
           <div className="signin">
             {pairing ? (
-              <ScannedPair
+              <ConfirmPair
                 key={pairing}
                 code={pairing}
                 finish={(account) => {
@@ -135,7 +135,7 @@ function App() {
                     setUser(await api<Account>("login", "POST", { username, password }));
                   }}
                 />
-                {!setup && <PairLogin signIn={setUser} />}
+                {!setup && <PairLogin review={setPairing} />}
               </>
             )}
           </div>

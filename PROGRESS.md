@@ -172,8 +172,14 @@ Signed-in Android devices can issue, replace and cancel single-use codes. The QR
 
 The debug APK and 18 JVM tests passed, including QR decoding on phone and TV layouts. The separate HTTPS fixture verified activity pause, no restoration, local timeout, server expiry, stale cancellation, replacement, denial at capacity, retry and single-use redemption. Reviewed synthetic renders and checked the packaged ZXing license. Physical scanning, app switching and screen capture restrictions remain unverified.
 
+## Phase 2 · Manual pairing confirmation
+
+The browser and Android now preview the account and server before redeeming a typed code. Back leaves the code unused. Android also dismisses a pending review on pause. The server checks the displayed username when the device confirms.
+
+All 39 repository tests, Chrome, the debug APK, 19 Android JVM tests and the separate HTTPS fixture passed. Verified cancellation before redemption, retry with lowercase input, account mismatch, device limits and a stale confirmation. Reviewed phone and browser renders. Android lint reported ten warnings and zero errors.
+
 ## Resume here
 
-1. Continue Phase 2 with explicit account and server confirmation before manual pairing on Android and the web. Keep codes out of persistent UI state and preserve configuration transfer restrictions.
+1. Continue Phase 2 with optional member-assigned device names. Keep session numbers visible in device lists and confirmations. Verify account isolation, rotation and revocation. Preserve configuration transfer restrictions.
 
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

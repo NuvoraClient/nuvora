@@ -61,7 +61,7 @@ class ScreensTest {
             capture(root, "welcome")
             val server = root.descendants.filterIsInstance<EditText>().first()
             server.setText("http://server.invalid")
-            root.button("Pair this device").performClick()
+            root.button("Check code").performClick()
             assertNotNull(server.error)
             root.button("Use a password").performClick()
             val inputs = root.descendants.filterIsInstance<EditText>().toList()
@@ -180,6 +180,25 @@ class ScreensTest {
             assertEquals(4, list.selectedItemPosition)
             list.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
             assertEquals(5, list.selectedItemPosition)
+        }
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun pairingConfirmationShowsTheServerAndAccountWithoutDisplayingTheSecret() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val screens = Screens(activity, LibraryModel(activity.application)) {}
+            val review = Screen.ConfirmPair("https://server.invalid", "viewer", "123456789ABC")
+            val root = screens.confirmPair(review)
+            activity.setContentView(root)
+            shadowOf(Looper.getMainLooper()).idle()
+            val labels = root.descendants.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+            assertTrue(labels.contains(review.origin) && labels.contains(review.username))
+            assertTrue(labels.none { it.contains(review.code) })
+            assertFalse(review.toString().contains(review.code))
+            assertTrue(root.button("Confirm sign-in").isEnabled)
+            assertTrue(root.button("Back").isEnabled)
+            capture(root, "pair-review")
         }
     }
 

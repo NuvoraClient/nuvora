@@ -8,6 +8,10 @@
 | Apple | SwiftUI and AVPlayer sources plus XcodeGen targets | Xcode builds, signing, iPhone, iPad and Apple TV tests |
 | Server | Linux x86_64 API tests on PGlite and PostgreSQL 18.7 | ARM64, power-loss recovery and representative NAS load |
 
+## Manual pairing
+
+In a signed-out browser and on Android, enter a valid code and select **Check code**. Verify the server and account. Go back and check that the code field is empty and the device remains signed out. Retry with the same code. Cancel it on the issuing device before confirming and verify sign-in fails. Repeat with a fresh code and confirm successfully.
+
 ## Browser QR pairing
 
 Use an HTTPS origin reachable from both devices. Scan the code from **Devices → Pair a device** in a signed-out browser on a phone. Check the server and username, cancel, then scan again and confirm. Verify that a second signed-out browser cannot reuse it. Automated Chrome checks decode the actual canvas. Phone cameras and mobile browser handoff still require hardware testing.

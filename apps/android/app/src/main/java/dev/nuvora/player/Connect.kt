@@ -176,9 +176,20 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) {
             return Connect(response.session(origin))
         }
 
-        fun pair(address: String, code: String, installation: String? = null): Connect {
+        fun preview(address: String, code: String): String {
             require(code.matches(Regex("[0-9a-fA-F]{12}")))
-            return authenticate(address, "pairing/redeem", JSONObject().put("code", code), installation)
+            val body = JSONObject().put("code", code)
+            val name = request(serverOrigin(address), "pairing/preview", "POST", body, null)
+                .json.getString("username")
+            if (!name.matches(Regex("[a-zA-Z0-9_.-]{3,48}"))) throw IOException("Invalid pairing response")
+            return name
+        }
+
+        fun pair(address: String, code: String, installation: String? = null, username: String? = null): Connect {
+            require(code.matches(Regex("[0-9a-fA-F]{12}")))
+            val body = JSONObject().put("code", code)
+            if (username != null) body.put("username", username)
+            return authenticate(address, "pairing/redeem", body, installation)
         }
 
         fun login(address: String, username: String, password: String, installation: String? = null): Connect =

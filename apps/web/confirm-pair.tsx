@@ -9,7 +9,7 @@ export function readPairingLink() {
   return /^[a-fA-F0-9]{12}$/.test(code) ? code : undefined;
 }
 
-export function ScannedPair({
+export function ConfirmPair({
   code,
   finish,
 }: {
@@ -49,7 +49,7 @@ export function ScannedPair({
           <p>
             Sign in as <strong>{username}</strong> on <strong>{location.host}</strong>?
           </p>
-          <p>Continue only if you opened the QR code yourself on a trusted device.</p>
+          <p>Continue only if this is your account and you created the code on a trusted device.</p>
           <button type="button" className="primary" onClick={connect} disabled={busy}>
             {busy ? "Connecting…" : "Confirm sign-in"}
           </button>

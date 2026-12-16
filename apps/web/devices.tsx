@@ -277,27 +277,24 @@ export function Devices({ member, children }: { member?: Account; children?: Rea
   );
 }
 
-export function PairLogin({ signIn }: { signIn: (u: Account) => void }) {
-  const [error, setError] = useState("");
+export function PairLogin({ review }: { review: (code: string) => void }) {
   return (
     <details>
       <summary>Sign in with a pairing code</summary>
       <p>Open Devices on a signed-in device, then choose Pair a device.</p>
       <form
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault();
           const code = String(new FormData(e.currentTarget).get("code")).trim();
-          try {
-            signIn(await api<Account>("pairing/redeem", "POST", { code }));
-          } catch (e) {
-            setError(message(e));
-          }
+          e.currentTarget.reset();
+          review(code);
         }}
       >
         <label>
           Pairing code
           <input
             name="code"
+            type="password"
             required
             autoComplete="one-time-code"
             pattern="[0-9a-fA-F]{12}"
@@ -305,9 +302,8 @@ export function PairLogin({ signIn }: { signIn: (u: Account) => void }) {
           />
         </label>
         <button className="primary" type="submit">
-          Connect
+          Check code
         </button>
-        {error && <p role="alert">{error}</p>}
       </form>
     </details>
   );

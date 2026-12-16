@@ -33,3 +33,4 @@
 - Fixed Android replay after a completed stream so seeking back requires a fresh playback reservation.
 - Added pairing code status and cancellation. The browser hides inactive codes and shows the remaining time.
 - Added one-time pairing codes and locally rendered QR links on Android phones and TVs with countdown, replacement and cancellation.
+- Added account and server confirmation before manual pairing on Android and the web. Back leaves the code unused.

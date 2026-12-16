@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
             when (model.screen.value) {
                 is Screen.Playing -> leavePlayer()
                 is Screen.Pairing, is Screen.Issuing -> model.hideCode()
+                is Screen.ConfirmPair, Screen.CheckingCode -> model.dismissReview()
                 Screen.Importing -> model.cancelImport()
                 is Screen.Imported, is Screen.Devices -> model.reload()
                 is Screen.Library -> if (!model.previous()) finish()
@@ -102,6 +103,7 @@ class MainActivity : ComponentActivity() {
         root.setBackgroundColor(design.background)
         val content = when (state) {
             is Screen.Welcome -> screens.welcome(state.message)
+            is Screen.ConfirmPair -> screens.confirmPair(state)
             is Screen.Library -> screens.library(state, design)
             is Screen.Devices -> screens.devices(state, design)
             is Screen.Problem -> screens.problem(state.message)
@@ -109,7 +111,7 @@ class MainActivity : ComponentActivity() {
             Screen.Importing -> screens.importStatus(null)
             is Screen.Imported -> screens.importStatus(state.result)
             is Screen.Pairing -> pairingView(design, state, model)
-            is Screen.Issuing, Screen.Working -> design.text(getString(R.string.working)).apply { gravity = Gravity.CENTER }
+            Screen.CheckingCode, is Screen.Issuing, Screen.Working -> design.text(getString(R.string.working)).apply { gravity = Gravity.CENTER }
         }
         val gutter = if (state is Screen.Playing) 0 else design.dp(if (design.tv) 32 else 16)
         root.addView(content, FrameLayout.LayoutParams(MATCH, MATCH).apply {
@@ -149,6 +151,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         // Do not restore an issued code on return or accept a late response.
         model.hideCode()
+        model.dismissReview()
         super.onPause()
     }
 
