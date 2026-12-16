@@ -21,7 +21,7 @@ Before broadening provider coverage, test section 31 end to end. Start a server,
 
 The section 31 workflow passed in Chrome using synthetic media. Linux container restart and Android compilation passed. Apple work is deferred by user request. Continue Android and server milestones independently. No phase has met every acceptance criterion.
 
-Phase 2 now supports one-time code pairing, revocation, per-user appearance overrides and audited administrator resets of regular user passwords. A server operator can recover the owner password and transfer ownership locally. Browser and Android sessions use rotating refresh tokens. QR pairing and full settings precedence remain open.
+Phase 2 now supports one-time code pairing, revocation, per-user appearance overrides and audited administrator resets of regular user passwords. A server operator can recover the owner password and transfer ownership locally. Browser and Android sessions use rotating refresh tokens. A server-wide theme default now applies to inheriting accounts. QR pairing, group and device settings and the broader policy system remain open.
 
 Phases 4–6 have initial source classification, offline manifest checks and scoped identifier handling. The 100,000-channel benchmark passed. Full dataset, XMLTV, remote addons and provider integrations remain open.
 

@@ -229,7 +229,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun favorite(item: Title) = update { it.favorite(item.id, !item.favorite) }
-    fun theme(value: String) = update { it.setTheme(value) }
+    fun theme(value: String?) = update { it.setTheme(value) }
 
     private fun update(change: (Connect) -> Unit) {
         val api = client ?: return

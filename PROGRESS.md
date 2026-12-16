@@ -74,9 +74,15 @@ All 24 repository tests and 14 PostgreSQL 18.7 server checks passed. Chrome rene
 
 Local maintenance commands now share hidden password input. The transfer command verifies the outgoing owner, sets a fresh password for an active member and revokes both accounts’ sessions. Both libraries stay with their respective users.
 
-All 25 repository tests, Chrome and 15 PostgreSQL server checks passed. Both engines verified rejection of a disabled target, wrong password and password reuse. A forced audit failure rolled back both roles and session changes. Compiled recovery and transfer commands passed a local pseudo-terminal test with hidden input. Compose transfer remains to be rehearsed.
+All 25 repository tests, Chrome and 15 PostgreSQL server checks passed. Both engines verified rejection of a disabled target, wrong password and password reuse. A forced audit failure rolled back both roles and session changes. Compiled recovery and transfer commands passed a local pseudo-terminal test with hidden input.
+
+## Phase 2 · Server theme defaults
+
+Migration 5 preserves existing themes, including Dark. New users follow the server default. Users can return to inheritance in Android and the browser. The Dashboard distinguishes releasing a lock from removing the lock and preference together.
+
+All 26 repository tests, 16 PostgreSQL 18.7 server checks and the Chrome workflow passed. Reviewed Dashboard and appearance at 1280 and 375 pixels. The debug APK, 11 JVM tests and separate Android HTTPS contract test passed. Lint reported ten version advisories and zero errors. Tested recovery, rotation, theme settings and ownership transfer in an isolated Linux Compose deployment through the Podman API. After restart, the incoming owner signed in with the expected inherited theme. The disposable containers and volume were removed.
 
 ## Resume here
 
-1. Continue Phase 2 with settings precedence, starting with server defaults and returning a user to the inherited theme. Add migration, permission and browser tests with each change. Keep configuration import and export unavailable to regular managed users.
+1. Continue Phase 2 with group and device settings. Keep the enforced lock above all preferences and test explicit choices versus inheritance across two devices. QR pairing and administrator device management also remain open. Add migration, permission and browser tests with each change. Keep configuration import and export unavailable to regular managed users.
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

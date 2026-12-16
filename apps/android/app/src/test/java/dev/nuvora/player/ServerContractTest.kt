@@ -132,6 +132,10 @@ class ServerContractTest {
             assertEquals(409, assertThrows(ServerError::class.java) {
                 paired.save(item.id, initial.position)
             }.status)
+            assertEquals("dark", paired.me().defaultTheme)
+            assertEquals("light", paired.setTheme("light").preferredTheme)
+            assertEquals("dark", paired.setTheme(null).theme)
+            assertNull(other.me().preferredTheme)
             assertEquals("oled", paired.setTheme("oled").theme)
             assertEquals("oled", other.me().theme)
             other.logout()

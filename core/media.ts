@@ -19,5 +19,7 @@ export interface Account {
   admin: boolean;
   canImport: boolean;
   theme: Theme;
+  defaultTheme: Theme;
+  preferredTheme: Theme | null;
   lockedTheme: Theme | null;
 }

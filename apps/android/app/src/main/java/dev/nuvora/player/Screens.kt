@@ -158,9 +158,18 @@ internal class Screens(
         if (member.managed) {
             dialog.setIcon(android.R.drawable.ic_lock_lock).setMessage(R.string.locked)
         } else {
-            dialog.setSingleChoiceItems(R.array.themes, themes.indexOf(member.theme)) { view, index ->
+            val labels = context.resources.getStringArray(R.array.themes)
+            val inherited = labels.getOrNull(themes.indexOf(member.defaultTheme))
+            val options = if (inherited == null) labels
+                else labels + context.getString(R.string.server_default, inherited)
+            val selected = when {
+                inherited == null -> themes.indexOf(member.theme)
+                member.preferredTheme == null -> themes.size
+                else -> themes.indexOf(member.preferredTheme)
+            }
+            dialog.setSingleChoiceItems(options, selected) { view, index ->
                 view.dismiss()
-                model.theme(themes[index])
+                model.theme(themes.getOrNull(index))
             }
         }
         dialog.setNegativeButton(android.R.string.cancel, null).present()

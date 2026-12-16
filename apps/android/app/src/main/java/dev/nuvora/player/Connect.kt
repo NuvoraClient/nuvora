@@ -41,7 +41,10 @@ class Session(address: String, val token: String, val refresh: String? = null) {
     }
 }
 
-data class Member(val name: String, val theme: String, val managed: Boolean, val canImport: Boolean)
+data class Member(
+    val name: String, val theme: String, val managed: Boolean, val canImport: Boolean,
+    val defaultTheme: String? = null, val preferredTheme: String? = theme
+)
 data class ImportSummary(val processed: Int, val skipped: Int)
 data class Title(val id: Int, val title: String, val group: String, val kind: String,
                  val seconds: Double, val favorite: Boolean) {
@@ -53,7 +56,11 @@ data class Position(val seconds: Double, val revision: Int)
 class Stream(val url: String, val position: Position)
 
 private fun JSONObject.position() = Position(getDouble("seconds"), getInt("revision"))
-private fun JSONObject.member() = Member(getString("username"), getString("theme"), !isNull("lockedTheme"), getBoolean("canImport"))
+private fun JSONObject.member() = Member(
+    getString("username"), getString("theme"), !isNull("lockedTheme"), getBoolean("canImport"),
+    if (isNull("defaultTheme")) null else getString("defaultTheme"),
+    if (isNull("preferredTheme")) null else getString("preferredTheme")
+)
 
 private class Response(val json: JSONObject, private val cookies: List<String>) {
     fun session(origin: String, rotating: Boolean = false): Session {
@@ -187,7 +194,9 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) {
 
     fun me(): Member = call("me").member()
     @Synchronized fun logout() { request(session.origin, "logout", "POST", null, session) }
-    fun setTheme(theme: String) = call("settings/appearance", "PUT", JSONObject().put("theme", theme)).member()
+    fun setTheme(theme: String?) = call(
+        "settings/appearance", "PUT", JSONObject().put("theme", theme ?: JSONObject.NULL)
+    ).member()
 
     fun importPlaylist(input: InputStream, checkActive: () -> Unit): ImportSummary {
         val json = request(session.origin, "playlist", "POST", null, session) { output ->

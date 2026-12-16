@@ -111,6 +111,22 @@ class ScreensTest {
         }
     }
 
+    @Test fun inheritedAppearanceSelectsServerDefault() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val screens = Screens(activity, LibraryModel(activity.application)) {}
+            val user = member.copy(managed = false, defaultTheme = "dark", preferredTheme = null)
+            val state = Screen.Library(user, page, Filter(), 1, "https://server.invalid")
+            val root = screens.library(state, Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            root.button("viewer  ·  Dark").performClick()
+            val list = ShadowAlertDialog.getLatestAlertDialog().listView
+            assertEquals("Server default · Dark", list.adapter.getItem(3))
+            assertEquals(3, list.checkedItemPosition)
+            screens.dismissDialog()
+        }
+    }
+
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun tvStartsAtPreviousSelectionAndMovesWithDpad() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->

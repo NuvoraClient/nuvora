@@ -38,4 +38,8 @@ Only the local server operator can [transfer ownership](docs/deployment.md#trans
 
 Use [offline addon inspection](docs/providers.md) for manifest and catalog fixtures. Run `node tests/library-benchmark.ts` to benchmark imports and indexed searches in a temporary embedded database. To compare external PostgreSQL, supply a new, empty, disposable `NUVORA_TEST_DATABASE_URL` for each run. See [measurements](docs/performance.md).
 
-Use **Appearance** to choose Dark, Light or OLED. Administrators can enforce a theme for an account in **Dashboard → Theme policy**. Selecting **User choice** restores the member’s previous preference.
+## Appearance
+
+Choose **Server default**, Dark, Light or OLED in the browser or Android appearance menu. Administrators can set **Dashboard → Server default theme** for accounts that inherit their appearance.
+
+Use **Theme policy** to lock a member’s theme. **User choice** releases the lock and restores their previous choice. **Reset to server default** clears both the lock and their saved choice after confirmation. Existing accounts keep their theme on upgrade, including Dark. New accounts inherit the default.

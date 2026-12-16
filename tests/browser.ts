@@ -168,6 +168,21 @@ try {
   await second.locator('html[data-theme="light"]').waitFor();
   await second.getByLabel("Close appearance").click();
   await capture(second, "light");
+  const defaultSaved = admin.waitForResponse(
+    (r) => r.url().endsWith("/defaults/appearance") && r.ok(),
+  );
+  await admin.getByLabel("Server default theme").selectOption("oled");
+  await defaultSaved;
+  await admin.locator('html[data-theme="oled"]').waitFor();
+  await second.reload();
+  await second.locator('html[data-theme="light"]').waitFor();
+  await second.getByRole("button", { name: "Appearance", exact: true }).click();
+  await second.getByRole("button", { name: "Server default", exact: true }).click();
+  await second.locator('html[data-theme="oled"]').waitFor();
+  await capture(second, "inherited");
+  await second.getByText("Light", { exact: true }).click();
+  await second.locator('html[data-theme="light"]').waitFor();
+  await second.getByLabel("Close appearance").click();
   const lock = admin.waitForResponse((r) => r.url().endsWith("/appearance") && r.ok());
   await admin.getByLabel("Theme policy").selectOption("oled");
   await lock;
@@ -187,6 +202,12 @@ try {
   await first.getByText("Revoke", { exact: true }).waitFor({ state: "detached" });
   await second.reload();
   await second.getByText("Welcome back", { exact: true }).waitFor();
+  const resetAppearance = admin.waitForResponse(
+    (r) => r.url().endsWith("/appearance") && r.request().method() === "DELETE" && r.ok(),
+  );
+  admin.once("dialog", (d) => d.accept());
+  await admin.getByLabel("Theme policy").selectOption("reset");
+  await resetAppearance;
   await admin.getByRole("button", { name: "Reset password", exact: true }).click();
   const dialog = admin.getByRole("dialog", { name: "Reset user password" });
   await admin.setViewportSize({ width: 375, height: 720 });

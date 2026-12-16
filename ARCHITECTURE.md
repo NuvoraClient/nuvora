@@ -32,7 +32,9 @@ The primary work area pairs a searchable channel list with a persistent player. 
 
 ## Implemented settings precedence
 
-Appearance is the first shared setting. `core/settings.ts` defines theme keys, the API validates writes, and PostgreSQL constrains both the preference and the optional lock. Effective precedence is administrator lock, user preference, then dark by default. Unlocking restores the user choice. The database checks lock state in the same statement as a user write. Separate server, group and device defaults remain planned.
+Appearance is the first shared setting. `core/settings.ts` defines theme keys, the API validates writes, and PostgreSQL constrains both the preference and the optional lock. The server resolves the administrator lock first, then an explicit account preference, the server default and finally Dark. A nullable preference distinguishes inheritance from explicitly choosing the current default. Migration 5 retains every preexisting choice because the previous schema did not distinguish untouched Dark from a personal choice.
+
+Unlocking restores the user choice. An explicit administrator reset clears both fields. The database checks lock state in the same statement as a user write. Group and device scopes remain planned.
 
 ## Android transport
 

@@ -150,7 +150,11 @@ function App() {
           </button>
         </nav>
       </header>
-      {user.admin && dashboard ? <Dashboard /> : <Library key={user.id} user={user} />}
+      {user.admin && dashboard ? (
+        <Dashboard owner={user} saved={setUser} />
+      ) : (
+        <Library key={user.id} user={user} />
+      )}
     </>
   );
 }

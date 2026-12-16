@@ -34,15 +34,15 @@ export function Appearance({ user, saved }: { user: Account; saved: (account: Ac
               <Lock /> Theme managed by your administrator
             </>
           ) : (
-            "Choose a theme for all your connected devices."
+            `Choose a theme for all your connected devices. The server default is ${themeNames[user.defaultTheme]}.`
           )}
         </p>
         <div className="choices">
-          {themes.map((theme) => (
+          {[null, ...themes].map((theme) => (
             <button
               type="button"
-              key={theme}
-              aria-pressed={user.theme === theme}
+              key={theme ?? "default"}
+              aria-pressed={(user.lockedTheme ?? user.preferredTheme) === theme}
               disabled={!!user.lockedTheme || saving}
               onClick={async () => {
                 setSaving(true);
@@ -56,7 +56,7 @@ export function Appearance({ user, saved }: { user: Account; saved: (account: Ac
                 }
               }}
             >
-              {themeNames[theme]}
+              {theme ? themeNames[theme] : "Server default"}
             </button>
           ))}
         </div>

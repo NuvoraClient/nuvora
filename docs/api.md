@@ -28,7 +28,11 @@ Use `GET /devices` for current-account sessions, then `DELETE /devices/{id}` for
 
 ## Appearance and policy
 
-`PUT /settings/appearance` accepts a JSON `theme` of `dark`, `light` or `oled`. Administrators can use `PUT /users/{id}/appearance` with `lockedTheme` set to one of these values or null to release the lock. A managed user receives 403 on a direct settings change. The preference remains stored when locked. The effective value and nullable lock are returned on login, pairing and `GET /me`.
+Login, pairing and `GET /me` return the effective `theme`, `defaultTheme`, nullable `preferredTheme` and nullable `lockedTheme`. Supported themes are `dark`, `light` and `oled`.
+
+- Users send `{ "theme": "light" }` to `PUT /settings/appearance` or send null as the theme to follow the server default. A locked account receives 403 for either change.
+- Administrators set the server default with `PUT /settings/defaults/appearance` and `{ "defaultTheme": "dark" }`. This returns the administrator’s updated account.
+- Administrators use `PUT /users/{id}/appearance` with `lockedTheme` to enforce a value or null to restore the previous choice. `DELETE /users/{id}/appearance` removes both the lock and the stored preference. Both return the updated member account. Administrative changes are audited.
 
 The browser refreshes account policy on focus and every ten seconds while visible. Enforcement on new API requests is immediate. The current implementation has no push notifications or offline managed cache.
 

@@ -55,6 +55,7 @@
     <string name="unfavorite">Remove favorite</string>
     <string name="resume">Resume at %1$s</string>
     <string name="appearance">Appearance</string>
+    <string name="server_default">Server default · %1$s</string>
     <string name="locked">Theme managed by your administrator</string>
     <string name="back">Back</string>
     <string-array name="categories">

@@ -145,6 +145,40 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     assert.equal((await api("GET", "audit", 200, owner)).json().length, 4);
   });
   await t.test(
+    "theme inheritance respects server defaults, explicit choices, locks and resets",
+    async () => {
+      const active = await auth(credentials);
+      const defaults = "settings/defaults/appearance";
+      const view = "settings/appearance";
+      const manage = `${policy}/appearance`;
+      const me = async () => (await api("GET", "me", 200, active)).json();
+      assert.equal((await me()).preferredTheme, null);
+      await api("PUT", defaults, 403, active, { defaultTheme: "light" });
+      await api("PUT", defaults, 400, owner, { defaultTheme: "invalid" });
+      await api("PUT", defaults, 200, owner, { defaultTheme: "light" });
+      assert.equal((await me()).theme, "light");
+      await api("PUT", view, 200, active, { theme: "light" });
+      await api("PUT", defaults, 200, owner, { defaultTheme: "oled" });
+      assert.equal((await me()).theme, "light");
+      assert.equal((await me()).defaultTheme, "oled");
+      await api("PUT", view, 200, active, { theme: null });
+      assert.equal((await me()).theme, "oled");
+      await api("PUT", view, 200, active, { theme: "dark" });
+      await api("PUT", manage, 200, owner, { lockedTheme: "light" });
+      await api("PUT", view, 403, active, { theme: null });
+      await api("DELETE", manage, 403, active);
+      const managed = await me();
+      assert.equal(managed.theme, "light");
+      assert.equal(managed.preferredTheme, "dark");
+      const reset = (await api("DELETE", manage, 200, owner)).json();
+      assert.equal(reset.lockedTheme, null);
+      assert.equal(reset.preferredTheme, null);
+      assert.equal(reset.theme, "oled");
+      assert.equal((await api("GET", "audit", 200, owner)).json()[0].action, "appearance_reset");
+      await api("PUT", defaults, 200, owner, { defaultTheme: "dark" });
+    },
+  );
+  await t.test(
     "a locked theme wins across logins without destroying the user preference",
     async () => {
       const active = await auth(credentials);

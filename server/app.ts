@@ -19,7 +19,10 @@ class Failure extends Error {
   }
 }
 class SessionRequired extends Failure {}
-const preferences = 'coalesce(locked_theme,preferred_theme) AS theme,locked_theme AS "lockedTheme"';
+const defaultThemeSql = "(SELECT default_theme FROM server_settings)";
+const preferences = `coalesce(locked_theme,preferred_theme,${defaultThemeSql},'dark') AS theme,
+  locked_theme AS "lockedTheme", preferred_theme AS "preferredTheme",
+  coalesce(${defaultThemeSql},'dark') AS "defaultTheme"`;
 const accountFields = `id,username,admin,can_import AS "canImport",disabled,${preferences}`;
 const authLimit = { rateLimit: { max: 10, timeWindow: "1 minute" } };
 const body = (type: Parameters<typeof contract.schema>[0]) => ({ body: contract.schema(type) });
@@ -134,6 +137,8 @@ export async function createApp(
       admin: user.admin,
       canImport: user.canImport,
       theme: user.theme,
+      defaultTheme: user.defaultTheme,
+      preferredTheme: user.preferredTheme,
       lockedTheme: user.lockedTheme,
     };
   }
@@ -190,6 +195,25 @@ export async function createApp(
     return reply.code(204).send();
   });
   app.get("/api/me", async (req) => current(req));
+  app.put(
+    "/api/settings/defaults/appearance",
+    { schema: body(contract.defaultAppearance) },
+    async (req) => {
+      const actor = await current(req, true);
+      const { defaultTheme } = contract.defaultAppearance.parse(req.body);
+      return db.transaction(async (q) => {
+        await q("UPDATE server_settings SET default_theme=$1", [defaultTheme]);
+        await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$1)", [
+          actor.id,
+          JSON.stringify({ defaultTheme }),
+        ]);
+        const [account] = await q<Account>(`SELECT ${accountFields} FROM accounts WHERE id=$1`, [
+          actor.id,
+        ]);
+        return account;
+      });
+    },
+  );
   app.put("/api/settings/appearance", { schema: body(contract.appearance) }, async (req) => {
     const actor = await current(req);
     const { theme } = contract.appearance.parse(req.body);
@@ -223,6 +247,22 @@ export async function createApp(
       });
     },
   );
+  app.delete("/api/users/:id/appearance", { schema: { params } }, async (req) => {
+    const actor = await current(req, true);
+    return db.transaction(async (q) => {
+      const [account] = await q<Account>(
+        `UPDATE accounts SET locked_theme=NULL, preferred_theme=NULL
+         WHERE id=$1 AND NOT admin RETURNING ${accountFields}`,
+        [itemId(req)],
+      );
+      if (!account) throw new Failure(404, "User not found");
+      await q("INSERT INTO audit(actor,action,subject) VALUES($1,'appearance_reset',$2)", [
+        actor.id,
+        account.id,
+      ]);
+      return account;
+    });
+  });
   app.put(
     "/api/users/:id/password",
     { schema: { params, ...body(contract.passwordReset) }, config: authLimit },
