@@ -1,0 +1,119 @@
+package dev.nuvora.player
+
+import java.io.InputStream
+import java.net.URI
+
+// Keep provider links out of generated toString() output.
+internal class LocalEntry(
+    val url: String, val title: String, val group: String, val provider: String,
+    val kind: String, val duration: Int?
+)
+
+internal class InvalidPlaylist : Exception()
+internal class PlaylistTooLarge : Exception()
+
+private val attributes = Regex("""(?:^|\s)([\w-]+)="([^"]*)"""")
+private val seconds = Regex("""\d+(?:\.\d+)?""")
+private val movie = Regex("""\.(mp4|mkv|webm|mov|avi)$""", RegexOption.IGNORE_CASE)
+private class Metadata(val title: String, val tags: Map<String, String>, val duration: Double)
+
+private fun metadata(line: String): Metadata? {
+    var quoted = false
+    for (i in 8 until line.length) {
+        if (line[i] == '"') quoted = !quoted
+        if (quoted || line[i] != ',') continue
+        val head = line.substring(8, i).trim()
+        val tags = attributes.findAll(head).associate {
+            it.groupValues[1].lowercase() to it.groupValues[2]
+        }
+        val name = line.substring(i + 1).trim().ifEmpty { tags["tvg-name"].orEmpty() }
+        val duration = head.takeWhile { !it.isWhitespace() }
+            .takeIf(seconds::matches)?.toDoubleOrNull() ?: 0.0
+        return Metadata(name, tags, duration)
+    }
+    return null
+}
+
+private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
+    val url = try { playbackUrl(line) } catch (_: UnsupportedStream) { return null }
+    val uri = URI(url)
+    val path = uri.path.lowercase()
+    val duration = info?.duration ?: 0.0
+    val kind = when {
+        info?.tags?.get("radio") == "true" -> "radio"
+        "/series/" in path -> "episode"
+        "/live/" in path -> "live"
+        duration > 0 || "/movie/" in path || movie.containsMatchIn(path) -> "vod"
+        else -> "live"
+    }
+    val runtime = duration.toInt().takeIf { it in 1..31536000 && kind in listOf("vod", "episode") }
+    val title = info?.title.orEmpty().ifEmpty { uri.host }
+    val category = info?.tags?.get("group-title").orEmpty().ifEmpty { group }
+    val provider = info?.tags?.get("tvg-id").orEmpty()
+    if (listOf(title, category, provider).any { '\u0000' in it }) return null
+    return LocalEntry(url, title.take(512), category.take(256), provider.take(256), kind, runtime)
+}
+
+// Bound lines before decoding so even a file without newlines stays bounded.
+internal fun parseLocalPlaylist(
+    input: InputStream, checkActive: () -> Unit, limit: Int = 512 * 1024 * 1024,
+    accept: (LocalEntry) -> Unit
+): ImportSummary {
+    var pending: Metadata? = null
+    var invalid = false
+    var group = ""
+    var processed = 0
+    var skipped = 0
+    fun consume(line: String) {
+        if (line.isEmpty()) return
+        when {
+            line.startsWith("#EXT-X-") -> throw InvalidPlaylist()
+            line.startsWith("#EXTINF:") -> {
+                if (pending != null || invalid) skipped++
+                pending = metadata(line)
+                invalid = pending == null
+                group = ""
+            }
+            line.startsWith("#EXTGRP:") -> group = line.substring(8).trim()
+            line.startsWith("#") -> Unit
+            else -> {
+                val item = if (invalid) null else entry(line, pending, group)
+                pending = null
+                group = ""
+                invalid = false
+                if (item == null) skipped++ else {
+                    accept(item)
+                    processed++
+                }
+            }
+        }
+    }
+
+    val chunk = ByteArray(64 * 1024)
+    val line = ByteArray(16 * 1024)
+    var length = 0
+    var remaining = limit
+    fun flush() {
+        consume(String(line, 0, length, Charsets.UTF_8).removePrefix("\uFEFF").trim())
+        length = 0
+    }
+    while (true) {
+        checkActive()
+        val count = input.read(chunk)
+        if (count < 0) break
+        if (count > remaining) throw PlaylistTooLarge()
+        remaining -= count
+        for (i in 0 until count) {
+            val byte = chunk[i]
+            if (byte == 10.toByte()) flush()
+            else {
+                if (length == line.size) throw InvalidPlaylist()
+                line[length++] = byte
+            }
+        }
+    }
+    if (length > 0) flush()
+    if (pending != null || invalid) skipped++
+    if (processed == 0) throw InvalidPlaylist()
+    return ImportSummary(processed, skipped)
+}

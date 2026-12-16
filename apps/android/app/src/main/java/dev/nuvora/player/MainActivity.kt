@@ -30,12 +30,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun choosePlaylist() {
-        model.startPick() ?: return
+        if (!model.startPick()) return
         try {
             picker.launch(arrayOf("*/*"))
         } catch (_: ActivityNotFoundException) {
             model.finishPick(null)
-            Toast.makeText(this, R.string.no_picker, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (model.standalone) R.string.no_local_picker else R.string.no_picker, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -65,7 +65,9 @@ class MainActivity : ComponentActivity() {
                 is Screen.Playing -> leavePlayer()
                 is Screen.Pairing, is Screen.Issuing -> model.hideCode()
                 is Screen.ConfirmPair, Screen.CheckingCode -> model.dismissReview()
-                Screen.Importing -> model.cancelImport()
+                is Screen.Importing -> model.cancelImport()
+                is Screen.Home -> if (model.standalone) model.exitLocal() else finish()
+                is Screen.Problem -> if (model.standalone) model.reload() else finish()
                 is Screen.Imported, is Screen.Devices -> model.reload()
                 is Screen.Library -> if (!model.previous()) model.home()
                 else -> finish()
@@ -116,7 +118,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Devices -> screens.devices(state, design)
             is Screen.Problem -> screens.problem(state.message)
             is Screen.Playing -> player(state, design)
-            Screen.Importing -> screens.importStatus(null)
+            is Screen.Importing -> screens.importStatus(null, state.committed)
             is Screen.Imported -> screens.importStatus(state.result)
             is Screen.Pairing -> pairingView(design, state, model)
             Screen.CheckingCode, is Screen.Issuing, Screen.Working -> design.text(getString(R.string.working)).apply { gravity = Gravity.CENTER }

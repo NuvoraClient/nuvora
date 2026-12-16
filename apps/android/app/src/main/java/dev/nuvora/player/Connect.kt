@@ -62,7 +62,8 @@ data class Title(val id: Int, val title: String, val group: String, val kind: St
     val canRestart get() = canResume && seconds > 0 && revision != null
 }
 data class Page(val items: List<Title>, val next: Int?)
-data class Shelves(val ongoing: List<Title>, val favorites: List<Title>, val recent: List<Title>) {
+data class Shelves(val ongoing: List<Title>, val favorites: List<Title>, val recent: List<Title>,
+                   val history: List<Title> = emptyList()) {
     val featured get() = ongoing.firstOrNull() ?: recent.firstOrNull()
 }
 data class Filter(val kind: String = "", val query: String = "", val after: Int = 0)
@@ -171,7 +172,21 @@ internal fun copyPlaylist(input: InputStream, output: OutputStream, limit: Int =
     }
 }
 
-class Connect(initial: Session, private val persist: (Session) -> Unit = {}) {
+// Only the shared library operations are available in standalone mode.
+interface LibrarySource {
+    val origin: String?
+    fun me(): Member
+    fun setTheme(theme: String?, device: Boolean = false): Member
+    fun home(): Shelves
+    fun library(filter: Filter): Page
+    fun stream(id: Int): Stream
+    fun favorite(id: Int, enabled: Boolean)
+    fun save(id: Int, position: Position): Position
+    fun importPlaylist(input: InputStream, report: (Int) -> Unit, checkActive: () -> Unit): ImportSummary
+}
+
+class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : LibrarySource {
+    override val origin get() = session.origin
     @Volatile var session = initial
         private set
 
@@ -273,14 +288,14 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) {
         }
     }
 
-    fun me(): Member = call("me").member()
+    override fun me(): Member = call("me").member()
     @Synchronized fun logout() { request(session.origin, "logout", "POST", null, session) }
-    fun setTheme(theme: String?, device: Boolean = false) = call(
+    override fun setTheme(theme: String?, device: Boolean) = call(
         if (device) "settings/device/appearance" else "settings/appearance",
         "PUT", JSONObject().put("theme", theme ?: JSONObject.NULL)
     ).member()
 
-    fun importPlaylist(input: InputStream, checkActive: () -> Unit): ImportSummary {
+    override fun importPlaylist(input: InputStream, report: (Int) -> Unit, checkActive: () -> Unit): ImportSummary {
         val json = request(session.origin, "playlist", "POST", null, session) { output ->
             copyPlaylist(input, output, checkActive = checkActive)
         }.json
@@ -298,13 +313,13 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) {
         }
     }
 
-    fun home(): Shelves {
+    override fun home(): Shelves {
         val json = call("home")
         return Shelves(json.getJSONArray("continueWatching").titles(10),
             json.getJSONArray("favorites").titles(10), json.getJSONArray("recent").titles(10))
     }
 
-    fun library(filter: Filter): Page {
+    override fun library(filter: Filter): Page {
         require(filter.query.length <= 120 && filter.after >= 0)
         val query = URLEncoder.encode(filter.query, "UTF-8")
         val category = if (filter.kind.isEmpty()) "" else "&kind=" + URLEncoder.encode(filter.kind, "UTF-8")
@@ -316,7 +331,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) {
         return Page(items, next)
     }
 
-    fun stream(id: Int): Stream {
+    override fun stream(id: Int): Stream {
         val json = call("media/$id/playback", "POST")
         val playbackId = json.getInt("playbackId")
         try {
@@ -330,11 +345,11 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) {
     fun renewPlayback(id: Int) { call("playback/$id", "PUT") }
     fun releasePlayback(id: Int) { call("playback/$id", "DELETE") }
 
-    fun favorite(id: Int, enabled: Boolean) {
+    override fun favorite(id: Int, enabled: Boolean) {
         call("media/$id/favorite", "PUT", JSONObject().put("favorite", enabled))
     }
 
-    fun save(id: Int, position: Position): Position =
+    override fun save(id: Int, position: Position): Position =
         call("media/$id/progress", "PUT", JSONObject()
             .put("seconds", position.seconds).put("revision", position.revision)).position()
 }

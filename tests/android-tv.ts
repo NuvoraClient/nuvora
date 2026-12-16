@@ -68,6 +68,7 @@ async function build(cert: string) {
 }
 
 let mediaUnavailable = false;
+let apiRequests = 0;
 
 async function test(port: number, code: string) {
   const socket = `tcp:${port}`;
@@ -81,7 +82,7 @@ async function test(port: number, code: string) {
     try {
       type Checkpoint = { seconds: number; revision: number };
       let saved: Checkpoint | undefined;
-      for (const phase of ["pair", "unavailable", "restore"]) {
+      for (const phase of ["local", "local-restore", "pair", "unavailable", "restore"]) {
         mediaUnavailable = phase === "unavailable";
         const output = await adb(
           "shell",
@@ -103,8 +104,18 @@ async function test(port: number, code: string) {
         const [progress] = await db.query<Checkpoint>(
           "SELECT seconds,revision FROM media WHERE kind='vod'",
         );
-        assert.ok(progress && progress.seconds > 0, "No playback checkpoint");
         assert.deepEqual(await db.query("SELECT id FROM playbacks"), []);
+        if (phase.startsWith("local")) {
+          assert.equal(apiRequests, 0, "Standalone contacted the account server");
+          assert.deepEqual(progress, { seconds: 0, revision: 0 });
+          assert.deepEqual(
+            await db.query("SELECT id FROM sessions WHERE device LIKE 'Nuvora Android%'"),
+            [],
+          );
+          assert.equal((await db.query("SELECT id FROM media")).length, 2);
+          continue;
+        }
+        assert.ok(progress && progress.seconds > 0, "No playback checkpoint");
         if (phase === "pair") {
           saved = progress;
           const expired = await db.query(
@@ -170,6 +181,7 @@ try {
   const server = createServer(
     { cert: await readFile(cert), key: await readFile(key) },
     (req, res) => {
+      if (req.url?.startsWith("/api/")) apiRequests++;
       if (mediaUnavailable && req.url === "/movie.mp4") res.writeHead(404).end();
       else app.routing(req, res);
     },

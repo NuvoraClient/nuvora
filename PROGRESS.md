@@ -210,8 +210,16 @@ Migration 12 stores optional M3U runtimes. Update the server and reimport existi
 
 All 42 repository tests, 31 PostgreSQL 18.7 checks, 22 Android JVM tests, the HTTPS contract and debug build passed. Lint reported ten version warnings and zero errors. Reviewed phone and TV renders. The HTTPS test covered a concurrent progress change. The Shield test verified that a movie returning HTTP 404 preserved the checkpoint and released its slot. Restoring the movie allowed restart and Back restored focus. The normal debug APK matched the installed SHA-256 and launched in 1,253 ms. The temporary app and port forward were removed.
 
+## Phase 3 · Standalone Android library
+
+Signed-out viewers can open a local library, choose an M3U file, browse, search and play HTTPS entries. The standalone library keeps favorites, history, resume points and its own appearance across app restarts. Clearing history requires confirmation and leaves favorites intact. Multiple imports currently merge by URL into one library. URLs are encrypted separately from the account session. See [local storage](SECURITY.md) for shared-device limitations.
+
+The debug build, all 42 repository tests, 30 Android JVM tests and the separate HTTPS contract passed. Android lint reported ten version warnings and zero errors. Tested UTF-8 boundaries, cancellation, reimport, stale writes, address tampering, pagination, document selection and clear-history confirmation. One workstation Robolectric run imported 100,000 synthetic channels in 2,337 ms. Reading Home and searching for the final channel together took 1 ms. These timings exclude device rendering and physical storage on TV.
+
+The physical Shield passed standalone playback, favorite and history persistence, resume after process restart and the existing connected workflow. No calls reached the account API in standalone mode. The test supplied synthetic file contents directly. The real picker still needs a manual check. The temporary app and forwarding rule were removed. The installed regular debug APK matched the local SHA-256 and launched in 1,190 ms.
+
 ## Resume here
 
-1. Build the standalone Android library with local streaming M3U import and private playback history. Keep server sessions, credentials and configuration separate. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+1. Add named M3U sources and remote HTTPS playlist support. Keep reimport and refresh isolated per source, retain favorites and resume points, and protect credential-bearing links. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
 2. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 3. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.

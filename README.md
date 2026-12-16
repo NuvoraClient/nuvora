@@ -14,7 +14,15 @@ For playback checks on an authorized TV, see the [Android TV hardware test](docs
 
 Active development targets Android phones, tablets and TV alongside Nuvora Server and the Dashboard. Other playback clients are on hold.
 
-Update the server before installing the Android client. After sign-in, Home shows recent imports, favorites and saved playback. On TV, press Left from Play to reach the sidebar. On a phone, use the bottom tabs. Select the account name to change appearance, import an authorized playlist or sign out. Back from the first Library page returns to Home.
+### Standalone Android
+
+Choose **Open local library → Import M3U → Choose file** while signed out. Select an authorized UTF-8 M3U or M3U8 channel list up to 512 MiB. Media entries need absolute HTTPS URLs. To play an HLS stream directly, use **Play a direct link**.
+
+No server account is required. Search by title or group, open a card to favorite it, or use **History** to find previously played titles. Choose **On device** to change the theme, import more titles, clear history and resume points, or exit. Reopening the local library restores your data. Imports merge by URL into one library. Remote playlist refresh is still pending.
+
+### Connected Android
+
+Update the server before connecting the Android client. After sign-in, Home shows recent imports, favorites and saved playback. On TV, press Left from Play to reach the sidebar. On a phone, use the bottom tabs. Select the account name to change appearance, import an authorized playlist or sign out. Back from the first Library page returns to Home.
 
 Open a movie or episode card to resume, restart or change its favorite status. Server migration 12 adds runtime support. Reimport older playlists to populate runtimes where the M3U includes a duration. Matching URLs keep their saved progress.
 
@@ -42,7 +50,7 @@ Run `npm run e2e` after building with Chrome and FFmpeg (libvpx and libx264) ins
 
 ## Deployment and native players
 
-See [Compose setup and recovery](docs/deployment.md) and [platform builds and verification](docs/platforms.md). Android supports standalone HTTPS links and Nuvora Connect. For a connected phone or TV, use an HTTPS origin reachable from the device with a trusted certificate. Enter the origin without a path, then use a pairing code or your account credentials. Choose **Import M3U** to send an authorized playlist to the displayed server. Devices without a document picker can use the browser to import. Search the Android library and select a title to play, resume or change its favorite status.
+See [Compose setup and recovery](docs/deployment.md) and [platform builds and verification](docs/platforms.md). Android supports an on-device library, direct HTTPS links and Nuvora Connect. For a connected phone or TV, use an HTTPS origin reachable from the device with a trusted certificate. Enter the origin without a path, then use a pairing code or your account credentials. Choose **Import M3U** to send an authorized playlist to the displayed server. Devices without a document picker can use the browser to import. Search the Android library and select a title to play, resume or change its favorite status.
 
 Pair without retyping your password by opening **Devices → Pair a device** in a signed-in browser or the Android library. Scan the QR code with a trusted camera, check the server and username, then select **Confirm sign-in** in the other browser. To enter the code manually, choose **Sign in with a pairing code** in a browser or enter the server address and code on Android. Select **Check code**, verify the account and server, then choose **Confirm sign-in**. Going back leaves the code unused. Use a shared HTTPS address for different devices. A loopback address works only on the same computer. Codes grant account access, expire after two minutes and work once. Choose **Cancel code** to invalidate the displayed code immediately. Closing the browser dialog or leaving the Android screen only hides it. On Android, **New code** replaces the previous one. Refresh Devices to review and revoke sessions.
 

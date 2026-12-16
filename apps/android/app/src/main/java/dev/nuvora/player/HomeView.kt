@@ -187,7 +187,8 @@ internal fun homeView(
         destination(R.string.live_tv,R.drawable.ic_live) { model.search("live","") }
     }
     destination(R.string.favorites,R.drawable.ic_heart) { model.search("favorites","") }
-    destination(R.string.devices,R.drawable.ic_devices,model::devices)
+    if (state.origin == null) destination(R.string.history, R.drawable.ic_history) { model.search("history","") }
+    else destination(R.string.devices,R.drawable.ic_devices,model::devices)
     if (side) rail.stack(profile,12)
 
     val label = when {
@@ -246,6 +247,7 @@ internal fun homeView(
     shelf(R.string.resume_row,"continue",shelves.ongoing)
     shelf(R.string.favorites,"favorites",shelves.favorites)
     shelf(R.string.recent,"",shelves.recent)
+    shelf(R.string.history,"history",shelves.history)
     content.setPadding(0,0,0,inset)
     scroll.setOnScrollChangeListener { _,_,y,_,_ -> model.homeOffset = y }
     scroll.post {

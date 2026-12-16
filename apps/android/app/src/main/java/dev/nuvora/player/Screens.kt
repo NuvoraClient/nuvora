@@ -104,6 +104,10 @@ internal class Screens(
             fields.stack(button(string(if (direct) R.string.access else R.string.direct)) {
                 render(if (direct) Mode.PAIR else Mode.DIRECT)
             })
+            fields.stack(button(string(R.string.open_local), click = model::openLocal).apply {
+                setTextColor(accent)
+                setCompoundDrawablesRelative(icon(R.drawable.ic_library, accent), null, null, null)
+            })
             if (tv) (if (direct) source else address).requestFocus()
         }
         render(Mode.PAIR)
@@ -149,16 +153,18 @@ internal class Screens(
             addView(brand())
             stack(text(string(message), 18))
             stack(button(string(R.string.retry), true) { model.reload() })
-            stack(button(string(R.string.logout)) { confirmLogout() })
+            if (model.standalone) stack(button(string(R.string.exit_local), click = model::exitLocal))
+            else stack(button(string(R.string.logout)) { confirmLogout() })
         })
     }
 
-    fun importStatus(result: ImportSummary?) = with(ui) {
+    fun importStatus(result: ImportSummary?, committed: Int = 0) = with(ui) {
         scroll(column().apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(brand())
             if (result == null) {
                 stack(text(string(R.string.uploading)))
+                if (committed > 0) stack(text(context.getString(R.string.committed, committed)))
                 stack(button(string(android.R.string.cancel)) { model.cancelImport() })
             } else {
                 stack(text(context.getString(R.string.summary, result.processed, result.skipped)))
@@ -259,10 +265,10 @@ internal class Screens(
             dialog.present()
         }
 
-    private fun importPlaylist(member: Member, origin: String) {
+    private fun importPlaylist(member: Member, origin: String?) {
         if (member.canImport) {
             AlertDialog.Builder(context)
-                .setMessage(context.getString(R.string.import_notice, origin))
+                .setMessage(if (origin == null) string(R.string.local_notice) else context.getString(R.string.import_notice, origin))
                 .setPositiveButton(R.string.choose) { _, _ -> pick() }
                 .setNegativeButton(android.R.string.cancel, null).present()
         } else {
@@ -280,21 +286,39 @@ internal class Screens(
     fun home(state: Screen.Home, design: Design) =
         homeView(design, state, model, { titleActions(it, design) }, { importPlaylist(state.member, state.origin) }) {
             val member = state.member
+            val options = buildList {
+                add(R.string.appearance)
+                add(R.string.import_m3u)
+                if (state.origin == null) {
+                    if (state.shelves.history.isNotEmpty()) add(R.string.clear_history)
+                    add(R.string.exit_local)
+                } else add(R.string.logout)
+            }
             AlertDialog.Builder(context).setTitle(member.name)
-                .setItems(arrayOf(string(R.string.appearance), string(R.string.import_m3u),
-                    string(R.string.logout))) { _, choice ->
-                    when (choice) {
-                        0 -> chooseTheme(member, member.deviceTheme != null)
-                        1 -> importPlaylist(member, state.origin)
-                        2 -> confirmLogout()
+                .setItems(options.map(::string).toTypedArray()) { _, choice ->
+                    when (options[choice]) {
+                        R.string.appearance -> chooseTheme(member, member.deviceTheme != null)
+                        R.string.import_m3u -> importPlaylist(member, state.origin)
+                        R.string.clear_history -> confirmClearHistory()
+                        R.string.exit_local -> model.exitLocal()
+                        R.string.logout -> confirmLogout()
                     }
                 }.setNegativeButton(android.R.string.cancel, null).present()
         }
 
+    private fun confirmClearHistory() {
+        AlertDialog.Builder(context).setMessage(R.string.clear_history_prompt)
+            .setPositiveButton(R.string.clear_history) { _, _ -> model.clearHistory() }
+            .setNegativeButton(android.R.string.cancel, null).present()
+    }
+
     internal fun library(state: Screen.Library, design: Design): View = with(design) {
         val filter = state.filter
         val page = state.page
-        val labels = context.resources.getStringArray(R.array.categories)
+        val local = state.origin == null
+        val base = context.resources.getStringArray(R.array.categories)
+        val labels = if (local) base + string(R.string.history) else base
+        val kinds = if (local) categories + "history" else categories
         val heading = text(string(R.string.library), 18, true).apply { gravity = Gravity.CENTER }
         val searchBox = input(R.string.search_hint, limit = 120).apply {
             setText(filter.query)
@@ -310,7 +334,8 @@ internal class Screens(
             stack(row().apply {
                 addView(button(string(R.string.home)) { model.home() })
                 flex(heading)
-                addView(button(string(R.string.logout)) { confirmLogout() })
+                if (local) addView(button(string(R.string.exit_local), click = model::exitLocal))
+                else addView(button(string(R.string.logout)) { confirmLogout() })
             }, 0)
             val appearance = context.resources.getStringArray(R.array.themes)[themes.indexOf(state.member.theme).coerceAtLeast(0)]
             val account = button("${state.member.name}  ·  $appearance") { chooseTheme(state.member, state.member.deviceTheme != null) }.apply {
@@ -323,7 +348,8 @@ internal class Screens(
             }
             stack(row().apply {
                 flex(account)
-                addView(button(string(R.string.devices)) { model.devices() },
+                addView(if (local) button(string(R.string.history)) { model.search("history", "") }
+                    else button(string(R.string.devices)) { model.devices() },
                     LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
             }, 4)
             fun showLimit(label: Int, limit: Int) {
@@ -341,11 +367,11 @@ internal class Screens(
                     model.search(filter.kind, searchBox.text.toString())
                 }, 0.45f, 6)
             })
-            val category = button(labels[categories.indexOf(filter.kind)]) {
+            val category = button(labels[kinds.indexOf(filter.kind)]) {
                 AlertDialog.Builder(context).setTitle(R.string.library)
-                    .setSingleChoiceItems(labels, categories.indexOf(filter.kind)) { dialog, index ->
+                    .setSingleChoiceItems(labels, kinds.indexOf(filter.kind)) { dialog, index ->
                         dialog.dismiss()
-                        model.search(categories[index], searchBox.text.toString())
+                        model.search(kinds[index], searchBox.text.toString())
                     }.present()
             }
             stack(row().apply {

@@ -35,7 +35,11 @@ Phase 9 includes dark, light and OLED themes. Custom accents, layout editing, re
 
 ## Phase 3 · Home and title details
 
-The authenticated Home API delivers up to ten titles each for Continue watching, Favorites and Recently added. Android opens Home after login, pairing and session restoration. TV uses a sidebar and phones use bottom navigation. Title cards open details with favorites, runtime when known, resume and restart. Next, build an isolated on-device Android library with local M3U import and playback history.
+The authenticated Home API delivers up to ten titles each for Continue watching, Favorites and Recently added. Android opens Home after login, pairing and session restoration. TV uses a sidebar and phones use bottom navigation. Title cards open details with favorites, runtime when known, resume and restart. Standalone Android reuses Home and Library with local M3U file import, search, favorites, playback history and resume. Accounts and local data remain separate.
+
+## Phase 4 · IPTV sources
+
+Next, support named playlists and remote HTTPS playlist URLs. Refresh individual sources while retaining customizations and handling partial failures. Follow with Xtream Codes, XMLTV and Stalker/MAG integration. Keep server and standalone Android behavior aligned.
 
 ## Android integration
 

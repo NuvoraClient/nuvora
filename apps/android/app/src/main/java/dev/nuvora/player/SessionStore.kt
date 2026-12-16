@@ -26,20 +26,28 @@ import javax.crypto.spec.GCMParameterSpec
 }
 
 internal object Envelope {
-    fun seal(key: SecretKey, session: Session): ByteArray {
+    fun encrypt(key: SecretKey, payload: ByteArray, binding: ByteArray? = null): ByteArray {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
         check(cipher.iv.size == 12)
-        val payload = listOfNotNull(session.origin, session.token, session.refresh)
-            .joinToString("\n").toByteArray()
+        binding?.let { cipher.updateAAD(it) }
         return cipher.iv + cipher.doFinal(payload)
     }
 
-    fun open(key: SecretKey, bytes: ByteArray): Session {
-        require(bytes.size in 29..4096)
+    fun decrypt(key: SecretKey, bytes: ByteArray, binding: ByteArray? = null): ByteArray {
+        require(bytes.size >= 29)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, 12))
-        val data = String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8)
+        binding?.let { cipher.updateAAD(it) }
+        return cipher.doFinal(bytes, 12, bytes.size - 12)
+    }
+
+    fun seal(key: SecretKey, session: Session) = encrypt(key,
+        listOfNotNull(session.origin, session.token, session.refresh).joinToString("\n").toByteArray())
+
+    fun open(key: SecretKey, bytes: ByteArray): Session {
+        require(bytes.size in 29..4096)
+        val data = String(decrypt(key, bytes), Charsets.UTF_8)
         val fields = data.split('\n')
         require(fields.size in 2..3)
         return Session(fields[0], fields[1], fields.getOrNull(2))
@@ -47,7 +55,7 @@ internal object Envelope {
 }
 
 class SessionStore private constructor(context: Context, private val key: () -> SecretKey) {
-    constructor(context: Context) : this(context, ::keystoreKey)
+    constructor(context: Context) : this(context, { keystoreKey("nuvora.connect.v1") })
     internal constructor(context: Context, secret: SecretKey) : this(context, { secret })
     private val file = AtomicFile(File(context.noBackupFilesDir, "connect.v1"))
     fun save(session: Session) {
@@ -75,9 +83,7 @@ class SessionStore private constructor(context: Context, private val key: () -> 
     fun clear() = file.delete()
 }
 
-private const val alias = "nuvora.connect.v1"
-
-private fun keystoreKey(): SecretKey {
+@Synchronized internal fun keystoreKey(alias: String): SecretKey {
     val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     (store.getKey(alias, null) as? SecretKey)?.let { return it }
     val spec = KeyGenParameterSpec.Builder(alias,

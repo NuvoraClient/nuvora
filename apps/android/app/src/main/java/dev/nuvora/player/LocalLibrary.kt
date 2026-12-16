@@ -1,0 +1,205 @@
+package dev.nuvora.player
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.util.Base64
+import androidx.core.database.sqlite.transaction
+import java.io.InputStream
+import java.security.MessageDigest
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.SecretKeySpec
+
+private const val RESUMABLE = "seconds > 0 AND kind IN ('vod','episode')"
+private const val FIELDS = "id,title,category,kind,seconds,favorite,duration,revision,watched"
+private val words = Regex("""[\p{L}\p{N}]+""")
+
+internal fun libraryKey() = keystoreKey("nuvora.library.v1")
+
+// Access only on the model's serial IO dispatcher. No server origin or cookie is stored here.
+internal class LocalLibrary(
+    private val context: Context,
+    private val wrappingKey: () -> SecretKey = ::libraryKey
+) : SQLiteOpenHelper(context, "standalone.db", null, 1), LibrarySource {
+    override val origin: String? = null
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE settings (theme TEXT NOT NULL, wrapped BLOB NOT NULL)")
+        val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        db.execSQL("INSERT INTO settings VALUES ('dark', ?)", arrayOf(Envelope.encrypt(wrappingKey(), key.encoded)))
+        db.execSQL("""CREATE TABLE media (
+            id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, address BLOB NOT NULL,
+            title TEXT NOT NULL, category TEXT NOT NULL, provider TEXT NOT NULL,
+            kind TEXT NOT NULL, duration INTEGER, favorite INTEGER NOT NULL DEFAULT 0,
+            seconds REAL NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0,
+            watched INTEGER NOT NULL DEFAULT 0)""")
+        db.execSQL("CREATE INDEX category_filter ON media(kind,id)")
+        db.execSQL("CREATE INDEX favorites ON media(id) WHERE favorite=1")
+        db.execSQL("CREATE INDEX history ON media(watched)")
+        db.execSQL("CREATE INDEX ongoing ON media(watched) WHERE $RESUMABLE")
+        db.execSQL("CREATE VIRTUAL TABLE titles USING fts4(title,category,tokenize=unicode61)")
+        db.execSQL("""CREATE TRIGGER index_title AFTER INSERT ON media BEGIN
+            INSERT INTO titles(docid,title,category) VALUES(new.id,new.title,new.category);
+            END""")
+        db.execSQL("""CREATE TRIGGER replace_title AFTER UPDATE OF title,category ON media
+            WHEN old.title != new.title OR old.category != new.category BEGIN
+            UPDATE titles SET title=new.title,category=new.category WHERE docid=new.id;
+            END""")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) =
+        error("Unsupported standalone library version")
+
+    // Unwrap once per open library so large imports avoid a Keystore call per title.
+    private val key by lazy {
+        readableDatabase.rawQuery("SELECT wrapped FROM settings", null).use {
+            check(it.moveToFirst())
+            SecretKeySpec(Envelope.decrypt(wrappingKey(), it.getBlob(0)), "AES")
+        }
+    }
+
+    override fun me() = readableDatabase.rawQuery("SELECT theme FROM settings", null).use {
+        check(it.moveToFirst())
+        Member(context.getString(R.string.local_device), it.getString(0), false, true)
+    }
+
+    override fun setTheme(theme: String?, device: Boolean): Member {
+        require(theme in listOf("dark","light","oled"))
+        writableDatabase.execSQL("UPDATE settings SET theme=?", arrayOf(theme))
+        return me()
+    }
+
+    override fun importPlaylist(input: InputStream, report: (Int) -> Unit, checkActive: () -> Unit): ImportSummary {
+        val db = writableDatabase
+        val secret = key
+        val digest = MessageDigest.getInstance("SHA-256")
+        val batch = mutableListOf<LocalEntry>()
+        var committed = 0
+        fun flush() {
+            if (batch.isEmpty()) return
+            db.transaction {
+                for (item in batch) {
+                    checkActive()
+                    val bytes = item.url.toByteArray()
+                    val hash = Base64.encodeToString(digest.digest(bytes), Base64.NO_WRAP)
+                    val values = ContentValues().apply {
+                        put("title", item.title)
+                        put("category", item.group)
+                        put("provider", item.provider)
+                        put("kind", item.kind)
+                        put("duration", item.duration)
+                    }
+                    // Older Android SQLite versions lack ON CONFLICT DO UPDATE.
+                    if (update("media", values, "fingerprint=?", arrayOf(hash)) == 0) {
+                        values.put("fingerprint", hash)
+                        values.put("address", Envelope.encrypt(secret, bytes, hash.toByteArray()))
+                        insertOrThrow("media", null, values)
+                    }
+                }
+                checkActive()
+            }
+            committed += batch.size
+            batch.clear()
+            report(committed)
+        }
+        val result = parseLocalPlaylist(input, checkActive) {
+            batch.add(it)
+            if (batch.size == 250) flush()
+        }
+        flush()
+        return result
+    }
+
+    private fun query(where: String, order: String, limit: Int, args: Array<String> = emptyArray()): Page {
+        val items = mutableListOf<Title>()
+        var cursor = 0
+        val sql = "SELECT $FIELDS FROM media WHERE $where ORDER BY $order LIMIT ${limit + 1}"
+        readableDatabase.rawQuery(sql, args).use { rows ->
+            while (rows.moveToNext()) {
+                if (items.size == limit) return Page(items, cursor)
+                items.add(Title(rows.getInt(0), rows.getString(1), rows.getString(2), rows.getString(3),
+                    rows.getDouble(4), rows.getInt(5) == 1, if (rows.isNull(6)) null else rows.getInt(6),
+                    rows.getInt(7)))
+                cursor = if (order == "watched DESC") rows.getInt(8) else rows.getInt(0)
+            }
+        }
+        return Page(items, null)
+    }
+
+    override fun home() = Shelves(
+        query(RESUMABLE, "watched DESC", 10).items,
+        query("favorite=1", "id DESC", 10).items,
+        query("1", "id DESC", 10).items,
+        query("watched>0", "watched DESC", 10).items
+    )
+
+    override fun library(filter: Filter): Page {
+        require(filter.query.length <= 120 && filter.after >= 0)
+        val args = mutableListOf<String>()
+        val clauses = mutableListOf<String>()
+        val history = filter.kind == "history" || filter.kind == "continue"
+        if (history) {
+            clauses.add("watched>0")
+            if (filter.after > 0) {
+                clauses.add("watched<?")
+                args.add(filter.after.toString())
+            }
+            if (filter.kind == "continue") clauses.add(RESUMABLE)
+        } else {
+            clauses.add("id>?")
+            args.add(filter.after.toString())
+            when (filter.kind) {
+                "" -> Unit
+                "favorites" -> clauses.add("favorite=1")
+                else -> {
+                    clauses.add("kind=?")
+                    args.add(filter.kind)
+                }
+            }
+        }
+        if (filter.query.isNotBlank()) {
+            val tokens = words.findAll(filter.query).joinToString(" ") { "\"${it.value}*\"" }
+            if (tokens.isEmpty()) return Page(emptyList(), null)
+            clauses.add("id IN (SELECT docid FROM titles WHERE titles MATCH ?)")
+            args.add(tokens)
+        }
+        return query(clauses.joinToString(" AND "), if (history) "watched DESC" else "id", 50, args.toTypedArray())
+    }
+
+    override fun stream(id: Int): Stream {
+        val sql = "SELECT address,fingerprint,seconds,revision FROM media WHERE id=?"
+        return readableDatabase.rawQuery(sql, arrayOf(id.toString())).use {
+            check(it.moveToFirst())
+            val bytes = Envelope.decrypt(key, it.getBlob(0), it.getString(1).toByteArray())
+            Stream(playbackUrl(String(bytes, Charsets.UTF_8)), Position(it.getDouble(2), it.getInt(3)))
+        }
+    }
+
+    override fun favorite(id: Int, enabled: Boolean) {
+        writableDatabase.execSQL("UPDATE media SET favorite=? WHERE id=?", arrayOf(if (enabled) 1 else 0, id))
+    }
+
+    fun clearHistory() {
+        writableDatabase.execSQL("""UPDATE media SET watched=0,seconds=0,revision=revision+1
+            WHERE watched>0 OR seconds>0""")
+    }
+
+    fun played(id: Int) {
+        writableDatabase.execSQL("UPDATE media SET watched=(SELECT MAX(watched)+1 FROM media) WHERE id=?", arrayOf(id))
+    }
+
+    override fun save(id: Int, position: Position): Position {
+        require(position.seconds.isFinite() && position.seconds >= 0)
+        val next = position.copy(revision = position.revision + 1)
+        val changes = ContentValues().apply {
+            put("seconds", next.seconds)
+            put("revision", next.revision)
+        }
+        val updated = writableDatabase.update("media", changes,
+            "id=? AND revision=? AND kind IN ('vod','episode')", arrayOf(id.toString(), position.revision.toString()))
+        check(updated == 1)
+        return next
+    }
+}

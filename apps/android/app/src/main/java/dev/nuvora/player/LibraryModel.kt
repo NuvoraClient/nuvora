@@ -5,6 +5,8 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.InputStream
+import javax.crypto.SecretKey
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
@@ -17,12 +19,12 @@ import kotlinx.coroutines.withContext
 sealed interface Screen {
     data class Welcome(val message: Int? = null) : Screen
     data object Working : Screen
-    data object Importing : Screen
+    data class Importing(val committed: Int = 0) : Screen
     data class Imported(val result: ImportSummary) : Screen
     data class Problem(val message: Int) : Screen
-    data class Home(val member: Member, val shelves: Shelves, val origin: String) : Screen
+    data class Home(val member: Member, val shelves: Shelves, val origin: String?) : Screen
     data class Library(
-        val member: Member, val page: Page, val filter: Filter, val pageNumber: Int, val origin: String
+        val member: Member, val page: Page, val filter: Filter, val pageNumber: Int, val origin: String?
     ) : Screen
     data class Devices(
         val member: Member, val rows: List<Device>, val notice: Int? = null, val focusId: Int? = null
@@ -53,17 +55,20 @@ class ProgressWriter(initial: Position, private val send: (Position) -> Position
 
 class LibraryModel @JvmOverloads constructor(
     application: Application,
-    private val store: SessionStore = SessionStore(application)
+    private val store: SessionStore = SessionStore(application),
+    private val localKey: () -> SecretKey = ::libraryKey
 ) : AndroidViewModel(application) {
     private val io = Dispatchers.IO.limitedParallelism(1)
     private val state = MutableStateFlow<Screen>(Screen.Working)
     val screen = state.asStateFlow()
-    private var client: Connect? = null
+    private var source: LibrarySource? = null
+    private val client get() = source as? Connect
+    val standalone get() = source is LocalLibrary
     private var progress: ProgressWriter? = null
     private var activeStream: Stream? = null
     private var action: Job? = null
     private var checking = false
-    private var picker: Connect? = null
+    private var picker: LibrarySource? = null
     private var atHome = true
     var homeFocus: String? = null
     var homeOffset = 0
@@ -85,7 +90,7 @@ class LibraryModel @JvmOverloads constructor(
             }
             if (session == null) state.value = Screen.Welcome()
             else {
-                client = Connect(session, store::save)
+                source = Connect(session, store::save)
                 reload()
             }
         }
@@ -93,7 +98,7 @@ class LibraryModel @JvmOverloads constructor(
 
     private fun reset() {
         activeStream = null
-        client = null
+        source = null
         atHome = true
         homeFocus = null
         homeOffset = 0
@@ -127,6 +132,10 @@ class LibraryModel @JvmOverloads constructor(
             return
         }
         val message = when {
+            error is InvalidPlaylist -> R.string.invalid_playlist
+            error is PlaylistTooLarge -> R.string.too_large
+            standalone && state.value is Screen.Importing -> R.string.local_import_failed
+            standalone -> R.string.local_error
             error is ServerError && error.status == 413 -> R.string.too_large
             error is ServerError && error.status == 422 -> R.string.invalid_playlist
             error is UnsupportedStream -> R.string.invalid
@@ -137,7 +146,7 @@ class LibraryModel @JvmOverloads constructor(
             state.value is Screen.Importing -> R.string.import_failed
             else -> R.string.unavailable
         }
-        state.value = if (client == null) Screen.Welcome(message) else Screen.Problem(message)
+        state.value = if (source == null) Screen.Welcome(message) else Screen.Problem(message)
     }
 
     private fun runAction(pending: Screen = Screen.Working, block: suspend () -> Screen) {
@@ -154,7 +163,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun previewPair(origin: String, code: String) {
-        if (client != null || state.value !is Screen.Welcome) return
+        if (source != null || state.value !is Screen.Welcome) return
         runAction(Screen.CheckingCode) {
             val username = withContext(io) { Connect.preview(origin, code) }
             Screen.ConfirmPair(origin, username, code)
@@ -162,7 +171,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun confirmPair(review: Screen.ConfirmPair) {
-        if (client != null || state.value !== review) return
+        if (source != null || state.value !== review) return
         authenticate {
             val id = installation(getApplication(), review.origin)
             Connect.pair(review.origin, review.code, id, review.username)
@@ -176,18 +185,53 @@ class LibraryModel @JvmOverloads constructor(
         }
     }
 
-    fun authenticate(login: () -> Connect) = runAction {
+    fun openLocal() {
+        if (state.value !is Screen.Welcome || source != null) return
+        source = LocalLibrary(getApplication(), localKey)
+        reload()
+    }
+
+    private fun closeLocal() {
+        val library = source as? LocalLibrary ?: return
+        reset()
+        // Close behind pending writes, including when viewModelScope was just cancelled.
+        io.dispatch(EmptyCoroutineContext) { library.close() }
+    }
+
+    fun clearHistory() {
+        val library = source as? LocalLibrary ?: return
+        if (state.value is Screen.Home) update { library.clearHistory() }
+    }
+
+    fun exitLocal() {
+        if (!standalone) return
+        action?.cancel()
+        closeLocal()
+        state.value = Screen.Welcome()
+    }
+
+    override fun onCleared() {
+        closeLocal()
+        super.onCleared()
+    }
+
+    fun authenticate(login: () -> Connect) {
+        if (source != null) return
+        runAction { connect(login) }
+    }
+
+    private suspend fun connect(login: () -> Connect): Screen {
         val connected = withContext(io) { login() }
         try {
             withContext(io) { store.save(connected.session) }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             withContext(io) { runCatching { connected.logout() } }
-            return@runAction Screen.Welcome(R.string.storage_error)
+            return Screen.Welcome(R.string.storage_error)
         }
         val stored = Connect(connected.session, store::save)
-        client = stored
-        load(stored)
+        source = stored
+        return load(stored)
     }
 
     fun disconnect() {
@@ -202,14 +246,14 @@ class LibraryModel @JvmOverloads constructor(
         }
     }
 
-    private suspend fun load(api: Connect): Screen {
+    private suspend fun load(api: LibrarySource): Screen {
         val request = filter
         val number = cursors.size + 1
         val home = atHome
         return withContext(io) {
             val member = api.me()
-            if (home) Screen.Home(member, api.home(), api.session.origin)
-            else Screen.Library(member, api.library(request), request, number, api.session.origin)
+            if (home) Screen.Home(member, api.home(), api.origin)
+            else Screen.Library(member, api.library(request), request, number, api.origin)
         }
     }
 
@@ -222,36 +266,43 @@ class LibraryModel @JvmOverloads constructor(
     fun reload() {
         activeStream?.let(::releasePlayback)
         progress = null
-        val api = client
+        val api = source
         if (api == null) state.value = Screen.Welcome()
         else runAction { load(api) }
     }
 
     // A result from a previous login must never be sent to a different server.
-    fun startPick(): String? {
+    fun startPick(): Boolean {
         val member = when (val visible = state.value) {
             is Screen.Home -> visible.member
             is Screen.Library -> visible.member
-            else -> return null
+            else -> return false
         }
-        if (!member.canImport || picker != null) return null
-        picker = client
-        return picker?.session?.origin
+        if (!member.canImport || picker != null) return false
+        picker = source
+        return picker != null
     }
 
     fun finishPick(open: (() -> InputStream?)?) {
         val api = picker ?: return
         picker = null
-        if (api !== client) return
+        if (api !== source) return
         if (open == null) {
             reload()
             return
         }
-        runAction(Screen.Importing) {
+        runAction(Screen.Importing()) {
             val result = withContext(io) {
                 if (!api.me().canImport) throw ServerError(403)
                 ensureActive()
-                requireNotNull(open()).use { input -> api.importPlaylist(input) { ensureActive() } }
+                requireNotNull(open()).use { input ->
+                    api.importPlaylist(input, { count ->
+                        if (count % 1000 == 0) {
+                            val current = state.value
+                            if (current is Screen.Importing) state.compareAndSet(current, Screen.Importing(count))
+                        }
+                    }) { ensureActive() }
+                }
             }
             filter = Filter()
             cursors.clear()
@@ -293,8 +344,8 @@ class LibraryModel @JvmOverloads constructor(
     fun favorite(item: Title) = update { it.favorite(item.id, !item.favorite) }
     fun theme(value: String?, device: Boolean) = update { it.setTheme(value, device) }
 
-    private fun update(change: (Connect) -> Unit) {
-        val api = client ?: return
+    private fun update(change: (LibrarySource) -> Unit) {
+        val api = source ?: return
         runAction {
             withContext(io) { change(api) }
             load(api)
@@ -375,7 +426,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun direct(url: String) {
-        if (client != null) return
+        if (source != null || state.value !is Screen.Welcome) return
         localPosition = 0L
         state.value = Screen.Playing(Stream(playbackUrl(url), Position(0.0, 0)), null)
     }
@@ -391,7 +442,7 @@ class LibraryModel @JvmOverloads constructor(
 
     fun play(item: Title, restart: Boolean = false) {
         if (restart && !item.canRestart) return
-        val api = client ?: return
+        val api = source ?: return
         activeStream?.let(::releasePlayback)
         runAction {
             val stream = try {
@@ -407,6 +458,19 @@ class LibraryModel @JvmOverloads constructor(
             }
             progress = if (item.canResume) ProgressWriter(stream.position) { api.save(item.id, it) } else null
             Screen.Playing(stream, item, restart)
+        }
+    }
+
+    fun markPlayed(playing: Screen.Playing) {
+        val local = source as? LocalLibrary ?: return
+        val title = playing.title ?: return
+        if (state.value !== playing) return
+        viewModelScope.launch {
+            try {
+                withContext(io) { local.played(title.id) }
+            } catch (e: Exception) {
+                if (state.value === playing) handle(e)
+            }
         }
     }
 

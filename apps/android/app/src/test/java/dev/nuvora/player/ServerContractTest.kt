@@ -128,7 +128,7 @@ class ServerContractTest {
             model.previewPair(origin, code.lowercase())
             model.confirmPair(await<Screen.ConfirmPair>(model))
             assertNull(await<Screen.Home>(model).shelves.featured)
-            assertEquals(origin, model.startPick())
+            assertTrue(model.startPick())
             fixture("deny")
             var opened = false
             model.finishPick { opened = true; null }
@@ -136,16 +136,16 @@ class ServerContractTest {
             assertFalse(opened)
             model.reload()
             assertFalse(await<Screen.Home>(model).member.canImport)
-            assertNull(model.startPick())
+            assertFalse(model.startPick())
             fixture("allow")
             model.reload()
             assertTrue(await<Screen.Home>(model).member.canImport)
-            assertEquals(origin, model.startPick())
+            assertTrue(model.startPick())
             model.finishPick { "#EXTM3U\n#EXT-X-TARGETDURATION:5".byteInputStream() }
             assertEquals(R.string.invalid_playlist, await<Screen.Problem>(model).message)
             model.reload()
             await<Screen.Home>(model)
-            assertEquals(origin, model.startPick())
+            assertTrue(model.startPick())
             val playlist = buildString {
                 appendLine("#EXTM3U")
                 repeat(80) { appendLine("#" + "x".repeat(1024)) }

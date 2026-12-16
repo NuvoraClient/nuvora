@@ -1,0 +1,236 @@
+package dev.nuvora.player
+
+import android.app.Activity
+import android.content.DialogInterface
+import android.content.Intent
+import android.net.Uri
+import android.os.Looper
+import android.view.ViewGroup
+import android.widget.Button
+import androidx.core.view.descendants
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import org.robolectric.Robolectric
+import org.robolectric.shadows.ShadowAlertDialog
+import java.util.concurrent.CancellationException
+import javax.crypto.KeyGenerator
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class LocalLibraryTest {
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val secret = KeyGenerator.getInstance("AES").generateKey()
+    private fun library() = LocalLibrary(app) { secret }
+    private val url = "https://media.invalid/movie/1?token=synthetic-secret"
+    private val one = "#EXTM3U\n#EXTINF:25 group-title=\"Classics\",Northern Lights\n$url"
+    private fun many(count: Int) = buildString {
+        repeat(count) {
+            appendLine("#EXTINF:30,Movie $it")
+            appendLine("https://media.invalid/movie/$it")
+        }
+    }
+
+    @Test fun mergeKeepsIdentityFavoritesProgressAndThemeAcrossReopens() {
+        library().use { local ->
+            assertNull(local.home().featured)
+            assertNull(local.origin)
+            local.importPlaylist(one.byteInputStream(), {}, {})
+            val item = local.library(Filter("vod","nOrTh cla")).items.single()
+            assertTrue(local.home().history.isEmpty())
+            local.favorite(item.id, true)
+            local.played(item.id)
+            local.save(item.id, Position(8.5, 0))
+            local.setTheme("oled")
+        }
+        library().use { local ->
+            assertEquals("oled", local.me().theme)
+            val rename = one.replace("Northern Lights", "Aurora").replace(":25 ",":40 ")
+            local.importPlaylist(rename.byteInputStream(), {}, {})
+            val movie = local.library(Filter()).items.single()
+            assertEquals("Aurora", movie.title)
+            assertEquals(40, movie.duration)
+            assertEquals(movie, local.home().favorites.single())
+            assertEquals(movie, local.home().ongoing.single())
+            assertEquals(movie, local.home().history.single())
+            assertTrue(local.library(Filter(query = "Northern")).items.isEmpty())
+            assertEquals(movie, local.library(Filter(query = "Aur")).items.single())
+            assertTrue(local.library(Filter(query = "!!!")).items.isEmpty())
+            assertEquals(Position(8.5, 1), local.stream(movie.id).position)
+            assertEquals(url, local.stream(movie.id).url)
+            assertThrows(IllegalStateException::class.java) { local.save(movie.id, Position(0.0, 0)) }
+            local.save(movie.id, Position(0.0, 1))
+            assertTrue(local.home().ongoing.isEmpty())
+            assertEquals(1, local.home().history.size)
+        }
+        assertFalse(app.getDatabasePath("standalone.db").readBytes().toString(Charsets.ISO_8859_1)
+            .contains("synthetic-secret"))
+    }
+
+    @Test fun encryptedAddressesCannotBeSwappedBetweenTitles() {
+        library().use { local ->
+            local.importPlaylist(many(2).byteInputStream(), {}, {})
+            local.writableDatabase.execSQL("UPDATE media SET address=(SELECT address FROM media WHERE id=2) WHERE id=1")
+            assertThrows(java.security.GeneralSecurityException::class.java) { local.stream(1) }
+        }
+        LocalLibrary(app) { KeyGenerator.getInstance("AES").generateKey() }.use { other ->
+            assertThrows(java.security.GeneralSecurityException::class.java) { other.stream(2) }
+        }
+    }
+
+    @Test fun cancellationPreservesOnlyCompleteBatchesAndPagingIsStable() {
+        library().use { local ->
+            var committed = 0
+            val data = many(525)
+            assertThrows(CancellationException::class.java) {
+                local.importPlaylist(data.byteInputStream(), { committed = it }) {
+                    if (committed >= 250) throw CancellationException()
+                }
+            }
+            assertEquals(250, committed)
+            assertEquals("Movie 249", local.home().recent.first().title)
+            assertEquals(ImportSummary(525, 0), local.importPlaylist(data.byteInputStream(), {}, {}))
+            var page = local.library(Filter("vod"))
+            val ids = mutableSetOf<Int>()
+            while (true) {
+                assertTrue(page.items.size <= 50)
+                for (title in page.items) assertTrue(ids.add(title.id))
+                page = local.library(Filter("vod", after = page.next ?: break))
+            }
+            assertEquals(525, ids.size)
+            ids.take(51).forEach { local.played(it) }
+            val latest = local.library(Filter("history"))
+            assertEquals(51, latest.items.first().id)
+            val last = local.library(Filter("history", after = requireNotNull(latest.next)))
+            assertEquals(1, last.items.single().id)
+        }
+    }
+
+    @Test fun streamLargeLibraryAndSearchTheFinalBatch() {
+        val count = if (System.getenv("NUVORA_LOCAL_BENCH") == "1") 100_000 else 1000
+        val chunks = object : java.util.Enumeration<java.io.InputStream> {
+            private var index = 0
+            override fun hasMoreElements() = index < count
+            override fun nextElement(): java.io.InputStream {
+                val n = ++index
+                return "#EXTINF:-1,Station $n\nhttps://media.invalid/live/$n\n".byteInputStream()
+            }
+        }
+        library().use { local ->
+            val start = System.nanoTime()
+            val summary = java.io.SequenceInputStream(chunks).use {
+                local.importPlaylist(it, {}, {})
+            }
+            val imported = System.nanoTime()
+            assertEquals(ImportSummary(count, 0), summary)
+            assertEquals(count, local.home().recent.first().id)
+            assertEquals(count, local.library(Filter("live", "Station $count")).items.single().id)
+            val read = System.nanoTime()
+            println("Local titles $count, import ${(imported - start)/1000000} ms, Home and search ${(read - imported)/1000000} ms")
+        }
+    }
+
+    private inline fun <reified T : Screen> await(model: LibraryModel): T {
+        repeat(500) {
+            shadowOf(Looper.getMainLooper()).idle()
+            val screen = model.screen.value
+            if (screen is T) return screen
+            Thread.sleep(10)
+        }
+        error("Unexpected state " + model.screen.value.javaClass.simpleName)
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun localFilePickerReadsTheSelectedDocumentAndHistoryNeedsConfirmation() {
+        val model = LibraryModel(app, SessionStore(app, secret)) { secret }
+        Robolectric.buildActivity(MainActivity::class.java).create().use { controller ->
+            val activity = controller.get()
+            ViewModelProvider(activity, viewModelFactory { initializer { model } })[LibraryModel::class.java]
+            controller.start().resume().visible()
+            val root = activity.findViewById<ViewGroup>(android.R.id.content)
+            fun idle() = shadowOf(Looper.getMainLooper()).idle()
+            fun click(text: String) {
+                idle()
+                root.descendants.filterIsInstance<Button>().single { it.text == text }.performClick()
+                idle()
+            }
+            fun respond(button: Int) {
+                ShadowAlertDialog.getLatestAlertDialog().getButton(button).performClick()
+                idle()
+            }
+            await<Screen.Welcome>(model)
+            click("Open local library")
+            await<Screen.Home>(model)
+            click("Import M3U")
+            respond(DialogInterface.BUTTON_POSITIVE)
+            val request = shadowOf(activity).nextStartedActivityForResult.intent
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT, request.action)
+            val uri = Uri.parse("content://fixture/playlist.m3u")
+            shadowOf(activity.contentResolver).registerInputStream(uri, one.byteInputStream())
+            shadowOf(activity).receiveResult(request, Activity.RESULT_OK, Intent().setData(uri))
+            assertEquals(ImportSummary(1,0), await<Screen.Imported>(model).result)
+            click("Reload library")
+            val title = requireNotNull(await<Screen.Home>(model).shelves.featured)
+            library().use { local ->
+                local.favorite(title.id, true)
+                local.played(title.id)
+                local.save(title.id, Position(4.5, 0))
+            }
+            model.reload()
+            assertTrue(await<Screen.Home>(model).shelves.history.single().favorite)
+            fun clear(button: Int) {
+                click("On device")
+                val list = ShadowAlertDialog.getLatestAlertDialog().listView
+                val index = (0 until list.count).single { list.adapter.getItem(it) == "Clear history" }
+                list.performItemClick(list.getChildAt(index), index, index.toLong())
+                idle()
+                respond(button)
+            }
+            clear(DialogInterface.BUTTON_NEGATIVE)
+            assertEquals(1, await<Screen.Home>(model).shelves.ongoing.size)
+            clear(DialogInterface.BUTTON_POSITIVE)
+            val shelves = await<Screen.Home>(model).shelves
+            assertTrue(shelves.ongoing.isEmpty() && shelves.history.isEmpty())
+            assertEquals(0.0, shelves.favorites.single().seconds, 0.001)
+        }
+    }
+
+    @Test fun standaloneDoesNotAuthenticateUploadOrAcceptLatePickerResults() {
+        val store = SessionStore(app, secret)
+        val model = LibraryModel(app, store) { secret }
+        await<Screen.Welcome>(model)
+        model.openLocal()
+        assertNull(await<Screen.Home>(model).origin)
+        model.authenticate { error("must not sign in while using the local library") }
+        assertTrue(model.startPick())
+        model.finishPick { "file:///unavailable".byteInputStream() }
+        assertEquals(R.string.invalid_playlist, await<Screen.Problem>(model).message)
+        model.reload()
+        await<Screen.Home>(model)
+        assertTrue(model.startPick())
+        model.finishPick { one.byteInputStream() }
+        assertEquals(1, await<Screen.Imported>(model).result.processed)
+        model.reload()
+        val item = requireNotNull(await<Screen.Home>(model).shelves.featured)
+        model.play(item)
+        val playing = await<Screen.Playing>(model)
+        assertNull(playing.stream.playbackId)
+        model.markPlayed(playing)
+        model.checkpoint(6000)
+        model.reload()
+        assertEquals(6.0, await<Screen.Home>(model).shelves.ongoing.single().seconds, 0.001)
+        assertTrue(model.startPick())
+        model.exitLocal()
+        model.finishPick { error("old picker was reopened") }
+        await<Screen.Welcome>(model)
+        assertNull(store.restore())
+        assertFalse(model.standalone)
+    }
+}

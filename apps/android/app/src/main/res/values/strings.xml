@@ -22,6 +22,17 @@
     <string name="switch_pair">Use a pairing code</string>
     <string name="username">Username</string>
     <string name="password">Password</string>
+    <string name="open_local">Open local library</string>
+    <string name="local_device">On device</string>
+    <string name="exit_local">Exit library</string>
+    <string name="clear_history">Clear history</string>
+    <string name="clear_history_prompt">Clear watch history and resume points on this device? Your local titles and favorites will stay.</string>
+    <string name="history">History</string>
+    <string name="local_notice">Choose an authorized M3U file up to 512 MiB. Titles and history stay on this device. Only HTTPS streams are supported. Playing a title contacts its provider.</string>
+    <string name="no_local_picker">Install a document picker to choose a playlist on this device.</string>
+    <string name="local_import_failed">Import interrupted. Check file access and available storage, then import again.</string>
+    <string name="local_error">Could not access the local library. Check device storage and try again.</string>
+    <string name="committed">Entries saved · %1$d</string>
     <string name="direct">Play a direct link</string>
     <string name="standalone">Standalone playback</string>
     <string name="access">Connect to a server</string>

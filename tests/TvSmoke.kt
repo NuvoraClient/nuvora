@@ -93,6 +93,55 @@ class TvSmoke : Instrumentation() {
         }
     }
 
+    private fun local(restore: Boolean) {
+        await("welcome before local access") { activity.currentFocus is EditText && activity.hasWindowFocus() }
+        repeat(5) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        select(R.string.open_local)
+        await("local home") { model.standalone && model.screen.value is Screen.Home }
+        if (!restore) {
+            await("empty local library") {
+                (activity.currentFocus as? Button)?.text == activity.getString(R.string.import_m3u)
+            }
+            val origin = "https://127.0.0.1:${args.getString("port")}"
+            val file = "#EXTM3U\n#EXTINF:45,Local film\n$origin/movie.mp4"
+            // Supply a synthetic document without navigating the user's files.
+            ui {
+                check(model.startPick())
+                model.finishPick { file.byteInputStream() }
+            }
+            await("import on device") { (model.screen.value as? Screen.Imported)?.result?.processed == 1 }
+            ui { model.reload() }
+            await("local movie") { (model.screen.value as? Screen.Home)?.shelves?.featured?.title == "Local film" }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("favorite toggle") {
+                activity.currentFocus?.contentDescription == activity.getString(R.string.favorite)
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("saved favorite") { (model.screen.value as? Screen.Home)?.shelves?.favorites?.size == 1 }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            select(R.string.play)
+        } else {
+            val shelves = (model.screen.value as Screen.Home).shelves
+            val movie = shelves.ongoing.single()
+            check(movie == shelves.history.single() && movie == shelves.favorites.single())
+            check(movie.seconds > 0)
+            await("local resume after process restart") {
+                (activity.currentFocus as? Button)?.text?.startsWith("Resume") == true
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+        }
+        frames("local library video")
+        val stream = (model.screen.value as Screen.Playing).stream
+        check(stream.playbackId == null && (stream.position.seconds > 0) == restore)
+        key(KeyEvent.KEYCODE_BACK)
+        await("local playback checkpoint") {
+            (model.screen.value as? Screen.Home)?.shelves?.ongoing?.singleOrNull()?.seconds?.let { it > 0 } == true
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("exit to welcome") { model.screen.value is Screen.Welcome }
+        check(SessionStore(targetContext).restore() == null)
+    }
+
     private fun pair() {
         val origin = "https://127.0.0.1:${args.getString("port")}"
         await("initial server focus") { activity.currentFocus is EditText && activity.hasWindowFocus() }
@@ -194,10 +243,14 @@ class TvSmoke : Instrumentation() {
             activity = startActivitySync(Intent(targetContext, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
             model = ui { ViewModelProvider(activity)[LibraryModel::class.java] }
-            if (args.getString("phase") == "pair") pair() else {
-                val unavailable = args.getString("phase") == "unavailable"
-                restart(unavailable)
-                if (!unavailable) verifySessionActions()
+            when (val phase = args.getString("phase")) {
+                "local", "local-restore" -> local(phase == "local-restore")
+                "pair" -> pair()
+                else -> {
+                    val unavailable = phase == "unavailable"
+                    restart(unavailable)
+                    if (!unavailable) verifySessionActions()
+                }
             }
             ui { activity.finish() }
         }

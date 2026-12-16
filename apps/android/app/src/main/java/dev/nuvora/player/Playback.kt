@@ -17,8 +17,10 @@ class Playback(
     val view = PlayerView(context).also { it.player = engine }
     private var pendingRestart = state.restart
     private var ready = false
+    private var recorded = false
     private var ended = false
-    private val reservation = state.title?.let { title ->
+    private val reservation = state.stream.playbackId?.let {
+        val title = requireNotNull(state.title)
         ReservationListener(
             pause = engine::pause,
             release = { model.releasePlayback(state.stream) },
@@ -63,6 +65,10 @@ class Playback(
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         view.removeCallbacks(ticker)
         if (isPlaying && reservation?.closed != true) {
+            if (!recorded) {
+                recorded = true
+                model.markPlayed(state)
+            }
             if (pendingRestart) {
                 // A failed prepare must leave the saved resume point intact.
                 pendingRestart = false

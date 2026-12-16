@@ -107,3 +107,11 @@ The Kotlin adapter sends requests only to an explicit HTTPS server origin. It di
 Migration 12 adds a nullable runtime for movies and episodes. M3U imports take whole seconds from positive `#EXTINF` values up to one year. Reimport refreshes the runtime independently of progress. Never infer completion from playlist duration.
 
 Android compares the progress revision shown in title details with the one returned by the playback reservation. A mismatch releases the slot and requests a refresh. **Play from beginning** starts at zero locally. The first playing event submits zero using the reserved revision. A failed prepare preserves the resume point, and concurrent writes remain subject to the server revision check.
+
+## Standalone Android library
+
+Choose the local source explicitly on the welcome screen. The shared library interface exposes browsing, theme, import and playback. Only Connect handles server sessions, devices and player reservations. Picker results belong to the originating source. Exiting resets navigation and closes SQLite after queued IO. No account data is copied between modes.
+
+The local UTF-8 parser reads 64 KiB chunks, limits lines to 16 KiB and rejects HLS manifests. It skips non-HTTPS links, embedded user info and malformed records. Imports commit batches of 250 entries in app-private SQLite. Cancellation retains committed batches. Reimport matches a SHA-256 fingerprint of the ASCII playback URL. AES-GCM binds each encrypted URL to its fingerprint. A dedicated Keystore key wraps the database's random media key.
+
+FTS4 indexes titles and groups. Results use 50-item pages and Home rows hold ten titles each. A monotonically increasing viewing order records the latest successful start of each title, including live channels. Movies and episodes also save versioned resume points. Clearing history resets both values and invalidates outstanding progress revisions. Direct links remain transient.

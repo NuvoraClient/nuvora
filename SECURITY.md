@@ -6,6 +6,8 @@ Report vulnerabilities privately to the repository owner. Include affected versi
 
 The default loopback setup assumes a trusted local machine. Set a random `NUVORA_SETUP_CODE` before first start on shared systems. Keep `NUVORA_MEDIA_KEY` or the generated media.key with protected backups, separate from database dumps. Losing it prevents playback of encrypted URLs. Use HTTPS at a trusted reverse proxy for remote access. The current rate limit is per server process and peer IP. Second-factor authentication remains open.
 
+Standalone Android stores media addresses encrypted with a per-library key protected by a separate Android Keystore alias. Titles, groups, provider IDs, URL fingerprints, favorites and viewing history are readable inside the private app database. Keep credentials out of playlist labels. Anyone with access to the same Android user can open this library. **On device → Clear history** removes viewing history and resume points but keeps titles, links and favorites. Exiting retains local data. App data is excluded from backup.
+
 Android encrypts the server origin and both session cookies with an Android Keystore key in backup-excluded app storage. Managed playback requires a reachable server. If you sign out while offline, revoke the remaining session through **Devices** in another browser. Revocation blocks subsequent API requests. Already disclosed provider links may remain usable until the provider expires them.
 
 Concurrent playback limits control new URL issuance and renewal in connected Nuvora clients. They cannot invalidate a previously disclosed direct URL. The provider controls access to the underlying stream. A lost client can hold a slot for up to 45 seconds. Standalone playback uses no server reservation.
