@@ -162,6 +162,7 @@ class LocalLibraryTest {
             local.save(local.home().featured!!.id, Position(2.0,0))
             // Recreate the v1 column layout and preserve its encrypted settings and address.
             val db = local.writableDatabase
+            db.execSQL("DROP TABLE programme_search")
             db.execSQL("DROP TABLE programmes")
             db.execSQL("DROP TRIGGER delete_title")
             db.execSQL("DROP TABLE playlist_items")

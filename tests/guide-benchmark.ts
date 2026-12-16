@@ -50,17 +50,49 @@ try {
     assert.equal(result.statusCode, 200);
     const page = result.json();
     assert.equal(page.next, after + 12);
+    if (after > 0) assert.equal(page.previous, Math.max(0, after - 12));
     assert.equal(page.items.length, 12);
     for (const channel of page.items) assert.equal(channel.guide.length, 6);
     bytes = Math.max(bytes, result.rawPayload.length);
   }
   samples.sort((a, b) => a - b);
+
+  const search: number[] = [];
+  for (let n = 0; n < 10; n++) {
+    const slot = 450 + n;
+    const before = performance.now();
+    const response = await app.inject({
+      url: `/api/guide/search?q=Show%20${slot}&group=Demo`,
+      headers: { cookie: `nuvora=${session}` },
+    });
+    search.push(performance.now() - before);
+    assert.equal(response.statusCode, 200);
+    const result = response.json();
+    assert.equal(result.more, true);
+    assert.equal(result.items.length, 50);
+    assert.equal(result.items[49].start, start + slot * 1800);
+    assert.equal(result.items[49].id, 50);
+  }
+  search.sort((a, b) => a - b);
+  const broadStart = performance.now();
+  const broad = await app.inject({
+    url: `/api/guide/search?q=Show&afterStart=${start}&afterChannel=50`,
+    headers: { cookie: `nuvora=${session}` },
+  });
+  const broadMs = performance.now() - broadStart;
+  assert.equal(broad.statusCode, 200);
+  assert.equal(broad.json().items[0].id, 51);
+  assert.equal(broad.json().items[49].id, 100);
+  assert.equal(broad.json().more, true);
   console.log({
     channels: count,
     programmes: count * 504,
     medianMs: samples[24],
     p95Ms: samples[47],
     maxBytes: bytes,
+    searchMedianMs: search[4],
+    searchMaxMs: search[9],
+    broadMs,
   });
 } finally {
   await app.close();

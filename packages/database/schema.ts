@@ -146,4 +146,7 @@ CREATE UNLOGGED TABLE guide_stage(
  PRIMARY KEY(upload,channel,starts)
 );
 CREATE INDEX guide_expiry ON guide_stage(expires);`,
+  `CREATE INDEX programme_titles ON programmes USING gin(to_tsvector('simple',title));
+CREATE INDEX guide_groups ON media(owner,category,id) WHERE visible AND kind='live';
+CREATE INDEX source_groups ON playlist_items(playlist,category,media) WHERE kind='live';`,
 ];

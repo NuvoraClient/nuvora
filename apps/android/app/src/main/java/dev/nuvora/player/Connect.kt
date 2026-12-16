@@ -61,7 +61,7 @@ data class Title(val id: Int, val title: String, val group: String, val kind: St
     val canResume get() = kind == "vod" || kind == "episode"
     val canRestart get() = canResume && seconds > 0 && revision != null
 }
-data class Page(val items: List<Title>, val next: Int?)
+data class Page(val items: List<Title>, val next: Int?, val previous: Int? = null)
 data class Shelves(val ongoing: List<Title>, val favorites: List<Title>, val recent: List<Title>,
                    val history: List<Title> = emptyList()) {
     val featured get() = ongoing.firstOrNull() ?: recent.firstOrNull()
@@ -186,6 +186,8 @@ interface LibrarySource {
     fun home(): Shelves
     fun library(filter: Filter): Page
     fun timeline(request: GuideRequest): Page
+    fun guideGroups(request: GuideRequest, after: String?): GuidePage<String>
+    fun searchGuide(request: GuideRequest, query: String, after: ProgrammeCursor?): GuidePage<ProgrammeHit>
     fun stream(id: Int, resolve: (String, String) -> String = { _, _ -> throw PortalUnavailable() }): Stream
     fun favorite(id: Int, enabled: Boolean)
     fun save(id: Int, position: Position): Position
@@ -377,13 +379,42 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             json.getJSONArray("favorites").titles(10), json.getJSONArray("recent").titles(10))
     }
 
+    private fun encoded(value: String) = URLEncoder.encode(value, "UTF-8")
+
+    private fun GuideRequest.scope(includeGroup: Boolean = true) = buildString {
+        append("favorites=$favorites")
+        playlist?.let { append("&playlist=$it") }
+        if (includeGroup && group != null) append("&group=${encoded(group)}")
+    }
+
+    override fun guideGroups(request: GuideRequest, after: String?): GuidePage<String> {
+        val cursor = after?.let { "&afterGroup=${encoded(it)}" }.orEmpty()
+        val json = call("guide/groups?${request.scope(false)}$cursor")
+        val groups = json.getJSONArray("groups")
+        require(groups.length() <= GUIDE_RESULTS)
+        return GuidePage(List(groups.length()) { groups.getString(it) }, json.getBoolean("more"))
+    }
+
+    override fun searchGuide(request: GuideRequest, query: String, after: ProgrammeCursor?): GuidePage<ProgrammeHit> {
+        val cursor = after?.let { "&afterStart=${it.start}&afterChannel=${it.channel}" }.orEmpty()
+        val json = call("guide/search?${request.scope()}&q=${encoded(query)}$cursor")
+        val hits = json.getJSONArray("items")
+        require(hits.length() <= GUIDE_RESULTS)
+        return GuidePage(List(hits.length()) {
+            val row = hits.getJSONObject(it)
+            ProgrammeHit(row.getInt("id"), row.getString("channel"), Programme(row.getLong("start"),
+                row.getLong("stop"), row.getString("title"), ""))
+        }, json.getBoolean("more"))
+    }
+
     override fun timeline(request: GuideRequest): Page {
-        val scope = request.playlist?.let { "&playlist=$it" }.orEmpty()
-        val json = call("guide?start=${request.start}&after=${request.after}&favorites=${request.favorites}$scope")
+        val json = call("guide?start=${request.start}&after=${request.after}&${request.scope()}")
         val items = json.getJSONArray("items").titles(GUIDE_ROWS, GUIDE_SHOWS)
         val next = if (json.isNull("next")) null else json.getInt("next")
+        val previous = if (json.isNull("previous")) null else json.getInt("previous")
         require(next == null || next > request.after && next == items.lastOrNull()?.id)
-        return Page(items, next)
+        require(previous == null || previous in 0 until request.after)
+        return Page(items, next, previous)
     }
 
     override fun library(filter: Filter): Page {

@@ -440,13 +440,53 @@ class ScreensTest {
             val next = reads.single()
             assertEquals(GuideRequest(pos.start, 12, playlist = 42), next.request)
             assertEquals(0, next.row)
-            assertEquals(11, next.page(null).row)
+            assertEquals(13, next.page(0, 13).before)
             assertTrue(next.filter().favorites)
             assertEquals(0, next.filter().request.after)
             repeat(4) { key(KeyEvent.KEYCODE_DPAD_RIGHT) }
             assertEquals(2, reads.size)
             assertEquals(pos.start + GUIDE_WINDOW, reads.last().time)
             assertEquals(pos.channel, reads.last().channel)
+        }
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneProgrammeSearch() = checkLookup(false)
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun televisionProgrammeSearch() = checkLookup(true)
+
+    private fun checkLookup(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val pos = GuidePosition(group = "Travel", favorites = true)
+            val guide = Screen.Timeline(member, Page(emptyList(), null), pos)
+            val search = Screen.GuideLookup(guide, query = "")
+            val design = Design(activity)
+            fun show(state: Screen.GuideLookup): ViewGroup {
+                val root = guideLookupView(design, state, model) as ViewGroup
+                activity.setContentView(root)
+                shadowOf(Looper.getMainLooper()).idle()
+                return root
+            }
+            val form = show(search)
+            val field = form.descendants.filterIsInstance<EditText>().single()
+            assertTrue(field.hasFocus())
+            field.setText("***")
+            form.button("Search").performClick()
+            assertNotNull(field.error)
+            val results = List(7) { i ->
+                val from = pos.start + TICK * i
+                ProgrammeHit(i + 1, "Discovery", Programme(from, from + TICK, "Across Europe · Part ${i+1}", ""))
+            }
+            val found = show(search.copy(query = "Across", hits = GuidePage(results, true)))
+            val list = found.descendants.filterIsInstance<ListView>().single()
+            assertEquals(7, list.count)
+            if (tv) assertTrue(list.hasFocus())
+            assertTrue(found.button("Next").isEnabled)
+            capture(found, if (tv) "search-tv" else "search-phone")
+            val groups = show(Screen.GuideLookup(guide, groups = GuidePage(listOf("", "News", "Travel"))))
+            assertTrue(groups.button("All groups").isEnabled)
+            assertTrue(groups.descendants.filterIsInstance<TextView>().any { it.text == "Ungrouped" })
+            if (tv) assertEquals(2, groups.descendants.filterIsInstance<ListView>().single().selectedItemPosition)
         }
     }
 

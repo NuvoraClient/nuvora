@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type * as contract from "../packages/api/contracts.ts";
 import type { Database } from "../packages/database/index.ts";
 import { Failure } from "./failure.ts";
 import { lockLibrary } from "./library.ts";
@@ -172,4 +173,74 @@ export async function attachGuide(
   for (const item of items)
     if (item.kind === "live" && (start !== undefined || guides.has(item.id)))
       item.guide = guides.get(item.id) ?? [];
+}
+
+export async function guideGroups(
+  db: Database,
+  owner: number,
+  scope: z.infer<typeof contract.guideGroups>,
+) {
+  const values: unknown[] = [owner];
+  const scoped = scope.playlist !== undefined;
+  const category = scoped ? "i.category" : "m.category";
+  const source = scoped
+    ? `media m JOIN playlist_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
+       AND p.owner=m.owner AND p.enabled AND p.id=$${values.push(scope.playlist)}`
+    : "media m";
+  const after =
+    scope.afterGroup === undefined ? "" : `AND ${category}>$${values.push(scope.afterGroup)}`;
+  const rows = await db.query<{ name: string }>(
+    `
+    SELECT DISTINCT ${category} AS name FROM ${source}
+    WHERE m.owner=$1 AND m.visible AND ${scoped ? "i" : "m"}.kind='live'
+    ${scope.favorites ? "AND m.favorite" : ""} ${after}
+    ORDER BY name LIMIT 51`,
+    values,
+  );
+  return { groups: rows.slice(0, 50).map((row) => row.name), more: rows.length > 50 };
+}
+
+export async function searchGuide(
+  db: Database,
+  owner: number,
+  scope: z.infer<typeof contract.guideSearch>,
+) {
+  const words = scope.q.match(/[\p{L}\p{N}]+/gu);
+  if (!words || (scope.afterStart === undefined) !== (scope.afterChannel === undefined))
+    throw new Failure(400, "Enter a programme title and a valid cursor");
+  const values: unknown[] = [owner, words.map((word) => `${word}:*`).join(" & ")];
+  const scoped = scope.playlist !== undefined;
+  const labels = scoped ? "i" : "m";
+  // A shared URL may refer to different guide IDs in different playlists.
+  // Search only the source the grid would use for that channel.
+  const source = scoped ? `i.playlist=$${values.push(scope.playlist)}` : "m.kind='live'";
+  const group =
+    scope.group === undefined ? "" : `AND ${labels}.category=$${values.push(scope.group)}`;
+  const after =
+    scope.afterStart === undefined
+      ? ""
+      : `AND (g.starts,c.id)>($${values.push(scope.afterStart)}::bigint,$${values.push(scope.afterChannel)}::int)`;
+  // Before ANALYZE catches up, the planner can estimate one channel and
+  // repeat the entire title index scan for every channel. Prefer a hash or
+  // merge join for this read only. The setting expires with the transaction.
+  const rows = await db.transaction(async (query) => {
+    await query("SET LOCAL enable_nestloop = off");
+    return query(
+      `
+    WITH channels AS (
+      SELECT DISTINCT ON (m.id) m.id,${labels}.title AS channel,i.playlist,i.provider
+      FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+      JOIN media m ON m.id=i.media AND m.owner=p.owner
+      WHERE p.owner=$1 AND p.enabled AND m.visible AND i.kind='live'
+        AND ${source} ${scope.favorites ? "AND m.favorite" : ""} ${group}
+      ORDER BY m.id,p.quick DESC,p.id
+    )
+    SELECT c.id,c.channel,g.title,g.starts::float8 AS start,g.ends::float8 AS stop
+    FROM programmes g JOIN channels c ON c.playlist=g.playlist AND c.provider=g.channel
+    WHERE to_tsvector('simple',g.title) @@ to_tsquery('simple',$2) ${after}
+    ORDER BY g.starts,c.id LIMIT 51`,
+      values,
+    );
+  });
+  return { items: rows.slice(0, 50), more: rows.length > 50 };
 }

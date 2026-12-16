@@ -27,7 +27,16 @@ sealed interface Screen {
         val member: Member, val page: Page, val filter: Filter, val pageNumber: Int, val origin: String?,
         val playlistName: String? = null
     ) : Screen
-    data class Timeline(val member: Member, val page: Page, val position: GuidePosition) : Screen
+    data class Timeline(val member: Member, val page: Page, val position: GuidePosition, val notice: Int? = null) : Screen
+    data class GuideLookup(
+        val guide: Timeline,
+        val query: String? = null,
+        val groups: GuidePage<String> = GuidePage(),
+        val hits: GuidePage<ProgrammeHit> = GuidePage(),
+        val groupCursors: List<String> = emptyList(),
+        val hitCursors: List<ProgrammeCursor> = emptyList(),
+        val loading: Boolean = false
+    ) : Screen
     data class Playlists(
         val member: Member, val origin: String?, val rows: List<Playlist>,
         val focusId: Int? = null, val result: ImportSummary? = null, val notice: Int? = null, val guide: Boolean = false
@@ -314,8 +323,8 @@ class LibraryModel @JvmOverloads constructor(
             var target = position
             var page = api.timeline(target.request)
             // Removing the final favorite on the last page must not strand the viewer.
-            if (page.items.isEmpty() && target.cursors.isNotEmpty()) {
-                target = target.page(null)
+            if (page.items.isEmpty() && target.after > 0) {
+                target = target.page(page.previous ?: 0)
                 page = api.timeline(target.request)
             }
             // A dense schedule can exhaust the per-channel limit before the selected instant.
@@ -334,6 +343,81 @@ class LibraryModel @JvmOverloads constructor(
         val visible = state.value as? Screen.Timeline ?: return
         val api = source ?: return
         runAction(visible) { readGuidePage(api, position, visible.member) }
+    }
+
+    fun findProgramme() {
+        val guide = state.value as? Screen.Timeline ?: return
+        action?.cancel()
+        state.value = Screen.GuideLookup(guide, query = "")
+    }
+
+    fun chooseGuideGroup() {
+        val guide = state.value as? Screen.Timeline ?: return
+        lookup(Screen.GuideLookup(guide))
+    }
+
+    fun searchGuide(text: String) {
+        val search = state.value as? Screen.GuideLookup ?: return
+        val query = text.trim()
+        if (search.query == null || query.length > 120 || query.none { it.isLetterOrDigit() }) return
+        lookup(Screen.GuideLookup(search.guide, query))
+    }
+
+    private fun lookup(request: Screen.GuideLookup) {
+        val api = source ?: return
+        val scope = request.guide.position.request
+        runAction(request.copy(loading = true)) {
+            withContext(io) {
+                if (request.query == null)
+                    request.copy(groups = api.guideGroups(scope, request.groupCursors.lastOrNull()))
+                else request.copy(hits = api.searchGuide(scope, request.query, request.hitCursors.lastOrNull()))
+            }
+        }
+    }
+
+    fun pageLookup(forward: Boolean) {
+        val current = state.value as? Screen.GuideLookup ?: return
+        if (current.loading) return
+        if (current.query == null) {
+            val cursors = current.groupCursors
+            if (forward && current.groups.more && current.groups.items.isNotEmpty())
+                lookup(current.copy(groupCursors = cursors + current.groups.items.last()))
+            else if (!forward && cursors.isNotEmpty()) lookup(current.copy(groupCursors = cursors.dropLast(1)))
+        } else {
+            val cursors = current.hitCursors
+            if (forward && current.hits.more && current.hits.items.isNotEmpty())
+                lookup(current.copy(hitCursors = cursors + current.hits.items.last().cursor))
+            else if (!forward && cursors.isNotEmpty()) lookup(current.copy(hitCursors = cursors.dropLast(1)))
+        }
+    }
+
+    fun leaveLookup() {
+        val current = state.value as? Screen.GuideLookup ?: return
+        action?.cancel()
+        state.value = current.guide
+    }
+
+    fun selectGuideResult(index: Int) {
+        val current = state.value as? Screen.GuideLookup ?: return
+        if (current.loading) return
+        val api = source ?: return
+        val pos = current.guide.position
+        val hit = current.hits.items.getOrNull(index)
+        val target = when {
+            hit != null -> pos.locate(hit)
+            current.query != null -> return
+            index == -1 -> pos.page(0).copy(group = null)
+            else -> pos.page(0).copy(group = current.groups.items.getOrNull(index) ?: return)
+        }
+        runAction(current.copy(loading = true)) {
+            val result = readGuidePage(api, target)
+            val listing = result.page.items.firstOrNull { it.id == hit?.id }?.programmeAt(target.time)
+            if (hit != null && (listing?.start != hit.show.start || listing.stop != hit.show.stop ||
+                listing.title != hit.show.title)) {
+                // A concurrent refresh may have deleted the result. Never select another channel silently.
+                result.copy(notice = R.string.guide_changed)
+            } else result
+        }
     }
 
     fun closeGuide() {
@@ -786,7 +870,7 @@ class LibraryModel @JvmOverloads constructor(
         val api = client ?: return
         val visible = state.value
         if (checking) return
-        if (visible !is Screen.Home && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
+        if (visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
             visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream
         val playbackId = stream?.playbackId
@@ -807,6 +891,7 @@ class LibraryModel @JvmOverloads constructor(
                     is Screen.Home -> visible.copy(member = current)
                     is Screen.Library -> visible.copy(member = current)
                     is Screen.Timeline -> visible.copy(member = current)
+                    is Screen.GuideLookup -> visible.copy(guide = visible.guide.copy(member = current))
                     is Screen.Devices -> visible.copy(member = current)
                     is Screen.Provider -> if (current.canImport) visible else {
                         provider = null

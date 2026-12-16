@@ -32,12 +32,30 @@ export const filters = z.strictObject({
   q: z.string().max(120).optional(),
   after: z.int().nonnegative().max(2147483647).optional(),
 });
-export const guideWindow = filters.pick({ playlist: true, after: true }).extend({
+const guideScope = z.strictObject({
+  playlist: id.shape.id.optional(),
+  favorites: z.boolean().optional(),
+  group: z
+    .string()
+    .max(256)
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: PostgreSQL text cannot store NUL.
+    .regex(/^[^\u0000]*$/)
+    .optional(),
+});
+export const guideGroups = guideScope.omit({ group: true }).extend({
+  afterGroup: guideScope.shape.group,
+});
+export const guideSearch = guideScope.extend({
+  q: z.string().min(1).max(120),
+  afterStart: z.int().min(0).max(253402300799).optional(),
+  afterChannel: id.shape.id.optional(),
+});
+export const guideWindow = guideScope.extend({
+  after: filters.shape.after,
   start: z
     .int()
     .min(0)
     .max(253402300799 - 10800),
-  favorites: z.boolean().optional(),
 });
 export const schema = (type: z.ZodType) => {
   const { $schema, ...rest } = z.toJSONSchema(type, { target: "draft-7" });

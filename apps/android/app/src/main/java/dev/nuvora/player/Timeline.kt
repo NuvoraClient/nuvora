@@ -16,7 +16,15 @@ internal const val GUIDE_SHOWS = 48
 internal const val GUIDE_WINDOW = 10800L
 internal const val TICK = 1800L
 
-data class GuideRequest(val start: Long, val after: Int = 0, val favorites: Boolean = false, val playlist: Int? = null)
+data class GuideRequest(val start: Long, val after: Int = 0, val favorites: Boolean = false,
+                        val playlist: Int? = null, val group: String? = null)
+
+data class ProgrammeCursor(val start: Long, val channel: Int)
+data class ProgrammeHit(val id: Int, val channel: String, val show: Programme) {
+    val cursor get() = ProgrammeCursor(show.start, id)
+}
+data class GuidePage<T>(val items: List<T> = emptyList(), val more: Boolean = false)
+internal const val GUIDE_RESULTS = 50
 
 internal fun Title.programmeAt(time: Long) = guide.lastOrNull { it.start <= time && time < it.stop }
 
@@ -26,27 +34,30 @@ internal fun programmeRange(context: Context, show: Programme): String =
     DateUtils.formatDateRange(context, show.start * 1000, show.stop * 1000,
         DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME)
 
-// One retained selection per guide visit. The cursor stack holds IDs, never old schedules.
+// Keep only the selected window and channel cursor, even after a jump across the library.
 data class GuidePosition(
     val playlist: Int? = null,
     var time: Long = System.currentTimeMillis() / 1000,
     val start: Long = windowStart(time),
-    val cursors: List<Int> = emptyList(),
+    val after: Int = 0,
+    val group: String? = null,
+    val before: Int? = null,
     val favorites: Boolean = false,
     var row: Int = 0,
     var first: Int = 0,
     var channel: Int? = null,
     var left: Long = time / TICK * TICK
 ) {
-    val request get() = GuideRequest(start, cursors.lastOrNull() ?: 0, favorites, playlist)
+    val request get() = GuideRequest(start, after, favorites, playlist, group)
 
     fun jump(target: Long) = copy(time = target, start = windowStart(target), left = target / TICK * TICK)
 
-    fun filter() = copy(favorites = !favorites, cursors = emptyList(), row = 0, first = 0, channel = null)
+    fun filter() = page(0).copy(favorites = !favorites)
 
-    fun page(next: Int?): GuidePosition = if (next == null)
-        copy(cursors = cursors.dropLast(1), row = GUIDE_ROWS - 1, first = GUIDE_ROWS - 1, channel = null)
-    else copy(cursors = cursors + next, row = 0, first = 0, channel = null)
+    fun locate(hit: ProgrammeHit) = jump(hit.show.start).page(hit.id - 1).copy(channel = hit.id)
+
+    fun page(cursor: Int, beforeId: Int? = null) =
+        copy(after = cursor, before = beforeId, row = 0, first = 0, channel = null)
 
     companion object {
         private fun windowStart(time: Long) = (time / TICK * TICK - TICK).coerceAtLeast(0)
@@ -80,12 +91,23 @@ internal fun timelineView(
         model.moveGuide(pos.filter())
     }.apply {
         contentDescription = context.getString(R.string.favorites)
-        isSelected = pos.favorites
         setCompoundDrawablesRelative(icon(R.drawable.ic_heart,
             if (pos.favorites) context.getColor(R.color.text) else accent), null, null, null)
         compoundDrawablePadding = if (wide) dp(8) else 0
     }
-    val controls = listOf(back, day, now, favorites)
+    val search = button(context.getString(R.string.search), click = model::findProgramme).apply {
+        setCompoundDrawablesRelative(icon(R.drawable.ic_search, accent), null, null, null)
+        compoundDrawablePadding = dp(7)
+        contentDescription = context.getString(R.string.find_programme)
+    }
+    val group = button(pos.group?.let { groupName(context, it) } ?: context.getString(R.string.all_groups),
+        click = model::chooseGuideGroup).apply {
+        if (pos.group != null) setTextColor(accent)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        if (wide) maxWidth = dp(148)
+    }
+    val controls = listOf(back, day, now, favorites, group, search)
     val header = row().apply {
         addView(back)
         if (wide) flex(text(context.getString(R.string.tv_guide), 21, true), gap = 16)
@@ -95,7 +117,8 @@ internal fun timelineView(
             it.maxLines = 1
         }
         if (wide) addView(day) else flex(day, gap = 4)
-        for (control in listOf(now, favorites)) {
+        val actions = if (wide) listOf(now, favorites, group, search) else listOf(now, favorites)
+        for (control in actions) {
             addView(control, android.widget.LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
         }
     }
@@ -110,8 +133,17 @@ internal fun timelineView(
     val description = line(14, false)
     column().apply {
         stack(header, 0)
+        if (!wide) stack(row().apply {
+            flex(group)
+            addView(search, android.widget.LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
+        }, 5)
+        state.notice?.let { stack(text(context.getString(it), 14)) }
         if (state.page.items.isEmpty()) {
-            val empty = if (pos.favorites) R.string.guide_no_favorites else R.string.guide_empty
+            val empty = when {
+                pos.favorites -> R.string.guide_no_favorites
+                pos.group != null -> R.string.empty_group
+                else -> R.string.guide_empty
+            }
             flex(text(context.getString(empty)).apply { gravity = Gravity.CENTER })
             if (tv) favorites.post { favorites.requestFocus() }
         } else {

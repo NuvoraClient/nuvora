@@ -23,7 +23,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 3), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 4), LibrarySource {
     override val origin: String? = null
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -50,11 +50,26 @@ internal class LocalLibrary(
             END""")
         createPlaylists(db)
         createGuide(db)
+        indexGuide(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createPlaylists(db)
         if (oldVersion < 3) createGuide(db)
+        if (oldVersion < 4) indexGuide(db)
+    }
+
+    private fun indexGuide(db: SQLiteDatabase) {
+        db.execSQL("CREATE INDEX guide_groups ON media(category,id) WHERE visible=1 AND kind='live'")
+        db.execSQL("CREATE INDEX source_groups ON playlist_items(playlist,category,media) WHERE kind='live'")
+        db.execSQL("CREATE VIRTUAL TABLE programme_search USING fts4(title,tokenize=unicode61)")
+        db.execSQL("INSERT INTO programme_search(docid,title) SELECT rowid,title FROM programmes")
+        db.execSQL("""CREATE TRIGGER add_programme AFTER INSERT ON programmes BEGIN
+            INSERT INTO programme_search(docid,title) VALUES(new.rowid,new.title);
+            END""")
+        db.execSQL("""CREATE TRIGGER remove_programme AFTER DELETE ON programmes BEGIN
+            DELETE FROM programme_search WHERE docid=old.rowid;
+            END""")
     }
 
     private fun createGuide(db: SQLiteDatabase) {
@@ -296,17 +311,18 @@ internal class LocalLibrary(
         }
     }
 
+    private fun mediaSource(scoped: Boolean) = if (!scoped) "media" else """(
+        SELECT m.id,m.visible,m.seconds,m.revision,m.favorite,m.watched,
+            i.title,i.category,i.kind,i.duration FROM playlist_items i
+            JOIN media m ON m.id=i.media JOIN playlists p ON p.id=i.playlist
+            WHERE p.id=? AND p.enabled=1)"""
+
     private fun query(where: String, order: String, limit: Int, args: Array<String> = emptyArray(),
                       scoped: Boolean = false, window: Long? = null): Page {
         val now = System.currentTimeMillis() / 1000
         val items = mutableListOf<Title>()
         var cursor = 0
-        val source = if (!scoped) "media" else """(
-            SELECT m.id,m.visible,m.seconds,m.revision,m.favorite,m.watched,
-                i.title,i.category,i.kind,i.duration FROM playlist_items i
-                JOIN media m ON m.id=i.media JOIN playlists p ON p.id=i.playlist
-                WHERE p.id=? AND p.enabled=1)"""
-        val sql = "SELECT $FIELDS FROM $source WHERE visible=1 AND $where ORDER BY $order LIMIT ${limit + 1}"
+        val sql = "SELECT $FIELDS FROM ${mediaSource(scoped)} WHERE visible=1 AND $where ORDER BY $order LIMIT ${limit + 1}"
         readableDatabase.rawQuery(sql, args).use { rows ->
             while (rows.moveToNext()) {
                 if (items.size == limit) return Page(items, cursor)
@@ -328,10 +344,62 @@ internal class LocalLibrary(
     )
 
     override fun timeline(request: GuideRequest): Page {
-        val args = listOfNotNull(request.playlist, request.after).map(Int::toString)
-        val favorites = if (request.favorites) " AND favorite=1" else ""
-        return query("kind='live' AND id>?$favorites", "id", GUIDE_ROWS, args.toTypedArray(),
-            request.playlist != null, request.start)
+        val scope = request.playlist != null
+        val args = listOfNotNull(request.playlist?.toString(), request.group, request.after.toString()).toTypedArray()
+        val where = "kind='live'" + (if (request.favorites) " AND favorite=1" else "") +
+            (if (request.group != null) " AND category=?" else "")
+        val page = query("$where AND id>?", "id", GUIDE_ROWS, args, scope, request.start)
+        if (request.after == 0) return page
+        val earlier = """SELECT id FROM ${mediaSource(scope)} WHERE visible=1 AND $where AND id<=?
+            ORDER BY id DESC LIMIT ${GUIDE_ROWS + 1}"""
+        return readableDatabase.rawQuery(earlier, args).use { rows ->
+            page.copy(previous = when {
+                rows.moveToPosition(GUIDE_ROWS) -> rows.getInt(0)
+                rows.count > 0 -> 0
+                else -> null
+            })
+        }
+    }
+
+    override fun guideGroups(request: GuideRequest, after: String?): GuidePage<String> {
+        val args = listOfNotNull(request.playlist?.toString(), after).toTypedArray()
+        val source = mediaSource(request.playlist != null)
+        val favorites = if (request.favorites) "AND favorite=1" else ""
+        val cursor = if (after == null) "" else "AND category>?"
+        val sql = """SELECT DISTINCT category FROM $source WHERE visible=1 AND kind='live' $favorites $cursor
+            ORDER BY category LIMIT ${GUIDE_RESULTS + 1}"""
+        return readableDatabase.rawQuery(sql, args).use { rows ->
+            val groups = buildList { while (rows.moveToNext()) add(rows.getString(0)) }
+            GuidePage(groups.take(GUIDE_RESULTS), groups.size > GUIDE_RESULTS)
+        }
+    }
+
+    override fun searchGuide(request: GuideRequest, query: String, after: ProgrammeCursor?): GuidePage<ProgrammeHit> {
+        val tokens = words.findAll(query).joinToString(" ") { "\"${it.value}*\"" }
+        if (tokens.isEmpty()) return GuidePage()
+        val labels = if (request.playlist == null) "m" else "i"
+        val source = if (request.playlist != null) "i.playlist=?" else """m.kind='live' AND i.playlist=(
+            SELECT a.playlist FROM playlist_items a JOIN playlists b ON b.id=a.playlist
+            WHERE a.media=m.id AND a.kind='live' AND b.enabled=1 ORDER BY b.quick DESC,b.id LIMIT 1)"""
+        val favorites = if (request.favorites) "AND m.favorite=1" else ""
+        val group = if (request.group == null) "" else "AND $labels.category=?"
+        val cursor = if (after == null) "" else "AND (g.starts>? OR (g.starts=? AND m.id>?))"
+        val args = listOfNotNull(tokens, request.playlist?.toString(), request.group,
+            after?.start?.toString(), after?.start?.toString(), after?.channel?.toString())
+        val sql = """SELECT m.id,$labels.title,g.starts,g.ends,g.title FROM programme_search
+            JOIN programmes g ON g.rowid=programme_search.docid
+            JOIN playlist_items i ON i.playlist=g.playlist AND i.provider=g.channel
+            JOIN playlists p ON p.id=i.playlist JOIN media m ON m.id=i.media
+            WHERE programme_search MATCH ? AND p.enabled=1 AND i.kind='live' AND m.visible=1
+              AND $source $favorites $group $cursor
+            ORDER BY g.starts,m.id LIMIT ${GUIDE_RESULTS + 1}"""
+        return readableDatabase.rawQuery(sql, args.toTypedArray()).use { rows ->
+            val hits = buildList {
+                while (rows.moveToNext()) add(ProgrammeHit(rows.getInt(0), rows.getString(1),
+                    Programme(rows.getLong(2), rows.getLong(3), rows.getString(4), "")))
+            }
+            GuidePage(hits.take(GUIDE_RESULTS), hits.size > GUIDE_RESULTS)
+        }
     }
 
     override fun library(filter: Filter): Page {

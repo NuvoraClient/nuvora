@@ -212,7 +212,29 @@ class TvSmoke : Instrumentation() {
         await("guide moves to next programme") { selected("Weather") }
         key(KeyEvent.KEYCODE_DPAD_LEFT)
         await("guide moves back") { selected("Evening news") }
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        repeat(3) { key(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        select(R.string.all_groups)
+        await("channel group picker") { activity.currentFocus is ListView }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("group-scoped timeline") {
+            selected("Evening news") && (model.screen.value as Screen.Timeline).position.group == "News"
+        }
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        repeat(4) { key(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        select(R.string.search)
+        await("programme title input") { activity.currentFocus is EditText }
+        enter("Weat")
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        select(R.string.search)
+        await("programme search results") {
+            (model.screen.value as? Screen.GuideLookup)?.hits?.items?.singleOrNull()?.show?.title == "Weather" &&
+                activity.currentFocus is ListView
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("search jump retains channel group") {
+            selected("Weather") && (model.screen.value as Screen.Timeline).position.group == "News"
+        }
         val selectedTime = (model.screen.value as Screen.Timeline).position.time
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("guide channel actions") { !activity.hasWindowFocus() }
@@ -221,7 +243,7 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_BACK)
         await("guide restores channel, time and focus") {
             val position = (model.screen.value as? Screen.Timeline)?.position
-            selected("Weather") && position?.playlist == saved.id && position.time == selectedTime
+            selected("Weather") && position?.playlist == saved.id && position.group == "News" && position.time == selectedTime
         }
         key(KeyEvent.KEYCODE_BACK)
         await("back to sources") { model.screen.value is Screen.Playlists }

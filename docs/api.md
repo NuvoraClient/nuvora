@@ -109,4 +109,10 @@ Use authenticated `GET /guide?start=1800000000&after=0&favorites=false` for the 
 
 Each channel has a `guide` array containing up to 48 programmes in start order that overlap the three hours beginning at `start`. The time range excludes its end. Listings ending exactly at the start are excluded too. Channels with no match have an empty array. For dense schedules request a new window at the end of the last returned programme.
 
+Migration 15 adds search and group indexes. The three guide reads share the same account, optional playlist and favorites scope. None require import permission. Encode query values as UTF-8 URL components.
+
+- `GET /guide/groups` returns `groups` and `more`. Pass the last group as `afterGroup` for the next page. The empty string is a valid group.
+- `GET /guide/search?q=eve%20new` searches programme titles across all imported dates. Use 1–120 characters with at least one word. All word prefixes must match. The response has `items` and `more`. Each item carries media `id`, channel name `channel`, programme `title`, `start` and `stop`. Pass the last start and media ID together as `afterStart` and `afterChannel`. Both lists return up to 50 entries.
+- Supply `group` on search or grid requests for exact channel group matching. Omit it for all groups, or use `group=` for ungrouped channels. To jump to a hit, request the grid with `after` equal to the media ID minus one and a time window covering the listing. For backward navigation pass the returned `previous` as `after`. Zero is valid. Missing or null means there is no earlier page.
+
 Live titles in `GET /library` and `GET /home` may include a `guide` array with the current programme and the next scheduled one. Each contains `start`, `stop`, `title` and `description`. A future listing may appear without a current one.

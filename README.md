@@ -54,6 +54,10 @@ Choose **TV guide** on Home for all enabled live channels, or open it from a pla
 
 Choose a date to move up to a week in either direction, **Now** to return to the current time, or the heart to filter favorites. A rose line marks the current time. Times use the device time zone. Channels without listings are still playable.
 
+Use **All groups** to pick a channel group. Choose the active group and then **All groups** to clear the filter. **Ungrouped** includes channels without a group label. Open **Search** and enter words from a programme title. For example, `eve new` finds “Evening News”. Search covers the imported schedule across dates and respects the selected playlist, group and favorites. Choose a result to focus that channel at the start of the programme. On TV, press Up from the first channel to reach the guide controls.
+
+Search and group selection require Nuvora Server migration 15 in connected mode. Standalone Android upgrades its own database automatically. Both upgrades index existing schedules and may take extra time on the first launch.
+
 Import again to refresh. Each playlist has one guide. Android does not save guide URLs. Connected imports send programme information to your server, including listings it may discard as unmatched.
 
 ### Connected Android

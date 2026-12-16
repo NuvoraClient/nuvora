@@ -173,6 +173,17 @@
     <string name="watch_live">Watch live</string>
     <string name="guide_day">Choose a day</string>
     <string name="more_listings">More listings</string>
+    <string name="find_programme">Find a programme</string>
+    <string name="programme_result">%1$s  ·  %2$s</string>
+    <string name="programme_hint">Programme title</string>
+    <string name="programme_prompt">Enter words from a programme title to search the imported schedule.</string>
+    <string name="no_programmes">No matching programmes. Try a different title or change your guide filters.</string>
+    <string name="guide_changed">This listing changed. Search again to check the latest schedule.</string>
+    <string name="guide_groups">Channel groups</string>
+    <string name="all_groups">All groups</string>
+    <string name="ungrouped">Ungrouped</string>
+    <string name="empty_group">No channels in this group. Choose All groups to reset the filter.</string>
+    <string name="guide_lookup_loading">Loading guide…</string>
     <string name="guide_channels">Channels</string>
     <string name="guide_empty">No live channels. Add or enable a playlist with live TV.</string>
     <string name="guide_no_favorites">No favorite channels. Turn off Favorites to see all channels.</string>

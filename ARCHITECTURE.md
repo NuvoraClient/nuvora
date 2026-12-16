@@ -147,3 +147,9 @@ The lookup key is playlist, exact live provider ID and start time. A playlist re
 The Android guide reads 12 live channels and a three-hour interval from SQLite or the authenticated server. Both use ID cursors and the indexed playlist, channel and programme start key. Since imports reject durations over seven days, the query can bound the lookback while including programmes already in progress. A channel returns at most 48 listings per window. The server batches schedule reads across the page.
 
 A native canvas draws visible rows and time intervals below a fixed ruler and beside a fixed channel column. The model retains the selected media ID, instant, viewport and page cursors during playback. Page changes keep the current grid visible until the next read completes. The day picker uses local calendar dates across daylight saving changes. Guide playback uses the normal live stream and its existing device and session checks.
+
+## Guide search and channel groups
+
+SQLite schema 4 indexes existing programme titles with FTS4 and maintains the index with insert and delete triggers in the guide transaction. Server migration 15 adds a GIN index on titles and both stores index channel groups. Search treats input as word prefixes, combines them with AND and binds the resulting query as data. PostgreSQL uses the simple text search configuration and SQLite uses unicode61. Punctuation, accents and word boundaries can differ between these tokenizers.
+
+Both stores resolve the same enabled source used by the grid before returning a hit. They order matches by start time and media ID, including ties across channels. The group picker uses the exact category string as its cursor. Each page holds up to 50 results. Android opens a hit by seeking directly to its media ID and programme start, then checks the refreshed grid for changes. A bounded reverse query supplies the preceding grid cursor even when the viewer skipped earlier pages.

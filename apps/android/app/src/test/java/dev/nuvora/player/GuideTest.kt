@@ -66,6 +66,71 @@ class GuideTest {
         }
     }
 
+    @Test fun groupAndProgrammeCursorsRespectFavoritesAndPlaylistVisibility() {
+        val rows = (1..55).joinToString("\n") { number ->
+            val group = "Group " + number.toString().padStart(2, '0')
+            """#EXTINF:-1 tvg-id="one" group-title="$group",Station $number
+https://media.invalid/live/$number"""
+        }
+        library().use { db ->
+            db.publish(PlaylistTarget("Stations"), rows.byteInputStream(), {}, {})
+            val list = db.playlists().single()
+            db.importGuide(list, guide.inputStream(), {}, {})
+            val scope = GuideRequest(now, playlist = list.id)
+            val groups = db.guideGroups(scope, null)
+            assertTrue(groups.more)
+            assertEquals(50, groups.items.size)
+            assertEquals("Group 51", db.guideGroups(scope, groups.items.last()).items.first())
+            val hits = db.searchGuide(scope, "spOR ne", null)
+            assertTrue(hits.more)
+            assertEquals(50, hits.items.size)
+            val last = db.searchGuide(scope, "News", hits.items.last().cursor)
+            assertFalse(last.more)
+            assertEquals(5, last.items.size)
+            val hit = last.items.last()
+            assertEquals("Station 55", hit.channel)
+            val filtered = scope.copy(group = "Group 55")
+            assertEquals(hit, db.searchGuide(filtered, "news", null).items.single())
+            assertEquals(hit.id, db.timeline(filtered).items.single().id)
+            assertTrue(db.searchGuide(scope.copy(favorites = true), "news", null).items.isEmpty())
+            db.favorite(hit.id, true)
+            assertEquals(hit, db.searchGuide(scope.copy(favorites = true), "news", null).items.single())
+            assertEquals(listOf("Group 55"), db.guideGroups(scope.copy(favorites = true), null).items)
+            val jump = GuidePosition(playlist = list.id).locate(hit)
+            val page = db.timeline(jump.request)
+            assertEquals(hit.show.title, page.items.single().programmeAt(jump.time)?.title)
+            val previous = db.timeline(jump.page(page.previous!!).request)
+            assertEquals(12, previous.items.size)
+            assertEquals(hit.id - 1, previous.items.last().id)
+            db.changePlaylist(db.playlists().single(), "Stations", false)
+            assertTrue(db.guideGroups(scope, null).items.isEmpty())
+            assertTrue(db.searchGuide(scope, "news", null).items.isEmpty())
+        }
+    }
+
+    @Test fun upgradeBackfillsSearchAndReplacementRemovesOldResults() {
+        val scope = GuideRequest(now)
+        library().use { db ->
+            db.importPlaylist(m3u.byteInputStream(), {}, {})
+            db.importGuide(db.playlists().single(), guide.inputStream(), {}, {})
+            val sql = db.writableDatabase
+            sql.execSQL("DROP TRIGGER add_programme")
+            sql.execSQL("DROP TRIGGER remove_programme")
+            sql.execSQL("DROP TABLE programme_search")
+            sql.execSQL("DROP INDEX source_groups")
+            sql.execSQL("DROP INDEX guide_groups")
+            sql.version = 3
+        }
+        library().use { db ->
+            assertEquals("Forecast", db.searchGuide(scope, "fore", null).items.single().show.title)
+            val file = String(fixtureGuide("one", now, false)).replace("Forecast", "Travel")
+            db.importGuide(db.playlists().single(), file.byteInputStream(), {}, {})
+            assertTrue(db.searchGuide(scope, "fore", null).items.isEmpty())
+            assertEquals("Travel", db.searchGuide(scope, "travel", null).items.single().show.title)
+            assertTrue(db.searchGuide(scope, "\"*", null).items.isEmpty())
+        }
+    }
+
     @Test fun dayPickerPreservesLocalClockAcrossSpringForward() {
         val original = TimeZone.getDefault()
         try {
@@ -94,6 +159,9 @@ class GuideTest {
     @Test fun schemaTwoUpgradePreservesPlaylistsAndAllowsGuideImport() {
         library().use { db ->
             db.importPlaylist(m3u.byteInputStream(), {}, {})
+            db.writableDatabase.execSQL("DROP TABLE programme_search")
+            db.writableDatabase.execSQL("DROP INDEX source_groups")
+            db.writableDatabase.execSQL("DROP INDEX guide_groups")
             db.writableDatabase.execSQL("DROP TABLE programmes")
             db.writableDatabase.execSQL("DROP INDEX live_providers")
             db.writableDatabase.version = 2
@@ -166,6 +234,10 @@ class GuideTest {
                 elapsed
             }.sorted()
             println("SQLite guide p95 ${samples[47] / 1000000.0} ms")
+            val started = System.nanoTime()
+            val found = db.searchGuide(GuideRequest(now), "show ${size - 1}", null)
+            println("SQLite guide search ${(System.nanoTime() - started) / 1000000.0} ms")
+            assertEquals("Show ${size - 1}", found.items.single().show.title)
             assertEquals("Show ${size - 1}", db.library(Filter()).items.single().guide.single().title)
         }
     }

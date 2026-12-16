@@ -392,7 +392,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
         (
           await api("GET", `guide?start=${now}&after=${channel.id}&playlist=${a}`, 200, client)
         ).json(),
-        { items: [], next: null },
+        { items: [], next: null, previous: 0 },
       );
       assert.deepEqual(
         (await window(a, now + 300))[0].guide.map((g: { title: string }) => g.title),
@@ -414,6 +414,47 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
         await api("GET", `guide?start=${now}&playlist=${a}&favorites=true`, 200, client)
       ).json();
       assert.deepEqual(favorites.items, [{ ...channel, favorite: true }]);
+      const search = async (q: string, extra = "") =>
+        (await api("GET", `guide/search?q=${q}&${extra}`, 200, client)).json().items;
+      const match = {
+        id: channel.id,
+        channel: "GuideStation",
+        title: "On air",
+        start: now - 300,
+        stop: now + 300,
+      };
+      assert.deepEqual(await search("Ai%20ON", `playlist=${a}&favorites=true`), [match]);
+      assert.deepEqual(await search("air", `playlist=${b}`), []);
+      assert.deepEqual(await search("air", "group=Sports"), []);
+      assert.deepEqual(
+        await search("air", `afterStart=${match.start}&afterChannel=${match.id}`),
+        [],
+      );
+      assert.deepEqual(
+        (await api("GET", `guide/search?q=air&playlist=${a}`, 200, owner)).json().items,
+        [],
+      );
+      assert.deepEqual(
+        (await api("GET", `guide/groups?playlist=${a}`, 200, owner)).json().groups,
+        [],
+      );
+      assert.deepEqual(
+        (await api("GET", `guide/groups?playlist=${a}`, 200, client)).json().groups,
+        [channel.group],
+      );
+      assert.deepEqual(
+        (await api("GET", `guide?start=${now}&playlist=${a}&group=Sports`, 200, client)).json()
+          .items,
+        [],
+      );
+      for (const bad of [
+        "search?q=%27%3A%2A",
+        "search?q=air&afterStart=0",
+        "search?q=air&afterChannel=1",
+        "groups?playlist=0",
+        "groups?afterGroup=%00",
+      ])
+        await api("GET", `guide/${bad}`, 400, client);
       for (const query of [
         "",
         "start=-1",
@@ -446,6 +487,8 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.deepEqual(await db.query("SELECT upload FROM guide_stage"), []);
       await api("PUT", guide(b), 200, client, feed.replaceAll("On air", "Alternate"));
       assert.equal((await listings(b))[0].title, "Alternate");
+      assert.deepEqual(await search("Alternate"), []);
+      assert.deepEqual(await search("air"), [match]);
       await api("PUT", `playlists/${a}`, 200, client, {
         name: "Guide A",
         enabled: false,
@@ -453,6 +496,9 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       });
       assert.equal(await listings(a), undefined);
       assert.deepEqual(await window(a), []);
+      assert.deepEqual(await search("air"), []);
+      assert.equal((await search("Alternate"))[0].id, channel.id);
+      assert.deepEqual(await search("Alternate", `playlist=${a}`), []);
       assert.match((await api("GET", "library?q=GuideStation", 200, client)).body, /Alternate/);
       await api("DELETE", `playlists/${a}`, 200, client, { revision: 3 });
       await api("DELETE", `playlists/${b}`, 200, client, { revision: 2 });

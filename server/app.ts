@@ -12,7 +12,7 @@ import { accountPage } from "./accounts.ts";
 import { accountFields, registerAppearance } from "./appearance.ts";
 import { type AuditRow, auditEntry } from "./audit.ts";
 import { Failure } from "./failure.ts";
-import { attachGuide, type GuideItem } from "./guide.ts";
+import { attachGuide, type GuideItem, guideGroups, searchGuide } from "./guide.ts";
 import { home, ingest } from "./library.ts";
 import { overviewReader } from "./overview.ts";
 import { listDevices, registerPlayback } from "./playback.ts";
@@ -446,6 +446,16 @@ export async function createApp(
     async (req) => libraryPage((await current(req)).id, contract.filters.parse(req.query)),
   );
   app.get(
+    "/api/guide/groups",
+    { schema: { querystring: contract.schema(contract.guideGroups) } },
+    async (req) => guideGroups(db, (await current(req)).id, contract.guideGroups.parse(req.query)),
+  );
+  app.get(
+    "/api/guide/search",
+    { schema: { querystring: contract.schema(contract.guideSearch) } },
+    async (req) => searchGuide(db, (await current(req)).id, contract.guideSearch.parse(req.query)),
+  );
+  app.get(
     "/api/guide",
     { schema: { querystring: contract.schema(contract.guideWindow) } },
     async (req) => {
@@ -478,23 +488,32 @@ export async function createApp(
         JOIN media m ON m.id=i.media AND m.owner=p.owner
         WHERE p.enabled AND p.owner=$1 AND p.id=$${values.push(playlist)}
       ) scoped`;
-    let where = "owner=$1 AND visible AND id>$2";
+    let where = "owner=$1 AND visible";
     if (kind === "favorites") where += " AND favorite";
     else if (kind === "continue") where += " AND seconds>0";
     else if (kind) where += ` AND kind=$${values.push(kind)}`;
     if (window?.favorites) where += " AND favorite";
+    if (window?.group !== undefined) where += ` AND category=$${values.push(window.group)}`;
     if (q)
       where +=
         " AND to_tsvector('simple',title || ' ' || category) @@ plainto_tsquery('simple',$" +
         values.push(q) +
         ")";
     const rows = await db.query<GuideItem>(
-      `SELECT id,title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration FROM ${source} WHERE ${where} ORDER BY id LIMIT ${limit + 1}`,
+      `SELECT id,title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration FROM ${source} WHERE ${where} AND id>$2 ORDER BY id LIMIT ${limit + 1}`,
       values,
     );
     const items = rows.slice(0, limit);
     await attachGuide(db, owner, items, playlist, window?.start);
-    return { items, next: rows.length > limit ? rows[limit - 1]?.id : null };
+    const next = rows.length > limit ? rows[limit - 1]?.id : null;
+    if (!window || !after) return { items, next };
+    // A search jump can land arbitrarily deep in the guide. Seek back one
+    // page with the same filters, without counting or visiting earlier pages.
+    const earlier = await db.query<{ id: number }>(
+      `SELECT id FROM ${source} WHERE ${where} AND id<=$2 ORDER BY id DESC LIMIT ${limit + 1}`,
+      values,
+    );
+    return { items, next, previous: earlier.length ? (earlier[limit]?.id ?? 0) : null };
   }
 
   app.get("/api/home", async (req) => {
