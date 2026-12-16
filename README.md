@@ -17,3 +17,7 @@ Install mpv on PATH. Use `npm run desktop -- /path/to/movie.mp4` to play a file.
 Run `npm run build` then `npm start` from the repository root. The default local service uses `http://127.0.0.1:8787` with a persistent embedded database and media key under `.nuvora/`. Check `/health`. See [API instructions](docs/api.md). Run `npm run dev` for server source reloads.
 
 For the deployment database integration test, set `NUVORA_TEST_DATABASE_URL` to an **empty disposable PostgreSQL database** and run `node tests/server.test.ts` once. The suite creates a schema and test accounts.
+
+Open the local address and create the administrator. Choose **Dashboard** to add a user. Sign in as that user, select **Import playlist** and choose an authorized M3U file. Select a channel or movie. The server stores VOD progress every five seconds and on pause. Sign in through another browser profile and select **Continue watching** to resume. Each account owns its imports.
+
+Run `npm run e2e` after building with Chrome and FFmpeg (libvpx and libx264) installed. The test starts an isolated server, generates HLS and WebM fixtures and checks setup, filtering, playback, progress and an enforced import policy. Set `NUVORA_SCREENSHOTS` to an output directory for UI captures. Streams must be accessible from the client. HLS providers may need CORS and HTTPS.

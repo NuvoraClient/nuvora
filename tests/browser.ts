@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { cp, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium, type Page } from "playwright";
+import { connect } from "../packages/database/index.ts";
+import { createApp } from "../server/app.ts";
+import { token } from "../server/security.ts";
+
+const web = await mkdtemp(join(tmpdir(), "nuvora-web-"));
+const app = await createApp(await connect(), { key: token(), web });
+const browser = await chromium.launch({
+  channel: process.env.NUVORA_BROWSER || "chrome",
+  headless: true,
+});
+const errors: string[] = [];
+const password = token();
+async function capture(page: Page, name: string) {
+  assert.ok(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    name,
+  );
+  assert.ok(
+    await page
+      .locator(".tabs button")
+      .evaluateAll((buttons) => buttons.every((b) => b.scrollWidth <= b.clientWidth + 1)),
+    "Tabs must not overlap",
+  );
+  if (process.env.NUVORA_SCREENSHOTS)
+    await page.screenshot({ path: join(process.env.NUVORA_SCREENSHOTS, `${name}.png`) });
+}
+async function account(page: Page, username: string, action: string) {
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: action }).click();
+}
+try {
+  await cp("dist/web", web, { recursive: true });
+  execFileSync("ffmpeg", [
+    "-loglevel",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "testsrc2=size=320x180:rate=12:duration=20",
+    "-c:v",
+    "libvpx",
+    "-deadline",
+    "realtime",
+    join(web, "clip.webm"),
+  ]);
+  execFileSync("ffmpeg", [
+    "-loglevel",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "testsrc2=size=256x144:duration=12",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "ultrafast",
+    "-g",
+    "50",
+    "-f",
+    "hls",
+    "-hls_time",
+    "2",
+    "-hls_list_size",
+    "0",
+    join(web, "station.m3u8"),
+  ]);
+  const url = await app.listen({ host: "127.0.0.1", port: 0 });
+  async function open(width = 1280) {
+    const page = await browser.newPage({ viewport: { width, height: 800 } });
+    page.setDefaultTimeout(7500);
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(url);
+    return page;
+  }
+  const admin = await open();
+  await admin.getByText("Set up Nuvora").waitFor();
+  await capture(admin, "setup");
+  await account(admin, "owner", "Create administrator");
+  await admin.getByText("Dashboard", { exact: true }).click();
+  await account(admin, "viewer", "Create user");
+  const permission = admin.getByLabel("Allow playlist imports");
+  await permission.waitFor();
+  await capture(admin, "accounts");
+  const first = await open();
+  await account(first, "viewer", "Sign in");
+  const playlist = `#EXTM3U\n#EXTINF:-1 group-title="Channels",Station One\n${url}/station.m3u8\n#EXTINF:20 group-title="Studio",Test pattern\n${url}/clip.webm`;
+  await first.getByLabel("Playlist file").setInputFiles({
+    name: "local.m3u",
+    mimeType: "text/plain",
+    buffer: Buffer.from(playlist),
+  });
+  await first.getByText("Live TV", { exact: true }).click();
+  await first.getByText("Station One").click();
+  await first.waitForFunction(() => {
+    const v = document.querySelector("video");
+    return v && v.currentTime > 0.1 && v.videoWidth === 256;
+  });
+  await first.getByText("Movies", { exact: true }).click();
+  await first.getByRole("button", { name: /Station One/ }).waitFor({ state: "hidden" });
+  await first.getByLabel("Add favorite").click();
+  await first.getByLabel("Remove favorite").waitFor();
+  await first.getByText("Test pattern", { exact: true }).click();
+  await first.waitForFunction(() => {
+    const v = document.querySelector("video");
+    return v && v.currentTime > 0.1 && v.videoWidth === 320;
+  });
+  const saved = first.waitForResponse((r) => r.url().endsWith("/progress") && r.ok());
+  await first.locator("video").evaluate((v: HTMLVideoElement) => {
+    v.currentTime = 8;
+    v.pause();
+  });
+  await saved;
+  await capture(first, "library");
+  const second = await open(375);
+  await account(second, "viewer", "Sign in");
+  await second.getByText("Continue watching", { exact: true }).click();
+  await second.getByText("Test pattern", { exact: true }).click();
+  await second.waitForFunction(() => {
+    const v = document.querySelector("video");
+    return v && v.currentTime >= 8 && v.readyState >= 2;
+  });
+  await capture(second, "resumed");
+  await permission.click();
+  await admin.locator("input[type=checkbox]:not(:checked)").waitFor();
+  await second.reload();
+  await second.getByText(/Imports managed/).waitFor();
+  assert.equal(await second.getByLabel("Playlist file").count(), 0);
+  await capture(second, "restricted");
+  assert.deepEqual(errors, []);
+  console.log(
+    "Verified administrator setup, account policy, import, filtering, favorites, HLS and WebM decode and resume across two browser profiles.",
+  );
+} finally {
+  await browser.close();
+  await app.close();
+  await rm(web, { recursive: true, force: true });
+}

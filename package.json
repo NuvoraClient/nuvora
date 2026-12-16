@@ -35,11 +35,12 @@
     "lint": "biome check .",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.ts",
-    "build": "tsc --project tsconfig.build.json",
+    "build": "tsc --project tsconfig.build.json && vite build apps/web --outDir ../../dist/web --emptyOutDir",
     "check": "npm run lint && npm run typecheck && npm run build && npm test",
     "desktop": "node apps/desktop/main.ts",
     "bench": "node tests/benchmark.ts",
     "start": "node dist/server/main.js",
-    "dev": "node --watch server/main.ts"
+    "dev": "node --watch server/main.ts",
+    "e2e": "node tests/browser.ts"
   }
 }

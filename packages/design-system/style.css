@@ -1,0 +1,382 @@
+:root {
+  --bg: #09090f;
+  --surface: #14141f;
+  --raised: #1c1c2a;
+  --text: #f5f5fa;
+  --muted: #a1a1b5;
+  --accent: #8b5cf6;
+  --indigo: #6366f1;
+  --highlight: #a78bfa;
+  --success: #22c55e;
+  --warning: #f59e0b;
+  --error: #ef4444;
+  --edge: color-mix(in srgb, var(--muted) 18%, transparent);
+  --radius: 12px;
+  --gutter: clamp(20px, 5vw, 90px);
+  --speed: 160ms;
+  color: var(--text);
+  background: var(--bg);
+  font:
+    16px / 1.5 system-ui,
+    sans-serif;
+}
+* {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+p {
+  margin: 0;
+}
+main,
+header {
+  width: min(100%, 1600px);
+  margin: auto;
+  padding: 36px var(--gutter);
+}
+h1 {
+  font-size: clamp(2rem, 4vw, 3rem);
+  line-height: 1.15;
+  letter-spacing: -0.05em;
+}
+h2 {
+  font-size: 1.3rem;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+p,
+small,
+footer,
+:where(nav, .user, .bar, .idle) span {
+  color: var(--muted);
+}
+p {
+  margin: 12px 0;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 12px 15px;
+  min-width: 0;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 550;
+  transition:
+    background var(--speed),
+    color var(--speed);
+}
+button:hover,
+button[aria-pressed="true"] {
+  color: var(--highlight);
+  background: var(--raised);
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+button.primary {
+  color: var(--text);
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--accent) 78%, var(--bg)),
+    color-mix(in srgb, var(--indigo) 83%, var(--bg))
+  );
+}
+button.primary:hover {
+  filter: brightness(1.13);
+}
+svg {
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+:focus-visible {
+  outline: 3px solid var(--highlight);
+  outline-offset: 3px;
+}
+input {
+  border: 1px solid var(--edge);
+  accent-color: var(--accent);
+}
+input::placeholder {
+  color: var(--muted);
+}
+form,
+form label {
+  display: grid;
+  gap: 8px;
+}
+form {
+  margin-top: 30px;
+  gap: 20px;
+  font-size: 0.94rem;
+}
+form .primary {
+  margin-top: 8px;
+}
+.brand,
+header,
+nav,
+.bar,
+.tabs,
+.row,
+.search,
+.user {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.brand {
+  font-weight: 700;
+  font-size: 1.6rem;
+  letter-spacing: -0.06em;
+  gap: 9px;
+}
+header,
+.bar {
+  justify-content: space-between;
+}
+header {
+  padding-block: 20px;
+  border-bottom: 1px solid var(--edge);
+}
+nav span {
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.access {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.access main {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 100svh;
+  padding-inline: clamp(26px, 10vw, 190px);
+}
+.signin {
+  max-width: 380px;
+  margin: 60px 0;
+}
+.signin h1 {
+  font-size: clamp(2rem, 3.2vw, 2.7rem);
+}
+footer {
+  font-size: 0.875rem;
+}
+.orbit {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: -1;
+  background: radial-gradient(
+    ellipse at 82% 50%,
+    color-mix(in srgb, var(--indigo) 26%, var(--bg)),
+    var(--bg) 60%
+  );
+}
+.orbit div {
+  position: absolute;
+  width: 60%;
+  aspect-ratio: 1;
+  right: -12%;
+  top: 50%;
+  transform: translateY(-46%) rotate(-32deg);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 54% 60%,
+    var(--bg) 52%,
+    var(--surface) 62%,
+    var(--indigo) 67%,
+    var(--highlight) 69%,
+    var(--text) 70%
+  );
+  box-shadow:
+    0 -1px 5px var(--highlight),
+    0 -10px 70px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.orbit div:after,
+.orbit div:before {
+  content: "";
+  position: absolute;
+  inset: 30% -56%;
+  border-radius: 50%;
+  border-bottom: 2px solid var(--highlight);
+  box-shadow: 0 12px 20px -16px var(--accent);
+}
+.orbit div:after {
+  inset: 25% -66%;
+  border-bottom-width: 1px;
+  opacity: 0.5;
+}
+.tabs button {
+  flex-shrink: 0;
+}
+.tabs {
+  gap: 4px;
+  overflow: auto;
+  white-space: nowrap;
+  margin: 24px 0 32px;
+  padding: 6px;
+}
+.columns {
+  display: grid;
+  gap: clamp(22px, 4vw, 64px);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+}
+.admin {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  margin-top: 48px;
+}
+.user {
+  border-bottom: 1px solid var(--edge);
+  padding: 18px 0;
+  flex-wrap: wrap;
+}
+.user strong {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.search {
+  padding-left: 16px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  color: var(--muted);
+  gap: 0;
+}
+.search input {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+}
+.row {
+  border-bottom: 1px solid var(--edge);
+  padding: 4px 0;
+}
+.title {
+  flex: 1;
+  justify-content: flex-start;
+  gap: 16px;
+  text-align: left;
+  color: var(--text);
+}
+.title span {
+  overflow: hidden;
+}
+.title strong,
+.title small {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.title svg,
+.playing .title {
+  color: var(--highlight);
+}
+.empty {
+  padding: 40px 10px;
+}
+.idle,
+.screen {
+  position: sticky;
+  top: 24px;
+}
+.idle,
+video {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+.idle {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 6%;
+  isolation: isolate;
+  overflow: hidden;
+}
+.idle .orbit div {
+  right: -2%;
+  width: 48%;
+}
+.screen h2 {
+  margin-top: 12px;
+}
+[role="alert"] {
+  color: color-mix(in srgb, var(--error) 66%, var(--text));
+}
+@media (max-width: 900px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .library .screen {
+    grid-row: 1;
+    top: 0;
+    background: var(--bg);
+    z-index: 1;
+  }
+  .idle {
+    display: none;
+  }
+  .access .orbit {
+    opacity: 0.42;
+  }
+  .access .orbit div {
+    right: -30%;
+  }
+  nav span {
+    display: none;
+  }
+}
+@media (max-width: 550px) {
+  .brand {
+    font-size: 1.3rem;
+    gap: 4px;
+  }
+  nav,
+  header {
+    gap: 0;
+  }
+  button {
+    padding: 12px 9px;
+    font-size: 0.9rem;
+  }
+  .bar {
+    flex-wrap: wrap;
+  }
+  .tabs {
+    margin: 16px 0;
+  }
+  .access .orbit div {
+    width: 110%;
+    top: 0;
+    right: -44%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --speed: 0ms;
+  }
+}
