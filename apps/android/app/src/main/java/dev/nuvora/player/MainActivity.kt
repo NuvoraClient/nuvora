@@ -45,6 +45,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep the other sign-in options visible until the viewer selects an input.
+        if (Design(this).tv) {
+            window.setSoftInputMode(
+                window.attributes.softInputMode or WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
+            )
+        }
         stopped = savedInstanceState != null
         root = FrameLayout(this)
         root.setOnApplyWindowInsetsListener { view, insets ->

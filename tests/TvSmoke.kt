@@ -1,0 +1,175 @@
+package dev.nuvora.player
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ListView
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.descendants
+import androidx.lifecycle.ViewModelProvider
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+
+// Compiled only in the temporary, self-instrumenting TV test package.
+class TvSmoke : Instrumentation() {
+    private lateinit var args: Bundle
+    private lateinit var activity: MainActivity
+    private lateinit var model: LibraryModel
+    private val root get() = activity.window.decorView as ViewGroup
+    private val engine get() = root.descendants.filterIsInstance<PlayerView>().firstOrNull()?.player as? ExoPlayer
+    private val results = StringBuilder()
+    private var step = "startup"
+
+    override fun onCreate(arguments: Bundle) {
+        super.onCreate(arguments)
+        args = arguments
+        start()
+    }
+
+    private fun <T> ui(action: () -> T): T {
+        var result: Result<T>? = null
+        runOnMainSync { result = runCatching(action) }
+        return requireNotNull(result).getOrThrow()
+    }
+
+    private fun await(label: String, condition: () -> Boolean) {
+        step = label
+        val deadline = SystemClock.elapsedRealtime() + 15000
+        while (!ui(condition)) {
+            val problem = model.screen.value as? Screen.Problem
+            if (problem != null) {
+                results.appendLine(activity.getString(problem.message))
+                error("Unexpected problem screen")
+            }
+            check(SystemClock.elapsedRealtime() < deadline)
+            SystemClock.sleep(100)
+        }
+        results.appendLine(label)
+    }
+
+    private fun key(code: Int) {
+        check(uiAutomation.rootInActiveWindow?.packageName == targetContext.packageName)
+        val events = uiAutomation.executeShellCommand("input dpad keyevent $code")
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(events).use { it.readBytes() }
+        waitForIdleSync()
+        SystemClock.sleep(120)
+    }
+
+    private fun enter(text: String) = ui {
+        (activity.currentFocus as EditText).apply {
+            setText(text)
+            setSelection(length())
+        }
+        Unit
+    }
+
+    private fun select(label: Int) {
+        await(activity.getString(label)) {
+            (activity.currentFocus as? Button)?.text == activity.getString(label)
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+    }
+
+    // Route media events to our player only, even if another app owns a media session.
+    private fun mediaKey(code: Int) = ui {
+        val view = root.descendants.filterIsInstance<PlayerView>().single()
+        view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+    }
+
+    private fun frames(label: String) {
+        await(label) {
+            val player = engine ?: return@await false
+            val counters = player.videoDecoderCounters ?: return@await false
+            counters.ensureUpdated()
+            player.isPlaying && counters.renderedOutputBufferCount >= 24
+        }
+    }
+
+    private fun pair() {
+        val origin = "https://127.0.0.1:${args.getString("port")}"
+        await("initial server focus") { activity.currentFocus is EditText && activity.hasWindowFocus() }
+        SystemClock.sleep(800)
+        check(ui { ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == false })
+        repeat(4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        select(R.string.direct)
+        enter("$origin/live.m3u8")
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        select(R.string.play)
+        frames("standalone H.264 HLS")
+        key(KeyEvent.KEYCODE_BACK)
+        await("returned to sign-in") { activity.currentFocus is EditText }
+        enter(origin)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        enter(requireNotNull(args.getString("code")))
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        select(R.string.pair)
+        await("preview without sign-in") { (model.screen.value as? Screen.ConfirmPair)?.username == "viewer" }
+        check(SessionStore(targetContext).restore() == null)
+        select(R.string.confirm_sign_in)
+        await("connected library") { (activity.currentFocus as? ListView)?.count == 2 }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("movie selected") { (activity.currentFocus as? ListView)?.selectedItemPosition == 1 }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("title actions") { !activity.hasWindowFocus() }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        frames("managed H.264 MP4")
+        val stream = (model.screen.value as Screen.Playing).stream
+        val api = Connect(requireNotNull(SessionStore(targetContext).restore()))
+        api.renewPlayback(requireNotNull(stream.playbackId))
+        mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        await("pause") { engine?.playWhenReady == false }
+        val paused = ui { engine }
+        mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+        await("new playback after pause") { engine != null && engine !== paused }
+        frames("resumed video")
+        val resumed = (model.screen.value as Screen.Playing).stream
+        check(resumed.playbackId != stream.playbackId && resumed.position.seconds > 0)
+        key(KeyEvent.KEYCODE_BACK)
+        await("selection restored") {
+            (activity.currentFocus as? ListView)?.selectedItemPosition == 1 &&
+                (model.screen.value as? Screen.Library)?.page?.items?.last()?.seconds?.let { it > 0 } == true
+        }
+    }
+
+    override fun onStart() {
+        val result = runCatching {
+            activity = startActivitySync(Intent(targetContext, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+            model = ui { ViewModelProvider(activity)[LibraryModel::class.java] }
+            if (args.getString("phase") == "pair") pair() else {
+                await("Keystore restoration after process restart") {
+                    (model.screen.value as? Screen.Library)?.member?.name == "viewer"
+                }
+                ui { model.devices() }
+                await("device list after token rotation") {
+                    (model.screen.value as? Screen.Devices)?.rows?.singleOrNull { it.current } != null
+                }
+                ui { model.issueCode() }
+                await("pairing code issued") { model.screen.value is Screen.Pairing }
+                ui { model.cancelCode() }
+                await("pairing code cancelled") {
+                    (model.screen.value as? Screen.Devices)?.notice == R.string.code_cancelled
+                }
+                ui { model.disconnect() }
+                await("signed out") { model.screen.value is Screen.Welcome }
+                check(SessionStore(targetContext).restore() == null)
+            }
+            ui { activity.finish() }
+        }
+        result.exceptionOrNull()?.let { error ->
+            results.appendLine("Failure during $step: ${error.javaClass.simpleName}")
+            results.appendLine(error.stackTrace.firstOrNull { it.fileName == "TvSmoke.kt" })
+            if (::model.isInitialized) results.appendLine(model.screen.value.javaClass.simpleName)
+        }
+        finish(if (result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
+            Bundle().apply { putString("stream", results.toString()) })
+    }
+}

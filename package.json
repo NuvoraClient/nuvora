@@ -46,6 +46,7 @@
     "dev": "node --watch server/main.ts",
     "e2e": "node tests/browser.ts",
     "addon": "node packages/addons/inspect.ts",
+    "test:tv": "node tests/android-tv.ts",
     "test:android": "node tests/android.ts"
   },
   "bin": {

@@ -88,4 +88,8 @@ Copying a preference locks the source and recipients in the same order, verifies
 
 The connected Android device list uses the account’s own session endpoints. The server checks every device action. A stale selection reloads the device list and asks for a fresh review. The screen preserves the account theme, uses recycled rows and returns focus by session ID after actions. It keeps device details in memory.
 
+Android sends an explicit JSON object for every API write except streamed playlist uploads. An object with no fields is serialized as `{}`. On Android 11, bodyless POST and DELETE requests acquired a form content type that Nuvora Server rejected with HTTP 415. This affected both starting a player and releasing its reservation.
+
+The [hardware test](docs/platforms.md#android-tv-hardware-test) builds a separate application ID in a temporary directory. Only that copy includes the instrumentation and a [custom trust anchor](https://developer.android.com/privacy-and-security/security-config) scoped to the loopback address. The regular APK uses platform trust.
+
 The Kotlin adapter sends requests only to an explicit HTTPS server origin. It disables API redirects and sends the session cookie only to application endpoints. Media3 opens selected HTTPS media independently. Persist the origin and both cookies together using AES-GCM with an [Android Keystore](https://developer.android.com/privacy-and-security/keystore) key in private, backup-excluded storage. Keep passwords, pairing codes and provider URLs out of persisted UI state.

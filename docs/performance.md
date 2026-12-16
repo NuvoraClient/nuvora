@@ -1,6 +1,6 @@
 # Performance checks
 
-Measurements on the Linux x86_64 development host with Node.js 24.22.1 are single runs. Device and NAS performance remains unverified.
+Measurements on the Linux x86_64 development host with Node.js 24.22.1 are single runs. Representative NAS measurements remain open.
 
 - `npm run bench` streams 100,000 live channels, 500,000 movie entries and two million episode records without writing them to storage. One run took 3.893 seconds and peaked at 245,364 KiB process RSS.
 - `node tests/library-benchmark.ts` streams 100,000 channels through address encryption and batched SQL writes. It then verifies 50 individual full-text lookups through the authenticated in-process HTTP handler. This excludes network latency and rendering. The 95th percentile uses nearest rank.
@@ -15,3 +15,7 @@ The benchmark now verifies all 100,000 live entries in an authenticated overview
 The embedded measurement includes the database process memory. The external measurement excludes PostgreSQL memory. Prefer external PostgreSQL for large libraries. Before refreshing planner statistics, the embedded search p95 was 168 ms. Query plans showed that the initial search scanned the owner's rows. Running ANALYZE after large imports enabled the text index.
 
 Section 24 targets local search below 100 ms. Measure concurrent refresh, general text queries, guide navigation, startup and playback on representative hardware before claiming that target.
+
+## Android TV launch
+
+On NVIDIA SHIELD Android TV with Android 11 and a 1920×1080 UI, three cold launches of debug builds with the keyboard fix reported 1,267 ms, 1,026 ms and 1,158 ms via `adb shell am start -W` (`TotalTime`). These are activity launch samples. Measure warm launch, first usable library, playback startup and sustained frame pacing separately.

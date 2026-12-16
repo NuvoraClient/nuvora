@@ -29,4 +29,4 @@ Phase 9 includes dark, light and OLED themes. Custom accents, layout editing, re
 
 ## Android integration
 
-Phone and TV screens now use the Kotlin adapter. JVM checks cover focus, encrypted session restoration, revocation, conflict handling and paging. Android now streams authorized M3U files through the same endpoint as the browser. JVM tests cover reservation release, pause, replay and seeks after completion. Verify Android Keystore, Media3 playback and physical remote behavior on devices when available.
+Phone and TV screens now use the Kotlin adapter. JVM checks cover focus, encrypted session restoration, revocation, conflict handling and paging. Android now streams authorized M3U files through the same endpoint as the browser. JVM tests cover reservation release, pause, replay and seeks after completion. On NVIDIA SHIELD Android TV, Media3 rendered H.264 HLS and MP4 video. The device restored its Keystore-backed session and renewed access after a process restart. Verify physical remote behavior, real provider playback, file import and background transitions separately.

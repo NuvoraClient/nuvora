@@ -121,8 +121,9 @@ private fun request(
                 setChunkedStreamingMode(64 * 1024)
                 setRequestProperty("Content-Type", "text/plain")
                 outputStream.use(upload)
-            } else if (payload != null) {
-                val bytes = payload.toString().toByteArray()
+            } else if (method != "GET") {
+                // Android can label an empty write as form data, which the JSON API rejects.
+                val bytes = (payload ?: JSONObject()).toString().toByteArray()
                 doOutput = true
                 setFixedLengthStreamingMode(bytes.size)
                 setRequestProperty("Content-Type", "application/json")

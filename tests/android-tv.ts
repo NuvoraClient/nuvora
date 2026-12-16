@@ -1,0 +1,215 @@
+import assert from "node:assert/strict";
+import { execFile, execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:https";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { connect } from "../packages/database/index.ts";
+import { createApp } from "../server/app.ts";
+import { token } from "../server/security.ts";
+import { androidTLS } from "./android-tls.ts";
+
+const serial = process.env.ANDROID_SERIAL;
+assert.ok(serial, "Set ANDROID_SERIAL to the authorized test TV");
+const run = promisify(execFile);
+const adb = async (...args: string[]) =>
+  (await run("adb", ["-s", serial, ...args], { timeout: 120000 })).stdout.trim();
+assert.equal(await adb("get-state"), "device");
+assert.match(await adb("shell", "pm", "list", "features"), /android.software.leanback/);
+const pkg = `dev.nuvora.tvtest.t${randomBytes(8).toString("hex")}`;
+const dir = await mkdtemp(join(tmpdir(), "nuvora-tv-"));
+const web = join(dir, "media");
+const db = await connect();
+
+// Keep the instrumentation and fixture trust anchor out of all normal APKs.
+async function build(cert: string) {
+  for (const file of [
+    "gradlew",
+    "gradle",
+    "settings.gradle.kts",
+    "gradle.properties",
+    "app/build.gradle.kts",
+    "app/src/main",
+  ])
+    await cp(join("apps/android", file), join(dir, file), { recursive: true });
+  const main = join(dir, "app/src/main");
+  const manifest = join(main, "AndroidManifest.xml");
+  await writeFile(
+    manifest,
+    (await readFile(manifest, "utf8"))
+      .replace(
+        "<application ",
+        '<application android:testOnly="true" android:networkSecurityConfig="@xml/fixture" ',
+      )
+      .replace('android:exported="true"', 'android:exported="false"')
+      .replace(
+        "</manifest>",
+        `<instrumentation android:name="dev.nuvora.player.TvSmoke" android:targetPackage="${pkg}"/></manifest>`,
+      ),
+  );
+  await mkdir(join(main, "res/raw"), { recursive: true });
+  await cp(cert, join(main, "res/raw/fixture.crt"));
+  await writeFile(
+    join(main, "res/xml/fixture.xml"),
+    `<network-security-config>
+    <domain-config cleartextTrafficPermitted="false"><domain>127.0.0.1</domain>
+    <trust-anchors><certificates src="@raw/fixture"/></trust-anchors></domain-config>
+  </network-security-config>`,
+  );
+  await cp("tests/TvSmoke.kt", join(main, "java/dev/nuvora/player/TvSmoke.kt"));
+  execFileSync(
+    "./gradlew",
+    ["--no-daemon", "--max-workers=4", `-PnuvoraId=${pkg}`, ":app:assembleDebug"],
+    { cwd: dir, stdio: "inherit" },
+  );
+}
+
+async function test(port: number, code: string) {
+  const socket = `tcp:${port}`;
+  const component = `${pkg}/dev.nuvora.player.TvSmoke`;
+  await adb("reverse", "--no-rebind", socket, socket);
+  try {
+    assert.match(
+      await adb("install", "-t", join(dir, "app/build/outputs/apk/debug/app-debug.apk")),
+      /Success/,
+    );
+    try {
+      for (const phase of ["pair", "restore"]) {
+        const output = await adb(
+          "shell",
+          "am",
+          "instrument",
+          "-w",
+          "-r",
+          "-e",
+          "phase",
+          phase,
+          "-e",
+          "port",
+          String(port),
+          ...(phase === "pair" ? ["-e", "code", code] : []),
+          component,
+        );
+        console.log(output);
+        assert.match(output, /INSTRUMENTATION_CODE: -1/);
+        const [progress] = await db.query<{ seconds: number }>(
+          "SELECT max(seconds) AS seconds FROM media",
+        );
+        assert.ok(progress && progress.seconds > 0, "No playback checkpoint");
+        assert.deepEqual(await db.query("SELECT id FROM playbacks"), []);
+        if (phase === "pair") {
+          const expired = await db.query(
+            "UPDATE sessions SET access_expires=now() WHERE device LIKE 'Nuvora Android%' RETURNING id",
+          );
+          assert.equal(expired.length, 1);
+        } else {
+          assert.deepEqual(
+            await db.query("SELECT id FROM sessions WHERE device LIKE 'Nuvora Android%'"),
+            [],
+          );
+        }
+      }
+    } finally {
+      assert.match(await adb("uninstall", pkg), /Success/);
+    }
+  } finally {
+    await adb("reverse", "--remove", socket);
+  }
+}
+
+try {
+  const { cert, key } = androidTLS(dir);
+  await build(cert);
+  await mkdir(web);
+  execFileSync("ffmpeg", [
+    "-loglevel",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "testsrc2=size=640x360:rate=24:duration=45",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "ultrafast",
+    "-g",
+    "48",
+    "-movflags",
+    "+faststart",
+    join(web, "movie.mp4"),
+  ]);
+  execFileSync("ffmpeg", [
+    "-loglevel",
+    "error",
+    "-i",
+    join(web, "movie.mp4"),
+    "-c",
+    "copy",
+    "-f",
+    "hls",
+    "-hls_time",
+    "2",
+    "-hls_list_size",
+    "0",
+    join(web, "live.m3u8"),
+  ]);
+  const app = await createApp(db, { key: token(), secure: true, web });
+  await app.ready();
+  const server = createServer(
+    { cert: await readFile(cert), key: await readFile(key) },
+    (req, res) => app.routing(req, res),
+  );
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const origin = `https://127.0.0.1:${address.port}`;
+    const owner = { username: "owner", password: token() };
+    const member = { username: "viewer", password: token() };
+    async function post(path: string, payload?: object | string, cookie = "") {
+      const result = await app.inject({
+        url: `/api/${path}`,
+        method: "POST",
+        headers: {
+          cookie,
+          "x-nuvora": "1",
+          ...(typeof payload === "string" ? { "content-type": "text/plain" } : {}),
+        },
+        payload,
+      });
+      assert.ok(result.statusCode < 300, path);
+      return result;
+    }
+    await post("setup", owner);
+    const admin = `nuvora=${(await post("login", owner)).cookies[0]?.value}`;
+    const user = (await post("users", member, admin)).json();
+    const limit = await app.inject({
+      method: "PUT",
+      url: `/api/users/${user.id}/playback-limit`,
+      headers: { cookie: admin, "x-nuvora": "1" },
+      payload: { playbackLimit: 1 },
+    });
+    assert.equal(limit.statusCode, 200);
+    const viewer = `nuvora=${(await post("login", member)).cookies[0]?.value}`;
+    await post(
+      "playlist",
+      `#EXTM3U\n#EXTINF:-1,Station\n${origin}/live.m3u8\n#EXTINF:45,Movie\n${origin}/movie.mp4`,
+      viewer,
+    );
+    const { code } = (await post("pairing", undefined, viewer)).json();
+    assert.match(code, /^[A-F0-9]{12}$/);
+    await test(address.port, code);
+    console.log(
+      "TV playback, D-pad navigation, pairing, progress and Keystore restoration passed.",
+    );
+  } finally {
+    server.close();
+    await app.close();
+  }
+} finally {
+  await rm(dir, { recursive: true, force: true });
+}

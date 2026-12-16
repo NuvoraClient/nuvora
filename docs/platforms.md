@@ -4,7 +4,8 @@
 | --- | --- | --- |
 | Browser | Chrome on Linux decoded synthetic WebM and segmented H.264 HLS, with 375 and 1280 pixel views | Safari, Firefox, real live streams, mobile devices, advanced codec and subtitle matrix |
 | Desktop | Linux CLI played generated WebM headlessly via mpv | Windowed UX, installers, Windows and macOS |
-| Android | Debug APK, lint, Robolectric phone and TV layouts, simulated D-pad, HTTPS server test | Phone, Android TV, Google TV and Fire TV playback, D-pad focus and lifecycle |
+| Android | Debug APK, lint, Robolectric phone and TV layouts, HTTPS server test | Phone, Google TV, other Android TV and Fire TV devices |
+| NVIDIA SHIELD Android TV | Android 11, ADB D-pad, pairing, Keystore, H.264 HLS and MP4 video, pause and resume | Physical remote, system file picker, app switching, audio and live-edge streams |
 | Apple | SwiftUI and AVPlayer sources plus XcodeGen targets | Xcode builds, signing, iPhone, iPad and Apple TV tests |
 | Server | Linux x86_64 API tests on PGlite and PostgreSQL 18.7 | ARM64, power-loss recovery and representative NAS load |
 
@@ -31,6 +32,14 @@ Use **Devices** on a phone and TV to rename a session, then refresh in a browser
 On a signed-in phone or TV, use **Devices → Pair a device**. Check the manual code and the QR link on a second device. Verify replacement, cancellation, countdown expiry and hiding when switching apps. Check that the code stays hidden in recent apps. A scan opens the browser sign-in confirmation.
 
 On a connected Android phone and TV, open **Devices** from the library. Navigate to a second device with active playback. Confirm that cancelling leaves playback running. Change the selected device’s playback from another client, then confirm **Stop playback** and check for the refreshed list and restored focus. Review the new count, stop its players and verify the other device stays signed in. Choose **Sign out** for that device and verify it loses access. Use Back to return to the same library filter.
+
+### Android TV hardware test
+
+Use an idle, authorized test TV with ADB enabled. Connect it with `adb connect HOST:PORT` and check for `device` in `adb devices`. Use the Android prerequisites above with platform-tools on PATH and FFmpeg with libx264. From the repository root run `ANDROID_SERIAL=HOST:PORT npm run test:tv`. A USB serial works too. Leave the test in the foreground while it sends directional keys.
+
+The harness starts a temporary HTTPS server on loopback with two disposable accounts and generated silent video. It installs a uniquely named test APK, forwards one port with ADB reverse and removes both after the run. Only the test APK trusts the temporary certificate for the loopback address. No changes to the TV trust store or an existing Nuvora installation are required.
+
+The Shield check used 640×360 H.264 at 24 fps. Each playback assertion requires at least 24 rendered frames. The HLS playlist is finite. The test enters synthetic text directly, sends D-pad events through Android and routes media keys to Nuvora Player. It restarts the process after expiring the access token, then checks session renewal, code issuance, cancellation and logout. Verify the physical remote and on-screen keyboard entry separately.
 
 ## Apple
 

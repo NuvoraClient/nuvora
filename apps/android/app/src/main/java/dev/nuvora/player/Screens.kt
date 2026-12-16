@@ -125,6 +125,7 @@ internal class Screens(
     }
 
     fun confirmPair(state: Screen.ConfirmPair) = with(ui) {
+        val confirm = button(string(R.string.confirm_sign_in), true) { model.confirmPair(state) }
         val content = column().apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(brand())
@@ -132,8 +133,11 @@ internal class Screens(
             stack(text(state.username, 22, true).apply { setTextColor(accent) })
             stack(text(state.origin), 0)
             stack(text(string(R.string.confirm_trust)))
-            stack(button(string(R.string.confirm_sign_in), true) { model.confirmPair(state) }, 20)
+            stack(confirm, 20)
             stack(button(string(R.string.back)) { model.dismissReview() })
+        }
+        if (tv) confirm.post {
+            if (confirm.isInTouchMode) confirm.requestFocusFromTouch() else confirm.requestFocus()
         }
         if (wide) content.setPadding(dp(72), 0, dp(72), 0)
         scroll(content)

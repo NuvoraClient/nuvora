@@ -35,3 +35,5 @@
 - Added one-time pairing codes and locally rendered QR links on Android phones and TVs with countdown, replacement and cancellation.
 - Added account and server confirmation before manual pairing on Android and the web. Back leaves the code unused.
 - Added session names on Android and the web with read-only Dashboard labels. Restored player counts and timestamps in narrow browser device lists.
+- Fixed Android HTTP 415 errors when starting and releasing playback. TV startup keeps the keyboard closed and pairing confirmation now receives focus.
+- Added an opt-in Android TV hardware test with disposable accounts, generated HTTPS video and session restoration after process restart.

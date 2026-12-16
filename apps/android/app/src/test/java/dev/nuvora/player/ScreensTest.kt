@@ -202,6 +202,19 @@ class ScreensTest {
         }
     }
 
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvPairingReviewFocusesConfirmationAfterLoading() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val screens = Screens(activity, LibraryModel(activity.application)) {}
+            val root = screens.confirmPair(Screen.ConfirmPair("https://server.invalid", "viewer", "123456789ABC"))
+            activity.setContentView(root)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(root.button("Confirm sign-in").hasFocus())
+            assertSame(root.button("Back"), root.button("Confirm sign-in").focusSearch(android.view.View.FOCUS_DOWN))
+        }
+    }
+
     private fun checkPairing(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

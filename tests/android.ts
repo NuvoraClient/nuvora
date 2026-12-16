@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:https";
@@ -8,34 +8,13 @@ import { join } from "node:path";
 import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
+import { androidTLS } from "./android-tls.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "nuvora-android-"));
 const db = await connect();
 const app = await createApp(db, { key: token(), secure: true });
-const cert = join(dir, "test.crt");
-const key = join(dir, "test.key");
 try {
-  execFileSync(
-    "openssl",
-    [
-      "req",
-      "-x509",
-      "-newkey",
-      "rsa:2048",
-      "-nodes",
-      "-days",
-      "1",
-      "-subj",
-      "/CN=localhost",
-      "-addext",
-      "subjectAltName=IP:127.0.0.1",
-      "-keyout",
-      key,
-      "-out",
-      cert,
-    ],
-    { stdio: "ignore" },
-  );
+  const { cert, key } = androidTLS(dir);
   const owner = { username: "owner", password: token() };
   const member = { username: "viewer", password: token() };
   async function post(path: string, payload: object, cookie = "") {
@@ -77,6 +56,16 @@ try {
   const server = createServer(
     { key: await readFile(key), cert: await readFile(cert) },
     (req, res) => {
+      // Android may default empty writes to an unsupported form content type.
+      if (
+        req.url?.startsWith("/api/") &&
+        req.url !== "/api/playlist" &&
+        req.method !== "GET" &&
+        req.headers["content-type"] !== "application/json"
+      ) {
+        res.writeHead(415).end();
+        return;
+      }
       if (
         req.headers.cookie?.includes("nuvora_refresh=") &&
         req.url !== "/api/refresh" &&

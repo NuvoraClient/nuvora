@@ -184,8 +184,16 @@ Members can name or clear their own active sessions in the browser and on Androi
 
 All 40 repository tests, 30 PostgreSQL 18.7 checks, Chrome, the debug APK, 19 Android JVM tests and the separate HTTPS test passed. Verified migration of older sessions, isolation, invalid names, renewal, revocation, clearing names on another device and the administrator view. Reviewed mobile and Android renders. Android lint reported ten version warnings and zero errors.
 
+## Android TV · NVIDIA SHIELD
+
+Tested on a physical SHIELD running Android 11 (API 30). The first launch opened the keyboard over the sign-in options. TV startup now keeps it closed until selection. The pairing review takes D-pad focus. The device sent a form content type on empty POST and DELETE requests, causing HTTP 415 on playback start and leaving reservations after exit. Android now sends explicit JSON for non-upload writes.
+
+The [hardware test](docs/platforms.md#android-tv-hardware-test) passed twice after the fixes. Media3 rendered synthetic H.264 HLS and MP4 video over HTTPS. The final run checked progress on resume with a new reservation under a one-player limit, focus restoration, zero leftover reservations, Keystore restoration after process restart, forced renewal, code creation and cancellation, and sign-out. The temporary app and port forward were removed. The installed regular debug APK matched the local build. Its final cold launch took 1,158 ms.
+
+All 40 repository tests, 20 Android JVM tests, the separate HTTPS test and debug build passed. Android lint reported ten version warnings and zero errors. Remote CI has not run. D-pad events were automated. Audio, physical remote operation, phone camera handoff, the document picker, real live streams and background transitions remain open.
+
 ## Resume here
 
 1. Continue Phase 2 with a reviewed sign-out of other devices on the current account. Show the sessions affected and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 
-2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).
+2. Keep Apple work deferred. Run the [TV hardware test](docs/platforms.md#android-tv-hardware-test) with an explicitly selected authorized target when available. Extend it to cover revocation during playback and lifecycle transitions.
