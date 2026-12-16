@@ -37,14 +37,14 @@ try {
   );
   const owner = { username: "owner", password: token() };
   const member = { username: "viewer", password: token() };
-  async function post(path: string, payload: object | string, cookie = "") {
+  async function post(path: string, payload: object, cookie = "") {
     const res = await app.inject({
       method: "POST",
       url: `/api/${path}`,
       headers: {
         cookie,
         "x-nuvora": "1",
-        "content-type": typeof payload === "string" ? "text/plain" : "application/json",
+        "content-type": "application/json",
       },
       payload,
     });
@@ -54,14 +54,9 @@ try {
   await post("setup", owner);
   const cookie = async (user: typeof owner) =>
     `nuvora=${(await post("login", user)).cookies[0]?.value}`;
-  await post("users", member, await cookie(owner));
+  const admin = await cookie(owner);
+  const viewer = (await post("users", member, admin)).json();
   const other = await cookie(member);
-  const entries = Array.from(
-    { length: 53 },
-    (_, index) =>
-      `#EXTINF:30 group-title="Test",Film ${index}\nhttps://media.invalid/${index}.webm`,
-  ).join("\n");
-  await post("playlist", entries, other);
   const code = (
     await app.inject({
       url: "/api/pairing",
@@ -81,6 +76,16 @@ try {
       } else if (offline && req.url === "/api/me") {
         offline = false;
         res.writeHead(503).end();
+      } else if (req.url === "/fixture/deny" || req.url === "/fixture/allow") {
+        void app
+          .inject({
+            url: `/api/users/${viewer.id}`,
+            method: "PUT",
+            headers: { cookie: admin, "x-nuvora": "1" },
+            payload: { canImport: req.url === "/fixture/allow", disabled: false },
+          })
+          .then((result) => res.writeHead(result.statusCode === 200 ? 204 : 500).end())
+          .catch(() => res.writeHead(500).end());
       } else if (req.url === "/fixture/revoke") {
         void (async () => {
           const sessions = (

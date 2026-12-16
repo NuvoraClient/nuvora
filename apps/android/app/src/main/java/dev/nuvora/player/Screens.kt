@@ -3,7 +3,7 @@ package dev.nuvora.player
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
+import androidx.core.graphics.drawable.toDrawable
 import android.text.InputType
 import android.text.format.DateUtils
 import android.view.Gravity
@@ -21,7 +21,11 @@ private const val SECRET = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARI
 private val categories = listOf("", "live", "vod", "episode", "radio", "favorites", "continue")
 private val themes = listOf("dark", "light", "oled")
 
-internal class Screens(private val context: Context, private val model: LibraryModel) {
+internal class Screens(
+    private val context: Context,
+    private val model: LibraryModel,
+    private val pick: () -> Unit
+) {
     private val ui = Design(context)
     private fun string(id: Int) = context.getString(id)
 
@@ -129,6 +133,20 @@ internal class Screens(private val context: Context, private val model: LibraryM
         })
     }
 
+    fun importStatus(result: ImportSummary?) = with(ui) {
+        scroll(column().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(brand())
+            if (result == null) {
+                stack(text(string(R.string.uploading)))
+                stack(button(string(android.R.string.cancel)) { model.cancelImport() })
+            } else {
+                stack(text(context.getString(R.string.summary, result.processed, result.skipped)))
+                stack(button(string(R.string.retry), true) { model.reload() })
+            }
+        })
+    }
+
     private fun confirmLogout() {
         AlertDialog.Builder(context).setMessage(R.string.logout_prompt)
             .setPositiveButton(R.string.logout) { _, _ -> model.disconnect() }
@@ -184,16 +202,30 @@ internal class Screens(private val context: Context, private val model: LibraryM
                     model.search(filter.kind, searchBox.text.toString())
                 }, 0.45f, 6)
             })
-            stack(button(labels[categories.indexOf(filter.kind)]) {
+            val category = button(labels[categories.indexOf(filter.kind)]) {
                 AlertDialog.Builder(context).setTitle(R.string.library)
                     .setSingleChoiceItems(labels, categories.indexOf(filter.kind)) { dialog, index ->
                         dialog.dismiss()
                         model.search(categories[index], searchBox.text.toString())
                     }.present()
+            }
+            stack(row().apply {
+                flex(category)
+                flex(button(string(R.string.import_m3u)) {
+                    if (state.member.canImport) {
+                        AlertDialog.Builder(context)
+                            .setMessage(context.getString(R.string.import_notice, state.origin))
+                            .setPositiveButton(R.string.choose) { _, _ -> pick() }
+                            .setNegativeButton(android.R.string.cancel, null).present()
+                    } else {
+                        AlertDialog.Builder(context).setIcon(android.R.drawable.ic_lock_lock)
+                            .setMessage(R.string.denied).setPositiveButton(android.R.string.ok, null).present()
+                    }
+                }, gap = 6)
             })
         }
         val list = ListView(context).apply {
-            divider = ColorDrawable(Color.TRANSPARENT)
+            divider = Color.TRANSPARENT.toDrawable()
             dividerHeight = dp(6)
             selector = control(Color.TRANSPARENT)
             setDrawSelectorOnTop(true)

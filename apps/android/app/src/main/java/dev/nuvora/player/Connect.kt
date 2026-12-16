@@ -2,6 +2,8 @@ package dev.nuvora.player
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
@@ -36,7 +38,8 @@ class Session(address: String, val token: String) {
     init { require(token.matches(Regex("[a-f0-9]{64}"))) }
 }
 
-data class Member(val name: String, val theme: String, val managed: Boolean)
+data class Member(val name: String, val theme: String, val managed: Boolean, val canImport: Boolean)
+data class ImportSummary(val processed: Int, val skipped: Int)
 data class Title(val id: Int, val title: String, val group: String, val kind: String,
                  val seconds: Double, val favorite: Boolean) {
     val canResume get() = kind == "vod" || kind == "episode"
@@ -47,13 +50,16 @@ data class Position(val seconds: Double, val revision: Int)
 class Stream(val url: String, val position: Position)
 
 private fun JSONObject.position() = Position(getDouble("seconds"), getInt("revision"))
-private fun JSONObject.member() = Member(getString("username"), getString("theme"), !isNull("lockedTheme"))
+private fun JSONObject.member() = Member(getString("username"), getString("theme"), !isNull("lockedTheme"), getBoolean("canImport"))
 
 private class Response(val json: JSONObject, val cookie: String?)
 
 // Only relative, application-defined API paths enter this transport. Provider traffic
 // belongs to Media3 and must never carry an account cookie.
-private fun request(origin: String, path: String, method: String, payload: JSONObject?, token: String?): Response {
+private fun request(
+    origin: String, path: String, method: String, payload: JSONObject?, token: String?,
+    upload: ((OutputStream) -> Unit)? = null
+): Response {
     val connection = URL("$origin/api/$path").openConnection() as HttpsURLConnection
     try {
         connection.apply {
@@ -66,7 +72,12 @@ private fun request(origin: String, path: String, method: String, payload: JSONO
             setRequestProperty("X-Nuvora", "1")
             setRequestProperty("Accept", "application/json")
             if (token != null) setRequestProperty("Cookie", "nuvora=$token")
-            if (payload != null) {
+            if (upload != null) {
+                doOutput = true
+                setChunkedStreamingMode(64 * 1024)
+                setRequestProperty("Content-Type", "text/plain")
+                outputStream.use(upload)
+            } else if (payload != null) {
                 val bytes = payload.toString().toByteArray()
                 doOutput = true
                 setFixedLengthStreamingMode(bytes.size)
@@ -90,6 +101,21 @@ private fun request(origin: String, path: String, method: String, payload: JSONO
         return Response(JSONObject(buffer.toString("UTF-8")), connection.getHeaderField("Set-Cookie"))
     } finally {
         connection.disconnect()
+    }
+}
+
+internal fun copyPlaylist(input: InputStream, output: OutputStream, limit: Int = 512 * 1024 * 1024,
+                          checkActive: () -> Unit) {
+    val buffer = ByteArray(64 * 1024)
+    var remaining = limit
+    while (true) {
+        checkActive()
+        val count = input.read(buffer)
+        if (count < 0) break
+        if (count > remaining) throw ServerError(413)
+        remaining -= count
+        checkActive()
+        output.write(buffer, 0, count)
     }
 }
 
@@ -118,6 +144,13 @@ class Connect(val session: Session) {
     fun me(): Member = call("me").member()
     fun logout() { call("logout", "POST") }
     fun setTheme(theme: String) = call("settings/appearance", "PUT", JSONObject().put("theme", theme)).member()
+
+    fun importPlaylist(input: InputStream, checkActive: () -> Unit): ImportSummary {
+        val json = request(session.origin, "playlist", "POST", null, session.token) { output ->
+            copyPlaylist(input, output, checkActive = checkActive)
+        }.json
+        return ImportSummary(json.getInt("processed"), json.getInt("skipped"))
+    }
 
     fun library(filter: Filter): Page {
         require(filter.query.length <= 120 && filter.after >= 0)

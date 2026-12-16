@@ -24,7 +24,7 @@ Run `npm run e2e` after building with Chrome and FFmpeg (libvpx and libx264) ins
 
 ## Deployment and native players
 
-See [Compose setup and recovery](docs/deployment.md) and [platform builds and verification](docs/platforms.md). Android supports standalone HTTPS links and Nuvora Connect. For a connected phone or TV, use an HTTPS origin reachable from the device with a trusted certificate. Enter the origin without a path, then use a pairing code or your account credentials. Import a playlist in the browser, search the Android library and select a title to play, resume or change its favorite status.
+See [Compose setup and recovery](docs/deployment.md) and [platform builds and verification](docs/platforms.md). Android supports standalone HTTPS links and Nuvora Connect. For a connected phone or TV, use an HTTPS origin reachable from the device with a trusted certificate. Enter the origin without a path, then use a pairing code or your account credentials. Choose **Import M3U** to send an authorized playlist to the displayed server. Devices without a document picker can use the browser to import. Search the Android library and select a title to play, resume or change its favorite status.
 
 Pair without retyping your password by opening **Devices** on a signed-in browser and choosing **Pair a device**. On the other browser choose **Sign in with a pairing code**. Codes grant account access, expire after two minutes and work once. Reopen Devices to review and revoke sessions.
 

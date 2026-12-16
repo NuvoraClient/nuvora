@@ -1,12 +1,16 @@
 package dev.nuvora.player
 
+import android.content.ActivityNotFoundException
+import android.content.ContentResolver
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
@@ -17,7 +21,24 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<LibraryModel>()
-    private val screens by lazy { Screens(this, model) }
+    private val screens by lazy { Screens(this, model, ::choosePlaylist) }
+    private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri?.scheme == ContentResolver.SCHEME_CONTENT) {
+            val resolver = application.contentResolver
+            model.finishPick { resolver.openInputStream(uri) }
+        } else model.finishPick(null)
+    }
+
+    private fun choosePlaylist() {
+        model.startPick() ?: return
+        try {
+            picker.launch(arrayOf("*/*"))
+        } catch (_: ActivityNotFoundException) {
+            model.finishPick(null)
+            Toast.makeText(this, R.string.no_picker, Toast.LENGTH_LONG).show()
+        }
+    }
+
     private lateinit var root: FrameLayout
     private var playback: Playback? = null
     private var stopped = false
@@ -36,6 +57,8 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this) {
             when (model.screen.value) {
                 is Screen.Playing -> leavePlayer()
+                Screen.Importing -> model.cancelImport()
+                is Screen.Imported -> model.reload()
                 is Screen.Library -> if (!model.previous()) finish()
                 else -> finish()
             }
@@ -73,6 +96,8 @@ class MainActivity : ComponentActivity() {
             is Screen.Library -> screens.library(state, design)
             is Screen.Problem -> screens.problem(state.message)
             is Screen.Playing -> player(state, design)
+            Screen.Importing -> screens.importStatus(null)
+            is Screen.Imported -> screens.importStatus(state.result)
             Screen.Working -> design.text(getString(R.string.working)).apply { gravity = Gravity.CENTER }
         }
         val gutter = if (state is Screen.Playing) 0 else design.dp(if (design.tv) 32 else 16)

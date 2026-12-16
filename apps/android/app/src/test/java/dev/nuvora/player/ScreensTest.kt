@@ -37,7 +37,7 @@ class ScreensTest {
     }
 
     private val page = Page(List(50) { Title(it+1, "Movie $it", "Demo", "vod", 18.5, it == 0) }, 50)
-    private val member = Member("viewer", "dark", true)
+    private val member = Member("viewer", "dark", true, true)
     private fun ViewGroup.button(text: String) = descendants.filterIsInstance<Button>().first { it.text == text }
 
     @Test @Config(qualifiers="w375dp-h780dp-port") fun welcomeValidatesAddressesAndNeverSavesSensitiveFields() {
@@ -74,8 +74,9 @@ class ScreensTest {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
             val model = LibraryModel(activity.application)
-            val state = Screen.Library(member, page, Filter(), 1)
-            val screens = Screens(activity, model)
+            val state = Screen.Library(member, page, Filter(), 1, "https://server.invalid")
+            var picks = 0
+            val screens = Screens(activity, model) { picks++ }
             val root = screens.library(state, Design(activity)) as LinearLayout
             activity.setContentView(root)
             shadowOf(Looper.getMainLooper()).idle()
@@ -97,6 +98,16 @@ class ScreensTest {
             assertTrue(dialog.isShowing)
             screens.dismissDialog()
             assertFalse(dialog.isShowing)
+            root.button("Import M3U").performClick()
+            assertEquals(0, picks)
+            ShadowAlertDialog.getLatestAlertDialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, picks)
+            val restricted = screens.library(state.copy(member = member.copy(canImport = false)), Design(activity)) as ViewGroup
+            restricted.button("Import M3U").performClick()
+            ShadowAlertDialog.getLatestAlertDialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, picks)
         }
     }
 
@@ -108,8 +119,8 @@ class ScreensTest {
             model.selection = 4
             val design = Design(activity)
             assertTrue(design.tv)
-            val root = Screens(activity, model).library(
-                Screen.Library(member, page, Filter(), 1), design
+            val root = Screens(activity, model) {}.library(
+                Screen.Library(member, page, Filter(), 1, "https://server.invalid"), design
             ) as LinearLayout
             activity.setContentView(root)
             shadowOf(Looper.getMainLooper()).idle()
@@ -126,7 +137,7 @@ class ScreensTest {
     @Test fun unavailableScreenOffersRetryAndExplicitSignOutOnly() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
-            val root = Screens(activity, LibraryModel(activity.application)).problem(R.string.unavailable)
+            val root = Screens(activity, LibraryModel(activity.application)) {}.problem(R.string.unavailable)
             assertEquals(listOf("Reload library", "Sign out"),
                 root.descendants.filterIsInstance<Button>().map { it.text.toString() }.toList())
         }

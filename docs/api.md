@@ -25,4 +25,4 @@ The browser refreshes account policy on focus and every ten seconds while visibl
 
 ## Android contract test
 
-With the Android prerequisites in [platforms.md](platforms.md), npm dependencies and OpenSSL installed, run `npm run test:android` at the repository root. It generates an ephemeral certificate, starts Nuvora Server with a disposable embedded database, runs the Kotlin client against the loopback HTTPS endpoint and removes the fixture. The test process trusts only the generated certificate for this check. Plain Gradle runs skip this fixture-dependent test.
+With the Android prerequisites in [platforms.md](platforms.md), npm dependencies and OpenSSL installed, run `npm run test:android` at the repository root. It generates an ephemeral certificate, starts Nuvora Server with a disposable embedded database, runs the Kotlin client against the loopback HTTPS endpoint and removes the fixture. The client starts with an empty library and streams its test playlist after exercising an administrator policy change. The test process trusts only the generated certificate for this check. Plain Gradle runs skip this fixture-dependent test.

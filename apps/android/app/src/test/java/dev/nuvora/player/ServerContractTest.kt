@@ -66,6 +66,37 @@ class ServerContractTest {
             val model = LibraryModel(app, store)
             await<Screen.Welcome>(model)
             model.authenticate { Connect.pair(origin, code) }
+            assertTrue(await<Screen.Library>(model).page.items.isEmpty())
+            assertEquals(origin, model.startPick())
+            fixture("deny")
+            var opened = false
+            model.finishPick { opened = true; null }
+            assertEquals(R.string.denied, await<Screen.Problem>(model).message)
+            assertFalse(opened)
+            model.reload()
+            assertFalse(await<Screen.Library>(model).member.canImport)
+            assertNull(model.startPick())
+            fixture("allow")
+            model.reload()
+            assertTrue(await<Screen.Library>(model).member.canImport)
+            assertEquals(origin, model.startPick())
+            model.finishPick { "#EXTM3U\n#EXT-X-TARGETDURATION:5".byteInputStream() }
+            assertEquals(R.string.invalid_playlist, await<Screen.Problem>(model).message)
+            model.reload()
+            await<Screen.Library>(model)
+            assertEquals(origin, model.startPick())
+            val playlist = buildString {
+                appendLine("#EXTM3U")
+                repeat(80) { appendLine("#" + "x".repeat(1024)) }
+                appendLine("unsupported")
+                repeat(53) {
+                    appendLine("#EXTINF:30 group-title=\"Test\",Film $it")
+                    appendLine("https://media.invalid/$it.webm")
+                }
+            }
+            model.finishPick { playlist.byteInputStream() }
+            assertEquals(ImportSummary(53, 1), await<Screen.Imported>(model).result)
+            model.reload()
             val library = await<Screen.Library>(model)
             assertEquals(50, library.page.items.size)
             model.next(requireNotNull(library.page.next))

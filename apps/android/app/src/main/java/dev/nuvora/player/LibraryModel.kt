@@ -3,7 +3,9 @@ package dev.nuvora.player
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.InputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,8 +16,12 @@ import kotlinx.coroutines.withContext
 sealed interface Screen {
     data class Welcome(val message: Int? = null) : Screen
     data object Working : Screen
+    data object Importing : Screen
+    data class Imported(val result: ImportSummary) : Screen
     data class Problem(val message: Int) : Screen
-    data class Library(val member: Member, val page: Page, val filter: Filter, val pageNumber: Int) : Screen
+    data class Library(
+        val member: Member, val page: Page, val filter: Filter, val pageNumber: Int, val origin: String
+    ) : Screen
     class Playing(val stream: Stream, val title: Title?) : Screen
 }
 
@@ -47,6 +53,7 @@ class LibraryModel @JvmOverloads constructor(
     private var progress: ProgressWriter? = null
     private var action: Job? = null
     private var checking = false
+    private var picker: Connect? = null
     private var filter = Filter()
     private val cursors = mutableListOf<Int>()
     var selection = 0
@@ -72,6 +79,7 @@ class LibraryModel @JvmOverloads constructor(
 
     private fun reset() {
         client = null
+        picker = null
         progress = null
         filter = Filter()
         cursors.clear()
@@ -95,20 +103,28 @@ class LibraryModel @JvmOverloads constructor(
             return
         }
         val message = when {
+            error is ServerError && error.status == 413 -> R.string.too_large
+            error is ServerError && error.status == 422 -> R.string.invalid_playlist
             error is UnsupportedStream -> R.string.invalid
             error is ServerError && error.status == 409 -> R.string.conflict
             error is ServerError && error.status == 429 -> R.string.throttled
             error is ServerError && error.status == 403 -> R.string.denied
+            state.value is Screen.Importing -> R.string.import_failed
             else -> R.string.unavailable
         }
         state.value = if (client == null) Screen.Welcome(message) else Screen.Problem(message)
     }
 
-    private fun runAction(block: suspend () -> Screen) {
+    private fun runAction(pending: Screen = Screen.Working, block: suspend () -> Screen) {
         action?.cancel()
-        state.value = Screen.Working
+        state.value = pending
         action = viewModelScope.launch {
-            try { state.value = block() } catch (e: Exception) { handle(e) }
+            try {
+                state.value = block()
+            } catch (e: Exception) {
+                ensureActive()
+                handle(e)
+            }
         }
     }
 
@@ -140,7 +156,7 @@ class LibraryModel @JvmOverloads constructor(
     private suspend fun load(api: Connect): Screen.Library {
         val request = filter
         val number = cursors.size + 1
-        return withContext(io) { Screen.Library(api.me(), api.library(request), request, number) }
+        return withContext(io) { Screen.Library(api.me(), api.library(request), request, number, api.session.origin) }
     }
 
     fun reload() {
@@ -148,6 +164,41 @@ class LibraryModel @JvmOverloads constructor(
         val api = client
         if (api == null) state.value = Screen.Welcome()
         else runAction { load(api) }
+    }
+
+    // A result from a previous login must never be sent to a different server.
+    fun startPick(): String? {
+        val library = state.value as? Screen.Library ?: return null
+        if (!library.member.canImport || picker != null) return null
+        picker = client
+        return picker?.session?.origin
+    }
+
+    fun finishPick(open: (() -> InputStream?)?) {
+        val api = picker ?: return
+        picker = null
+        if (api !== client) return
+        if (open == null) {
+            reload()
+            return
+        }
+        runAction(Screen.Importing) {
+            val result = withContext(io) {
+                if (!api.me().canImport) throw ServerError(403)
+                ensureActive()
+                requireNotNull(open()).use { input -> api.importPlaylist(input) { ensureActive() } }
+            }
+            filter = Filter()
+            cursors.clear()
+            resetFocus()
+            Screen.Imported(result)
+        }
+    }
+
+    fun cancelImport() {
+        if (state.value !is Screen.Importing) return
+        action?.cancel()
+        state.value = Screen.Problem(R.string.import_cancelled)
     }
 
     fun search(kind: String, query: String) {
@@ -210,6 +261,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun resume() {
+        if (picker != null) return
         when (val visible = state.value) {
             is Screen.Playing -> visible.title?.let { play(it) }
             is Screen.Library -> reload()
