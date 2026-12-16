@@ -28,6 +28,16 @@ Select a playlist to rename it, disable or enable it, refresh a saved URL, repla
 
 Use **Browse titles** on any enabled playlist to search within it. Back from its first page returns to Playlists.
 
+### Reorder playlists
+
+Open **Playlists** with 2–10,000 sources. Choose **Reorder** (the arrows on a phone), then select a playlist. You can also choose **Move playlist** from a playlist’s menu.
+
+- On TV, use Up and Down to move the highlighted row. Press OK to place it.
+- On a touchscreen, tap the desired position. Scroll to reach more positions.
+- Repeat as needed, then choose **Save order**. Cancel or Back discards the draft.
+
+New playlists appear first. Reordering includes disabled playlists and **Imported files**. It preserves favorites, progress, guide assignments, refresh schedules and which source supplies shared titles. Standalone order stays on this device. Connected order follows your account and requires Nuvora Server migration 17 and import permission. If the list changes elsewhere, review the new order and try again.
+
 ### Schedule playlist and guide updates
 
 In **Playlists**, select an enabled source and choose **Automatic playlist refresh** or **Automatic guide refresh**. Each has its own setting on this device. Choose **Off** (the default) or every **6**, **12** or **24 hours**. The first update becomes due after that interval. Android checks roughly hourly while online and may delay background work. Reopen the menu to see the last outcome and next due time.

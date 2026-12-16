@@ -93,6 +93,33 @@ class TvSmoke : Instrumentation() {
         }
     }
 
+    private fun reorder() {
+        val original = (model.screen.value as Screen.Playlists).rows
+        check(original.size == 2)
+        ui {
+            root.descendants.filterIsInstance<Button>().single {
+                it.contentDescription == activity.getString(R.string.reorder_playlists)
+            }.performClick()
+        }
+        await("playlist order editor") {
+            model.screen.value is Screen.PlaylistOrder && (activity.currentFocus as? ListView)?.selectedItemPosition == 0
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("playlist picked up") { (model.screen.value as? Screen.PlaylistOrder)?.draft?.moving == true }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("playlist moves with D-pad") {
+            (model.screen.value as Screen.PlaylistOrder).draft.rows == original.reversed() &&
+                (activity.currentFocus as? ListView)?.selectedItemPosition == 1
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        select(R.string.order_save)
+        await("saved order and restored moved playlist focus") {
+            val state = model.screen.value as? Screen.Playlists
+            state?.notice == R.string.order_saved && state.rows == original.reversed() &&
+                (activity.currentFocus as? ListView)?.selectedItemPosition == 1
+        }
+    }
+
     private fun local(restore: Boolean) {
         await("welcome before local access") { activity.currentFocus is EditText && activity.hasWindowFocus() }
         repeat(5) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
@@ -153,8 +180,12 @@ class TvSmoke : Instrumentation() {
             await("D-pad schedules six-hour playlist refresh") { linked()?.refresh?.hours == 6 }
             check(targetContext.getSystemService(android.app.job.JobScheduler::class.java)
                 .getPendingJob(RefreshStore.JOB)?.isPersisted == true)
+            reorder()
         } else {
             val scheduled = requireNotNull(linked())
+            await("saved playlist order after process restart") {
+                (model.screen.value as Screen.Playlists).rows.last().id == scheduled.id
+            }
             check(scheduled.refresh.hours == 6)
             val queue = RefreshStore(targetContext)
             queue.configure("local", scheduled, false, 6, refreshTime() - 6 * 3600 - 1)
@@ -169,6 +200,8 @@ class TvSmoke : Instrumentation() {
                 linked()?.refresh?.result == RefreshResult.UPDATED && linked()?.revision == scheduled.revision + 1
             }
             val saved = requireNotNull(linked())
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("moved playlist selected") { (activity.currentFocus as? ListView)?.selectedItemId == saved.id.toLong() }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("playlist actions") { !activity.hasWindowFocus() }
             key(KeyEvent.KEYCODE_BACK)
@@ -425,7 +458,19 @@ class TvSmoke : Instrumentation() {
         val station = (model.screen.value as Screen.Playlists).rows.single()
         ui { model.publishPlaylist(PlaylistTarget(station.name, station, guide = true), "$origin/guide.xml.gz") }
         await("connected guide URL") { (model.screen.value as? Screen.Playlists)?.result?.processed == 2 }
-        scheduledGuide((model.screen.value as Screen.Playlists).rows.single())
+        val configured = scheduledGuide((model.screen.value as Screen.Playlists).rows.single())
+        ui { model.publishPlaylist(PlaylistTarget("Extra"), "$origin/source.m3u?token=fixture") }
+        await("second connected playlist") {
+            (model.screen.value as? Screen.Playlists)?.rows?.firstOrNull()?.name == "Extra" &&
+                activity.currentFocus is ListView
+        }
+        reorder()
+        val account = Connect(requireNotNull(SessionStore(targetContext).restore()))
+        check(account.playlists().first().id == configured.id)
+        ui { model.changePlaylist((model.screen.value as Screen.Playlists).rows.last(), null, false) }
+        await("connected guide source preserved") {
+            (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull() == configured
+        }
         ui { model.home() }
         await("back home after reminder") {
             model.screen.value is Screen.Home && (activity.currentFocus as? Button)?.text == activity.getString(R.string.play)

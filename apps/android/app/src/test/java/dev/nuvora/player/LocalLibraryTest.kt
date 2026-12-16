@@ -3,6 +3,7 @@ package dev.nuvora.player
 import android.app.Activity
 import android.content.DialogInterface
 import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Looper
 import android.view.ViewGroup
@@ -22,6 +23,17 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+
+// The SQLite build used by these upgrade fixtures predates ALTER TABLE DROP COLUMN.
+internal fun legacyPlaylists(db: SQLiteDatabase) {
+    db.execSQL("ALTER TABLE playlists RENAME TO ranked_playlists")
+    db.execSQL("""CREATE TABLE playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1,
+        quick INTEGER NOT NULL DEFAULT 0, handle TEXT NOT NULL)""")
+    db.execSQL("INSERT INTO playlists SELECT id,name,enabled,revision,quick,handle FROM ranked_playlists")
+    db.execSQL("DROP TABLE ranked_playlists")
+    db.execSQL("CREATE UNIQUE INDEX quick_import ON playlists(quick) WHERE quick=1")
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -153,6 +165,111 @@ class LocalLibraryTest {
             local.changePlaylist(local.playlists().single(), null, false)
             assertNull(local.home().featured)
             assertTrue(local.library(Filter(query="South")).items.isEmpty())
+        }
+    }
+
+    @Test fun playlistOrderUpgradesFromFiveAndSurvivesRefreshAndNewImports() {
+        val original = library().use { local ->
+            local.importPlaylist(one.byteInputStream(), {}, {})
+            local.publish(PlaylistTarget("Second"), one.byteInputStream(), {}, {})
+            local.publish(PlaylistTarget("Hidden"), one.byteInputStream(), {}, {})
+            local.changePlaylist(local.playlists().first(), "Hidden", false)
+            val rows = local.playlists()
+            legacyPlaylists(local.writableDatabase)
+            local.writableDatabase.version = 5
+            rows
+        }
+        val moved = listOf(original.last(), original.first(), original[1])
+        library().use { local ->
+            assertEquals(original, local.playlists())
+            assertEquals(6, local.readableDatabase.version)
+            local.reorderPlaylists(original.map { it.id }, moved.map { it.id })
+        }
+        library().use { local ->
+            assertEquals(moved, local.playlists())
+            local.importPlaylist(many(2).byteInputStream(), {}, {})
+            assertEquals(3, local.playlists().first().entries)
+            local.publish(PlaylistTarget("Second", moved.last()), many(1).byteInputStream(), {}, {})
+            local.publish(PlaylistTarget("New"), one.byteInputStream(), {}, {})
+            assertEquals(listOf("New", "Imported files", "Hidden", "Second"), local.playlists().map { it.name })
+            assertEquals(moved.map { it.id }, local.playlists().drop(1).map { it.id })
+            local.changePlaylist(moved[1], null, false)
+            assertEquals(listOf("New", "Imported files", "Second"), local.playlists().map { it.name })
+        }
+    }
+
+    @Test fun movingPlaylistsPreservesSharedMetadataViewingStateAndGuideCorrections() {
+        val now = System.currentTimeMillis() / 1000
+        val station = "#EXTINF:-1 tvg-id=\"station\",News\nhttps://media.invalid/news"
+        library().use { local ->
+            local.publish(PlaylistTarget("First"), "$one\n$station".byteInputStream(), {}, {})
+            val first = local.playlists().single()
+            val live = local.library(Filter("live")).items.single().id
+            local.saveGuideSettings(first.id, live, first.revision, "regional", -60)
+            local.importGuide(local.playlists().single(), fixtureGuide("regional", now + 3600).inputStream(), {}, {})
+            val second = one.replace("Northern Lights", "Aurora")
+            local.publish(PlaylistTarget("Second"), "$second\n$station".byteInputStream(), {}, {})
+            val movie = local.library(Filter("vod")).items.single()
+            local.favorite(movie.id, true)
+            local.played(movie.id)
+            local.save(movie.id, Position(8.5, 0))
+            val rows = local.playlists()
+            val ids = rows.map { it.id }
+            val shelves = local.home()
+            val guide = local.timeline(GuideRequest(now)).items.single().guide
+            assertEquals(2, guide.size)
+            local.reorderPlaylists(ids, ids.reversed())
+            assertEquals(rows.reversed(), local.playlists())
+            assertEquals(shelves, local.home())
+            assertEquals(guide, local.timeline(GuideRequest(now)).items.single().guide)
+            assertEquals(-60, local.guideSettings(first.id, live).minutes)
+            assertEquals("Northern Lights", local.home().favorites.single().title)
+            assertEquals(Position(8.5, 1), local.stream(movie.id).position)
+        }
+    }
+
+    @Test fun playlistOrderRejectsInvalidAndStaleSnapshotsWithoutPartialChanges() {
+        library().use { local ->
+            local.importPlaylist(one.byteInputStream(), {}, {})
+            local.publish(PlaylistTarget("Second"), one.byteInputStream(), {}, {})
+            val ids = local.playlists().map { it.id }
+            fun rejected(expected: List<Int>, order: List<Int>, status: Int) {
+                val before = local.playlists()
+                assertEquals(status, assertThrows(ServerError::class.java) {
+                    local.reorderPlaylists(expected, order)
+                }.status)
+                assertEquals(before, local.playlists())
+            }
+            rejected(emptyList(), emptyList(), 400)
+            rejected(ids, ids.dropLast(1), 400)
+            rejected(ids, listOf(ids[0], ids[0]), 400)
+            rejected(ids + ids[0], ids + ids[0], 400)
+            rejected(ids, listOf(ids[0], 999), 400)
+            rejected(listOf(0), listOf(0), 400)
+            val oversized = (1..10001).toList()
+            rejected(oversized, oversized, 400)
+            library().use { other -> other.reorderPlaylists(ids, ids.reversed()) }
+            rejected(ids, ids, 409)
+            local.publish(PlaylistTarget("Added"), one.byteInputStream(), {}, {})
+            rejected(ids.reversed(), ids, 409)
+            val current = local.playlists().map { it.id }
+            local.changePlaylist(local.playlists().first(), null, false)
+            rejected(current, current.reversed(), 409)
+        }
+    }
+
+    @Test fun playlistOrderRollsBackOnAnInterruptedWrite() {
+        library().use { local ->
+            local.importPlaylist(one.byteInputStream(), {}, {})
+            local.publish(PlaylistTarget("Second"), one.byteInputStream(), {}, {})
+            val ids = local.playlists().map { it.id }
+            local.writableDatabase.execSQL("""CREATE TRIGGER stop_reorder BEFORE UPDATE OF display_position
+                ON playlists WHEN new.display_position=2 BEGIN SELECT RAISE(ABORT,'test failure'); END""")
+            assertThrows(android.database.sqlite.SQLiteException::class.java) {
+                local.reorderPlaylists(ids, ids.reversed())
+            }
+            assertEquals(0, local.readableDatabase.compileStatement(
+                "SELECT count(display_position) FROM playlists").use { it.simpleQueryForLong() })
         }
     }
 

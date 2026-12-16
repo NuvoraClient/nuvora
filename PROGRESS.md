@@ -288,8 +288,16 @@ Direct HTTPS M3U and XMLTV sources now have separate opt-in intervals of 6, 12 o
 
 Passed 47 repository tests, 74 Android JVM tests and the Android HTTPS contract. Android lint reported ten version warnings and zero errors. Tested network retries, cancellation, stale revisions, partial M3U rejection, malformed XMLTV, permission denial before download, token renewal, link encryption and independent publication. Reviewed phone and TV renders. On the Shield the D-pad selected the six-hour interval. After a process restart the harness made the playlist due and triggered the Android job. It exercised both guide modes with simulated due times. All playback, pairing and restoration checks passed. Verified test cleanup and matching debug APK hashes after installation. The app launched warm in 1,210 ms. Natural background timing, reboot, sustained concurrent playback during large imports, physical phones and tablets and real feeds remain unverified.
 
+## Phase 4 · Manual playlist ordering
+
+Android now supports [playlist reordering](README.md#reorder-playlists) by D-pad or touch. SQLite schema 6 stores standalone order. Nuvora Server migration 17 stores connected order per account. Both preserve existing order on upgrade and put new imports first. Save compares the full list of IDs under a write lock. A conflict reloads the latest order for review.
+
+Passed 48 repository tests, 36 checks on PostgreSQL 18.7, 80 Android JVM tests and the Android HTTPS contract. Android lint reported ten version warnings and zero errors. Tested concurrent saves, account isolation, permission revocation during editing, cancellation, rollback, migrations and scrolling beyond the visible rows. Verified that ordering preserves favorites, progress, shared metadata and guide assignments. Reviewed phone and TV renders.
+
+The [Shield test](docs/platforms.md#android-tv-hardware-test) moved a playlist and restored focus after saving in each mode. Standalone order survived a process restart and scheduled refresh. A separate API read verified connected order. Playback, pairing and restoration passed. Confirmed test cleanup and matching debug APK hashes after installation. Warm launch took 1,183 ms. Physical phones, tablets, real feeds and a 10,000-playlist library on hardware remain unverified.
+
 ## Resume here
 
-1. Add manual playlist reordering in standalone and connected Android. Persist order, protect concurrent edits and preserve existing favorites, history and guide mappings. Verify D-pad and touch controls. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+1. Add custom channel groups in standalone and connected Android with membership editing and filtering in the guide. Keep provider groups intact through playlist refresh and enforce account isolation. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
 2. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 3. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.

@@ -28,7 +28,7 @@ internal fun Design.refreshDetail(status: RefreshStatus, enabled: Boolean): Stri
 
 internal fun playlistView(
     design: Design, state: Screen.Playlists, back: () -> Unit,
-    add: (Boolean) -> Unit, xtream: () -> Unit, portal: () -> Unit, select: (Playlist) -> Unit
+    add: (Boolean) -> Unit, xtream: () -> Unit, portal: () -> Unit, reorder: () -> Unit, select: (Playlist) -> Unit
 ): View = with(design) {
     val rows = state.rows
     val list = ListView(context).apply {
@@ -85,6 +85,11 @@ internal fun playlistView(
         stack(row().apply {
             addView(button(context.getString(R.string.back), click = back))
             flex(text(context.getString(R.string.playlists), 23, true), gap = 14)
+            if (rows.size > 1) addView(button(if (wide) context.getString(R.string.reorder) else "", click = reorder).apply {
+                contentDescription = context.getString(R.string.reorder_playlists)
+                setCompoundDrawablesRelative(icon(R.drawable.ic_order, accent, 24), null, null, null)
+                compoundDrawablePadding = if (wide) dp(8) else 0
+            })
         }, 0)
         stack(text(state.origin ?: context.getString(R.string.local_device), 14).apply {
             setTextColor(accent)

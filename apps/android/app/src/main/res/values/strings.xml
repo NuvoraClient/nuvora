@@ -55,6 +55,17 @@
     <string name="playlists">Playlists</string>
     <string name="add_url">Add URL</string>
     <string name="add_file">Add file</string>
+    <string name="reorder">Reorder</string>
+    <string name="reorder_playlists">Reorder playlists</string>
+    <string name="move_playlist">Move playlist</string>
+    <string name="order_pick">Select a playlist to move.</string>
+    <string name="order_move_tv">Use Up or Down to move. Press OK to place.</string>
+    <string name="order_move_touch">Tap a new position.</string>
+    <string name="order_position">%1$d of %2$d</string>
+    <string name="order_moving">Position %1$s</string>
+    <string name="order_save">Save order</string>
+    <string name="order_saved">Playlist order saved.</string>
+    <string name="order_limit">Reordering supports up to 10,000 playlists.</string>
     <string name="playlist_name">Playlist name</string>
     <string name="playlist_link">HTTPS playlist URL</string>
     <string name="playlist_link_error">Enter a direct HTTPS URL without embedded user info or a fragment.</string>

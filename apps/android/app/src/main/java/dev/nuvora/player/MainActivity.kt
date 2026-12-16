@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
                 is Screen.ConfirmPair, Screen.CheckingCode -> model.dismissReview()
                 is Screen.Importing -> model.cancelImport()
                 is Screen.Home -> if (model.standalone) model.exitLocal() else finish()
+                is Screen.PlaylistOrder -> model.cancelPlaylistOrder()
                 is Screen.GuideEditor -> model.cancelGuideEdit()
                 is Screen.GuideLookup -> model.leaveLookup()
                 is Screen.Timeline -> model.closeGuide()
@@ -169,6 +170,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Timeline -> state.member.theme
             is Screen.Library -> state.member.theme
             is Screen.Devices -> state.member.theme
+            is Screen.PlaylistOrder -> state.lists.member.theme
             is Screen.Playlists -> state.member.theme
             is Screen.Provider -> state.lists.member.theme
             else -> "dark"
@@ -183,6 +185,7 @@ class MainActivity : ComponentActivity() {
             is Screen.GuideLookup -> guideLookupView(design, state, model)
             is Screen.Library -> screens.library(state, design)
             is Screen.Devices -> screens.devices(state, design)
+            is Screen.PlaylistOrder -> playlistOrderView(design, state.draft, model::savePlaylistOrder, model::cancelPlaylistOrder)
             is Screen.Playlists -> screens.playlists(state, design)
             is Screen.Provider -> screens.provider(state, design)
             is Screen.Connecting -> screens.connecting()

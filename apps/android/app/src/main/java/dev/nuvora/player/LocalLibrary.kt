@@ -15,6 +15,7 @@ import javax.crypto.spec.SecretKeySpec
 
 private const val RESUMABLE = "seconds > 0 AND kind IN ('vod','episode')"
 private const val FIELDS = "id,title,category,kind,seconds,favorite,duration,revision,watched"
+private const val PLAYLIST_ORDER = "COALESCE(p.display_position,0),p.id DESC"
 private val words = Regex("""[\p{L}\p{N}]+""")
 
 internal fun libraryKey() = keystoreKey("nuvora.library.v1")
@@ -23,7 +24,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 5), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 6), LibrarySource {
     init { setWriteAheadLoggingEnabled(true) }
     override val origin: String? = null
 
@@ -53,6 +54,7 @@ internal class LocalLibrary(
         createGuide(db)
         indexGuide(db)
         createGuideSettings(db)
+        addPlaylistOrder(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -60,6 +62,12 @@ internal class LocalLibrary(
         if (oldVersion < 3) createGuide(db)
         if (oldVersion < 4) indexGuide(db)
         if (oldVersion < 5) createGuideSettings(db)
+        if (oldVersion < 6) addPlaylistOrder(db)
+    }
+
+    private fun addPlaylistOrder(db: SQLiteDatabase) {
+        // Existing and newly imported playlists precede ranked rows, newest first.
+        db.execSQL("ALTER TABLE playlists ADD COLUMN display_position INTEGER CHECK(display_position > 0)")
     }
 
     private fun createGuideSettings(db: SQLiteDatabase) {
@@ -191,11 +199,35 @@ internal class LocalLibrary(
 
     override fun playlists(): List<Playlist> = readableDatabase.rawQuery(
         """SELECT p.id,p.name,p.enabled,p.revision,p.handle,count(i.media) FROM playlists p
-           LEFT JOIN playlist_items i ON i.playlist=p.id GROUP BY p.id ORDER BY p.id DESC""", null
+           LEFT JOIN playlist_items i ON i.playlist=p.id GROUP BY p.id ORDER BY $PLAYLIST_ORDER""", null
     ).use { rows ->
         buildList {
             while (rows.moveToNext()) add(Playlist(rows.getInt(0), rows.getString(1), rows.getInt(2) == 1,
                 rows.getInt(3), rows.getString(4), rows.getInt(5)))
+        }
+    }
+
+    override fun reorderPlaylists(expected: List<Int>, order: List<Int>) {
+        if (expected.size !in 1..MAX_ORDER_SIZE || order.size != expected.size) throw ServerError(400)
+        val remaining = expected.toMutableSet()
+        if (remaining.size != expected.size || order.any { it <= 0 || !remaining.remove(it) }) throw ServerError(400)
+        writableDatabase.transaction {
+            // Compare the entire reviewed order under the write lock without scanning media.
+            rawQuery("SELECT p.id FROM playlists p ORDER BY $PLAYLIST_ORDER LIMIT ?",
+                arrayOf((expected.size + 1).toString())).use { rows ->
+                for (id in expected) {
+                    if (!rows.moveToNext() || rows.getInt(0) != id) throw ServerError(409)
+                }
+                if (rows.moveToNext()) throw ServerError(409)
+            }
+            if (order == expected) return@transaction
+            compileStatement("UPDATE playlists SET display_position=? WHERE id=?").use { update ->
+                order.forEachIndexed { index, id ->
+                    update.bindLong(1, index + 1L)
+                    update.bindLong(2, id.toLong())
+                    if (update.executeUpdateDelete() != 1) throw ServerError(409)
+                }
+            }
         }
     }
 

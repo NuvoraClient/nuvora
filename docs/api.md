@@ -81,7 +81,7 @@ With the Android prerequisites in [platforms.md](platforms.md), npm dependencies
 
 ## Named playlists
 
-Migration 13 groups previous media under **Imported files**. The existing `POST /playlist` continues to append there. Managing that group converts it to a regular named list. The next quick import creates a fresh group.
+Migration 13 groups previous media under **Imported files**. The existing `POST /playlist` continues to append there. Changing that group’s settings or replacing its contents converts it to a regular named list. The next quick import then creates a fresh group. Reordering alone preserves the quick import group.
 
 These routes require the current member's import permission. The server never fetches a supplied playlist URL.
 
@@ -93,6 +93,16 @@ These routes require the current member's import permission. The server never fe
 - Send `{ "revision": 1 }` to `DELETE /playlists/{id}` to remove a list and titles exclusive to it. On HTTP 409 reload the lists and review the change again.
 
 Matched URLs retain favorites and progress. Only enabled memberships contribute to Home, browsing and new playback. Existing streams may continue. Removing the last membership deletes the media record and its progress.
+
+### Display order
+
+With migration 17, `GET /playlists` returns the saved order with new imports first. Send `PUT /playlists/order` with the exact ID sequence you reviewed and a new ordering of those same IDs. Include disabled playlists and **Imported files**.
+
+```json
+{ "expected": [23, 18, 12], "order": [12, 23, 18] }
+```
+
+Success returns HTTP 200 with `{"order":[12,23,18]}`. The request accepts 1–10,000 distinct positive IDs per array and up to 256 KiB. Invalid sequences return 400. A changed order or membership returns 409. Fetch the latest list and review it before saving again. Import permission is required. Reordering leaves content revisions and refresh handles intact.
 
 ## TV guides
 

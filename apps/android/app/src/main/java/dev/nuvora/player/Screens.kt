@@ -284,7 +284,7 @@ internal class Screens(
 
     fun playlists(state: Screen.Playlists, design: Design) =
         playlistView(design, state, model::reload, { remote -> playlistForm(state, null, remote) },
-            { providerLogin() }, { portalLogin() }) { row ->
+            { providerLogin() }, { portalLogin() }, { model.editPlaylistOrder() }) { row ->
             val options = buildList {
                 if (row.linked) add(R.string.refresh)
                 if (row.guideRefresh != null) add(R.string.refresh_guide)
@@ -296,6 +296,7 @@ internal class Screens(
                 add(R.string.import_guide)
                 if (row.remotePlaylist && (row.enabled || row.refresh.hours > 0)) add(R.string.auto_playlist)
                 if (row.guideRefresh != null && (row.enabled || row.guideRefresh.hours > 0)) add(R.string.auto_guide)
+                if (state.rows.size > 1) add(R.string.move_playlist)
                 add(R.string.replace_url)
                 add(R.string.replace_file)
                 add(R.string.playlist_rename)
@@ -308,6 +309,7 @@ internal class Screens(
                         R.string.browse_titles -> model.openPlaylist(row)
                         R.string.tv_guide -> model.openGuide(row)
                         R.string.browse_provider -> model.testProvider(saved = row)
+                        R.string.move_playlist -> model.editPlaylistOrder(row)
                         R.string.playlist_rename -> playlistForm(state, row, null)
                         R.string.import_guide -> guideForm(state, row)
                         R.string.auto_playlist, R.string.auto_guide ->

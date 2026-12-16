@@ -27,9 +27,9 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
   try {
     assert.deepEqual(
       await db.query(
-        "SELECT p.name,m.seconds FROM playlists p JOIN playlist_items i ON i.playlist=p.id JOIN media m ON m.id=i.media WHERE m.visible",
+        "SELECT p.name,p.display_position,m.seconds FROM playlists p JOIN playlist_items i ON i.playlist=p.id JOIN media m ON m.id=i.media WHERE m.visible",
       ),
-      [{ name: "Imported files", seconds: 42 }],
+      [{ name: "Imported files", display_position: null, seconds: 42 }],
     );
     assert.deepEqual(await db.query("SELECT seconds,progress_updated,duration FROM media"), [
       { seconds: 42, progress_updated: null, duration: null },
@@ -60,9 +60,18 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
     );
     assert.deepEqual(await db.query("SELECT * FROM playbacks"), []);
     assert.deepEqual(await db.query("SELECT * FROM appearance_templates"), []);
-    await db.query("INSERT INTO migrations VALUES (999)");
+    await db.query("UPDATE playlists SET display_position=1");
   } finally {
     await db.close();
+  }
+  const reopened = await connect(path);
+  try {
+    assert.deepEqual(await reopened.query("SELECT display_position FROM playlists"), [
+      { display_position: 1 },
+    ]);
+    await reopened.query("INSERT INTO migrations VALUES (999)");
+  } finally {
+    await reopened.close();
   }
   await assert.rejects(connect(path), /Unsupported database version/);
 });

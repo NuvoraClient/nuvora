@@ -28,6 +28,7 @@ data class PlaylistTarget(val name: String, val previous: Playlist? = null, val 
                           val portal: Boolean = false, val keepUnmatched: Boolean = false, val automatic: Boolean = false)
 data class Published(val handle: String, val result: ImportSummary)
 
+internal const val MAX_ORDER_SIZE = 10_000
 internal val playlistName = Regex("""[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'()-]{0,47}""")
 
 // A new handle on each publication prevents another device's refresh from

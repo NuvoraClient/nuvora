@@ -124,6 +124,12 @@ Android SQLite schema 2 upgrades existing titles in place. Quick imports retain 
 
 Android fetches remote documents directly with redirects disabled. The connected adapter streams the response into a private server upload, then publishes it after EOF. Android stores refresh links under a dedicated Keystore key, separate from media and account keys. Updating contents rotates the handle. Rename and visibility changes keep it. File refresh uses a new document selection.
 
+## Playlist display order
+
+Server migration 17 and standalone SQLite schema 6 add a nullable positive `display_position`. Unranked rows sort first by descending ID. This retains the previous order on upgrade and puts new imports above the saved order. Ranked rows sort by position with descending ID as a tie breaker. Deleting a playlist can leave gaps until the next save.
+
+Android keeps the original list and a draft in its activity model. On Save it submits both ordered ID sequences, including disabled playlists and the quick import group. Under the account row lock or SQLite write transaction, the adapter verifies that the current order still matches the reviewed list before assigning positions. Reordering reads playlist IDs without scanning media. It leaves revisions, handles, visibility, metadata precedence and quick import behavior unchanged. Concurrent content refreshes can therefore succeed independently.
+
 ## Android scheduled imports
 
 A single persisted, network-constrained JobScheduler job checks for due sources hourly. Private device preferences hold independent playlist and guide intervals, next attempts and results, scoped by library and playlist. The guide URL uses authenticated encryption with the playlist key, bound to the library, playlist ID and unmatched-ID setting. Only the device fetches provider links. Job parameters and screen state omit URLs.

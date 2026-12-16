@@ -144,7 +144,7 @@ private fun request(
         val cookies = connection.headerFields.entries
             .firstOrNull { it.key.equals("Set-Cookie", ignoreCase = true) }?.value.orEmpty()
         if (status == 204) return Response("{}", cookies)
-        val limit = if (path.startsWith("guide?")) 4_194_304 else 1_048_576
+        val limit = if (path == "playlists" || path.startsWith("guide?")) 4_194_304 else 1_048_576
         val buffer = ByteArrayOutputStream()
         connection.inputStream.use { input ->
             val bytes = ByteArray(8192)
@@ -184,6 +184,7 @@ interface LibrarySource {
     fun guideSettings(playlist: Int, media: Int, query: String = "", after: String? = null): GuideSettings
     fun saveGuideSettings(playlist: Int, media: Int, revision: Int, channel: String?, minutes: Int)
     fun playlists(): List<Playlist>
+    fun reorderPlaylists(expected: List<Int>, order: List<Int>)
     fun changePlaylist(previous: Playlist, name: String?, enabled: Boolean)
     fun publish(target: PlaylistTarget, input: InputStream, report: (Int) -> Unit, checkActive: () -> Unit): Published
     fun me(): Member
@@ -371,6 +372,12 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             Playlist(item.getInt("id"), item.getString("name"), item.getBoolean("enabled"),
                 item.getInt("revision"), item.getString("handle"), item.getInt("entries"))
         }
+    }
+
+    override fun reorderPlaylists(expected: List<Int>, order: List<Int>) {
+        val body = JSONObject().put("expected", JSONArray(expected)).put("order", JSONArray(order))
+        val saved = call("playlists/order", "PUT", body).getJSONArray("order")
+        require(saved.length() == order.size && order.indices.all { saved.getInt(it) == order[it] })
     }
 
     override fun changePlaylist(previous: Playlist, name: String?, enabled: Boolean) {

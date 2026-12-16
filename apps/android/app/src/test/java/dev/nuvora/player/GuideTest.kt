@@ -120,6 +120,7 @@ https://media.invalid/live/$number"""
             sql.execSQL("DROP TABLE programme_search")
             sql.execSQL("DROP INDEX source_groups")
             sql.execSQL("DROP INDEX guide_groups")
+            legacyPlaylists(sql)
             sql.version = 3
         }
         library().use { db ->
@@ -239,6 +240,7 @@ https://media.invalid/live/$number"""
             db.writableDatabase.execSQL("DROP INDEX guide_groups")
             db.writableDatabase.execSQL("DROP TABLE programmes")
             db.writableDatabase.execSQL("DROP INDEX live_providers")
+            legacyPlaylists(db.writableDatabase)
             db.writableDatabase.version = 2
         }
         library().use { db ->

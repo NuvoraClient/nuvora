@@ -343,6 +343,83 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     },
   );
 
+  await t.test("playlist order is atomic, account-scoped and independent of content", async () => {
+    const path = "playlists/order";
+    const read = async () => (await api("GET", "playlists", 200, second)).json();
+    const add = async (name: string) => {
+      const source = `#EXTINF:30,${name}\nhttps://media.invalid/demo.mp4?secret=hidden`;
+      const upload = (await api("POST", "playlist-uploads", 200, client, source)).json().upload;
+      return (await api("POST", "playlists", 200, client, { name, upload })).json().id;
+    };
+    const quick = (await read())[0].id;
+    const a = await add("A"),
+      b = await add("B");
+    await api("PUT", `playlists/${b}`, 200, client, { name: "B", revision: 1, enabled: false });
+    const before = await read();
+    const expected = [b, a, quick];
+    assert.deepEqual(
+      before.map((row: { id: number }) => row.id),
+      expected,
+    );
+    const home = (await api("GET", "home", 200, client)).json();
+    const order = [quick, b, a];
+    const payload = { expected, order };
+    await api("PUT", path, 401, "", payload);
+    await api("PUT", path, 409, owner, payload);
+    await api("PUT", path, 409, client, { expected: [b, a], order: [a, b] });
+    for (const invalid of [
+      { expected, order: [quick, a] },
+      { expected, order: [quick, a, a] },
+      { expected, order: [quick, b, 2147483647] },
+      { expected: [quick, quick], order: [quick, quick] },
+      { expected, order: [quick, String(b), a] },
+      { expected, order: [quick, b, 0] },
+      { expected, order, owner: user.id },
+    ])
+      await api("PUT", path, 400, client, invalid);
+    const ids = Array.from({ length: 10_000 }, (_, i) => i + 1);
+    await api("PUT", path, 409, client, { expected: ids, order: ids });
+    await api("PUT", path, 400, client, { expected: ids, order: [...ids, 10_001] });
+    assert.deepEqual(await read(), before);
+
+    const competing = [order, [a, quick, b]];
+    const results = await Promise.all(
+      competing.map((order, i) =>
+        app.inject({
+          method: "PUT",
+          url: `/api/${path}`,
+          headers: { cookie: i === 0 ? client : second, "x-nuvora": "1" },
+          payload: { expected, order },
+        }),
+      ),
+    );
+    assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 409]);
+    const winner = results.findIndex((r) => r.statusCode === 200);
+    const accepted = competing[winner];
+    assert.ok(accepted);
+    assert.deepEqual(results[winner]?.json(), { order: accepted });
+    await api("PUT", path, 409, second, payload);
+    assert.deepEqual(
+      await read(),
+      accepted.map((id) => before.find((row: { id: number }) => row.id === id)),
+    );
+    assert.deepEqual((await api("GET", "home", 200, second)).json(), home);
+    const c = await add("C");
+    assert.deepEqual(
+      (await read()).map((row: { id: number }) => row.id),
+      [c, ...accepted],
+    );
+    await api("PUT", path, 409, client, { expected: accepted, order });
+    await api("DELETE", `playlists/${c}`, 200, client, { revision: 1 });
+    await api("DELETE", `playlists/${a}`, 200, client, { revision: 1 });
+    await api("DELETE", `playlists/${b}`, 200, client, { revision: 2 });
+    await api("POST", "playlist", 200, client, playlist);
+    assert.deepEqual(
+      (await read()).map((row: { id: number }) => row.id),
+      [quick],
+    );
+  });
+
   await t.test(
     "guide updates match live IDs within a single playlist and roll back invalid input",
     async () => {
@@ -731,6 +808,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   await t.test("policy applies immediately, logout and disable revoke sessions", async () => {
     await api("PUT", policy, 200, owner, { canImport: false, disabled: false });
     await api("GET", "playlists", 403, client);
+    await api("PUT", "playlists/order", 403, client, { expected: [1], order: [1] });
     await api("PUT", "playlists/1/guide?revision=1", 403, client, "test");
     await api("GET", "playlists/1/guide/1", 403, client);
     await api("PUT", "playlists/1/guide/1", 403, client, {

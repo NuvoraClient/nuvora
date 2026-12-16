@@ -156,4 +156,5 @@ CREATE INDEX source_groups ON playlist_items(playlist,category,media) WHERE kind
  PRIMARY KEY(playlist,media)
 );
 CREATE INDEX manual_channels ON guide_settings(playlist,channel) WHERE channel IS NOT NULL;`,
+  `ALTER TABLE playlists ADD COLUMN display_position integer CHECK(display_position > 0);`,
 ];

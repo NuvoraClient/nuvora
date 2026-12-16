@@ -111,6 +111,38 @@ function change(db: Database, owner: number, id: number | undefined, edit: Chang
   });
 }
 
+// Unranked playlists, including new imports, keep their newest-first order.
+const displayOrder = "COALESCE(p.display_position, 0), p.id DESC";
+
+function reorder(db: Database, account: number, expected: number[], order: number[]) {
+  const remaining = new Set(expected);
+  if (
+    remaining.size !== expected.length ||
+    order.length !== expected.length ||
+    !order.every((id) => remaining.delete(id))
+  )
+    throw new Failure(400, "Provide every playlist once");
+
+  return db.transaction(async (q) => {
+    await lockLibrary(q, account);
+    const current = await q<{ id: number }>(
+      `SELECT p.id FROM playlists p WHERE p.owner=$1 ORDER BY ${displayOrder} LIMIT $2`,
+      [account, expected.length + 1],
+    );
+    if (current.length !== expected.length || current.some((row, i) => row.id !== expected[i]))
+      throw new Failure(409, "Playlists changed. Review them again.");
+
+    // Display order is independent of the content revision used by scheduled refresh.
+    await q(
+      `UPDATE playlists p SET display_position=desired.rank::integer
+       FROM unnest($2::integer[]) WITH ORDINALITY AS desired(id,rank)
+       WHERE p.owner=$1 AND p.id=desired.id AND p.display_position IS DISTINCT FROM desired.rank`,
+      [account, order],
+    );
+    return { order };
+  });
+}
+
 export function registerPlaylists(
   app: FastifyInstance,
   db: Database,
@@ -127,9 +159,18 @@ export function registerPlaylists(
     db.query(
       `SELECT p.id,p.name,p.enabled,p.revision,p.handle,count(i.media)::int AS entries
      FROM playlists p LEFT JOIN playlist_items i ON i.playlist=p.id WHERE p.owner=$1
-     GROUP BY p.id ORDER BY p.id DESC`,
+     GROUP BY p.id ORDER BY ${displayOrder}`,
       [await owner(req)],
     ),
+  );
+  app.put(
+    "/api/playlists/order",
+    { bodyLimit: 256 * 1024, schema: { body: contract.schema(contract.playlistOrder) } },
+    async (req) => {
+      const account = await owner(req);
+      const { expected, order } = contract.playlistOrder.parse(req.body);
+      return reorder(db, account, expected, order);
+    },
   );
   app.put(
     "/api/playlists/:id/guide",

@@ -47,6 +47,7 @@ sealed interface Screen {
         val member: Member, val origin: String?, val rows: List<Playlist>,
         val focusId: Int? = null, val result: ImportSummary? = null, val notice: Int? = null, val guide: Boolean = false
     ) : Screen
+    data class PlaylistOrder(val lists: Playlists, val draft: OrderDraft) : Screen
     data class Provider(
         val lists: Playlists, val parent: Choice?, val options: Choices,
         val page: Int = 0, val previous: Provider? = null, val focus: Int = 0, val notice: Int? = null,
@@ -608,6 +609,7 @@ class LibraryModel @JvmOverloads constructor(
 
     private fun managePlaylists(
         focusId: Int?, importing: Boolean = false, guide: Boolean = false,
+        success: Int? = null,
         change: suspend (LibrarySource, PlaylistLinks, String) -> ImportSummary? = { _, _, _ -> null }
     ) {
         val api = source ?: return
@@ -627,7 +629,7 @@ class LibraryModel @JvmOverloads constructor(
                 }
                 val candidates = links.snapshot()
                 val rows = refresh.decorate(scope, links.list(api.playlists(), candidates))
-                Screen.Playlists(member, api.origin, rows, focusId, result, notice, guide)
+                Screen.Playlists(member, api.origin, rows, focusId, result, notice ?: success, guide)
             }
         }
     }
@@ -635,6 +637,34 @@ class LibraryModel @JvmOverloads constructor(
     fun playlists() {
         provider = null
         managePlaylists(null)
+    }
+
+    fun editPlaylistOrder(row: Playlist? = null) {
+        val lists = state.value as? Screen.Playlists ?: return
+        if (!lists.member.canImport || lists.rows.size < 2 || row != null && row !in lists.rows) return
+        if (lists.rows.size > MAX_ORDER_SIZE) {
+            state.value = lists.copy(notice = R.string.order_limit)
+            return
+        }
+        val index = lists.rows.indexOfFirst { it.id == (row?.id ?: lists.focusId) }.coerceAtLeast(0)
+        state.value = Screen.PlaylistOrder(lists, OrderDraft(lists.rows, index, row != null))
+    }
+
+    fun cancelPlaylistOrder() {
+        val editor = state.value as? Screen.PlaylistOrder ?: return
+        state.value = editor.lists.copy(focusId = editor.draft.selectedId)
+    }
+
+    fun savePlaylistOrder() {
+        val editor = state.value as? Screen.PlaylistOrder ?: return
+        val draft = editor.draft
+        if (!editor.lists.member.canImport || draft.moving || !draft.changed) return
+        val expected = editor.lists.rows.map { it.id }
+        val order = draft.rows.map { it.id }
+        managePlaylists(draft.selectedId, success = R.string.order_saved) { api, _, _ ->
+            api.reorderPlaylists(expected, order)
+            null
+        }
     }
 
     fun openPlaylist(row: Playlist) {
@@ -1021,7 +1051,7 @@ class LibraryModel @JvmOverloads constructor(
         val visible = state.value
         if (checking) return
         if (visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
-            visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
+            visible !is Screen.PlaylistOrder && visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream
         val playbackId = stream?.playbackId
         checking = true
@@ -1049,6 +1079,8 @@ class LibraryModel @JvmOverloads constructor(
                         provider = null
                         Screen.Problem(R.string.denied)
                     }
+                    is Screen.PlaylistOrder -> if (current.canImport)
+                        visible.copy(lists = visible.lists.copy(member = current)) else Screen.Problem(R.string.denied)
                     is Screen.Playlists -> if (current.canImport) visible.copy(member = current)
                         else Screen.Problem(R.string.denied)
                     else -> visible

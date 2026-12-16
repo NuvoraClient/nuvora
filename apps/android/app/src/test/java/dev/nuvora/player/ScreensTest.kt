@@ -642,6 +642,7 @@ class ScreensTest {
             idle()
             val actions = ShadowAlertDialog.getLatestAlertDialog().listView
             assertEquals("Refresh", actions.adapter.getItem(0))
+            assertTrue((0 until actions.count).any { actions.adapter.getItem(it) == "Move playlist" })
             val auto = (0 until actions.count).single { actions.adapter.getItem(it) == "Automatic playlist refresh" }
             actions.performItemClick(actions.getChildAt(auto), auto, 0)
             idle()
@@ -662,6 +663,82 @@ class ScreensTest {
             confirmation.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
             idle()
             assertEquals(2, list.count)
+        }
+    }
+
+    @Test @Config(qualifiers="w360dp-h720dp-port")
+    fun phoneMovePlaylistByTappingAnEarlierPosition() = checkOrder(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvMovePlaylistWithRemoteAndSave() = checkOrder(true)
+
+    private fun checkOrder(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val names = listOf("World News", "Live sports", "Documentaries", "Cinema", "Imported files")
+            val original = List(25) { Playlist(it + 1, names[it % 5], it != 2, 1, "private-$it", it * 4) }
+            val draft = OrderDraft(original, 0, false)
+            var saved: List<Playlist>? = null
+            var cancelled = false
+            val root = playlistOrderView(Design(activity), draft,
+                { saved = draft.rows.toList() }, { cancelled = true }) as ViewGroup
+            activity.setContentView(root)
+            val looper = shadowOf(Looper.getMainLooper())
+            looper.idle()
+            val list = root.descendants.filterIsInstance<ListView>().single()
+            val save = root.button("Save order")
+            assertFalse(save.isEnabled)
+            fun select(index: Int) {
+                val child = list.getChildAt(index - list.firstVisiblePosition)
+                if (tv) list.performItemClick(child, index, list.adapter.getItemId(index))
+                else {
+                    val time = SystemClock.uptimeMillis()
+                    for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                        val tap = MotionEvent.obtain(time, time + 20L * action, action, list.width / 2f,
+                            child.top + child.height / 2f, 0)
+                        list.dispatchTouchEvent(tap)
+                        tap.recycle()
+                    }
+                }
+                looper.idleFor(200, java.util.concurrent.TimeUnit.MILLISECONDS)
+            }
+            if (tv) {
+                assertTrue(list.hasFocus())
+                select(0)
+                fun down() {
+                    list.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
+                    looper.idle()
+                }
+                down()
+                assertEquals(1, draft.position)
+                assertFalse(save.isEnabled)
+                capture(root, "order-tv")
+                repeat(30) { down() }
+                assertEquals(24, list.selectedItemPosition)
+                assertEquals(1, draft.rows.last().id)
+                select(24)
+                assertTrue(save.hasFocus())
+            } else {
+                select(3)
+                assertTrue(draft.moving)
+                assertEquals(0, list.firstVisiblePosition)
+                capture(root, "order-phone")
+                select(1)
+                assertEquals(listOf(1, 4, 2, 3), draft.rows.take(4).map { it.id })
+                select(1)
+                list.setSelectionFromTop(15, 0)
+                looper.idle()
+                select(17)
+                assertEquals(4, draft.rows[17].id)
+                assertTrue(list.firstVisiblePosition > 0)
+            }
+            assertFalse(draft.moving)
+            assertTrue(save.isEnabled)
+            assertNull(saved)
+            save.performClick()
+            assertEquals(draft.rows, saved)
+            assertFalse(cancelled)
+            assertEquals(1, original.first().id)
         }
     }
 
