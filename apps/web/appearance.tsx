@@ -8,6 +8,11 @@ export function Appearance({ user, saved }: { user: Account; saved: (account: Ac
   const ref = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [device, setDevice] = useState(false);
+  const base = user.groupTheme ?? user.defaultTheme;
+  const inherited = device ? (user.preferredTheme ?? base) : base;
+  const selected = device ? user.deviceTheme : user.preferredTheme;
+  const label = device ? "Use account theme" : user.groupTheme ? "Group default" : "Server default";
   return (
     <>
       <button
@@ -16,6 +21,7 @@ export function Appearance({ user, saved }: { user: Account; saved: (account: Ac
         title="Appearance"
         onClick={() => {
           setError("");
+          setDevice(!!user.deviceTheme);
           ref.current?.showModal();
         }}
       >
@@ -28,27 +34,55 @@ export function Appearance({ user, saved }: { user: Account; saved: (account: Ac
             <X />
           </button>
         </div>
-        <p>
-          {user.lockedTheme ? (
-            <>
-              <Lock /> Theme managed by your administrator
-            </>
-          ) : (
-            `Choose a theme for all your connected devices. The server default is ${themeNames[user.defaultTheme]}.`
-          )}
-        </p>
+        {user.lockedTheme ? (
+          <p>
+            <Lock /> Theme managed by your administrator
+          </p>
+        ) : (
+          <>
+            <fieldset className="scope" aria-label="Apply theme to">
+              <button
+                type="button"
+                disabled={saving}
+                aria-pressed={!device}
+                onClick={() => setDevice(false)}
+              >
+                My account
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                aria-pressed={device}
+                onClick={() => setDevice(true)}
+              >
+                This device
+              </button>
+            </fieldset>
+            <p>
+              {device
+                ? `The account theme is ${themeNames[inherited]}. A device choice only affects this browser profile.`
+                : `The ${user.groupTheme ? "group" : "server"} default is ${themeNames[base]}.${user.deviceTheme ? ` This device will keep using ${themeNames[user.deviceTheme]}.` : ""}`}
+            </p>
+          </>
+        )}
         <div className="choices">
           {[null, ...themes].map((theme) => (
             <button
               type="button"
               key={theme ?? "default"}
-              aria-pressed={(user.lockedTheme ?? user.preferredTheme) === theme}
+              aria-pressed={(user.lockedTheme ?? selected) === theme}
               disabled={!!user.lockedTheme || saving}
               onClick={async () => {
                 setSaving(true);
                 setError("");
                 try {
-                  saved(await api<Account>("settings/appearance", "PUT", { theme }));
+                  saved(
+                    await api<Account>(
+                      device ? "settings/device/appearance" : "settings/appearance",
+                      "PUT",
+                      { theme },
+                    ),
+                  );
                 } catch (e) {
                   setError(message(e));
                 } finally {
@@ -56,7 +90,7 @@ export function Appearance({ user, saved }: { user: Account; saved: (account: Ac
                 }
               }}
             >
-              {theme ? themeNames[theme] : "Server default"}
+              {theme ? themeNames[theme] : label}
             </button>
           ))}
         </div>

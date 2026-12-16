@@ -447,6 +447,26 @@ select {
   padding: 8px;
   margin-left: 10px;
 }
+.user label {
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+form select,
+.user select {
+  margin-left: 0;
+  max-width: min(100%, 220px);
+}
+.scope {
+  margin: 0;
+  padding: 14px 0;
+  border: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-bottom: 1px solid var(--edge);
+}
 .choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

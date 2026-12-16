@@ -27,12 +27,17 @@ export function sessions(db: Database, secure: boolean) {
   ) {
     const access = token();
     const refresh = token();
+    const installation = req.headers["x-nuvora-installation"];
+    const preferenceKey =
+      typeof installation === "string" && /^[a-f0-9]{32}$/.test(installation)
+        ? digest(`${user.id}/${installation}`)
+        : null;
     const device = req.headers["user-agent"]?.slice(0, 160) || "Unknown device";
     await db.query("DELETE FROM sessions WHERE expires<=now()");
     // Serialize issuance with resets and check the hash again after password verification.
     const created = await db.query(
-      `INSERT INTO sessions(digest,account,expires,device,refresh_digest,access_expires)
-       SELECT $1,id,now()+make_interval(secs=>$6),$3,$5,now()+make_interval(secs=>$7)
+      `INSERT INTO sessions(digest,account,expires,device,refresh_digest,access_expires,preference_key)
+       SELECT $1,id,now()+make_interval(secs=>$6),$3,$5,now()+make_interval(secs=>$7),$8
        FROM accounts WHERE id=$2 AND NOT disabled AND password=$4 FOR SHARE RETURNING id`,
       [
         digest(access),
@@ -42,11 +47,12 @@ export function sessions(db: Database, secure: boolean) {
         digest(refresh),
         sessionSeconds,
         accessSeconds,
+        preferenceKey,
       ],
     );
     if (!created.length) return false;
     setCookies(reply, access, refresh, sessionSeconds);
-    return true;
+    return digest(access);
   }
 
   async function rotate(req: FastifyRequest, reply: FastifyReply) {

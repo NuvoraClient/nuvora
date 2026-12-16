@@ -11,6 +11,22 @@ let account: number | undefined;
 let renewal: Promise<boolean> | undefined;
 const sessionChanges = ["login", "pairing/redeem", "logout"];
 
+function installation() {
+  const name = "nuvora.installation";
+  try {
+    const saved = localStorage.getItem(name);
+    if (saved && /^[a-f0-9]{32}$/.test(saved)) return saved;
+    const value = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+    localStorage.setItem(name, value);
+    return value;
+  } catch {
+    // When storage is unavailable the server limits overrides to this session.
+    return "";
+  }
+}
+
 function exclusive<T>(task: () => Promise<T>): Promise<T> {
   return navigator.locks ? navigator.locks.request("nuvora-session", task) : task();
 }
@@ -55,6 +71,9 @@ export async function api<T>(
       keepalive: path.endsWith("/progress"),
       headers: {
         "X-Nuvora": "1",
+        ...(path === "login" || path === "pairing/redeem"
+          ? { "X-Nuvora-Installation": installation() }
+          : {}),
         ...(expected && !changesSession ? { "X-Nuvora-Account": String(expected) } : {}),
         ...(data ? { "Content-Type": upload ? "text/plain" : "application/json" } : {}),
       },

@@ -20,6 +20,9 @@ export interface Account {
   canImport: boolean;
   theme: Theme;
   defaultTheme: Theme;
+  groupId: number | null;
+  groupTheme: Theme | null;
+  deviceTheme?: Theme | null;
   preferredTheme: Theme | null;
   lockedTheme: Theme | null;
 }

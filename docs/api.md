@@ -28,11 +28,14 @@ Use `GET /devices` for current-account sessions, then `DELETE /devices/{id}` for
 
 ## Appearance and policy
 
-Login, pairing and `GET /me` return the effective `theme`, `defaultTheme`, nullable `preferredTheme` and nullable `lockedTheme`. Supported themes are `dark`, `light` and `oled`.
+Login, pairing and `GET /me` return the effective `theme`, `defaultTheme` and nullable `preferredTheme`, `deviceTheme`, `groupId`, `groupTheme` and `lockedTheme`. Supported themes are `dark`, `light` and `oled`. The first available value wins in this order — lock, device, account, group, server, Dark.
 
-- Users send `{ "theme": "light" }` to `PUT /settings/appearance` or send null as the theme to follow the server default. A locked account receives 403 for either change.
-- Administrators set the server default with `PUT /settings/defaults/appearance` and `{ "defaultTheme": "dark" }`. This returns the administrator’s updated account.
-- Administrators use `PUT /users/{id}/appearance` with `lockedTheme` to enforce a value or null to restore the previous choice. `DELETE /users/{id}/appearance` removes both the lock and the stored preference. Both return the updated member account. Administrative changes are audited.
+Send an optional `X-Nuvora-Installation` header on login or pairing redemption with a random 32-character lowercase hex value unique to this installation and server. Missing or malformed values limit the device choice to this session. Later requests use the session binding.
+
+- Send `{ "theme": "light" }` to `PUT /settings/appearance` for the account or `PUT /settings/device/appearance` for this device. Send null as the theme to inherit. A lock blocks both routes with 403.
+- Administrators set the server default with `PUT /settings/defaults/appearance` and `{ "defaultTheme": "dark" }`.
+- Administrators list and create groups with `GET /groups` and `POST /groups`. Create or replace with `{ "name": "Family", "theme": "light" }`. Names are 1–48 characters and case-insensitively unique. `PUT /groups/{id}` replaces the group. `DELETE /groups/{id}` removes it and clears memberships.
+- Administrators use `PUT /users/{id}/group` with `groupId` or null to assign or remove membership. `PUT /users/{id}/appearance` accepts `lockedTheme` or null to set or release a lock. `DELETE /users/{id}/appearance` clears the lock and every account and device choice, retaining membership. Administrative changes are audited.
 
 The browser refreshes account policy on focus and every ten seconds while visible. Enforcement on new API requests is immediate. The current implementation has no push notifications or offline managed cache.
 

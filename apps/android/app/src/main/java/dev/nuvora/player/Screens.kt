@@ -91,8 +91,9 @@ internal class Screens(
                     }
                     secret.text.clear()
                     model.authenticate {
-                        if (mode == Mode.PAIR) Connect.pair(origin, value)
-                        else Connect.login(origin, name, value)
+                        val id = installation(context.applicationContext, origin)
+                        if (mode == Mode.PAIR) Connect.pair(origin, value, id)
+                        else Connect.login(origin, name, value, id)
                     }
                 }
             }
@@ -153,23 +154,37 @@ internal class Screens(
             .setNegativeButton(android.R.string.cancel, null).present()
     }
 
-    private fun chooseTheme(member: Member) {
+    private fun chooseTheme(member: Member, device: Boolean = false) {
         val dialog = AlertDialog.Builder(context).setTitle(R.string.appearance)
         if (member.managed) {
             dialog.setIcon(android.R.drawable.ic_lock_lock).setMessage(R.string.locked)
         } else {
             val labels = context.resources.getStringArray(R.array.themes)
-            val inherited = labels.getOrNull(themes.indexOf(member.defaultTheme))
+            val base = member.groupTheme ?: member.defaultTheme
+            val fallback = if (device) member.preferredTheme ?: base else base
+            val inherited = labels.getOrNull(themes.indexOf(fallback))
+            val description = when {
+                device -> R.string.account_default
+                member.groupTheme != null -> R.string.group_default
+                else -> R.string.server_default
+            }
             val options = if (inherited == null) labels
-                else labels + context.getString(R.string.server_default, inherited)
+                else labels + context.getString(description, inherited)
+            val preference = if (device) member.deviceTheme else member.preferredTheme
             val selected = when {
                 inherited == null -> themes.indexOf(member.theme)
-                member.preferredTheme == null -> themes.size
-                else -> themes.indexOf(member.preferredTheme)
+                preference == null -> themes.size
+                else -> themes.indexOf(preference)
+            }
+            if (member.supportsDeviceTheme) {
+                dialog.setTitle(if (device) R.string.this_device else R.string.my_account)
+                dialog.setNeutralButton(if (device) R.string.my_account else R.string.this_device) { _, _ ->
+                    chooseTheme(member, !device)
+                }
             }
             dialog.setSingleChoiceItems(options, selected) { view, index ->
                 view.dismiss()
-                model.theme(themes.getOrNull(index))
+                model.theme(themes.getOrNull(index), device)
             }
         }
         dialog.setNegativeButton(android.R.string.cancel, null).present()
@@ -197,7 +212,7 @@ internal class Screens(
                 addView(button(string(R.string.logout)) { confirmLogout() })
             }, 0)
             val appearance = context.resources.getStringArray(R.array.themes)[themes.indexOf(state.member.theme).coerceAtLeast(0)]
-            stack(button("${state.member.name}  ·  $appearance") { chooseTheme(state.member) }.apply {
+            stack(button("${state.member.name}  ·  $appearance") { chooseTheme(state.member, state.member.deviceTheme != null) }.apply {
                 if (state.member.managed) {
                     val lock = context.getDrawable(android.R.drawable.ic_lock_lock)?.mutate()
                     lock?.setTint(accent)

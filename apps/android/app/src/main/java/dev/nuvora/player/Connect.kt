@@ -43,7 +43,9 @@ class Session(address: String, val token: String, val refresh: String? = null) {
 
 data class Member(
     val name: String, val theme: String, val managed: Boolean, val canImport: Boolean,
-    val defaultTheme: String? = null, val preferredTheme: String? = theme
+    val defaultTheme: String? = null, val preferredTheme: String? = theme,
+    val groupTheme: String? = null, val deviceTheme: String? = null,
+    val supportsDeviceTheme: Boolean = false
 )
 data class ImportSummary(val processed: Int, val skipped: Int)
 data class Title(val id: Int, val title: String, val group: String, val kind: String,
@@ -59,7 +61,10 @@ private fun JSONObject.position() = Position(getDouble("seconds"), getInt("revis
 private fun JSONObject.member() = Member(
     getString("username"), getString("theme"), !isNull("lockedTheme"), getBoolean("canImport"),
     if (isNull("defaultTheme")) null else getString("defaultTheme"),
-    if (isNull("preferredTheme")) null else getString("preferredTheme")
+    if (isNull("preferredTheme")) null else getString("preferredTheme"),
+    if (isNull("groupTheme")) null else getString("groupTheme"),
+    if (isNull("deviceTheme")) null else getString("deviceTheme"),
+    has("deviceTheme")
 )
 
 private class Response(val json: JSONObject, private val cookies: List<String>) {
@@ -79,7 +84,7 @@ class SessionStorageError : IOException()
 // belongs to Media3 and must never carry an account cookie.
 private fun request(
     origin: String, path: String, method: String, payload: JSONObject?, session: Session?,
-    upload: ((OutputStream) -> Unit)? = null
+    installation: String? = null, upload: ((OutputStream) -> Unit)? = null
 ): Response {
     val connection = URL("$origin/api/$path").openConnection() as HttpsURLConnection
     try {
@@ -92,6 +97,10 @@ private fun request(
             setRequestProperty("User-Agent", "Nuvora Android/0.1")
             setRequestProperty("X-Nuvora", "1")
             setRequestProperty("Accept", "application/json")
+            if (installation != null) {
+                require(installation.matches(Regex("[a-f0-9]{32}")))
+                setRequestProperty("X-Nuvora-Installation", installation)
+            }
             if (session != null) {
                 require(session.origin == origin)
                 val renewal = if (session.refresh != null && path in listOf("refresh", "logout"))
@@ -152,19 +161,19 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) {
         private set
 
     companion object {
-        private fun authenticate(address: String, path: String, body: JSONObject): Connect {
+        private fun authenticate(address: String, path: String, body: JSONObject, installation: String?): Connect {
             val origin = serverOrigin(address)
-            val response = request(origin, path, "POST", body, null)
+            val response = request(origin, path, "POST", body, null, installation)
             return Connect(response.session(origin))
         }
 
-        fun pair(address: String, code: String): Connect {
+        fun pair(address: String, code: String, installation: String? = null): Connect {
             require(code.matches(Regex("[0-9a-fA-F]{12}")))
-            return authenticate(address, "pairing/redeem", JSONObject().put("code", code))
+            return authenticate(address, "pairing/redeem", JSONObject().put("code", code), installation)
         }
 
-        fun login(address: String, username: String, password: String): Connect =
-            authenticate(address, "login", JSONObject().put("username", username).put("password", password))
+        fun login(address: String, username: String, password: String, installation: String? = null): Connect =
+            authenticate(address, "login", JSONObject().put("username", username).put("password", password), installation)
     }
 
     // A concurrent request may have already renewed the same expired access token.
@@ -194,8 +203,9 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) {
 
     fun me(): Member = call("me").member()
     @Synchronized fun logout() { request(session.origin, "logout", "POST", null, session) }
-    fun setTheme(theme: String?) = call(
-        "settings/appearance", "PUT", JSONObject().put("theme", theme ?: JSONObject.NULL)
+    fun setTheme(theme: String?, device: Boolean = false) = call(
+        if (device) "settings/device/appearance" else "settings/appearance",
+        "PUT", JSONObject().put("theme", theme ?: JSONObject.NULL)
     ).member()
 
     fun importPlaylist(input: InputStream, checkActive: () -> Unit): ImportSummary {

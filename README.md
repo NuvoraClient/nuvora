@@ -40,6 +40,8 @@ Use [offline addon inspection](docs/providers.md) for manifest and catalog fixtu
 
 ## Appearance
 
-Choose **Server default**, Dark, Light or OLED in the browser or Android appearance menu. Administrators can set **Dashboard → Server default theme** for accounts that inherit their appearance.
+Open **Appearance** in the browser or select your account in Android. Choose Dark, Light or OLED for **My account** or **This device**. Choose **Use account theme** to clear a device choice. The account can follow its group or server default. Device choices survive sign-out on the same browser profile or Android installation when local storage is available.
 
-Use **Theme policy** to lock a member’s theme. **User choice** releases the lock and restores their previous choice. **Reset to server default** clears both the lock and their saved choice after confirmation. Existing accounts keep their theme on upgrade, including Dark. New accounts inherit the default.
+In **Dashboard → Accounts**, choose a server default. Use **Groups** to create, edit or remove appearance groups and **Appearance group** to assign each member to at most one group. Removing a group preserves personal choices.
+
+**Theme policy** locks a theme across all devices. **User choice** releases the lock and restores saved choices. **Reset theme choices** removes the lock and all personal and device choices after confirmation. The member keeps their group.

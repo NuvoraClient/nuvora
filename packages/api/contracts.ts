@@ -30,3 +30,12 @@ export const pairing = z.strictObject({ code: z.string().regex(/^[A-Fa-f0-9]{12}
 export const appearance = z.strictObject({ theme: z.enum(themes).nullable() });
 export const defaultAppearance = z.strictObject({ defaultTheme: z.enum(themes) });
 export const appearancePolicy = z.strictObject({ lockedTheme: z.enum(themes).nullable() });
+export const group = z.strictObject({
+  name: z
+    .string()
+    .min(1)
+    .max(48)
+    .regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'()-]*$/u),
+  theme: z.enum(themes),
+});
+export const membership = z.strictObject({ groupId: id.shape.id.nullable() });

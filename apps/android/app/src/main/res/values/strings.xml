@@ -55,6 +55,10 @@
     <string name="unfavorite">Remove favorite</string>
     <string name="resume">Resume at %1$s</string>
     <string name="appearance">Appearance</string>
+    <string name="this_device">This device</string>
+    <string name="my_account">My account</string>
+    <string name="account_default">Use account theme · %1$s</string>
+    <string name="group_default">Group default · %1$s</string>
     <string name="server_default">Server default · %1$s</string>
     <string name="locked">Theme managed by your administrator</string>
     <string name="back">Back</string>

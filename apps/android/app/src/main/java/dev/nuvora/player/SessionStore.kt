@@ -4,12 +4,26 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
+import androidx.core.content.edit
 import java.io.File
 import java.security.KeyStore
+import java.security.MessageDigest
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+
+// Preference identity survives sign-out, independently of the encrypted session.
+@Synchronized internal fun installation(context: Context, origin: String): String {
+    val preferences = context.getSharedPreferences("installations", Context.MODE_PRIVATE)
+    val key = MessageDigest.getInstance("SHA-256").digest(serverOrigin(origin).toByteArray())
+        .joinToString("") { "%02x".format(it) }
+    preferences.getString(key, null)?.let { return it }
+    val id = UUID.randomUUID().toString().replace("-", "")
+    preferences.edit { putString(key, id) }
+    return id
+}
 
 internal object Envelope {
     fun seal(key: SecretKey, session: Session): ByteArray {

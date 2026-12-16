@@ -32,7 +32,9 @@ The primary work area pairs a searchable channel list with a persistent player. 
 
 ## Implemented settings precedence
 
-Appearance is the first shared setting. `core/settings.ts` defines theme keys, the API validates writes, and PostgreSQL constrains both the preference and the optional lock. The server resolves the administrator lock first, then an explicit account preference, the server default and finally Dark. A nullable preference distinguishes inheritance from explicitly choosing the current default. Migration 5 retains every preexisting choice because the previous schema did not distinguish untouched Dark from a personal choice.
+Appearance is the first shared setting. `core/settings.ts` defines theme keys, the API validates writes, and PostgreSQL constrains both the preference and the optional lock. The server resolves the administrator lock first, then device, account, group, server and finally Dark. A nullable preference distinguishes inheritance from explicitly choosing the current default. Migration 5 retains every preexisting choice because the previous schema did not distinguish untouched Dark from a personal choice.
+
+Migration 6 adds a single optional appearance group per member. Deletion [clears memberships](https://www.postgresql.org/docs/18/ddl-constraints.html) without changing personal choices. Group membership confers no permissions. The browser uses [origin-local storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage) and Android uses a [random installation identifier](https://developer.android.com/identity/user-data-ids) per server. Login and pairing bind the session to a digest of account ID and installation ID. Existing sessions and clients without an ID use a temporary preference deleted with the session. Device writes lock the account and session rows to serialize with policy changes and resets.
 
 Unlocking restores the user choice. An explicit administrator reset clears both fields. The database checks lock state in the same statement as a user write. Group and device scopes remain planned.
 

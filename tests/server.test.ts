@@ -32,12 +32,14 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     expected: number,
     cookie = "",
     payload?: object | string,
+    installation?: string,
   ) {
     const res = await app.inject({
       method,
       url: `/api/${path}`,
       headers: {
         "x-nuvora": "1",
+        ...(installation ? { "x-nuvora-installation": installation } : {}),
         cookie,
         ...(typeof payload === "string" ? { "content-type": "text/plain" } : {}),
       },
@@ -176,6 +178,60 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.equal(reset.theme, "oled");
       assert.equal((await api("GET", "audit", 200, owner)).json()[0].action, "appearance_reset");
       await api("PUT", defaults, 200, owner, { defaultTheme: "dark" });
+    },
+  );
+  await t.test(
+    "group and device themes respect membership, account isolation, lock and reset",
+    async () => {
+      const install = token().slice(0, 32);
+      const signIn = async () =>
+        `nuvora=${(await api("POST", "login", 200, "", credentials, install)).cookies[0]?.value}`;
+      const a = await signIn();
+      const b = await auth(credentials);
+      const me = async (cookie: string) => (await api("GET", "me", 200, cookie)).json();
+      const group = { name: "Family", theme: "light" };
+      const member = `${policy}/group`;
+      const lock = `${policy}/appearance`;
+      const device = "settings/device/appearance";
+      await api("GET", "groups", 403, a);
+      await api("POST", "groups", 403, a, group);
+      await api("POST", "groups", 400, owner, { ...group, name: "   " });
+      const { id } = (await api("POST", "groups", 201, owner, group)).json();
+      await api("POST", "groups", 409, owner, { ...group, name: "family" });
+      await api("PUT", member, 403, a, { groupId: id });
+      await api("PUT", member, 404, owner, { groupId: id + 1 });
+      await api("PUT", member, 200, owner, { groupId: id });
+      assert.equal((await me(a)).theme, "light");
+      await api("PUT", `groups/${id}`, 200, owner, { ...group, theme: "oled" });
+      assert.equal((await me(b)).theme, "oled");
+      await api("PUT", "settings/appearance", 200, b, { theme: "light" });
+      await api("PUT", device, 400, a, { theme: "dark", account: 1 });
+      await api("PUT", device, 200, a, { theme: "dark" });
+      assert.equal((await me(a)).theme, "dark");
+      assert.equal((await me(b)).theme, "light");
+      await api("POST", "logout", 204, a);
+      const restored = await signIn();
+      assert.equal((await me(restored)).deviceTheme, "dark");
+      const pairing = (await api("POST", "pairing", 200, owner)).json();
+      const different = (await api("POST", "pairing/redeem", 200, "", pairing, install)).json();
+      assert.equal(different.deviceTheme, null);
+      await api("PUT", lock, 200, owner, { lockedTheme: "oled" });
+      await api("PUT", device, 403, restored, { theme: null });
+      await api("PUT", device, 403, b, { theme: "light" });
+      assert.equal((await me(restored)).theme, "oled");
+      await api("PUT", lock, 200, owner, { lockedTheme: null });
+      assert.equal((await me(restored)).theme, "dark");
+      await api("PUT", device, 200, b, { theme: "dark" });
+      await api("DELETE", lock, 200, owner);
+      assert.equal((await me(b)).deviceTheme, null);
+      assert.equal((await me(restored)).theme, "oled");
+      await api("PUT", member, 200, owner, { groupId: null });
+      assert.equal((await me(b)).theme, "dark");
+      await api("PUT", member, 200, owner, { groupId: id });
+      await api("DELETE", `groups/${id}`, 403, b);
+      await api("DELETE", `groups/${id}`, 204, owner);
+      assert.equal((await me(b)).groupId, null);
+      assert.equal((await me(b)).theme, "dark");
     },
   );
   await t.test(

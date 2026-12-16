@@ -127,6 +127,27 @@ class ScreensTest {
         }
     }
 
+    @Test fun groupAndDeviceAppearanceHaveIndependentChoices() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val screens = Screens(activity, LibraryModel(activity.application)) {}
+            val user = member.copy(managed = false, defaultTheme = "oled", preferredTheme = null,
+                groupTheme = "light", supportsDeviceTheme = true)
+            val state = Screen.Library(user, page, Filter(), 1, "https://server.invalid")
+            val root = screens.library(state, Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            root.button("viewer  ·  Dark").performClick()
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            assertEquals("Group default · Light", dialog.listView.adapter.getItem(3))
+            dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            val device = ShadowAlertDialog.getLatestAlertDialog().listView
+            assertEquals("Use account theme · Light", device.adapter.getItem(3))
+            assertEquals(3, device.checkedItemPosition)
+            screens.dismissDialog()
+        }
+    }
+
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun tvStartsAtPreviousSelectionAndMovesWithDpad() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->

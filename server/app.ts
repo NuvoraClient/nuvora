@@ -7,23 +7,13 @@ import type { Account } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database } from "../packages/database/index.ts";
 import { PlaylistError } from "../packages/iptv/m3u.ts";
+import { accountFields, registerAppearance } from "./appearance.ts";
+import { Failure } from "./failure.ts";
 import { ingest } from "./library.ts";
 import { digest, hash, matches, token, vault } from "./security.ts";
 import { session, sessions } from "./sessions.ts";
 
-class Failure extends Error {
-  statusCode: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.statusCode = status;
-  }
-}
 class SessionRequired extends Failure {}
-const defaultThemeSql = "(SELECT default_theme FROM server_settings)";
-const preferences = `coalesce(locked_theme,preferred_theme,${defaultThemeSql},'dark') AS theme,
-  locked_theme AS "lockedTheme", preferred_theme AS "preferredTheme",
-  coalesce(${defaultThemeSql},'dark') AS "defaultTheme"`;
-const accountFields = `id,username,admin,can_import AS "canImport",disabled,${preferences}`;
 const authLimit = { rateLimit: { max: 10, timeWindow: "1 minute" } };
 const body = (type: Parameters<typeof contract.schema>[0]) => ({ body: contract.schema(type) });
 const params = contract.schema(contract.id);
@@ -76,12 +66,20 @@ export async function createApp(
     reply.code(status).send({ error: message });
   });
   const devices = sessions(db, options.secure ?? false);
-  async function current(req: FastifyRequest, admin = false) {
+  async function signedIn(access: string) {
     const [user] = await db.query<Account>(
-      `SELECT a.${accountFields} FROM accounts a JOIN sessions s ON a.id=s.account WHERE s.digest=$1 AND s.expires>now() AND s.access_expires>now() AND NOT a.disabled`,
-      [session(req)],
+      `SELECT a.${accountFields}, dp.theme AS "deviceTheme"
+       FROM accounts a JOIN sessions s ON a.id=s.account
+       LEFT JOIN device_preferences dp ON dp.account=a.id AND dp.preference_key=coalesce(s.preference_key,s.id::text)
+       WHERE s.digest=$1 AND s.expires>now() AND s.access_expires>now() AND NOT a.disabled`,
+      [access],
     );
     if (!user) throw new SessionRequired(401, "Sign in to continue");
+    user.theme = user.lockedTheme ?? user.deviceTheme ?? user.theme;
+    return user;
+  }
+  async function current(req: FastifyRequest, admin = false) {
+    const user = await signedIn(session(req));
     const expected = req.headers["x-nuvora-account"];
     if (expected && expected !== String(user.id))
       throw new Failure(401, "Account changed. Sign in again.");
@@ -130,17 +128,9 @@ export async function createApp(
     reply: FastifyReply,
     user: Account & { password: string },
   ) {
-    if (!(await devices.issue(req, reply, user))) throw new Failure(401, "Account unavailable");
-    return {
-      id: user.id,
-      username: user.username,
-      admin: user.admin,
-      canImport: user.canImport,
-      theme: user.theme,
-      defaultTheme: user.defaultTheme,
-      preferredTheme: user.preferredTheme,
-      lockedTheme: user.lockedTheme,
-    };
+    const access = await devices.issue(req, reply, user);
+    if (!access) throw new Failure(401, "Account unavailable");
+    return signedIn(access);
   }
   app.post("/api/pairing", { config: authLimit }, async (req) => {
     await current(req);
@@ -195,74 +185,7 @@ export async function createApp(
     return reply.code(204).send();
   });
   app.get("/api/me", async (req) => current(req));
-  app.put(
-    "/api/settings/defaults/appearance",
-    { schema: body(contract.defaultAppearance) },
-    async (req) => {
-      const actor = await current(req, true);
-      const { defaultTheme } = contract.defaultAppearance.parse(req.body);
-      return db.transaction(async (q) => {
-        await q("UPDATE server_settings SET default_theme=$1", [defaultTheme]);
-        await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$1)", [
-          actor.id,
-          JSON.stringify({ defaultTheme }),
-        ]);
-        const [account] = await q<Account>(`SELECT ${accountFields} FROM accounts WHERE id=$1`, [
-          actor.id,
-        ]);
-        return account;
-      });
-    },
-  );
-  app.put("/api/settings/appearance", { schema: body(contract.appearance) }, async (req) => {
-    const actor = await current(req);
-    const { theme } = contract.appearance.parse(req.body);
-    const [account] = await db.query<Account>(
-      `UPDATE accounts SET preferred_theme=$1
-      WHERE id=$2 AND locked_theme IS NULL AND NOT disabled RETURNING ${accountFields}`,
-      [theme, actor.id],
-    );
-    if (!account) throw new Failure(403, "Appearance is managed by your administrator");
-    return account;
-  });
-  app.put(
-    "/api/users/:id/appearance",
-    { schema: { params, ...body(contract.appearancePolicy) } },
-    async (req) => {
-      const actor = await current(req, true);
-      const { lockedTheme } = contract.appearancePolicy.parse(req.body);
-      return db.transaction(async (q) => {
-        const [account] = await q<Account>(
-          `UPDATE accounts SET locked_theme=$1
-        WHERE id=$2 AND NOT admin RETURNING ${accountFields}`,
-          [lockedTheme, itemId(req)],
-        );
-        if (!account) throw new Failure(404, "User not found");
-        await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
-          actor.id,
-          JSON.stringify({ lockedTheme }),
-          account.id,
-        ]);
-        return account;
-      });
-    },
-  );
-  app.delete("/api/users/:id/appearance", { schema: { params } }, async (req) => {
-    const actor = await current(req, true);
-    return db.transaction(async (q) => {
-      const [account] = await q<Account>(
-        `UPDATE accounts SET locked_theme=NULL, preferred_theme=NULL
-         WHERE id=$1 AND NOT admin RETURNING ${accountFields}`,
-        [itemId(req)],
-      );
-      if (!account) throw new Failure(404, "User not found");
-      await q("INSERT INTO audit(actor,action,subject) VALUES($1,'appearance_reset',$2)", [
-        actor.id,
-        account.id,
-      ]);
-      return account;
-    });
-  });
+  registerAppearance(app, db, current);
   app.put(
     "/api/users/:id/password",
     { schema: { params, ...body(contract.passwordReset) }, config: authLimit },

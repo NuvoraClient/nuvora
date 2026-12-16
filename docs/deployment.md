@@ -26,7 +26,7 @@ Use this procedure when an existing active member will take over the server. Ver
 2. Check both names in the prompt. The current owner enters their password. The incoming owner enters a new password twice. It must differ from both current passwords.
 3. Restart the application. Check the incoming owner can access Dashboard and the former owner can sign in as a regular member. Each retains their own library.
 
-The operation clears the incoming owner’s theme lock and grants playlist imports. It signs both accounts out, invalidates pairing codes and records an `ownership_transfer` audit event. A failed database write rolls back the entire change.
+The operation clears the incoming owner’s theme lock and group membership and grants playlist imports. It signs both accounts out, invalidates pairing codes and records an `ownership_transfer` audit event. A failed database write rolls back the entire change.
 
 ## Backups and upgrades
 

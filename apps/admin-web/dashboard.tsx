@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Account } from "../../core/media.ts";
-import { themeNames, themes } from "../../core/settings.ts";
+import { type AppearanceGroup, themeNames, themes } from "../../core/settings.ts";
 import { api, message } from "../../packages/api/client.ts";
 import { Credentials } from "../web/credentials.tsx";
+import { Groups } from "./groups.tsx";
 import { PasswordReset } from "./password-reset.tsx";
 
 type User = Account & { disabled: boolean };
@@ -10,11 +11,19 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
   const [users, setUsers] = useState<User[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    api<User[]>("users")
-      .then(setUsers)
-      .catch((e) => setError(message(e)));
+  const [groups, setGroups] = useState<AppearanceGroup[]>([]);
+  const refresh = useCallback(async () => {
+    const [users, groups] = await Promise.all([
+      api<User[]>("users"),
+      api<AppearanceGroup[]>("groups"),
+    ]);
+    setUsers(users);
+    setGroups(groups);
+    setError("");
   }, []);
+  useEffect(() => {
+    refresh().catch((e) => setError(message(e)));
+  }, [refresh]);
   async function changeDefault(defaultTheme: string) {
     setBusy(true);
     setError("");
@@ -26,22 +35,22 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
       setBusy(false);
     }
   }
-  async function update(user: User, mode: "permissions" | "lock" | "reset" = "permissions") {
+  async function update(
+    user: User,
+    mode: "permissions" | "lock" | "reset" | "group" = "permissions",
+  ) {
     setBusy(true);
     setError("");
+    const path = `users/${user.id}`;
+    const changes = {
+      permissions: [path, "PUT", { canImport: user.canImport, disabled: user.disabled }],
+      lock: [`${path}/appearance`, "PUT", { lockedTheme: user.lockedTheme }],
+      reset: [`${path}/appearance`, "DELETE", undefined],
+      group: [`${path}/group`, "PUT", { groupId: user.groupId }],
+    } satisfies Record<typeof mode, [string, string, object | undefined]>;
     try {
-      const saved = await api<User>(
-        `users/${user.id}${mode === "permissions" ? "" : "/appearance"}`,
-        mode === "reset" ? "DELETE" : "PUT",
-        mode === "reset"
-          ? undefined
-          : mode === "lock"
-            ? { lockedTheme: user.lockedTheme }
-            : {
-                canImport: user.canImport,
-                disabled: user.disabled,
-              },
-      );
+      const [url, method, data] = changes[mode];
+      const saved = await api<User>(url, method, data);
       setUsers((current) => current.map((row) => (row.id === user.id ? saved : row)));
     } catch (e) {
       setError(message(e));
@@ -54,7 +63,10 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
       <h1>Nuvora Dashboard</h1>
       <div className="columns admin">
         <section>
-          <h2>Accounts</h2>
+          <div className="bar">
+            <h2>Accounts</h2>
+            <Groups groups={groups} refresh={refresh} />
+          </div>
           <div className="user">
             <label>
               Server default theme
@@ -70,7 +82,7 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
                 ))}
               </select>
             </label>
-            <span>Applies to accounts without a personal choice or theme lock.</span>
+            <span>Applies when no group, account, device or administrator theme is set.</span>
           </div>
           {!users.length && !error && <p role="status">Loading accounts…</p>}
           {users.map((user) => (
@@ -90,6 +102,26 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
                     Allow playlist imports
                   </label>
                   <label>
+                    Appearance group
+                    <select
+                      disabled={busy}
+                      value={user.groupId ?? ""}
+                      onChange={(event) => {
+                        void update(
+                          { ...user, groupId: Number(event.target.value) || null },
+                          "group",
+                        );
+                      }}
+                    >
+                      <option value="">No group</option>
+                      {groups.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
                     Theme policy
                     <select
                       value={user.lockedTheme ?? ""}
@@ -98,7 +130,7 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
                         if (event.target.value === "reset") {
                           if (
                             confirm(
-                              `Remove the theme lock and personal choice for ${user.username}? This account will follow the server default.`,
+                              `Remove the theme lock and all personal and device choices for ${user.username}? The account will follow its group or server default.`,
                             )
                           )
                             void update(user, "reset");
@@ -115,7 +147,7 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
                           {themeNames[value]}
                         </option>
                       ))}
-                      <option value="reset">Reset to server default…</option>
+                      <option value="reset">Reset theme choices…</option>
                     </select>
                   </label>
                   <PasswordReset user={user} disabled={busy} />

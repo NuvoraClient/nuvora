@@ -82,7 +82,14 @@ Migration 5 preserves existing themes, including Dark. New users follow the serv
 
 All 26 repository tests, 16 PostgreSQL 18.7 server checks and the Chrome workflow passed. Reviewed Dashboard and appearance at 1280 and 375 pixels. The debug APK, 11 JVM tests and separate Android HTTPS contract test passed. Lint reported ten version advisories and zero errors. Tested recovery, rotation, theme settings and ownership transfer in an isolated Linux Compose deployment through the Podman API. After restart, the incoming owner signed in with the expected inherited theme. The disposable containers and volume were removed.
 
+## Phase 2 · Appearance groups and device preferences
+
+Migration 6 supports one appearance group per member. The Dashboard manages groups and resets preferences. Browser and Android users can choose separate account and device themes under the administrator lock. Installation IDs are scoped to one server. Older sessions keep device choices only until sign-out.
+
+All 27 repository tests and 17 PostgreSQL 18.7 server checks passed. Chrome verified different themes across two profiles, administrator enforcement and reset. Reviewed the group and device dialogs at 1280 and 375 pixels respectively. The debug APK, 12 JVM tests and separate Android HTTPS contract test passed. Lint reported ten version advisories and zero errors. Physical Android testing remains open.
+
 ## Resume here
 
-1. Continue Phase 2 with group and device settings. Keep the enforced lock above all preferences and test explicit choices versus inheritance across two devices. QR pairing and administrator device management also remain open. Add migration, permission and browser tests with each change. Keep configuration import and export unavailable to regular managed users.
+1. Continue Phase 2 with administrator device management, then QR pairing. Verify that targeted revocation invalidates access, refresh and outstanding codes without affecting other devices. Keep configuration import and export unavailable to regular managed users.
+
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

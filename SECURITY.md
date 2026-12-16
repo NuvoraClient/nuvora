@@ -8,6 +8,8 @@ The default loopback setup assumes a trusted local machine. Set a random `NUVORA
 
 Android encrypts the server origin and both session cookies with an Android Keystore key in backup-excluded app storage. Managed playback requires a reachable server. If you sign out while offline, revoke the remaining session through **Devices** in another browser. Revocation blocks subsequent API requests. Already disclosed provider links may remain usable until the provider expires them.
 
+The installation identifier only selects a theme within an authenticated account. Keep `X-Nuvora-Installation` out of logs. Clearing browser storage or Android app data creates a new identifier at the next login. A Dashboard theme reset clears saved choices even for signed-out installations.
+
 Treat server shell and database write access as owner-level privileges. The [local owner recovery command](docs/deployment.md#recover-the-owner-password) uses that access. No HTTP route or setup code can trigger it. Restrict access to deployment credentials, database files, backups and the container runtime.
 
 The Dashboard requires [reauthentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) for member password resets. Verify the member’s identity before resetting access. Use a unique password and a private delivery channel. The application does not send notifications or force a password change on the next login.

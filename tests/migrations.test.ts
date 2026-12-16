@@ -31,15 +31,18 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
     ]);
     assert.deepEqual(
       await db.query(
-        "SELECT count(*)::int AS legacy FROM sessions WHERE access_expires=expires AND refresh_digest IS NULL",
+        "SELECT count(*)::int AS legacy FROM sessions WHERE access_expires=expires AND refresh_digest IS NULL AND preference_key IS NULL",
       ),
       [{ legacy: 2 }],
     );
     await db.query("INSERT INTO accounts(username,password) VALUES('new','synthetic')");
-    assert.deepEqual(await db.query("SELECT preferred_theme FROM accounts ORDER BY id"), [
-      { preferred_theme: "dark" },
-      { preferred_theme: null },
-    ]);
+    assert.deepEqual(
+      await db.query("SELECT preferred_theme,appearance_group FROM accounts ORDER BY id"),
+      [
+        { preferred_theme: "dark", appearance_group: null },
+        { preferred_theme: null, appearance_group: null },
+      ],
+    );
     await db.query("INSERT INTO migrations VALUES (999)");
   } finally {
     await db.close();
