@@ -1,0 +1,249 @@
+package dev.nuvora.player
+
+import android.util.JsonReader
+import android.util.JsonToken
+import java.io.IOException
+import java.io.InputStream
+import java.net.URLEncoder
+import org.json.JSONObject
+
+enum class Catalog { LIVE, MOVIES, SERIES, SHOW, SEASON }
+data class Choice(val kind: Catalog, val name: String, val id: String = "", val season: Int = -1) {
+    val importable get() = id.isNotEmpty() && kind in listOf(Catalog.LIVE, Catalog.MOVIES, Catalog.SEASON)
+}
+data class Choices(val rows: List<Choice>, val more: Boolean = false)
+internal class ProviderDenied : IOException()
+internal class ProviderExpired : IOException()
+
+private val number = Regex("[0-9]{1,18}")
+private val extension = Regex("[a-zA-Z0-9]{1,8}")
+private val controls = Regex("""[\p{Cc}\u2028\u2029]""")
+private fun encoded(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+private fun label(value: String) = value.replace(controls, " ").trim().take(200)
+
+private inline fun JsonReader.fields(field: (String) -> Unit) {
+    beginObject()
+    while (hasNext()) field(nextName())
+    endObject()
+}
+
+// Retain only the fields needed for one row. Never accept a provider-supplied
+// redirect, playback address, server_info origin or arbitrary query parameter.
+private fun JsonReader.record(): Map<String, String> {
+    val result = mutableMapOf<String, String>()
+    fields { name ->
+        when {
+            name == "info" && peek() == JsonToken.BEGIN_OBJECT -> fields { nested ->
+                if (nested == "duration_secs" && peek() in listOf(JsonToken.STRING, JsonToken.NUMBER))
+                    result[nested] = nextString()
+                else skipValue()
+            }
+            name in keys && (peek() == JsonToken.STRING || peek() == JsonToken.NUMBER) ->
+                result[name] = nextString().take(512)
+            else -> skipValue()
+        }
+    }
+    return result
+}
+
+private val keys = setOf("category_name", "category_id", "series_id", "stream_id", "name", "id",
+    "episode_num", "title", "container_extension", "duration_secs", "epg_channel_id")
+
+private fun JsonReader.records(check: () -> Unit): Sequence<Map<String, String>> = sequence {
+    beginArray()
+    while (hasNext()) {
+        check()
+        if (peek() != JsonToken.BEGIN_OBJECT) throw InvalidPlaylist()
+        yield(record())
+    }
+    endArray()
+}
+
+// Season keys can be sparse or out of order. Avoid materializing all episodes.
+private fun JsonReader.episodes(check: () -> Unit) = sequence {
+    beginObject()
+    while (hasNext()) {
+        check()
+        if (nextName() != "episodes") {
+            skipValue()
+            continue
+        }
+        val indexed = peek() == JsonToken.BEGIN_ARRAY
+        if (indexed) beginArray() else beginObject()
+        var index = 0
+        while (hasNext()) {
+            val season = if (indexed) index++ else nextName().toIntOrNull()
+            if (season == null || season !in 0..9999 || peek() != JsonToken.BEGIN_ARRAY) {
+                skipValue()
+                continue
+            }
+            for (record in records(check)) yield(season to record)
+        }
+        if (indexed) endArray() else endObject()
+    }
+    endObject()
+}
+
+private const val PAGE_SIZE = 50
+private fun Sequence<Choice>.page(page: Int): Choices {
+    val rows = drop(page * PAGE_SIZE).take(PAGE_SIZE + 1).toList()
+    return Choices(rows.take(PAGE_SIZE), rows.size > PAGE_SIZE)
+}
+
+// Emit directly to the existing incremental importers. A parse failure, including
+// one after many valid rows, propagates before either importer can publish.
+private class PlaylistStream(private val entries: Iterator<ByteArray>) : InputStream() {
+    private var line = ByteArray(0)
+    private var offset = 0
+    override fun read(): Int {
+        val byte = ByteArray(1)
+        return if (read(byte) == -1) -1 else byte[0].toInt() and 255
+    }
+    override fun read(target: ByteArray, start: Int, length: Int): Int {
+        var count = 0
+        while (count < length) {
+            if (offset == line.size) {
+                if (!entries.hasNext()) return if (count == 0) -1 else count
+                line = entries.next()
+                offset = 0
+            }
+            val n = minOf(length - count, line.size - offset)
+            line.copyInto(target, start + count, offset, offset + n)
+            count += n
+            offset += n
+        }
+        return count
+    }
+}
+
+// This class intentionally has no generated toString or saved UI representation.
+internal class Xtream(address: String, private val username: String, private val password: String) {
+    private val origin = serverOrigin(address)
+    private val user = encoded(username)
+    private val secret = encoded(password)
+    private var liveFormat = "ts"
+
+    init {
+        require(listOf(username, password).all {
+            it.isNotBlank() && it.length <= 256 && it !in listOf(".", "..") && !controls.containsMatchIn(it)
+        })
+    }
+
+    private fun <T> request(action: String, read: (JsonReader) -> T): T {
+        val endpoint = "$origin/player_api.php?username=$user&password=$secret$action"
+        return downloadPlaylist(endpoint) { input ->
+            JsonReader(input.reader(Charsets.UTF_8)).use(read)
+        }
+    }
+
+    fun test() {
+        request("") { json ->
+            var auth = false
+            var status = ""
+            var expiry = 0L
+            val formats = mutableSetOf<String>()
+            json.fields { key ->
+                if (key != "user_info" || json.peek() != JsonToken.BEGIN_OBJECT) json.skipValue()
+                else json.fields { field ->
+                    when {
+                        json.peek() == JsonToken.NULL -> json.nextNull()
+                        field == "auth" -> auth = if (json.peek() == JsonToken.BOOLEAN) json.nextBoolean()
+                            else json.nextString() == "1"
+                        field == "status" -> status = json.nextString()
+                        field == "exp_date" -> expiry = json.nextString().toLongOrNull() ?: 0L
+                        field == "allowed_output_formats" && json.peek() == JsonToken.BEGIN_ARRAY -> {
+                            json.beginArray()
+                            while (json.hasNext()) {
+                                val format = json.nextString()
+                                if (format == "ts" || format == "m3u8") formats.add(format)
+                            }
+                            json.endArray()
+                        }
+                        else -> json.skipValue()
+                    }
+                }
+            }
+            if (status.equals("Expired", true) || expiry in 1..System.currentTimeMillis() / 1000)
+                throw ProviderExpired()
+            if (!auth || (status.isNotBlank() && !status.equals("Active", true))) throw ProviderDenied()
+            liveFormat = if ("m3u8" in formats) "m3u8" else "ts"
+        }
+    }
+
+    fun browse(parent: Choice, page: Int, check: () -> Unit): Choices {
+        require(parent.id.isEmpty() || number.matches(parent.id))
+        val action = when (parent.kind) {
+            Catalog.LIVE -> "get_live_categories"
+            Catalog.MOVIES -> "get_vod_categories"
+            Catalog.SERIES -> if (parent.id.isEmpty()) "get_series_categories"
+                else "get_series&category_id=" + parent.id
+            Catalog.SHOW -> "get_series_info&series_id=" + parent.id
+            Catalog.SEASON -> error("Choose a series")
+        }
+        return request("&action=$action") { json ->
+            if (parent.kind == Catalog.SHOW) {
+                val seasons = json.episodes(check).map { it.first }.toSortedSet()
+                seasons.asSequence().map { Choice(Catalog.SEASON, parent.name, parent.id, it) }.page(page)
+            } else {
+                val show = parent.id.isNotEmpty()
+                json.records(check).mapNotNull { item ->
+                    if (show && item["category_id"]?.let { it != parent.id } == true) return@mapNotNull null
+                    val id = item[if (show) "series_id" else "category_id"] ?: return@mapNotNull null
+                    val title = label(item[if (show) "name" else "category_name"].orEmpty())
+                    if (!number.matches(id) || title.isBlank()) null
+                    else Choice(if (show) Catalog.SHOW else parent.kind, title, id)
+                }.page(page)
+            }
+        }
+    }
+
+    fun <T> playlist(choice: Choice, check: () -> Unit, consume: (InputStream) -> T): T {
+        require(choice.importable && number.matches(choice.id))
+        val live = choice.kind == Catalog.LIVE
+        val series = choice.kind == Catalog.SEASON
+        val path = if (live) "live" else if (series) "series" else "movie"
+        val action = when {
+            live -> "get_live_streams&category_id="
+            series -> "get_series_info&series_id="
+            else -> "get_vod_streams&category_id="
+        }
+        return request("&action=$action" + choice.id) { json ->
+            val rows = if (series) json.episodes(check).filter { it.first == choice.season }.map { it.second }
+                else json.records(check).filter { it["category_id"]?.let { id -> id == choice.id } != false }
+            val entries = sequence {
+                for (item in rows) {
+                    val id = item[if (series) "id" else "stream_id"] ?: throw InvalidPlaylist()
+                    val ext = if (live) liveFormat else item["container_extension"].orEmpty()
+                    if (!number.matches(id) || !extension.matches(ext)) throw InvalidPlaylist()
+                    val episode = item["episode_num"]?.toIntOrNull()?.takeIf { it in 0..99999 }
+                    val name = if (series) {
+                        val code = "S" + choice.season.toString().padStart(2, '0') +
+                            (episode?.let { "E" + it.toString().padStart(2, '0') } ?: "")
+                        choice.name + " " + code + " " + label(item["title"].orEmpty())
+                    } else label(item["name"].orEmpty()).ifBlank { "$path $id" }
+                    val group = label(choice.name).replace('"', '\'')
+                    val duration = item["duration_secs"]?.toIntOrNull()?.takeIf { !live && it in 1..31536000 } ?: -1
+                    val provider = if (live) label(item["epg_channel_id"].orEmpty()).replace('"', '\'').ifEmpty { id } else id
+                    val meta = "#EXTINF:$duration tvg-id=\"$provider\" group-title=\"$group\",$name"
+                    yield("$meta\n$origin/$path/$user/$secret/$id.$ext\n".toByteArray())
+                }
+                if (json.peek() != JsonToken.END_DOCUMENT) throw InvalidPlaylist()
+            }
+            consume(PlaylistStream(entries.iterator()))
+        }
+    }
+
+    fun serialized(choice: Choice): String = JSONObject()
+        .put("origin", origin).put("user", username).put("password", password)
+        .put("kind", choice.kind.name).put("id", choice.id).put("name", choice.name)
+        .put("season", choice.season).toString()
+
+    companion object {
+        fun restore(data: String): Pair<Xtream, Choice> {
+            val obj = JSONObject(data)
+            return Xtream(obj.getString("origin"), obj.getString("user"), obj.getString("password")) to
+                Choice(Catalog.valueOf(obj.getString("kind")), obj.getString("name"), obj.getString("id"),
+                    obj.getInt("season"))
+        }
+    }
+}

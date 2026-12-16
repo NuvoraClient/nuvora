@@ -279,9 +279,12 @@ internal class Screens(
     }
 
     fun playlists(state: Screen.Playlists, design: Design) =
-        playlistView(design, state, model::reload, { remote -> playlistForm(state, null, remote) }) { row ->
+        playlistView(design, state, model::reload, { remote -> playlistForm(state, null, remote) },
+            { providerLogin() }) { row ->
             val options = buildList {
                 if (row.linked) add(R.string.refresh)
+                if (row.enabled) add(R.string.browse_titles)
+                if (row.xtream) add(R.string.browse_provider)
                 add(R.string.replace_url)
                 add(R.string.replace_file)
                 add(R.string.playlist_rename)
@@ -291,6 +294,8 @@ internal class Screens(
             AlertDialog.Builder(context).setTitle(row.name)
                 .setItems(options.map(::string).toTypedArray()) { _, position ->
                     when (options[position]) {
+                        R.string.browse_titles -> model.openPlaylist(row)
+                        R.string.browse_provider -> model.testProvider(saved = row)
                         R.string.playlist_rename -> playlistForm(state, row, null)
                         R.string.replace_url -> playlistForm(state, row, true)
                         R.string.replace_file -> playlistForm(state, row, false)
@@ -307,6 +312,78 @@ internal class Screens(
                         else -> model.changePlaylist(row, row.name, !row.enabled)
                     }
                 }.setNegativeButton(android.R.string.cancel, null).present()
+        }
+
+    private fun providerLogin() = with(ui) {
+        val server = input(R.string.xtream_server, URL_TYPE, 1024)
+        val user = input(R.string.username, limit = 256)
+        val password = input(R.string.password, SECRET, 256)
+        val body = column().apply {
+            setPadding(dp(20), dp(12), dp(20), dp(6))
+            stack(text(string(R.string.provider_login_help), 14), 0)
+            stack(server)
+            stack(user)
+            stack(password)
+        }
+        AlertDialog.Builder(context).setTitle(R.string.xtream).setView(scroll(body))
+            .setPositiveButton(R.string.test_provider, null)
+            .setNegativeButton(android.R.string.cancel, null).present()
+        val dialog = requireNotNull(activeDialog)
+        dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val origin = try { serverOrigin(server.text.toString()) }
+                catch (_: Exception) {
+                    server.error = string(R.string.invalid_server)
+                    return@setOnClickListener
+                }
+            val account = try { Xtream(origin, user.text.toString().trim(), password.text.toString()) }
+                catch (_: Exception) {
+                    password.error = string(R.string.credentials_error)
+                    return@setOnClickListener
+                }
+            password.text.clear()
+            user.text.clear()
+            dialog.dismiss()
+            model.testProvider(account)
+        }
+    }
+
+    fun connecting() = with(ui) {
+        scroll(column().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(brand())
+            stack(text(string(R.string.provider_loading)))
+            stack(button(string(android.R.string.cancel), click = model::providerBack))
+        })
+    }
+
+    fun provider(state: Screen.Provider, design: Design) =
+        providerView(design, state, model) { choice ->
+            val name = ui.input(R.string.playlist_name, limit = 48)
+            val suffix = if (choice.kind == Catalog.SEASON) " " + choice.display(context) else ""
+            val cleaned = choice.name.replace(Regex("""[^\p{L}\p{M}\p{N} ._'()-]"""), " ")
+                .dropWhile { !it.isLetterOrDigit() }.ifBlank { string(R.string.xtream) }
+            val suggested = cleaned.take(48 - suffix.length) + suffix
+            name.setText(suggested)
+            val warning = if (state.lists.origin == null) string(R.string.provider_local)
+                else context.getString(R.string.provider_shared, state.lists.origin)
+            AlertDialog.Builder(context)
+                .setTitle(if (choice.kind == Catalog.SEASON) R.string.import_season else R.string.import_category)
+                .setView(ui.scroll(ui.column().apply {
+                    setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(8))
+                    addView(ui.text(warning, 14))
+                    addView(name)
+                }))
+                .setPositiveButton(R.string.import_provider, null)
+                .setNegativeButton(android.R.string.cancel, null).present()
+            val dialog = requireNotNull(activeDialog)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = name.text.toString().trim()
+                if (playlistName.matches(value)) {
+                    dialog.dismiss()
+                    model.addSelection(choice, value)
+                } else name.error = string(R.string.invalid_name)
+            }
         }
 
     private fun destination(state: Screen.Playlists) = state.origin?.let {
@@ -402,7 +479,11 @@ internal class Screens(
         val base = context.resources.getStringArray(R.array.categories)
         val labels = if (local) base + string(R.string.history) else base
         val kinds = if (local) categories + "history" else categories
-        val heading = text(string(R.string.library), 18, true).apply { gravity = Gravity.CENTER }
+        val heading = text(state.playlistName ?: string(R.string.library), 18, true).apply {
+            gravity = Gravity.CENTER
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
         val searchBox = input(R.string.search_hint, limit = 120).apply {
             setText(filter.query)
             imeOptions = EditorInfo.IME_ACTION_SEARCH
@@ -415,7 +496,8 @@ internal class Screens(
         }
         val controls = column().apply {
             stack(row().apply {
-                addView(button(string(R.string.home)) { model.home() })
+                if (state.playlistName != null) addView(button(string(R.string.back)) { model.libraryBack() })
+                else addView(button(string(R.string.home)) { model.home() })
                 flex(heading)
                 if (local) addView(button(string(R.string.exit_local), click = model::exitLocal))
                 else addView(button(string(R.string.logout)) { confirmLogout() })

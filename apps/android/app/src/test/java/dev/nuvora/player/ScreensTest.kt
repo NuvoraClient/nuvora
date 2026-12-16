@@ -276,6 +276,54 @@ class ScreensTest {
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun tvHomeStartsOnResumeWithSidebarToTheLeft() = checkHome(true)
 
+    private fun checkProvider(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val screens = Screens(activity, model) {}
+            val lists = Screen.Playlists(member, "https://server.invalid", emptyList())
+            fun idle() = shadowOf(Looper.getMainLooper()).idle()
+            val root = screens.playlists(lists, Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            idle()
+            root.button("Xtream Codes").performClick()
+            idle()
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            val panel = dialog.window!!.decorView as ViewGroup
+            val inputs = panel.descendants.filterIsInstance<EditText>().toList()
+            assertEquals(3, inputs.size)
+            assertFalse(inputs.any { it.isSaveEnabled })
+            assertTrue(inputs.last().transformationMethod is android.text.method.PasswordTransformationMethod)
+            assertTrue(dialog.window!!.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0)
+            capture(panel, if (tv) "provider-login-tv" else "provider-login-phone")
+            inputs.first().setText("http://insecure.invalid")
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            assertNotNull(inputs.first().error)
+            screens.dismissDialog()
+            val show = Choice(Catalog.SHOW, "On the coast", "18")
+            val options = Choices(listOf(1,2,10).map { Choice(Catalog.SEASON, show.name, show.id, it) })
+            val screen = Screen.Provider(lists, show, options)
+            val view = screens.provider(screen, Design(activity)) as ViewGroup
+            activity.setContentView(view)
+            idle()
+            capture(view, if (tv) "seasons-tv" else "seasons-phone")
+            val list = view.descendants.filterIsInstance<ListView>().single()
+            list.performItemClick(list.getChildAt(1), 1, 1)
+            idle()
+            val confirm = ShadowAlertDialog.getLatestAlertDialog().window!!.decorView as ViewGroup
+            val text = confirm.descendants.filterIsInstance<TextView>().joinToString(" ") { it.text }
+            assertTrue(text.contains("On the coast Season 2"))
+            assertTrue(text.contains("https://server.invalid") && text.contains("password"))
+            screens.dismissDialog()
+        }
+    }
+
+    @Test @Config(qualifiers="w360dp-h720dp-port")
+    fun phoneProviderLoginAndSeasonReview() = checkProvider(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvProviderLoginAndSeasonReview() = checkProvider(true)
+
     private fun checkPlaylists(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

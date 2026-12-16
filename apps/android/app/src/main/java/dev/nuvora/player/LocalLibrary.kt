@@ -233,10 +233,16 @@ internal class LocalLibrary(
         Published(handle, result)
     }
 
-    private fun query(where: String, order: String, limit: Int, args: Array<String> = emptyArray()): Page {
+    private fun query(where: String, order: String, limit: Int, args: Array<String> = emptyArray(),
+                      scoped: Boolean = false): Page {
         val items = mutableListOf<Title>()
         var cursor = 0
-        val sql = "SELECT $FIELDS FROM media WHERE visible=1 AND $where ORDER BY $order LIMIT ${limit + 1}"
+        val source = if (!scoped) "media" else """(
+            SELECT m.id,m.visible,m.seconds,m.revision,m.favorite,m.watched,
+                i.title,i.category,i.kind,i.duration FROM playlist_items i
+                JOIN media m ON m.id=i.media JOIN playlists p ON p.id=i.playlist
+                WHERE p.id=? AND p.enabled=1)"""
+        val sql = "SELECT $FIELDS FROM $source WHERE visible=1 AND $where ORDER BY $order LIMIT ${limit + 1}"
         readableDatabase.rawQuery(sql, args).use { rows ->
             while (rows.moveToNext()) {
                 if (items.size == limit) return Page(items, cursor)
@@ -259,6 +265,7 @@ internal class LocalLibrary(
     override fun library(filter: Filter): Page {
         require(filter.query.length <= 120 && filter.after >= 0)
         val args = mutableListOf<String>()
+        filter.playlist?.let { args.add(it.toString()) }
         val clauses = mutableListOf<String>()
         val history = filter.kind == "history" || filter.kind == "continue"
         if (history) {
@@ -283,10 +290,17 @@ internal class LocalLibrary(
         if (filter.query.isNotBlank()) {
             val tokens = words.findAll(filter.query).joinToString(" ") { "\"${it.value}*\"" }
             if (tokens.isEmpty()) return Page(emptyList(), null)
-            clauses.add("id IN (SELECT docid FROM titles WHERE titles MATCH ?)")
-            args.add(tokens)
+            if (filter.playlist == null) {
+                clauses.add("id IN (SELECT docid FROM titles WHERE titles MATCH ?)")
+                args.add(tokens)
+            } else {
+                for (word in words.findAll(filter.query)) {
+                    clauses.add("instr(lower(title || ' ' || category),lower(?))>0")
+                    args.add(word.value)
+                }
+            }
         }
-        return query(clauses.joinToString(" AND "), if (history) "watched DESC" else "id", 50, args.toTypedArray())
+        return query(clauses.joinToString(" AND "), if (history) "watched DESC" else "id", 50, args.toTypedArray(), filter.playlist != null)
     }
 
     override fun stream(id: Int): Stream {

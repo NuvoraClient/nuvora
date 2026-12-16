@@ -33,3 +33,9 @@ Nuvora Server stores digests of live and spent refresh tokens. It revokes the af
 Use direct HTTPS sources you trust. Android rejects redirects and embedded user info. Keep tokens out of display names. The device fetches the provider document separately from Connect. A dedicated Keystore key protects its URL with AES-GCM, bound to the local library or the server origin and username, plus a changing content handle. Stale links are discarded on the next successful playlist listing. Sign-out alone retains encrypted links for that account on this device.
 
 The server receives the entire M3U in connected mode, including any credentials in media URLs or playlist metadata. It encrypts playable addresses and keeps searchable metadata readable. The remote playlist URL itself stays on Android unless it also appears inside the M3U. Disabling a source prevents new playback for titles with no other enabled source. It cannot revoke an address a player already received.
+
+### Xtream credentials
+
+The provider receives the username and password in HTTPS query parameters during connection testing and browsing. The playback path also contains both values. Keep request paths, queries and playback links out of logs, screenshots and support reports. Use a provider-specific password.
+
+Android saves the encrypted account and selection after import, using the same account and content binding as refresh links. In connected mode the server and devices authorized to play a title can recover the credentials from its playback URL. Use standalone mode if that access is inappropriate. Rotate exposed credentials at the provider.

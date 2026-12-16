@@ -69,7 +69,8 @@ class MainActivity : ComponentActivity() {
                 is Screen.Home -> if (model.standalone) model.exitLocal() else finish()
                 is Screen.Problem -> if (model.standalone) model.reload() else finish()
                 is Screen.Playlists, is Screen.Imported, is Screen.Devices -> model.reload()
-                is Screen.Library -> if (!model.previous()) model.home()
+                is Screen.Library -> model.libraryBack()
+                is Screen.Provider, is Screen.Connecting -> model.providerBack()
                 else -> finish()
             }
         }
@@ -108,6 +109,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Library -> state.member.theme
             is Screen.Devices -> state.member.theme
             is Screen.Playlists -> state.member.theme
+            is Screen.Provider -> state.lists.member.theme
             else -> "dark"
         })
         root.setBackgroundColor(design.background)
@@ -118,6 +120,8 @@ class MainActivity : ComponentActivity() {
             is Screen.Library -> screens.library(state, design)
             is Screen.Devices -> screens.devices(state, design)
             is Screen.Playlists -> screens.playlists(state, design)
+            is Screen.Provider -> screens.provider(state, design)
+            is Screen.Connecting -> screens.connecting()
             is Screen.Problem -> screens.problem(state.message)
             is Screen.Playing -> player(state, design)
             is Screen.Importing -> screens.importStatus(null, state.committed, state.named)

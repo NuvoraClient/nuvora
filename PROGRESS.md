@@ -234,8 +234,16 @@ The Shield fetched a synthetic HTTPS playlist in standalone mode and refreshed i
 
 The library endpoint supports filtering by playlist ID, with each source's own metadata and the viewer's shared playback state. All 43 repository tests and 32 PostgreSQL checks passed. Verified disabled sources, other accounts, search, favorites, identical streams in different categories and cursors. No schema migration was needed.
 
+## Phase 4 · Xtream Codes on Android
+
+Standalone and connected Android now test an HTTPS provider account, browse paged catalogs and import a live or movie category or one season as a named playlist. The device saves the account and selection encrypted after import. Playback URLs still carry credentials, so connected use requires a trusted server and devices. **Browse titles** searches one enabled source. **Browse provider** and **Refresh** use credentials saved on the importing device.
+
+All 44 repository tests, 32 PostgreSQL checks, 39 Android JVM tests and the separate HTTPS contract passed. The debug build passed lint with ten version warnings and zero errors. Reviewed phone and TV renders. Verified rejected and expired accounts, 51 movie categories, numeric season ordering, a malformed movie entry leaving the existing playlist intact, route-like credential values and playback links for live TV and episodes.
+
+The Shield played a synthetic Xtream movie from the local library, returned to the playlist, refreshed it and removed it. The connected playback, pairing and restoration checks passed again. Verified cleanup, matching SHA-256 hashes for the regular debug APK and a 1,199 ms cold launch. No third-party provider, physical phone or tablet was used. Radio, catch-up, real provider compatibility and large Xtream datasets still need work.
+
 ## Resume here
 
-1. Add Xtream Codes support with authorized fixtures, encrypted credentials and category browsing. Follow with XMLTV and Stalker/MAG. Track scheduled refresh, playlist reordering, per-source browsing and larger benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+1. Add XMLTV and gzip guide import, map channel identifiers to playlist entries and show current and upcoming programmes. Follow with Stalker/MAG. Track scheduled refresh, playlist reordering and larger benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
 2. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 3. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.

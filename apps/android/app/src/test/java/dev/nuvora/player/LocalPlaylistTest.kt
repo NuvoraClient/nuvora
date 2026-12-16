@@ -39,6 +39,17 @@ class LocalPlaylistTest {
         assertFalse(items.first().toString().contains("https"))
     }
 
+    @Test fun providerCredentialsCannotOverrideTheMediaRoute() {
+        val text = """
+            https://test.invalid/movie/live/series/42.mp4
+            https://test.invalid/live/series/movie/20.ts
+            https://test.invalid/series/movie/live/71.mp4
+        """.trimIndent()
+        val kinds = mutableListOf<String>()
+        parseLocalPlaylist(text.byteInputStream(), {}) { kinds.add(it.kind) }
+        assertEquals(listOf("vod", "live", "episode"), kinds)
+    }
+
     @Test fun rejectsOversizeInputHlsAndEmptyFiles() {
         for (text in listOf("", "not a playlist", "#EXTM3U\n#EXT-X-TARGETDURATION:5", "x".repeat(16385))) {
             assertThrows(InvalidPlaylist::class.java) {

@@ -134,9 +134,15 @@ class LocalLibraryTest {
             val hidden = local.playlists().single()
             local.publish(PlaylistTarget("Second"), one.replace("Northern Lights", "South").byteInputStream(), {}, {})
             assertEquals("South", local.home().favorites.single().title)
+            assertTrue(local.library(Filter(playlist = hidden.id)).items.isEmpty())
+            local.changePlaylist(hidden, hidden.name, true)
+            val second = local.playlists().first()
+            assertEquals("Northern Lights", local.home().favorites.single().title)
+            assertEquals("South", local.library(Filter("favorites", "South", playlist = second.id)).items.single().title)
+            local.changePlaylist(local.playlists().last(), hidden.name, false)
             assertEquals(8.0, local.home().featured!!.seconds, 0.001)
             assertThrows(ServerError::class.java) { local.changePlaylist(original, null, false) }
-            local.publish(PlaylistTarget(hidden.name, hidden), many(3).byteInputStream(), {}, {})
+            local.publish(PlaylistTarget(hidden.name, local.playlists().last()), many(3).byteInputStream(), {}, {})
             assertEquals(1, local.library(Filter()).items.size)
             val updated = local.playlists().last()
             assertNotEquals(hidden.handle, updated.handle)
@@ -172,6 +178,23 @@ class LocalLibraryTest {
             local.changePlaylist(quick, null, false)
             assertNull(local.home().featured)
         }
+    }
+
+    @Test fun xtreamCredentialsStayBoundToTheSelectedSource() {
+        val account = Xtream("https://fixture.invalid", "viewer", "fixture-password")
+        val item = Choice(Catalog.MOVIES, "Cinema", "1")
+        val store = PlaylistLinks(app, null, "local") { secret }
+        val row = Playlist(1, "Cinema", true, 1, "version-one", 5)
+        store.save(row.handle, account.serialized(item), xtream = true)
+        val listed = store.list(listOf(row)).single()
+        assertTrue(listed.xtream)
+        assertFalse(listed.toString().contains("fixture-password"))
+        assertFalse(account.toString().contains("fixture-password"))
+        assertEquals(item, Xtream.restore(store.read(row.handle)).second)
+        assertFalse(store.list(listOf(row.copy(handle = "new-version"))).single().linked)
+        assertThrows(IllegalArgumentException::class.java) { store.read(row.handle) }
+        assertThrows(IllegalArgumentException::class.java) { Xtream("http://bad.invalid", "user", "password") }
+        assertThrows(IllegalArgumentException::class.java) { Xtream("https://bad.invalid", "..", "password") }
     }
 
     @Test fun remoteLinksAreEncryptedAndBoundToTheDeviceLibrary() {

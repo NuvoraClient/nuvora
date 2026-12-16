@@ -14,6 +14,7 @@ internal class PlaylistTooLarge : Exception()
 
 private val attributes = Regex("""(?:^|\s)([\w-]+)="([^"]*)"""")
 private val seconds = Regex("""\d+(?:\.\d+)?""")
+private val mediaRoute = Regex("/(series|live|movie)/", RegexOption.IGNORE_CASE)
 private val movie = Regex("""\.(mp4|mkv|webm|mov|avi)$""", RegexOption.IGNORE_CASE)
 private class Metadata(val title: String, val tags: Map<String, String>, val duration: Double)
 
@@ -37,13 +38,15 @@ private fun metadata(line: String): Metadata? {
 private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
     val url = try { playbackUrl(line) } catch (_: UnsupportedStream) { return null }
     val uri = URI(url)
-    val path = uri.path.lowercase()
+    val path = uri.rawPath
+    // Later segments may be a provider username or password.
+    val route = mediaRoute.find(path)?.groupValues?.get(1)?.lowercase()
     val duration = info?.duration ?: 0.0
     val kind = when {
         info?.tags?.get("radio") == "true" -> "radio"
-        "/series/" in path -> "episode"
-        "/live/" in path -> "live"
-        duration > 0 || "/movie/" in path || movie.containsMatchIn(path) -> "vod"
+        route == "series" -> "episode"
+        route == "live" -> "live"
+        route == "movie" || duration > 0 || movie.containsMatchIn(path) -> "vod"
         else -> "live"
     }
     val runtime = duration.toInt().takeIf { it in 1..31536000 && kind in listOf("vod", "episode") }

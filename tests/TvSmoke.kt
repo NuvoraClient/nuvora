@@ -155,6 +155,7 @@ class TvSmoke : Instrumentation() {
             await("disabled source") { linked()?.enabled == false }
             ui { model.changePlaylist(requireNotNull(linked()), null, false) }
             await("removed source") { (model.screen.value as? Screen.Playlists)?.rows?.size == 1 }
+            xtream()
         }
         key(KeyEvent.KEYCODE_BACK)
         await("shared playback survives playlist changes") {
@@ -163,6 +164,50 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_BACK)
         await("exit to welcome") { model.screen.value is Screen.Welcome }
         check(SessionStore(targetContext).restore() == null)
+    }
+
+    private fun xtream() {
+        val origin = "https://127.0.0.1:${args.getString("port")}"
+        ui { model.testProvider(Xtream(origin, "test user", "sample+pass&key")) }
+        await("provider connection") {
+            model.screen.value is Screen.Provider && (activity.currentFocus as? ListView)?.count == 3
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("movie categories") {
+            (model.screen.value as? Screen.Provider)?.parent?.kind == Catalog.MOVIES &&
+                (activity.currentFocus as? ListView)?.count == 50
+        }
+        val category = (model.screen.value as Screen.Provider).options.rows.first()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("provider import review") { !activity.hasWindowFocus() }
+        key(KeyEvent.KEYCODE_BACK)
+        await("review cancelled") { activity.hasWindowFocus() }
+        ui { model.addSelection(category, "Films") }
+        await("provider source saved") {
+            (model.screen.value as? Screen.Playlists)?.rows?.firstOrNull()?.xtream == true
+        }
+        val saved = (model.screen.value as Screen.Playlists).rows.first()
+        ui { model.openPlaylist(saved) }
+        await("browse movie source") {
+            (model.screen.value as? Screen.Library)?.page?.items?.singleOrNull()?.title == "Demo film" &&
+                activity.currentFocus is ListView
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("provider title actions") { !activity.hasWindowFocus() }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        frames("Xtream movie playback")
+        key(KeyEvent.KEYCODE_BACK)
+        await("return to movie source") { (model.screen.value as? Screen.Library)?.filter?.playlist == saved.id }
+        key(KeyEvent.KEYCODE_BACK)
+        await("provider list restored") { model.screen.value is Screen.Playlists }
+        ui { model.publishPlaylist(PlaylistTarget(saved.name, saved)) }
+        await("provider refresh") {
+            (model.screen.value as? Screen.Playlists)?.rows?.firstOrNull()?.revision == saved.revision + 1
+        }
+        val updated = (model.screen.value as Screen.Playlists).rows.first()
+        ui { model.changePlaylist(updated, null, false) }
+        await("provider removed") { (model.screen.value as? Screen.Playlists)?.rows?.size == 1 }
     }
 
     private fun pair() {

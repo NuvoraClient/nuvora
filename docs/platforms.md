@@ -49,6 +49,8 @@ The harness starts a temporary HTTPS server on loopback with two disposable acco
 
 The standalone phases supply a synthetic document stream directly to the import handler, keeping device files private. They verify favorites, playback and resume across a process restart with no requests to the fixture account API. A second synthetic source exercises HTTPS import, Keystore-backed refresh after restart, disable and removal while preserving the original favorite and checkpoint. The JVM test simulates Android document selection. Check the physical system picker separately.
 
+The standalone Xtream check supplies synthetic credentials directly, navigates movie categories with D-pad events, cancels the review, imports via the model, plays a movie, returns to its playlist, refreshes and removes it. The separate HTTPS contract checks rejection, expiration, category paging, an invalid movie extension, live and episode links and season selection. Verify provider compatibility with an authorized account separately. Never include a real account in a test fixture.
+
 The Shield check used 640×360 H.264 at 24 fps. Each successful playback assertion requires at least 24 rendered frames. The HLS playlist is finite. The test enters synthetic text directly, sends D-pad events through Android and routes media keys to Nuvora Player. It restarts the process after expiring the access token, then checks session renewal and opens Continue watching. A simulated HTTP 404 during **Play from beginning** must preserve both seconds and revision. The test restores the movie, restarts it successfully, then verifies code issuance, cancellation and logout. Verify the physical remote and on-screen keyboard entry separately.
 
 ## Apple

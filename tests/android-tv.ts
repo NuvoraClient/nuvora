@@ -11,6 +11,7 @@ import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
 import { androidTLS } from "./android-tls.ts";
+import { xtreamFixture } from "./xtream-fixture.ts";
 
 const serial = process.env.ANDROID_SERIAL;
 assert.ok(serial, "Set ANDROID_SERIAL to the authorized test TV");
@@ -181,6 +182,8 @@ try {
   const server = createServer(
     { cert: await readFile(cert), key: await readFile(key) },
     (req, res) => {
+      if (xtreamFixture(req, res)) return;
+      if (req.url === "/movie/test%20user/sample%2Bpass%26key/42.mp4") req.url = "/movie.mp4";
       if (req.url?.startsWith("/api/")) apiRequests++;
       if (req.url === "/source.m3u?token=fixture") {
         if (req.headers.cookie || req.headers["x-nuvora"]) res.writeHead(403).end();

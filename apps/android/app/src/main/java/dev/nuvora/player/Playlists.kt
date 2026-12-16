@@ -13,7 +13,7 @@ import javax.crypto.SecretKey
 import javax.net.ssl.HttpsURLConnection
 
 data class Playlist(val id: Int, val name: String, val enabled: Boolean, val revision: Int,
-                    val handle: String, val entries: Int, val linked: Boolean = false)
+                    val handle: String, val entries: Int, val linked: Boolean = false, val xtream: Boolean = false)
 data class PlaylistTarget(val name: String, val previous: Playlist? = null)
 data class Published(val handle: String, val result: ImportSummary)
 
@@ -31,20 +31,26 @@ internal class PlaylistLinks(context: Context, origin: String?, member: String,
     fun list(rows: List<Playlist>): List<Playlist> {
         val stale = prefs.all.keys - rows.map { it.handle }.toSet()
         if (stale.isNotEmpty()) prefs.edit { stale.forEach { remove(it) } }
-        return rows.map { it.copy(linked = prefs.contains(it.handle)) }
+        return rows.map {
+            val value = prefs.getString(it.handle, null)
+            it.copy(linked = value != null, xtream = value?.startsWith("xc:") == true)
+        }
     }
 
     private fun binding(handle: String) = digest + handle.toByteArray()
 
     @Suppress("UseKtx") // An unsuccessful commit must be reported.
-    fun save(handle: String, value: String) {
-        val encrypted = Envelope.encrypt(key(), value.toByteArray(), binding(handle))
-        check(prefs.edit().putString(handle, Base64.encodeToString(encrypted, Base64.NO_WRAP)).commit())
+    fun save(handle: String, value: String, xtream: Boolean = false) {
+        val prefix = if (xtream) "xc:" else ""
+        val encrypted = Envelope.encrypt(key(), value.toByteArray(), binding(prefix + handle))
+        check(prefs.edit().putString(handle, prefix + Base64.encodeToString(encrypted, Base64.NO_WRAP)).commit())
     }
 
     fun read(handle: String): String {
-        val bytes = Base64.decode(requireNotNull(prefs.getString(handle, null)), Base64.NO_WRAP)
-        return String(Envelope.decrypt(key(), bytes, binding(handle)), Charsets.UTF_8)
+        val value = requireNotNull(prefs.getString(handle, null))
+        val prefix = if (value.startsWith("xc:")) "xc:" else ""
+        val bytes = Base64.decode(value.removePrefix(prefix), Base64.NO_WRAP)
+        return String(Envelope.decrypt(key(), bytes, binding(prefix + handle)), Charsets.UTF_8)
     }
 }
 
@@ -71,6 +77,7 @@ internal fun <T> downloadPlaylist(value: String, use: (InputStream) -> T): T {
             override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
                 val count = super.read(bytes, offset, length)
                 if (count > 0) received += count
+                if (received > 512L * 1024 * 1024) throw PlaylistTooLarge()
                 if (count == -1 && expected >= 0 && received != expected) throw IOException("Incomplete playlist")
                 return count
             }

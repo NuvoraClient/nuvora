@@ -9,6 +9,7 @@ import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
 import { androidTLS } from "./android-tls.ts";
+import { xtreamFixture } from "./xtream-fixture.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "nuvora-android-"));
 const db = await connect();
@@ -56,6 +57,7 @@ try {
   const server = createServer(
     { key: await readFile(key), cert: await readFile(cert) },
     (req, res) => {
+      if (xtreamFixture(req, res)) return;
       // Android may default empty writes to an unsupported form content type.
       if (
         req.url?.startsWith("/api/") &&

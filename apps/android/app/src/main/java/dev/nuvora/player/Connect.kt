@@ -66,7 +66,8 @@ data class Shelves(val ongoing: List<Title>, val favorites: List<Title>, val rec
                    val history: List<Title> = emptyList()) {
     val featured get() = ongoing.firstOrNull() ?: recent.firstOrNull()
 }
-data class Filter(val kind: String = "", val query: String = "", val after: Int = 0)
+data class Filter(val kind: String = "", val query: String = "", val after: Int = 0,
+                  val playlist: Int? = null)
 data class Position(val seconds: Double, val revision: Int)
 class Stream(val url: String, val position: Position, val playbackId: Int? = null)
 
@@ -354,7 +355,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         require(filter.query.length <= 120 && filter.after >= 0)
         val query = URLEncoder.encode(filter.query, "UTF-8")
         val category = if (filter.kind.isEmpty()) "" else "&kind=" + URLEncoder.encode(filter.kind, "UTF-8")
-        val json = call("library?after=${filter.after}&q=$query$category")
+        val playlist = filter.playlist?.let { "&playlist=$it" }.orEmpty()
+        val json = call("library?after=${filter.after}&q=$query$category$playlist")
         val items = json.getJSONArray("items").titles(50)
 
         val next = if (json.isNull("next")) null else json.getInt("next")

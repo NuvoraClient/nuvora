@@ -26,6 +26,16 @@ From Home open **Playlists**. Choose **Add file** or **Add URL**, enter a displa
 
 Select a playlist to rename it, disable or enable it, refresh a saved URL, replace its contents from a file or URL, or remove it. On another device use **Replace from URL** to supply the address again. Refresh is manual. Unsupported entries are skipped, so a replacement keeps only the accepted entries. Matching media URLs share favorites and progress. Removing a title from its final playlist deletes that data. Use **Disable** to hide titles temporarily.
 
+Use **Browse titles** on any enabled playlist to search within it. Back from its first page returns to Playlists.
+
+### Xtream Codes on Android
+
+1. Open **Playlists → Xtream Codes**. Enter the provider’s HTTPS origin (for example, `https://media.example:8443`), username and password. Choose **Test connection**. Omit paths and query strings.
+2. Choose a live TV or movie category. For **TV series**, choose a category, series and season. Review the destination, name the playlist and choose **Import**.
+3. On the importing device, open the saved playlist and choose **Refresh** to update that selection or **Browse provider** to add another one. Testing alone does not save credentials.
+
+**Connected imports send playback links containing your provider username and password to Nuvora Server.** Only use a trusted server and devices. Choose the local library to keep the import on this device.
+
 ### Connected Android
 
 Update the server before connecting the Android client. After sign-in, Home shows recent imports, favorites and saved playback. On TV, press Left from Play to reach the sidebar. On a phone, use the bottom tabs. Select the account name to change appearance, import an authorized playlist or sign out. Back from the first Library page returns to Home.

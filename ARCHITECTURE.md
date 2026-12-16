@@ -123,3 +123,9 @@ Server migration 13 separates per-playlist metadata from a member's canonical st
 Android SQLite schema 2 upgrades existing titles in place. Quick imports retain committed batches. Named imports and replacements use a single outer transaction with bounded inner batches. A failed parse or cancelled read rolls the transaction back. The parser skips unsupported records in an otherwise valid document. A successful replacement treats the accepted URLs as the complete membership. Removing the last membership deletes the media row and its search index entry. Playback and browsing check visibility.
 
 Android fetches remote documents directly with redirects disabled. The connected adapter streams the response into a private server upload, then publishes it after EOF. Android stores refresh links under a dedicated Keystore key, separate from media and account keys. Updating contents rotates the handle. Rename and visibility changes keep it. File refresh uses a new document selection.
+
+## Xtream Codes on Android
+
+The adapter uses the [Xtream-compatible player endpoints](https://xtreamcode.codes/guides/xtream-api-endpoints/) at the supplied HTTPS origin. It checks account status and expiration before browsing or refreshing. Android reads provider JSON incrementally, keeps up to 50 choices per page and sorts season numbers numerically. Paging reads the provider response again. No full catalog is cached.
+
+One live or movie category or series season becomes a named playlist. The adapter validates identifiers and extensions and streams generated M3U entries directly into the local transaction or connected upload. It ignores alternate hosts and direct links from the response. The first media route identifies the content type even when credentials contain words like `series`. Live entries use the EPG channel ID when available. The encrypted refresh record includes the account and selection, with a separate authenticated prefix for Xtream data.

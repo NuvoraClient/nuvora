@@ -24,12 +24,18 @@ sealed interface Screen {
     data class Problem(val message: Int) : Screen
     data class Home(val member: Member, val shelves: Shelves, val origin: String?) : Screen
     data class Library(
-        val member: Member, val page: Page, val filter: Filter, val pageNumber: Int, val origin: String?
+        val member: Member, val page: Page, val filter: Filter, val pageNumber: Int, val origin: String?,
+        val playlistName: String? = null
     ) : Screen
     data class Playlists(
         val member: Member, val origin: String?, val rows: List<Playlist>,
         val focusId: Int? = null, val result: ImportSummary? = null, val notice: Int? = null
     ) : Screen
+    data class Provider(
+        val lists: Playlists, val parent: Choice?, val options: Choices,
+        val page: Int = 0, val previous: Provider? = null, val focus: Int = 0, val notice: Int? = null
+    ) : Screen
+    class Connecting(val back: Screen) : Screen
     data class Devices(
         val member: Member, val rows: List<Device>, val notice: Int? = null, val focusId: Int? = null
     ) : Screen
@@ -79,6 +85,8 @@ class LibraryModel @JvmOverloads constructor(
     var homeFocus: String? = null
     var homeOffset = 0
     var focusSearch = false
+    private var provider: Xtream? = null
+    private var scopedList: Playlist? = null
     private var filter = Filter()
     private val cursors = mutableListOf<Int>()
     var selection = 0
@@ -104,6 +112,8 @@ class LibraryModel @JvmOverloads constructor(
 
     private fun reset() {
         activeStream = null
+        provider = null
+        scopedList = null
         source = null
         atHome = true
         homeFocus = null
@@ -138,6 +148,8 @@ class LibraryModel @JvmOverloads constructor(
             return
         }
         val message = when {
+            error is ProviderDenied -> R.string.provider_denied
+            error is ProviderExpired -> R.string.provider_expired
             error is InvalidPlaylist -> R.string.invalid_playlist
             error is PlaylistTooLarge -> R.string.too_large
             (state.value as? Screen.Importing)?.named == true && error !is ServerError -> R.string.source_failed
@@ -255,16 +267,18 @@ class LibraryModel @JvmOverloads constructor(
 
     private suspend fun load(api: LibrarySource): Screen {
         val request = filter
+        val scope = scopedList?.name
         val number = cursors.size + 1
         val home = atHome
         return withContext(io) {
             val member = api.me()
             if (home) Screen.Home(member, api.home(), api.origin)
-            else Screen.Library(member, api.library(request), request, number, api.origin)
+            else Screen.Library(member, api.library(request), request, number, api.origin, scope)
         }
     }
 
     fun home() {
+        scopedList = null
         atHome = true
         focusSearch = false
         reload()
@@ -318,6 +332,7 @@ class LibraryModel @JvmOverloads constructor(
                     }) { ensureActive() }
                 }
             }
+            scopedList = null
             filter = Filter()
             cursors.clear()
             resetFocus()
@@ -351,7 +366,100 @@ class LibraryModel @JvmOverloads constructor(
         }
     }
 
-    fun playlists() = managePlaylists(null)
+    fun playlists() {
+        provider = null
+        managePlaylists(null)
+    }
+
+    fun openPlaylist(row: Playlist) {
+        if (!row.enabled || (state.value as? Screen.Playlists)?.rows?.contains(row) != true) return
+        scopedList = row
+        search("", "")
+    }
+
+    fun libraryBack() {
+        if (previous()) return
+        val row = scopedList ?: return home()
+        scopedList = null
+        atHome = true
+        managePlaylists(row.id)
+    }
+
+    private fun providerRequest(back: Screen, load: suspend () -> Screen) {
+        runAction(Screen.Connecting(back)) {
+            try {
+                load()
+            } catch (e: Exception) {
+                if (e is CancellationException || e is ServerError || e is SessionStorageError) throw e
+                val notice = when (e) {
+                    is ProviderExpired -> R.string.provider_expired
+                    is ProviderDenied -> R.string.provider_denied
+                    else -> R.string.provider_error
+                }
+                when (back) {
+                    is Screen.Provider -> back.copy(notice = notice)
+                    is Screen.Playlists -> back.copy(notice = notice, result = null)
+                    else -> throw e
+                }
+            }
+        }
+    }
+
+    internal fun testProvider(account: Xtream? = null, saved: Playlist? = null) {
+        val lists = state.value as? Screen.Playlists ?: return
+        val api = source ?: return
+        if (saved != null && (!saved.xtream || saved !in lists.rows)) return
+        providerRequest(lists) {
+            val connected = withContext(io) {
+                val member = api.me()
+                if (!member.canImport) throw ServerError(403)
+                val xtream = account ?: Xtream.restore(links(api, member).read(requireNotNull(saved).handle)).first
+                xtream.test()
+                xtream
+            }
+            provider = connected
+            val app = getApplication<Application>()
+            Screen.Provider(lists, null, Choices(listOf(
+                Choice(Catalog.LIVE, app.getString(R.string.live_tv)),
+                Choice(Catalog.MOVIES, app.getString(R.string.movies)),
+                Choice(Catalog.SERIES, app.getString(R.string.tv_series))
+            )))
+        }
+    }
+
+    fun browseProvider(item: Choice, page: Int = 0) {
+        val current = state.value as? Screen.Provider ?: return
+        val account = provider ?: return
+        val paging = item == current.parent
+        if (!paging && item !in current.options.rows) return
+        val focus = current.options.rows.indexOf(item).coerceAtLeast(0)
+        val back = if (paging) current else current.copy(focus = focus, notice = null)
+        providerRequest(back) {
+            val options = withContext(io) { account.browse(item, page) { ensureActive() } }
+            Screen.Provider(current.lists, item, options, page, if (paging) current.previous else back)
+        }
+    }
+
+    fun providerBack() {
+        when (val current = state.value) {
+            is Screen.Connecting -> {
+                action?.cancel()
+                state.value = current.back
+            }
+            is Screen.Provider -> {
+                if (current.previous == null) playlists() else state.value = current.previous
+            }
+            else -> Unit
+        }
+    }
+
+    fun addSelection(choice: Choice, name: String) {
+        val current = state.value as? Screen.Provider ?: return
+        val account = provider ?: return
+        if (!choice.importable || choice !in current.options.rows || !playlistName.matches(name)) return
+        provider = null
+        importSource(PlaylistTarget(name), null, null, account to choice)
+    }
 
     fun changePlaylist(row: Playlist, name: String?, enabled: Boolean) {
         if ((state.value as? Screen.Playlists)?.rows?.contains(row) != true) return
@@ -365,6 +473,12 @@ class LibraryModel @JvmOverloads constructor(
         val shown = state.value as? Screen.Playlists ?: return
         val row = target.previous
         if (row != null && !shown.rows.contains(row)) return
+        importSource(target, url, file, null)
+    }
+
+    private fun importSource(target: PlaylistTarget, url: String?, file: (() -> InputStream?)?,
+                             selected: Pair<Xtream, Choice>?) {
+        val row = target.previous
         managePlaylists(row?.id, importing = true) { api, links ->
             val job = kotlinx.coroutines.currentCoroutineContext()
             fun publish(input: InputStream) = api.publish(target, input, { count ->
@@ -373,10 +487,21 @@ class LibraryModel @JvmOverloads constructor(
                     if (current is Screen.Importing) state.compareAndSet(current, current.copy(committed = count))
                 }
             }) { job.ensureActive() }
-            val result = if (file != null) requireNotNull(file()).use(::publish) else {
-                val link = url ?: links.read(requireNotNull(row).handle)
-                downloadPlaylist(link, ::publish).also { links.save(it.handle, link) }
+            val result = when {
+                file != null -> requireNotNull(file()).use(::publish)
+                selected != null || (row?.xtream == true && url == null) -> {
+                    val (account, choice) = selected ?: Xtream.restore(links.read(requireNotNull(row).handle))
+                    if (selected == null) account.test()
+                    account.playlist(choice, { job.ensureActive() }, ::publish).also {
+                        links.save(it.handle, account.serialized(choice), xtream = true)
+                    }
+                }
+                else -> {
+                    val link = url ?: links.read(requireNotNull(row).handle)
+                    downloadPlaylist(link, ::publish).also { links.save(it.handle, link) }
+                }
             }
+
             result.result
         }
     }
@@ -391,7 +516,7 @@ class LibraryModel @JvmOverloads constructor(
         atHome = false
         focusSearch = focusField
         cursors.clear()
-        filter = Filter(kind, query.trim())
+        filter = Filter(kind, query.trim(), playlist = scopedList?.id)
         resetFocus()
         reload()
     }
@@ -571,7 +696,7 @@ class LibraryModel @JvmOverloads constructor(
         val visible = state.value
         if (checking) return
         if (visible !is Screen.Home && visible !is Screen.Library && visible !is Screen.Playing &&
-            visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
+            visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream
         val playbackId = stream?.playbackId
         checking = true
@@ -591,6 +716,10 @@ class LibraryModel @JvmOverloads constructor(
                     is Screen.Home -> visible.copy(member = current)
                     is Screen.Library -> visible.copy(member = current)
                     is Screen.Devices -> visible.copy(member = current)
+                    is Screen.Provider -> if (current.canImport) visible else {
+                        provider = null
+                        Screen.Problem(R.string.denied)
+                    }
                     is Screen.Playlists -> if (current.canImport) visible.copy(member = current)
                         else Screen.Problem(R.string.denied)
                     else -> visible

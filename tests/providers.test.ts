@@ -3,7 +3,7 @@ import { Readable } from "node:stream";
 import test from "node:test";
 import { inspectCatalog, manifest, supports } from "../packages/addons/manifest.ts";
 import { parsePlaylist } from "../packages/iptv/m3u.ts";
-import { identity } from "../packages/metadata/classify.ts";
+import { classify, identity } from "../packages/metadata/classify.ts";
 
 const addon = manifest.parse({
   id: "test.nuvora",
@@ -30,6 +30,11 @@ test("malformed metadata is isolated and provider IDs remain scoped", () => {
     inspectCatalog(addon, { metas: [title, title, local, null, { ...title, type: "unknown" }] }),
     { accepted: 2, duplicates: 1, rejected: 2 },
   );
+});
+test("provider credentials cannot override the media route", () => {
+  assert.equal(classify("/movie/live/series/42.mp4"), "vod");
+  assert.equal(classify("/live/series/movie/20.ts"), "live");
+  assert.equal(classify("/series/movie/live/71.mp4"), "episode");
 });
 test("invalid metadata cannot poison valid neighbors in an import batch", async () => {
   const data = Buffer.from(

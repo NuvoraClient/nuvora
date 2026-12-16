@@ -2,9 +2,11 @@ import type { MediaKind } from "../../core/media.ts";
 
 export function classify(path: string, radio = false, duration = 0): MediaKind {
   if (radio) return "radio";
-  if (/\/series\//i.test(path)) return "episode";
-  if (/\/live\//i.test(path)) return "live";
-  if (duration > 0 || /\/movie\/|\.(mp4|mkv|webm|mov|avi)$/i.test(path)) return "vod";
+  // Later segments can contain credentials that look like another media type.
+  const route = /\/(series|live|movie)\//i.exec(path)?.[1]?.toLowerCase();
+  if (route === "series") return "episode";
+  if (route === "live") return "live";
+  if (route === "movie" || duration > 0 || /\.(mp4|mkv|webm|mov|avi)$/i.test(path)) return "vod";
   return "live";
 }
 
