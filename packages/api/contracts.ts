@@ -17,6 +17,7 @@ export const position = z.strictObject({
   revision: z.int().nonnegative().max(2147483646),
 });
 export const id = z.strictObject({ id: z.int().positive().max(2147483647) });
+export const memberDevice = id.extend({ device: id.shape.id });
 export const filters = z.strictObject({
   kind: z.enum(["live", "vod", "radio", "episode", "favorites", "continue"]).optional(),
   q: z.string().max(120).optional(),

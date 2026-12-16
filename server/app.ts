@@ -163,7 +163,7 @@ export async function createApp(
   app.get("/api/devices", async (req) => {
     const user = await current(req);
     return db.query(
-      "SELECT id,device,started,digest=$1 AS current FROM sessions WHERE account=$2 AND expires>now() ORDER BY started DESC",
+      "SELECT id,device,started,expires,digest=$1 AS current FROM sessions WHERE account=$2 AND expires>now() ORDER BY started DESC",
       [session(req), user.id],
     );
   });
@@ -176,6 +176,38 @@ export async function createApp(
     if (!rows.length) throw new Failure(404, "Device unavailable");
     return reply.code(204).send();
   });
+  app.get("/api/users/:id/devices", { schema: { params } }, async (req) => {
+    await current(req, true);
+    const id = itemId(req);
+    if (!(await db.query("SELECT id FROM accounts WHERE id=$1 AND NOT admin", [id])).length)
+      throw new Failure(404, "User not found");
+    return db.query(
+      "SELECT id,device,started,expires FROM sessions WHERE account=$1 AND expires>now() ORDER BY started DESC,id DESC",
+      [id],
+    );
+  });
+  app.delete(
+    "/api/users/:id/devices/:device",
+    { schema: { params: contract.schema(contract.memberDevice) } },
+    async (req, reply) => {
+      const actor = await current(req, true);
+      const { id, device } = contract.memberDevice.parse(req.params);
+      await db.transaction(async (q) => {
+        const removed = await q(
+          `DELETE FROM sessions s USING accounts a WHERE s.account=a.id AND NOT a.admin
+           AND s.account=$1 AND s.id=$2 AND s.expires>now() RETURNING s.id`,
+          [id, device],
+        );
+        if (!removed.length) throw new Failure(404, "Device unavailable");
+        await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
+          actor.id,
+          JSON.stringify({ action: "device_revoked", device }),
+          id,
+        ]);
+      });
+      return reply.code(204).send();
+    },
+  );
   app.post("/api/logout", async (req, reply) => {
     await devices.logout(req, reply);
     return reply.code(204).send();

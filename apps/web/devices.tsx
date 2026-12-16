@@ -7,87 +7,156 @@ interface Device {
   id: number;
   device: string;
   started: string;
-  current: boolean;
+  expires: string;
+  current?: boolean;
 }
-export function Devices() {
-  const modal = useRef<HTMLDialogElement>(null);
-  const [devices, setDevices] = useState<Device[]>([]);
+
+function PairCode() {
   const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     if (!code) return;
     const timer = setTimeout(() => setCode(""), 120000);
     return () => clearTimeout(timer);
   }, [code]);
-  async function open() {
-    setError("");
-    setDevices([]);
-    modal.current?.showModal();
-    try {
-      setDevices(await api<Device[]>("devices"));
-    } catch (e) {
-      setError(message(e));
-    }
-  }
   return (
     <>
-      <button aria-label="Devices" title="Devices" type="button" onClick={open}>
+      <p>Enter the code on your other device to sign in to this account. Keep it private.</p>
+      {code ? (
+        <>
+          <output>{code}</output>
+          <p>Valid once for two minutes.</p>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="primary"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError("");
+            try {
+              setCode((await api<{ code: string }>("pairing", "POST")).code);
+            } catch (e) {
+              setError(message(e));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? "Creating code…" : "Pair a device"}
+        </button>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+
+function DeviceList({ member, reload }: { member?: Account; reload: () => void }) {
+  const path = member ? `users/${member.id}/devices` : "devices";
+  const [devices, setDevices] = useState<Device[]>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState<number>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setError("");
+    setDevices(undefined);
+    api<Device[]>(path, "GET", undefined, signal)
+      .then((rows) => {
+        if (!signal.aborted) setDevices(rows);
+      })
+      .catch((e) => {
+        if (!signal.aborted) setError(message(e));
+      });
+    return () => controller.abort();
+  }, [path]);
+
+  async function revoke(d: Device) {
+    const who = member ? member.username : "your account";
+    if (
+      !confirm(
+        `Sign out ${who} on device #${d.id}? Any unused pairing code from this device will stop working.`,
+      )
+    )
+      return;
+    setBusy(d.id);
+    setError("");
+    try {
+      await api(`${path}/${d.id}`, "DELETE");
+      setDevices((rows) => rows?.filter((row) => row.id !== d.id));
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  return (
+    <>
+      {error && (
+        <p role="alert">
+          {error}{" "}
+          <button type="button" onClick={reload}>
+            Reload devices
+          </button>
+        </p>
+      )}
+      {!devices && !error && <p role="status">Loading devices…</p>}
+      {devices?.length === 0 && <p role="status">No active devices.</p>}
+      {devices?.map((d) => (
+        <div key={d.id} className="user">
+          <div className="device-info">
+            <strong>Device #{d.id}</strong>
+            <small>{d.device}</small>
+            <span>Signed in {new Date(d.started).toLocaleString()}</span>
+            <span>Expires {new Date(d.expires).toLocaleString()}</span>
+          </div>
+          {d.current ? (
+            <strong>This device</strong>
+          ) : (
+            <button type="button" disabled={busy !== undefined} onClick={() => void revoke(d)}>
+              {busy === d.id ? "Revoking…" : "Revoke"}
+            </button>
+          )}
+        </div>
+      ))}
+    </>
+  );
+}
+
+export function Devices({ member }: { member?: Account }) {
+  const modal = useRef<HTMLDialogElement>(null);
+  const [version, setVersion] = useState(0);
+  const [open, setOpen] = useState(false);
+  const label = member ? `Devices for ${member.username}` : "Devices";
+  const title = member ? label : "Nuvora Connect";
+  return (
+    <>
+      <button
+        aria-label={label}
+        title={label}
+        type="button"
+        onClick={() => {
+          setOpen(true);
+          modal.current?.showModal();
+        }}
+      >
         <MonitorSmartphone />
+        {member && "Devices"}
       </button>
-      <dialog ref={modal} onClose={() => setCode("")} aria-label="Nuvora Connect">
+      <dialog ref={modal} onClose={() => setOpen(false)} aria-label={title}>
         <div className="bar">
-          <h2>Nuvora Connect</h2>
+          <h2>{title}</h2>
           <button type="button" aria-label="Close" onClick={() => modal.current?.close()}>
             <X />
           </button>
         </div>
-        <p>Enter the code on your other device to sign in to this account. Keep it private.</p>
-        {code ? (
-          <>
-            <output>{code}</output>
-            <p>Valid once for two minutes.</p>
-          </>
-        ) : (
-          <button
-            type="button"
-            className="primary"
-            onClick={async () => {
-              try {
-                setCode((await api<{ code: string }>("pairing", "POST")).code);
-              } catch (e) {
-                setError(message(e));
-              }
-            }}
-          >
-            Pair a device
-          </button>
+        {open && !member && <PairCode />}
+        {open && (
+          <DeviceList member={member} key={version} reload={() => setVersion((n) => n + 1)} />
         )}
-        {error && <p role="alert">{error}</p>}
-        {!devices.length && !error && <p role="status">Loading devices…</p>}
-        {devices.map((d) => (
-          <div key={d.id} className="user">
-            <small>{d.device}</small>
-            <span>{new Date(d.started).toLocaleString()}</span>
-            {d.current ? (
-              <strong>This device</strong>
-            ) : (
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!confirm("Sign this device out?")) return;
-                  try {
-                    await api(`devices/${d.id}`, "DELETE");
-                    setDevices((all) => all.filter((row) => row.id !== d.id));
-                  } catch (e) {
-                    setError(message(e));
-                  }
-                }}
-              >
-                Revoke
-              </button>
-            )}
-          </div>
-        ))}
       </dialog>
     </>
   );

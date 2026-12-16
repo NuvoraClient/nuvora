@@ -258,12 +258,42 @@ try {
   await first.getByLabel("Password", { exact: true }).fill(nextPassword);
   await first.getByRole("button", { name: "Sign in", exact: true }).click();
   await first.getByText("Test pattern", { exact: true }).waitFor();
+  const memberDevices = admin.getByRole("button", { name: "Devices for viewer" });
+  const sessions = admin.getByRole("dialog", { name: "Devices for viewer" });
+  await admin.route(
+    "**/api/users/*/devices",
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: "Cannot list devices" },
+      }),
+    { times: 1 },
+  );
+  await memberDevices.click();
+  await sessions.getByText("Reload devices").click();
+  const revoke = sessions.getByRole("button", { name: "Revoke" });
+  await revoke.waitFor();
+  assert.equal(await sessions.getByText("Pair a device").count(), 0);
+  assert.ok(await sessions.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await capture(admin, "member-devices");
+  admin.once("dialog", (d) => d.dismiss());
+  await revoke.click();
+  admin.once("dialog", (d) => d.accept());
+  await revoke.click();
+  await sessions.getByText("No active devices.").waitFor();
+  await sessions.getByLabel("Close", { exact: true }).click();
+  await first.reload();
+  await first.getByText("Welcome back", { exact: true }).waitFor();
+  await first.getByLabel("Username").fill("viewer");
+  await first.getByLabel("Password", { exact: true }).fill(nextPassword);
+  await first.getByRole("button", { name: "Sign in", exact: true }).click();
+  await first.getByText("Test pattern", { exact: true }).waitFor();
   await first.getByRole("button", { name: "Sign out", exact: true }).click();
   await first.getByText("Welcome back", { exact: true }).waitFor();
   assert.ok(!(await context.cookies()).some((c) => c.name.startsWith("nuvora")));
   assert.deepEqual(errors, []);
   console.log(
-    "Verified administrator setup, account policy, import, filtering, favorites, HLS and WebM decode and resume across two browser profiles, password reset and sign-in after revocation.",
+    "Verified administrator setup, account policy, import, filtering, favorites, HLS and WebM decode and resume across two browser profiles, password reset, member device revocation and sign-in.",
   );
 } finally {
   await browser.close();

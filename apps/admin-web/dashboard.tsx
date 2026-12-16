@@ -3,6 +3,7 @@ import type { Account } from "../../core/media.ts";
 import { type AppearanceGroup, themeNames, themes } from "../../core/settings.ts";
 import { api, message } from "../../packages/api/client.ts";
 import { Credentials } from "../web/credentials.tsx";
+import { Devices } from "../web/devices.tsx";
 import { Groups } from "./groups.tsx";
 import { PasswordReset } from "./password-reset.tsx";
 
@@ -150,6 +151,7 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
                       <option value="reset">Reset theme choices…</option>
                     </select>
                   </label>
+                  <Devices member={user} />
                   <PasswordReset user={user} disabled={busy} />
                   <button
                     type="button"

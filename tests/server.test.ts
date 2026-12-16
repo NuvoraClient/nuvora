@@ -356,6 +356,57 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     }
   });
   await t.test(
+    "administrator revocation is scoped, audited and invalidates one session",
+    async () => {
+      const list = `${policy}/devices`;
+      const code = (await api("POST", "pairing", 200, again)).json();
+      const target = tokens(await api("POST", "pairing/redeem", 200, "", code));
+      const pending = (await api("POST", "pairing", 200, target.cookie)).json();
+      const { id } = (await api("GET", "devices", 200, target.cookie))
+        .json()
+        .find((d: { current: boolean }) => d.current);
+      const path = `${list}/${id}`;
+      const other = (
+        await api("POST", "users", 201, owner, { username: "guest", password: token() })
+      ).json();
+      const adminId = (await api("GET", "me", 200, owner)).json().id;
+      const ownerSession = (await api("GET", "devices", 200, owner))
+        .json()
+        .find((d: { current: boolean }) => d.current);
+      await api("GET", list, 401);
+      await api("GET", list, 403, again);
+      await api("DELETE", path, 403, again);
+      await api("DELETE", `${list}/0`, 400, owner);
+      await api("GET", `users/${adminId}/devices`, 404, owner);
+      await api("DELETE", `users/${adminId}/devices/${ownerSession.id}`, 404, owner);
+      await api("DELETE", `${list}/${ownerSession.id}`, 404, owner);
+      await api("DELETE", `users/${other.id}/devices/${id}`, 404, owner);
+      assert.deepEqual((await api("GET", `users/${other.id}/devices`, 200, owner)).json(), []);
+      const rows = (await api("GET", list, 200, owner)).json();
+      const active = rows.find((d: { id: number }) => d.id === id);
+      assert.deepEqual(Object.keys(active).sort(), ["device", "expires", "id", "started"]);
+      assert.ok(Date.parse(active.expires) > Date.parse(active.started));
+      await api("GET", "me", 200, target.cookie);
+      await api("DELETE", path, 204, owner);
+      await api("DELETE", path, 404, owner);
+      await api("GET", "me", 401, target.cookie);
+      // Simulate the revoked device renewing from a separate network.
+      const renewal = await app.inject({
+        method: "POST",
+        url: "/api/refresh",
+        remoteAddress: "192.0.2.1",
+        headers: { "x-nuvora": "1", cookie: target.cookie },
+      });
+      assert.equal(renewal.statusCode, 401);
+      await api("POST", "pairing/redeem", 401, "", pending);
+      await api("GET", "me", 200, again);
+      assert.equal((await api("GET", list, 200, owner)).json().length, rows.length - 1);
+      const [event] = (await api("GET", "audit", 200, owner)).json();
+      assert.equal(event.username, user.username);
+      assert.deepEqual(JSON.parse(event.action), { action: "device_revoked", device: id });
+    },
+  );
+  await t.test(
     "password reset reauthenticates the owner and revokes devices and pairing codes",
     async () => {
       const endpoint = `${policy}/password`;

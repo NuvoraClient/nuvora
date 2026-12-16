@@ -30,6 +30,8 @@ See [Compose setup and recovery](docs/deployment.md) and [platform builds and ve
 
 Pair without retyping your password by opening **Devices** on a signed-in browser and choosing **Pair a device**. On the other browser choose **Sign in with a pairing code**. Codes grant account access, expire after two minutes and work once. Reopen Devices to review and revoke sessions.
 
+Administrators can open **Dashboard → Accounts → Devices** next to a member. Match the device number and sign-in time before choosing **Revoke**. This signs out that session and invalidates its unused pairing code. Other sessions remain connected. The member can still sign in again.
+
 Browser and Android sessions automatically renew access for up to 12 hours from sign-in. Sign in again when prompted. On shared devices use **Sign out** before leaving. See [session renewal](docs/api.md#session-renewal).
 
 Only the local server operator can [transfer ownership](docs/deployment.md#transfer-ownership) with the current owner’s password and an active member account.

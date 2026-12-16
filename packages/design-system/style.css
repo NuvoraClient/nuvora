@@ -394,7 +394,14 @@ dialog {
 dialog::backdrop {
   background: color-mix(in srgb, var(--bg) 80%, transparent);
 }
-dialog .user small {
+.device-info {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  font-size: 0.9rem;
+}
+.device-info small {
   overflow-wrap: anywhere;
 }
 output {

@@ -20,6 +20,8 @@ Reset a member password, revoke sessions and write the audit event in one transa
 
 Keep the device ID stable across rotation. Migration 4 separates access expiry from the 12-hour session deadline and links used refresh digests to the device. Use a conditional update and a second statement at READ COMMITTED to detect concurrent reuse. Commit revocation before returning a rejection. This follows the replay handling in [RFC 9700 section 4.14](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14).
 
+Each listed device is one unexpired session. Owners can inspect regular members’ sessions and revoke a single session. The delete checks the member, session and non-administrator role together. It commits with an audit event. Pairing and token history cascade on deletion. Persistent device preferences survive revocation.
+
 The browser shares a pending renewal within a tab, then uses [Web Locks](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) and rechecks access across tabs. Environments without Web Locks coordinate only within one tab. Concurrent refresh from separate tabs there may require signing in again. Android synchronizes exchanges and persists both replacements together before retrying.
 
 ## Playback adapters
@@ -36,7 +38,7 @@ Appearance is the first shared setting. `core/settings.ts` defines theme keys, t
 
 Migration 6 adds a single optional appearance group per member. Deletion [clears memberships](https://www.postgresql.org/docs/18/ddl-constraints.html) without changing personal choices. Group membership confers no permissions. The browser uses [origin-local storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage) and Android uses a [random installation identifier](https://developer.android.com/identity/user-data-ids) per server. Login and pairing bind the session to a digest of account ID and installation ID. Existing sessions and clients without an ID use a temporary preference deleted with the session. Device writes lock the account and session rows to serialize with policy changes and resets.
 
-Unlocking restores the user choice. An explicit administrator reset clears both fields. The database checks lock state in the same statement as a user write. Group and device scopes remain planned.
+Unlocking restores saved choices. An explicit administrator reset clears the lock, account preference and all device preferences, retaining group membership. The database checks lock state when writing a user preference.
 
 ## Android transport
 

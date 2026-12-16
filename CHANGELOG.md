@@ -19,3 +19,4 @@
 - Added local ownership transfer with password verification, atomic role changes, session revocation and an audit record.
 - Added a server default theme, browser and Android inheritance controls and a confirmed administrator reset for a member’s theme.
 - Added Dashboard appearance groups and independent browser and Android device themes. Administrator locks and resets cover all devices.
+- Added active member sessions and audited single-device revocation to the Dashboard.

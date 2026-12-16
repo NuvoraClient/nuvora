@@ -26,6 +26,8 @@ Use authenticated `POST /pairing` to replace the current session’s pending cod
 
 Use `GET /devices` for current-account sessions, then `DELETE /devices/{id}` for another device. Sign out locally with `POST /logout`. User-agent strings are untrusted display metadata.
 
+Administrators can use `GET /users/{id}/devices` for a regular member. Each active session includes `id`, `device`, `started` and `expires`. An empty list means no active sessions. `DELETE /users/{id}/devices/{device}` returns 204 and records a `device_revoked` audit event. Access, refresh and outstanding pairing codes for that session stop working. Regular callers receive 403. The owner as target, a missing member or a mismatched session returns 404.
+
 ## Appearance and policy
 
 Login, pairing and `GET /me` return the effective `theme`, `defaultTheme` and nullable `preferredTheme`, `deviceTheme`, `groupId`, `groupTheme` and `lockedTheme`. Supported themes are `dark`, `light` and `oled`. The first available value wins in this order — lock, device, account, group, server, Dark.

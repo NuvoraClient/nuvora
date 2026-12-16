@@ -88,8 +88,14 @@ Migration 6 supports one appearance group per member. The Dashboard manages grou
 
 All 27 repository tests and 17 PostgreSQL 18.7 server checks passed. Chrome verified different themes across two profiles, administrator enforcement and reset. Reviewed the group and device dialogs at 1280 and 375 pixels respectively. The debug APK, 12 JVM tests and separate Android HTTPS contract test passed. Lint reported ten version advisories and zero errors. Physical Android testing remains open.
 
+## Phase 2 · Administrator device management
+
+Dashboard now lists sessions for each regular member. Revoking a session also invalidates its refresh token and unredeemed code. Self-service and administrator views share the same list. Both support reload after a failed request.
+
+All 28 repository tests, 18 PostgreSQL 18.7 server checks and Chrome passed. Verified denial for members and wrong account IDs, audit content, unaffected sessions and revocation. Chrome exercised retry, cancellation, confirmation, the empty list and sign-in after revocation at 375 pixels.
+
 ## Resume here
 
-1. Continue Phase 2 with administrator device management, then QR pairing. Verify that targeted revocation invalidates access, refresh and outstanding codes without affecting other devices. Keep configuration import and export unavailable to regular managed users.
+1. Continue Phase 2 with QR pairing. Verify single-use redemption, expiry and explicit confirmation. Keep configuration import and export unavailable to regular managed users.
 
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).
