@@ -161,6 +161,19 @@ try {
   await saved;
   await capture(first, "library");
   await first.getByRole("button", { name: "Devices" }).click();
+  const rename = first.getByRole("button", { name: /Rename device #/ });
+  await rename.click();
+  const deviceName = first.getByLabel("Device name", { exact: true });
+  await deviceName.fill("Bedroom");
+  await first.getByRole("button", { name: "Cancel", exact: true }).click();
+  await rename.click();
+  assert.equal(await deviceName.inputValue(), "");
+  await deviceName.fill("Living room TV");
+  await first.getByRole("button", { name: "Save name" }).click();
+  await first.getByText(/Device #\d+ renamed/).waitFor();
+  await first.getByRole("button", { name: "Refresh", exact: true }).click();
+  await first.getByText("Living room TV", { exact: true }).waitFor();
+  await capture(first, "named-device");
   await first.getByText("Pair a device", { exact: true }).click();
   const code = await first.locator("output").innerText();
   await first.getByLabel("Close", { exact: true }).click();
@@ -188,6 +201,29 @@ try {
   await second.getByRole("button", { name: "Confirm sign-in" }).click();
   await second.getByText("Continue watching", { exact: true }).waitFor();
   assert.equal(manualAttempts, 1);
+  await second.getByRole("button", { name: "Devices", exact: true }).click();
+  const mobileDevices = second.getByRole("dialog", { name: "Nuvora Connect" });
+  await mobileDevices
+    .getByText(/^Signed in /)
+    .first()
+    .waitFor();
+  await mobileDevices.getByText("No active players").first().waitFor();
+  const localDevice = mobileDevices.locator(".user").filter({ hasText: "This device" });
+  await localDevice.getByRole("button", { name: /Rename device/ }).click();
+  const nameInput = localDevice.getByLabel("Device name");
+  await nameInput.fill("!Invalid");
+  assert.ok(await nameInput.evaluate((el: HTMLInputElement) => !el.validity.valid));
+  await nameInput.fill("Phone");
+  await capture(second, "rename-mobile");
+  assert.ok(await mobileDevices.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  const saveName = localDevice.getByRole("button", { name: "Save name" });
+  await saveName.click();
+  await localDevice.getByText("Phone", { exact: true }).waitFor();
+  await localDevice.getByRole("button", { name: /Rename device/ }).click();
+  await nameInput.fill("");
+  await saveName.click();
+  await mobileDevices.getByText(/Name removed/).waitFor();
+  await mobileDevices.getByLabel("Close", { exact: true }).click();
   await second.getByText("Continue watching", { exact: true }).click();
   await second.getByText("Test pattern", { exact: true }).click();
   await second.waitForFunction(() => {
@@ -217,8 +253,15 @@ try {
   await admin.getByRole("button", { name: "Devices for viewer" }).click();
   const stop = playerSettings.getByRole("button", { name: "Stop playback" });
   await playerSettings.getByText("1 active player").waitFor();
-  admin.once("dialog", (d) => d.dismiss());
+  await playerSettings.getByText("Living room TV", { exact: true }).waitFor();
+  assert.equal(await playerSettings.getByRole("button", { name: /Rename device/ }).count(), 0);
+  let stopTarget = "";
+  admin.once("dialog", (d) => {
+    stopTarget = d.message();
+    return d.dismiss();
+  });
   await stop.click();
+  assert.match(stopTarget, /device #\d+ .*Living room TV/);
   const paused = first.waitForResponse(
     (r) => r.url().includes("/api/playback/") && r.request().method() === "DELETE" && r.ok(),
   );

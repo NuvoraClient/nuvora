@@ -313,16 +313,22 @@ class LibraryModel @JvmOverloads constructor(
         }
     }
 
-    fun devices() = loadDevices(null, null)
+    fun devices() = loadDevices()
 
-    fun changeDevice(device: Device, action: DeviceAction) {
-        val current = state.value as? Screen.Devices ?: return
-        if (device !in current.rows) return
-        loadDevices(device, action)
+    fun changeDevice(device: Device, action: DeviceAction) = loadDevices(device) { api ->
+        api.changeDevice(device, action)
+        if (action == DeviceAction.STOP) R.string.slots_released else R.string.device_revoked
     }
 
-    private fun loadDevices(device: Device?, change: DeviceAction?) {
+    fun renameDevice(device: Device, name: String?) = loadDevices(device) { api ->
+        api.renameDevice(device.id, name)
+        if (name == null) R.string.name_cleared else R.string.name_saved
+    }
+
+    private fun loadDevices(device: Device? = null, change: ((Connect) -> Int)? = null) {
         val api = client ?: return
+        if (device != null && (state.value as? Screen.Devices)?.rows?.contains(device) != true) return
+
         val member = when (val visible = state.value) {
             is Screen.Library -> visible.member
             is Screen.Devices -> visible.member
@@ -330,9 +336,8 @@ class LibraryModel @JvmOverloads constructor(
         }
         runAction {
             withContext(io) {
-                val notice = if (device == null || change == null) null else try {
-                    api.changeDevice(device, change)
-                    if (change == DeviceAction.STOP) R.string.slots_released else R.string.device_revoked
+                val notice = try {
+                    change?.invoke(api)
                 } catch (e: ServerError) {
                     if (e.status != 409 && e.status != 404) throw e
                     R.string.devices_changed

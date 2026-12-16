@@ -1,12 +1,14 @@
 import { MonitorSmartphone, RefreshCw, X } from "lucide-react";
 import { QRCodeCanvas } from "qrcode.react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { displayNamePattern } from "../../core/accounts.ts";
 import type { Account } from "../../core/media.ts";
 import { api, message } from "../../packages/api/client.ts";
 
 interface Device {
   id: number;
   device: string;
+  name: string | null;
   started: string;
   expires: string;
   current?: boolean;
@@ -135,6 +137,7 @@ function DeviceList({ member, reload }: { member?: Account; reload: () => void }
   const [devices, setDevices] = useState<Device[]>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<number>();
+  const [editing, setEditing] = useState<number>();
   const [notice, setNotice] = useState("");
   useEffect(() => {
     const controller = new AbortController();
@@ -151,11 +154,30 @@ function DeviceList({ member, reload }: { member?: Account; reload: () => void }
     return () => controller.abort();
   }, [path]);
 
+  async function rename(id: number, value: string) {
+    setBusy(id);
+    setError("");
+    setNotice("");
+    try {
+      const { name } = await api<Pick<Device, "name">>(`devices/${id}/name`, "PUT", {
+        name: value.trim() || null,
+      });
+      setDevices((rows) => rows?.map((row) => (row.id === id ? { ...row, name } : row)));
+      setEditing(undefined);
+      setNotice(name ? `Device #${id} renamed.` : `Name removed from device #${id}.`);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
   async function change(d: Device, stop = false) {
     const who = member ? member.username : "your account";
+    const target = d.name ? `device #${d.id} (“${d.name}”)` : `device #${d.id}`;
     const prompt = stop
-      ? `Stop all playback for ${who} on device #${d.id}? The device will stay signed in. Players stop at their next server check.`
-      : `Sign out ${who} on device #${d.id}? Any unused pairing code from this device will stop working.`;
+      ? `Stop all playback for ${who} on ${target}? The device will stay signed in. Players stop at their next server check.`
+      : `Sign out ${who} on ${target}? Any unused pairing code from this device will stop working.`;
     if (!confirm(prompt)) return;
     setBusy(d.id);
     setError("");
@@ -207,7 +229,15 @@ function DeviceList({ member, reload }: { member?: Account; reload: () => void }
       {devices?.map((d) => (
         <div key={d.id} className="user">
           <div className="device-info">
-            <strong>Device #{d.id}</strong>
+            <strong>
+              Device #{d.id}
+              {d.name && (
+                <>
+                  {" "}
+                  · <bdi>{d.name}</bdi>
+                </>
+              )}
+            </strong>
             <span>
               {d.activePlaybacks
                 ? `${d.activePlaybacks} active ${d.activePlaybacks === 1 ? "player" : "players"}`
@@ -217,6 +247,16 @@ function DeviceList({ member, reload }: { member?: Account; reload: () => void }
             <span>Signed in {new Date(d.started).toLocaleString()}</span>
             <span>Expires {new Date(d.expires).toLocaleString()}</span>
           </div>
+          {!member && editing !== d.id && (
+            <button
+              type="button"
+              disabled={busy !== undefined}
+              aria-label={`Rename device #${d.id}`}
+              onClick={() => setEditing(d.id)}
+            >
+              Rename
+            </button>
+          )}
           {busy === d.id && <small role="status">Updating…</small>}
           {d.activePlaybacks > 0 && (
             <button
@@ -233,6 +273,50 @@ function DeviceList({ member, reload }: { member?: Account; reload: () => void }
             <button type="button" disabled={busy !== undefined} onClick={() => void change(d)}>
               Revoke
             </button>
+          )}
+          {editing === d.id && (
+            <form
+              className="device-name"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void rename(d.id, String(new FormData(event.currentTarget).get("name")));
+              }}
+            >
+              <label>
+                Device name
+                <input
+                  name="name"
+                  disabled={busy !== undefined}
+                  maxLength={48}
+                  defaultValue={d.name ?? ""}
+                  placeholder="Living room TV"
+                  onChange={({ currentTarget: field }) => {
+                    const value = field.value.trim();
+                    field.setCustomValidity(
+                      !value || displayNamePattern.test(value)
+                        ? ""
+                        : "Start with a letter or number. Use letters, numbers, spaces or simple punctuation.",
+                    );
+                  }}
+                />
+              </label>
+              <small>
+                Start with a letter or number. Leave blank to clear. Your administrator can see this
+                name.
+              </small>
+              <div className="bar">
+                <button className="primary" type="submit" disabled={busy !== undefined}>
+                  Save name
+                </button>
+                <button
+                  type="button"
+                  disabled={busy !== undefined}
+                  onClick={() => setEditing(undefined)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
           )}
         </div>
       ))}

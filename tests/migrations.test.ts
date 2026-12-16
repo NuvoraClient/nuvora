@@ -31,7 +31,7 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
     ]);
     assert.deepEqual(
       await db.query(
-        "SELECT count(*)::int AS legacy FROM sessions WHERE access_expires=expires AND refresh_digest IS NULL AND preference_key IS NULL",
+        "SELECT count(*)::int AS legacy FROM sessions WHERE access_expires=expires AND refresh_digest IS NULL AND preference_key IS NULL AND name IS NULL",
       ),
       [{ legacy: 2 }],
     );

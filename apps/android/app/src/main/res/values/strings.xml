@@ -47,6 +47,13 @@
     <string name="cancel_unknown">Could not confirm cancellation. Create a replacement code and check signed-in devices.</string>
     <string name="devices">Devices</string>
     <string name="devices_for">Signed in as %1$s</string>
+    <string name="rename_device">Rename device</string>
+    <string name="device_name">Device name</string>
+    <string name="name_help">Your administrator can see this name. Leave blank to clear it.</string>
+    <string name="invalid_name">Start with a letter or number. Use letters, numbers, spaces or simple punctuation.</string>
+    <string name="save_name">Save name</string>
+    <string name="name_saved">Device name saved.</string>
+    <string name="name_cleared">Device name removed.</string>
     <string name="device_label">Device #%1$d</string>
     <string name="current_device">Device #%1$d · This device</string>
     <string name="players">Active players · %1$d</string>

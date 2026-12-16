@@ -241,7 +241,17 @@ class ServerContractTest {
             model.devices()
             val deviceList = await<Screen.Devices>(model)
             assertEquals(1, deviceList.rows.count { it.current })
-            val old = deviceList.rows.single { it.activePlaybacks > 0 }
+            val target = deviceList.rows.single { it.activePlaybacks > 0 }
+            model.renameDevice(target, "Küche TV")
+            val named = await<Screen.Devices>(model)
+            assertEquals(R.string.name_saved, named.notice)
+            assertEquals(target.id, named.focusId)
+            assertEquals("Küche TV", other.devices().single { it.current }.name)
+            model.renameDevice(named.rows.single { it.id == target.id }, null)
+            val cleared = await<Screen.Devices>(model)
+            assertEquals(R.string.name_cleared, cleared.notice)
+            assertNull(other.devices().single { it.current }.name)
+            val old = cleared.rows.single { it.id == target.id }
             assertFalse(old.current)
             other.releasePlayback(requireNotNull(remote.playbackId))
             val replacement = other.stream(item.id)

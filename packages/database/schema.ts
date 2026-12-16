@@ -99,4 +99,5 @@ CREATE TABLE playbacks(
 );
 CREATE INDEX playback_device ON playbacks(device);
 CREATE INDEX playback_expiry ON playbacks(expires);`,
+  `ALTER TABLE sessions ADD COLUMN name text CHECK(length(name) BETWEEN 1 AND 48);`,
 ];

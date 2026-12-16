@@ -153,7 +153,7 @@ header {
   padding-block: 20px;
   border-bottom: 1px solid var(--edge);
 }
-nav span {
+nav > span {
   max-width: 16ch;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -367,7 +367,7 @@ dialog h2 {
   .access .orbit div {
     right: -30%;
   }
-  nav span {
+  nav > span {
     display: none;
   }
 }
@@ -430,6 +430,18 @@ dialog::backdrop {
 }
 .device-limit small {
   flex-basis: 100%;
+}
+.device-name {
+  flex: 1 1 100%;
+  min-width: 0;
+  gap: 8px;
+  margin-top: 0;
+}
+.device-name input {
+  flex: 1 1 200px;
+}
+.device-name .primary {
+  margin-top: 0;
 }
 .device-info {
   flex: 1 1 240px;

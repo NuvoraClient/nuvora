@@ -51,7 +51,7 @@ data class Member(
 )
 data class Device(
     val id: Int, val description: String, val current: Boolean, val started: String,
-    val activePlaybacks: Int, val lastPlaybackId: Int?
+    val activePlaybacks: Int, val lastPlaybackId: Int?, val name: String? = null
 )
 enum class DeviceAction { STOP, REVOKE }
 data class ImportSummary(val processed: Int, val skipped: Int)
@@ -242,8 +242,13 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) {
             val row = rows.getJSONObject(index)
             Device(row.getInt("id"), row.getString("device"), row.getBoolean("current"),
                 row.getString("started"), row.getInt("activePlaybacks"),
-                if (row.isNull("lastPlaybackId")) null else row.getInt("lastPlaybackId"))
+                if (row.isNull("lastPlaybackId")) null else row.getInt("lastPlaybackId"),
+                if (row.isNull("name")) null else row.getString("name"))
         }
+    }
+
+    fun renameDevice(id: Int, name: String?) {
+        call("devices/$id/name", "PUT", JSONObject().put("name", name ?: JSONObject.NULL))
     }
 
     fun changeDevice(device: Device, action: DeviceAction) {

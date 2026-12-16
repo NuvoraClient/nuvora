@@ -178,8 +178,14 @@ The browser and Android now preview the account and server before redeeming a ty
 
 All 39 repository tests, Chrome, the debug APK, 19 Android JVM tests and the separate HTTPS fixture passed. Verified cancellation before redemption, retry with lowercase input, account mismatch, device limits and a stale confirmation. Reviewed phone and browser renders. Android lint reported ten warnings and zero errors.
 
+## Phase 2 · Named devices
+
+Members can name or clear their own active sessions in the browser and on Android. Migration 10 retains names across token rotation. Fresh sessions start unnamed. The Dashboard displays the chosen names alongside device numbers. The device dialog now shows player counts and timestamps at mobile widths.
+
+All 40 repository tests, 30 PostgreSQL 18.7 checks, Chrome, the debug APK, 19 Android JVM tests and the separate HTTPS test passed. Verified migration of older sessions, isolation, invalid names, renewal, revocation, clearing names on another device and the administrator view. Reviewed mobile and Android renders. Android lint reported ten version warnings and zero errors.
+
 ## Resume here
 
-1. Continue Phase 2 with optional member-assigned device names. Keep session numbers visible in device lists and confirmations. Verify account isolation, rotation and revocation. Preserve configuration transfer restrictions.
+1. Continue Phase 2 with a reviewed sign-out of other devices on the current account. Show the sessions affected and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 
 2. Keep Apple work deferred. When Android hardware becomes available, follow the connected and standalone checks in [platforms](docs/platforms.md).

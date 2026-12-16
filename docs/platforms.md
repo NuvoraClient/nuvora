@@ -26,6 +26,8 @@ For connected testing, pair using **Devices → Pair a device** in a signed-in b
 
 Android uses [ZXing Core 3.5.4](https://central.sonatype.com/artifact/com.google.zxing/core/3.5.4) for local QR generation. The APK includes the Apache 2.0 license in `assets/licenses/ZXing-Apache-2.0.txt`. No camera permission is required.
 
+Use **Devices** on a phone and TV to rename a session, then refresh in a browser. Check the name and number in the Dashboard and the remote stop confirmation. Cancel the stop. Clear the name and check that focus returns to the selected device.
+
 On a signed-in phone or TV, use **Devices → Pair a device**. Check the manual code and the QR link on a second device. Verify replacement, cancellation, countdown expiry and hiding when switching apps. Check that the code stays hidden in recent apps. A scan opens the browser sign-in confirmation.
 
 On a connected Android phone and TV, open **Devices** from the library. Navigate to a second device with active playback. Confirm that cancelling leaves playback running. Change the selected device’s playback from another client, then confirm **Stop playback** and check for the refreshed list and restored focus. Review the new count, stop its players and verify the other device stays signed in. Choose **Sign out** for that device and verify it loses access. Use Back to return to the same library filter.

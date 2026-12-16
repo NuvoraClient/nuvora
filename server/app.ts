@@ -228,6 +228,21 @@ export async function createApp(
     return listDevices(db, user.id, session(req));
   });
 
+  app.put(
+    "/api/devices/:id/name",
+    { schema: { params, ...body(contract.deviceName) } },
+    async (req) => {
+      const user = await current(req);
+      const { name } = contract.deviceName.parse(req.body);
+      const [device] = await db.query(
+        "UPDATE sessions SET name=$1 WHERE id=$2 AND account=$3 AND expires>now() RETURNING name",
+        [name?.trim() ?? null, itemId(req), user.id],
+      );
+      if (!device) throw new Failure(404, "Device unavailable");
+      return device;
+    },
+  );
+
   app.delete("/api/devices/:id", { schema: { params } }, async (req, reply) => {
     const user = await current(req);
     const rows = await db.query(

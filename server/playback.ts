@@ -11,11 +11,11 @@ const deadline = "statement_timestamp() + interval '45 seconds'";
 
 export function listDevices(db: Database, account: number, access?: string) {
   return db.query(
-    `SELECT s.id,s.device,s.started,s.expires,${access ? "s.digest=$2 AS current," : ""}
+    `SELECT s.id,s.device,s.name,s.started,s.expires,${access ? "s.digest=$2 AS current," : ""}
      count(p.id)::int AS "activePlaybacks",max(p.id) AS "lastPlaybackId"
      FROM sessions s LEFT JOIN playbacks p ON p.device=s.id AND p.expires>now()
      WHERE s.account=$1 AND s.expires>now()
-     GROUP BY s.id,s.device,s.started,s.expires,s.digest
+     GROUP BY s.id,s.device,s.name,s.started,s.expires,s.digest
      ORDER BY s.started DESC,s.id DESC`,
     access ? [account, access] : [account],
   );

@@ -40,6 +40,8 @@ Keep the device ID stable across rotation. Migration 4 separates access expiry f
 
 Each listed device is one unexpired session. Owners can inspect regular members’ sessions and revoke a single session. The delete checks the member, session and non-administrator role together. It commits with an audit event. Pairing and token history cascade on deletion. Persistent device preferences survive revocation.
 
+Migration 10 stores an optional name on each session. The account can rename any of its unexpired sessions. The Dashboard shows names read-only for member accounts. Session renewal preserves the name. A new sign-in starts unnamed, even on a known installation. Names and user agents are display metadata. Authorization, revocation and audit events use the server-issued ID.
+
 Migration 7 adds a nullable positive session limit for regular members. Login and pairing lock the account with `FOR UPDATE`, count active sessions in a subsequent statement at READ COMMITTED and insert the new session before releasing the lock. A pairing code is consumed in that transaction, so reaching the limit leaves the code usable until it expires. Existing sessions can renew at capacity. Session identity comes from the server. An installation ID has no bearing on the limit.
 
 Ajv validates JSON without type coercion. In particular, zero cannot be coerced to the unlimited value. Numeric path and query parameters still require conversion from strings.

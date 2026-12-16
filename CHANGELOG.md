@@ -34,3 +34,4 @@
 - Added pairing code status and cancellation. The browser hides inactive codes and shows the remaining time.
 - Added one-time pairing codes and locally rendered QR links on Android phones and TVs with countdown, replacement and cancellation.
 - Added account and server confirmation before manual pairing on Android and the web. Back leaves the code unused.
+- Added session names on Android and the web with read-only Dashboard labels. Restored player counts and timestamps in narrow browser device lists.

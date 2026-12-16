@@ -243,7 +243,8 @@ class ScreensTest {
             val screens = Screens(activity, LibraryModel(activity.application)) {}
             val rows = List(25) { index ->
                 Device(index + 1, "Nuvora Android", index == 0, "2026-12-16T12:15:00.000Z",
-                    if (index == 1) 1 else 0, if (index == 1) 9 else null)
+                    if (index == 1) 1 else 0, if (index == 1) 9 else null,
+                    if (index == 0) "Living room TV" else null)
             }
             val state = Screen.Devices(member, rows)
             val root = screens.devices(state, Design(activity)) as ViewGroup
@@ -264,6 +265,24 @@ class ScreensTest {
             val self = ShadowAlertDialog.getLatestAlertDialog()
             assertFalse(self.getButton(neutral).isShown)
             assertFalse(self.getButton(positive).isShown)
+            assertTrue(root.descendants.filterIsInstance<TextView>().any {
+                it.text == "Device #1 · This device · Living room TV"
+            })
+            (self.window!!.decorView as ViewGroup).button("Rename device").performClick()
+            main.idle()
+            val editor = ShadowAlertDialog.getLatestAlertDialog()
+            val content = editor.window!!.decorView as ViewGroup
+            val field = content.descendants.filterIsInstance<EditText>().single()
+            assertEquals("Living room TV", field.text.toString())
+            assertFalse(field.isSaveEnabled)
+            field.setText("!Invalid")
+            editor.getButton(positive).performClick()
+            assertTrue(editor.isShowing)
+            assertNotNull(field.error)
+            field.text.clear()
+            editor.getButton(positive).performClick()
+            main.idle()
+            assertFalse(editor.isShowing)
             screens.dismissDialog()
             for ((action, label) in listOf(positive to "Stop playback", neutral to "Sign out")) {
                 list.performItemClick(list.getChildAt(1), 1, 2)

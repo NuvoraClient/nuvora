@@ -205,9 +205,34 @@ internal class Screens(
         dialog.setNegativeButton(android.R.string.cancel, null).present()
     }
 
+    private fun rename(device: Device) {
+        val field = ui.input(R.string.device_name, limit = 48).apply {
+            setText(device.name)
+            selectAll()
+        }
+        AlertDialog.Builder(context)
+            .setTitle(device.label(context))
+            .setMessage(R.string.name_help)
+            .setView(field)
+            .setPositiveButton(R.string.save_name, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .present()
+        val dialog = requireNotNull(activeDialog)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val name = field.text.toString().trim().ifEmpty { null }
+            if (name != null && !name.matches(Regex("""[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'()-]*"""))) {
+                field.error = string(R.string.invalid_name)
+            } else {
+                dialog.dismiss()
+                model.renameDevice(device, name)
+            }
+        }
+        field.requestFocus()
+    }
+
     fun devices(state: Screen.Devices, design: Design) =
         deviceList(design, state, model::reload, model::devices, model::issueCode) { device ->
-            val title = context.getString(if (device.current) R.string.current_device else R.string.device_label, device.id)
+            val title = device.label(context)
             fun confirm(action: DeviceAction) {
                 val stop = action == DeviceAction.STOP
                 AlertDialog.Builder(context).setTitle(title)
@@ -218,6 +243,7 @@ internal class Screens(
                     .setNegativeButton(android.R.string.cancel, null).present()
             }
             val dialog = AlertDialog.Builder(context).setTitle(title)
+                .setView(design.button(string(R.string.rename_device)) { rename(device) })
                 .setMessage(device.description + "\n" + context.getString(R.string.players, device.activePlaybacks))
                 .setNegativeButton(android.R.string.cancel, null)
             if (device.activePlaybacks > 0) {

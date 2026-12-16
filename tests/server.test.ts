@@ -676,6 +676,26 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       cookie: `nuvora=${access.value}; nuvora_refresh=${refresh.value}`,
     };
   };
+  await t.test("members can name only active devices on their account", async () => {
+    const list = async () => (await api("GET", "devices", 200, again)).json();
+    const current = (await list()).find((d: { current: boolean }) => d.current);
+    const path = `devices/${current.id}/name`;
+    assert.equal(current.name, null);
+    const change = { name: "Küche TV" };
+    await api("PUT", path, 401, "", change);
+    await api("PUT", path, 404, owner, change);
+    for (const name of ["", " ", "a".repeat(49), "TV\nThis device", "A\u202eB", 3])
+      await api("PUT", path, 400, again, { name });
+    await api("PUT", path, 400, again, { ...change, account: 1 });
+    assert.deepEqual((await api("PUT", path, 200, again, change)).json(), change);
+    const renamed = (await api("GET", `${policy}/devices`, 200, owner))
+      .json()
+      .find((d: { id: number }) => d.id === current.id);
+    assert.equal(renamed.name, change.name);
+    assert.equal(renamed.device, current.device);
+    await api("PUT", path, 200, again, { name: null });
+    assert.equal((await list()).find((d: { current: boolean }) => d.current).name, null);
+  });
   await t.test(
     "rotation preserves the device and deadline and revokes the family on replay",
     async () => {
@@ -686,6 +706,8 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       );
       assert.ok(device);
       assert.equal(device.refresh_digest, digest(first.refresh));
+      const namePath = `devices/${device.id}/name`;
+      await api("PUT", namePath, 200, again, { name: "Guest room" });
       const expired = await api("GET", "me", 401, first.cookie);
       assert.equal(expired.headers["x-nuvora-renew"], "1");
       await api("POST", "refresh", 401, `nuvora=${first.access}`);
@@ -694,13 +716,14 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.notEqual(next.refresh, first.refresh);
       const latest = tokens(await api("POST", "refresh", 204, next.cookie));
       await api("GET", "me", 401, next.cookie);
-      const rows = await reopened.query("SELECT id,expires FROM sessions WHERE digest=$1", [
+      const rows = await reopened.query("SELECT id,expires,name FROM sessions WHERE digest=$1", [
         digest(latest.access),
       ]);
-      assert.deepEqual(rows, [{ id: device.id, expires: device.expires }]);
+      assert.deepEqual(rows, [{ id: device.id, expires: device.expires, name: "Guest room" }]);
       const pending = (await api("POST", "pairing", 200, latest.cookie)).json();
       await api("POST", "refresh", 401, first.cookie);
       await api("POST", "refresh", 401, latest.cookie);
+      await api("PUT", namePath, 404, again, { name: "Gone" });
       await api("GET", "me", 401, latest.cookie);
       await api("POST", "pairing/redeem", 401, "", pending);
       await api("GET", "me", 200, again);
@@ -792,6 +815,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
         "expires",
         "id",
         "lastPlaybackId",
+        "name",
         "started",
       ]);
       assert.equal(active.activePlaybacks, 0);

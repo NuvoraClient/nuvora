@@ -9,6 +9,11 @@ import android.widget.ListView
 import android.widget.TextView
 import androidx.core.graphics.drawable.toDrawable
 
+internal fun Device.label(context: android.content.Context): String {
+    val number = context.getString(if (current) R.string.current_device else R.string.device_label, id)
+    return if (name == null) number else "$number · $name"
+}
+
 internal fun deviceList(
     design: Design, state: Screen.Devices, back: () -> Unit,
     refresh: () -> Unit, pair: () -> Unit, select: (Device) -> Unit
@@ -35,9 +40,8 @@ internal fun deviceList(
                         ellipsize = android.text.TextUtils.TruncateAt.END
                     })
                 }
-                val name = if (device.current) R.string.current_device else R.string.device_label
                 val date = device.started.take(16).replace('T', ' ')
-                (row.getChildAt(0) as TextView).text = context.getString(name, device.id)
+                (row.getChildAt(0) as TextView).text = device.label(context)
                 (row.getChildAt(1) as TextView).text =
                     context.getString(R.string.device_status, device.activePlaybacks, date)
                 (row.getChildAt(2) as TextView).text = device.description
