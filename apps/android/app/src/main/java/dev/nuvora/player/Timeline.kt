@@ -20,7 +20,8 @@ internal const val MAX_CHANNEL_GROUPS = 100
 data class ChannelGroup(val id: Int, val name: String, val revision: Int, val member: Boolean)
 
 data class GuideRequest(val start: Long, val after: Int = 0, val favorites: Boolean = false,
-                        val playlist: Int? = null, val group: String? = null, val customGroup: Int? = null)
+                        val playlist: Int? = null, val group: String? = null, val customGroup: Int? = null,
+                        val anchor: Int? = null)
 
 data class ProgrammeCursor(val start: Long, val channel: Int)
 data class ProgrammeHit(val id: Int, val channel: String, val show: Programme) {
@@ -50,18 +51,19 @@ data class GuidePosition(
     var first: Int = 0,
     var channel: Int? = null,
     var left: Long = time / TICK * TICK,
-    val custom: ChannelGroup? = null
+    val custom: ChannelGroup? = null,
+    val anchor: Int? = null
 ) {
-    val request get() = GuideRequest(start, after, favorites, playlist, group, custom?.id)
+    val request get() = GuideRequest(start, after, favorites, playlist, group, custom?.id, anchor)
 
     fun jump(target: Long) = copy(time = target, start = windowStart(target), left = target / TICK * TICK)
 
     fun filter() = page(0).copy(favorites = !favorites)
 
-    fun locate(hit: ProgrammeHit) = jump(hit.show.start).page(hit.id - 1).copy(channel = hit.id)
+    fun locate(hit: ProgrammeHit) = jump(hit.show.start).page(0).copy(channel = hit.id, anchor = hit.id)
 
     fun page(cursor: Int, beforeId: Int? = null) =
-        copy(after = cursor, before = beforeId, row = 0, first = 0, channel = null)
+        copy(after = cursor, before = beforeId, row = 0, first = 0, channel = null, anchor = null)
 
     companion object {
         private fun windowStart(time: Long) = (time / TICK * TICK - TICK).coerceAtLeast(0)

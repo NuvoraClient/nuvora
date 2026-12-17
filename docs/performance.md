@@ -28,6 +28,10 @@ The benchmark also searches for ten two-word titles matching 4,000 listings each
 
 The same PostgreSQL benchmark now hides every other channel and checks the next and previous cursors and every visible ID. One such page took 3.30 ms. After hiding the remaining provider group, a targeted programme search returned no matches in 2.89 ms. The unfiltered grid p95 for this run was 5.57 ms. These are workstation measurements with synthetic data.
 
+With `ordered=true` on PostgreSQL 18.7, the 50 grid requests had a 5.96 ms median and 7.67 ms p95. A page with half the channels hidden took 5.07 ms. Moving channel 4,000 to the first visible position took 56.07 ms. Seeking to its new position by media ID took 7.00 ms. A broad second-page search still took 570.60 ms.
+
+In the 100,000-channel `LocalLibraryTest` benchmark under Robolectric, moving the final channel to the top took 192 ms. Reading the first and anchored pages took 25 ms combined. These timings exclude device rendering and network latency.
+
 For a separate standalone measurement run `NUVORA_LOCAL_BENCH=1 ./gradlew :app:testDebugUnitTest --tests '*GuideTest' --rerun-tasks` from `apps/android`. Under Robolectric, one run imported and indexed 100,000 minute-long listings in 1,376 ms. Across 50 windows for that single channel, each returning the 48-listing limit, SQLite took 0.85 ms at p95. A prefix query for the final title took 0.68 ms. This measures the host test environment. Repeat on physical devices before drawing conclusions about touch or remote latency.
 
 ## Android TV launch

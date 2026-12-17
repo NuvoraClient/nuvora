@@ -158,7 +158,7 @@ SQLite schema 3 replaces a playlist’s listings in one transaction. Server migr
 
 The lookup key is playlist, effective XMLTV ID and start time. A manual assignment takes precedence over the live provider ID. A playlist refresh keeps listings for matching IDs. Deleting a playlist removes its guide. For duplicate streams the full library follows playlist metadata precedence. Each library page retrieves the current and next listings. Android updates visible rows at programme boundaries.
 
-The Android guide reads 12 live channels and a three-hour interval from SQLite or the authenticated server. Both use ID cursors and the indexed playlist, channel and programme start key. Since imports reject durations over seven days, the query can bound the lookback while including programmes already in progress. A channel returns at most 48 listings per window. The server batches schedule reads across the page.
+The Android guide reads 12 live channels and a three-hour interval from SQLite or the authenticated server. Both use channel position cursors and the indexed playlist, channel and programme start key. Since imports reject durations over seven days, the query can bound the lookback while including programmes already in progress. A channel returns at most 48 listings per window. The server batches schedule reads across the page.
 
 A native canvas draws visible rows and time intervals below a fixed ruler and beside a fixed channel column. The model retains the selected media ID, instant, viewport and page cursors during playback. Page changes keep the current grid visible until the next read completes. The day picker uses local calendar dates across daylight saving changes. Guide playback uses the normal live stream and its existing device and session checks.
 
@@ -176,6 +176,14 @@ Private preferences hold up to 100 reminders per installation. Each stores a ran
 
 One inexact wakeup targets the earliest alert or expiry. Boot and app replacement rearm the queue. While visible, the app checks for due reminders every ten seconds. An alert carries an opaque ID and displays the saved time. The receiver makes no account requests. Opening a reminder checks membership and reads a fresh guide window on the existing library connection. A changed channel, title or time invalidates the reminder. The guide never starts playback from a notification.
 
+## Live channel order
+
+Server migration 21 and Android SQLite schema 10 index `coalesce(channel_position,id)`. Existing libraries keep ascending media ID order and new streams append. Each account or standalone library has one order across playlists. Only the ordered guide and live library use these positions. Programme search, reminders and playback retain stable media IDs.
+
+Android submits the two IDs and positions it reviewed. Under an account lock or SQLite write transaction, both channels must still be visible, live and at those positions in the requested scope. The source takes the target position and each intervening row shifts one slot toward the vacated position. This includes hidden, disabled and non-live rows so their positions remain distinct across visibility and source changes. Gaps after deletion are valid. Write cost grows with the distance moved.
+
+The guide pages by position in either direction. Search jumps, reminders and focus restoration resolve a media ID to its current position before reading the page. Older guide clients omit `ordered=true` and retain ID order.
+
 ## Hidden live channels and provider groups
 
 Server migration 20 and Android SQLite schema 9 store one row per hidden stream or provider category. A media ID means an individual channel. Its saved name records the label shown when it was hidden, even if a refresh changes the provider title. A null media ID denotes an exact category name, including the empty string. Individual entries disappear on final media deletion. Group entries survive temporary or permanent gaps in the catalog.
@@ -186,7 +194,7 @@ Browsing queries apply both exclusions before ordering, cursor checks and limits
 
 ## Personal channel names and numbers
 
-A label belongs to a media ID within one library. Server migration 19 adds three fields on media. SQLite schema 8 stores an optional row keyed by media ID and removes it on final deletion. Provider titles remain in media and playlist items. Only live projections apply the personal name and number, including when a shared URL is a movie in another source. The channel number is unique within an account or standalone library. Ordering and programme cursors continue to use media IDs.
+A label belongs to a media ID within one library. Server migration 19 adds three fields on media. SQLite schema 8 stores an optional row keyed by media ID and removes it on final deletion. Provider titles remain in media and playlist items. Only live projections apply the personal name and number, including when a shared URL is a movie in another source. The channel number is unique within an account or standalone library. Channel numbers do not affect manual order. Programme search breaks ties by media ID.
 
 The label revision starts at zero and advances even on reset. It is independent of playlist, guide and playback revisions. An account lock or SQLite transaction serializes edits with refreshes. Both stores check that the reviewed source is still available. SQLite updates its existing FTS4 index on save and on provider title, kind or category changes. PostgreSQL retains the provider text index and adds a partial index for customized channels. Reminders match the stable media ID and programme details. Previously scheduled alerts keep the station name captured at scheduling time.
 

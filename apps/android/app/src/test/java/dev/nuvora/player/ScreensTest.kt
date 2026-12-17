@@ -570,6 +570,53 @@ class ScreensTest {
     }
 
     @Test @Config(qualifiers="w360dp-h720dp-port")
+    fun phoneChannelMove() = checkChannelMove(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvChannelMove() = checkChannelMove(true)
+
+    private fun checkChannelMove(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val names = listOf("Daily News", "Documentaries", "World Sports", "Travel HD", "Studio 15", "Music")
+            val items = names.mapIndexed { i, name -> Title(i + 1, name, "TV", "live", 0.0, false) }
+            val guide = Screen.Timeline(member, Page(items, 32, 8), GuidePosition(after = 20))
+            val move = Screen.ChannelMove(guide, items[1], focus = 1)
+            fun show(state: Screen.ChannelMove): ViewGroup {
+                val root = channelMoveView(Design(activity), state, model) as ViewGroup
+                activity.setContentView(root)
+                shadowOf(Looper.getMainLooper()).idle()
+                return root
+            }
+            val start = show(move)
+            assertFalse(start.button("Save order").isEnabled)
+            assertTrue(start.button("First page").isEnabled)
+            assertTrue(start.button("Previous").isEnabled)
+            assertTrue(start.button("Next").isEnabled)
+            if (tv) assertTrue(start.descendants.filterIsInstance<ListView>().single().hasFocus())
+            val preview = show(move.copy(target = items[3], focus = 3))
+            val save = preview.button("Save order")
+            assertTrue(save.isEnabled)
+            if (tv) assertTrue(save.hasFocus())
+            assertTrue(preview.descendants.filterIsInstance<TextView>().any { it.text == "Place Documentaries after Travel HD" })
+            capture(preview, if (tv) "channel-move-tv" else "channel-move-phone")
+        }
+    }
+
+    @Test fun previousGuidePageSelectsThePriorSlotAfterReordering() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val items = listOf(55, 1, 2).mapIndexed { i, id ->
+                Title(id, "Station $id", "", "live", 0.0, false, channelPosition = i + 1)
+            }
+            val position = GuidePosition(before = 2)
+            val guide = Screen.Timeline(member, Page(items, null), position)
+            GuideGrid(Design(controller.get()), guide, {}, { _, _ -> }, { _, _ -> })
+            assertEquals(55, position.channel)
+        }
+    }
+
+    @Test @Config(qualifiers="w360dp-h720dp-port")
     fun phoneHiddenEntries() = checkHiddenEntries(false)
 
     @Test @Config(qualifiers="w960dp-h540dp-land-television")

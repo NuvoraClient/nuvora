@@ -23,7 +23,7 @@ internal data class Reminder(
     val id: String = UUID.randomUUID().toString(), val delivered: Boolean = false
 ) {
     val due get() = show.start - 300
-    val position get() = GuidePosition(playlist, show.start, after = channel - 1, channel = channel)
+    val position get() = GuidePosition(playlist, show.start, anchor = channel, channel = channel)
 
     fun matches(item: Title?, time: Long): Boolean {
         // Channel IDs remain stable across personal renames. The station is the saved alert label.

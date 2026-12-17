@@ -26,7 +26,26 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
+// Rebuild the old table because the test engine predates DROP COLUMN.
+internal fun removeChannelOrder(db: SQLiteDatabase) {
+    val statements = db.rawQuery("""SELECT sql FROM sqlite_master WHERE tbl_name='media'
+        AND type IN ('trigger','index') AND sql IS NOT NULL AND name NOT IN ('channel_order','live_channel_order')""", null).use { rows ->
+        buildList { while (rows.moveToNext()) add(rows.getString(0)) }
+    }
+    db.execSQL("""CREATE TABLE legacy_media(
+        id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, address BLOB NOT NULL,
+        title TEXT NOT NULL, category TEXT NOT NULL, provider TEXT NOT NULL, kind TEXT NOT NULL,
+        duration INTEGER, favorite INTEGER NOT NULL DEFAULT 0, seconds REAL NOT NULL DEFAULT 0,
+        revision INTEGER NOT NULL DEFAULT 0, watched INTEGER NOT NULL DEFAULT 0, visible INTEGER NOT NULL DEFAULT 1)""")
+    db.execSQL("""INSERT INTO legacy_media SELECT id,fingerprint,address,title,category,provider,
+        kind,duration,favorite,seconds,revision,watched,visible FROM media""")
+    db.execSQL("DROP TABLE media")
+    db.execSQL("ALTER TABLE legacy_media RENAME TO media")
+    statements.forEach { db.execSQL(it) }
+}
+
 internal fun removeHiddenChannels(db: SQLiteDatabase) {
+    removeChannelOrder(db)
     db.execSQL("DROP TRIGGER delete_hidden_channel")
     db.execSQL("DROP TABLE hidden_channels")
 }
@@ -290,7 +309,7 @@ class LocalLibraryTest {
         val moved = listOf(original.last(), original.first(), original[1])
         library().use { local ->
             assertEquals(original, local.playlists())
-            assertEquals(9, local.readableDatabase.version)
+            assertEquals(10, local.readableDatabase.version)
             local.reorderPlaylists(original.map { it.id }, moved.map { it.id })
         }
         library().use { local ->
@@ -514,6 +533,14 @@ class LocalLibraryTest {
             assertEquals(count, local.library(Filter("live", "Mountain")).items.single().id)
             assertEquals(count, local.library(Filter("live", "918273")).items.single().id)
             println("Personal name and number searches in $count titles: ${(System.nanoTime() - search)/1000000} ms")
+            val startMove = System.nanoTime()
+            val last = local.timeline(filter).items.single()
+            val live = GuideRequest(0)
+            local.moveChannel(last, local.timeline(live).items.first())
+            val moved = System.nanoTime()
+            assertEquals(count, local.timeline(live).items.first().id)
+            assertEquals(count - 1, local.timeline(live.copy(anchor = count - 1)).items.first().id)
+            println("Move last of $count to first: ${(moved - startMove)/1000000} ms, read first and anchored pages: ${(System.nanoTime() - moved)/1000000} ms")
             local.hideChannel(count)
             val hide = System.nanoTime()
             assertTrue(local.timeline(filter).items.isEmpty())

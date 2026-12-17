@@ -57,7 +57,8 @@ enum class DeviceAction { STOP, REVOKE }
 data class ImportSummary(val processed: Int, val skipped: Int)
 data class Title(val id: Int, val title: String, val group: String, val kind: String,
                  val seconds: Double, val favorite: Boolean, val duration: Int? = null,
-                 val revision: Int? = null, val guide: List<Programme> = emptyList()) {
+                 val revision: Int? = null, val guide: List<Programme> = emptyList(),
+                 val channelPosition: Int = id) {
     val canResume get() = kind == "vod" || kind == "episode"
     val canRestart get() = canResume && seconds > 0 && revision != null
 }
@@ -195,6 +196,7 @@ interface LibrarySource {
     fun home(): Shelves
     fun library(filter: Filter): Page
     fun timeline(request: GuideRequest): Page
+    fun moveChannel(source: Title, target: Title, playlist: Int? = null)
     fun hiddenEntries(before: Int? = null): GuidePage<HiddenEntry>
     fun hideChannel(media: Int, playlist: Int? = null, group: String? = null)
     fun restoreHidden(id: Int)
@@ -343,7 +345,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
                         Programme(show.getLong("start"), show.getLong("stop"),
                             show.getString("title"), show.getString("description"))
                     }
-                }.orEmpty())
+                }.orEmpty(), row.optInt("channelPosition", row.getInt("id")))
         }
     }
 
@@ -510,13 +512,23 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         }, json.getBoolean("more"))
     }
 
+    override fun moveChannel(source: Title, target: Title, playlist: Int?) {
+        fun slot(item: Title) = JSONObject().put("id", item.id).put("position", item.channelPosition)
+        val body = JSONObject().put("source", slot(source)).put("target", slot(target))
+        if (playlist != null) body.put("playlist", playlist)
+        call("guide/order", "PUT", body)
+    }
+
     override fun timeline(request: GuideRequest): Page {
-        val json = call("guide?start=${request.start}&after=${request.after}&${request.scope()}")
+        val cursor = request.anchor?.let { "anchor=$it" } ?: "after=${request.after}"
+        val json = call("guide?ordered=true&start=${request.start}&$cursor&${request.scope()}")
         val items = json.getJSONArray("items").titles(GUIDE_ROWS, GUIDE_SHOWS)
         val next = if (json.isNull("next")) null else json.getInt("next")
         val previous = if (json.isNull("previous")) null else json.getInt("previous")
-        require(next == null || next > request.after && next == items.lastOrNull()?.id)
-        require(previous == null || previous in 0 until request.after)
+        val after = if (request.anchor == null) request.after else items.firstOrNull()?.channelPosition?.minus(1)
+        require(items.zipWithNext().all { (a, b) -> a.channelPosition < b.channelPosition })
+        require(next == null || next > (after ?: 0) && next == items.lastOrNull()?.channelPosition)
+        require(previous == null || previous >= 0 && (after == null || previous < after))
         return Page(items, next, previous)
     }
 

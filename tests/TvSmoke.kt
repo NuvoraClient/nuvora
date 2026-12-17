@@ -96,6 +96,49 @@ class TvSmoke : Instrumentation() {
         }
     }
 
+    private fun channelOrder() {
+        val name = "Temporary stations"
+        val file = (1..3).joinToString("\n") { "#EXTINF:-1,Station $it\nhttps://media.invalid/move/$it" }
+        fun fixture() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == name }
+        fun publish(previous: Playlist?) {
+            ui { model.publishPlaylist(PlaylistTarget(name, previous), file = { file.byteInputStream() }) }
+            await("station file published") { fixture()?.revision == (previous?.revision ?: 0) + 1 }
+        }
+        publish(null)
+        val playlist = requireNotNull(fixture())
+        ui { model.openGuide(playlist) }
+        await("three channel guide") {
+            (model.screen.value as? Screen.Timeline)?.page?.items?.size == 3 && activity.currentFocus is GuideGrid
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("channel menu for ordering") { !activity.hasWindowFocus() }
+        repeat(6) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("move channel opens on original station") {
+            model.screen.value is Screen.ChannelMove && (activity.currentFocus as? ListView)?.selectedItemPosition == 0
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        select(R.string.order_save)
+        val expected = listOf("Station 2", "Station 1", "Station 3")
+        fun ordered() = (model.screen.value as? Screen.Timeline)?.page?.items?.map { it.title } == expected
+        await("manual channel order and focus restored") {
+            ordered() && activity.currentFocus is GuideGrid &&
+                activity.currentFocus?.contentDescription.toString().startsWith("Station 1,")
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("station source retained") { fixture() != null }
+        publish(playlist)
+        ui { model.openGuide(requireNotNull(fixture())) }
+        await("channel order survives refresh") { ordered() && activity.currentFocus is GuideGrid }
+        key(KeyEvent.KEYCODE_BACK)
+        await("station list restored") { fixture() != null }
+        ui { model.changePlaylist(requireNotNull(fixture()), null, false) }
+        await("station fixture removed") {
+            (model.screen.value as? Screen.Playlists)?.rows?.size == 1 && fixture() == null
+        }
+    }
+
     private fun reorder() {
         val original = (model.screen.value as Screen.Playlists).rows
         check(original.size == 2)
@@ -171,6 +214,7 @@ class TvSmoke : Instrumentation() {
         await("playlist list focus") { activity.currentFocus is ListView && model.screen.value is Screen.Playlists }
         fun linked() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.linked }
         if (!restore) {
+            channelOrder()
             val url = "https://127.0.0.1:${args.getString("port")}/source.m3u?token=fixture"
             ui { model.publishPlaylist(PlaylistTarget("Remote"), url) }
             await("encrypted remote playlist") { linked()?.entries == 1 && activity.currentFocus is ListView }
@@ -581,6 +625,7 @@ class TvSmoke : Instrumentation() {
         await("connected guide source preserved") {
             (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull() == configured
         }
+        channelOrder()
         ui { model.home() }
         await("back home after reminder") {
             model.screen.value is Screen.Home && (activity.currentFocus as? Button)?.text == activity.getString(R.string.play)

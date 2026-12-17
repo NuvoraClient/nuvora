@@ -31,9 +31,10 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
       ),
       [{ name: "Imported files", display_position: null, seconds: 42 }],
     );
-    assert.deepEqual(await db.query("SELECT seconds,progress_updated,duration FROM media"), [
-      { seconds: 42, progress_updated: null, duration: null },
-    ]);
+    assert.deepEqual(
+      await db.query("SELECT seconds,progress_updated,duration,channel_position FROM media"),
+      [{ seconds: 42, progress_updated: null, duration: null, channel_position: null }],
+    );
     assert.deepEqual(await db.query("SELECT count(DISTINCT id)::int AS total FROM sessions"), [
       { total: 2 },
     ]);

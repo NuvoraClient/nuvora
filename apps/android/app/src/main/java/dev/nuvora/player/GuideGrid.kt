@@ -68,7 +68,7 @@ internal class GuideGrid(
         isFocusable = true
         isClickable = true
         pos.row = items.indexOfFirst { it.id == pos.channel }.takeIf { it >= 0 }
-            ?: pos.before?.let { first -> items.indexOfLast { it.id < first }.takeIf { it >= 0 } }
+            ?: pos.before?.let { first -> items.indexOfLast { it.channelPosition < first }.takeIf { it >= 0 } }
             ?: pos.row.coerceIn(items.indices)
         select()
     }
@@ -109,7 +109,7 @@ internal class GuideGrid(
     }
 
     private fun move(row: Int, time: Long, pan: Long = 0): Boolean {
-        if (row < 0) load(pos.page(page.previous ?: return false, items.first().id))
+        if (row < 0) load(pos.page(page.previous ?: return false, items.first().channelPosition))
         else if (row >= items.size) page.next?.let { load(pos.page(it)) }
         else if (time in 0..253402280000L) {
             val dense = items[row].truncatedAt(time)

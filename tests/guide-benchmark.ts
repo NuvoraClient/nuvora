@@ -43,7 +43,7 @@ try {
     const after = (i * 127) % (count - 12);
     const before = performance.now();
     const result = await app.inject({
-      url: `/api/guide?start=${start + 1800 * ((i * 73) % 499)}&after=${after}`,
+      url: `/api/guide?ordered=true&start=${start + 1800 * ((i * 73) % 499)}&after=${after}`,
       headers: { cookie: `nuvora=${session}` },
     });
     samples.push(performance.now() - before);
@@ -89,7 +89,7 @@ try {
     SELECT owner,id,title FROM media WHERE id%2=1`);
   const filteredStart = performance.now();
   const filtered = await app.inject({
-    url: `/api/guide?start=${start}&after=100`,
+    url: `/api/guide?ordered=true&start=${start}&after=100`,
     headers: { cookie: `nuvora=${session}` },
   });
   const filteredMs = performance.now() - filteredStart;
@@ -100,6 +100,26 @@ try {
     filtered.json().items.map((item: { id: number }) => item.id),
     Array.from({ length: 12 }, (_, i) => 102 + i * 2),
   );
+  const moveStart = performance.now();
+  const move = await app.inject({
+    method: "PUT",
+    url: "/api/guide/order",
+    headers: { cookie: `nuvora=${session}`, "x-nuvora": "1" },
+    payload: { source: { id: count, position: count }, target: { id: 2, position: 2 } },
+  });
+  const moveMs = performance.now() - moveStart;
+  assert.equal(move.statusCode, 204);
+  const seekStart = performance.now();
+  const seek = await app.inject({
+    url: `/api/guide?ordered=true&anchor=${count}&start=${start}`,
+    headers: { cookie: `nuvora=${session}` },
+  });
+  const seekMs = performance.now() - seekStart;
+  assert.equal(seek.statusCode, 200);
+  assert.equal(seek.json().items[0].id, count);
+  assert.equal(seek.json().items[0].channelPosition, 2);
+  assert.equal(seek.json().items[1].id, 2);
+  assert.equal(seek.json().next, 23);
   await db.query("INSERT INTO hidden_channels(owner,name) VALUES(1,'Demo')");
   const hiddenStart = performance.now();
   const none = await app.inject({
@@ -110,6 +130,8 @@ try {
   assert.equal(none.statusCode, 200);
   assert.deepEqual(none.json().items, []);
   console.log({
+    moveMs,
+    seekMs,
     filteredMs,
     hiddenSearchMs,
     channels: count,

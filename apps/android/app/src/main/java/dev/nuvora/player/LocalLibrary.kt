@@ -15,6 +15,7 @@ import javax.crypto.spec.SecretKeySpec
 
 private const val RESUMABLE = "seconds > 0 AND kind IN ('vod','episode')"
 private const val FIELDS = "id,title,category,kind,seconds,favorite,duration,revision,watched"
+private const val CHANNEL_POSITION = "coalesce(channel_position,id)"
 private const val PLAYLIST_ORDER = "COALESCE(p.display_position,0),p.id DESC"
 private val words = Regex("""[\p{L}\p{N}]+""")
 
@@ -24,7 +25,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 9), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 10), LibrarySource {
     init { setWriteAheadLoggingEnabled(true) }
     override val origin: String? = null
 
@@ -54,6 +55,7 @@ internal class LocalLibrary(
         createChannelGroups(db)
         createChannelLabels(db)
         createHiddenChannels(db)
+        addChannelOrder(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -65,6 +67,13 @@ internal class LocalLibrary(
         if (oldVersion < 7) createChannelGroups(db)
         if (oldVersion < 8) createChannelLabels(db)
         if (oldVersion < 9) createHiddenChannels(db)
+        if (oldVersion < 10) addChannelOrder(db)
+    }
+
+    private fun addChannelOrder(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE media ADD COLUMN channel_position INTEGER CHECK(channel_position>0)")
+        db.execSQL("CREATE INDEX channel_order ON media($CHANNEL_POSITION)")
+        db.execSQL("CREATE INDEX live_channel_order ON media(kind,$CHANNEL_POSITION)")
     }
 
     private fun createHiddenChannels(db: SQLiteDatabase) {
@@ -460,7 +469,7 @@ internal class LocalLibrary(
         val source = if (scoped) "i" else "m"
         val playlist = if (!scoped) "" else """JOIN playlist_items i ON i.media=m.id
             JOIN playlists p ON p.id=i.playlist AND p.enabled=1 AND p.id=?"""
-        return """(SELECT m.id,m.visible,m.seconds,m.revision,m.favorite,m.watched,$source.title AS original,
+        return """(SELECT m.id,m.channel_position,m.visible,m.seconds,m.revision,m.favorite,m.watched,$source.title AS original,
             $source.kind,$source.category,$source.duration,${channelTitle(source)} AS title,
             l.label_name,l.label_number,coalesce(l.label_version,0) AS label_version
             FROM media m $playlist LEFT JOIN channel_labels l ON l.media=m.id)"""
@@ -542,15 +551,17 @@ internal class LocalLibrary(
         val now = System.currentTimeMillis() / 1000
         val items = mutableListOf<Title>()
         var cursor = 0
-        val sql = "SELECT $FIELDS FROM ${mediaSource(scoped)} WHERE visible=1 AND ${shownChannels()} AND $where ORDER BY $order LIMIT ${limit + 1}"
+        val slot = if (order == CHANNEL_POSITION) CHANNEL_POSITION else "id"
+        val sql = "SELECT $FIELDS,$slot FROM ${mediaSource(scoped)} WHERE visible=1 AND ${shownChannels()} AND $where ORDER BY $order LIMIT ${limit + 1}"
         readableDatabase.rawQuery(sql, args).use { rows ->
             while (rows.moveToNext()) {
                 if (items.size == limit) return Page(items, cursor)
                 items.add(Title(rows.getInt(0), rows.getString(1), rows.getString(2), rows.getString(3),
                     rows.getDouble(4), rows.getInt(5) == 1, if (rows.isNull(6)) null else rows.getInt(6),
                     rows.getInt(7), if (rows.getString(3) == "live")
-                        guide(rows.getInt(0), if (scoped) args.first() else null, now, window) else emptyList()))
-                cursor = if (order == "watched DESC") rows.getInt(8) else rows.getInt(0)
+                        guide(rows.getInt(0), if (scoped) args.first() else null, now, window) else emptyList(),
+                    rows.getInt(9)))
+                cursor = if (order == "watched DESC") rows.getInt(8) else rows.getInt(9)
             }
         }
         return Page(items, null)
@@ -630,16 +641,43 @@ internal class LocalLibrary(
     private fun GuideRequest.membership(column: String) = if (customGroup == null) "" else
         " AND $column IN (SELECT media FROM channel_group_members WHERE group_id=?)"
 
+    override fun moveChannel(source: Title, target: Title, playlist: Int?) {
+        val from = source.channelPosition
+        val to = target.channelPosition
+        if (source.id == target.id || from == to) throw ServerError(400)
+        writableDatabase.transaction {
+            val sql = """SELECT $CHANNEL_POSITION FROM ${mediaSource(playlist != null)}
+                WHERE id=? AND visible=1 AND kind='live' AND ${shownChannels()}"""
+            for (item in listOf(source, target)) {
+                val args = listOfNotNull(playlist?.toString(), item.id.toString()).toTypedArray()
+                rawQuery(sql, args).use { row ->
+                    if (!row.moveToFirst() || row.getInt(0) != item.channelPosition) throw ServerError(409)
+                }
+            }
+            // Rotate the same interval across all sources, including temporarily hidden rows.
+            execSQL("""UPDATE media SET channel_position=CASE WHEN id=? THEN ? ELSE $CHANNEL_POSITION+? END
+                WHERE $CHANNEL_POSITION BETWEEN ? AND ?""",
+                arrayOf(source.id, to, if (from < to) -1 else 1, minOf(from, to), maxOf(from, to)))
+        }
+    }
+
     override fun timeline(request: GuideRequest): Page {
+        val after = request.anchor?.let { media ->
+            readableDatabase.rawQuery("SELECT $CHANNEL_POSITION FROM media WHERE id=?", arrayOf(media.toString())).use {
+                if (it.moveToFirst()) it.getInt(0) - 1 else 0
+            }
+        } ?: request.after
         val scope = request.playlist != null
         val args = listOfNotNull(request.playlist?.toString(), request.group,
-            request.customGroup?.toString(), request.after.toString()).toTypedArray()
+            request.customGroup?.toString(), after.toString()).toTypedArray()
         val where = "kind='live'" + (if (request.favorites) " AND favorite=1" else "") +
             (if (request.group != null) " AND category=?" else "") + request.membership("id")
-        val page = query("$where AND id>?", "id", GUIDE_ROWS, args, scope, request.start)
-        if (request.after == 0) return page
-        val earlier = """SELECT id FROM ${mediaSource(scope)} WHERE visible=1 AND ${shownChannels()} AND $where AND id<=?
-            ORDER BY id DESC LIMIT ${GUIDE_ROWS + 1}"""
+        val page = query("$where AND $CHANNEL_POSITION>CAST(? AS INTEGER)", CHANNEL_POSITION,
+            GUIDE_ROWS, args, scope, request.start)
+        if (after == 0) return page
+        val earlier = """SELECT $CHANNEL_POSITION FROM ${mediaSource(scope)} WHERE visible=1
+            AND ${shownChannels()} AND $where AND $CHANNEL_POSITION<=CAST(? AS INTEGER)
+            ORDER BY $CHANNEL_POSITION DESC LIMIT ${GUIDE_ROWS + 1}"""
         return readableDatabase.rawQuery(earlier, args).use { rows ->
             page.copy(previous = when {
                 rows.moveToPosition(GUIDE_ROWS) -> rows.getInt(0)
@@ -702,6 +740,11 @@ internal class LocalLibrary(
         filter.playlist?.let { args.add(it.toString()) }
         val clauses = mutableListOf<String>()
         val history = filter.kind == "history" || filter.kind == "continue"
+        val order = when {
+            history -> "watched DESC"
+            filter.kind == "live" -> CHANNEL_POSITION
+            else -> "id"
+        }
         if (history) {
             clauses.add("watched>0")
             if (filter.after > 0) {
@@ -710,7 +753,7 @@ internal class LocalLibrary(
             }
             if (filter.kind == "continue") clauses.add(RESUMABLE)
         } else {
-            clauses.add("id>?")
+            clauses.add("$order>CAST(? AS INTEGER)")
             args.add(filter.after.toString())
             when (filter.kind) {
                 "" -> Unit
@@ -734,7 +777,7 @@ internal class LocalLibrary(
                 }
             }
         }
-        return query(clauses.joinToString(" AND "), if (history) "watched DESC" else "id", 50, args.toTypedArray(), filter.playlist != null)
+        return query(clauses.joinToString(" AND "), order, 50, args.toTypedArray(), filter.playlist != null)
     }
 
     override fun stream(id: Int, resolve: (String, String) -> String): Stream {

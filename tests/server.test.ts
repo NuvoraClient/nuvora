@@ -590,6 +590,91 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   );
 
   await t.test(
+    "manual channel moves preserve filtered paging, identity and legacy guide order",
+    async () => {
+      const data = (count: number) =>
+        Array.from(
+          { length: count },
+          (_, i) =>
+            `#EXTINF:-1 tvg-id="c${i}" group-title="${i % 2 ? "West" : "East"}",Local ${i}\nhttps://media.invalid/order/${i}`,
+        ).join("\n");
+      const stage = async (count: number) =>
+        (await api("POST", "playlist-uploads", 200, client, data(count))).json().upload;
+      const playlist = (
+        await api("POST", "playlists", 200, client, { name: "Regions", upload: await stage(55) })
+      ).json().id;
+      const path = `guide?start=0&playlist=${playlist}`;
+      const guide = async (suffix = "") =>
+        (await api("GET", `${path}&ordered=true${suffix}`, 200, second)).json();
+      const library = async (suffix = "") =>
+        (await api("GET", `library?playlist=${playlist}&kind=live${suffix}`, 200, client)).json();
+      const slot = (item: { id: number; channelPosition: number }) => ({
+        id: item.id,
+        position: item.channelPosition,
+      });
+      const original = await library();
+      const remaining = await library(`&after=${original.next}`);
+      const first = slot(original.items[0]),
+        last = slot(remaining.items.at(-1));
+      const move = { source: last, target: first, playlist };
+      await api("PUT", "guide/order", 401, "", move);
+      await api("PUT", "guide/order", 409, owner, move);
+      await api("PUT", "guide/order", 409, client, { ...move, playlist: 2147483647 });
+      await api("PUT", "guide/order", 400, client, { ...move, owner: user.id });
+      await api("PUT", "guide/order", 400, client, { ...move, source: first });
+      await api("PUT", "guide/order", 400, client, { ...move, source: { ...last, position: 0 } });
+      await api("GET", `${path}&ordered=true&anchor=1&after=5`, 400, client);
+      for (const entry of [first, last])
+        await api("PUT", `media/${entry.id}/favorite`, 200, client, { favorite: true });
+      const attempts = await Promise.all(
+        [client, second].map((cookie) =>
+          app.inject({
+            method: "PUT",
+            url: "/api/guide/order",
+            headers: { cookie, "x-nuvora": "1" },
+            payload: move,
+          }),
+        ),
+      );
+      assert.deepEqual(attempts.map((r) => r.statusCode).sort(), [204, 409]);
+      const moved = await guide();
+      assert.equal(moved.items[0].id, last.id);
+      assert.equal(moved.items[0].channelPosition, first.position);
+      assert.equal(moved.items[1].id, first.id);
+      assert.equal(moved.next, moved.items[11].channelPosition);
+      const secondPage = await guide(`&after=${moved.next}`);
+      assert.equal(secondPage.previous, 0);
+      assert.equal(secondPage.items[0].id, original.items[11].id);
+      const filtered = await guide("&group=East&favorites=true");
+      assert.deepEqual(
+        filtered.items.map((row: { id: number }) => row.id),
+        [last.id, first.id],
+      );
+      assert.equal((await guide(`&anchor=${first.id}`)).items[0].id, first.id);
+      const legacy = (await api("GET", path, 200, client)).json();
+      assert.equal(legacy.items[0].id, first.id);
+      assert.equal((await library()).items[0].id, last.id);
+      const start = await library();
+      assert.equal((await library(`&after=${start.next}`)).items[0].id, original.items[49].id);
+      await api("PUT", `playlists/${playlist}`, 200, client, {
+        revision: 1,
+        upload: await stage(56),
+      });
+      const refreshed = await guide();
+      assert.equal(refreshed.items[0].id, last.id);
+      const undo = { source: slot(refreshed.items[0]), target: slot(refreshed.items[1]) };
+      await api("POST", "guide/hidden", 204, client, { media: first.id });
+      await api("PUT", "guide/order", 409, client, undo);
+      const [hidden] = (await api("GET", "guide/hidden", 200, client)).json().items;
+      await api("DELETE", `guide/hidden/${hidden.id}`, 204, client);
+      await api("PUT", "guide/order", 204, second, undo);
+      assert.equal((await guide()).items[0].id, first.id);
+      await api("DELETE", `playlists/${playlist}`, 200, client, { revision: 2 });
+      await api("PUT", "guide/order", 409, client, move);
+    },
+  );
+
+  await t.test(
     "hidden live channels and provider groups survive refresh and restore independently",
     async () => {
       const source = (count: number) =>
@@ -1172,6 +1257,15 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     await api("PUT", policy, 200, owner, { canImport: false, disabled: false });
     await api("GET", "playlists", 403, client);
     const live = (await api("GET", "guide?start=0", 200, client)).json().items[0].id;
+    const moveTop = async () => {
+      const [a, b] = (await api("GET", "guide?ordered=true&start=0", 200, client)).json().items;
+      await api("PUT", "guide/order", 204, client, {
+        source: { id: a.id, position: a.channelPosition },
+        target: { id: b.id, position: b.channelPosition },
+      });
+    };
+    await moveTop();
+    await moveTop();
     await api("POST", "guide/hidden", 204, client, { media: live });
     const [hidden] = (await api("GET", "guide/hidden", 200, client)).json().items;
     await api("DELETE", `guide/hidden/${hidden.id}`, 204, client);

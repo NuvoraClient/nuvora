@@ -21,6 +21,62 @@ class LocalChannelGroupTest {
         assertEquals(status, assertThrows(ServerError::class.java) { block() }.status)
     }
 
+    @Test fun orderedGuideAndLiveLibrarySurviveUpgradeRefreshAndSearchJumps() {
+        val data = (1..55).joinToString("\n") { station(it) }
+        val global = GuideRequest(now)
+        val playlist = library().use { db ->
+            db.publish(PlaylistTarget("Stations"), data.byteInputStream(), {}, {})
+            db.importGuide(db.playlists().single(), fixtureGuide("one", now).inputStream(), {}, {})
+            removeChannelOrder(db.writableDatabase)
+            db.writableDatabase.version = 9
+            db.playlists().single()
+        }
+        val scope = global.copy(playlist = playlist.id)
+        library().use { db ->
+            val start = db.timeline(scope)
+            assertEquals((1..12).toList(), start.items.map { it.id })
+            val first = start.items.first()
+            val last = db.timeline(scope.copy(anchor = 55)).items.single()
+            db.favorite(first.id, true)
+            db.favorite(last.id, true)
+            db.moveChannel(last, first, playlist.id)
+            rejected(409) { db.moveChannel(last, first) }
+            val moved = db.timeline(scope)
+            assertEquals(listOf(55) + (1..11), moved.items.map { it.id })
+            assertEquals(12, moved.next)
+            val next = db.timeline(global.copy(after = moved.next!!))
+            assertEquals(12, next.items.first().id)
+            assertEquals(0, next.previous)
+            assertEquals(listOf(55,1), db.timeline(global.copy(favorites = true)).items.map { it.id })
+            assertEquals((1..12).toList(), moved.items.map { it.channelPosition })
+            val live = db.library(Filter("live"))
+            assertEquals(50, live.next)
+            assertEquals((50..54).toList(), db.library(Filter("live", after = live.next!!)).items.map { it.id })
+            assertEquals(1, db.library(Filter()).items.first().id)
+            db.hideChannel(1)
+            rejected(409) { db.moveChannel(moved.items[0], moved.items[1]) }
+            db.restoreHidden(db.hiddenEntries().items.single().id)
+            db.publish(PlaylistTarget(playlist.name, playlist), (data + "\n" + station(56)).byteInputStream(), {}, {})
+        }
+        library().use { db ->
+            val first = db.timeline(scope).items.first()
+            assertEquals(55, first.id)
+            val hit = db.searchGuide(scope, "News", null).items.first()
+            assertEquals(1, hit.id)
+            val jumped = db.timeline(GuidePosition().locate(hit).request)
+            assertEquals(1, jumped.items.first().id)
+            assertEquals(0, jumped.previous)
+            val reminder = Reminder("local", playlist.id, first.id, first.title, first.guide.first())
+            assertEquals(55, db.timeline(reminder.position.request).items.first().id)
+            val new = db.timeline(scope.copy(after = 55)).items.single()
+            assertEquals(56, new.id)
+            db.moveChannel(first, new)
+            assertEquals(listOf(56,55), db.timeline(global.copy(after = 54)).items.map { it.id })
+            assertEquals(55, db.timeline(reminder.position.request).items.single().id)
+            assertEquals(55, db.timeline(scope.copy(after = 55)).items.single().id)
+        }
+    }
+
     @Test fun hiddenEntriesUpgradeAndPreserveFavoritesGuideLabelsAndMembershipThroughRefresh() {
         val scope = GuideRequest(now)
         val media = library().use { db ->
@@ -35,7 +91,7 @@ class LocalChannelGroupTest {
             id
         }
         library().use { db ->
-            assertEquals(9, db.readableDatabase.version)
+            assertEquals(10, db.readableDatabase.version)
             assertTrue(db.hiddenEntries().items.isEmpty())
             rejected(409) { db.hideChannel(media, group = "Obsolete") }
             db.hideChannel(media)
@@ -139,7 +195,7 @@ class LocalChannelGroupTest {
             db.playlists()
         }
         val media = library().use { db ->
-            assertEquals(9, db.readableDatabase.version)
+            assertEquals(10, db.readableDatabase.version)
             assertEquals(original, db.playlists())
             assertTrue(db.channelGroups().isEmpty())
             val item = db.timeline(GuideRequest(now, favorites = true)).items.single()

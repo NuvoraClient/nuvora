@@ -52,6 +52,8 @@ export const guideSearch = guideScope.extend({
   afterChannel: id.shape.id.optional(),
 });
 export const guideWindow = guideScope.extend({
+  ordered: z.boolean().optional(),
+  anchor: id.shape.id.optional(),
   after: filters.shape.after,
   start: z
     .int()
@@ -73,6 +75,8 @@ export const group = z.strictObject({
 });
 export const deviceName = z.strictObject({ name: group.shape.name.nullable() });
 export const channelScope = z.strictObject({ playlist: id.shape.id.optional() });
+const channelSlot = id.extend({ position: id.shape.id });
+export const channelMove = channelScope.extend({ source: channelSlot, target: channelSlot });
 export const hiddenPage = z.strictObject({ before: id.shape.id.optional() });
 export const hideChannel = channelScope.extend({
   media: id.shape.id,

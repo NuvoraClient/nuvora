@@ -105,6 +105,10 @@ internal fun titleDetails(
                 close()
                 hide()
             })
+            stack(button(context.getString(R.string.move_channel)) {
+                close()
+                model.startChannelMove(item)
+            })
         }
         stack(button(context.getString(R.string.back), click = close).apply {
             gravity = Gravity.CENTER

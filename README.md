@@ -106,6 +106,14 @@ Open **TV guide**, select a channel and choose **Edit channel**. Enter a name, a
 - The same stream shares one label across playlists. Disabling a source preserves its labels and reserves its numbers. Removing the stream from its last source clears the label. Reset shows the latest provider name, including changes made during refresh.
 - Standalone changes stay on this device. Connected changes follow your account and require Nuvora Server migration 19. Members can edit labels with imports disabled. If another device edits the same channel, review the new values before saving.
 
+### Move live channels
+
+In **TV guide**, select a channel and choose **Move channel**. Tap another channel or highlight it with the D-pad and press OK. An earlier row places your channel before it. A later row places it after it. Check the preview and choose **Save order**. Back or Cancel discards the move.
+
+Use **First page** to bring a channel near the top of a long list. Filters narrow the available destinations. The saved order applies across playlists in the guide and Live TV. Refresh keeps the position while the stream stays in your library. If another device moves either channel, reopen the guide and review the new order.
+
+Standalone order stays on this device. Update Nuvora Server to migration 21 before using the connected guide. Connected order follows your account.
+
 ### Hide or restore channels and groups
 
 In **TV guide**, select a channel and choose **Hide…**. Choose **Hide this channel** to hide the same stream across playlists or select its provider group to hide all live channels with that exact group name. **Ungrouped** matches the empty category. A playlist’s own guide uses that playlist’s categories. The combined guide uses the library’s preferred source.

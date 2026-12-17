@@ -33,6 +33,11 @@ sealed interface Screen {
         val rows: List<ChannelGroup> = emptyList(), val focusId: Int? = null,
         val notice: Int? = null, val loading: Boolean = false, val saving: Boolean = false
     ) : Screen
+    data class ChannelMove(
+        val guide: Timeline, val item: Title, val page: Page = guide.page,
+        val after: Int = guide.position.after, val focus: Int = guide.position.row,
+        val target: Title? = null, val loading: Boolean = false, val saving: Boolean = false
+    ) : Screen
     data class Hidden(
         val guide: Timeline, val fromPicker: Boolean, val page: GuidePage<HiddenEntry> = GuidePage(),
         val cursors: List<Int> = emptyList(), val focus: Int = 0, val notice: Int? = null,
@@ -386,6 +391,15 @@ class LibraryModel @JvmOverloads constructor(
             val viewer = member ?: api.me()
             var target = position
             var page = api.timeline(target.request)
+            // Resolve a search/reminder jump once. Page cursors are slots, never media IDs.
+            if (target.anchor != null) {
+                val slot = page.items.firstOrNull()?.channelPosition
+                target = target.copy(after = slot?.minus(1) ?: 0, anchor = null)
+                if (slot == null && page.previous != null) {
+                    target = target.page(page.previous!!)
+                    page = api.timeline(target.request)
+                }
+            }
             // Removing the final favorite on the last page must not strand the viewer.
             if (page.items.isEmpty() && target.after > 0) {
                 target = target.page(page.previous ?: 0)
@@ -407,6 +421,66 @@ class LibraryModel @JvmOverloads constructor(
         val visible = state.value as? Screen.Timeline ?: return
         val api = source ?: return
         runAction(visible) { readGuidePage(api, position, visible.member) }
+    }
+
+    fun startChannelMove(item: Title) {
+        val guide = state.value as? Screen.Timeline ?: return
+        val index = guide.page.items.indexOf(item)
+        if (index < 0 || item.kind != "live") return
+        action?.cancel()
+        state.value = Screen.ChannelMove(guide, item, focus = index)
+    }
+
+    fun pageChannelMove(after: Int) {
+        val move = state.value as? Screen.ChannelMove ?: return
+        if (move.loading || move.saving || after == move.after ||
+            (after != 0 && after != move.page.next && after != move.page.previous)) return
+        val api = source ?: return
+        runAction(move.copy(loading = true)) {
+            val request = move.guide.position.page(after).request
+            val page = withContext(io) { api.timeline(request) }
+            if (page.items.isEmpty()) return@runAction changedOrder(api, move)
+            val index = if (after == move.page.previous && after != 0) page.items.lastIndex else 0
+            move.copy(page = page, after = after, focus = index, target = null)
+        }
+    }
+
+    fun chooseChannelPosition(index: Int) {
+        val move = state.value as? Screen.ChannelMove ?: return
+        if (move.loading || move.saving) return
+        val target = move.page.items.getOrNull(index) ?: return
+        state.value = move.copy(focus = index, target = target.takeUnless { it.id == move.item.id })
+    }
+
+    fun cancelChannelMove() {
+        val move = state.value as? Screen.ChannelMove ?: return
+        if (move.saving) return
+        action?.cancel()
+        state.value = move.guide
+    }
+
+    private suspend fun changedOrder(api: LibrarySource, move: Screen.ChannelMove): Screen.Timeline {
+        val position = move.guide.position.page(0).copy(anchor = move.item.id, channel = move.item.id)
+        return readGuidePage(api, position).copy(notice = R.string.channel_order_changed)
+    }
+
+    fun saveChannelMove() {
+        val move = state.value as? Screen.ChannelMove ?: return
+        val target = move.target ?: return
+        val api = source ?: return
+        if (move.loading || move.saving) return
+        runAction(move.copy(saving = true)) {
+            try {
+                withContext(io) { api.moveChannel(move.item, target, move.guide.position.playlist) }
+            } catch (e: ServerError) {
+                if (e.status != 409) throw e
+                return@runAction changedOrder(api, move)
+            }
+            val position = move.guide.position.page(move.after).copy(channel = move.item.id)
+            val result = readGuidePage(api, position)
+            if (result.page.items.none { it.id == move.item.id }) changedOrder(api, move)
+            else result.copy(notice = R.string.channel_order_saved)
+        }
     }
 
     fun hideChannel(item: Title, wholeGroup: Boolean) {
@@ -1299,7 +1373,8 @@ class LibraryModel @JvmOverloads constructor(
         val api = client ?: return
         val visible = state.value
         if (checking) return
-        if (visible !is Screen.Hidden && visible !is Screen.ChannelEditor && visible !is Screen.ChannelGroups && visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
+        if (visible !is Screen.ChannelMove && visible !is Screen.Hidden &&
+            visible !is Screen.ChannelEditor && visible !is Screen.ChannelGroups && visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
             visible !is Screen.PlaylistOrder && visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream
         val playbackId = stream?.playbackId
@@ -1320,6 +1395,7 @@ class LibraryModel @JvmOverloads constructor(
                     is Screen.Home -> visible.copy(member = current)
                     is Screen.Library -> visible.copy(member = current)
                     is Screen.Timeline -> visible.copy(member = current)
+                    is Screen.ChannelMove -> visible.copy(guide = visible.guide.copy(member = current))
                     is Screen.Hidden -> visible.copy(guide = visible.guide.copy(member = current))
                     is Screen.ChannelEditor -> visible.copy(guide = visible.guide.copy(member = current))
                     is Screen.ChannelGroups -> visible.copy(guide = visible.guide.copy(member = current))

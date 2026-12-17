@@ -115,7 +115,7 @@ Server migration 14 adds a schedule per playlist. With import permission, send `
 
 All fields are required. Times are Unix seconds with an exclusive stop, at most seven days after start. Channel and title allow 256 characters each, description 512. The stream limit is 512 MiB. The first entry per channel and start time wins. By default only exact live provider IDs and manually assigned IDs in the target playlist are saved. Add `&keepUnmatched=true` to explicitly retain all valid IDs, including feeds with no automatic matches. The response counts saved entries as `processed` and unmatched or duplicate entries as `skipped`. A successful import advances the playlist revision and retains its content handle. HTTP 422 indicates invalid input or zero saved entries. HTTP 409 requires reviewing the current playlist.
 
-Use authenticated `GET /guide?start=1800000000&after=0&favorites=false` for the grid. Supply a nonnegative Unix timestamp in seconds. The optional `playlist` ID scopes both labels and listings to one enabled source. Set `favorites=true` to return only favorite live channels. The result uses the library page format, with at most 12 visible live channels ordered by ID. Pass `next` as `after` until it is null. Keep the same filters when paging.
+Use authenticated `GET /guide?ordered=true&start=1800000000&after=0&favorites=false` for the grid. Supply a nonnegative Unix timestamp in seconds. The optional `playlist` ID scopes both labels and listings to one enabled source. Set `favorites=true` to return only favorite live channels. The result uses the library page format, with at most 12 visible live channels in saved order. Pass `next` as `after` until it is null. Keep the same filters when paging.
 
 Each channel has a `guide` array containing up to 48 programmes in start order that overlap the three hours beginning at `start`. The time range excludes its end. Listings ending exactly at the start are excluded too. Channels with no match have an empty array. For dense schedules request a new window at the end of the last returned programme.
 
@@ -123,7 +123,7 @@ Migration 15 adds search and group indexes. The three guide reads share the same
 
 - `GET /guide/groups` returns `groups` and `more`. Pass the last group as `afterGroup` for the next page. The empty string is a valid group.
 - `GET /guide/search?q=eve%20new` searches programme titles across all imported dates. Use 1–120 characters with at least one word. All word prefixes must match. The response has `items` and `more`. Each item carries media `id`, channel name `channel`, programme `title`, `start` and `stop`. Pass the last start and media ID together as `afterStart` and `afterChannel`. Both lists return up to 50 entries.
-- Supply `group` on search or grid requests for exact channel group matching. Omit it for all groups, or use `group=` for ungrouped channels. To jump to a hit, request the grid with `after` equal to the media ID minus one and a time window covering the listing. For backward navigation pass the returned `previous` as `after`. Zero is valid. Missing or null means there is no earlier page.
+- Supply `group` on search or grid requests for exact channel group matching. Omit it for all groups, or use `group=` for ungrouped channels. To jump to a hit, request the grid with `ordered=true`, `anchor` set to the media ID and a time window covering the listing. Omit `after` for that request. For backward navigation pass the returned `previous` as `after`. Zero is valid. Missing or null means there is no earlier page.
 
 Migration 16 adds playlist-specific guide corrections. Both operations below require playlist import permission, ownership and an enabled live item. The media ID comes from the playlist’s guide page.
 
@@ -157,6 +157,18 @@ Server migration 19 supports personal labels for live streams. Both operations r
 Success returns 204 and advances the label revision. Reload after editing. Malformed input returns 400. A missing, inaccessible or non-live channel returns 404. On 409, fetch the current label. A changed revision requires review. If unchanged, the number belongs to another stream in the account.
 
 Home, library and guide responses use the effective title, such as `718 · Evening news`. Programme search uses the same label for `channel`. Library queries also match the provider title. The label revision is separate from the progress revision.
+
+### Live channel order
+
+Migration 21 adds `channelPosition` to rows from `GET /guide?ordered=true&start=…` and `GET /library?kind=live`. Treat paging cursors as positions. Older guide clients can omit `ordered` to keep ID order. An `anchor` requires `ordered=true` and cannot be combined with a nonzero `after`. Check that the requested channel is present after a jump.
+
+Send `PUT /guide/order` with the reviewed IDs and their `channelPosition` values. Include `playlist` only when choosing from a single playlist.
+
+```json
+{ "playlist": 7, "source": { "id": 42, "position": 18 }, "target": { "id": 13, "position": 2 } }
+```
+
+The source moves before an earlier target or after a later one. All playlists share the account’s order. Import permission is unnecessary. Success returns 204. Reload the guide after saving. Invalid data, identical IDs or identical positions return 400. If either channel has moved or is unavailable in the requested scope, the server returns 409. Review current positions before retrying.
 
 ### Hidden live channels and provider groups
 

@@ -13,6 +13,7 @@ import { accountFields, registerAppearance } from "./appearance.ts";
 import { type AuditRow, auditEntry } from "./audit.ts";
 import { channelGroupFilter, registerChannelGroups } from "./channel-groups.ts";
 import { channelTitle, registerChannelLabels } from "./channel-labels.ts";
+import { channelPosition, registerChannelOrder } from "./channel-order.ts";
 import { Failure } from "./failure.ts";
 import { attachGuide, type GuideItem, guideGroups, searchGuide } from "./guide.ts";
 import { registerHiddenChannels, shownChannels } from "./hidden-channels.ts";
@@ -428,6 +429,7 @@ export async function createApp(
   registerPlaylists(app, db, current, addresses.seal);
   registerChannelGroups(app, db, current);
   registerChannelLabels(app, db, current);
+  registerChannelOrder(app, db, current);
   registerHiddenChannels(app, db, current);
   app.addContentTypeParser("text/plain", (_req, stream, done) => done(null, stream));
   app.post(
@@ -481,6 +483,17 @@ export async function createApp(
     window?: ReturnType<typeof contract.guideWindow.parse>,
   ) {
     const limit = window ? 12 : 50;
+    // Older guide clients assume monotonically increasing media IDs.
+    const ordered = window ? window.ordered === true : kind === "live";
+    const order = ordered ? channelPosition : "id";
+    if (window?.anchor !== undefined) {
+      if (!ordered || after) throw new Failure(400, "Use an ordered guide without an after cursor");
+      const [row] = await db.query<{ cursor: number }>(
+        `SELECT ${order}-1 AS cursor FROM media WHERE owner=$1 AND id=$2`,
+        [owner, window.anchor],
+      );
+      after = row?.cursor ?? 0;
+    }
     const values: unknown[] = [owner, after ?? 0];
 
     // Each source keeps its own labels while viewing state belongs to the shared media ID.
@@ -489,7 +502,7 @@ export async function createApp(
         ? "media"
         : `(
         SELECT m.id,m.owner,m.visible,m.seconds,m.revision,m.favorite,
-               i.title,i.kind,i.category,i.provider,i.duration,m.channel_name,m.channel_number
+               i.title,i.kind,i.category,i.provider,i.duration,m.channel_name,m.channel_number,m.channel_position
         FROM playlist_items i JOIN playlists p ON p.id=i.playlist
         JOIN media m ON m.id=i.media AND m.owner=p.owner
         WHERE p.enabled AND p.owner=$1 AND p.id=$${values.push(playlist)}
@@ -508,18 +521,21 @@ export async function createApp(
           AND to_tsvector('simple',${channelTitle()} || ' ' || category) @@ ${term}))`;
     }
 
-    const rows = await db.query<GuideItem>(
-      `SELECT id,${channelTitle()} AS title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration FROM ${source} WHERE ${where} AND id>$2 ORDER BY id LIMIT ${limit + 1}`,
+    const rows = await db.query<GuideItem & { channelPosition?: number }>(
+      `SELECT id,${channelTitle()} AS title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration
+         ${ordered ? `,${order} AS "channelPosition"` : ""}
+       FROM ${source} WHERE ${where} AND ${order}>$2 ORDER BY ${order} LIMIT ${limit + 1}`,
       values,
     );
     const items = rows.slice(0, limit);
     await attachGuide(db, owner, items, playlist, window?.start);
-    const next = rows.length > limit ? rows[limit - 1]?.id : null;
+    const last = items.at(-1);
+    const next = rows.length > limit ? (last?.channelPosition ?? last?.id) : null;
     if (!window || !after) return { items, next };
     // A search jump can land arbitrarily deep in the guide. Seek back one
     // page with the same filters, without counting or visiting earlier pages.
     const earlier = await db.query<{ id: number }>(
-      `SELECT id FROM ${source} WHERE ${where} AND id<=$2 ORDER BY id DESC LIMIT ${limit + 1}`,
+      `SELECT ${order} AS id FROM ${source} WHERE ${where} AND ${order}<=$2 ORDER BY ${order} DESC LIMIT ${limit + 1}`,
       values,
     );
     return { items, next, previous: earlier.length ? (earlier[limit]?.id ?? 0) : null };

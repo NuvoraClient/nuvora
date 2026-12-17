@@ -57,6 +57,17 @@
     <string name="add_file">Add file</string>
     <string name="reorder">Reorder</string>
     <string name="reorder_playlists">Reorder playlists</string>
+    <string name="move_channel">Move channel</string>
+    <string name="channel_move_help">Choose a position. This changes the order across playlists.</string>
+    <string name="channel_move_single">No other channels match. Clear a filter or add more live channels.</string>
+    <string name="channel_before">Before</string>
+    <string name="channel_after">After</string>
+    <string name="channel_current">Current</string>
+    <string name="channel_move_before">Place %1$s before %2$s</string>
+    <string name="channel_move_after">Place %1$s after %2$s</string>
+    <string name="channel_first_page">First page</string>
+    <string name="channel_order_changed">Channels changed. Review the current order before moving again.</string>
+    <string name="channel_order_saved">Channel order saved.</string>
     <string name="move_playlist">Move playlist</string>
     <string name="order_pick">Select a playlist to move.</string>
     <string name="order_move_tv">Use Up or Down to move. Press OK to place.</string>

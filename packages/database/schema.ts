@@ -183,4 +183,6 @@ CREATE INDEX edited_channels ON media(owner,id) WHERE channel_name IS NOT NULL O
 );
 CREATE UNIQUE INDEX hidden_provider_group ON hidden_channels(owner,name) WHERE media IS NULL;
 CREATE INDEX hidden_page ON hidden_channels(owner,id);`,
+  `ALTER TABLE media ADD COLUMN channel_position integer CHECK(channel_position>0);
+CREATE INDEX channel_order ON media(owner,coalesce(channel_position,id));`,
 ];
