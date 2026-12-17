@@ -29,6 +29,8 @@ Section 24 targets local search below 100 ms. Measure concurrent refresh, genera
 
 Run `node tests/guide-benchmark.ts` with `NUVORA_TEST_DATABASE_URL` pointing to an empty disposable PostgreSQL database. The test imports 4,000 channels and generates 2,016,000 half-hour programmes covering 10½ days. It makes 50 authenticated in-process requests at different channel and time offsets and verifies 12 channels and six programmes per channel on each page.
 
+With three days of archive retention on every channel, 50 replay reservations on PostgreSQL 18.7 measured 1.90 ms median and 2.40 ms p95. This includes session, programme and playback limit checks and decryption. Each reservation was released outside the timed interval. The 50 guide pages measured 5.47 ms median and 6.60 ms p95, with a maximum response of 9,121 bytes. The benchmark excludes network latency and provider playback.
+
 The programme artwork test imports one illustrated listing per channel and verifies that the grid omits image addresses. Across 50 in-process PostgreSQL 18.7 requests each, resolving one encrypted link measured 0.98 ms median and 1.07 ms p95. Grid reads measured 6.11 ms median and 7.82 ms p95. These measurements exclude downloading and decoding provider images.
 
 With an icon on every tenth listing, the standalone benchmark under Robolectric imported 100,000 programmes in 1,523 ms. Across 50 windows of 48 listings, SQLite measured 1.50 ms p95. The test verifies availability without downloading images.

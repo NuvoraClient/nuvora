@@ -122,6 +122,14 @@ Migration 24 adds the optional `artwork` field. When `GET /me` advertises `guide
 
 Use `GET /guide/artwork?media=42&start=1800000000&playlist=7` with the listing’s adjusted start time. Omit `playlist` for the combined guide. The response includes `title`, adjusted `stop` and `url`. Check the listing still matches before downloading. Missing, hidden, disabled or foreign entries return HTTP 404. Import permission is unnecessary for reading. Never log the response or forward Nuvora credentials to the image host.
 
+Migration 25 adds optional `archiveDays` to listings from an archive-enabled playlist item. For an ended broadcast whose adjusted start is within that many days, send `POST /media/{id}/replay`. Copy the exact title and adjusted Unix times from the guide. Omit `playlist` in the combined guide.
+
+```json
+{"playlist":7,"start":1800000000,"stop":1800001800,"title":"Headlines"}
+```
+
+HTTP 201 returns `playbackId`, `zone` and the sensitive `liveUrl` used to construct the [archive request](providers.md#xtream-catch-up) on the device. Never play this URL as a fallback. Renew and release the reservation normally. Skip live start reporting and progress updates. Missing, changed, hidden, unauthorized or expired listings return 404. The account playback limit returns 409.
+
 Use authenticated `GET /guide?ordered=true&start=1800000000&after=0&favorites=false` for the grid. Supply a nonnegative Unix timestamp in seconds. The optional `playlist` ID scopes both labels and listings to one enabled source. Set `favorites=true` to return only favorite live channels. The result uses the library page format, with at most 12 visible live channels in saved order. Pass `next` as `after` until it is null. Keep the same filters when paging.
 
 By default, each channel has a `guide` array containing up to 48 programmes in start order that overlap the three hours beginning at `start`. The time range excludes its end. Listings ending exactly at the start are excluded too. Channels with no match have an empty array. For dense schedules request a new window at the end of the last returned programme.

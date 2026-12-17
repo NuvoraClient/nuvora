@@ -1,4 +1,5 @@
 export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
+  catchup        Replay an archived Xtream programme and return to the guide
   artwork        Programme images, fallback and guide focus
   guide-refresh  Page through live updates and return from playback
   live           Channel order, logos, switching, overlays and history
@@ -20,15 +21,25 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
     case "xtream":
       if (!local) throw new Error(tvHelp);
       return [`local-${suite}`];
+    case "catchup":
     case "artwork":
     case "guide-refresh":
     case "live":
       return [...(local ? [`local-${suite}`] : []), ...(connected ? [`connected-${suite}`] : [])];
     case "all":
       return [
-        ...(local ? ["local", "local-restore", "local-guide-refresh", "local-artwork"] : []),
+        ...(local
+          ? ["local", "local-restore", "local-guide-refresh", "local-artwork", "local-catchup"]
+          : []),
         ...(connected
-          ? ["connected-guide-refresh", "connected-artwork", "pair", "unavailable", "restore"]
+          ? [
+              "connected-guide-refresh",
+              "connected-artwork",
+              "connected-catchup",
+              "pair",
+              "unavailable",
+              "restore",
+            ]
           : []),
       ];
     default:

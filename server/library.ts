@@ -46,15 +46,16 @@ export async function ingest(
         );
         await q(
           `WITH input AS (
-             SELECT * FROM jsonb_to_recordset($2::jsonb) AS x(fingerprint text,address text,title text,kind text,"group" text,"providerId" text,duration integer,logo text)
+             SELECT * FROM jsonb_to_recordset($2::jsonb) AS x(fingerprint text,address text,title text,kind text,"group" text,"providerId" text,duration integer,logo text,"archiveDays" integer,"archiveZone" text)
            ), saved AS (INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,duration)
            SELECT $1,x.fingerprint,x.address,x.title,x.kind,x."group",x."providerId",x.duration
            FROM input x
            ON CONFLICT(owner,fingerprint) DO UPDATE SET visible=true,title=excluded.title,kind=excluded.kind,category=excluded.category,provider=excluded.provider,duration=excluded.duration
            RETURNING id,fingerprint)
-           INSERT INTO playlist_items(playlist,media,title,kind,category,provider,duration,logo)
-           SELECT $3,s.id,x.title,x.kind,x."group",x."providerId",x.duration,x.logo FROM saved s JOIN input x USING(fingerprint)
-           ON CONFLICT(playlist,media) DO UPDATE SET title=excluded.title,kind=excluded.kind,category=excluded.category,provider=excluded.provider,duration=excluded.duration,logo=excluded.logo`,
+           INSERT INTO playlist_items(playlist,media,title,kind,category,provider,duration,logo,archive_days,archive_zone)
+           SELECT $3,s.id,x.title,x.kind,x."group",x."providerId",x.duration,x.logo,x."archiveDays",x."archiveZone" FROM saved s JOIN input x USING(fingerprint)
+           ON CONFLICT(playlist,media) DO UPDATE SET title=excluded.title,kind=excluded.kind,category=excluded.category,provider=excluded.provider,duration=excluded.duration,logo=excluded.logo,
+             archive_days=excluded.archive_days,archive_zone=excluded.archive_zone`,
           [owner, data, quick?.id],
         );
       });

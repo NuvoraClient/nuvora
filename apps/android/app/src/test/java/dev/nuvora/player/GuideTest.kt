@@ -41,6 +41,63 @@ class GuideTest {
     private val m3u = "#EXTINF:-1 tvg-id=\"one\",Station\nhttps://media.invalid/live/1"
     private val guide = fixtureGuide("one", now)
 
+    @Test fun replayUsesCorrectedTimeAndRejectsChangedOrHiddenListingsAfterReopen() {
+        val link = "https://example.invalid:8443/live/a%20b/c%2Bd/123.ts"
+        val file = """#EXTINF:-1 tvg-id="one" catchup="xc" catchup-days="3" nuvora-zone="Europe/Berlin",One
+            |$link""".trimMargin()
+        library().use { db ->
+            db.importPlaylist(file.byteInputStream(), {}, {})
+            val row = db.playlists().single()
+            db.importGuide(row, guide.inputStream(), {}, {})
+            db.saveGuideSettings(row.id, 1, row.revision + 1, null, -60)
+        }
+        library().use { db ->
+            val playlist = db.playlists().single().id
+            val show = db.timeline(GuideRequest(now - 3600)).items.single().guide.first()
+            assertEquals(3, show.archiveDays)
+            assertEquals(now - 3660, show.start)
+            assertTrue(show.canReplay(now))
+            assertTrue(show.canReplay(show.stop))
+            assertFalse(show.canReplay(show.stop - 1))
+            assertTrue(show.canReplay(show.start + 3 * 86400))
+            assertFalse(show.canReplay(show.start + 3 * 86400 + 1))
+            val request = Replay(playlist, show)
+            val actual = db.replay(1, request)
+            assertEquals(actual.url, db.replay(1, Replay(null, show)).url)
+            assertEquals(Position(0.0, 0), actual.position)
+            assertFalse(actual.toString().contains("c%2Bd"))
+            val clock = SimpleDateFormat("yyyy-MM-dd:HH-mm", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("Europe/Berlin")
+            }
+            val minutes = if (show.start % 60 == 0L) 2 else 3
+            val time = clock.format(Date(show.start * 1000))
+            assertEquals("https://example.invalid:8443/timeshift/a%20b/c%2Bd/$minutes/$time/123.ts", actual.url)
+            fun rejected(replay: Replay) = assertEquals(404, assertThrows(ServerError::class.java) {
+                db.replay(1, replay)
+            }.status)
+            rejected(request.copy(playlist = playlist + 1))
+            rejected(request.copy(show = show.copy(title = "Other")))
+            rejected(request.copy(show = show.copy(stop = now)))
+            db.hideChannel(1)
+            rejected(request)
+            db.restoreHidden(db.hiddenEntries().items.single().id)
+            db.importPlaylist(file.replace("xc", "unsupported").byteInputStream(), {}, {})
+            rejected(request)
+            assertEquals(link, db.stream(1).url)
+        }
+    }
+
+    @Test fun invalidArchivesNeverOfferReplayOrFollowTemplates() {
+        val listings = listOf("https://example.invalid/live/u/p/17.ts?redirect=other",
+            "https://example.invalid/other/u/p/17.ts", "https://example.invalid/live/u/p/17.ts")
+        for (link in listings) {
+            val zone = if (link == listings.last()) "unknown" else "UTC"
+            val file = """#EXTINF:-1 catchup="xc" catchup-days="1" nuvora-zone="$zone",Test
+                |$link""".trimMargin()
+            parseLocalPlaylist(file.byteInputStream(), {}) { assertNull(it.archiveDays) }
+        }
+    }
+
     @Test fun artworkUpgradePreservesListingsAndKeepsLinksPrivateAcrossReopenAndRefresh() {
         val link = "https://art.invalid/one?token=private&n=2"
         val file = String(fixtureGuide("regional", now + 3600, false))
@@ -54,7 +111,7 @@ class GuideTest {
             db.writableDatabase.version = 12
         }
         library().use { db ->
-            assertEquals(13, db.readableDatabase.version)
+            assertEquals(14, db.readableDatabase.version)
             assertFalse(db.timeline(GuideRequest(now)).items.single().guide.first().hasArtwork)
             val row = db.playlists().single()
             db.importGuide(row, file.byteInputStream(), {}, {}, true)

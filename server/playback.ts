@@ -1,9 +1,10 @@
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Account } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database } from "../packages/database/index.ts";
 import { portalReference } from "../packages/iptv/m3u.ts";
 import { Failure } from "./failure.ts";
+import { replayZone } from "./guide.ts";
 import { session } from "./sessions.ts";
 
 const params = contract.schema(contract.id);
@@ -85,7 +86,18 @@ export function registerPlayback(
     },
   );
 
-  app.post("/api/media/:id/playback", { schema: { params } }, async (req, reply) => {
+  app.post("/api/media/:id/playback", { schema: { params } }, (req, reply) => start(req, reply));
+  app.post(
+    "/api/media/:id/replay",
+    { schema: { params, body: contract.schema(contract.replay) } },
+    (req, reply) => start(req, reply, contract.replay.parse(req.body)),
+  );
+
+  async function start(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    replay?: ReturnType<typeof contract.replay.parse>,
+  ) {
     const user = await current(req);
     const result = await db.transaction(async (q) => {
       // Count in a fresh statement after competing starts and policy edits commit.
@@ -104,6 +116,7 @@ export function registerPlayback(
         [itemId(req), user.id],
       );
       if (!media) throw new Failure(404, "Media not found");
+      const zone = replay ? await replayZone(q, user.id, itemId(req), replay) : undefined;
       await q("DELETE FROM playbacks WHERE expires<=statement_timestamp()");
       if (account.playback_limit !== null) {
         const [count] = await q<{ total: number }>(
@@ -116,10 +129,11 @@ export function registerPlayback(
       }
       const [lease] = await q<{ id: number }>(
         `INSERT INTO playbacks(device,expires,media) VALUES($1,${deadline},$2) RETURNING id`,
-        [device.id, itemId(req)],
+        [device.id, replay ? null : itemId(req)],
       );
       if (!lease) throw Error("Missing playback reservation");
       const address = open(media.address);
+      if (zone) return { playbackId: lease.id, liveUrl: address, zone };
       let source: { url: string } | { portal: string; handle: string } = { url: address };
       if (portalReference.test(address)) {
         const [membership] = await q<{ handle: string }>(
@@ -138,7 +152,7 @@ export function registerPlayback(
       };
     });
     return reply.code(201).send(result);
-  });
+  }
 
   app.post("/api/playback/:id/started", { schema: { params } }, async (req, reply) => {
     const { id } = await current(req);

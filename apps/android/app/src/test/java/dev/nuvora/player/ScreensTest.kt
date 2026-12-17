@@ -410,6 +410,35 @@ class ScreensTest {
     @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneArtwork() = checkArtwork(false)
     @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvArtwork() = checkArtwork(true)
 
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneCatchup() = checkCatchup(false)
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvCatchup() = checkCatchup(true)
+
+    private fun checkCatchup(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val now = System.currentTimeMillis() / 1000
+            val show = Programme(now - 3600, now - 1800, "Evening news", "World headlines.", archiveDays = 1)
+            val item = Title(1, "World News", "News", "live", 0.0, false)
+            fun details(listing: Programme): ViewGroup {
+                val view = titleDetails(Design(activity), item.copy(guide = listOf(listing)), model, {}, listing.start)
+                activity.setContentView(view)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertTrue(view.button(activity.getString(R.string.watch_live)).isEnabled)
+                return view
+            }
+            val replay = activity.getString(R.string.replay)
+            val view = details(show)
+            assertTrue(view.button(replay).isEnabled)
+            if (tv) assertTrue(view.button(activity.getString(R.string.watch_live)).hasFocus())
+            capture(view, if (tv) "catchup-tv" else "catchup-phone")
+            for (other in listOf(show.copy(archiveDays = 0), show.copy(stop = now + 60),
+                show.copy(start = now - 90000, stop = now - 87000))) {
+                assertFalse(details(other).descendants.filterIsInstance<Button>().any { it.text == replay })
+            }
+        }
+    }
+
     private fun checkArtwork(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
@@ -1163,7 +1192,8 @@ class ScreensTest {
             val items = List(12) { row ->
                 val shows = List(6) { i ->
                     val start = pos.start + TICK * i
-                    Programme(start, start + TICK, titles[(i + row) % titles.size], "A journey through the Alps by train.")
+                    Programme(start, start + TICK, titles[(i + row) % titles.size], "A journey through the Alps by train.",
+                        archiveDays = if (row % 2 == 0) 3 else 0)
                 }
                 Title(row + 1, names[row % 4], groups[row % 4], "live", 0.0, row == 0,
                     guide = if (row == 2) emptyList() else shows)
@@ -1177,6 +1207,11 @@ class ScreensTest {
             fun key(code: Int) = grid.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
             if (tv) assertTrue(grid.hasFocus())
             capture(root, if (tv) "timeline-tv" else "timeline-phone")
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            assertTrue(grid.contentDescription.contains("Replay · Headlines"))
+            idle()
+            capture(root, if (tv) "replay-grid-tv" else "replay-grid-phone")
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
             assertTrue(grid.contentDescription.contains("Across Europe"))
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
             assertTrue(grid.contentDescription.contains("The forecast"))

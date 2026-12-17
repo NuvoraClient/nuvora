@@ -42,7 +42,7 @@ Provider links in playlists can contain private tokens. They are encrypted at re
 
 ### Xtream credentials
 
-The provider receives the username and password in HTTPS query parameters during connection testing and browsing. The playback path also contains both values. Keep request paths, queries and playback links out of logs, screenshots and support reports. Use a provider-specific password.
+The provider receives the username and password in HTTPS query parameters during connection testing and browsing. Live and catch-up playback paths also contain both values. An archive request additionally reveals the selected broadcast time and duration to the provider. Keep request paths, queries and playback links out of logs, screenshots and support reports. Use a provider-specific password.
 
 Android saves the encrypted account and selection after import, using the same account and content binding as refresh links. In connected mode the server and devices authorized to play a title can recover the credentials from its playback URL. Use standalone mode if that access is inappropriate. Rotate exposed credentials at the provider.
 

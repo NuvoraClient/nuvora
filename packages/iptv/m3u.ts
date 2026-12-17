@@ -29,6 +29,23 @@ async function* lines(chunks: AsyncIterable<Uint8Array>) {
   if (tail) yield (tail + decoder.decode()).trim();
 }
 
+const zones = new Set(["UTC", ...Intl.supportedValuesOf("timeZone")]);
+
+function archive(url: URL, tags?: Map<string, string>) {
+  if (
+    tags?.get("catchup") !== "xc" ||
+    url.protocol !== "https:" ||
+    url.search ||
+    url.hash ||
+    !/^\/live\/[^/]+\/[^/]+\/\d+\.(ts|m3u8)$/.test(url.pathname)
+  )
+    return {};
+  const days = tags.get("catchup-days") ?? "";
+  const zone = tags.get("nuvora-zone") ?? "UTC";
+  if (!/^[0-9]{1,3}$/.test(days) || +days < 1 || +days > 365 || !zones.has(zone)) return {};
+  return { archiveDays: +days, archiveZone: zone };
+}
+
 function metadata(line: string) {
   let quoted = false;
   for (let i = 8; i < line.length; i++) {
@@ -118,7 +135,7 @@ export async function* parsePlaylist(
       group: category.slice(0, 256).toWellFormed(),
       kind,
       providerId: info?.attributes.get("tvg-id")?.slice(0, 256).toWellFormed() ?? "",
-      ...(kind === "live" ? artwork : {}),
+      ...(kind === "live" ? { ...artwork, ...archive(url, info?.attributes) } : {}),
       url: url.href,
     };
   }

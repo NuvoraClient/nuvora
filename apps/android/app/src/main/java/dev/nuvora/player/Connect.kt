@@ -221,6 +221,7 @@ interface LibrarySource {
     fun setChannelGroup(group: ChannelGroup, media: Int, member: Boolean)
     fun guideGroups(request: GuideRequest, after: String?): GuidePage<String>
     fun searchGuide(request: GuideRequest, query: String, after: ProgrammeCursor?): GuidePage<ProgrammeHit>
+    fun replay(id: Int, request: Replay): Stream
     fun stream(id: Int, resolve: (String, String) -> String = { _, _ -> throw PortalUnavailable() }): Stream
     fun favorite(id: Int, enabled: Boolean)
     fun save(id: Int, position: Position): Position
@@ -390,7 +391,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
                     List(guide.length()) { n ->
                         val show = guide.getJSONObject(n)
                         Programme(show.getLong("start"), show.getLong("stop"),
-                            show.getString("title"), show.getString("description"), show.optBoolean("hasArtwork"))
+                            show.getString("title"), show.getString("description"), show.optBoolean("hasArtwork"),
+                            show.optInt("archiveDays"))
                     }
                 }.orEmpty(), row.optInt("channelPosition", row.getInt("id")), images[row.getInt("id")])
         }
@@ -646,6 +648,19 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         require(next == null || if (filter.kind == "liveHistory")
             next > 0 && (filter.after == 0 || next < filter.after) else next > filter.after)
         return Page(items, next)
+    }
+
+    override fun replay(id: Int, request: Replay): Stream {
+        val show = request.show
+        val json = call("media/$id/replay", "POST", JSONObject().put("playlist", request.playlist)
+            .put("start", show.start).put("stop", show.stop).put("title", show.title))
+        val playbackId = json.getInt("playbackId")
+        try {
+            return request.timeshift(json.getString("liveUrl"), json.getString("zone"), playbackId)
+        } catch (e: Exception) {
+            runCatching { releasePlayback(playbackId) }
+            throw e
+        }
     }
 
     override fun stream(id: Int, resolve: (String, String) -> String): Stream {

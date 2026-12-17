@@ -528,6 +528,10 @@ class ServerContractTest {
         model.openGuide(channels)
         val window = await<Screen.Timeline>(model)
         assertEquals(entry.guide, window.page.items.single().guide)
+        assertEquals(3, entry.guide.first().archiveDays)
+        assertEquals(404, assertThrows(ServerError::class.java) {
+            api.replay(entry.id, Replay(channels.id, entry.guide.last()))
+        }.status)
         assertTrue(entry.guide.first().hasArtwork)
         assertFalse(entry.guide.last().hasArtwork)
         assertFalse(window.toString().contains("private"))

@@ -16,7 +16,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private data class Slot(val start: Long, val stop: Long, val title: String?)
+private data class Slot(val start: Long, val stop: Long, val show: Programme?)
 
 // Split only at programme boundaries. Overlapping listings use the same
 // latest-start rule for drawing, hit testing and details.
@@ -27,7 +27,7 @@ private fun Title.slots(start: Long): List<Slot> {
         if (show.start in start..end) times.add(show.start)
         if (show.stop in start..end) times.add(show.stop)
     }
-    return times.zipWithNext { from, to -> Slot(from, to, programmeAt(from)?.title) }
+    return times.zipWithNext { from, to -> Slot(from, to, programmeAt(from)) }
 }
 
 // Only paint the visible rectangle. The pinned ruler and channel column use
@@ -59,9 +59,12 @@ internal class GuideGrid(
     private val marker = context.getColor(R.color.sky_rose)
     private val white = context.getColor(R.color.text)
     private val missing = context.getString(R.string.guide_missing)
+    private var replayable = false
     private val tick = object : Runnable {
         override fun run() {
-            invalidate()
+            val show = item.programmeAt(pos.time)
+            if (replayable != (show?.canReplay(System.currentTimeMillis() / 1000) == true)) select()
+            else invalidate()
             postDelayed(this, 30000)
         }
     }
@@ -104,7 +107,9 @@ internal class GuideGrid(
         reveal()
         pos.channel = item.id
         val show = item.programmeAt(pos.time)
-        contentDescription = listOf(item.title, show?.title ?: missing,
+        val now = System.currentTimeMillis() / 1000
+        replayable = show?.canReplay(now) == true
+        contentDescription = listOf(item.title, show?.guideLabel(context, now) ?: missing,
             show?.let { programmeRange(context, it) } ?: clock.format(Date(pos.time * 1000))).joinToString(", ")
         selected(item, show)
         invalidate()
@@ -243,7 +248,7 @@ internal class GuideGrid(
             if (offset > 0) label(canvas, channel.group, indent, channelWidth.toFloat(),
                 center + offset, design.secondary, small = true)
 
-            fun cell(start: Long, stop: Long, title: String?) {
+            fun cell(start: Long, stop: Long, show: Programme?) {
                 val left = x(start) + pad
                 val right = x(stop) - pad
                 val chosen = index == pos.row && pos.time in start until stop
@@ -255,20 +260,23 @@ internal class GuideGrid(
                     return
                 }
                 brush.color = if (chosen) active else design.surface
-                if (title == null && !chosen) brush.alpha = 135
+                if (show == null && !chosen) brush.alpha = 135
                 canvas.drawRoundRect(left, top + pad, right, top + rowHeight - pad, radius, radius, brush)
                 val color = when {
                     chosen -> white
-                    title == null || stop <= now -> design.secondary
+                    show == null -> design.secondary
+                    show.canReplay(now) -> design.accent
+                    stop <= now -> design.secondary
                     else -> design.textColor
                 }
                 val placeholder = if (channel.truncatedAt(start)) context.getString(R.string.more_listings) else missing
+                val title = if (show?.canReplay(now) == true) "▶  ${show.title}" else show?.title
                 label(canvas, title ?: placeholder, left, right, center, color, chosen)
             }
 
             for (slot in schedules[index]) {
                 if (slot.start >= end) break
-                if (slot.stop > pos.left) cell(max(slot.start, pos.left), min(slot.stop, end), slot.title)
+                if (slot.stop > pos.left) cell(max(slot.start, pos.left), min(slot.stop, end), slot.show)
             }
         }
         if (now in pos.left until end) {

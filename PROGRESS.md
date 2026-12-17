@@ -396,10 +396,18 @@ Passed 61 repository tests, 45 PostgreSQL checks, 130 Android JVM tests and the 
 
 Only `npm run test:tv -- artwork` ran on the Shield. Standalone and connected modes displayed a synthetic 640 × 360 PNG, rejected a redirect, preserved Watch live focus and returned to the selected programme. The unopened third icon received no requests and image requests contained no account credentials. Test cleanup and the installed debug APK hash were verified. Cold launch took 1,307 ms. Physical phones, tablets and production feeds remain unverified.
 
+## Phase 4 · Xtream catch-up
+
+[Android catch-up](README.md#xtream-catch-up) works in both modes. Refresh existing Xtream live playlists to populate SQLite schema 14 or server migration 25. Eligible past listings have a replay indicator and separate action below Watch live. Replay rechecks the corrected listing, source visibility and expiry. It shares account playback limits and keeps live visits and movie progress separate.
+
+Passed 62 repository tests, 46 PostgreSQL checks, 134 Android JVM tests and the separate HTTPS contract. The APK built and lint reported zero errors and ten existing version warnings. Reviewed simulated phone and TV layouts. The [large guide benchmark](docs/performance.md#multi-day-guide) measured 2.40 ms p95 for replay authorization over 2,016,000 listings.
+
+Only `npm run test:tv -- catchup` ran on the Shield. Both modes opened synthetic archived HLS from the guide, rendered video, paused, resumed and returned to the selected programme. Verified test cleanup and the installed debug APK hash. Cold launch took 1,266 ms. Physical phones, tablets, production archives, MPEG-TS replay and provider-specific variants remain unverified.
+
 ## Resume here
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Add Xtream catch-up to the Android guide in both modes. Import archive availability and retention, distinguish replay from Watch live and recheck eligibility before opening a past programme. Keep time offsets, playback limits and credential isolation intact. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+1. Add Xtream radio to Android in both modes. Preserve explicit radio metadata, support browsing, refresh and audio playback, and verify isolation from live TV history and guide controls. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
 2. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 3. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.

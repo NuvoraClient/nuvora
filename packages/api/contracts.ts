@@ -92,6 +92,11 @@ export const guideArtwork = channelScope.extend({
     .min(-86400)
     .max(253402300799 + 86400),
 });
+export const replay = channelScope.extend({
+  start: guideArtwork.shape.start,
+  stop: guideArtwork.shape.start,
+  title: z.string().min(1).max(256),
+});
 // A 96 × 64 ARGB thumbnail has exactly 24,576 bytes with no Base64 padding.
 export const logoEdit = channelScope.extend({
   revision: position.shape.revision,

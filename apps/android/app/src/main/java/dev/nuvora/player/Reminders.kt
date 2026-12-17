@@ -82,7 +82,7 @@ internal object Reminders {
         if (!enabled(context)) return R.string.reminder_blocked
         val entries = read(context).filter { it.show.stop > time }
         if (entries.any { it.scope == entry.scope && it.channel == entry.channel &&
-            it.station == entry.station && it.show == entry.show.copy(description = "") })
+            it.station == entry.station && it.show == entry.show.copy(description = "", hasArtwork = false, archiveDays = 0) })
             return R.string.reminder_saved
         if (entries.size >= 100) return R.string.reminder_limit
         prefs(context).edit { putString(entry.id, entry.encode()) }

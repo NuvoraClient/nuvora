@@ -84,6 +84,7 @@ async function build(cert: string) {
 
 let mediaUnavailable = false;
 let apiRequests = 0;
+let replays = 0;
 const artworkRequests: string[] = [];
 
 async function test(port: number, issueCode: () => Promise<string>) {
@@ -103,6 +104,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
       for (const phase of phases) {
         console.log(`Running ${phase}`);
         artworkRequests.length = 0;
+        replays = 0;
         const focusedAccount = phase.startsWith("connected-");
         mediaUnavailable = phase === "unavailable";
         const output = await adb(
@@ -122,6 +124,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
         );
         console.log(output);
         assert.match(output, /INSTRUMENTATION_CODE: -1/);
+        if (phase.endsWith("-catchup")) assert.ok(replays > 0);
         if (phase.endsWith("-artwork")) assert.deepEqual(artworkRequests, ["poster", "redirect"]);
         const [progress] = await db.query<Checkpoint>(
           "SELECT seconds,revision FROM media WHERE kind='vod'",
@@ -199,6 +202,7 @@ try {
     "0",
     join(web, "live.m3u8"),
   ]);
+  const archive = (await readFile(join(web, "live.m3u8"), "utf8")).replace(/^live\d+\.ts/gm, "/$&");
   const logo = execFileSync("ffmpeg", [
     "-loglevel",
     "error",
@@ -218,6 +222,25 @@ try {
     { cert: await readFile(cert), key: await readFile(key) },
     (req, res) => {
       if (portalFixture(req, res) || xtreamFixture(req, res)) return;
+      if (req.url?.startsWith("/timeshift/")) {
+        const match =
+          /^\/timeshift\/test%20user\/sample%2Bpass%26key\/30\/(\d{4}-\d\d-\d\d):(\d\d)-(\d\d)\/20\.m3u8$/.exec(
+            req.url,
+          );
+        const start = match ? Date.parse(`${match[1]}T${match[2]}:${match[3]}:00Z`) : NaN;
+        if (
+          !(Math.abs(Date.now() - start - 40 * 60000) < 180000) ||
+          req.headers.cookie ||
+          req.headers.authorization ||
+          req.headers["x-nuvora"]
+        )
+          res.writeHead(403).end();
+        else {
+          replays++;
+          res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end(archive);
+        }
+        return;
+      }
       if (req.url === "/movie/test%20user/sample%2Bpass%26key/42.mp4") req.url = "/movie.mp4";
       if (req.url?.startsWith("/api/")) apiRequests++;
       if (

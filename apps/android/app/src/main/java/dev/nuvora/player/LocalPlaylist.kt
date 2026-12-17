@@ -6,7 +6,8 @@ import java.net.URI
 // Keep provider links out of generated toString() output.
 internal class LocalEntry(
     val url: String, val title: String, val group: String, val provider: String,
-    val kind: String, val duration: Int?, val logo: String? = null
+    val kind: String, val duration: Int?, val logo: String? = null,
+    val archiveDays: Int? = null, val archiveZone: String? = null
 )
 
 internal class InvalidPlaylist : Exception()
@@ -54,8 +55,12 @@ private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
     val category = info?.tags?.get("group-title").orEmpty().ifEmpty { group }
     val provider = info?.tags?.get("tvg-id").orEmpty()
     if (listOf(title, category, provider).any { '\u0000' in it }) return null
+    val tags = info?.tags.orEmpty()
+    val days = tags["catchup-days"]?.takeIf { it.length in 1..3 && it.all(Char::isDigit) }?.toIntOrNull()
+    val zone = if (kind == "live" && tags["catchup"] == "xc" && days in 1..365 && archivePath(uri) != null)
+        archiveZone(tags["nuvora-zone"] ?: "UTC") else null
     return LocalEntry(url, title.take(512), category.take(256), provider.take(256), kind, runtime,
-        if (kind == "live") logoLink(info?.tags?.get("tvg-logo")) else null)
+        if (kind == "live") logoLink(tags["tvg-logo"]) else null, days.takeIf { zone != null }, zone)
 }
 
 // Bound lines before decoding so even a file without newlines stays bounded.

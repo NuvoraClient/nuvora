@@ -111,6 +111,7 @@ class TvSmoke : Instrumentation() {
         ui { model.playlists() }
         await("sources ready") { model.screen.value is Screen.Playlists }
         when (phase.substringAfter('-')) {
+            "catchup" -> catchup(origin)
             "artwork" -> artwork(origin)
             "live" -> channelOrder()
             "guide" -> guide()
@@ -122,6 +123,58 @@ class TvSmoke : Instrumentation() {
         }
         ui { if (connected) model.disconnect() else model.exitLocal() }
         await("left test library") { model.screen.value is Screen.Welcome }
+    }
+
+    private fun catchup(origin: String) {
+        val name = "Archive"
+        fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == name }
+        fun provider() = model.screen.value as? Screen.Provider
+        ui { model.testProvider(Xtream(origin, "test user", "sample+pass&key")) }
+        await("provider ready") { provider() != null }
+        ui { model.browseProvider(requireNotNull(provider()).options.rows.first { it.kind == Catalog.LIVE }) }
+        await("live categories") { provider()?.parent?.kind == Catalog.LIVE }
+        ui { model.addSelection(requireNotNull(provider()).options.rows.single(), name) }
+        await("archive channel") { source() != null }
+        val clock = java.text.SimpleDateFormat("yyyyMMddHHmmss Z", java.util.Locale.US)
+        val now = System.currentTimeMillis() / 60000 * 60000
+        fun time(minutes: Int) = clock.format(java.util.Date(now + minutes * 60000))
+        val xml = """<tv>
+            <programme channel="channel.test" start="${time(-40)}" stop="${time(-10)}"><title>Earlier</title></programme>
+            <programme channel="channel.test" start="${time(-10)}" stop="${time(30)}"><title>Current</title></programme>
+            </tv>"""
+        ui { model.publishPlaylist(PlaylistTarget(name, source(), guide = true), file = { xml.byteInputStream() }) }
+        await("archive schedule") { source()?.revision == 2 }
+        ui { model.openGuide(requireNotNull(source())) }
+        fun selected(title: String) = activity.currentFocus is GuideGrid &&
+            activity.currentFocus?.contentDescription.toString().contains(title)
+        val earlier = activity.getString(R.string.replay_label, "Earlier")
+        await("guide focused on current broadcast") { selected("Current") }
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        await("past broadcast marked for replay") { selected(earlier) }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        fun focused(label: Int) = android.view.inspector.WindowInspector.getGlobalWindowViews()
+            .any { it.hasWindowFocus() && (it.findFocus() as? Button)?.text == activity.getString(label) }
+        await("Watch live remains the default") { focused(R.string.watch_live) }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("separate replay action") { focused(R.string.replay) }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("selected archive opens") { (model.screen.value as? Screen.Playing)?.replay?.show?.title == "Earlier" }
+        frames("archived HLS rendered")
+        val initial = model.screen.value
+        mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        await("replay paused") { engine?.isPlaying == false }
+        mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+        await("replay resumed") {
+            val state = model.screen.value as? Screen.Playing
+            state?.replay?.show?.title == "Earlier" && (model.standalone || state !== initial)
+        }
+        frames("resumed archive rendered")
+        key(KeyEvent.KEYCODE_BACK)
+        await("Back keeps past programme selected") { selected(earlier) && engine == null }
+        key(KeyEvent.KEYCODE_BACK)
+        await("archive source restored") { source() != null }
+        ui { model.changePlaylist(requireNotNull(source()), null, false) }
+        await("archive removed") { model.screen.value is Screen.Playlists && source() == null }
     }
 
     private fun artwork(origin: String) {
@@ -1063,6 +1116,7 @@ class TvSmoke : Instrumentation() {
                 "local", "local-restore" -> local(phase == "local-restore")
                 "pair" -> pair()
                 "local-guide", "local-xtream", "local-live", "connected-live",
+                "local-catchup", "connected-catchup",
                 "local-artwork", "connected-artwork", "local-guide-refresh", "connected-guide-refresh" -> focused(phase)
                 "unavailable", "restore" -> {
                     val unavailable = phase == "unavailable"

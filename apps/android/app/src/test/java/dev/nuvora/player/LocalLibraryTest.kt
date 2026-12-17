@@ -31,6 +31,7 @@ import org.robolectric.annotation.Config
 
 // Rebuild the old table because the test engine predates DROP COLUMN.
 internal fun removeArtwork(db: SQLiteDatabase) {
+    rebuildItems(db, keepLogo = true)
     db.execSQL("DROP TRIGGER IF EXISTS delete_programme_artwork")
     db.execSQL("DROP TABLE programme_artwork")
 }
@@ -45,13 +46,18 @@ internal fun removeLogos(db: SQLiteDatabase) {
     removeLiveHistory(db)
     db.execSQL("DROP TRIGGER delete_channel_logo")
     db.execSQL("DROP TABLE channel_logos")
+    rebuildItems(db, keepLogo = false)
+}
+
+private fun rebuildItems(db: SQLiteDatabase, keepLogo: Boolean) {
+    val logo = if (keepLogo) ",logo" else ""
     val indexes = db.rawQuery("""SELECT sql FROM sqlite_master WHERE tbl_name='playlist_items'
         AND type='index' AND sql IS NOT NULL""", null).use { rows ->
         buildList { while (rows.moveToNext()) add(rows.getString(0)) }
     }
     db.execSQL("""CREATE TABLE legacy_items(playlist INTEGER NOT NULL, media INTEGER NOT NULL,
-        title TEXT,kind TEXT,category TEXT,provider TEXT,duration INTEGER,PRIMARY KEY(playlist,media))""")
-    db.execSQL("INSERT INTO legacy_items SELECT playlist,media,title,kind,category,provider,duration FROM playlist_items")
+        title TEXT,kind TEXT,category TEXT,provider TEXT,duration INTEGER${if (keepLogo) ",logo BLOB" else ""},PRIMARY KEY(playlist,media))""")
+    db.execSQL("INSERT INTO legacy_items SELECT playlist,media,title,kind,category,provider,duration$logo FROM playlist_items")
     db.execSQL("DROP TABLE playlist_items")
     db.execSQL("ALTER TABLE legacy_items RENAME TO playlist_items")
     indexes.forEach { db.execSQL(it) }
@@ -387,7 +393,7 @@ class LocalLibraryTest {
         val moved = listOf(original.last(), original.first(), original[1])
         library().use { local ->
             assertEquals(original, local.playlists())
-            assertEquals(13, local.readableDatabase.version)
+            assertEquals(14, local.readableDatabase.version)
             local.reorderPlaylists(original.map { it.id }, moved.map { it.id })
         }
         library().use { local ->

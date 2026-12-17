@@ -28,7 +28,7 @@ export function xtreamFixture(req: IncomingMessage, res: ServerResponse) {
           exp_date: null,
           allowed_output_formats: ["ts", "m3u8"],
         },
-        server_info: { url: "untrusted.invalid" },
+        server_info: { url: "untrusted.invalid", timezone: "UTC" },
       });
     case "get_live_categories":
       return send([{ category_id: 5, category_name: "Local news" }]);
@@ -51,6 +51,8 @@ export function xtreamFixture(req: IncomingMessage, res: ServerResponse) {
                 epg_channel_id: "channel.test",
                 stream_icon: "https://icons.invalid/news.png",
                 stream_id: 20,
+                tv_archive: 1,
+                tv_archive_duration: "3",
               },
             ]
           : [],

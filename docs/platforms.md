@@ -61,6 +61,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `catchup` | Xtream archive availability, replay, pause, resume and guide focus | Both |
 | `artwork` | XMLTV images, rejected redirects, focus and credential isolation | Both |
 | `guide-refresh` | Turn a page during playlist replacement, refresh XMLTV, keep video playing, restore focus and reject a hidden station | Both |
 | `live` | Channel order, logos, switching, overlays, number entry and recent channels | Both |
@@ -69,6 +70,8 @@ npm run test:tv -- guide-refresh connected
 | `all` | Full regression including refresh, pairing, playback failure and restart checks | Both |
 
 Append `standalone` or `connected` to limit a run. The older `NUVORA_TV_SUITE=standalone` and `NUVORA_TV_SUITE=connected` settings still select that mode and run its regression checks if no feature is specified. Unset the variable to restore the default help screen. Each run uses a fresh test application.
+
+Run `npm run test:tv -- catchup` on Android 10 or newer. A synthetic Xtream channel and XMLTV guide exercise past programme selection, explicit replay, HLS decoding, pause, resume and focus after Back. The fixture checks the encoded path, duration and time, and rejects account credentials. On touch devices also verify the replay action is absent for live and expired listings.
 
 Run `npm run test:tv -- artwork` on Android 10 or newer. The test inspects the open dialog, checks a 640 × 360 image and verifies focus after an image redirect fails. A third, unopened listing must generate no image request. On a phone or tablet, try a slow connection and close the dialog during loading. Check a portrait image, an unsupported format and an offline host.
 

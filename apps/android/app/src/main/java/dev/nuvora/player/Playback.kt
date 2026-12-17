@@ -20,11 +20,13 @@ class Playback(
     private var recorded = false
     private var ended = false
     private val reservation = state.stream.playbackId?.let {
-        val title = requireNotNull(state.title)
         ReservationListener(
             pause = engine::pause,
             release = { model.releasePlayback(state.stream) },
-            reopen = { model.play(title) }
+            reopen = {
+                if (state.replay != null) state.replayPosition = engine.currentPosition
+                model.reopen(state)
+            }
         )
     }
 
@@ -41,6 +43,7 @@ class Playback(
         engine.addListener(this)
         reservation?.let(engine::addListener)
         val start = when {
+            state.replay != null -> state.replayPosition
             state.restart -> 0L
             state.title == null -> model.localPosition
             state.title.canResume -> (state.stream.position.seconds * 1000).toLong()
@@ -54,7 +57,8 @@ class Playback(
 
     private fun save() {
         if (!ready || pendingRestart || ended || reservation?.closed == true) return
-        if (state.title == null) model.localPosition = engine.currentPosition
+        if (state.replay != null) state.replayPosition = engine.currentPosition
+        else if (state.title == null) model.localPosition = engine.currentPosition
         else if (state.title.canResume) model.checkpoint(engine.currentPosition)
     }
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type * as contract from "../packages/api/contracts.ts";
-import type { Database } from "../packages/database/index.ts";
+import type { Database, Query } from "../packages/database/index.ts";
 import { directAddress } from "../packages/providers/direct.ts";
 import { channelGroupFilter } from "./channel-groups.ts";
 import { channelTitle } from "./channel-labels.ts";
@@ -210,6 +210,48 @@ function artworkTag(owner: number, playlist: number, start: number, channel: str
   return `art:${JSON.stringify([owner, playlist, start, channel])}:`;
 }
 
+function programmeSource(playlist?: number) {
+  return `WITH source AS (
+      SELECT p.id AS playlist,i.archive_days,i.archive_zone,coalesce(x.channel,i.provider) AS channel,coalesce(x.minutes,0)*60 AS delta
+      FROM media m JOIN playlist_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
+      LEFT JOIN guide_settings x ON x.media=i.media AND x.playlist=i.playlist
+      WHERE m.owner=$1 AND p.owner=m.owner AND m.visible AND p.enabled AND m.id=$2 AND i.kind='live'
+        AND ${playlist ? "p.id=$4" : "m.kind='live'"} AND ${shownChannels(playlist ? "i." : "m.", "m.")}
+      ORDER BY p.quick DESC,p.id LIMIT 1
+    )`;
+}
+
+export async function replayZone(
+  q: Query,
+  owner: number,
+  media: number,
+  { start, stop, title, playlist }: z.infer<typeof contract.replay>,
+) {
+  const [row] = await q<{
+    archive_days: number | null;
+    archive_zone: string | null;
+    stop: string;
+    title: string;
+  }>(
+    `${programmeSource(playlist)}
+     SELECT s.archive_days,s.archive_zone,g.ends+s.delta AS stop,g.title
+     FROM source s JOIN programmes g ON g.playlist=s.playlist AND g.channel=s.channel
+     WHERE g.starts=$3::bigint-s.delta`,
+    playlist ? [owner, media, start, playlist] : [owner, media, start],
+  );
+  const now = Math.floor(Date.now() / 1000);
+  if (
+    !row?.archive_days ||
+    !row.archive_zone ||
+    stop !== Number(row.stop) ||
+    title !== row.title ||
+    stop > now ||
+    start < now - row.archive_days * 86400
+  )
+    throw new Failure(404, "Replay unavailable");
+  return row.archive_zone;
+}
+
 // Resolve the preferred source before joining the listing. Never borrow art from a lower priority feed.
 export async function programmeArtwork(
   db: Database,
@@ -226,14 +268,7 @@ export async function programmeArtwork(
     artwork: string;
   }>(
     `
-    WITH source AS (
-      SELECT p.id AS playlist,coalesce(x.channel,i.provider) AS channel,coalesce(x.minutes,0)*60 AS delta
-      FROM media m JOIN playlist_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
-      LEFT JOIN guide_settings x ON x.media=i.media AND x.playlist=i.playlist
-      WHERE m.owner=$1 AND p.owner=m.owner AND m.visible AND p.enabled AND m.id=$2 AND i.kind='live'
-        AND ${playlist ? "p.id=$4" : "m.kind='live'"} AND ${shownChannels(playlist ? "i." : "m.", "m.")}
-      ORDER BY p.quick DESC,p.id LIMIT 1
-    )
+    ${programmeSource(playlist)}
     SELECT g.playlist,g.channel,g.starts,g.ends+s.delta AS stop,g.title,g.artwork
     FROM source s JOIN programmes g ON g.playlist=s.playlist AND g.channel=s.channel
     WHERE g.starts=$3::bigint-s.delta AND g.artwork IS NOT NULL`,
@@ -246,7 +281,10 @@ export async function programmeArtwork(
   return { title: row.title, stop: Number(row.stop), url: link.slice(tag.length) };
 }
 
-type Listing = Omit<z.infer<typeof programme>, "channel" | "artwork"> & { hasArtwork?: boolean };
+type Listing = Omit<z.infer<typeof programme>, "channel" | "artwork"> & {
+  hasArtwork?: boolean;
+  archiveDays?: number;
+};
 
 export type GuideItem = { id: number; kind: string; logoVersion?: number; guide?: Listing[] };
 // Match one enabled source per live channel. A shared stream can have different
@@ -265,23 +303,23 @@ export async function attachGuide(
   // broadcast crossing the left edge is visible without scanning all history.
   const schedule = nowNext
     ? `
-      (SELECT starts+c.delta AS start,ends+c.delta AS stop,title,description,nullif(artwork IS NOT NULL,false) AS "hasArtwork" FROM programmes
+      (SELECT starts+c.delta AS start,ends+c.delta AS stop,title,description,nullif(artwork IS NOT NULL,false) AS "hasArtwork",c.archive_days AS "archiveDays" FROM programmes
         WHERE playlist=c.playlist AND channel=c.provider AND starts BETWEEN c.instant-604800 AND c.instant AND ends>c.instant
         ORDER BY starts DESC LIMIT 1)
       UNION ALL
-      (SELECT starts+c.delta,ends+c.delta,title,description,nullif(artwork IS NOT NULL,false) FROM programmes
+      (SELECT starts+c.delta,ends+c.delta,title,description,nullif(artwork IS NOT NULL,false),c.archive_days FROM programmes
         WHERE playlist=c.playlist AND channel=c.provider AND starts>c.instant
         ORDER BY starts LIMIT 1)
 `
     : `
-      SELECT starts+c.delta AS start,ends+c.delta AS stop,title,description,nullif(artwork IS NOT NULL,false) AS "hasArtwork" FROM programmes
+      SELECT starts+c.delta AS start,ends+c.delta AS stop,title,description,nullif(artwork IS NOT NULL,false) AS "hasArtwork",c.archive_days AS "archiveDays" FROM programmes
       WHERE playlist=c.playlist AND channel=c.provider
         AND starts>c.instant-604800 AND starts<c.instant+10800 AND ends>c.instant
       ORDER BY starts LIMIT 48`;
   const rows = await db.query<{ media: number; guide: Listing[] | null; revision: number | null }>(
     `
     WITH channels AS (
-      SELECT DISTINCT ON(i.media) i.media,i.playlist,coalesce(s.channel,i.provider) AS provider,
+      SELECT DISTINCT ON(i.media) i.media,i.playlist,i.archive_days,coalesce(s.channel,i.provider) AS provider,
         coalesce(s.minutes,0)*60 AS delta,$4::bigint-coalesce(s.minutes,0)*60 AS instant
       FROM playlist_items i JOIN playlists p ON p.id=i.playlist
       LEFT JOIN guide_settings s ON s.playlist=i.playlist AND s.media=i.media

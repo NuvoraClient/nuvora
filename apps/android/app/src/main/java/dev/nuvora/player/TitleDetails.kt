@@ -89,6 +89,13 @@ internal fun titleDetails(
             stack(text(detail,14),0)
         }
         stack(play,16)
+        val past = selectedTime?.let(item::programmeAt)
+        if (past != null && past.canReplay(System.currentTimeMillis() / 1000)) {
+            stack(button(context.getString(R.string.replay)) {
+                close()
+                model.replay(item, past)
+            })
+        }
         if (item.canRestart) stack(button(context.getString(R.string.restart)) {
             close()
             model.play(item, restart = true)

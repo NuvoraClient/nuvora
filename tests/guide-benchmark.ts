@@ -18,7 +18,7 @@ async function* channels() {
   for (let n = 0; n < count; n += 100) {
     let text = "";
     for (let i = n; i < n + 100; i++) {
-      text += `#EXTINF:-1 tvg-id="${i}" group-title="Demo",Channel ${i}\nhttps://media.invalid/live/${i}\n`;
+      text += `#EXTINF:-1 tvg-id="${i}" group-title="Demo" catchup="xc" catchup-days="3",Channel ${i}\nhttps://media.invalid/live/demo/fixture/${i}.ts\n`;
     }
     yield Buffer.from(text);
   }
@@ -33,7 +33,7 @@ try {
   );
   const stats = await ingest(db, 1, channels(), vault(key).seal);
   assert.equal(stats.processed, count);
-  const start = 1800000000;
+  const start = Math.floor(Date.now() / 1000) - 3600;
   const artwork = "https://images.invalid/programme.png?token=fixture";
   async function* illustrated() {
     for (let n = 0; n < count; n++)
@@ -82,6 +82,7 @@ try {
     const page = result.json();
     if (i === 0) {
       assert.equal(page.items[0].guide[0].hasArtwork, true);
+      assert.equal(page.items[0].guide[0].archiveDays, 3);
       assert.doesNotMatch(result.body, /images\.invalid|fixture/);
     }
     assert.equal(page.next, after + 12);
@@ -109,6 +110,28 @@ try {
     assert.equal(response.json().url, artwork);
   }
   art.sort((a, b) => a - b);
+
+  const replay: number[] = [];
+  const headers = { cookie: `nuvora=${session}`, "x-nuvora": "1" };
+  for (let i = 0; i < 50; i++) {
+    const media = 1 + ((i * 127) % count);
+    const before = performance.now();
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/media/${media}/replay`,
+      headers,
+      payload: { start, stop: start + 1800, title: "Show 0" },
+    });
+    replay.push(performance.now() - before);
+    assert.equal(response.statusCode, 201);
+    const release = await app.inject({
+      method: "DELETE",
+      url: `/api/playback/${response.json().playbackId}`,
+      headers,
+    });
+    assert.equal(release.statusCode, 204);
+  }
+  replay.sort((a, b) => a - b);
 
   const info: number[] = [];
   for (let i = 0; i < 50; i++) {
@@ -235,6 +258,8 @@ try {
     hiddenSearchMs,
     channels: count,
     programmes: count * 504,
+    replayMedianMs: replay[24],
+    replayP95Ms: replay[47],
     artworkMedianMs: art[24],
     artworkP95Ms: art[47],
     infoMedianMs: info[24],

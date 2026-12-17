@@ -90,6 +90,14 @@ Search and group selection require Nuvora Server migration 15 in connected mode.
 
 Each playlist has one guide. Android encrypts its HTTPS guide link on this device and remembers **Keep unmatched IDs**. Use **Refresh TV guide** for an immediate update or enable automatic guide refresh. Reimport older guide links once to save them. Importing a guide from a file clears the saved guide link and its schedule. Connected imports send programme information to your server, including unmatched listings.
 
+### Xtream catch-up
+
+Refresh your Xtream live playlist once and import an XMLTV guide that includes past programmes. Connected mode requires Nuvora Server migration 25.
+
+In **TV guide**, move left to an earlier programme marked ▶. The heading says **Replay**. Open the listing and choose **Replay programme** below **Watch live**. Back returns to the selected broadcast. Replay leaves Recent channels and movie progress unchanged.
+
+The indicator uses the provider’s advertised retention window. A recording may expire or be missing even within that window. If replay fails, choose another programme or explicitly select **Watch live**. See [supported archives](docs/providers.md#xtream-catch-up).
+
 ### Programme artwork
 
 Open a listing in **TV guide** to see its picture alongside the programme details. **Watch live** remains available while the picture loads. Missing or unsupported artwork leaves the text and controls in place.
@@ -186,7 +194,7 @@ Refreshing a playlist preserves hidden streams and hides new channels in matchin
 
 In **TV guide**, open a future listing and choose **Remind me 5 min before**. Allow notifications when prompted. If the programme starts in less than five minutes, the alert appears immediately. Android may delay background delivery. Use the bell beside Search to see reminders for the current library on this device. Choose **Show in guide** or **Cancel reminder**. You can also cancel from the listing.
 
-The alert shows the scheduled time. Opening it checks the current guide before selecting the channel and programme. Changed or missing listings are removed from reminders. Playback always requires **Watch live**. Signing out clears connected reminders. Standalone reminders stay on the device.
+The alert shows the scheduled time. Opening it checks the current guide before selecting the channel and programme. Changed or missing listings are removed from reminders. Choose **Watch live** to start the channel. Signing out clears connected reminders. Standalone reminders stay on the device.
 
 ### Connected Android
 

@@ -172,7 +172,7 @@ internal fun timelineView(
             if (!compact) stack(description, 3)
             val grid = GuideGrid(design, state, model::moveGuide, open) { item, show ->
                 day.text = date.format(Date(pos.time * 1000))
-                heading.text = show?.title ?: item.title
+                heading.text = show?.guideLabel(context) ?: item.title
                 val range = show?.let { programmeRange(context, it) }
                     ?: DateFormat.getTimeFormat(context).format(Date(pos.time * 1000)) + "   ·   " +
                         context.getString(R.string.guide_missing)

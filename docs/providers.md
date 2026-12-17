@@ -16,6 +16,14 @@ Inside a `<programme>` element, supply a direct child such as `<icon src="https:
 
 The client accepts PNG, JPEG and WebP files up to 2 MiB and 4,096 pixels on each side. Redirects, fragments, embedded user information and provider authentication headers are unsupported. Android contacts the host when details open, revealing the device address and any token already in the link. Nuvora session cookies stay on the account connection. Treat image URLs as private.
 
+## Xtream catch-up
+
+The Android adapter reads the [archive flag and retention](https://iptvblog.net/guides/catch-up-tv-timeshift-for-operators) on live streams. It requires `tv_archive` enabled and `tv_archive_duration` from 1 to 365 days. Import preserves these as `catchup="xc" catchup-days="3"` with `nuvora-zone` set from `server_info.timezone`. A missing time zone defaults to UTC. Use a time zone recognized by both Android and the server.
+
+Android accepts a direct HTTPS path of the form `/live/{user}/{password}/{id}.m3u8` or its `.ts` equivalent. It constructs the [Xtream timeshift path](https://github.com/worldofiptvcom/xtream-codes-api-documentation/blob/master/XTREAM_CODES_API_DOCUMENTATION.md#timeshiftcatchup-streaming) on the same origin. It formats the corrected start in the provider time zone as `YYYY-MM-DD:HH-MM` and rounds the interval outward to whole minutes. The path contains private credentials.
+
+This implementation ignores arbitrary catch-up templates, alternate hosts and query-based archives. Synthetic HLS playback has been tested. Provider-specific formats, real archive coverage, repeated local times at daylight saving transitions and MPEG-TS archive playback need separate verification.
+
 ## Stalker / MAG live TV
 
 This Android adapter targets the [documented MAG portal actions](https://github.com/worldofiptvcom/xtream-codes-api-documentation/blob/master/XTREAM_CODES_API_DOCUMENTATION.md#5-mag-portal-api-portalphp). Ask your operator for the exact HTTPS endpoint and a registration authorized for Nuvora on this device. A browser landing page such as `/c/` is insufficient. Some operators require other forms of authorization, including [login and device binding](https://wiki.infomir.eu/eng/ministra-tv-platform/ministra-installation-guide/faq/how-to-organize-the-access-to-the-portal-by-login-and-password).

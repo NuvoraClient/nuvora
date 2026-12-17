@@ -40,6 +40,8 @@ private fun JsonReader.record(): Map<String, String> {
             }
             name == "stream_icon" && peek() == JsonToken.STRING ->
                 logoLink(nextString())?.let { result[name] = it }
+            name == "tv_archive" && peek() == JsonToken.BOOLEAN ->
+                result[name] = if (nextBoolean()) "1" else "0"
             name in keys && (peek() == JsonToken.STRING || peek() == JsonToken.NUMBER) ->
                 result[name] = nextString().take(512)
             else -> skipValue()
@@ -49,7 +51,7 @@ private fun JsonReader.record(): Map<String, String> {
 }
 
 private val keys = setOf("category_name", "category_id", "series_id", "stream_id", "name", "id",
-    "episode_num", "title", "container_extension", "duration_secs", "epg_channel_id")
+    "episode_num", "title", "container_extension", "duration_secs", "epg_channel_id", "tv_archive", "tv_archive_duration")
 
 private fun JsonReader.records(check: () -> Unit): Sequence<Map<String, String>> = sequence {
     beginArray()
@@ -131,6 +133,7 @@ internal class Xtream(address: String, private val username: String, private val
     private val user = encoded(username)
     private val secret = encoded(password)
     private var liveFormat = "ts"
+    private var zone: String? = "UTC"
 
     init {
         require(listOf(username, password).all {
@@ -150,9 +153,14 @@ internal class Xtream(address: String, private val username: String, private val
             var auth = false
             var status = ""
             var expiry = 0L
+            zone = "UTC"
             val formats = mutableSetOf<String>()
             json.fields { key ->
-                if (key != "user_info" || json.peek() != JsonToken.BEGIN_OBJECT) json.skipValue()
+                if (key == "server_info" && json.peek() == JsonToken.BEGIN_OBJECT) json.fields { field ->
+                    if (field == "timezone" && json.peek() == JsonToken.STRING) zone = archiveZone(json.nextString())
+                    else json.skipValue()
+                }
+                else if (key != "user_info" || json.peek() != JsonToken.BEGIN_OBJECT) json.skipValue()
                 else json.fields { field ->
                     when {
                         json.peek() == JsonToken.NULL -> json.nextNull()
@@ -233,7 +241,10 @@ internal class Xtream(address: String, private val username: String, private val
                     val group = label(choice.name).replace('"', '\'')
                     val duration = item["duration_secs"]?.toIntOrNull()?.takeIf { !live && it in 1..31536000 } ?: -1
                     val provider = if (live) label(item["epg_channel_id"].orEmpty()).replace('"', '\'').ifEmpty { id } else id
-                    val meta = "#EXTINF:$duration tvg-id=\"$provider\" group-title=\"$group\"${logoTag(if (live) item["stream_icon"] else null)},$name"
+                    val days = item["tv_archive_duration"]?.toIntOrNull()
+                    val archive = if (live && item["tv_archive"] == "1" && days in 1..365 && zone != null)
+                        " catchup=\"xc\" catchup-days=\"$days\" nuvora-zone=\"$zone\"" else ""
+                    val meta = "#EXTINF:$duration tvg-id=\"$provider\" group-title=\"$group\"${logoTag(if (live) item["stream_icon"] else null)}$archive,$name"
                     yield("$meta\n$origin/$path/$user/$secret/$id.$ext\n".toByteArray())
                 }
                 if (json.peek() != JsonToken.END_DOCUMENT) throw InvalidPlaylist()

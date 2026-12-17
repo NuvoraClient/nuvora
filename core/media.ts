@@ -7,9 +7,11 @@ export interface Source {
   providerId: string;
   duration?: number | null;
   logo?: string;
+  archiveDays?: number;
+  archiveZone?: string;
   url: string;
 }
-export interface Entry extends Omit<Source, "url" | "logo"> {
+export interface Entry extends Omit<Source, "url" | "logo" | "archiveDays" | "archiveZone"> {
   id: number;
   seconds: number;
   revision: number;

@@ -92,7 +92,8 @@ sealed interface Screen {
     class Issuing(val previous: Devices) : Screen
     class Pairing(val previous: Devices, val origin: String, val code: String, val deadline: Long) : Screen
     data class Tuning(val title: Title, val error: Int? = null) : Screen
-    class Playing(val stream: Stream, val title: Title?, val restart: Boolean = false) : Screen
+    class Playing(val stream: Stream, val title: Title?, val restart: Boolean = false,
+                  val replay: Replay? = null, var replayPosition: Long = 0) : Screen
 }
 
 // Calls are serialized on the same IO lane as navigation and session changes.
@@ -1594,7 +1595,15 @@ class LibraryModel @JvmOverloads constructor(
 
     internal fun liveFailed(playing: Screen.Playing) {
         val title = playing.title ?: return
-        if (title.kind != "live" || state.value !== playing) return
+        if (state.value !== playing) return
+        if (playing.replay != null) {
+            val api = source ?: return
+            val guide = timeline ?: return
+            releasePlayback(playing.stream)
+            runAction { readGuidePage(api, guide).copy(notice = R.string.replay_unavailable) }
+            return
+        }
+        if (title.kind != "live") return
         releasePlayback(playing.stream)
         state.value = Screen.Tuning(title, R.string.failed)
     }
@@ -1602,7 +1611,7 @@ class LibraryModel @JvmOverloads constructor(
     // Cancellation can arrive after the server granted a slot but before dispatch
     // back to Main. Finish releasing that slot before another start can run.
     private suspend fun openStream(api: LibrarySource, item: Title,
-                                   scope: GuideRequest?): Pair<Stream, Title>? = opening.withLock {
+                                   scope: GuideRequest?, replay: Replay?): Pair<Stream, Title>? = opening.withLock {
         var acquired: Stream? = null
         try {
             withContext(io) {
@@ -1611,6 +1620,11 @@ class LibraryModel @JvmOverloads constructor(
                 val selected = if (scope == null) item else
                     api.channelInfo(scope, item.id) ?: return@withContext null
                 ensureActive()
+                if (replay != null) {
+                    val stream = api.replay(selected.id, replay)
+                    acquired = stream
+                    return@withContext stream to selected.copy(kind = "replay", title = replay.show.title)
+                }
                 api.stream(selected.id) { handle, reference ->
                     val storage = links(api, api.me())
                     try {
@@ -1630,18 +1644,33 @@ class LibraryModel @JvmOverloads constructor(
         }
     }
 
+    fun replay(item: Title, show: Programme) {
+        val guide = state.value as? Screen.Timeline ?: return
+        if (item.kind != "live" || item !in guide.page.items || show !in item.guide) return
+        start(item, false, Replay(guide.position.playlist, show))
+    }
+
+    fun reopen(playing: Screen.Playing) {
+        if (state.value !== playing) return
+        start(playing.title ?: return, false, playing.replay, playing.replayPosition)
+    }
+
     fun play(item: Title, restart: Boolean = false) {
+        if (item.kind != "replay") start(item, restart)
+    }
+
+    private fun start(item: Title, restart: Boolean, replay: Replay? = null, offset: Long = 0) {
         if (restart && !item.canRestart) return
         val api = source ?: return
         cancelChannelLookup()
         activeStream?.let(::releasePlayback)
-        val guide = state.value as? Screen.Timeline
-        val pending = if (item.kind == "live") Screen.Tuning(item) else Screen.Working
+        val position = if (replay != null) timeline ?: return else (state.value as? Screen.Timeline)?.position
+        val pending = if (item.kind == "live" && replay == null) Screen.Tuning(item) else Screen.Working
         runAction(pending) {
-            val scope = if (item.kind == "live") guide?.position?.request?.copy(start = System.currentTimeMillis() / 1000)
-                else null
+            val scope = if (item.kind == "live" || replay != null)
+                position?.request?.copy(start = System.currentTimeMillis() / 1000) else null
             val opened = try {
-                openStream(api, item, scope)
+                openStream(api, item, scope, replay)
             } catch (e: ServerError) {
                 when {
                     scope != null && e.status == 404 -> null
@@ -1651,8 +1680,8 @@ class LibraryModel @JvmOverloads constructor(
                     else -> throw e
                 }
             }
-            val (stream, selected) = opened ?: return@runAction readGuidePage(api, requireNotNull(guide).position)
-                .copy(notice = R.string.guide_selection_lost)
+            val (stream, selected) = opened ?: return@runAction readGuidePage(api, requireNotNull(position))
+                .copy(notice = if (replay != null) R.string.replay_unavailable else R.string.guide_selection_lost)
 
             activeStream = stream
             if (restart && stream.position.revision != item.revision) {
@@ -1660,11 +1689,12 @@ class LibraryModel @JvmOverloads constructor(
                 return@runAction Screen.Problem(R.string.conflict)
             }
             progress = if (item.canResume) ProgressWriter(stream.position) { api.save(item.id, it) } else null
-            Screen.Playing(stream, selected, restart)
+            Screen.Playing(stream, selected, restart, replay, offset)
         }
     }
 
     fun markPlayed(playing: Screen.Playing) {
+        if (playing.replay != null) return
         val title = playing.title ?: return
         if (state.value !== playing) return
         if (title.kind == "live") {
@@ -1704,7 +1734,7 @@ class LibraryModel @JvmOverloads constructor(
     fun resume() {
         if (picker != null) return
         when (val visible = state.value) {
-            is Screen.Playing -> visible.title?.let { play(it) }
+            is Screen.Playing -> reopen(visible)
             is Screen.Library, is Screen.Home, is Screen.Timeline -> reload()
             is Screen.Devices -> devices()
             is Screen.Playlists -> playlists()

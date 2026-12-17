@@ -11,7 +11,7 @@ import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 
 data class Programme(val start: Long, val stop: Long, val title: String, val description: String,
-                     val hasArtwork: Boolean = false) {
+                     val hasArtwork: Boolean = false, val archiveDays: Int = 0) {
     fun json(channel: String) = JSONObject().put("channel", channel).put("start", start)
         .put("stop", stop).put("title", title).put("description", description)
 }

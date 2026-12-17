@@ -25,7 +25,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 13), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 14), LibrarySource {
     init { setWriteAheadLoggingEnabled(true) }
     override val origin: String? = null
 
@@ -59,6 +59,7 @@ internal class LocalLibrary(
         createLogos(db)
         createLiveHistory(db)
         createArtwork(db)
+        createArchives(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -74,6 +75,12 @@ internal class LocalLibrary(
         if (oldVersion < 11) createLogos(db)
         if (oldVersion < 12) createLiveHistory(db)
         if (oldVersion < 13) createArtwork(db)
+        if (oldVersion < 14) createArchives(db)
+    }
+
+    private fun createArchives(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE playlist_items ADD COLUMN archive_days INTEGER")
+        db.execSQL("ALTER TABLE playlist_items ADD COLUMN archive_zone TEXT")
     }
 
     private fun createArtwork(db: SQLiteDatabase) {
@@ -275,8 +282,8 @@ internal class LocalLibrary(
                         Envelope.encrypt(secret, it.toByteArray(), "logo:$playlist:$hash".toByteArray())
                     }
                     execSQL("""INSERT OR REPLACE INTO playlist_items
-                        SELECT ?,id,title,kind,category,provider,duration,? FROM media WHERE fingerprint=?""",
-                        arrayOf<Any?>(playlist, logo, hash))
+                        SELECT ?,id,title,kind,category,provider,duration,?,?,? FROM media WHERE fingerprint=?""",
+                        arrayOf<Any?>(playlist, logo, item.archiveDays, item.archiveZone, hash))
                 }
                 if (lastId != previous) execSQL("UPDATE media_sequence SET last_id=?", arrayOf(lastId))
                 checkActive()
@@ -439,17 +446,38 @@ internal class LocalLibrary(
     private fun artworkBinding(playlist: Int, channel: String, start: Long) =
         "art:$playlist:$start:$channel".toByteArray()
 
-    override fun programmeArtwork(media: Int, playlist: Int?, show: Programme): String? {
-        val args = listOfNotNull(media.toString(), playlist?.toString(), show.start.toString()).toTypedArray()
+    private fun programmeSource(playlist: Int?): String {
         val scope = if (playlist != null) "p.id=?" else "m.kind='live'"
         val labels = if (playlist != null) "i." else "m."
-        return readableDatabase.rawQuery("""WITH source AS (
-            SELECT i.playlist,coalesce(x.channel,i.provider) AS channel,coalesce(x.minutes,0)*60 AS delta
+        return """WITH source AS (
+            SELECT m.address,m.fingerprint,i.archive_days,i.archive_zone,i.playlist,
+                coalesce(x.channel,i.provider) AS channel,coalesce(x.minutes,0)*60 AS delta
             FROM media m JOIN playlist_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
             LEFT JOIN guide_settings x ON x.media=i.media AND x.playlist=i.playlist
             WHERE m.id=? AND m.visible=1 AND p.enabled=1 AND i.kind='live' AND $scope
                 AND ${shownChannels(labels, "m.")} ORDER BY p.quick DESC,p.id LIMIT 1
-        ) SELECT a.playlist,a.channel,a.starts,a.link,g.title,g.ends+s.delta
+        )"""
+    }
+
+    override fun replay(id: Int, request: Replay): Stream {
+        val show = request.show
+        val args = listOfNotNull(id.toString(), request.playlist?.toString(), show.start.toString()).toTypedArray()
+        return readableDatabase.rawQuery("""${programmeSource(request.playlist)}
+            SELECT s.address,s.fingerprint,s.archive_days,s.archive_zone,g.title,g.ends+s.delta
+            FROM source s JOIN programmes g ON g.playlist=s.playlist AND g.channel=s.channel
+            WHERE g.starts=?-s.delta""", args).use { row ->
+            if (!row.moveToFirst() || row.getString(4) != show.title || row.getLong(5) != show.stop ||
+                !show.copy(archiveDays = row.getInt(2)).canReplay(System.currentTimeMillis() / 1000))
+                throw ServerError(404)
+            val bytes = Envelope.decrypt(key, row.getBlob(0), row.getString(1).toByteArray())
+            request.timeshift(String(bytes, Charsets.UTF_8), row.getString(3))
+        }
+    }
+
+    override fun programmeArtwork(media: Int, playlist: Int?, show: Programme): String? {
+        val args = listOfNotNull(media.toString(), playlist?.toString(), show.start.toString()).toTypedArray()
+        return readableDatabase.rawQuery("""${programmeSource(playlist)}
+            SELECT a.playlist,a.channel,a.starts,a.link,g.title,g.ends+s.delta
             FROM source s JOIN programmes g ON g.playlist=s.playlist AND g.channel=s.channel
             JOIN programme_artwork a ON a.playlist=g.playlist AND a.channel=g.channel AND a.starts=g.starts
             WHERE g.starts=?-s.delta""", args).use { row ->
@@ -509,13 +537,13 @@ internal class LocalLibrary(
             "SELECT * FROM schedule WHERE starts>?-delta AND starts<?-delta AND ends>?-delta ORDER BY starts LIMIT $GUIDE_SHOWS"
         }
         return readableDatabase.rawQuery("""WITH source AS (
-            SELECT i.playlist,coalesce(x.channel,i.provider) AS provider,coalesce(x.minutes,0)*60 AS delta
+            SELECT i.playlist,i.archive_days,coalesce(x.channel,i.provider) AS provider,coalesce(x.minutes,0)*60 AS delta
             FROM playlist_items i JOIN playlists p ON p.id=i.playlist
             LEFT JOIN guide_settings x ON x.playlist=i.playlist AND x.media=i.media
             WHERE i.media=? AND p.enabled=1 AND i.kind='live' $scope ORDER BY p.quick DESC,p.id LIMIT 1
         ), schedule AS (
             SELECT starts,ends,title,description,delta,EXISTS(SELECT 1 FROM programme_artwork a
-                WHERE a.playlist=g.playlist AND a.channel=g.channel AND a.starts=g.starts) AS has_art
+                WHERE a.playlist=g.playlist AND a.channel=g.channel AND a.starts=g.starts) AS has_art,s.archive_days
             FROM programmes g JOIN source s
             ON g.playlist=s.playlist AND g.channel=s.provider
         ) $schedule""", args.toTypedArray()).use { rows ->
@@ -523,7 +551,7 @@ internal class LocalLibrary(
                 while (rows.moveToNext()) {
                     val delta = rows.getLong(4)
                     add(Programme(rows.getLong(0) + delta, rows.getLong(1) + delta,
-                        rows.getString(2), rows.getString(3), rows.getInt(5) != 0))
+                        rows.getString(2), rows.getString(3), rows.getInt(5) != 0, rows.getInt(6)))
                 }
             }
         }

@@ -144,6 +144,12 @@ The adapter uses the [Xtream-compatible player endpoints](https://xtreamcode.cod
 
 One live or movie category or series season becomes a named playlist. The adapter validates identifiers and extensions and streams generated M3U entries directly into the local transaction or connected upload. It ignores alternate hosts and direct links from the response. The first media route identifies the content type even when credentials contain words like `series`. Live entries use the EPG channel ID when available. The encrypted refresh record includes the account and selection, with a separate authenticated prefix for Xtream data.
 
+## Xtream catch-up
+
+SQLite schema 14 and server migration 25 store archive retention and the provider time zone on each playlist item. The grid receives only the day count alongside the listing. Android checks the corrected start and stop against the clock. Opening replay rechecks active filters and resolves the preferred enabled source, current XMLTV assignment and exact broadcast again. A missing or expired programme returns to the guide.
+
+Connected replay uses a distinct endpoint so an older server cannot mistake a replay request for a live start. The same account lock, device validation and playback limits apply. Replay reservations omit the live media reference. Android builds the [timeshift address](docs/providers.md#xtream-catch-up) in memory, enables ordinary playback controls and retains position only for that player. Reopening a released reservation repeats validation. Replay writes neither a channel visit nor a movie checkpoint.
+
 ## Stalker / MAG live channels
 
 Android uses the shared catalog and playlist screens with a separate [portal adapter](docs/providers.md#stalker--mag-live-tv). A new category import generates a random scope. The scope and numeric channel ID form a stable reference, encrypted in the existing address column. Refresh preserves the scope and rotates the content handle. A separate upload route limits these references to the portal flow. The portal adapter uses the existing playlist and media tables.

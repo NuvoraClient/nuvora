@@ -1168,6 +1168,83 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   );
 
   await t.test(
+    "catch-up rechecks the corrected listing, source, owner, retention and playback limit",
+    async () => {
+      const liveUrl = "https://media.invalid/live/test/secret/7.m3u8";
+      async function add(name: string, tags: string) {
+        const file = `#EXTINF:-1 tvg-id="tv" ${tags},Replay station\n${liveUrl}`;
+        const upload = (await api("POST", "playlist-uploads", 200, client, file)).json().upload;
+        return (await api("POST", "playlists", 200, client, { name, upload })).json().id;
+      }
+      const first = await add("Live only", "");
+      const playlist = await add(
+        "Archive",
+        'catchup="xc" catchup-days="3" nuvora-zone="Europe/Berlin"',
+      );
+      const start = Math.floor(Date.now() / 1000) - 3600;
+      const show = { title: "News", start, stop: start + 1800 };
+      const lines = [0, -4 * 86400, 7200].map((offset) =>
+        JSON.stringify({
+          ...show,
+          channel: "regional",
+          description: "",
+          start: show.start + 3600 + offset,
+          stop: show.stop + 3600 + offset,
+        }),
+      );
+      await api(
+        "PUT",
+        `playlists/${playlist}/guide?revision=1&keepUnmatched=true`,
+        200,
+        client,
+        `${lines.join("\n")}\n{"end":3}\n`,
+      );
+      const grid = async () =>
+        (await api("GET", `guide?playlist=${playlist}&start=${start}`, 200, client)).json()
+          .items[0];
+      const media = (await grid()).id;
+      await api("PUT", `playlists/${playlist}/guide/${media}`, 200, client, {
+        revision: 2,
+        channel: "regional",
+        minutes: -60,
+      });
+      const item = await grid();
+      assert.equal(item.guide[0].archiveDays, 3);
+      assert.doesNotMatch(JSON.stringify(item), /secret|Europe|media\.invalid/);
+      const path = `media/${media}/replay`;
+      const request = { playlist, ...show };
+      await api("POST", path, 401, "", request);
+      await api("POST", path, 404, owner, request);
+      await api("POST", path, 404, client, show);
+      await api("POST", path, 404, client, { ...request, title: "Replaced" });
+      await api("POST", path, 404, client, { ...request, stop: show.stop + 1 });
+      for (const offset of [-4 * 86400, 7200, 3600])
+        await api("POST", path, 404, client, {
+          ...request,
+          start: start + offset,
+          stop: show.stop + offset,
+        });
+      await api("POST", "guide/hidden", 204, client, { media });
+      await api("POST", path, 404, client, request);
+      const [hidden] = (await api("GET", "guide/hidden", 200, client)).json().items;
+      await api("DELETE", `guide/hidden/${hidden.id}`, 204, client);
+      await db.query("UPDATE accounts SET playback_limit=1 WHERE id=$1", [user.id]);
+      const slot = (await api("POST", path, 201, client, request)).json();
+      assert.equal(slot.liveUrl, liveUrl);
+      assert.equal(slot.zone, "Europe/Berlin");
+      await api("POST", path, 409, second, request);
+      await api("POST", `media/${media}/playback`, 409, client);
+      await api("POST", `playback/${slot.playbackId}/started`, 404, client);
+      await api("PUT", `playback/${slot.playbackId}`, 204, client);
+      await api("DELETE", `playback/${slot.playbackId}`, 204, client);
+      await db.query("UPDATE accounts SET playback_limit=NULL WHERE id=$1", [user.id]);
+      await api("DELETE", `playlists/${playlist}`, 200, client, { revision: 3 });
+      await api("POST", path, 404, client, request);
+      await api("DELETE", `playlists/${first}`, 200, client, { revision: 1 });
+    },
+  );
+
+  await t.test(
     "programme artwork is private, source-specific and follows corrected times",
     async () => {
       const file = '#EXTINF:-1 tvg-id="tv",Arts\nhttps://media.invalid/live/art';
