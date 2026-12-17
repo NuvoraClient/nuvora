@@ -119,9 +119,11 @@ Use authenticated `GET /guide?ordered=true&start=1800000000&after=0&favorites=fa
 
 By default, each channel has a `guide` array containing up to 48 programmes in start order that overlap the three hours beginning at `start`. The time range excludes its end. Listings ending exactly at the start are excluded too. Channels with no match have an empty array. For dense schedules request a new window at the end of the last returned programme.
 
+For numeric tuning, use authenticated `GET /guide/number?number=42&playlist=7&favorites=true`. Supply an exact personal channel number from 1 to 999999. The optional `playlist`, `group`, `customGroup` and `favorites` filters have the same meaning as in the guide. The response is a single page with `next: null` and at most one live row in `items`. Missing, hidden and out-of-scope numbers return an empty array. Invalid input returns HTTP 400. Lookup requires no import permission and reserves no player slot.
+
 For the mini guide, use `GET /guide?ordered=true&nowNext=true&start=1800000000&anchor=42`. Each `guide` array contains at most one listing airing at `start` and the first listing starting later, even beyond three hours. A gap can return just a future listing. Use the same visibility filters and paging cursors as the grid. Check the first row’s ID before switching to an anchored channel. Reading this endpoint does not reserve a playback slot.
 
-Migration 15 adds search and group indexes. The three guide reads share the same account, optional playlist and favorites scope. None require import permission. Encode query values as UTF-8 URL components.
+Migration 15 adds search and group indexes. Guide reads share the same account, optional playlist and favorites scope. None require import permission. Encode query values as UTF-8 URL components.
 
 - `GET /guide/groups` returns `groups` and `more`. Pass the last group as `afterGroup` for the next page. The empty string is a valid group.
 - `GET /guide/search?q=eve%20new` searches programme titles across all imported dates. Use 1–120 characters with at least one word. All word prefixes must match. The response has `items` and `more`. Each item carries media `id`, channel name `channel`, programme `title`, `start` and `stop`. Pass the last start and media ID together as `afterStart` and `afterChannel`. Both lists return up to 50 entries.

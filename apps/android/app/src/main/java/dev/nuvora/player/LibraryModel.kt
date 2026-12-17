@@ -1423,7 +1423,7 @@ class LibraryModel @JvmOverloads constructor(
         viewModelScope.launch(io) { runCatching { api.releasePlayback(id) } }
     }
 
-    private fun cancelChannelLookup() {
+    internal fun cancelChannelLookup() {
         lookupChannel?.cancel()
         lookupChannel = null
         channelSteps = 0
@@ -1475,6 +1475,27 @@ class LibraryModel @JvmOverloads constructor(
         val match = page.items.firstOrNull()?.takeIf { it.id == id } ?: return false
         play(match)
         return true
+    }
+
+    // A null notice means the number was accepted. Keep the current reservation
+    // until the exact, visible channel has been resolved in the player's scope.
+    internal suspend fun tuneNumber(playing: Screen.Playing, number: Int): Int? {
+        if (number !in 1..999999) return R.string.tune_invalid
+        val api = source ?: return R.string.channel_lookup_failed
+        if (state.value !== playing || playing.title?.kind != "live") return R.string.channel_lookup_failed
+        val scope = liveScope()
+        val target = try {
+            withContext(io) { api.channelByNumber(scope, number) }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (state.value === playing && (e is SessionStorageError || e is ServerError && e.status == 401))
+                handle(e)
+            return if (e is ServerError && e.status == 404) R.string.tune_upgrade else R.string.channel_lookup_failed
+        }
+        if (state.value !== playing) return R.string.channel_lookup_failed
+        if (target?.kind != "live") return R.string.tune_missing
+        if (target.id != playing.title.id) play(target)
+        return null
     }
 
     internal fun switchChannel(command: ChannelAction) {

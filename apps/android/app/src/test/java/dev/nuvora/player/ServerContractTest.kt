@@ -282,6 +282,8 @@ class ServerContractTest {
             model.markPlayed(playing)
             return playing
         }
+        val numbered = rows[1].id
+        api.saveChannelLabel(numbered, null, api.channelLabel(numbered, null).copy(number = 999999))
         model.play(rows.first())
         val initial = started(0)
         kotlinx.coroutines.runBlocking {
@@ -293,6 +295,7 @@ class ServerContractTest {
                 model.miniGuidePage(initial, requireNotNull(second.previous))?.items?.map { it.id })
             assertTrue(model.selectLiveChannel(initial, rows.first().id))
             assertFalse(model.selectLiveChannel(initial, Int.MAX_VALUE))
+            assertEquals(R.string.tune_missing, model.tuneNumber(initial, 99999))
             assertSame(initial, model.screen.value)
             api.renewPlayback(requireNotNull(initial.stream.playbackId))
             assertEquals(1, slots())
@@ -338,9 +341,16 @@ class ServerContractTest {
         kotlinx.coroutines.runBlocking {
             assertTrue(model.selectLiveChannel(playing, rows[1].id))
         }
-        started(1)
+        val current = started(1)
+        kotlinx.coroutines.runBlocking { assertNull(model.tuneNumber(current, 999999)) }
+        assertSame(current, model.screen.value)
+        api.renewPlayback(requireNotNull(current.stream.playbackId))
+        model.switchChannel(ChannelAction.LAST)
+        val other = started(2)
+        kotlinx.coroutines.runBlocking { assertNull(model.tuneNumber(other, 999999)) }
+        assertTrue(started(1).title!!.title.startsWith("999999 · "))
         model.reload()
-        await<Screen.Timeline>(model)
+        assertEquals(numbered, await<Screen.Timeline>(model).position.channel)
         assertEquals(0, slots())
     }
 

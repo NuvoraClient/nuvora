@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ListView
+import android.widget.TextView
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.descendants
@@ -153,6 +154,16 @@ class TvSmoke : Instrumentation() {
         await("mini guide schedule") { (model.screen.value as? Screen.Playlists)?.result?.processed == 2 }
         ui { model.openGuide(requireNotNull(fixture())) }
         await("channel order and logo survive refresh") { ordered() && savedLogo() && activity.currentFocus is GuideGrid }
+        ui { model.editChannel((model.screen.value as Screen.Timeline).page.items.first()) }
+        await("station number editor") { model.screen.value is Screen.ChannelEditor }
+        ui {
+            (model.screen.value as Screen.ChannelEditor).draft.number = "42"
+            model.saveChannel()
+        }
+        await("assigned station number") {
+            (model.screen.value as? Screen.Timeline)?.page?.items?.firstOrNull()?.title == "42 · Station 2" &&
+                activity.currentFocus is GuideGrid
+        }
         switchChannels()
         key(KeyEvent.KEYCODE_BACK)
         await("station list restored") { fixture() != null }
@@ -165,7 +176,8 @@ class TvSmoke : Instrumentation() {
     private fun switchChannels() {
         fun playing(number: Int) {
             await("tuned station $number") {
-                (model.screen.value as? Screen.Playing)?.title?.title == "Station $number"
+                val expected = if (number == 2) "42 · Station 2" else "Station $number"
+                (model.screen.value as? Screen.Playing)?.title?.title == expected
             }
             frames("station $number rendered")
         }
@@ -209,6 +221,32 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         playing(1)
         channelKey(KeyEvent.KEYCODE_CHANNEL_DOWN)
+        playing(2)
+        channelKey(KeyEvent.KEYCODE_LAST_CHANNEL)
+        playing(1)
+        val beforeNumber = ui { requireNotNull(engine) }
+        val beforeState = model.screen.value
+        ui {
+            root.descendants.filterIsInstance<Button>().single {
+                it.contentDescription == activity.getString(R.string.tune_open)
+            }.requestFocus()
+        }
+        select(R.string.tune_keypad)
+        await("keypad starts on digit one") { (activity.currentFocus as? Button)?.text == "1" }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        key(KeyEvent.KEYCODE_BACK)
+        await("cancelled number preserves video and restores keypad button") {
+            engine === beforeNumber && beforeNumber.isPlaying && model.screen.value === beforeState &&
+                activity.currentFocus?.contentDescription == activity.getString(R.string.tune_open)
+        }
+        channelKey(KeyEvent.KEYCODE_4)
+        select(R.string.tune_confirm)
+        await("unknown number preserves video") {
+            engine === beforeNumber && beforeNumber.isPlaying && model.screen.value === beforeState &&
+                root.descendants.filterIsInstance<TextView>().any { it.text == activity.getString(R.string.tune_missing) }
+        }
+        channelKey(KeyEvent.KEYCODE_NUMPAD_2)
+        select(R.string.tune_confirm)
         playing(2)
         channelKey(KeyEvent.KEYCODE_LAST_CHANNEL)
         playing(1)

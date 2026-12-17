@@ -465,6 +465,26 @@ export async function createApp(
     { schema: { querystring: contract.schema(contract.guideSearch) } },
     async (req) => searchGuide(db, (await current(req)).id, contract.guideSearch.parse(req.query)),
   );
+  // A separate route prevents older servers from ignoring the number and
+  // accidentally returning the first live channel.
+  app.get(
+    "/api/guide/number",
+    { schema: { querystring: contract.schema(contract.guideNumber) } },
+    async (req) => {
+      const owner = (await current(req)).id;
+      const scope = contract.guideNumber.parse(req.query);
+      return libraryPage(
+        owner,
+        { kind: "live", playlist: scope.playlist },
+        {
+          ...scope,
+          ordered: true,
+          nowNext: true,
+          start: Math.floor(Date.now() / 1000),
+        },
+      );
+    },
+  );
   app.get(
     "/api/guide",
     { schema: { querystring: contract.schema(contract.guideWindow) } },
@@ -482,7 +502,7 @@ export async function createApp(
   async function libraryPage(
     owner: number,
     { kind, q, after, playlist }: ReturnType<typeof contract.filters.parse>,
-    window?: ReturnType<typeof contract.guideWindow.parse>,
+    window?: ReturnType<typeof contract.guideWindow.parse> & { number?: number },
   ) {
     const limit = window ? 12 : 50;
     // Older guide clients assume monotonically increasing media IDs.
@@ -513,6 +533,7 @@ export async function createApp(
     if (kind === "favorites") where += " AND favorite";
     else if (kind === "continue") where += " AND seconds>0";
     else if (kind) where += ` AND kind=$${values.push(kind)}`;
+    if (window?.number !== undefined) where += ` AND channel_number=$${values.push(window.number)}`;
     if (window?.favorites) where += " AND favorite";
     if (window?.group !== undefined) where += ` AND category=$${values.push(window.group)}`;
     where += channelGroupFilter("id", window?.customGroup, values);

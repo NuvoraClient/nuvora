@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
     private var playback: Playback? = null
     private var miniGuide: MiniGuide? = null
+    private var channelPad: ChannelPad? = null
     private var stopped = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -123,6 +124,11 @@ class MainActivity : ComponentActivity() {
         }
         setContentView(root)
         onBackPressedDispatcher.addCallback(this) {
+            val pad = channelPad
+            if (pad?.isVisible == true) {
+                pad.hide()
+                return@addCallback
+            }
             val guide = miniGuide
             if (guide?.isVisible == true) {
                 guide.hide()
@@ -179,9 +185,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleChannelKey(event: KeyEvent): Boolean {
+        if (channelPad?.handle(event) == true) return true
         val guide = miniGuide
         if (guide != null && event.keyCode == KeyEvent.KEYCODE_GUIDE) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                channelPad?.hide()
                 if (guide.isVisible) guide.hide() else guide.show()
             }
             return true
@@ -193,6 +201,7 @@ class MainActivity : ComponentActivity() {
             else -> return false
         }
         if (model.liveTitle == null) return false
+        channelPad?.hide()
         guide?.hide()
         if (event.action == KeyEvent.ACTION_DOWN && (command != ChannelAction.LAST || event.repeatCount == 0))
             model.switchChannel(command)
@@ -205,6 +214,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun release() {
+        channelPad?.hide()
+        channelPad = null
         miniGuide?.hide()
         miniGuide = null
         playback?.release()
@@ -281,7 +292,7 @@ class MainActivity : ComponentActivity() {
         }
         playback = video
         val header = playerHeader(design, state.title, state.title?.let(model::hasLast) == true,
-            ::leavePlayer, model::switchChannel) { miniGuide?.show() }
+            ::leavePlayer, model::switchChannel, { miniGuide?.show() }, { channelPad?.show() })
         val area = if (wide) row() else column()
         val viewport = FrameLayout(context).apply { addView(video.view, MATCH, MATCH) }
         fun dock(view: View, weight: Float) {
@@ -291,10 +302,7 @@ class MainActivity : ComponentActivity() {
         dock(viewport, if (wide) 1.4f else .65f)
         if (state.title?.kind == "live") {
             var previous: View? = null
-            val guide = MiniGuide(design, lifecycleScope, state.title.id,
-                { after -> model.miniGuidePage(state, after) },
-                { id -> model.selectLiveChannel(state, id) }
-            ) { open ->
+            fun resize(open: Boolean) {
                 if (open) previous = currentFocus
                 header.isVisible = !open
                 viewport.descendantFocusability = if (open) ViewGroup.FOCUS_BLOCK_DESCENDANTS
@@ -305,8 +313,20 @@ class MainActivity : ComponentActivity() {
                     previous = null
                 }
             }
+            val guide = MiniGuide(design, lifecycleScope, state.title.id,
+                { after -> model.miniGuidePage(state, after) },
+                { id -> model.selectLiveChannel(state, id) }, ::resize)
+            val pad = ChannelPad(design, lifecycleScope, { model.tuneNumber(state, it) }) { open ->
+                if (open) {
+                    guide.hide()
+                    model.cancelChannelLookup()
+                }
+                resize(open)
+            }
             miniGuide = guide
+            channelPad = pad
             dock(guide, 1f)
+            dock(pad, 1f)
         }
         column().apply {
             addView(header)

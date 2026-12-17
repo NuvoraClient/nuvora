@@ -312,6 +312,16 @@
     <string name="guide_no_favorites">No favorite channels. Turn off Favorites to see all channels.</string>
     <string name="guide_now">Now</string>
     <string name="guide_next">Next</string>
+    <string name="tune_keypad">123</string>
+    <string name="tune_open">Tune by channel number</string>
+    <string name="tune_confirm">Tune</string>
+    <string name="tune_delete">Del</string>
+    <string name="tune_erase">Delete last digit</string>
+    <string name="tune_hint">Enter a saved channel number, then select Tune.</string>
+    <string name="tune_invalid">Enter a number from 1 to 999999.</string>
+    <string name="tune_missing">No channel with this number matches your filters.</string>
+    <string name="tune_upgrade">Update Nuvora Server to tune by number.</string>
+    <string name="tune_loading">Finding channel…</string>
     <string name="mini_guide">Mini guide</string>
     <string name="mini_guide_short">Guide</string>
     <string name="mini_close">Close</string>

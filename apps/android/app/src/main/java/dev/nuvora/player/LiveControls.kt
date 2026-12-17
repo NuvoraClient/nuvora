@@ -4,29 +4,34 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
+import androidx.core.view.isNotEmpty
 
 internal fun playerHeader(
     design: Design, title: Title?, hasLast: Boolean, back: () -> Unit, switch: (ChannelAction) -> Unit,
-    guide: () -> Unit
+    guide: () -> Unit, keypad: () -> Unit
 ) = with(design) {
     val live = title?.kind == "live"
     fun controls() = row().apply {
-        fun channel(label: Int, description: Int, action: ChannelAction) {
-            val control = button(context.getString(label)) { switch(action) }.apply {
+        fun action(label: Int, description: Int, primary: Boolean = false, click: () -> Unit) {
+            val control = button(context.getString(label), primary, click).apply {
                 contentDescription = context.getString(description)
-                if (action == ChannelAction.LAST && !hasLast) {
+                if (!wide) setPadding(dp(4), dp(6), dp(4), dp(6))
+                if (label == R.string.channel_last && !hasLast) {
                     isEnabled = false
                     alpha = 0.5f
                 }
             }
+            val gap = if (isNotEmpty()) 6 else 0
             if (wide) addView(control, LinearLayout.LayoutParams(WRAP, WRAP).apply {
-                marginStart = dp(6)
-            }) else flex(control, gap = 6)
+                marginStart = dp(gap)
+            }) else flex(control, gap = gap)
         }
-        val open = button(context.getString(R.string.mini_guide_short), true, guide).apply {
-            contentDescription = context.getString(R.string.mini_guide)
-        }
-        if (wide) addView(open) else flex(open)
+        fun channel(label: Int, description: Int, command: ChannelAction) =
+            action(label, description) { switch(command) }
+
+        action(R.string.mini_guide_short, R.string.mini_guide, true, guide)
+        action(R.string.tune_keypad, R.string.tune_open, click = keypad)
+
         channel(R.string.ch_down, R.string.channel_down, ChannelAction.DOWN)
         channel(R.string.ch_up, R.string.channel_up, ChannelAction.UP)
         channel(R.string.channel_last, R.string.previous_channel, ChannelAction.LAST)

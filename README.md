@@ -96,6 +96,14 @@ Starting from the guide keeps the playlist, group and Favorites filters. Hidden 
 
 If a stream fails, choose **Try again**, **Previous channel** when available, or **Back**. Connected playback releases the current slot before opening the next stream. Another device can take that slot in between.
 
+### Tune by channel number
+
+1. In **TV guide**, open a live channel, select **Edit channel** and save a personal number such as `42`.
+2. During live playback, press the remote’s number keys and confirm with **OK**. You can also choose **123**, tap the digits or select them with the D-pad, then choose **Tune**.
+3. Use **Del** to correct a digit. **Close** or **Back** cancels entry and returns to the player.
+
+Only confirmed numbers trigger a lookup. The current stream keeps playing if the number is unknown, hidden, outside the active playlist, group or Favorites filter, or already playing. **Last** returns to the previous station after a successful change. Connected tuning requires the updated Nuvora Server. No database migration is needed.
+
 ### Browse the mini guide
 
 During live playback, choose **Guide** or press the remote’s Guide key if Android forwards it. The video stays visible beside the channel list on wide screens and above it on portrait phones.
@@ -119,7 +127,7 @@ Each standalone library or connected account supports 100 personal groups. Names
 
 Open **TV guide**, select a channel and choose **Edit channel**. Enter a name, a number or both. Choose **Save**. Clear one field to restore its default, or choose **Reset → Save** to restore both. Back discards an unsaved draft.
 
-- Names allow up to 80 characters on one line. Numbers range from 1 to 999999 and must be unique within the library. They label channels without changing guide order or assigning remote shortcuts.
+- Names allow up to 80 characters on one line. Numbers range from 1 to 999999 and must be unique within the library. Use them to [tune during playback](#tune-by-channel-number). Changing a number preserves guide order.
 - Library search accepts the personal name, number or original provider name. Programme search still matches programme titles and shows the updated channel label.
 - The same stream shares one label across playlists. Disabling a source preserves its labels and reserves its numbers. Removing the stream from its last source clears the label. Reset shows the latest provider name, including changes made during refresh.
 - Standalone changes stay on this device. Connected changes follow your account and require Nuvora Server migration 19. Members can edit labels with imports disabled. If another device edits the same channel, review the new values before saving.

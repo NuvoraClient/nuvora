@@ -477,6 +477,26 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.deepEqual(results.map((r) => r.statusCode).sort(), [204, 409]);
       await api("PUT", `media/${other.id}/channel`, 409, client, update);
       const title = "718 · Nord & Süd";
+      const tune = async (extra = "", cookie = second) =>
+        (await api("GET", `guide/number?number=718${extra}`, 200, cookie)).json().items;
+      await api("GET", "guide/number?number=718", 401);
+      for (const bad of ["0", "1000000", "1.5", "x", "718&after=1", "718&owner=1"])
+        await api("GET", `guide/number?number=${bad}`, 400, client);
+      assert.deepEqual(await tune("", owner), []);
+      assert.deepEqual(await tune("&favorites=true"), []);
+      assert.deepEqual(await tune("&group=Sport"), []);
+      assert.deepEqual(await tune("&customGroup=2147483647"), []);
+      assert.deepEqual(await tune("&playlist=2147483647"), []);
+      assert.deepEqual((await api("GET", "guide/number?number=71", 200, client)).json().items, []);
+      const match = await tune(`&playlist=${list}&group=News`);
+      assert.equal(match.length, 1);
+      assert.equal(match[0].id, first.id);
+      assert.equal(match[0].title, title);
+      assert.equal(match[0].url, undefined);
+      await api("POST", "guide/hidden", 204, client, { media: first.id });
+      assert.deepEqual(await tune(), []);
+      const [hidden] = (await api("GET", "guide/hidden", 200, client)).json().items;
+      await api("DELETE", `guide/hidden/${hidden.id}`, 204, client);
       assert.deepEqual((await guide())[0], { ...first, title });
       assert.equal(
         (await api("GET", "home", 200, client))
@@ -509,8 +529,10 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
         revision: 3,
       });
       assert.equal((await guide())[0].title, "Regional");
+      assert.deepEqual(await tune(), []);
       await api("PUT", path, 409, client, update);
       await api("PUT", `media/${other.id}/channel`, 204, client, update);
+      assert.equal((await tune())[0].id, other.id);
       await api("DELETE", `playlists/${list}`, 200, client, { revision: 2 });
       await api("GET", path, 404, client);
     },

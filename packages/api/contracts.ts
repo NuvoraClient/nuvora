@@ -43,6 +43,8 @@ const guideScope = z.strictObject({
     .regex(/^[^\u0000]*$/)
     .optional(),
 });
+const channelNumber = z.int().min(1).max(999999);
+export const guideNumber = guideScope.extend({ number: channelNumber });
 export const guideGroups = guideScope.omit({ group: true, customGroup: true }).extend({
   afterGroup: guideScope.shape.group,
 });
@@ -102,7 +104,7 @@ export const channelEdit = channelScope.extend({
     // biome-ignore lint/suspicious/noControlCharactersInRegex: Keep user-entered names on one line.
     .regex(/^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/)
     .nullable(),
-  number: z.int().min(1).max(999999).nullable(),
+  number: channelNumber.nullable(),
 });
 export const channelGroups = z.strictObject({ media: id.shape.id.optional() });
 // Trim first, then apply group.shape.name to the resulting label.

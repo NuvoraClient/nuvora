@@ -190,6 +190,12 @@ Android resolves channel keys and player buttons through the existing filtered g
 
 A 170 ms delay combines rapid directional presses into one lookup of up to 11 steps. The existing stream stays open during lookup. Once a target is selected, the serialized I/O queue releases the old reservation before requesting a fresh one. An opening mutex covers cancellation between acquiring a slot and delivering the result to Android. A failed start offers explicit recovery. Only Media3 playback advances Last and the return position in the guide.
 
+## Numeric channel selection
+
+The Android live player accepts remote digits and a docked keypad. It keeps entry local until confirmation, cancels pending lookups on edit or close and discards results from a previous player. Confirming the current station closes the keypad without restarting Media3. A different match uses the same slot handoff and playback history as channel up and down.
+
+SQLite uses the unique `channel_labels.label_number` index and Nuvora Server uses the account’s unique `media.channel_number` assignment. Both lookups apply the guide’s live visibility, playlist, group and Favorites filters before returning a station. A dedicated server route prevents older servers from interpreting an unknown filter as an unfiltered guide request. Only the existing channel assignment persists.
+
 ## Android mini guide
 
 The mini guide shares the live player’s filter scope and ordered cursors. The first page starts at the playing media ID. Android requests up to 12 channels at the current instant, independently of the full guide’s browsing time. SQLite and the server reuse their current and next programme queries, including manual assignments and offsets.

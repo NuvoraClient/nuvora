@@ -203,6 +203,7 @@ interface LibrarySource {
     fun home(): Shelves
     fun library(filter: Filter): Page
     fun timeline(request: GuideRequest): Page
+    fun channelByNumber(request: GuideRequest, number: Int): Title?
     fun moveChannel(source: Title, target: Title, playlist: Int? = null)
     fun hiddenEntries(before: Int? = null): GuidePage<HiddenEntry>
     fun hideChannel(media: Int, playlist: Int? = null, group: String? = null)
@@ -574,6 +575,12 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         val body = JSONObject().put("source", slot(source)).put("target", slot(target))
         if (playlist != null) body.put("playlist", playlist)
         call("guide/order", "PUT", body)
+    }
+
+    override fun channelByNumber(request: GuideRequest, number: Int): Title? {
+        require(number in 1..999999)
+        val data = call("guide/number?number=$number&${request.scope()}")
+        return data.getJSONArray("items").titles(1, playlist = request.playlist).singleOrNull()
     }
 
     override fun timeline(request: GuideRequest): Page {

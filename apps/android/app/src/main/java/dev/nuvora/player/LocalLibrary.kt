@@ -707,6 +707,17 @@ internal class LocalLibrary(
         }
     }
 
+    private fun GuideRequest.liveFilter() = "kind='live'" + (if (favorites) " AND favorite=1" else "") +
+        (if (group != null) " AND category=?" else "") + membership("id")
+
+    override fun channelByNumber(request: GuideRequest, number: Int): Title? {
+        require(number in 1..999999)
+        val args = listOfNotNull(request.playlist?.toString(), request.group,
+            request.customGroup?.toString(), number.toString()).toTypedArray()
+        val where = request.liveFilter() + " AND id=(SELECT media FROM channel_labels WHERE label_number=?)"
+        return query(where, CHANNEL_POSITION, 1, args, request.playlist != null).items.singleOrNull()
+    }
+
     override fun timeline(request: GuideRequest): Page {
         val after = request.anchor?.let { media ->
             readableDatabase.rawQuery("SELECT $CHANNEL_POSITION FROM media WHERE id=?", arrayOf(media.toString())).use {
@@ -716,8 +727,7 @@ internal class LocalLibrary(
         val scope = request.playlist != null
         val args = listOfNotNull(request.playlist?.toString(), request.group,
             request.customGroup?.toString(), after.toString()).toTypedArray()
-        val where = "kind='live'" + (if (request.favorites) " AND favorite=1" else "") +
-            (if (request.group != null) " AND category=?" else "") + request.membership("id")
+        val where = request.liveFilter()
         val page = query("$where AND $CHANNEL_POSITION>CAST(? AS INTEGER)", CHANNEL_POSITION,
             GUIDE_ROWS, args, scope, if (request.nowNext) null else request.start, request.start)
         if (after == 0) return page

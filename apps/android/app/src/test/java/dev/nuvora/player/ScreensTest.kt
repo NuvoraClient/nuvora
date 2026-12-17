@@ -702,19 +702,105 @@ class ScreensTest {
         }
     }
 
+    @Test @Config(qualifiers="w360dp-h720dp-port")
+    fun phoneChannelPad() = checkChannelPad(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvChannelPad() = checkChannelPad(true)
+
+    private fun checkChannelPad(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val main = shadowOf(Looper.getMainLooper())
+            fun layout() = main.idleFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val attempts = mutableListOf<Int>()
+            val accepted = mutableListOf<Int>()
+            val pad = ChannelPad(Design(activity), kotlinx.coroutines.MainScope(), { number ->
+                attempts.add(number)
+                kotlinx.coroutines.delay(500)
+                if (number == 718) {
+                    accepted.add(number)
+                    null
+                } else R.string.tune_missing
+            }) {}
+            activity.setContentView(pad, ViewGroup.LayoutParams(if (tv) 400 else 360, if (tv) 540 else 430))
+            fun click(key: String) = pad.button(key).performClick()
+            fun shows(text: String) = pad.descendants.filterIsInstance<TextView>().any { it !is Button && it.text == text }
+            fun key(code: Int) {
+                assertTrue(pad.handle(KeyEvent(KeyEvent.ACTION_DOWN, code)))
+                assertTrue(pad.handle(KeyEvent(KeyEvent.ACTION_UP, code)))
+            }
+            assertFalse(pad.handle(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)))
+            pad.show()
+            layout()
+            if (tv) assertTrue(pad.button("1").hasFocus())
+            click("Tune")
+            assertTrue(shows(activity.getString(R.string.tune_invalid)))
+            click("0")
+            click("Tune")
+            assertTrue(attempts.isEmpty())
+            click("Del")
+            click("7")
+            click("1")
+            click("8")
+            layout()
+            assertTrue(shows("718"))
+            capture(pad, if (tv) "channel-pad-tv" else "channel-pad-phone")
+            main.idleFor(3, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(attempts.isEmpty())
+            click("Tune")
+            click("Tune")
+            layout()
+            assertTrue(shows(activity.getString(R.string.tune_loading)))
+            key(KeyEvent.KEYCODE_DEL)
+            main.idleFor(1, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(accepted.isEmpty())
+            assertTrue(shows("71"))
+            click("Tune")
+            main.idleFor(1, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(shows(activity.getString(R.string.tune_missing)))
+            key(KeyEvent.KEYCODE_NUMPAD_8)
+            layout()
+            assertTrue(pad.button("Tune").hasFocus())
+            key(KeyEvent.KEYCODE_NUMPAD_ENTER)
+            layout()
+            click("Close")
+            main.idleFor(1, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(accepted.isEmpty())
+            assertFalse(pad.isShown)
+            key(KeyEvent.KEYCODE_7)
+            key(KeyEvent.KEYCODE_NUMPAD_1)
+            key(KeyEvent.KEYCODE_8)
+            assertTrue(pad.handle(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_8, 1)))
+            assertTrue(shows("718"))
+            click("Tune")
+            main.idleFor(1, java.util.concurrent.TimeUnit.SECONDS)
+            assertFalse(pad.isShown)
+            assertEquals(listOf(718, 71, 718, 718), attempts)
+            assertEquals(listOf(718), accepted)
+            repeat(7) { key(KeyEvent.KEYCODE_9) }
+            key(KeyEvent.KEYCODE_NUMPAD_ENTER)
+            layout()
+            assertTrue(shows(activity.getString(R.string.tune_invalid)))
+            assertEquals(4, attempts.size)
+            pad.hide()
+        }
+    }
+
     private fun checkLiveControls(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
             val live = Title(8, "World News HD", "News", "live", 0.0, false)
             val actions = mutableListOf<ChannelAction>()
             fun header(item: Title, last: Boolean) =
-                playerHeader(Design(activity), item, last, {}, { actions.add(it) }) {}
+                playerHeader(Design(activity), item, last, {}, { actions.add(it) }, {}, {})
             assertFalse(header(live, false).button("Last").isEnabled)
             assertEquals(1, header(live.copy(kind = "vod"), true).descendants.filterIsInstance<Button>().count())
             val root = header(live, true)
             activity.setContentView(root)
             shadowOf(Looper.getMainLooper()).idle()
-            for (name in listOf("CH −", "CH +", "Last")) {
+            assertEquals("Tune by channel number", root.button("123").contentDescription)
+            for (name in listOf("Guide", "123", "CH −", "CH +", "Last")) {
                 val control = root.button(name)
                 assertTrue(control.width > 0 && control.lineCount == 1)
                 assertTrue(control.performClick())

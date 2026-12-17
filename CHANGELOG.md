@@ -60,3 +60,4 @@
 - Added personal live channel logos from files, direct HTTPS links and provider artwork. Android previews, saves and removes thumbnails in both modes. Connected mode requires server migration 22. Standalone libraries upgrade to SQLite schema 11.
 - Added CH +, CH − and Last during Android live playback in both modes. Switching follows guide filters and saved order, releases the previous playback slot and restores guide focus on exit.
 - Added an Android mini guide for browsing current and next programmes during live playback. Both library modes support filtered channel selection, paging and Back without reopening the stream. Nuvora Server now supports compact guide reads with `nowNext=true`.
+- Added numeric channel selection during Android live playback with remote keys and an on-screen keypad. Standalone and connected lookups use saved personal numbers and respect the current guide filters. Connected mode requires the updated Nuvora Server.

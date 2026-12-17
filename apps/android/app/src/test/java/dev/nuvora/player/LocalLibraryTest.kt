@@ -296,9 +296,15 @@ class LocalLibraryTest {
             rejected(409) { local.saveChannelLabel(second.id, list.id, assigned) }
             assertEquals(old, local.channelLabel(second.id, list.id))
             assertEquals("17 · Station", local.timeline(request).items.first().title)
+            assertEquals(first.id, local.channelByNumber(request, 17)?.id)
+            assertNull(local.channelByNumber(request.copy(playlist = null), 17))
+            assertNull(local.channelByNumber(request.copy(group = "Sports"), 17))
+            assertNull(local.channelByNumber(request.copy(favorites = true), 17))
+            assertNull(local.channelByNumber(request, 1))
             assertEquals("Station", local.library(Filter("vod")).items.single().title)
             assertTrue(local.library(Filter("vod", "17")).items.isEmpty())
             local.changePlaylist(list, "TV", false)
+            assertNull(local.channelByNumber(request, 17))
             rejected(404) { local.channelLabel(first.id, list.id) }
             local.changePlaylist(local.playlists().first(), "TV", true)
             assertEquals(17, local.channelLabel(first.id, list.id).number)
@@ -549,6 +555,11 @@ class LocalLibraryTest {
             assertEquals(count, local.library(Filter("live", "Mountain")).items.single().id)
             assertEquals(count, local.library(Filter("live", "918273")).items.single().id)
             println("Personal name and number searches in $count titles: ${(System.nanoTime() - search)/1000000} ms")
+            val lookup = System.nanoTime()
+            assertEquals(count, local.channelByNumber(GuideRequest(0), 918273)?.id)
+            assertEquals(count, local.channelByNumber(filter, 918273)?.id)
+            assertNull(local.channelByNumber(filter, 91827))
+            println("Three exact number lookups in $count titles took ${(System.nanoTime() - lookup)/1000} us")
             val startMove = System.nanoTime()
             val last = local.timeline(filter).items.single()
             val live = GuideRequest(0)
@@ -557,7 +568,9 @@ class LocalLibraryTest {
             assertEquals(count, local.timeline(live).items.first().id)
             assertEquals(count - 1, local.timeline(live.copy(anchor = count - 1)).items.first().id)
             println("Move last of $count to first: ${(moved - startMove)/1000000} ms, read first and anchored pages: ${(System.nanoTime() - moved)/1000000} ms")
+            assertEquals(count, local.channelByNumber(live, 918273)?.id)
             local.hideChannel(count)
+            assertNull(local.channelByNumber(live, 918273))
             val hide = System.nanoTime()
             assertTrue(local.timeline(filter).items.isEmpty())
             assertTrue(local.library(Filter("live", "Mountain")).items.isEmpty())
@@ -796,6 +809,9 @@ class LocalLibraryTest {
             local.importPlaylist(playlist.byteInputStream(), {}, {})
             val guide = fixtureGuide("id24", System.currentTimeMillis() / 1000)
             local.importGuide(local.playlists().single(), guide.inputStream(), {}, {})
+            for (id in listOf(24, 25, 26, 30, 32, 34, 36)) {
+                local.saveChannelLabel(id, null, local.channelLabel(id, null).copy(number = 900 + id))
+            }
             local.hideChannel(30, null, null)
             local.createChannelGroup("Evening", null)
             for (id in 1..36) {
@@ -841,6 +857,11 @@ class LocalLibraryTest {
             library().use { it.hideChannel(36, null, null) }
             assertFalse(model.selectLiveChannel(initial, 36))
             assertFalse(model.selectLiveChannel(initial, 32))
+            for (number in listOf(25, 925, 930, 932, 936))
+                assertEquals(R.string.tune_missing, model.tuneNumber(initial, number))
+            assertEquals(R.string.tune_invalid, model.tuneNumber(initial, 0))
+            assertEquals(R.string.tune_invalid, model.tuneNumber(initial, 1000000))
+            assertNull(model.tuneNumber(initial, 924))
             assertSame(initial, model.screen.value)
         }
         repeat(3) { model.switchChannel(ChannelAction.UP) }
@@ -867,6 +888,15 @@ class LocalLibraryTest {
         model.markPlayed(playing(34))
         model.switchChannel(ChannelAction.LAST)
         model.markPlayed(playing(24))
+        model.switchChannel(ChannelAction.LAST)
+        val active = playing(34)
+        model.markPlayed(active)
+        kotlinx.coroutines.runBlocking {
+            assertNotNull(model.tuneNumber(initial, 926))
+            assertSame(active, model.screen.value)
+            assertNull(model.tuneNumber(active, 926))
+        }
+        model.markPlayed(playing(26))
         model.switchChannel(ChannelAction.LAST)
         model.markPlayed(playing(34))
         model.switchChannel(ChannelAction.DOWN)
