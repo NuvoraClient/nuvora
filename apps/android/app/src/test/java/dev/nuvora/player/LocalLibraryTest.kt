@@ -18,6 +18,9 @@ import org.robolectric.Robolectric
 import org.robolectric.shadows.ShadowAlertDialog
 import java.util.concurrent.CancellationException
 import javax.crypto.KeyGenerator
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -701,6 +704,9 @@ class LocalLibraryTest {
             click("Save")
             val saved = await<Screen.Timeline>(model).page.items.single()
             assertNotNull(saved.logo)
+            val withLogo = await<Screen.Timeline>(model)
+            runBlocking { model.refreshGuide(withLogo) { true } }
+            assertSame(withLogo, model.screen.value)
             model.editLogo(saved)
             await<Screen.LogoEditor>(model)
             assertTrue(model.startLogoPick())
@@ -838,6 +844,118 @@ class LocalLibraryTest {
             root.descendants.filterIsInstance<Button>().single { it.text == "Reset" }.performClick()
             root.descendants.filterIsInstance<Button>().single { it.hasFocus() }.performClick()
             assertEquals("One", await<Screen.Timeline>(model).page.items.first().title)
+        }
+    }
+
+    @Test fun backgroundGuideReadsRespectNavigationAndCheckSelectionBeforePlayback() {
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        await<Screen.Welcome>(model)
+        library().use { writer ->
+            val playlist = (1..15).joinToString("\n") {
+                "#EXTINF:-1 tvg-id=\"id$it\" group-title=\"News\",Station $it\nhttps://media.invalid/$it"
+            }
+            writer.importPlaylist(playlist.byteInputStream(), {}, {})
+            model.openLocal()
+            await<Screen.Home>(model)
+            model.openGuide()
+            val first = await<Screen.Timeline>(model)
+            val chosen = first.page.items[2]
+            first.position.apply { row = 2; channel = chosen.id }
+            val now = first.position.time
+            fun refresh(visible: Screen.Timeline) = runBlocking { model.refreshGuide(visible) { true } }
+            refresh(first)
+            assertSame(first, model.screen.value)
+            val list = writer.playlists().single()
+            writer.importGuide(list, fixtureGuide("id3", now).inputStream(), {}, {})
+            runBlocking {
+                // Both the grid and the model run on the caller thread. Move before dispatch resumes.
+                launch(start = CoroutineStart.UNDISPATCHED) { model.refreshGuide(first) { true } }
+                first.position.time += 60
+            }
+            assertSame(first, model.screen.value)
+            var checks = 0
+            runBlocking { model.refreshGuide(first) { ++checks == 1 } }
+            assertEquals(2, checks)
+            assertSame(first, model.screen.value)
+            refresh(first)
+            val updated = model.screen.value as Screen.Timeline
+            assertEquals("Forecast", updated.page.items[2].programmeAt(updated.position.time)?.title)
+            assertEquals(chosen.id, updated.position.channel)
+            val last = writer.timeline(updated.position.request.copy(after = 12)).items.last()
+            writer.moveChannel(updated.page.items[2], last)
+            refresh(updated)
+            val moved = model.screen.value as Screen.Timeline
+            assertEquals(chosen.id, moved.page.items.single().id)
+            assertEquals(chosen.id, moved.position.channel)
+            assertEquals(now + 60, moved.position.time)
+            assertNull(moved.notice)
+            writer.hideChannel(chosen.id)
+            model.play(moved.page.items.single())
+            refresh(moved)
+            val lost = await<Screen.Timeline>(model)
+            assertEquals(R.string.guide_selection_lost, lost.notice)
+            assertTrue(lost.page.items.isNotEmpty())
+            assertTrue(lost.page.items.none { it.id == chosen.id })
+            assertEquals(now + 60, lost.position.time)
+            refresh(lost)
+            assertSame(lost, model.screen.value)
+            model.home()
+            val home = await<Screen.Home>(model)
+            refresh(lost)
+            assertSame(home, model.screen.value)
+            assertTrue(home.shelves.liveHistory.isEmpty())
+        }
+    }
+
+    @Test fun removedStationCannotFallThroughToAnotherPlaylistOrStartItsNeighbour() {
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        await<Screen.Welcome>(model)
+        library().use { writer ->
+            val one = "#EXTINF:-1,One\nhttps://media.invalid/one"
+            val two = "#EXTINF:-1,Two\nhttps://media.invalid/two"
+            writer.publish(PlaylistTarget("Both"), "$one\n$two".byteInputStream(), {}, {})
+            writer.publish(PlaylistTarget("Other"), one.byteInputStream(), {}, {})
+            model.openLocal()
+            await<Screen.Home>(model)
+            model.playlists()
+            val both = await<Screen.Playlists>(model).rows.single { it.name == "Both" }
+            model.openGuide(both)
+            val original = await<Screen.Timeline>(model)
+            val channel = original.page.items.first()
+            original.position.channel = channel.id
+            writer.publish(PlaylistTarget("Both", both), two.byteInputStream(), {}, {})
+            assertNotNull(writer.channelInfo(GuideRequest(0), channel.id))
+            model.play(channel)
+            val updated = await<Screen.Timeline>(model)
+            assertEquals(R.string.guide_selection_lost, updated.notice)
+            assertEquals("Two", updated.page.items.single().title)
+            assertEquals(both.id, updated.position.playlist)
+            assertNull(updated.position.channel)
+        }
+    }
+
+    @Test fun filteredRefreshNeverWidensAnEmptySelectionAndFindsNewMatches() {
+        library().use { local ->
+            local.importPlaylist((1..2).joinToString("\n") {
+                "#EXTINF:-1 group-title=\"News\",Station $it\nhttps://media.invalid/$it"
+            }.byteInputStream(), {}, {})
+            local.createChannelGroup("Evening", null)
+            local.setChannelGroup(local.channelGroups(1).single(), 1, true)
+            local.favorite(1, true)
+            local.favorite(2, true)
+            val position = GuidePosition(playlist = local.playlists().single().id, group = "News",
+                favorites = true, custom = local.channelGroups(null).single(), channel = 1)
+            val member = local.me()
+            assertEquals(1, local.guidePage(position, member).page.items.single().id)
+            local.favorite(1, false)
+            val lost = local.guidePage(position, member)
+            assertTrue(lost.page.items.isEmpty())
+            assertEquals(position.copy(channel = null), lost.position)
+            assertEquals(R.string.guide_selection_lost, lost.notice)
+            local.setChannelGroup(local.channelGroups(2).single(), 2, true)
+            val recovered = local.guidePage(lost.position, member)
+            assertEquals(2, recovered.page.items.single().id)
+            assertNull(recovered.notice)
         }
     }
 

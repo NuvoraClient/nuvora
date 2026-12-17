@@ -109,7 +109,7 @@ try {
       } else if (req.url === "/fixture/offline") {
         offline = true;
         res.writeHead(204).end();
-      } else if (offline && req.url === "/api/me") {
+      } else if (offline && (req.url === "/api/me" || req.url?.startsWith("/api/guide?"))) {
         offline = false;
         res.writeHead(503).end();
       } else if (req.url === "/fixture/lock" || req.url === "/fixture/release") {

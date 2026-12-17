@@ -162,6 +162,10 @@ The Android guide reads 12 live channels and a three-hour interval from SQLite o
 
 A native canvas draws visible rows and time intervals below a fixed ruler and beside a fixed channel column. The model retains the selected media ID, instant, viewport and page cursors during playback. Page changes keep the current grid visible until the next read completes. The day picker uses local calendar dates across daylight saving changes. Guide playback uses the normal live stream and its existing device and session checks.
 
+While the activity is started, Android checks the visible guide window every ten seconds. This reads published data only. It never schedules a provider download. The model snapshots the position before reading off the main thread. A change of source, screen, foreground action or selection invalidates the response. Touch gestures, dialogs and toolbar navigation defer updates. Unchanged rows, cursors and thumbnail pixels leave the grid in place.
+
+If the channel moved outside its page, one anchored read looks for the same media ID under the original filters. A missing selection triggers a notice. An empty last page falls back to the preceding window. Starting playback from details checks the exact channel in that scope before requesting a slot. Temporary read failures keep the last page until retry. Session expiry follows the existing sign-out path.
+
 ## Channel guide corrections
 
 SQLite schema 5 and server migration 16 store the manual ID and signed offset by playlist and media ID. Replacing a playlist rebuilds memberships, then prunes corrections for removed or non-live streams. A stable stream URL or portal reference preserves its settings. Disabling a playlist hides its guide without losing settings. Edits advance the playlist revision and require import permission in connected mode.

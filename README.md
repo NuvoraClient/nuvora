@@ -80,6 +80,8 @@ When the correct ID is missing, import again with **Keep unmatched IDs** enabled
 
 Choose **TV guide** on Home for all enabled live channels, or open it from a playlist for just that source. On phones use the grid icon beside Search. Connected mode needs a server build with `GET /api/guide`. Browse with the D-pad or swipe across the schedule. Tap a listing to select it, then tap again or press OK for details. **Watch live** always tunes the live channel, including when you select an earlier or later listing. Back restores your selection.
 
+While you browse, Android checks the open guide for published changes every ten seconds. It keeps your channel, time and filters as listings change. If the channel leaves this view, a notice explains the change and you can choose another station. Playback continues through updates. **Back** loads the latest schedule. A temporary connection failure leaves the last page visible while Android retries.
+
 Choose a date to move up to a week in either direction, **Now** to return to the current time, or the heart to filter favorites. A rose line marks the current time. Times use the device time zone. Channels without listings are still playable.
 
 Use **All groups** to pick a channel group. Choose the active group and then **All groups** to clear the filter. **Ungrouped** includes channels without a group label. Open **Search** and enter words from a programme title. For example, `eve new` finds “Evening News”. Search covers the imported schedule across dates and respects the selected playlist, group and favorites. Choose a result to focus that channel at the start of the programme. On TV, press Up from the first channel to reach the guide controls.

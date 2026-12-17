@@ -33,6 +33,7 @@ internal class Screens(
     private fun string(id: Int) = context.getString(id)
 
     private var activeDialog: AlertDialog? = null
+    val dialogOpen get() = activeDialog?.isShowing == true
 
     fun dismissDialog() {
         activeDialog?.dismiss()

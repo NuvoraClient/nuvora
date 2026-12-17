@@ -381,7 +381,15 @@ class ServerContractTest {
         model.publishPlaylist(PlaylistTarget("Stations"), file = { raw.byteInputStream() })
         val list = await<Screen.Playlists>(model).rows.single()
         model.openGuide(list)
+        val initial = await<Screen.Timeline>(model)
+        fixture("offline")
+        kotlinx.coroutines.runBlocking { model.refreshGuide(initial) { true } }
+        val offline = await<Screen.Timeline>(model)
+        assertSame(initial.page, offline.page)
+        assertEquals(R.string.guide_refresh_failed, offline.notice)
+        kotlinx.coroutines.runBlocking { model.refreshGuide(offline) { true } }
         val guide = await<Screen.Timeline>(model)
+        assertEquals(initial, guide)
         val first = guide.page.items.first()
         fun move() = await<Screen.ChannelMove>(model) { !it.loading && !it.saving }
         model.startChannelMove(first)

@@ -426,40 +426,61 @@ class LibraryModel @JvmOverloads constructor(
 
     private suspend fun readGuidePage(api: LibrarySource, position: GuidePosition,
                                       member: Member? = null): Screen.Timeline {
-        val result = withContext(io) {
-            val viewer = member ?: api.me()
-            var target = position
-            var page = api.timeline(target.request)
-            // Resolve a search/reminder jump once. Page cursors are slots, never media IDs.
-            if (target.anchor != null) {
-                val slot = page.items.firstOrNull()?.channelPosition
-                target = target.copy(after = slot?.minus(1) ?: 0, anchor = null)
-                if (slot == null && page.previous != null) {
-                    target = target.page(page.previous!!)
-                    page = api.timeline(target.request)
-                }
-            }
-            // Removing the final favorite on the last page must not strand the viewer.
-            if (page.items.isEmpty() && target.after > 0) {
-                target = target.page(page.previous ?: 0)
-                page = api.timeline(target.request)
-            }
-            // A dense schedule can exhaust the per-channel limit before the selected instant.
-            if (target.start < target.time && page.items.any { it.truncatedAt(target.time) }) {
-                target = target.copy(start = target.time)
-                page = api.timeline(target.request)
-            }
-            Screen.Timeline(viewer, page, target)
-        }
+        val snapshot = position.copy()
+        val result = withContext(io) { api.guidePage(snapshot, member ?: api.me()) }
         timeline = result.position
         return result
     }
 
-    // Keep the grid visible during a page turn. Back cancels the outstanding read.
+    private fun canRetryGuide(error: Exception) = when (error) {
+        is SessionStorageError -> false
+        is ServerError -> error.status == 429 || error.status >= 500
+        else -> error is java.io.IOException || error is android.database.sqlite.SQLiteException
+    }
+
+    // Poll independently of foreground actions. A result belongs only to the selection it started on.
+    internal suspend fun refreshGuide(visible: Screen.Timeline, idle: () -> Boolean) {
+        val api = source ?: return
+        val pending = action
+        val snapshot = visible.position.copy()
+        fun current() = state.value === visible && source === api && action === pending &&
+            pending?.isActive != true && visible.position == snapshot && idle()
+        if (!current()) return
+        val result = try {
+            withContext(if (api is Connect) Dispatchers.IO else io) {
+                val fresh = api.guidePage(snapshot, visible.member)
+                if (fresh.page.sameGuide(visible.page) && fresh.position == snapshot &&
+                    visible.notice != R.string.guide_refresh_failed) null else fresh
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (current()) {
+                if (canRetryGuide(e)) state.value = visible.copy(notice = R.string.guide_refresh_failed)
+                else handle(e)
+            }
+            return
+        }
+        if (result != null && current()) {
+            timeline = result.position
+            state.value = result
+        }
+    }
+
+    // Keep the grid visible during a page turn. A newer in-grid move wins over a late page.
     fun moveGuide(position: GuidePosition) {
         val visible = state.value as? Screen.Timeline ?: return
         val api = source ?: return
-        runAction(visible) { readGuidePage(api, position, visible.member) }
+        val snapshot = visible.position.copy()
+        runAction(visible) {
+            val result = try {
+                withContext(io) { api.guidePage(position, visible.member) }
+            } catch (e: Exception) {
+                if (!canRetryGuide(e)) throw e
+                return@runAction visible.copy(notice = R.string.guide_refresh_failed)
+            }
+            if (visible.position != snapshot || result == visible) visible
+            else result.also { timeline = it.position }
+        }
     }
 
     fun editLogo(item: Title) {
@@ -1561,11 +1582,17 @@ class LibraryModel @JvmOverloads constructor(
 
     // Cancellation can arrive after the server granted a slot but before dispatch
     // back to Main. Finish releasing that slot before another start can run.
-    private suspend fun openStream(api: LibrarySource, item: Title): Stream = opening.withLock {
+    private suspend fun openStream(api: LibrarySource, item: Title,
+                                   scope: GuideRequest?): Pair<Stream, Title>? = opening.withLock {
         var acquired: Stream? = null
         try {
             withContext(io) {
-                api.stream(item.id) { handle, reference ->
+                // Details may have stayed open through an import. Check the original filters
+                // immediately before reserving playback, without a round trip to Main.
+                val selected = if (scope == null) item else
+                    api.channelInfo(scope, item.id) ?: return@withContext null
+                ensureActive()
+                api.stream(selected.id) { handle, reference ->
                     val storage = links(api, api.me())
                     try {
                         storage.resolve(handle, reference)
@@ -1573,7 +1600,7 @@ class LibraryModel @JvmOverloads constructor(
                         if (e is CancellationException || e is ProviderDenied || e is ProviderExpired) throw e
                         throw PortalUnavailable()
                     }
-                }.also { acquired = it }
+                }.also { acquired = it } to selected
             }
         } catch (e: CancellationException) {
             val id = acquired?.playbackId
@@ -1589,15 +1616,24 @@ class LibraryModel @JvmOverloads constructor(
         val api = source ?: return
         cancelChannelLookup()
         activeStream?.let(::releasePlayback)
+        val guide = state.value as? Screen.Timeline
         val pending = if (item.kind == "live") Screen.Tuning(item) else Screen.Working
         runAction(pending) {
-            val stream = try {
-                openStream(api, item)
+            val scope = if (item.kind == "live") guide?.position?.request?.copy(start = System.currentTimeMillis() / 1000)
+                else null
+            val opened = try {
+                openStream(api, item, scope)
             } catch (e: ServerError) {
-                if (e.status != 409) throw e
-                return@runAction if (pending is Screen.Tuning) pending.copy(error = R.string.playback_limit)
-                    else Screen.Problem(R.string.playback_limit)
+                when {
+                    scope != null && e.status == 404 -> null
+                    e.status == 409 && pending is Screen.Tuning ->
+                        return@runAction pending.copy(error = R.string.playback_limit)
+                    e.status == 409 -> return@runAction Screen.Problem(R.string.playback_limit)
+                    else -> throw e
+                }
             }
+            val (stream, selected) = opened ?: return@runAction readGuidePage(api, requireNotNull(guide).position)
+                .copy(notice = R.string.guide_selection_lost)
 
             activeStream = stream
             if (restart && stream.position.revision != item.revision) {
@@ -1605,7 +1641,7 @@ class LibraryModel @JvmOverloads constructor(
                 return@runAction Screen.Problem(R.string.conflict)
             }
             progress = if (item.canResume) ProgressWriter(stream.position) { api.save(item.id, it) } else null
-            Screen.Playing(stream, item, restart)
+            Screen.Playing(stream, selected, restart)
         }
     }
 
@@ -1704,6 +1740,8 @@ class LibraryModel @JvmOverloads constructor(
                 }
             } catch (e: Exception) {
                 if (state.value !== visible || activeStream !== stream) return@launch
+                // The independent guide read shows the retry notice. Keep the last page navigable.
+                if (visible is Screen.Timeline && canRetryGuide(e)) return@launch
                 if (stream != null && e is ServerError && e.status == 404) {
                     releasePlayback(stream)
                     progress = null

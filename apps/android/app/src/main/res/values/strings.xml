@@ -260,6 +260,8 @@
     <string name="programme_hint">Programme title</string>
     <string name="programme_prompt">Enter words from a programme title to search the imported schedule.</string>
     <string name="no_programmes">No matching programmes. Try a different title or change your guide filters.</string>
+    <string name="guide_selection_lost">The selected channel is no longer available in this guide.</string>
+    <string name="guide_refresh_failed">Couldn’t update the guide. Showing the last listings and retrying shortly.</string>
     <string name="guide_changed">This listing changed. Search again to check the latest schedule.</string>
     <string name="hide_menu">Hide…</string>
     <string name="hide_scope">Hide across all playlists</string>

@@ -376,8 +376,14 @@ Passed 57 repository tests, 44 PostgreSQL checks, 124 Android JVM tests and the 
 
 All five [Shield phases](docs/platforms.md#android-tv-hardware-test) passed with synthetic streams after fixing a lost Info key release during focus transfer. Both modes showed current and next listings and progress while the same player advanced. Back restored focus. The injected Info key opened a channel without listings and D-pad dismissal kept playback running. Verified test cleanup and matching hashes after installing the debug APK. Warm launch took 1,161 ms, above the 500 ms target. Physical phones, tablets, remote Info key mapping and production streams remain unverified.
 
+## Phase 4 · Guide navigation during refresh
+
+Android now checks the [visible guide](README.md#browse-and-search-the-schedule) every ten seconds in standalone and connected mode. It keeps the channel, instant and filters through listing updates and channel moves. If the selection disappears, the viewer sees a notice and can choose another channel. Temporary failures keep the last page visible. This uses the existing SQLite and server queries without a migration.
+
+Passed 127 Android JVM tests and the separate HTTPS contract. The APK built and lint reported zero errors and ten existing version warnings. Tests cover late reads, same-pixel logos, filtered empty pages, moved stations, removal from one of two playlists and recovery after HTTP 503. The first contract run caught an extra dispatch to Main before reserving playback. Moving the scope check into the stream opening operation restored the cancellation and slot cleanup guarantees.
+
 ## Resume here
 
-1. Keep the Android guide usable during concurrent playlist and XMLTV refreshes in both modes. Preserve the selected channel, time and filters when possible. Handle removed or hidden selections explicitly and test page changes and playback during refresh. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+1. Add programme artwork to Android guide details in both modes. Keep list navigation fast, bound image loading, isolate credentials and preserve text when art is missing or fails. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
 2. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 3. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.

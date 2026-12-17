@@ -8,6 +8,7 @@ import android.content.ContentResolver
 import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -113,7 +114,13 @@ class MainActivity : ComponentActivity() {
             )
         }
         stopped = savedInstanceState != null
+        var touching = false
         root = object : FrameLayout(this) {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                touching = event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL
+                return super.dispatchTouchEvent(event)
+            }
+
             override fun dispatchKeyEvent(event: KeyEvent) =
                 handleChannelKey(event) || super.dispatchKeyEvent(event)
         }
@@ -171,6 +178,16 @@ class MainActivity : ComponentActivity() {
                         if (model.screen.value !== state) return@collectLatest
                         render(state)
                         if (state is Screen.Library) followGuide(root, model, state)
+                    }
+                }
+                launch {
+                    while (true) {
+                        delay(10000)
+                        val guide = model.screen.value as? Screen.Timeline ?: continue
+                        model.refreshGuide(guide) {
+                            hasWindowFocus() && !screens.dialogOpen && !touching &&
+                                (root.isInTouchMode || currentFocus is GuideGrid || guide.page.items.isEmpty())
+                        }
                     }
                 }
                 launch {
