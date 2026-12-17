@@ -176,7 +176,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     },
   );
   const playlist =
-    '#EXTM3U\n#EXTINF:-1 group-title="News",Live station\nhttps://media.invalid/live\n#EXTINF:30,Demo movie\nhttps://media.invalid/demo.mp4?secret=hidden\nftp://bad.test';
+    '#EXTM3U\n#EXTINF:-1 group-title="News" tvg-logo="https://icons.invalid/station",Live station\nhttps://media.invalid/live\n#EXTINF:30,Demo movie\nhttps://media.invalid/demo.mp4?secret=hidden\nftp://bad.test';
   let media = "";
   await t.test(
     "reimport deduplicates, playback stays private, favorites and progress survive conflicts",
@@ -186,6 +186,13 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
         processed: 2,
         skipped: 1,
       });
+      const stations = await api("GET", "library?kind=live", 200, client);
+      assert.ok(!stations.body.includes("icons.invalid"));
+      const logo = `media/${stations.json().items[0].id}/logo`;
+      assert.equal(
+        (await api("GET", logo, 200, client)).json().provider,
+        "https://icons.invalid/station",
+      );
       const list = await api("GET", "library?kind=vod&q=movie", 200, client);
       assert.ok(!list.body.includes("secret"));
       const entry = list.json().items[0];
@@ -586,6 +593,72 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       await api("POST", path, 409, client, { name: "Overflow" });
       assert.equal((await api("GET", path, 200, client)).json().groups.length, 100);
       await db.query("DELETE FROM channel_groups WHERE owner=$1", [user.id]);
+    },
+  );
+
+  await t.test(
+    "channel logos are private, bounded and versioned independently of refresh",
+    async () => {
+      const address = "https://images.invalid/a.png?token=private";
+      const upload = async (link: string) =>
+        (
+          await api(
+            "POST",
+            "playlist-uploads",
+            200,
+            client,
+            `#EXTINF:-1 tvg-logo="${link}",Local station\nhttps://media.invalid/live/logo`,
+          )
+        ).json().upload;
+      const pending = await upload(address);
+      assert.ok(
+        !JSON.stringify(
+          await db.query("SELECT metadata FROM playlist_stage WHERE upload=$1", [pending]),
+        ).includes("private"),
+      );
+      const playlist = (
+        await api("POST", "playlists", 200, client, { name: "Artwork", upload: pending })
+      ).json().id;
+      const guide = async () =>
+        (await api("GET", `guide?start=0&playlist=${playlist}`, 200, client)).json().items[0];
+      const item = await guide();
+      const id = item.id,
+        path = `media/${id}/logo`;
+      const read = async () => (await api("GET", path, 200, second)).json();
+      const pixels = Buffer.alloc(24576, 123).toString("base64");
+      const body = { pixels, revision: 0, playlist };
+      await api("GET", path, 401);
+      await api("GET", path, 404, owner);
+      await api("PUT", path, 404, owner, body);
+      await api("PUT", path, 404, client, { ...body, playlist: 2147483647 });
+      await api("PUT", path, 400, client, { ...body, pixels: "x" });
+      await api("PUT", path, 400, client, { ...body, pixels: "!".repeat(32768) });
+      await api("PUT", path, 400, client, { ...body, pixels: pixels.repeat(2) });
+      await api("PUT", path, 413, client, { ...body, pixels: pixels.repeat(3) });
+      assert.deepEqual(await read(), { pixels: null, revision: 0, provider: address });
+      await api("PUT", path, 204, client, body);
+      await api("PUT", path, 409, second, body);
+      assert.deepEqual(await read(), { pixels, revision: 1, provider: address });
+      const saved = await guide();
+      assert.deepEqual(saved, { ...item, logoVersion: 1 });
+      const batch = async (cookie: string) =>
+        (await api("POST", "channel-logos", 200, cookie, { ids: [id], playlist })).json().items;
+      assert.deepEqual(await batch(owner), []);
+      assert.deepEqual(await batch(second), [{ id, revision: 1, pixels }]);
+      await api("POST", "channel-logos", 400, client, { ids: Array(51).fill(id) });
+      const next = `${address}2`;
+      await api("PUT", `playlists/${playlist}`, 200, client, {
+        revision: 1,
+        upload: await upload(next),
+      });
+      assert.deepEqual(await read(), { pixels, revision: 1, provider: next });
+      await api("PUT", path, 204, client, { pixels: null, revision: 1 });
+      assert.deepEqual(await read(), { pixels: null, revision: 2, provider: next });
+      assert.deepEqual(await batch(client), []);
+      assert.deepEqual(await guide(), item);
+      await api("PUT", path, 409, client, body);
+      await api("DELETE", `playlists/${playlist}`, 200, client, { revision: 2 });
+      assert.deepEqual(await db.query("SELECT * FROM channel_logos WHERE media=$1", [id]), []);
     },
   );
 
@@ -1257,6 +1330,9 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     await api("PUT", policy, 200, owner, { canImport: false, disabled: false });
     await api("GET", "playlists", 403, client);
     const live = (await api("GET", "guide?start=0", 200, client)).json().items[0].id;
+    const logoPath = `media/${live}/logo`;
+    await api("PUT", logoPath, 204, client, { pixels: "A".repeat(32768), revision: 0 });
+    await api("PUT", logoPath, 204, client, { pixels: null, revision: 1 });
     const moveTop = async () => {
       const [a, b] = (await api("GET", "guide?ordered=true&start=0", 200, client)).json().items;
       await api("PUT", "guide/order", 204, client, {

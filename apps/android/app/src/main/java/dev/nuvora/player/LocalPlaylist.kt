@@ -6,7 +6,7 @@ import java.net.URI
 // Keep provider links out of generated toString() output.
 internal class LocalEntry(
     val url: String, val title: String, val group: String, val provider: String,
-    val kind: String, val duration: Int?
+    val kind: String, val duration: Int?, val logo: String? = null
 )
 
 internal class InvalidPlaylist : Exception()
@@ -54,7 +54,8 @@ private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
     val category = info?.tags?.get("group-title").orEmpty().ifEmpty { group }
     val provider = info?.tags?.get("tvg-id").orEmpty()
     if (listOf(title, category, provider).any { '\u0000' in it }) return null
-    return LocalEntry(url, title.take(512), category.take(256), provider.take(256), kind, runtime)
+    return LocalEntry(url, title.take(512), category.take(256), provider.take(256), kind, runtime,
+        if (kind == "live") logoLink(info?.tags?.get("tvg-logo")) else null)
 }
 
 // Bound lines before decoding so even a file without newlines stays bounded.
@@ -86,7 +87,8 @@ internal fun parseLocalPlaylist(
                     val category = info.tags["group-title"] ?: throw InvalidPlaylist()
                     if (!portalReference.matches(line) || info.title.isBlank() || category.isBlank() || channel.isBlank())
                         throw InvalidPlaylist()
-                    LocalEntry(line, info.title.take(512), category.take(256), channel.take(256), "live", null)
+                    LocalEntry(line, info.title.take(512), category.take(256), channel.take(256), "live", null,
+                        logoLink(info.tags["tvg-logo"]))
                 } else if (invalid) null else entry(line, pending, group)
                 pending = null
                 group = ""

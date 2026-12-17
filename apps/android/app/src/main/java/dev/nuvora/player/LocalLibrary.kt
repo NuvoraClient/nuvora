@@ -25,7 +25,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 10), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 11), LibrarySource {
     init { setWriteAheadLoggingEnabled(true) }
     override val origin: String? = null
 
@@ -56,6 +56,7 @@ internal class LocalLibrary(
         createChannelLabels(db)
         createHiddenChannels(db)
         addChannelOrder(db)
+        createLogos(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -68,6 +69,16 @@ internal class LocalLibrary(
         if (oldVersion < 8) createChannelLabels(db)
         if (oldVersion < 9) createHiddenChannels(db)
         if (oldVersion < 10) addChannelOrder(db)
+        if (oldVersion < 11) createLogos(db)
+    }
+
+    private fun createLogos(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE playlist_items ADD COLUMN logo BLOB")
+        db.execSQL("""CREATE TABLE channel_logos(media INTEGER PRIMARY KEY, revision INTEGER NOT NULL,
+            pixels BLOB CHECK(length(pixels)=24576))""")
+        db.execSQL("""CREATE TRIGGER delete_channel_logo AFTER DELETE ON media BEGIN
+            DELETE FROM channel_logos WHERE media=old.id;
+        END""")
     }
 
     private fun addChannelOrder(db: SQLiteDatabase) {
@@ -240,9 +251,12 @@ internal class LocalLibrary(
                         values.put("address", Envelope.encrypt(secret, bytes, hash.toByteArray()))
                         insertOrThrow("media", null, values)
                     }
+                    val logo = item.logo?.let {
+                        Envelope.encrypt(secret, it.toByteArray(), "logo:$playlist:$hash".toByteArray())
+                    }
                     execSQL("""INSERT OR REPLACE INTO playlist_items
-                        SELECT ?,id,title,kind,category,provider,duration FROM media WHERE fingerprint=?""",
-                        arrayOf(playlist, hash))
+                        SELECT ?,id,title,kind,category,provider,duration,? FROM media WHERE fingerprint=?""",
+                        arrayOf<Any?>(playlist, logo, hash))
                 }
                 if (lastId != previous) execSQL("UPDATE media_sequence SET last_id=?", arrayOf(lastId))
                 checkActive()
@@ -475,6 +489,37 @@ internal class LocalLibrary(
             FROM media m $playlist LEFT JOIN channel_labels l ON l.media=m.id)"""
     }
 
+    override fun channelLogo(media: Int, playlist: Int?): ChannelLogo {
+        val sql = """SELECT coalesce(l.revision,0),l.pixels,i.logo,i.playlist,m.fingerprint
+            FROM media m JOIN playlist_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
+            LEFT JOIN channel_logos l ON l.media=m.id WHERE m.id=? AND m.visible=1 AND p.enabled=1
+            AND i.kind='live' AND ${if (playlist == null) "m.kind='live'" else "p.id=?"}
+            ORDER BY p.quick DESC,p.id LIMIT 1"""
+        val args = listOfNotNull(media.toString(), playlist?.toString()).toTypedArray()
+        return readableDatabase.rawQuery(sql, args).use { row ->
+            if (!row.moveToFirst()) throw ServerError(404)
+            val link = if (row.isNull(2)) null else {
+                val binding = "logo:${row.getInt(3)}:${row.getString(4)}".toByteArray()
+                String(Envelope.decrypt(key, row.getBlob(2), binding), Charsets.UTF_8)
+            }
+            ChannelLogo(row.getInt(0), if (row.isNull(1)) null else logoBitmap(row.getBlob(1)), link)
+        }
+    }
+
+    override fun saveLogo(media: Int, playlist: Int?, logo: ChannelLogo) {
+        writableDatabase.transaction {
+            val current = channelLogo(media, playlist)
+            if (logo.revision != current.revision) throw ServerError(409)
+            if (logo.image != null && current.image == null) {
+                val count = compileStatement("SELECT count(*) FROM channel_logos WHERE pixels IS NOT NULL")
+                    .use { it.simpleQueryForLong() }
+                if (count >= 1024) throw ServerError(422)
+            }
+            execSQL("INSERT OR REPLACE INTO channel_logos(media,revision,pixels) VALUES(?,?,?)",
+                arrayOf<Any?>(media, logo.revision + 1, logo.image?.logoPixels()))
+        }
+    }
+
     override fun channelLabel(media: Int, playlist: Int?): ChannelLabel {
         val sql = """SELECT original,label_name,label_number,label_version FROM ${mediaSource(playlist != null)}
             WHERE visible=1 AND id=? AND kind='live'"""
@@ -552,7 +597,8 @@ internal class LocalLibrary(
         val items = mutableListOf<Title>()
         var cursor = 0
         val slot = if (order == CHANNEL_POSITION) CHANNEL_POSITION else "id"
-        val sql = "SELECT $FIELDS,$slot FROM ${mediaSource(scoped)} WHERE visible=1 AND ${shownChannels()} AND $where ORDER BY $order LIMIT ${limit + 1}"
+        val logo = "CASE WHEN kind='live' THEN (SELECT pixels FROM channel_logos WHERE media=id) END"
+        val sql = "SELECT $FIELDS,$slot,$logo FROM ${mediaSource(scoped)} WHERE visible=1 AND ${shownChannels()} AND $where ORDER BY $order LIMIT ${limit + 1}"
         readableDatabase.rawQuery(sql, args).use { rows ->
             while (rows.moveToNext()) {
                 if (items.size == limit) return Page(items, cursor)
@@ -560,7 +606,7 @@ internal class LocalLibrary(
                     rows.getDouble(4), rows.getInt(5) == 1, if (rows.isNull(6)) null else rows.getInt(6),
                     rows.getInt(7), if (rows.getString(3) == "live")
                         guide(rows.getInt(0), if (scoped) args.first() else null, now, window) else emptyList(),
-                    rows.getInt(9)))
+                    rows.getInt(9), if (rows.isNull(10)) null else logoBitmap(rows.getBlob(10))))
                 cursor = if (order == "watched DESC") rows.getInt(8) else rows.getInt(9)
             }
         }

@@ -336,4 +336,23 @@
         <item>Radio</item><item>Favorites</item><item>Continue watching</item>
     </string-array>
     <string-array name="themes"><item>Dark</item><item>Light</item><item>OLED</item></string-array>
+    <string name="channel_logo">Channel logo</string>
+    <string name="logo_file">Choose image</string>
+    <string name="logo_link">Image URL</string>
+    <string name="logo_url">Direct HTTPS image URL</string>
+    <string name="logo_provider">Use provider logo</string>
+    <string name="logo_from">Loads from %1$s</string>
+    <string name="logo_preview">Preview</string>
+    <string name="logo_clear">Remove logo</string>
+    <string name="logo_saved">Channel logo updated</string>
+    <string name="logo_current">Current logo</string>
+    <string name="logo_empty">No logo</string>
+    <string name="logo_help">PNG, JPEG or WebP up to 2 MB and 4096 × 4096 pixels.</string>
+    <string name="logo_sync">Save shares the thumbnail across your account.</string>
+    <string name="logo_local">Save keeps the thumbnail in your local library.</string>
+    <string name="logo_error">Couldn’t load this image. Check the file, size or direct HTTPS link.</string>
+    <string name="logo_no_picker">No file picker available. Try an image URL.</string>
+    <string name="logo_stale">Another device changed this logo. Review the latest image.</string>
+    <string name="logo_rejected">The server rejected the thumbnail size. Check the server version and upload limit.</string>
+    <string name="logo_full">You have 1,024 saved logos. Remove one before adding another.</string>
 </resources>

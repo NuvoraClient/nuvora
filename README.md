@@ -106,6 +106,18 @@ Open **TV guide**, select a channel and choose **Edit channel**. Enter a name, a
 - The same stream shares one label across playlists. Disabling a source preserves its labels and reserves its numbers. Removing the stream from its last source clears the label. Reset shows the latest provider name, including changes made during refresh.
 - Standalone changes stay on this device. Connected changes follow your account and require Nuvora Server migration 19. Members can edit labels with imports disabled. If another device edits the same channel, review the new values before saving.
 
+### Set a channel logo
+
+Open **TV guide**, select a live channel and choose **Channel logo**.
+
+- Use **Choose image** for a file or **Image URL** for a direct HTTPS link. Use a PNG, JPEG or WebP up to 2 MiB and 4096 pixels per side.
+- To restore provider artwork, check the host shown under **Use provider logo** and select that button. Refresh older playlists once to import their logo links. The option appears only when the selected source supplies a supported link.
+- Review the thumbnail and choose **Save**. Back discards the preview. **Remove logo → Save** clears the image while keeping the provider link.
+
+The guide, Library, Home cards and channel details show the saved image. One stream shares one thumbnail across playlists. Refresh preserves it. To pick up changed provider artwork, choose **Use provider logo** again. Each library holds up to 1,024 logos.
+
+Standalone logos stay on this device. Connected logos follow your account and require Nuvora Server migration 22. Android sends the thumbnail when you save. Only previewing a remote image contacts its host. See [artwork privacy](SECURITY.md#channel-logos).
+
 ### Move live channels
 
 In **TV guide**, select a channel and choose **Move channel**. Tap another channel or highlight it with the D-pad and press OK. An earlier row places your channel before it. A later row places it after it. Check the preview and choose **Save order**. Back or Cancel discards the move.

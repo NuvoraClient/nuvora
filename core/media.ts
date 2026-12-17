@@ -6,9 +6,10 @@ export interface Source {
   group: string;
   providerId: string;
   duration?: number | null;
+  logo?: string;
   url: string;
 }
-export interface Entry extends Omit<Source, "url"> {
+export interface Entry extends Omit<Source, "url" | "logo"> {
   id: number;
   seconds: number;
   revision: number;

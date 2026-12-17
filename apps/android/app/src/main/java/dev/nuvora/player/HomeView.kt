@@ -52,7 +52,7 @@ private fun Design.tile(item: Title, click: () -> Unit): View {
         setPadding(dp(14), dp(12), dp(14), dp(12))
         flex(text("", 12).apply {
             gravity = Gravity.TOP
-            setCompoundDrawablesRelative(icon(symbol, white, 24), null,
+            setCompoundDrawablesRelative(item.logo?.let { logoDrawable(it, 24) } ?: icon(symbol, white, 24), null,
                 if (item.favorite) icon(R.drawable.ic_heart_filled, white, 17) else null, null)
             setPadding(0,0,0,0)
         })

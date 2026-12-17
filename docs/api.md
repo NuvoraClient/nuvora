@@ -158,6 +158,16 @@ Success returns 204 and advances the label revision. Reload after editing. Malfo
 
 Home, library and guide responses use the effective title, such as `718 · Evening news`. Programme search uses the same label for `channel`. Library queries also match the provider title. The label revision is separate from the progress revision.
 
+### Channel logos
+
+Migration 22 adds signed-in logo operations. Import permission is unnecessary. Supply `playlist` only for a specific enabled playlist.
+
+- `GET /media/42/logo?playlist=7` returns `revision` (initially zero), nullable `pixels` and a nullable private `provider` HTTPS link. Only request this for editing. Avoid logging the response.
+- `PUT /media/42/logo` accepts `{"revision":1,"pixels":null,"playlist":7}` to clear a logo. To save one, send a standard Base64 string of exactly 32,768 characters. Encode 96 × 64 pixels in row order from top left, four bytes per pixel in alpha, red, green, blue order with unpremultiplied color. The JSON body limit is 65 KiB to accommodate escaped slashes.
+- Home, Library and guide items include `logoVersion` when a live channel has a saved logo. Send `POST /channel-logos` with `{"ids":[42,51],"playlist":7}` for 1–50 uncached IDs. Match returned `items` by `id` and `revision` before using `pixels`. Inaccessible, missing or cleared logos are omitted.
+
+Save returns 204 and advances the revision. Invalid input returns 400, an unavailable channel 404, a stale revision 409 and a full library 422. Reload and review conflicts. At 1,024 saved images, replacing and removing existing logos still work.
+
 ### Live channel order
 
 Migration 21 adds `channelPosition` to rows from `GET /guide?ordered=true&start=…` and `GET /library?kind=live`. Treat paging cursors as positions. Older guide clients can omit `ordered` to keep ID order. An `anchor` requires `ordered=true` and cannot be combined with a nonzero `after`. Check that the requested channel is present after a jump.

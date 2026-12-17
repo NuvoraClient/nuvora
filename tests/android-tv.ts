@@ -15,11 +15,24 @@ import { androidTLS } from "./android-tls.ts";
 import { portalFixture } from "./portal-fixture.ts";
 import { xtreamFixture } from "./xtream-fixture.ts";
 
+const suite = process.env.NUVORA_TV_SUITE ?? "all";
+assert.ok(
+  ["all", "standalone", "connected"].includes(suite),
+  "Choose all, standalone or connected",
+);
+const phases = [
+  ...(suite === "connected" ? [] : ["local", "local-restore"]),
+  ...(suite === "standalone" ? [] : ["pair", "unavailable", "restore"]),
+];
 const serial = process.env.ANDROID_SERIAL;
 assert.ok(serial, "Set ANDROID_SERIAL to the authorized test TV");
 const run = promisify(execFile);
 const adb = async (...args: string[]) =>
-  (await run("adb", ["-s", serial, ...args], { timeout: 120000 })).stdout.trim();
+  (
+    await run("adb", ["-s", serial, ...args], {
+      timeout: args.includes("instrument") ? 180000 : 120000,
+    })
+  ).stdout.trim();
 assert.equal(await adb("get-state"), "device");
 assert.match(await adb("shell", "pm", "list", "features"), /android.software.leanback/);
 const pkg = `dev.nuvora.tvtest.t${randomBytes(8).toString("hex")}`;
@@ -87,7 +100,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
         await adb("shell", "pm", "grant", pkg, "android.permission.POST_NOTIFICATIONS");
       type Checkpoint = { seconds: number; revision: number };
       let saved: Checkpoint | undefined;
-      for (const phase of ["local", "local-restore", "pair", "unavailable", "restore"]) {
+      for (const phase of phases) {
         mediaUnavailable = phase === "unavailable";
         const output = await adb(
           "shell",
@@ -181,6 +194,19 @@ try {
     "0",
     join(web, "live.m3u8"),
   ]);
+  const logo = execFileSync("ffmpeg", [
+    "-loglevel",
+    "error",
+    "-i",
+    join(web, "movie.mp4"),
+    "-frames:v",
+    "1",
+    "-c:v",
+    "png",
+    "-f",
+    "image2pipe",
+    "pipe:1",
+  ]);
   const app = await createApp(db, { key: token(), secure: true, web });
   await app.ready();
   const server = createServer(
@@ -194,6 +220,12 @@ try {
         (req.headers.cookie || req.headers.authorization)
       ) {
         res.writeHead(403).end();
+        return;
+      }
+      if (req.url === "/logo.png") {
+        if (req.headers.cookie || req.headers["x-nuvora"] || req.headers.authorization)
+          res.writeHead(403).end();
+        else res.writeHead(200, { "Content-Type": "image/png" }).end(logo);
         return;
       }
       if (req.url === "/guide.xml.gz") {
@@ -274,9 +306,7 @@ try {
       assert.match(code, /^[A-F0-9]{12}$/);
       return code;
     });
-    console.log(
-      "TV playback, D-pad navigation, pairing, progress and Keystore restoration passed.",
-    );
+    console.log(`TV checks passed (${phases.join(", ")}).`);
   } finally {
     server.close();
     await app.close();

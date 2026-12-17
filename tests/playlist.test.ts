@@ -29,6 +29,28 @@ test("preserves UTF-8 across chunks, quoted commas, metadata and partial success
   );
   assert.equal(stats.skipped, 3);
 });
+test("retains direct HTTPS logos only for live channels and ignores malformed artwork", async () => {
+  const links = [
+    "https://images.invalid/a.png?x=1,2",
+    "file:///tmp/icon",
+    "http://images.invalid/icon",
+    "https://user@images.invalid/icon",
+    "https://images.invalid/icon#part",
+    "https://images.invalid/movie.png",
+  ];
+  const input = links
+    .map(
+      (link, i) =>
+        `#EXTINF:-1 tvg-logo="${link}",Item ${i}\nhttps://media.invalid/${i === 5 ? "movie" : "live"}/${i}`,
+    )
+    .join("\n");
+  const items = await Array.fromAsync(parsePlaylist(Readable.from([Buffer.from(input)])));
+  assert.deepEqual(
+    items.map((item) => item.logo),
+    [links[0], undefined, undefined, undefined, undefined, undefined],
+  );
+});
+
 test("rejects oversized lines and HLS segment lists", async () => {
   for (const bad of ["a".repeat(20000), "#EXTM3U\n#EXT-X-TARGETDURATION:5"]) {
     await assert.rejects(

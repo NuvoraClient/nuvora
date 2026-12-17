@@ -38,6 +38,8 @@ private fun JsonReader.record(): Map<String, String> {
                     result[nested] = nextString()
                 else skipValue()
             }
+            name == "stream_icon" && peek() == JsonToken.STRING ->
+                logoLink(nextString())?.let { result[name] = it }
             name in keys && (peek() == JsonToken.STRING || peek() == JsonToken.NUMBER) ->
                 result[name] = nextString().take(512)
             else -> skipValue()
@@ -231,7 +233,7 @@ internal class Xtream(address: String, private val username: String, private val
                     val group = label(choice.name).replace('"', '\'')
                     val duration = item["duration_secs"]?.toIntOrNull()?.takeIf { !live && it in 1..31536000 } ?: -1
                     val provider = if (live) label(item["epg_channel_id"].orEmpty()).replace('"', '\'').ifEmpty { id } else id
-                    val meta = "#EXTINF:$duration tvg-id=\"$provider\" group-title=\"$group\",$name"
+                    val meta = "#EXTINF:$duration tvg-id=\"$provider\" group-title=\"$group\"${logoTag(if (live) item["stream_icon"] else null)},$name"
                     yield("$meta\n$origin/$path/$user/$secret/$id.$ext\n".toByteArray())
                 }
                 if (json.peek() != JsonToken.END_DOCUMENT) throw InvalidPlaylist()

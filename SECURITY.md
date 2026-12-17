@@ -34,6 +34,12 @@ Use direct HTTPS sources you trust. Android rejects redirects and embedded user 
 
 The server receives the entire M3U in connected mode, including any credentials in media URLs or playlist metadata. It encrypts playable addresses and keeps searchable metadata readable. The remote playlist URL itself stays on Android unless it also appears inside the M3U. Disabling a source prevents new playback for titles with no other enabled source. It cannot revoke an address a player already received.
 
+### Channel logos
+
+Only preview artwork from a trusted source. Android connects to the displayed provider host or the custom HTTPS address you supply. The host sees the request and your network address. Android rejects redirects and sends no Nuvora session or portal credentials. The server never downloads the image.
+
+Provider links in playlists can contain private tokens. They are encrypted at rest and available to the owning account through the logo editor. Personal image URLs are transient. Saved thumbnail pixels are readable inside the local app database or the connected server database and its backups. Use only artwork you can share with other devices on your account.
+
 ### Xtream credentials
 
 The provider receives the username and password in HTTPS query parameters during connection testing and browsing. The playback path also contains both values. Keep request paths, queries and playback links out of logs, screenshots and support reports. Use a provider-specific password.

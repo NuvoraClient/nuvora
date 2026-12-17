@@ -27,7 +27,23 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 // Rebuild the old table because the test engine predates DROP COLUMN.
+internal fun removeLogos(db: SQLiteDatabase) {
+    db.execSQL("DROP TRIGGER delete_channel_logo")
+    db.execSQL("DROP TABLE channel_logos")
+    val indexes = db.rawQuery("""SELECT sql FROM sqlite_master WHERE tbl_name='playlist_items'
+        AND type='index' AND sql IS NOT NULL""", null).use { rows ->
+        buildList { while (rows.moveToNext()) add(rows.getString(0)) }
+    }
+    db.execSQL("""CREATE TABLE legacy_items(playlist INTEGER NOT NULL, media INTEGER NOT NULL,
+        title TEXT,kind TEXT,category TEXT,provider TEXT,duration INTEGER,PRIMARY KEY(playlist,media))""")
+    db.execSQL("INSERT INTO legacy_items SELECT playlist,media,title,kind,category,provider,duration FROM playlist_items")
+    db.execSQL("DROP TABLE playlist_items")
+    db.execSQL("ALTER TABLE legacy_items RENAME TO playlist_items")
+    indexes.forEach { db.execSQL(it) }
+}
+
 internal fun removeChannelOrder(db: SQLiteDatabase) {
+    removeLogos(db)
     val statements = db.rawQuery("""SELECT sql FROM sqlite_master WHERE tbl_name='media'
         AND type IN ('trigger','index') AND sql IS NOT NULL AND name NOT IN ('channel_order','live_channel_order')""", null).use { rows ->
         buildList { while (rows.moveToNext()) add(rows.getString(0)) }
@@ -309,7 +325,7 @@ class LocalLibraryTest {
         val moved = listOf(original.last(), original.first(), original[1])
         library().use { local ->
             assertEquals(original, local.playlists())
-            assertEquals(10, local.readableDatabase.version)
+            assertEquals(11, local.readableDatabase.version)
             local.reorderPlaylists(original.map { it.id }, moved.map { it.id })
         }
         library().use { local ->
@@ -547,6 +563,22 @@ class LocalLibraryTest {
             assertTrue(local.library(Filter("live", "Mountain")).items.isEmpty())
             assertEquals(count, local.hiddenEntries().items.single().media)
             println("Hidden group member, search and review in $count titles: ${(System.nanoTime() - hide)/1000000} ms")
+            if (count >= 1025) {
+                local.writableDatabase.execSQL("""INSERT INTO channel_logos(media,revision,pixels)
+                    SELECT id,1,zeroblob(24576) FROM media WHERE id<=1024""")
+                val image = logoBitmap(ByteArray(24576))
+                val error = assertThrows(ServerError::class.java) {
+                    local.saveLogo(1025, null, ChannelLogo(0, image, null))
+                }
+                assertEquals(422, error.status)
+                val before = System.nanoTime()
+                val titles = local.library(Filter("live")).items
+                assertEquals(50, titles.count { it.logo != null })
+                println("Read 50 logos in $count channels: ${(System.nanoTime() - before)/1000000} ms")
+                local.saveLogo(1, null, ChannelLogo(1, image, null))
+                local.saveLogo(1, null, ChannelLogo(2, null, null))
+                local.saveLogo(1025, null, ChannelLogo(0, image, null))
+            }
             println("Local titles $count, import ${(imported - start)/1000000} ms, Home and search ${(read - imported)/1000000} ms")
         }
     }
@@ -559,6 +591,52 @@ class LocalLibraryTest {
             Thread.sleep(10)
         }
         error("Unexpected state " + model.screen.value.javaClass.simpleName)
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun imagePickerPreviewsAndSavesOnlyForTheOriginalEditor() {
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        library().use { it.importPlaylist("https://media.invalid/live/1".byteInputStream(), {}, {}) }
+        Robolectric.buildActivity(MainActivity::class.java).create().use { controller ->
+            val activity = controller.get()
+            ViewModelProvider(activity, viewModelFactory { initializer { model } })[LibraryModel::class.java]
+            controller.start().resume().visible()
+            val root = activity.findViewById<ViewGroup>(android.R.id.content)
+            fun click(label: String) {
+                shadowOf(Looper.getMainLooper()).idle()
+                root.descendants.filterIsInstance<Button>().single { it.text == label }.performClick()
+            }
+            await<Screen.Welcome>(model)
+            model.openLocal()
+            await<Screen.Home>(model)
+            model.openGuide()
+            val first = await<Screen.Timeline>(model).page.items.single()
+            model.editLogo(first)
+            await<Screen.LogoEditor>(model)
+            click("Choose image")
+            val request = shadowOf(activity).nextStartedActivityForResult.intent
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT, request.action)
+            val uri = Uri.parse("content://fixture/selected.png")
+            shadowOf(activity.contentResolver).registerInputStream(uri, logoDocument().inputStream())
+            shadowOf(activity).receiveResult(request, Activity.RESULT_OK, Intent().setData(uri))
+            for (attempt in 1..300) {
+                shadowOf(Looper.getMainLooper()).idle()
+                if ((model.screen.value as? Screen.LogoEditor)?.changed == true) break
+                Thread.sleep(10)
+            }
+            assertTrue(await<Screen.LogoEditor>(model).changed)
+            library().use { assertNull(it.channelLogo(first.id, null).image) }
+            click("Save")
+            val saved = await<Screen.Timeline>(model).page.items.single()
+            assertNotNull(saved.logo)
+            model.editLogo(saved)
+            await<Screen.LogoEditor>(model)
+            assertTrue(model.startLogoPick())
+            model.cancelLogo()
+            model.finishLogoPick { error("stale image opened") }
+            assertEquals(saved, await<Screen.Timeline>(model).page.items.single())
+        }
     }
 
     @Test @Config(qualifiers="w375dp-h780dp-port")

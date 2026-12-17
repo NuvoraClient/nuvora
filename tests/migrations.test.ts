@@ -59,6 +59,8 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
         { preferred_theme: null, appearance_group: null, device_limit: null, playback_limit: null },
       ],
     );
+    assert.deepEqual(await db.query("SELECT * FROM channel_logos"), []);
+    assert.deepEqual(await db.query("SELECT logo FROM playlist_items"), [{ logo: null }]);
     assert.deepEqual(await db.query("SELECT * FROM playbacks"), []);
     assert.deepEqual(await db.query("SELECT * FROM appearance_templates"), []);
     assert.deepEqual(await db.query("SELECT * FROM channel_groups"), []);

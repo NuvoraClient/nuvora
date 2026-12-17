@@ -44,7 +44,15 @@ export function xtreamFixture(req: IncomingMessage, res: ServerResponse) {
     case "get_live_streams":
       return send(
         category === "5"
-          ? [{ category_id: 5, name: "Channel 1", epg_channel_id: "channel.test", stream_id: 20 }]
+          ? [
+              {
+                category_id: 5,
+                name: "Channel 1",
+                epg_channel_id: "channel.test",
+                stream_icon: "https://icons.invalid/news.png",
+                stream_id: 20,
+              },
+            ]
           : [],
       );
     case "get_vod_streams":

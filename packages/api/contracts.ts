@@ -75,6 +75,16 @@ export const group = z.strictObject({
 });
 export const deviceName = z.strictObject({ name: group.shape.name.nullable() });
 export const channelScope = z.strictObject({ playlist: id.shape.id.optional() });
+// A 96 × 64 ARGB thumbnail has exactly 24,576 bytes with no Base64 padding.
+export const logoEdit = channelScope.extend({
+  revision: position.shape.revision,
+  pixels: z
+    .string()
+    .length(32768)
+    .regex(/^[A-Za-z0-9+/]+$/)
+    .nullable(),
+});
+export const logoPage = channelScope.extend({ ids: z.array(id.shape.id).min(1).max(50) });
 const channelSlot = id.extend({ position: id.shape.id });
 export const channelMove = channelScope.extend({ source: channelSlot, target: channelSlot });
 export const hiddenPage = z.strictObject({ before: id.shape.id.optional() });

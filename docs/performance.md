@@ -30,7 +30,9 @@ The same PostgreSQL benchmark now hides every other channel and checks the next 
 
 With `ordered=true` on PostgreSQL 18.7, the 50 grid requests had a 5.96 ms median and 7.67 ms p95. A page with half the channels hidden took 5.07 ms. Moving channel 4,000 to the first visible position took 56.07 ms. Seeking to its new position by media ID took 7.00 ms. A broad second-page search still took 570.60 ms.
 
-In the 100,000-channel `LocalLibraryTest` benchmark under Robolectric, moving the final channel to the top took 192 ms. Reading the first and anchored pages took 25 ms combined. These timings exclude device rendering and network latency.
+In the 100,000-channel `LocalLibraryTest` benchmark under Robolectric, moving the final channel to the top took 192 ms. Reading the first and anchored pages took 25 ms combined. In a separate run with 1,024 thumbnails, reading a Library page with 50 saved logos took 22 ms. These timings exclude device rendering and network latency.
+
+With 1,024 saved channel logos, two PostgreSQL 18.7 runs of 50 ordered guide requests measured medians of 5.91 and 6.13 ms and p95 values of 6.92 and 10.44 ms. The largest grid response was 7,969 bytes. A separate batch of 50 uncached thumbnails took 8.12 and 8.67 ms and transferred 1,640,152 bytes per run in process. Only version numbers travel with guide rows. Repeat on a physical device over a constrained network to measure the cost of a cold cache.
 
 For a separate standalone measurement run `NUVORA_LOCAL_BENCH=1 ./gradlew :app:testDebugUnitTest --tests '*GuideTest' --rerun-tasks` from `apps/android`. Under Robolectric, one run imported and indexed 100,000 minute-long listings in 1,376 ms. Across 50 windows for that single channel, each returning the 48-listing limit, SQLite took 0.85 ms at p95. A prefix query for the final title took 0.68 ms. This measures the host test environment. Repeat on physical devices before drawing conclusions about touch or remote latency.
 

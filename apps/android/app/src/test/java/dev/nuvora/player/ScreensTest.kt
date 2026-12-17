@@ -570,6 +570,52 @@ class ScreensTest {
     }
 
     @Test @Config(qualifiers="w360dp-h720dp-port")
+    fun phoneChannelLogo() = checkLogo(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvChannelLogo() = checkLogo(true)
+
+    private fun checkLogo(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val item = Title(8, "World News HD", "News", "live", 0.0, false)
+            val guide = Screen.Timeline(member, Page(listOf(item), null), GuidePosition())
+            val editor = Screen.LogoEditor(guide, item, ChannelLogo(0, null, "https://icons.invalid/logo?token=private"))
+            var picked = false
+            fun show(state: Screen.LogoEditor): ViewGroup {
+                val root = logoEditorView(Design(activity), state, model) { picked = true } as ViewGroup
+                activity.setContentView(root)
+                shadowOf(Looper.getMainLooper()).idle()
+                return root
+            }
+            val start = show(editor)
+            assertFalse(start.button("Save").isEnabled)
+            assertFalse(start.descendants.filterIsInstance<TextView>().any { "private" in it.text })
+            if (tv) assertTrue(start.button("Use provider logo").hasFocus())
+            start.button("Choose image").performClick()
+            assertTrue(picked)
+            start.button("Image URL").performClick()
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            assertFalse(dialog.findViewById<ViewGroup>(android.R.id.content).descendants.filterIsInstance<EditText>().single().isSaveEnabled)
+            dialog.dismiss()
+            val image = Bitmap.createBitmap(96, 64, Bitmap.Config.ARGB_8888)
+            Canvas(image).apply {
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = activity.getColor(R.color.tile_cobalt) }
+                drawCircle(48f,32f,32f,paint)
+                paint.color = activity.getColor(R.color.text)
+                paint.textSize = 26f
+                paint.isFakeBoldText = true
+                drawText("W",34f,42f,paint)
+            }
+            val preview = show(editor.copy(preview = image))
+            assertTrue(preview.button("Save").isEnabled)
+            if (tv) assertTrue(preview.button("Save").hasFocus())
+            capture(preview, if (tv) "channel-logo-tv" else "channel-logo-phone")
+        }
+    }
+
+    @Test @Config(qualifiers="w360dp-h720dp-port")
     fun phoneChannelMove() = checkChannelMove(false)
 
     @Test @Config(qualifiers="w960dp-h540dp-land-television")

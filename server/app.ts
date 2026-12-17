@@ -13,6 +13,7 @@ import { accountFields, registerAppearance } from "./appearance.ts";
 import { type AuditRow, auditEntry } from "./audit.ts";
 import { channelGroupFilter, registerChannelGroups } from "./channel-groups.ts";
 import { channelTitle, registerChannelLabels } from "./channel-labels.ts";
+import { registerChannelLogos } from "./channel-logos.ts";
 import { channelPosition, registerChannelOrder } from "./channel-order.ts";
 import { Failure } from "./failure.ts";
 import { attachGuide, type GuideItem, guideGroups, searchGuide } from "./guide.ts";
@@ -429,6 +430,7 @@ export async function createApp(
   registerPlaylists(app, db, current, addresses.seal);
   registerChannelGroups(app, db, current);
   registerChannelLabels(app, db, current);
+  registerChannelLogos(app, db, current, addresses.open);
   registerChannelOrder(app, db, current);
   registerHiddenChannels(app, db, current);
   app.addContentTypeParser("text/plain", (_req, stream, done) => done(null, stream));

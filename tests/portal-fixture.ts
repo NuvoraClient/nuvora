@@ -48,7 +48,14 @@ export function portalFixture(req: IncomingMessage, res: ServerResponse) {
       return send({
         total_items: registration.endsWith("06") ? 4 : 3,
         data: [
-          { id: "77", name: "Portal News", tv_genre_id: 1, cmd: command, xmltv_id: "demo" },
+          {
+            id: "77",
+            name: "Portal News",
+            logo: "https://icons.invalid/portal.png",
+            tv_genre_id: 1,
+            cmd: command,
+            xmltv_id: "demo",
+          },
           { id: "78", name: "Locked", tv_genre_id: 1, cmd: "locked", locked: "1" },
           { id: "79", name: "Bad link", tv_genre_id: 3, cmd: "invalid" },
         ],

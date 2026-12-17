@@ -176,6 +176,14 @@ Private preferences hold up to 100 reminders per installation. Each stores a ran
 
 One inexact wakeup targets the earliest alert or expiry. Boot and app replacement rearm the queue. While visible, the app checks for due reminders every ten seconds. An alert carries an opaque ID and displays the saved time. The receiver makes no account requests. Opening a reminder checks membership and reads a fresh guide window on the existing library connection. A changed channel, title or time invalidates the reminder. The guide never starts playback from a notification.
 
+## Channel logos
+
+Nuvora Server migration 22 and SQLite schema 11 retain encrypted HTTPS artwork links on playlist items. The editor follows the same source precedence as guide listings. Explicit preview keeps imports and guide browsing independent of external hosts. Android opens a [selected document](https://developer.android.com/training/data-storage/shared/documents-files) or uses the standalone provider transport. It [checks image bounds and samples before decoding](https://developer.android.com/topic/performance/graphics/load-bitmap) on a worker thread. Fitting the image into a transparent 96 × 64 canvas preserves its proportions.
+
+Each media ID has a separate logo revision. The account lock or SQLite write transaction checks visibility, live membership, version and the 1,024-image limit. Reset keeps the revision and clears the pixels. Removing the last playlist membership deletes the row. The original image file and custom URL never enter the database.
+
+SQLite stores 24 KiB of ARGB pixels per thumbnail. Connected mode uses fixed-length Base64 to avoid parsing arbitrary image formats on the server. Guide, Library and Home return revisions alongside live rows. Android requests missing thumbnails in batches of at most 50 and caches 64 bitmaps per Connect instance, keyed by ID and revision. A stale batch cannot replace a different revision. Browsing can continue without artwork when an image request fails.
+
 ## Live channel order
 
 Server migration 21 and Android SQLite schema 10 index `coalesce(channel_position,id)`. Existing libraries keep ascending media ID order and new streams append. Each account or standalone library has one order across playlists. Only the ordered guide and live library use these positions. Programme search, reminders and playback retain stable media IDs.

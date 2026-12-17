@@ -71,6 +71,10 @@ export async function* parsePlaylist(
     pending = undefined;
     const category = info?.attributes.get("group-title") || group;
     group = "";
+    const link = info?.attributes.get("tvg-logo");
+    const logo = link ? directAddress(link) : undefined;
+    const artwork =
+      logo?.protocol === "https:" && !logo.hash && logo.port !== "0" ? { logo: logo.href } : {};
     if (portal) {
       const providerId = info?.attributes.get("tvg-id");
       if (
@@ -87,6 +91,7 @@ export async function* parsePlaylist(
         group: category.slice(0, 256).toWellFormed(),
         kind: "live",
         providerId: providerId.slice(0, 256).toWellFormed(),
+        ...artwork,
         url: line,
       };
       continue;
@@ -113,6 +118,7 @@ export async function* parsePlaylist(
       group: category.slice(0, 256).toWellFormed(),
       kind,
       providerId: info?.attributes.get("tvg-id")?.slice(0, 256).toWellFormed() ?? "",
+      ...(kind === "live" ? artwork : {}),
       url: url.href,
     };
   }

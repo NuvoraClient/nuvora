@@ -1,5 +1,8 @@
 package dev.nuvora.player
 
+import android.graphics.Bitmap
+import android.util.Base64
+import android.util.LruCache
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -58,7 +61,7 @@ data class ImportSummary(val processed: Int, val skipped: Int)
 data class Title(val id: Int, val title: String, val group: String, val kind: String,
                  val seconds: Double, val favorite: Boolean, val duration: Int? = null,
                  val revision: Int? = null, val guide: List<Programme> = emptyList(),
-                 val channelPosition: Int = id) {
+                 val channelPosition: Int = id, val logo: Bitmap? = null) {
     val canResume get() = kind == "vod" || kind == "episode"
     val canRestart get() = canResume && seconds > 0 && revision != null
 }
@@ -148,7 +151,11 @@ private fun request(
         val cookies = connection.headerFields.entries
             .firstOrNull { it.key.equals("Set-Cookie", ignoreCase = true) }?.value.orEmpty()
         if (status == 204) return Response("{}", cookies)
-        val limit = if (path == "playlists" || path.startsWith("guide?")) 4_194_304 else 1_048_576
+        val limit = when {
+            path == "playlists" || path.startsWith("guide?") -> 4_194_304
+            path == "channel-logos" -> 2_097_152
+            else -> 1_048_576
+        }
         val buffer = ByteArrayOutputStream()
         connection.inputStream.use { input ->
             val bytes = ByteArray(8192)
@@ -200,6 +207,8 @@ interface LibrarySource {
     fun hiddenEntries(before: Int? = null): GuidePage<HiddenEntry>
     fun hideChannel(media: Int, playlist: Int? = null, group: String? = null)
     fun restoreHidden(id: Int)
+    fun channelLogo(media: Int, playlist: Int?): ChannelLogo
+    fun saveLogo(media: Int, playlist: Int?, logo: ChannelLogo)
     fun channelLabel(media: Int, playlist: Int?): ChannelLabel
     fun saveChannelLabel(media: Int, playlist: Int?, label: ChannelLabel)
     fun channelGroups(media: Int? = null): List<ChannelGroup>
@@ -331,8 +340,41 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         return ImportSummary(json.getInt("processed"), json.getInt("skipped"))
     }
 
-    private fun JSONArray.titles(limit: Int, programmeLimit: Int = 2): List<Title> {
+    // Scoped to this account session. At most 64 fixed-size images (1.5 MiB).
+    private val thumbnails = LruCache<Pair<Int, Int>, Bitmap>(64)
+
+    private fun JSONArray.titles(limit: Int, programmeLimit: Int = 2, playlist: Int? = null): List<Title> {
         require(length() <= limit)
+        val images = mutableMapOf<Int, Bitmap>()
+        val missing = mutableMapOf<Int, Int>()
+        for (index in 0 until length()) {
+            val row = getJSONObject(index)
+            val revision = row.optInt("logoVersion")
+            if (revision <= 0 || row.getString("kind") != "live") continue
+            val id = row.getInt("id")
+            val image = thumbnails.get(id to revision)
+            if (image != null) images[id] = image else missing[id] = revision
+        }
+        if (missing.isNotEmpty()) {
+            try {
+                val data = JSONObject().put("ids", JSONArray(missing.keys.toList()))
+                if (playlist != null) data.put("playlist", playlist)
+                val rows = call("channel-logos", "POST", data).getJSONArray("items")
+                require(rows.length() <= missing.size)
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONObject(i)
+                    val id = row.getInt("id")
+                    val version = row.getInt("revision")
+                    if (missing[id] != version) continue
+                    val image = decodeLogo(row.getString("pixels"))
+                    images[id] = image
+                    thumbnails.put(id to version, image)
+                }
+            } catch (e: Exception) {
+                // Optional artwork must never block browsing or hide an expired session.
+                if (e is SessionStorageError || e is ServerError && e.status == 401) throw e
+            }
+        }
         return List(length()) { index ->
             val row = getJSONObject(index)
             Title(row.getInt("id"), row.getString("title"), row.getString("group"),
@@ -345,7 +387,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
                         Programme(show.getLong("start"), show.getLong("stop"),
                             show.getString("title"), show.getString("description"))
                     }
-                }.orEmpty(), row.optInt("channelPosition", row.getInt("id")))
+                }.orEmpty(), row.optInt("channelPosition", row.getInt("id")), images[row.getInt("id")])
         }
     }
 
@@ -451,6 +493,21 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         call("guide/hidden/$id", "DELETE")
     }
 
+    override fun channelLogo(media: Int, playlist: Int?): ChannelLogo {
+        val scope = playlist?.let { "?playlist=$it" }.orEmpty()
+        val data = call("media/$media/logo$scope")
+        return ChannelLogo(data.getInt("revision"),
+            if (data.isNull("pixels")) null else decodeLogo(data.getString("pixels")),
+            if (data.isNull("provider")) null else logoLink(data.getString("provider")))
+    }
+
+    override fun saveLogo(media: Int, playlist: Int?, logo: ChannelLogo) {
+        val pixels = logo.image?.let { Base64.encodeToString(it.logoPixels(), Base64.NO_WRAP) }
+        val data = JSONObject().put("revision", logo.revision).put("pixels", pixels ?: JSONObject.NULL)
+        if (playlist != null) data.put("playlist", playlist)
+        call("media/$media/logo", "PUT", data)
+    }
+
     override fun channelLabel(media: Int, playlist: Int?): ChannelLabel {
         val scope = playlist?.let { "?playlist=$it" }.orEmpty()
         val data = call("media/$media/channel$scope")
@@ -522,7 +579,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     override fun timeline(request: GuideRequest): Page {
         val cursor = request.anchor?.let { "anchor=$it" } ?: "after=${request.after}"
         val json = call("guide?ordered=true&start=${request.start}&$cursor&${request.scope()}")
-        val items = json.getJSONArray("items").titles(GUIDE_ROWS, GUIDE_SHOWS)
+        val items = json.getJSONArray("items").titles(GUIDE_ROWS, GUIDE_SHOWS, request.playlist)
         val next = if (json.isNull("next")) null else json.getInt("next")
         val previous = if (json.isNull("previous")) null else json.getInt("previous")
         val after = if (request.anchor == null) request.after else items.firstOrNull()?.channelPosition?.minus(1)
@@ -538,7 +595,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         val category = if (filter.kind.isEmpty()) "" else "&kind=" + URLEncoder.encode(filter.kind, "UTF-8")
         val playlist = filter.playlist?.let { "&playlist=$it" }.orEmpty()
         val json = call("library?after=${filter.after}&q=$query$category$playlist")
-        val items = json.getJSONArray("items").titles(50)
+        val items = json.getJSONArray("items").titles(50, playlist = filter.playlist)
 
         val next = if (json.isNull("next")) null else json.getInt("next")
         require(next == null || next > filter.after)

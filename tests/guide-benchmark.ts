@@ -37,6 +37,8 @@ try {
     SELECT playlist,provider,${start}+1800*n,${start}+1800*(n+1),'Show '||n,'Demo'
     FROM playlist_items CROSS JOIN generate_series(0,503) AS n`);
   await db.query("ANALYZE programmes");
+  await db.query(`INSERT INTO channel_logos(media,revision,pixels)
+    SELECT id,1,repeat('A',32768) FROM media WHERE id<=1024`);
   const samples: number[] = [];
   let bytes = 0;
   for (let i = 0; i < 50; i++) {
@@ -52,11 +54,38 @@ try {
     assert.equal(page.next, after + 12);
     if (after > 0) assert.equal(page.previous, Math.max(0, after - 12));
     assert.equal(page.items.length, 12);
-    for (const channel of page.items) assert.equal(channel.guide.length, 6);
+    for (const channel of page.items) {
+      assert.equal(channel.guide.length, 6);
+      assert.equal(channel.logoVersion, channel.id <= 1024 ? 1 : undefined);
+      assert.equal(channel.pixels, undefined);
+    }
     bytes = Math.max(bytes, result.rawPayload.length);
   }
   samples.sort((a, b) => a - b);
 
+  const logoStart = performance.now();
+  const logos = await app.inject({
+    method: "POST",
+    url: "/api/channel-logos",
+    headers: { cookie: `nuvora=${session}`, "x-nuvora": "1" },
+    payload: { ids: Array.from({ length: 50 }, (_, i) => i + 1) },
+  });
+  const logoMs = performance.now() - logoStart;
+  assert.equal(logos.statusCode, 200);
+  assert.equal(logos.json().items.length, 50);
+  assert.ok(logos.rawPayload.length < 2 * 1024 * 1024);
+  const saveLogo = (id: number, revision: number, pixels: string | null) =>
+    app.inject({
+      method: "PUT",
+      url: `/api/media/${id}/logo`,
+      headers: { cookie: `nuvora=${session}`, "x-nuvora": "1" },
+      payload: { revision, pixels },
+    });
+  const image = "A".repeat(32768);
+  assert.equal((await saveLogo(1025, 0, image)).statusCode, 422);
+  assert.equal((await saveLogo(1, 1, image)).statusCode, 204);
+  assert.equal((await saveLogo(1, 2, null)).statusCode, 204);
+  assert.equal((await saveLogo(1025, 0, image)).statusCode, 204);
   const search: number[] = [];
   for (let n = 0; n < 10; n++) {
     const slot = 450 + n;
@@ -130,6 +159,8 @@ try {
   assert.equal(none.statusCode, 200);
   assert.deepEqual(none.json().items, []);
   console.log({
+    logoMs,
+    logoBytes: logos.rawPayload.length,
     moveMs,
     seekMs,
     filteredMs,

@@ -45,9 +45,9 @@ async function publish(q: Query, owner: number, id: number, upload: string) {
   );
   await q("DELETE FROM playlist_items WHERE playlist=$1", [id]);
   await q(
-    `INSERT INTO playlist_items
+    `INSERT INTO playlist_items(playlist,media,title,kind,category,provider,duration,logo)
     SELECT $3,m.id,s.metadata->>'title',s.metadata->>'kind',s.metadata->>'group',
-    s.metadata->>'providerId',(s.metadata->>'duration')::integer
+    s.metadata->>'providerId',(s.metadata->>'duration')::integer,s.metadata->>'logo'
     FROM playlist_stage s JOIN media m ON m.owner=$1 AND m.fingerprint=s.fingerprint
     WHERE s.upload=$2`,
     [owner, upload, id],

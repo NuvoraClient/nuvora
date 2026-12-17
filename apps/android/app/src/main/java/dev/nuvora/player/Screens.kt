@@ -843,7 +843,11 @@ private class TitleAdapter(
             }
         }
         val item = items[position]
-        (row.getChildAt(0) as TextView).text = if (item.favorite) "★  ${item.title}" else item.title
+        (row.getChildAt(0) as TextView).apply {
+            text = if (item.favorite) "★  ${item.title}" else item.title
+            compoundDrawablePadding = design.dp(8)
+            setCompoundDrawablesRelative(item.logo?.let { design.logoDrawable(it, 20) }, null, null, null)
+        }
         (row.getChildAt(1) as TextView).text = listOfNotNull(
             categoriesText.getOrNull(categories.indexOf(item.kind)),
             item.group.takeIf { it.isNotBlank() },

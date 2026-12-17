@@ -185,4 +185,10 @@ CREATE UNIQUE INDEX hidden_provider_group ON hidden_channels(owner,name) WHERE m
 CREATE INDEX hidden_page ON hidden_channels(owner,id);`,
   `ALTER TABLE media ADD COLUMN channel_position integer CHECK(channel_position>0);
 CREATE INDEX channel_order ON media(owner,coalesce(channel_position,id));`,
+  `ALTER TABLE playlist_items ADD COLUMN logo text;
+CREATE TABLE channel_logos(
+ media integer PRIMARY KEY REFERENCES media ON DELETE CASCADE,
+ revision integer NOT NULL CHECK(revision>0),
+ pixels text CHECK(length(pixels)=32768)
+);`,
 ];

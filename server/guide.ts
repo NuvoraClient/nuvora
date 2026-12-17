@@ -194,7 +194,7 @@ export async function saveGuideSettings(
 
 type Listing = Omit<z.infer<typeof programme>, "channel">;
 
-export type GuideItem = { id: number; kind: string; guide?: Listing[] };
+export type GuideItem = { id: number; kind: string; logoVersion?: number; guide?: Listing[] };
 // Match one enabled source per live channel. A shared stream can have different
 // identifiers in each playlist. Read the entire visible page in one query.
 export async function attachGuide(
@@ -224,7 +224,7 @@ export async function attachGuide(
       WHERE playlist=c.playlist AND channel=c.provider
         AND starts>c.instant-604800 AND starts<c.instant+10800 AND ends>c.instant
       ORDER BY starts LIMIT 48`;
-  const rows = await db.query<{ media: number; guide: Listing[] }>(
+  const rows = await db.query<{ media: number; guide: Listing[] | null; revision: number | null }>(
     `
     WITH channels AS (
       SELECT DISTINCT ON(i.media) i.media,i.playlist,coalesce(s.channel,i.provider) AS provider,
@@ -235,14 +235,17 @@ export async function attachGuide(
         AND ($3::int IS NULL OR p.id=$3)
       ORDER BY i.media,p.quick DESC,p.id
     )
-    SELECT c.media,jsonb_agg(g ORDER BY g.start) AS guide FROM channels c
-    CROSS JOIN LATERAL (${schedule}) g GROUP BY c.media`,
+    SELECT c.media,l.revision,(SELECT jsonb_agg(g ORDER BY g.start) FROM (${schedule}) g) AS guide
+    FROM channels c LEFT JOIN channel_logos l ON l.media=c.media AND l.pixels IS NOT NULL`,
     [owner, ids, playlist ?? null, start ?? Math.floor(Date.now() / 1000)],
   );
-  const guides = new Map(rows.map((row) => [row.media, row.guide]));
-  for (const item of items)
-    if (item.kind === "live" && (start !== undefined || guides.has(item.id)))
-      item.guide = guides.get(item.id) ?? [];
+  const channels = new Map(rows.map((row) => [row.media, row]));
+  for (const item of items) {
+    if (item.kind !== "live") continue;
+    const channel = channels.get(item.id);
+    if (channel?.revision) item.logoVersion = channel.revision;
+    if (start !== undefined || channel?.guide) item.guide = channel?.guide ?? [];
+  }
 }
 
 export async function guideGroups(

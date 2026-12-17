@@ -6,6 +6,10 @@ The M3U adapter reads a UTF-8 byte stream and yields individual source records. 
 
 Only import authorized lists. Direct playback may expose tokens to the device and local process list. Do not include real addresses in diagnostics. Provider URL changes currently create a new library entry.
 
+## Live channel artwork
+
+The Android importers recognize `tvg-logo` on live M3U entries, `stream_icon` on live Xtream entries and `logo` on portal channels. Use direct, absolute HTTPS image URLs without embedded user information or fragments. Relative paths and images requiring provider cookies, custom headers or redirects are unsupported. A missing image leaves the channel usable. See [channel logos](../README.md#set-a-channel-logo).
+
 ## Stalker / MAG live TV
 
 This Android adapter targets the [documented MAG portal actions](https://github.com/worldofiptvcom/xtream-codes-api-documentation/blob/master/XTREAM_CODES_API_DOCUMENTATION.md#5-mag-portal-api-portalphp). Ask your operator for the exact HTTPS endpoint and a registration authorized for Nuvora on this device. A browser landing page such as `/c/` is insufficient. Some operators require other forms of authorization, including [login and device binding](https://wiki.infomir.eu/eng/ministra-tv-platform/ministra-installation-guide/faq/how-to-organize-the-access-to-the-portal-by-login-and-password).

@@ -45,13 +45,16 @@ export async function ingest(
           [owner],
         );
         await q(
-          `WITH saved AS (INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,duration)
+          `WITH input AS (
+             SELECT * FROM jsonb_to_recordset($2::jsonb) AS x(fingerprint text,address text,title text,kind text,"group" text,"providerId" text,duration integer,logo text)
+           ), saved AS (INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,duration)
            SELECT $1,x.fingerprint,x.address,x.title,x.kind,x."group",x."providerId",x.duration
-           FROM jsonb_to_recordset($2::jsonb) AS x(fingerprint text,address text,title text,kind text,"group" text,"providerId" text,duration integer)
+           FROM input x
            ON CONFLICT(owner,fingerprint) DO UPDATE SET visible=true,title=excluded.title,kind=excluded.kind,category=excluded.category,provider=excluded.provider,duration=excluded.duration
-           RETURNING id,title,kind,category,provider,duration)
-           INSERT INTO playlist_items SELECT $3,* FROM saved
-           ON CONFLICT(playlist,media) DO UPDATE SET title=excluded.title,kind=excluded.kind,category=excluded.category,provider=excluded.provider,duration=excluded.duration`,
+           RETURNING id,fingerprint)
+           INSERT INTO playlist_items(playlist,media,title,kind,category,provider,duration,logo)
+           SELECT $3,s.id,x.title,x.kind,x."group",x."providerId",x.duration,x.logo FROM saved s JOIN input x USING(fingerprint)
+           ON CONFLICT(playlist,media) DO UPDATE SET title=excluded.title,kind=excluded.kind,category=excluded.category,provider=excluded.provider,duration=excluded.duration,logo=excluded.logo`,
           [owner, data, quick?.id],
         );
       });
@@ -60,9 +63,14 @@ export async function ingest(
 
     batch.clear();
   }
-  for await (const { url, ...item } of parsePlaylist(stream, stats, portal)) {
+  for await (const { url, logo, ...item } of parsePlaylist(stream, stats, portal)) {
     const fingerprint = digest(`${owner}|${url}`);
-    batch.set(fingerprint, { ...item, fingerprint, address: seal(url) });
+    batch.set(fingerprint, {
+      ...item,
+      fingerprint,
+      address: seal(url),
+      ...(logo ? { logo: seal(`logo:${logo}`) } : {}),
+    });
     if (batch.size === 250) await flush();
   }
   await flush();

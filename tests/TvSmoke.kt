@@ -98,7 +98,8 @@ class TvSmoke : Instrumentation() {
 
     private fun channelOrder() {
         val name = "Temporary stations"
-        val file = (1..3).joinToString("\n") { "#EXTINF:-1,Station $it\nhttps://media.invalid/move/$it" }
+        val link = "https://127.0.0.1:${args.getString("port")}/logo.png"
+        val file = (1..3).joinToString("\n") { "#EXTINF:-1 tvg-logo=\"$link\",Station $it\nhttps://media.invalid/move/$it" }
         fun fixture() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == name }
         fun publish(previous: Playlist?) {
             ui { model.publishPlaylist(PlaylistTarget(name, previous), file = { file.byteInputStream() }) }
@@ -110,6 +111,18 @@ class TvSmoke : Instrumentation() {
         await("three channel guide") {
             (model.screen.value as? Screen.Timeline)?.page?.items?.size == 3 && activity.currentFocus is GuideGrid
         }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("channel menu for logo") { !activity.hasWindowFocus() }
+        repeat(7) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        select(R.string.logo_provider)
+        await("provider logo preview") {
+            (model.screen.value as? Screen.LogoEditor)?.preview?.width == 96
+        }
+        select(R.string.guide_save)
+        fun savedLogo() = (model.screen.value as? Screen.Timeline)?.page?.items
+            ?.singleOrNull { it.title == "Station 1" }?.logo?.height == 64
+        await("saved channel logo and guide focus") { savedLogo() && activity.currentFocus is GuideGrid }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("channel menu for ordering") { !activity.hasWindowFocus() }
         repeat(6) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
@@ -130,7 +143,7 @@ class TvSmoke : Instrumentation() {
         await("station source retained") { fixture() != null }
         publish(playlist)
         ui { model.openGuide(requireNotNull(fixture())) }
-        await("channel order survives refresh") { ordered() && activity.currentFocus is GuideGrid }
+        await("channel order and logo survive refresh") { ordered() && savedLogo() && activity.currentFocus is GuideGrid }
         key(KeyEvent.KEYCODE_BACK)
         await("station list restored") { fixture() != null }
         ui { model.changePlaylist(requireNotNull(fixture()), null, false) }

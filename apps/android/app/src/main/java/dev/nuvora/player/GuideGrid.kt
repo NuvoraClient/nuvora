@@ -50,6 +50,8 @@ internal class GuideGrid(
     private val visibleRows get() = max(1, (height - ruler) / rowHeight)
     private val pad = design.dp(2).toFloat()
     private val radius = design.dp(8).toFloat()
+    private val logoBounds = android.graphics.RectF()
+    private val logoPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val brush = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val times = mutableMapOf<Long, String>()
@@ -230,9 +232,15 @@ internal class GuideGrid(
             val channel = items[index]
             val name = if (channel.favorite) "♥  " + channel.title else channel.title
             val offset = if (channel.group.isEmpty()) 0 else design.dp(10)
-            label(canvas, name, 0f, channelWidth.toFloat(), center - offset,
+            val indent = channel.logo?.let { image ->
+                val h = design.dp(if (design.wide) 28 else 20).toFloat()
+                logoBounds.set(pad, center - h / 2, pad + h * 1.5f, center + h / 2)
+                canvas.drawBitmap(image, null, logoBounds, logoPaint)
+                logoBounds.right
+            } ?: 0f
+            label(canvas, name, indent, channelWidth.toFloat(), center - offset,
                 if (index == pos.row) design.accent else design.textColor, true)
-            if (offset > 0) label(canvas, channel.group, 0f, channelWidth.toFloat(),
+            if (offset > 0) label(canvas, channel.group, indent, channelWidth.toFloat(),
                 center + offset, design.secondary, small = true)
 
             fun cell(start: Long, stop: Long, title: String?) {

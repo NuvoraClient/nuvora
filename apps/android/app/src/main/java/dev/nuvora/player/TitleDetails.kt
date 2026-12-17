@@ -39,7 +39,12 @@ internal fun titleDetails(
             setTextColor(accent)
             letterSpacing = .12f
         }, 0)
-        stack(text(item.title, 24, true), 0)
+        stack(text(item.title, 24, true).apply {
+            item.logo?.let {
+                compoundDrawablePadding = dp(12)
+                setCompoundDrawablesRelative(logoDrawable(it, 36), null, null, null)
+            }
+        }, 0)
         if (item.group.isNotBlank()) stack(text(item.group, 15), 0)
         if (item.kind == "live") {
             val now = System.currentTimeMillis() / 1000
@@ -108,6 +113,10 @@ internal fun titleDetails(
             stack(button(context.getString(R.string.move_channel)) {
                 close()
                 model.startChannelMove(item)
+            })
+            stack(button(context.getString(R.string.channel_logo)) {
+                close()
+                model.editLogo(item)
             })
         }
         stack(button(context.getString(R.string.back), click = close).apply {

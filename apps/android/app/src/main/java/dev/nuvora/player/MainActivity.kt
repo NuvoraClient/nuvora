@@ -60,6 +60,23 @@ class MainActivity : ComponentActivity() {
         model.openReminder(action.removePrefix(Reminders.OPEN))
     }
 
+    private val logoPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri?.scheme == ContentResolver.SCHEME_CONTENT) {
+            val resolver = application.contentResolver
+            model.finishLogoPick { resolver.openInputStream(uri) }
+        } else model.finishLogoPick(null)
+    }
+
+    private fun chooseLogo() {
+        if (!model.startLogoPick()) return
+        try {
+            logoPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
+        } catch (_: ActivityNotFoundException) {
+            model.finishLogoPick(null)
+            Toast.makeText(this, R.string.logo_no_picker, Toast.LENGTH_LONG).show()
+        }
+    }
+
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri?.scheme == ContentResolver.SCHEME_CONTENT) {
             val resolver = application.contentResolver
@@ -108,6 +125,7 @@ class MainActivity : ComponentActivity() {
                 is Screen.PlaylistOrder -> model.cancelPlaylistOrder()
                 is Screen.ChannelGroups -> model.leaveChannelGroups()
                 is Screen.ChannelMove -> model.cancelChannelMove()
+                is Screen.LogoEditor -> model.cancelLogo()
                 is Screen.Hidden -> model.leaveHidden()
                 is Screen.ChannelEditor -> model.cancelChannelEdit()
                 is Screen.GuideEditor -> model.cancelGuideEdit()
@@ -171,6 +189,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Home -> state.member.theme
             is Screen.ChannelGroups -> state.guide.member.theme
             is Screen.ChannelMove -> state.guide.member.theme
+            is Screen.LogoEditor -> state.guide.member.theme
             is Screen.Hidden -> state.guide.member.theme
             is Screen.ChannelEditor -> state.guide.member.theme
             is Screen.GuideEditor -> state.guide.member.theme
@@ -191,6 +210,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Timeline -> screens.timeline(state, design)
             is Screen.ChannelGroups -> screens.channelGroups(state, design)
             is Screen.ChannelMove -> channelMoveView(design, state, model)
+            is Screen.LogoEditor -> logoEditorView(design, state, model, ::chooseLogo)
             is Screen.Hidden -> hiddenView(design, state, model)
             is Screen.ChannelEditor -> channelEditorView(design, state, model)
             is Screen.GuideEditor -> guideEditorView(design, state, model)

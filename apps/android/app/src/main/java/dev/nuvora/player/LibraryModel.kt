@@ -33,6 +33,13 @@ sealed interface Screen {
         val rows: List<ChannelGroup> = emptyList(), val focusId: Int? = null,
         val notice: Int? = null, val loading: Boolean = false, val saving: Boolean = false
     ) : Screen
+    data class LogoEditor(
+        val guide: Timeline, val item: Title, val original: ChannelLogo,
+        val preview: android.graphics.Bitmap? = original.image,
+        val notice: Int? = null, val loading: Boolean = false, val saving: Boolean = false
+    ) : Screen {
+        val changed get() = preview !== original.image
+    }
     data class ChannelMove(
         val guide: Timeline, val item: Title, val page: Page = guide.page,
         val after: Int = guide.position.after, val focus: Int = guide.position.row,
@@ -119,6 +126,7 @@ class LibraryModel @JvmOverloads constructor(
     private var checking = false
     private class Pick(val source: LibrarySource, val target: PlaylistTarget?)
     private var picker: Pick? = null
+    private var logoPicker: ChannelLogo? = null
     private var atHome = true
     private var timeline: GuidePosition? = null
     val inGuide get() = timeline != null
@@ -166,6 +174,7 @@ class LibraryModel @JvmOverloads constructor(
         homeOffset = 0
         focusSearch = false
         picker = null
+        logoPicker = null
         progress = null
         filter = Filter()
         cursors.clear()
@@ -421,6 +430,97 @@ class LibraryModel @JvmOverloads constructor(
         val visible = state.value as? Screen.Timeline ?: return
         val api = source ?: return
         runAction(visible) { readGuidePage(api, position, visible.member) }
+    }
+
+    fun editLogo(item: Title) {
+        val guide = state.value as? Screen.Timeline ?: return
+        val api = source ?: return
+        if (item.kind != "live" || item !in guide.page.items) return
+        runAction { logoEditor(api, guide, item) }
+    }
+
+    private suspend fun logoEditor(api: LibrarySource, guide: Screen.Timeline, item: Title, notice: Int? = null): Screen {
+        val logo = try {
+            withContext(io) { api.channelLogo(item.id, guide.position.playlist) }
+        } catch (e: ServerError) {
+            if (e.status != 404) throw e
+            return readGuidePage(api, guide.position).copy(notice = R.string.channel_unavailable)
+        }
+        return Screen.LogoEditor(guide, item, logo, notice = notice)
+    }
+
+    fun cancelLogo() {
+        val editor = state.value as? Screen.LogoEditor ?: return
+        if (editor.saving) return
+        action?.cancel()
+        logoPicker = null
+        state.value = editor.guide
+    }
+
+    fun startLogoPick(): Boolean {
+        val editor = state.value as? Screen.LogoEditor ?: return false
+        if (editor.saving || editor.loading || logoPicker != null) return false
+        logoPicker = editor.original
+        return true
+    }
+
+    fun finishLogoPick(open: (() -> InputStream?)?) {
+        val pick = logoPicker ?: return
+        logoPicker = null
+        val editor = state.value as? Screen.LogoEditor ?: return
+        if (editor.original === pick && open != null)
+            previewLogo { requireNotNull(open()).use(::readLogo) }
+    }
+
+    fun previewLogoLink(value: String) = previewLogo {
+        downloadPlaylist(requireNotNull(logoLink(value)), ::readLogo)
+    }
+
+    private fun previewLogo(load: () -> android.graphics.Bitmap) {
+        val editor = state.value as? Screen.LogoEditor ?: return
+        if (editor.saving || editor.loading) return
+        runAction(editor.copy(loading = true)) {
+            try {
+                editor.copy(preview = withContext(Dispatchers.IO) { load() }, notice = null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                editor.copy(notice = R.string.logo_error)
+            }
+        }
+    }
+
+    fun clearLogo() {
+        val editor = state.value as? Screen.LogoEditor ?: return
+        if (!editor.saving && !editor.loading) state.value = editor.copy(preview = null, notice = null)
+    }
+
+    fun saveLogo() {
+        val editor = state.value as? Screen.LogoEditor ?: return
+        val api = source ?: return
+        if (!editor.changed || editor.saving || editor.loading) return
+        val position = editor.guide.position
+        runAction(editor.copy(saving = true)) {
+            val notice = try {
+                val logo = ChannelLogo(editor.original.revision, editor.preview, null)
+                withContext(io) { api.saveLogo(editor.item.id, position.playlist, logo) }
+                R.string.logo_saved
+            } catch (e: ServerError) {
+                when (e.status) {
+                    409 -> {
+                        val guide = readGuidePage(api, position)
+                        val current = guide.page.items.find { it.id == editor.item.id }
+                            ?: return@runAction guide.copy(notice = R.string.channel_unavailable)
+                        return@runAction logoEditor(api, guide, current, R.string.logo_stale)
+                    }
+                    413 -> return@runAction editor.copy(notice = R.string.logo_rejected)
+                    422 -> return@runAction editor.copy(notice = R.string.logo_full)
+                    404 -> R.string.channel_unavailable
+                    else -> throw e
+                }
+            }
+            readGuidePage(api, position).copy(notice = notice)
+        }
     }
 
     fun startChannelMove(item: Title) {
@@ -1373,7 +1473,7 @@ class LibraryModel @JvmOverloads constructor(
         val api = client ?: return
         val visible = state.value
         if (checking) return
-        if (visible !is Screen.ChannelMove && visible !is Screen.Hidden &&
+        if (visible !is Screen.LogoEditor && visible !is Screen.ChannelMove && visible !is Screen.Hidden &&
             visible !is Screen.ChannelEditor && visible !is Screen.ChannelGroups && visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
             visible !is Screen.PlaylistOrder && visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream
@@ -1395,6 +1495,7 @@ class LibraryModel @JvmOverloads constructor(
                     is Screen.Home -> visible.copy(member = current)
                     is Screen.Library -> visible.copy(member = current)
                     is Screen.Timeline -> visible.copy(member = current)
+                    is Screen.LogoEditor -> visible.copy(guide = visible.guide.copy(member = current))
                     is Screen.ChannelMove -> visible.copy(guide = visible.guide.copy(member = current))
                     is Screen.Hidden -> visible.copy(guide = visible.guide.copy(member = current))
                     is Screen.ChannelEditor -> visible.copy(guide = visible.guide.copy(member = current))

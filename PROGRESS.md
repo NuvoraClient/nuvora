@@ -328,8 +328,16 @@ Passed 53 repository tests, 41 PostgreSQL 18.7 checks, 103 Android JVM tests and
 
 All five [Shield phases](docs/platforms.md#android-tv-hardware-test) passed. Automated D-pad input moved a channel in each mode and verified focus and order through refresh. Verified test cleanup and matching debug APK hashes after installation. Warm launch took 1,144 ms, above the 500 ms target. Physical phone, tablet and remote input, real providers and large libraries on the Shield remain unverified.
 
+## Phase 4 · Custom channel logos
+
+Android supports [channel logos](README.md#set-a-channel-logo) from a selected image, a direct HTTPS link or the provider’s artwork. Only explicit previews contact image hosts. The guide, Library, Home cards and channel details show saved thumbnails. Refresh older playlists to import provider links. Standalone libraries upgrade to SQLite schema 11. Connected mode needs Nuvora Server migration 22.
+
+Passed 55 repository tests, 42 checks on PostgreSQL 18.7, 108 Android JVM tests and the separate HTTPS contract. Tested account isolation, stale saves, reset, upgrade, size limits, picker handling, synthetic provider metadata and refresh. Android lint reported ten version warnings and zero errors. Reviewed phone and TV renders. Both [large-library benchmarks](docs/performance.md#multi-day-guide) verified replacement and removal at the 1,024-image limit. Reading 50 saved logos in a 100,000-channel standalone library took 22 ms under Robolectric.
+
+All five [Shield phases](docs/platforms.md#android-tv-hardware-test) passed across separate runs after interrupted test processes and a fix for Android JSON slash escaping in thumbnail uploads. Automated D-pad input previewed a generated provider image, saved it and verified guide focus and persistence after refresh in both modes. Verified test cleanup and matching debug APK hashes after installation. Warm launch took 1,225 ms, above the 500 ms target. Physical phones, tablets, remote input, system file selection and real provider images remain unverified.
+
 ## Resume here
 
-1. Add custom channel logos in both Android modes. Preserve provider artwork, support reset and limit image dimensions and storage. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+1. Add channel up and down and a previous-channel action during Android live playback. Preserve the active guide filters, respect playback slots and restore guide focus on exit. Test rapid changes, failed starts and single-player limits in both modes. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
 2. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 3. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.

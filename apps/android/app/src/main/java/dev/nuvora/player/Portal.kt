@@ -31,6 +31,10 @@ private fun JsonReader.recordFields(): Map<String, String> {
     beginObject()
     while (hasNext()) {
         val key = nextName()
+        if (key == "logo") {
+            if (peek() == JsonToken.STRING) logoLink(nextString())?.let { row[key] = it } else skipValue()
+            continue
+        }
         if (key !in attributes || peek() == JsonToken.NULL) {
             skipValue()
             continue
@@ -190,7 +194,7 @@ internal class Portal(address: String, mac: String,
                 if (name.isEmpty() || row["cmd"].isNullOrBlank() || row.getValue("cmd").length > 2048)
                     throw InvalidPlaylist()
                 val guide = label(row["xmltv_id"].orEmpty()).replace('"', '\'').ifBlank { id }
-                val meta = "#EXTINF:-1 tvg-id=\"$guide\" group-title=\"$category\",$name"
+                val meta = "#EXTINF:-1 tvg-id=\"$guide\" group-title=\"$category\"${logoTag(row["logo"])},$name"
                 "$meta\nnuvora-portal:$scope:$id\n".toByteArray()
             }
             consume(PlaylistStream(entries.iterator()))
