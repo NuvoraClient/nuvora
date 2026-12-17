@@ -575,6 +575,35 @@ class ScreensTest {
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun tvChannelLogo() = checkLogo(true)
 
+    @Test @Config(qualifiers="w360dp-h720dp-port")
+    fun phoneLiveControls() = checkLiveControls(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvLiveControls() = checkLiveControls(true)
+
+    private fun checkLiveControls(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val live = Title(8, "World News HD", "News", "live", 0.0, false)
+            val actions = mutableListOf<ChannelAction>()
+            fun header(item: Title, last: Boolean) =
+                playerHeader(Design(activity), item, last, {}, { actions.add(it) })
+            assertFalse(header(live, false).button("Last").isEnabled)
+            assertEquals(1, header(live.copy(kind = "vod"), true).descendants.filterIsInstance<Button>().count())
+            val root = header(live, true)
+            activity.setContentView(root)
+            shadowOf(Looper.getMainLooper()).idle()
+            for (name in listOf("CH −", "CH +", "Last")) {
+                val control = root.button(name)
+                assertTrue(control.width > 0 && control.lineCount == 1)
+                assertTrue(control.performClick())
+            }
+            assertEquals(listOf(ChannelAction.DOWN, ChannelAction.UP, ChannelAction.LAST), actions)
+            if (tv) root.button("CH +").requestFocus()
+            capture(root, if (tv) "live-tv" else "live-phone")
+        }
+    }
+
     private fun checkLogo(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

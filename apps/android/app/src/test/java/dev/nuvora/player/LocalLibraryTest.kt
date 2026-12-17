@@ -785,6 +785,85 @@ class LocalLibraryTest {
         assertNull(kotlinx.coroutines.runBlocking { model.updatedGuide(visible) })
     }
 
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun liveSwitchingUsesFilteredOrderAndReturnsToTheLastSuccessfulChannel() {
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        await<Screen.Welcome>(model)
+        val group = library().use { local ->
+            val playlist = (1..36).joinToString("\n") {
+                "#EXTINF:-1 group-title=\"News\",Station $it\nhttps://media.invalid/$it"
+            }
+            local.importPlaylist(playlist.byteInputStream(), {}, {})
+            local.hideChannel(30, null, null)
+            local.createChannelGroup("Evening", null)
+            for (id in 1..36) {
+                if (id % 2 == 0) local.favorite(id, true)
+                if (id != 32) local.setChannelGroup(local.channelGroups(id).single(), id, true)
+            }
+            local.channelGroups(null).single()
+        }
+        model.openLocal()
+        await<Screen.Home>(model)
+        model.openGuide()
+        val guide = await<Screen.Timeline>(model)
+        val pos = guide.position.copy(favorites = true, custom = group)
+        model.moveGuide(pos)
+        val main = shadowOf(Looper.getMainLooper())
+        fun advance() = main.idleFor(200, java.util.concurrent.TimeUnit.MILLISECONDS)
+        fun playing(id: Int): Screen.Playing {
+            repeat(500) {
+                main.idle()
+                val visible = model.screen.value as? Screen.Playing
+                if (visible?.title?.id == id) return visible
+                Thread.sleep(10)
+            }
+            error("Expected station $id")
+        }
+        for (i in 1..500) {
+            main.idle()
+            if (model.screen.value !== guide) break
+            Thread.sleep(5)
+        }
+        val first = await<Screen.Timeline>(model).page.items.last()
+        assertEquals(24, first.id)
+        model.play(first)
+        val initial = playing(24)
+        model.markPlayed(initial)
+        repeat(3) { model.switchChannel(ChannelAction.UP) }
+        advance()
+        val next = playing(34)
+        assertNull(next.stream.playbackId)
+        model.markPlayed(next)
+        model.switchChannel(ChannelAction.DOWN)
+        advance()
+        model.liveFailed(playing(28))
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val error = await<Screen.Tuning>(model)
+            val view = tuningView(Design(activity), error, model) {}
+            activity.setContentView(view)
+            advance()
+            val previous = view.descendants.filterIsInstance<Button>().single { it.text == "Previous channel" }
+            assertTrue(previous.hasFocus())
+            previous.performClick()
+        }
+        model.markPlayed(playing(34))
+        model.switchChannel(ChannelAction.LAST)
+        model.markPlayed(playing(24))
+        model.switchChannel(ChannelAction.LAST)
+        model.markPlayed(playing(34))
+        model.switchChannel(ChannelAction.DOWN)
+        model.reload()
+        advance()
+        val returned = await<Screen.Timeline>(model)
+        assertEquals(34, returned.position.channel)
+        assertEquals(34, returned.page.items.first().id)
+        assertEquals(pos.time, returned.position.time)
+        assertEquals(group, returned.position.custom)
+        assertTrue(returned.position.favorites)
+        assertFalse(model.hasLast(first))
+    }
+
     @Test fun standaloneDoesNotAuthenticateUploadOrAcceptLatePickerResults() {
         val store = SessionStore(app, secret)
         val model = LibraryModel(app, store, { secret }, { secret })

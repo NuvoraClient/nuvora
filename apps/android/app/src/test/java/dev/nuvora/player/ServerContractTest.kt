@@ -145,7 +145,7 @@ class ServerContractTest {
         model.addSelection(await<Screen.Provider>(model).options.rows.last(), "Bad link")
         val bad = await<Screen.Playlists>(model).rows.first()
         model.play(api.library(Filter(playlist = bad.id)).items.single())
-        assertEquals(R.string.portal_unavailable, await<Screen.Problem>(model).message)
+        assertEquals(R.string.portal_unavailable, await<Screen.Tuning>(model) { it.error != null }.error)
         noLease()
         model.playlists()
         for (saved in await<Screen.Playlists>(model).rows) {
@@ -272,6 +272,61 @@ class ServerContractTest {
         assertEquals(ChannelLabel(channel.title, null, null, 3), api.channelLabel(channel.id, playlist))
     }
 
+    private fun checkLiveSwitching(model: LibraryModel, api: Connect, rows: List<Title>) {
+        fixture("playback-limit")
+        assertEquals(1, api.me().playbackLimit)
+        fun slots() = api.devices().single { it.current }.activePlaybacks
+        fun started(index: Int): Screen.Playing {
+            val playing = await<Screen.Playing>(model) { it.title?.id == rows[index].id }
+            assertEquals(1, slots())
+            model.markPlayed(playing)
+            return playing
+        }
+        model.play(rows.first())
+        val initial = started(0)
+        repeat(3) { model.switchChannel(ChannelAction.UP) }
+        model.switchChannel(ChannelAction.DOWN)
+        assertSame(initial, model.screen.value)
+        shadowOf(Looper.getMainLooper()).idleFor(200, java.util.concurrent.TimeUnit.MILLISECONDS)
+        val next = started(2)
+        assertNotEquals(initial.stream.playbackId, next.stream.playbackId)
+        model.switchChannel(ChannelAction.LAST)
+        started(0)
+        model.switchChannel(ChannelAction.LAST)
+        val failed = await<Screen.Playing>(model) { it.title?.id == rows[2].id }
+        model.liveFailed(failed)
+        assertEquals(R.string.failed, await<Screen.Tuning>(model).error)
+        for (i in 1..100) {
+            if (slots() == 0) break
+            Thread.sleep(10)
+        }
+        val competing = api.stream(rows[1].id)
+        model.switchChannel(ChannelAction.LAST)
+        await<Screen.Tuning>(model) { it.error == R.string.playback_limit }
+        assertEquals(1, slots())
+        api.releasePlayback(requireNotNull(competing.playbackId))
+        model.play(rows.first())
+        started(0)
+        model.reload()
+        assertEquals(rows.first().id, await<Screen.Timeline>(model).position.channel)
+        assertEquals(0, slots())
+
+        // Leave the Main looper paused until the server has granted the pending slot.
+        model.play(rows[1])
+        for (i in 1..100) {
+            if (slots() == 1) break
+            Thread.sleep(10)
+        }
+        assertEquals(1, slots())
+        model.reload()
+        await<Screen.Timeline>(model)
+        model.play(rows[2])
+        started(2)
+        model.reload()
+        await<Screen.Timeline>(model)
+        assertEquals(0, slots())
+    }
+
     private fun checkChannelOrder(model: LibraryModel, api: Connect) {
         val raw = (1..55).joinToString("\n") { "#EXTINF:-1,Station $it\nhttps://media.invalid/move/$it" }
         model.publishPlaylist(PlaylistTarget("Stations"), file = { raw.byteInputStream() })
@@ -341,6 +396,7 @@ class ServerContractTest {
         model.saveLogo()
         assertNotNull(await<Screen.Timeline>(model).page.items.first().logo)
         assertNotNull(api.channelLogo(first.id, null).image)
+        checkLiveSwitching(model, api, latest.page.items)
         model.closeGuide()
         model.changePlaylist(await<Screen.Playlists>(model).rows.single(), null, false)
         assertTrue(await<Screen.Playlists>(model).rows.isEmpty())

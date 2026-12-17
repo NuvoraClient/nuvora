@@ -88,6 +88,14 @@ Search and group selection require Nuvora Server migration 15 in connected mode.
 
 Each playlist has one guide. Android encrypts its HTTPS guide link on this device and remembers **Keep unmatched IDs**. Use **Refresh TV guide** for an immediate update or enable automatic guide refresh. Reimport older guide links once to save them. Importing a guide from a file clears the saved guide link and its schedule. Connected imports send programme information to your server, including unmatched listings.
 
+### Switch live channels on Android
+
+While watching live TV, select **CH +** for the next channel in guide order or **CH −** for the preceding one. The matching remote keys also work. **Last** switches between the two most recent channels that started playing. Leaving the player clears this shortcut.
+
+Starting from the guide keeps the playlist, group and Favorites filters. Hidden channels stay out of the rotation. The controls stop at either end. **Back** returns to the guide at the last channel that played and the time you were browsing.
+
+If a stream fails, choose **Try again**, **Previous channel** when available, or **Back**. Connected playback releases the current slot before opening the next stream. Another device can take that slot in between.
+
 ### Create custom channel groups
 
 1. Open a channel in **TV guide**, then choose **My groups → New group**. Name the group and save. This adds the channel immediately, even when it has no programme listings.

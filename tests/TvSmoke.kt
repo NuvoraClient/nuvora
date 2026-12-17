@@ -99,7 +99,10 @@ class TvSmoke : Instrumentation() {
     private fun channelOrder() {
         val name = "Temporary stations"
         val link = "https://127.0.0.1:${args.getString("port")}/logo.png"
-        val file = (1..3).joinToString("\n") { "#EXTINF:-1 tvg-logo=\"$link\",Station $it\nhttps://media.invalid/move/$it" }
+        val file = (1..3).joinToString("\n") {
+            val path = if (it == 3) "missing.m3u8" else "live.m3u8?station=$it"
+            "#EXTINF:-1 tvg-logo=\"$link\",Station $it\nhttps://127.0.0.1:${args.getString("port")}/$path"
+        }
         fun fixture() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == name }
         fun publish(previous: Playlist?) {
             ui { model.publishPlaylist(PlaylistTarget(name, previous), file = { file.byteInputStream() }) }
@@ -144,11 +147,45 @@ class TvSmoke : Instrumentation() {
         publish(playlist)
         ui { model.openGuide(requireNotNull(fixture())) }
         await("channel order and logo survive refresh") { ordered() && savedLogo() && activity.currentFocus is GuideGrid }
+        switchChannels()
         key(KeyEvent.KEYCODE_BACK)
         await("station list restored") { fixture() != null }
         ui { model.changePlaylist(requireNotNull(fixture()), null, false) }
         await("station fixture removed") {
             (model.screen.value as? Screen.Playlists)?.rows?.size == 1 && fixture() == null
+        }
+    }
+
+    private fun switchChannels() {
+        fun playing(number: Int) {
+            await("tuned station $number") {
+                (model.screen.value as? Screen.Playing)?.title?.title == "Station $number"
+            }
+            frames("station $number rendered")
+        }
+        fun channelKey(code: Int) = ui {
+            check(root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)))
+            check(root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)))
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("station details") { !activity.hasWindowFocus() }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        playing(2)
+        channelKey(KeyEvent.KEYCODE_CHANNEL_UP)
+        playing(1)
+        channelKey(KeyEvent.KEYCODE_CHANNEL_DOWN)
+        playing(2)
+        channelKey(KeyEvent.KEYCODE_LAST_CHANNEL)
+        playing(1)
+        channelKey(KeyEvent.KEYCODE_CHANNEL_UP)
+        await("failed live start offers previous station") {
+            (model.screen.value as? Screen.Tuning)?.error == R.string.failed
+        }
+        select(R.string.previous_channel)
+        playing(1)
+        key(KeyEvent.KEYCODE_BACK)
+        await("switched channel has guide focus") {
+            activity.currentFocus is GuideGrid && activity.currentFocus?.contentDescription.toString().startsWith("Station 1,")
         }
     }
 

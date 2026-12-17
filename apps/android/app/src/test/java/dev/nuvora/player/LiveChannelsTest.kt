@@ -1,0 +1,48 @@
+package dev.nuvora.player
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class LiveChannelsTest {
+    private val request = GuideRequest(1800, after = 27, favorites = true, playlist = 4, group = "Sports")
+    private fun title(id: Int, slot: Int) = Title(id, "Station $id", "Sports", "live", 0.0, true,
+        channelPosition = slot)
+
+    @Test fun previousUsesSlotsAndPreservesScopeEvenOnAPartialFirstPage() {
+        val first = title(100, 8)
+        val current = title(3, 10)
+        val next = title(2, 14)
+        val calls = mutableListOf<GuideRequest>()
+        val target = request.channelTarget(current.id, -1) {
+            calls.add(it)
+            if (it.anchor != null) Page(listOf(current, next), null, 0)
+            else Page(listOf(first, current, next), null)
+        }
+        assertEquals(first, target)
+        assertEquals(listOf(request.copy(after = 0, anchor = current.id), request.copy(after = 0)), calls)
+    }
+
+    @Test fun missingAnchorOrBoundaryNeverTunesAnotherStation() {
+        val only = title(44, 1)
+        for (steps in -1..1) {
+            assertNull(request.channelTarget(42, steps) { Page(listOf(only), null) })
+            assertNull(request.channelTarget(42, steps) { Page(emptyList(), null) })
+        }
+        for (steps in listOf(-1, 1)) {
+            assertNull(request.channelTarget(44, steps) { Page(listOf(only), null) })
+        }
+    }
+
+    @Test fun reopeningAndFailedStartsKeepTheLastTwoSuccessfulIds() {
+        val channels = LiveChannels()
+        channels.started(3)
+        channels.started(3)
+        assertNull(channels.lastFrom(3))
+        channels.started(10)
+        assertEquals(10, channels.lastFrom(8))
+        channels.started(10)
+        assertEquals(3, channels.lastFrom(10))
+        channels.started(3)
+        assertEquals(10, channels.lastFrom(3))
+    }
+}

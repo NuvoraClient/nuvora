@@ -81,6 +81,7 @@ class Playback(
 
     override fun onPlayerError(error: PlaybackException) {
         status(R.string.failed)
+        model.liveFailed(state)
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
@@ -90,6 +91,7 @@ class Playback(
             Player.STATE_READY -> { ready = true; status(null) }
             Player.STATE_ENDED -> {
                 ended = true
+                if (!recorded) model.liveFailed(state)
                 if (pendingRestart) return
                 if (state.title == null) model.localPosition = 0
                 else if (state.title.canResume) model.checkpoint(0)

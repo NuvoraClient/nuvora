@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -107,7 +108,10 @@ class MainActivity : ComponentActivity() {
             )
         }
         stopped = savedInstanceState != null
-        root = FrameLayout(this)
+        root = object : FrameLayout(this) {
+            override fun dispatchKeyEvent(event: KeyEvent) =
+                handleChannelKey(event) || super.dispatchKeyEvent(event)
+        }
         root.setOnApplyWindowInsetsListener { view, insets ->
             val bars = WindowInsetsCompat.toWindowInsetsCompat(insets, view)
                 .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
@@ -117,7 +121,7 @@ class MainActivity : ComponentActivity() {
         setContentView(root)
         onBackPressedDispatcher.addCallback(this) {
             when (model.screen.value) {
-                is Screen.Playing -> leavePlayer()
+                is Screen.Playing, is Screen.Tuning -> leavePlayer()
                 is Screen.Pairing, is Screen.Issuing -> model.hideCode()
                 is Screen.ConfirmPair, Screen.CheckingCode -> model.dismissReview()
                 is Screen.Importing -> model.cancelImport()
@@ -164,6 +168,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun handleChannelKey(event: KeyEvent): Boolean {
+        val command = when (event.keyCode) {
+            KeyEvent.KEYCODE_CHANNEL_UP -> ChannelAction.UP
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> ChannelAction.DOWN
+            KeyEvent.KEYCODE_LAST_CHANNEL -> ChannelAction.LAST
+            else -> return false
+        }
+        if (model.liveTitle == null) return false
+        if (event.action == KeyEvent.ACTION_DOWN && (command != ChannelAction.LAST || event.repeatCount == 0))
+            model.switchChannel(command)
+        return true
     }
 
     private fun leavePlayer() {
@@ -223,6 +240,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Connecting -> screens.connecting()
             is Screen.Problem -> screens.problem(state.message)
             is Screen.Playing -> player(state, design)
+            is Screen.Tuning -> tuningView(design, state, model, ::leavePlayer)
             is Screen.Importing -> screens.importStatus(null, state.committed, state.named, state.guide)
             is Screen.Imported -> screens.importStatus(state.result)
             is Screen.Pairing -> pairingView(design, state, model)
@@ -245,12 +263,9 @@ class MainActivity : ComponentActivity() {
         }
         playback = video
         column().apply {
-            addView(row().apply {
-                addView(button(getString(R.string.back)) { leavePlayer() })
-                flex(text(state.title?.title ?: getString(R.string.player), 16, true).apply {
-                    maxLines = 1
-                }, gap = 12)
-            })
+            addView(playerHeader(design, state.title, state.title?.let(model::hasLast) == true,
+                ::leavePlayer, model::switchChannel))
+
             flex(video.view)
             addView(status)
             video.view.requestFocus()
@@ -274,6 +289,7 @@ class MainActivity : ComponentActivity() {
         screens.dismissDialog()
         stopped = true
         release()
+        model.stopPlayer()
         super.onStop()
     }
 }

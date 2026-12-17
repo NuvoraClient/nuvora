@@ -11,6 +11,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -87,6 +91,7 @@ sealed interface Screen {
     class ConfirmPair(val origin: String, val username: String, val code: String) : Screen
     class Issuing(val previous: Devices) : Screen
     class Pairing(val previous: Devices, val origin: String, val code: String, val deadline: Long) : Screen
+    data class Tuning(val title: Title, val error: Int? = null) : Screen
     class Playing(val stream: Stream, val title: Title?, val restart: Boolean = false) : Screen
 }
 
@@ -122,6 +127,10 @@ class LibraryModel @JvmOverloads constructor(
     val standalone get() = source is LocalLibrary
     private var progress: ProgressWriter? = null
     private var activeStream: Stream? = null
+    private val opening = Mutex()
+    private var channels = LiveChannels()
+    private var lookupChannel: Job? = null
+    private var channelSteps = 0
     private var action: Job? = null
     private var checking = false
     private class Pick(val source: LibrarySource, val target: PlaylistTarget?)
@@ -163,6 +172,8 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     private fun reset() {
+        cancelChannelLookup()
+        channels = LiveChannels()
         permissionRequest = null
         activeStream = null
         provider = null
@@ -227,7 +238,12 @@ class LibraryModel @JvmOverloads constructor(
             state.value is Screen.Importing -> R.string.import_failed
             else -> R.string.unavailable
         }
-        state.value = if (source == null) Screen.Welcome(message) else Screen.Problem(message)
+        val tuning = state.value as? Screen.Tuning
+        state.value = when {
+            source == null -> Screen.Welcome(message)
+            tuning != null -> tuning.copy(error = message)
+            else -> Screen.Problem(message)
+        }
     }
 
     private fun runAction(pending: Screen = Screen.Working, block: suspend () -> Screen) {
@@ -360,6 +376,8 @@ class LibraryModel @JvmOverloads constructor(
     internal fun scope(member: Member) = libraryScope(client?.origin, member)
 
     internal fun openReminder(id: String) {
+        cancelChannelLookup()
+        channels = LiveChannels()
         val entry = Reminders.find(getApplication(), id)
         val visible = state.value
         if (entry == null || (entry.scope == "local") != (client == null) ||
@@ -972,6 +990,8 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun reload() {
+        cancelChannelLookup()
+        channels = LiveChannels()
         activeStream?.let(::releasePlayback)
         progress = null
         val api = source
@@ -1403,27 +1423,110 @@ class LibraryModel @JvmOverloads constructor(
         viewModelScope.launch(io) { runCatching { api.releasePlayback(id) } }
     }
 
+    private fun cancelChannelLookup() {
+        lookupChannel?.cancel()
+        lookupChannel = null
+        channelSteps = 0
+    }
+
+    internal fun stopPlayer() {
+        cancelChannelLookup()
+        activeStream?.let(::releasePlayback)
+        val tuning = state.value as? Screen.Tuning
+        if (tuning != null && tuning.error == null) reload()
+    }
+
+    internal fun hasLast(item: Title) = channels.lastFrom(item.id) != null
+
+    internal val liveTitle: Title?
+        get() = when (val visible = state.value) {
+            is Screen.Playing -> visible.title?.takeIf { it.kind == "live" }
+            is Screen.Tuning -> visible.title
+            else -> null
+        }
+
+    internal fun switchChannel(command: ChannelAction) {
+        val api = source ?: return
+        val item = liveTitle ?: return
+
+        val last = command == ChannelAction.LAST
+        val anchor = if (last) channels.lastFrom(item.id) ?: return else item.id
+        val scope = timeline?.request ?: GuidePosition(playlist = scopedList?.id,
+            favorites = !atHome && filter.kind == "favorites").request
+        val steps = if (last) 0 else (channelSteps + command.step).coerceIn(1 - GUIDE_ROWS, GUIDE_ROWS - 1)
+        cancelChannelLookup()
+        if (!last && steps == 0) return
+        channelSteps = steps
+        lookupChannel = viewModelScope.launch {
+            if (!last) delay(170)
+            val target = try {
+                withContext(io) { scope.channelTarget(anchor, steps, api::timeline) }
+            } catch (e: Exception) {
+                ensureActive()
+                if (liveTitle !== item) return@launch
+                channelSteps = 0
+                if (e is SessionStorageError || e is ServerError && e.status == 401) handle(e)
+                else channelNotice(R.string.channel_lookup_failed)
+                return@launch
+            }
+            if (liveTitle !== item) return@launch
+            channelSteps = 0
+            lookupChannel = null
+            if (target != null) play(target) else channelNotice(R.string.channel_boundary)
+        }
+    }
+
+    private fun channelNotice(message: Int) {
+        android.widget.Toast.makeText(getApplication(), message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    internal fun liveFailed(playing: Screen.Playing) {
+        val title = playing.title ?: return
+        if (title.kind != "live" || state.value !== playing) return
+        releasePlayback(playing.stream)
+        state.value = Screen.Tuning(title, R.string.failed)
+    }
+
+    // Cancellation can arrive after the server granted a slot but before dispatch
+    // back to Main. Finish releasing that slot before another start can run.
+    private suspend fun openStream(api: LibrarySource, item: Title): Stream = opening.withLock {
+        var acquired: Stream? = null
+        try {
+            withContext(io) {
+                api.stream(item.id) { handle, reference ->
+                    val storage = links(api, api.me())
+                    try {
+                        storage.resolve(handle, reference)
+                    } catch (e: Exception) {
+                        if (e is CancellationException || e is ProviderDenied || e is ProviderExpired) throw e
+                        throw PortalUnavailable()
+                    }
+                }.also { acquired = it }
+            }
+        } catch (e: CancellationException) {
+            val id = acquired?.playbackId
+            if (id != null && api is Connect) withContext(NonCancellable + io) {
+                runCatching { api.releasePlayback(id) }
+            }
+            throw e
+        }
+    }
+
     fun play(item: Title, restart: Boolean = false) {
         if (restart && !item.canRestart) return
         val api = source ?: return
+        cancelChannelLookup()
         activeStream?.let(::releasePlayback)
-        runAction {
+        val pending = if (item.kind == "live") Screen.Tuning(item) else Screen.Working
+        runAction(pending) {
             val stream = try {
-                withContext(io) {
-                    api.stream(item.id) { handle, reference ->
-                        val storage = links(api, api.me())
-                        try {
-                            storage.resolve(handle, reference)
-                        } catch (e: Exception) {
-                            if (e is CancellationException || e is ProviderDenied || e is ProviderExpired) throw e
-                            throw PortalUnavailable()
-                        }
-                    }
-                }
+                openStream(api, item)
             } catch (e: ServerError) {
-                if (e.status == 409) return@runAction Screen.Problem(R.string.playback_limit)
-                throw e
+                if (e.status != 409) throw e
+                return@runAction if (pending is Screen.Tuning) pending.copy(error = R.string.playback_limit)
+                    else Screen.Problem(R.string.playback_limit)
             }
+
             activeStream = stream
             if (restart && stream.position.revision != item.revision) {
                 releasePlayback(stream)
@@ -1435,9 +1538,15 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun markPlayed(playing: Screen.Playing) {
-        val local = source as? LocalLibrary ?: return
         val title = playing.title ?: return
         if (state.value !== playing) return
+        if (title.kind == "live") {
+            channels.started(title.id)
+            val guide = timeline
+            if (guide != null && guide.channel != title.id)
+                timeline = guide.page(0).copy(anchor = title.id, channel = title.id)
+        }
+        val local = source as? LocalLibrary ?: return
         viewModelScope.launch {
             try {
                 withContext(io) { local.played(title.id) }

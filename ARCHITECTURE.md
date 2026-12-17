@@ -184,6 +184,12 @@ Each media ID has a separate logo revision. The account lock or SQLite write tra
 
 SQLite stores 24 KiB of ARGB pixels per thumbnail. Connected mode uses fixed-length Base64 to avoid parsing arbitrary image formats on the server. Guide, Library and Home return revisions alongside live rows. Android requests missing thumbnails in batches of at most 50 and caches 64 bitmaps per Connect instance, keyed by ID and revision. A stale batch cannot replace a different revision. Browsing can continue without artwork when an image request fails.
 
+## Live channel switching
+
+Android resolves channel keys and player buttons through the existing filtered guide endpoint or SQLite query. The player keeps at most two successfully started media IDs in memory. It checks the first row of each anchored read before tuning. A missing or hidden anchor leaves playback alone. A backward step can require a second page, filtered by position because a short preceding page can overlap the anchor.
+
+A 170 ms delay combines rapid directional presses into one lookup of up to 11 steps. The existing stream stays open during lookup. Once a target is selected, the serialized I/O queue releases the old reservation before requesting a fresh one. An opening mutex covers cancellation between acquiring a slot and delivering the result to Android. A failed start offers explicit recovery. Only Media3 playback advances Last and the return position in the guide.
+
 ## Live channel order
 
 Server migration 21 and Android SQLite schema 10 index `coalesce(channel_position,id)`. Existing libraries keep ascending media ID order and new streams append. Each account or standalone library has one order across playlists. Only the ordered guide and live library use these positions. Programme search, reminders and playback retain stable media IDs.
