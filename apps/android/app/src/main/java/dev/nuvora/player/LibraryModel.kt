@@ -300,6 +300,18 @@ class LibraryModel @JvmOverloads constructor(
         if (state.value is Screen.Home) update { library.clearHistory() }
     }
 
+    fun clearLiveHistory(reviewed: Screen.Library) {
+        if (state.value !== reviewed || reviewed.filter.kind != "liveHistory") return
+        val api = source ?: return
+        runAction {
+            withContext(io) { api.clearLiveHistory() }
+            cursors.clear()
+            filter = reviewed.filter.copy(after = 0, query = "")
+            resetFocus()
+            load(api)
+        }
+    }
+
     fun exitLocal() {
         if (!standalone) return
         action?.cancel()
@@ -1598,12 +1610,19 @@ class LibraryModel @JvmOverloads constructor(
             if (guide != null && guide.channel != title.id)
                 timeline = guide.page(0).copy(anchor = title.id, channel = title.id)
         }
-        val local = source as? LocalLibrary ?: return
+        val api = source ?: return
+        val live = title.kind == "live"
+        if (!live && api !is LocalLibrary) return
         viewModelScope.launch {
             try {
-                withContext(io) { local.played(title.id) }
+                withContext(io) {
+                    if (api is LocalLibrary) api.played(title.id, live)
+                    else if (api is Connect) playing.stream.playbackId?.let(api::liveStarted)
+                }
             } catch (e: Exception) {
-                if (state.value === playing) handle(e)
+                // Older servers lack the endpoint. A missed history write must not interrupt video.
+                if (state.value === playing && (api is LocalLibrary || e is SessionStorageError ||
+                    e is ServerError && e.status == 401)) handle(e)
             }
         }
     }

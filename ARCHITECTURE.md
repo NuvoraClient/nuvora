@@ -66,7 +66,7 @@ Use browser video with optional HLS support for the first connected client. Choo
 
 Migration 11 records the time of each accepted progress write. A partial index covers movies and episodes with positive progress. Existing resume points sort after timestamped entries, with descending ID breaking ties. A reset to zero removes the title from Continue watching. Reimport keeps the original ID and progress.
 
-One authenticated query returns three bounded rows from the same snapshot. Favorites and recent titles use the existing owner indexes. Home omits provider identifiers and playback addresses. Starting playback still requires the reservation endpoint.
+One authenticated query returns four bounded rows from the same snapshot. Favorites and recent titles use the existing owner indexes. Home omits provider identifiers and playback addresses. Starting playback still requires the reservation endpoint.
 
 Android starts connected accounts on Home. Screen state distinguishes Home and paged Library so closing Devices or the player returns to the originating surface. The view model retains the selected Home control and scroll offset in memory for the session. Narrow layouts use bottom tabs. TV and landscape layouts use a sidebar. The built-in landscape is drawn from cached paths and the cards use media-type icons until trusted artwork is available.
 
@@ -189,6 +189,14 @@ SQLite stores 24 KiB of ARGB pixels per thumbnail. Connected mode uses fixed-len
 Android resolves channel keys and player buttons through the existing filtered guide endpoint or SQLite query. The player keeps at most two successfully started media IDs in memory. It checks the first row of each anchored read before tuning. A missing or hidden anchor leaves playback alone. A backward step can require a second page, filtered by position because a short preceding page can overlap the anchor.
 
 A 170 ms delay combines rapid directional presses into one lookup of up to 11 steps. The existing stream stays open during lookup. Once a target is selected, the serialized I/O queue releases the old reservation before requesting a fresh one. An opening mutex covers cancellation between acquiring a slot and delivering the result to Android. A failed start offers explicit recovery. Only Media3 playback advances Last and the return position in the guide.
+
+## Recent live channels
+
+The first Media3 playing callback queues a write before the next release. Server migration 23 associates a reservation with its media ID. The server checks its session, expiry and enabled live membership. Under the account lock it advances the indexed visit order once per reservation. A repeat report after a clear cannot recreate a visit. Android continues playing if history reporting is unavailable. It has no offline retry queue.
+
+SQLite schema 12 seeds `live_history` from existing watched titles currently classified as live. The table shares the local viewing counter. Reading in visit order avoids sorting the catalog. Clearing live history also removes matching entries from mixed History, preserving later non-live plays of a shared URL. Clearing all local history resets both lists.
+
+Both stores keep one visit per media ID. Browsing reapplies current visibility, category, label, logo and schedule rules. Home takes ten visible rows. Library pages use an exclusive descending visit cursor. Removing the last source deletes its history.
 
 ## Numeric channel selection
 

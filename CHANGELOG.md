@@ -61,3 +61,4 @@
 - Added CH +, CH − and Last during Android live playback in both modes. Switching follows guide filters and saved order, releases the previous playback slot and restores guide focus on exit.
 - Added an Android mini guide for browsing current and next programmes during live playback. Both library modes support filtered channel selection, paging and Back without reopening the stream. Nuvora Server now supports compact guide reads with `nowNext=true`.
 - Added numeric channel selection during Android live playback with remote keys and an on-screen keypad. Standalone and connected lookups use saved personal numbers and respect the current guide filters. Connected mode requires the updated Nuvora Server.
+- Added Recent channels to Android Home and Library in both modes. Search or clear live history without losing favorites or resume points. Connected visits follow the signed-in account.

@@ -10,7 +10,14 @@ Measurements on the Linux x86_64 development host with Node.js 24.22.1 are singl
 | Embedded PGlite | 3.037 s | 2.71 ms | 1,153,972 KiB |
 | PostgreSQL 18.7 | 2.711 s | 2.22 ms | 142,252 KiB |
 
-The same benchmark now requests Home after search. One warmed embedded run took 2.1 ms for ten recent channels and two empty rows. This excludes network and rendering time.
+The library benchmark reserves the last channel, reports a successful start, releases the slot and reads Recent channels and Home. These single measurements use one visit among 100,000 channels. They exclude network and rendering time.
+
+| Store | Report start | Read live history | Read Home |
+| --- | ---: | ---: | ---: |
+| Embedded PGlite | 2.75 ms | 1.85 ms | 3.27 ms |
+| PostgreSQL 18.7 | 2.30 ms | 1.15 ms | 1.85 ms |
+
+The [standalone Android import check](platforms.md) read one recent channel among 100,000 in 0.61 ms under Robolectric. The SQLite query starts with the visit index so a short history avoids scanning and sorting all live channels. Repeat on physical hardware with longer histories and hidden groups.
 
 The benchmark now verifies all 100,000 live entries in an authenticated overview request after the 50 searches. In a separate run, the overview took 251 ms on each store, including the 250 ms minimum CPU sample window. This measures a warm, in-process request. The query scans the library, so larger databases and simultaneous writes need separate testing.
 

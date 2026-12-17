@@ -167,9 +167,49 @@ class TvSmoke : Instrumentation() {
         switchChannels()
         key(KeyEvent.KEYCODE_BACK)
         await("station list restored") { fixture() != null }
+        checkLiveHistory()
+        ui { model.playlists() }
+        await("stations after clearing history") { fixture() != null }
         ui { model.changePlaylist(requireNotNull(fixture()), null, false) }
         await("station fixture removed") {
             (model.screen.value as? Screen.Playlists)?.rows?.size == 1 && fixture() == null
+        }
+    }
+
+    private fun checkLiveHistory() {
+        val expected = listOf("Station 1", "42 · Station 2")
+        ui { model.home() }
+        await("recent channels exclude failed stations and collapse repeats") {
+            (model.screen.value as? Screen.Home)?.shelves?.liveHistory?.take(2)?.map { it.title } == expected &&
+                root.descendants.filterIsInstance<TextView>().any { it.text == activity.getString(R.string.live_history) }
+        }
+        ui {
+            val label = activity.getString(R.string.open_section, activity.getString(R.string.live_history))
+            root.descendants.filterIsInstance<Button>().single { it.contentDescription == label }.performClick()
+        }
+        await("recent channel list focused") {
+            val library = model.screen.value as? Screen.Library ?: return@await false
+            library.filter.kind == "liveHistory" && library.page.items.map { it.title }
+                .filter { "Station " in it } == expected && activity.currentFocus is ListView
+        }
+        ui {
+            root.descendants.filterIsInstance<Button>().single {
+                it.text == activity.getString(R.string.clear_live_history)
+            }.requestFocus()
+        }
+        select(R.string.clear_live_history)
+        await("confirm clearing live history") { !activity.hasWindowFocus() }
+        key(KeyEvent.KEYCODE_BACK)
+        await("cancelling keeps channels") {
+            activity.hasWindowFocus() && (model.screen.value as? Screen.Library)?.page?.items?.isNotEmpty() == true
+        }
+        ui { model.clearLiveHistory(model.screen.value as Screen.Library) }
+        await("cleared live history") {
+            (model.screen.value as? Screen.Library)?.page?.items?.isEmpty() == true
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("home after clearing live history") {
+            (model.screen.value as? Screen.Home)?.shelves?.liveHistory?.isEmpty() == true
         }
     }
 

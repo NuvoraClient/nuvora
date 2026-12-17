@@ -80,7 +80,7 @@ export async function ingest(
   return stats;
 }
 
-// Keep all three shelves on the same database snapshot. Only static SQL fragments
+// Keep all shelves on the same database snapshot. Only static SQL fragments
 // belong here. The owner is always bound separately from the query text.
 export async function home(db: Database, owner: number) {
   const shelf = (condition: string, order: string) => `(
@@ -91,6 +91,7 @@ export async function home(db: Database, owner: number) {
   )`;
   const [result] = await db.query<Record<string, GuideItem[]>>(
     `SELECT ${shelf("AND seconds>0 AND kind IN ('vod','episode')", "progress_updated DESC NULLS LAST,id DESC")} AS "continueWatching",
+            ${shelf("AND kind='live' AND live_watched IS NOT NULL", "live_watched DESC")} AS "liveHistory",
             ${shelf("AND favorite", "id DESC")} AS favorites,
             ${shelf("", "id DESC")} AS recent`,
     [owner],

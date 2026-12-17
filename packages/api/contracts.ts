@@ -28,7 +28,9 @@ export const playbackActivity = z.strictObject({
 export const memberDevice = id.extend({ device: id.shape.id });
 export const filters = z.strictObject({
   playlist: id.shape.id.optional(),
-  kind: z.enum(["live", "vod", "radio", "episode", "favorites", "continue"]).optional(),
+  kind: z
+    .enum(["live", "vod", "radio", "episode", "favorites", "continue", "liveHistory"])
+    .optional(),
   q: z.string().max(120).optional(),
   after: z.int().nonnegative().max(2147483647).optional(),
 });

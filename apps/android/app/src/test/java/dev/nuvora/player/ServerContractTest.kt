@@ -327,6 +327,12 @@ class ServerContractTest {
         assertEquals(rows.first().id, await<Screen.Timeline>(model).position.channel)
         assertEquals(0, slots())
 
+        val confirmed = listOf(rows.first().id, rows[2].id)
+        assertEquals(confirmed, api.home().liveHistory.take(2).map { it.id })
+        assertEquals(confirmed, api.library(Filter("liveHistory", "Station")).items.map { it.id })
+        api.clearLiveHistory()
+        assertTrue(api.home().liveHistory.isEmpty())
+
         // Leave the Main looper paused until the server has granted the pending slot.
         model.play(rows[1])
         for (i in 1..100) {

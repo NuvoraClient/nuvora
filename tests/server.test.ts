@@ -224,7 +224,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     "home bounds each shelf and orders private resume points by accepted writes",
     async () => {
       await api("GET", "home", 401);
-      const empty = { continueWatching: [], favorites: [], recent: [] };
+      const empty = { continueWatching: [], favorites: [], recent: [], liveHistory: [] };
       assert.deepEqual((await api("GET", "home", 200, owner)).json(), empty);
       const read = async () => (await api("GET", "home", 200, second)).json();
       const before = await read();
@@ -1287,6 +1287,69 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     },
   );
 
+  await t.test("only confirmed live starts enter private, clearable channel history", async () => {
+    const history = "library?kind=liveHistory";
+    const read = async (cookie = second, query = "") =>
+      (await api("GET", history + query, 200, cookie)).json();
+    const open = async (path: string) =>
+      `playback/${(await api("POST", `${path}/playback`, 201, client)).json().playbackId}`;
+    const live = (await api("GET", "library?kind=live", 200, client)).json().items;
+    const a = live[0].id;
+    const b = live[1].id;
+    const movie = await open(media);
+    await api("POST", `${movie}/started`, 404, client);
+    await api("DELETE", movie, 204, client);
+    const failed = await open(`media/${a}`);
+    await api("DELETE", failed, 204, client);
+    await api("POST", `${failed}/started`, 404, client);
+    const first = await open(`media/${a}`);
+    await api("POST", `${first}/started`, 404, second);
+    await api("POST", `${first}/started`, 404, owner);
+    assert.deepEqual((await read()).items, []);
+    await api("POST", `${first}/started`, 204, client);
+    const next = await open(`media/${b}`);
+    await api("POST", `${next}/started`, 204, client);
+    await api("POST", `${first}/started`, 204, client);
+    const ids = (rows: { id: number }[]) => rows.map((row) => row.id);
+    assert.deepEqual(ids((await read()).items), [b, a]);
+    await api("DELETE", first, 204, client);
+    const replay = await open(`media/${a}`);
+    await api("POST", `${replay}/started`, 204, client);
+    const shelf = async () => (await api("GET", "home", 200, second)).json().liveHistory;
+    assert.deepEqual(ids(await shelf()), [a, b]);
+    assert.deepEqual((await read(owner)).items, []);
+    await api("DELETE", "live-history", 401);
+    await api("DELETE", "live-history", 204, owner);
+    await api("POST", "guide/hidden", 204, client, { media: a });
+    const [hidden] = (await api("GET", "guide/hidden", 200, client)).json().items;
+    assert.deepEqual(ids(await shelf()), [b]);
+    assert.deepEqual(ids((await read()).items), [b]);
+    await api("DELETE", "live-history", 204, second);
+    await api("POST", `${replay}/started`, 204, client);
+    await api("DELETE", `guide/hidden/${hidden.id}`, 204, client);
+    assert.deepEqual(await shelf(), []);
+    assert.deepEqual((await api("GET", media, 200, client)).json(), { seconds: 10, revision: 1 });
+    await api("DELETE", replay, 204, client);
+    await api("DELETE", next, 204, client);
+    const expired = await open(`media/${b}`);
+    await db.query("UPDATE playbacks SET expires=now()");
+    await api("POST", `${expired}/started`, 404, client);
+    assert.deepEqual((await read()).items, []);
+
+    await db.query(
+      `UPDATE media SET live_watched=id WHERE id IN
+        (SELECT id FROM media WHERE owner=$1 AND visible AND kind='live' ORDER BY id LIMIT 52)`,
+      [user.id],
+    );
+    assert.equal((await shelf()).length, 10);
+    const page = await read();
+    assert.equal(page.items.length, 50);
+    const tail = await read(second, `&after=${page.next}`);
+    assert.equal(tail.next, null);
+    assert.equal(new Set(ids([...page.items, ...tail.items])).size, 52);
+    await api("DELETE", "live-history", 204, client);
+  });
+
   const limitPath = `${policy}/playback-limit`;
   const start = `${media}/playback`;
   await t.test(
@@ -1423,10 +1486,11 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     await api("GET", "me", 401, second);
     assert.equal((await api("GET", "audit", 200, owner)).json().length, 7);
   });
+  const beforeRestart = await auth(credentials);
   await t.test(
     "theme inheritance respects server defaults, explicit choices, locks and resets",
     async () => {
-      const active = await auth(credentials);
+      const active = beforeRestart;
       const defaults = "settings/defaults/appearance";
       const view = "settings/appearance";
       const manage = `${policy}/appearance`;
@@ -1595,10 +1659,29 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   const templates = "appearance-templates";
   const night = { name: "Night", mode: "lock", theme: "oled" };
   const initial = (await api("POST", templates, 201, owner, night)).json();
+  await api("GET", "playlists", 403, beforeRestart);
+  const station = (await api("GET", "library?kind=live", 200, beforeRestart)).json().items[0];
+  const lease = (await api("POST", `media/${station.id}/playback`, 201, beforeRestart)).json();
+  await api("POST", `playback/${lease.playbackId}/started`, 204, beforeRestart);
+  await api("POST", "logout", 204, beforeRestart);
   await app.close();
   const reopened = await connect(join(dir, "database"), url);
   app = await createApp(reopened, { key, code });
   const again = await auth(credentials);
+  await t.test(
+    "members without import rights can revisit and clear channels after restart",
+    async () => {
+      const shelf = async () => (await api("GET", "home", 200, again)).json().liveHistory;
+      assert.equal((await shelf())[0].id, station.id);
+      await api("POST", "guide/hidden", 204, again, { media: station.id, group: station.group });
+      assert.deepEqual(await shelf(), []);
+      const [hidden] = (await api("GET", "guide/hidden", 200, again)).json().items;
+      await api("DELETE", `guide/hidden/${hidden.id}`, 204, again);
+      assert.equal((await shelf())[0].id, station.id);
+      await api("DELETE", "live-history", 204, again);
+      assert.deepEqual(await shelf(), []);
+    },
+  );
   assert.equal((await api("GET", media, 200, again)).json().seconds, 10);
   assert.equal((await api("GET", "me", 200, again)).json().playbackLimit, 1);
   await api("POST", "playlist", 403, again, playlist);

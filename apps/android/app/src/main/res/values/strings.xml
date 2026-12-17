@@ -116,6 +116,11 @@
     <string name="exit_local">Exit library</string>
     <string name="clear_history">Clear history</string>
     <string name="clear_history_prompt">Clear watch history and resume points on this device? Your local titles and favorites will stay.</string>
+    <string name="live_history">Recent channels</string>
+    <string name="live_history_empty">No recent channels to show. Play a live channel to see it here.</string>
+    <string name="clear_live_history">Clear live history</string>
+    <string name="clear_live_local">Clear live history for all playlists on this device, including hidden channels? Your channels, favorites and resume points will stay.</string>
+    <string name="clear_live_account">Clear live history for all playlists on this account across devices, including hidden channels? Your channels, favorites and resume points will stay.</string>
     <string name="history">History</string>
     <string name="local_notice">Choose an authorized M3U file up to 512 MiB. Titles and history stay on this device. Only HTTPS streams are supported. Playing a title contacts its provider.</string>
     <string name="no_local_picker">Install a document picker to choose a playlist on this device.</string>
@@ -359,7 +364,7 @@
     <string name="back">Back</string>
     <string-array name="categories">
         <item>All titles</item><item>Live TV</item><item>Movies</item><item>Episodes</item>
-        <item>Radio</item><item>Favorites</item><item>Continue watching</item>
+        <item>Radio</item><item>Favorites</item><item>Continue watching</item><item>@string/live_history</item>
     </string-array>
     <string-array name="themes"><item>Dark</item><item>Light</item><item>OLED</item></string-array>
     <string name="channel_logo">Channel logo</string>

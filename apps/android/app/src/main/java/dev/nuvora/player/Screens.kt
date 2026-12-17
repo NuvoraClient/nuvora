@@ -20,7 +20,7 @@ import android.widget.TextView
 private enum class Mode { PAIR, LOGIN, DIRECT }
 private const val URL_TYPE = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
 private const val SECRET = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-private val categories = listOf("", "live", "vod", "episode", "radio", "favorites", "continue")
+private val categories = listOf("", "live", "vod", "episode", "radio", "favorites", "continue", "liveHistory")
 private val themes = listOf("dark", "light", "oled")
 
 internal class Screens(
@@ -755,7 +755,14 @@ internal class Screens(
             }
             stack(row().apply {
                 flex(category)
-                flex(button(string(R.string.import_m3u)) {
+                if (filter.kind == "liveHistory") {
+                    flex(button(string(R.string.clear_live_history)) {
+                        AlertDialog.Builder(context)
+                            .setMessage(if (local) R.string.clear_live_local else R.string.clear_live_account)
+                            .setPositiveButton(R.string.clear_live_history) { _, _ -> model.clearLiveHistory(state) }
+                            .setNegativeButton(android.R.string.cancel, null).present()
+                    }, gap = 6)
+                } else flex(button(string(R.string.import_m3u)) {
                     importPlaylist(state.member, state.origin)
                 }, gap = 6)
             })
@@ -776,7 +783,10 @@ internal class Screens(
             }
         }
         val results = column().apply {
-            if (page.items.isEmpty()) flex(text(string(R.string.empty))) else flex(list)
+            if (page.items.isEmpty()) {
+                val empty = filter.kind == "liveHistory" && filter.query.isEmpty() && state.pageNumber == 1
+                flex(text(string(if (empty) R.string.live_history_empty else R.string.empty)))
+            } else flex(list)
             stack(row().apply {
                 if (state.pageNumber > 1) flex(button(string(R.string.previous)) { model.previous() })
                 flex(text(context.getString(R.string.page, state.pageNumber), 14).apply { gravity = Gravity.CENTER })

@@ -96,6 +96,12 @@ Starting from the guide keeps the playlist, group and Favorites filters. Hidden 
 
 If a stream fails, choose **Try again**, **Previous channel** when available, or **Back**. Connected playback releases the current slot before opening the next stream. Another device can take that slot in between.
 
+### Revisit a live channel
+
+**Home → Recent channels** shows the last ten visible channels that started playing. Replaying a channel moves it to the front. Failed starts and browsing the guide leave the list unchanged. Select **See all** to search older visits, or choose **Recent channels** in the Library category menu. Opening that category inside a playlist limits the results to that playlist.
+
+Choose **Clear live history** and confirm to remove all live visits, including hidden channels and other playlists. This keeps favorites and resume points. In standalone mode the change stays on this device. Connected history belongs to your account and updates on other devices when they reload. Upgrade Nuvora Server for connected history. A lost start report can leave a channel out of the list.
+
 ### Tune by channel number
 
 1. In **TV guide**, open a live channel, select **Edit channel** and save a personal number such as `42`.
@@ -220,7 +226,7 @@ Only the local server operator can [transfer ownership](docs/deployment.md#trans
 
 ## Diagnostics
 
-Use [offline addon inspection](docs/providers.md) for manifest and catalog fixtures. Run `node tests/library-benchmark.ts` to benchmark imports, indexed searches and the administrator overview in a temporary embedded database. To compare external PostgreSQL, supply a new, empty, disposable `NUVORA_TEST_DATABASE_URL` for each run. See [measurements](docs/performance.md).
+Use [offline addon inspection](docs/providers.md) for manifest and catalog fixtures. Run `node tests/library-benchmark.ts` to benchmark imports, indexed searches, live history, Home and the administrator overview in a temporary embedded database. To compare external PostgreSQL, supply a new, empty, disposable `NUVORA_TEST_DATABASE_URL` for each run. See [measurements](docs/performance.md).
 
 ## Appearance
 

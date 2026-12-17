@@ -217,6 +217,39 @@ class ScreensTest {
         }
     }
 
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun phoneRecentChannels() = checkRecentChannels(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvRecentChannels() = checkRecentChannels(true)
+
+    private fun checkRecentChannels(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val screens = Screens(activity, LibraryModel(activity.application)) {}
+            val channels = listOf("42 · North Coast", "Studio News", "Nature").mapIndexed { i, title ->
+                Title(i + 1, title, "Local", "live", 0.0, i == 0)
+            }
+            val state = Screen.Library(member, Page(channels, null), Filter("liveHistory"), 1,
+                if (tv) "https://server.invalid" else null)
+            val root = screens.library(state, Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            val main = shadowOf(Looper.getMainLooper())
+            main.idle()
+            assertTrue(root.button("Recent channels").isEnabled)
+            main.idleFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+            capture(root, if (tv) "recent-channels-tv" else "recent-channels-phone")
+            if (tv) assertTrue("Focus was ${activity.currentFocus}", root.descendants.filterIsInstance<ListView>().single().hasFocus())
+            root.button("Clear live history").performClick()
+            main.idle()
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            val message = dialog.findViewById<TextView>(android.R.id.message).text.toString()
+            assertTrue(message.contains(if (tv) "across devices" else "this device"))
+            dialog.cancel()
+            assertTrue(root.button("Recent channels").isShown)
+        }
+    }
+
     private fun checkHome(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

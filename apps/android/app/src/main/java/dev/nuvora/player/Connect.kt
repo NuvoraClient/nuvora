@@ -72,7 +72,7 @@ data class GuideSettings(val revision: Int, val provider: String, val channel: S
                          val ids: GuidePage<String>)
 data class Page(val items: List<Title>, val next: Int?, val previous: Int? = null)
 data class Shelves(val ongoing: List<Title>, val favorites: List<Title>, val recent: List<Title>,
-                   val history: List<Title> = emptyList()) {
+                   val history: List<Title> = emptyList(), val liveHistory: List<Title> = emptyList()) {
     val featured get() = ongoing.firstOrNull() ?: recent.firstOrNull()
 }
 data class Filter(val kind: String = "", val query: String = "", val after: Int = 0,
@@ -201,6 +201,7 @@ interface LibrarySource {
     fun me(): Member
     fun setTheme(theme: String?, device: Boolean = false): Member
     fun home(): Shelves
+    fun clearLiveHistory()
     fun library(filter: Filter): Page
     fun timeline(request: GuideRequest): Page
     fun channelByNumber(request: GuideRequest, number: Int): Title?
@@ -461,7 +462,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     override fun home(): Shelves {
         val json = call("home")
         return Shelves(json.getJSONArray("continueWatching").titles(10),
-            json.getJSONArray("favorites").titles(10), json.getJSONArray("recent").titles(10))
+            json.getJSONArray("favorites").titles(10), json.getJSONArray("recent").titles(10),
+            liveHistory = json.optJSONArray("liveHistory")?.titles(10).orEmpty())
     }
 
     private fun encoded(value: String) = URLEncoder.encode(value, "UTF-8")
@@ -612,7 +614,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         val items = json.getJSONArray("items").titles(50, playlist = filter.playlist)
 
         val next = if (json.isNull("next")) null else json.getInt("next")
-        require(next == null || next > filter.after)
+        require(next == null || if (filter.kind == "liveHistory")
+            next > 0 && (filter.after == 0 || next < filter.after) else next > filter.after)
         return Page(items, next)
     }
 
@@ -632,6 +635,9 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             throw e
         }
     }
+
+    fun liveStarted(id: Int) { call("playback/$id/started", "POST") }
+    override fun clearLiveHistory() { call("live-history", "DELETE") }
 
     fun renewPlayback(id: Int) { call("playback/$id", "PUT") }
     fun releasePlayback(id: Int) { call("playback/$id", "DELETE") }

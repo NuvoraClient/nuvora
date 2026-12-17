@@ -27,7 +27,13 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 // Rebuild the old table because the test engine predates DROP COLUMN.
+internal fun removeLiveHistory(db: SQLiteDatabase) {
+    db.execSQL("DROP TRIGGER delete_live_history")
+    db.execSQL("DROP TABLE live_history")
+}
+
 internal fun removeLogos(db: SQLiteDatabase) {
+    removeLiveHistory(db)
     db.execSQL("DROP TRIGGER delete_channel_logo")
     db.execSQL("DROP TABLE channel_logos")
     val indexes = db.rawQuery("""SELECT sql FROM sqlite_master WHERE tbl_name='playlist_items'
@@ -105,6 +111,47 @@ class LocalLibraryTest {
         repeat(count) {
             appendLine("#EXTINF:30,Movie $it")
             appendLine("https://media.invalid/movie/$it")
+        }
+    }
+
+    @Test fun liveHistoryUpgradesPagesAndClearsHiddenVisitsWithoutChangingMovieProgress() {
+        val stations = (1..52).joinToString("\n") { "#EXTINF:-1,Station $it\nhttps://media.invalid/tv/$it" }
+        library().use { local ->
+            local.importPlaylist("$one\n$stations".byteInputStream(), {}, {})
+            local.played(1)
+            local.save(1, Position(8.5, 0))
+            local.favorite(2, true)
+            local.played(2)
+            removeLiveHistory(local.writableDatabase)
+            local.writableDatabase.version = 11
+        }
+        library().use { local ->
+            assertEquals(2, local.home().liveHistory.single().id)
+            for (id in 3..53) local.played(id, live = true)
+            local.played(2, live = true)
+        }
+        library().use { local ->
+            val filter = Filter("liveHistory")
+            val recent = local.home().liveHistory
+            assertEquals(10, recent.size)
+            assertEquals(listOf(2, 53), recent.take(2).map { it.id })
+            val first = local.library(filter)
+            val last = local.library(filter.copy(after = requireNotNull(first.next)))
+            assertEquals(listOf(2) + (53 downTo 3), (first.items + last.items).map { it.id })
+            assertNull(last.next)
+            assertEquals(2, local.library(filter.copy(query = "Station", playlist = local.playlists().single().id)).items.first().id)
+            local.hideChannel(2, null, null)
+            assertEquals(53, local.home().liveHistory.first().id)
+            local.clearLiveHistory()
+            local.restoreHidden(local.hiddenEntries().items.single().id)
+            assertTrue(local.library(filter).items.isEmpty())
+            assertEquals(2, local.home().favorites.single().id)
+            val movie = local.home().history.single()
+            assertEquals(8.5, movie.seconds, 0.001)
+            assertEquals(movie, local.home().ongoing.single())
+            local.played(3, live = true)
+            local.clearHistory()
+            assertTrue(local.home().liveHistory.isEmpty())
         }
     }
 
@@ -331,7 +378,7 @@ class LocalLibraryTest {
         val moved = listOf(original.last(), original.first(), original[1])
         library().use { local ->
             assertEquals(original, local.playlists())
-            assertEquals(11, local.readableDatabase.version)
+            assertEquals(12, local.readableDatabase.version)
             local.reorderPlaylists(original.map { it.id }, moved.map { it.id })
         }
         library().use { local ->
@@ -560,6 +607,12 @@ class LocalLibraryTest {
             assertEquals(count, local.channelByNumber(filter, 918273)?.id)
             assertNull(local.channelByNumber(filter, 91827))
             println("Three exact number lookups in $count titles took ${(System.nanoTime() - lookup)/1000} us")
+            local.played(count, live = true)
+            val historyStart = System.nanoTime()
+            val history = local.library(Filter("liveHistory"))
+            val duration = (System.nanoTime() - historyStart)/1000
+            assertEquals(count, history.items.single().id)
+            println("One recent channel in $count titles took $duration us")
             val startMove = System.nanoTime()
             val last = local.timeline(filter).items.single()
             val live = GuideRequest(0)
@@ -571,6 +624,7 @@ class LocalLibraryTest {
             assertEquals(count, local.channelByNumber(live, 918273)?.id)
             local.hideChannel(count)
             assertNull(local.channelByNumber(live, 918273))
+            assertTrue(local.library(Filter("liveHistory")).items.isEmpty())
             val hide = System.nanoTime()
             assertTrue(local.timeline(filter).items.isEmpty())
             assertTrue(local.library(Filter("live", "Mountain")).items.isEmpty())
@@ -687,8 +741,23 @@ class LocalLibraryTest {
                 local.favorite(title.id, true)
                 local.played(title.id)
                 local.save(title.id, Position(4.5, 0))
+                local.importPlaylist("https://media.invalid/tv/1".byteInputStream(), {}, {})
+                local.played(local.library(Filter("live")).items.single().id, live = true)
             }
-            model.reload()
+            model.home()
+            assertEquals(1, await<Screen.Home>(model).shelves.liveHistory.size)
+            idle()
+            root.descendants.filterIsInstance<Button>().single {
+                it.contentDescription == "See all Recent channels"
+            }.performClick()
+            assertEquals(1, await<Screen.Library>(model).page.items.size)
+            click("Clear live history")
+            respond(DialogInterface.BUTTON_NEGATIVE)
+            assertEquals(1, await<Screen.Library>(model).page.items.size)
+            click("Clear live history")
+            respond(DialogInterface.BUTTON_POSITIVE)
+            assertTrue(await<Screen.Library>(model).page.items.isEmpty())
+            model.home()
             assertTrue(await<Screen.Home>(model).shelves.history.single().favorite)
             fun clear(button: Int) {
                 click("On device")
@@ -909,6 +978,12 @@ class LocalLibraryTest {
         assertEquals(group, returned.position.custom)
         assertTrue(returned.position.favorites)
         assertFalse(model.hasLast(first))
+        model.home()
+        assertEquals(listOf(34, 26, 24), await<Screen.Home>(model).shelves.liveHistory.map { it.id })
+        model.search("liveHistory", "")
+        val history = await<Screen.Library>(model)
+        model.clearLiveHistory(history)
+        assertTrue(await<Screen.Library>(model).page.items.isEmpty())
     }
 
     @Test fun standaloneDoesNotAuthenticateUploadOrAcceptLatePickerResults() {

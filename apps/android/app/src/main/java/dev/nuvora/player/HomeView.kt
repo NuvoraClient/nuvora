@@ -251,6 +251,7 @@ internal fun homeView(
         },2)
     }
     shelf(R.string.resume_row,"continue",shelves.ongoing)
+    shelf(R.string.live_history,"liveHistory",shelves.liveHistory)
     shelf(R.string.favorites,"favorites",shelves.favorites)
     shelf(R.string.recent,"",shelves.recent)
     shelf(R.string.history,"history",shelves.history)

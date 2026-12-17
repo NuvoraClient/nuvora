@@ -115,8 +115,8 @@ export function registerPlayback(
           throw new Failure(409, "Playback limit reached. Pause another player and try again.");
       }
       const [lease] = await q<{ id: number }>(
-        `INSERT INTO playbacks(device,expires) VALUES($1,${deadline}) RETURNING id`,
-        [device.id],
+        `INSERT INTO playbacks(device,expires,media) VALUES($1,${deadline},$2) RETURNING id`,
+        [device.id, itemId(req)],
       );
       if (!lease) throw Error("Missing playback reservation");
       const address = open(media.address);
@@ -138,6 +138,44 @@ export function registerPlayback(
       };
     });
     return reply.code(201).send(result);
+  });
+
+  app.post("/api/playback/:id/started", { schema: { params } }, async (req, reply) => {
+    const { id } = await current(req);
+    await db.transaction(async (q) => {
+      // Serialize starts and clears per account. A retry must never undo a clear.
+      await q("SELECT id FROM accounts WHERE id=$1 FOR UPDATE", [id]);
+      const [slot] = await q<{ media: number; reported: boolean }>(
+        `SELECT p.media,p.reported FROM playbacks p JOIN sessions s ON s.id=p.device
+         WHERE p.id=$1 AND s.digest=$2 AND s.account=$3 AND p.expires>statement_timestamp()
+         AND s.expires>statement_timestamp() AND s.access_expires>statement_timestamp()
+         AND EXISTS (SELECT 1 FROM playlist_items i JOIN playlists l ON l.id=i.playlist
+           WHERE i.media=p.media AND i.kind='live' AND l.owner=$3 AND l.enabled)
+         FOR UPDATE OF p`,
+        [itemId(req), session(req), id],
+      );
+      if (!slot) throw new Failure(404, "Live playback unavailable");
+      if (slot.reported) return;
+      await q(
+        `UPDATE media SET live_watched=(
+          SELECT coalesce(max(live_watched),0)+1 FROM media WHERE owner=$1 AND live_watched IS NOT NULL
+        ) WHERE owner=$1 AND id=$2 AND visible`,
+        [id, slot.media],
+      );
+      await q("UPDATE playbacks SET reported=true WHERE id=$1", [itemId(req)]);
+    });
+    return reply.code(204).send();
+  });
+
+  app.delete("/api/live-history", async (req, reply) => {
+    const { id } = await current(req);
+    await db.transaction(async (q) => {
+      await q("SELECT id FROM accounts WHERE id=$1 FOR UPDATE", [id]);
+      await q("UPDATE media SET live_watched=NULL WHERE owner=$1 AND live_watched IS NOT NULL", [
+        id,
+      ]);
+    });
+    return reply.code(204).send();
   });
 
   // Refresh rotates the digest but keeps the device ID. Never revive an expired slot.

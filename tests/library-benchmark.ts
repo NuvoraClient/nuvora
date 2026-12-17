@@ -47,10 +47,26 @@ try {
     assert.equal(result.json().items[0].title, `Channel ${number}`);
   }
   samples.sort((a, b) => a - b);
+  const headers = { cookie: `nuvora=${session}`, "x-nuvora": "1" };
+  const slot = await app.inject({ method: "POST", url: `/api/media/${count}/playback`, headers });
+  assert.equal(slot.statusCode, 201);
+  const playback = `/api/playback/${slot.json().playbackId}`;
+  const reportStart = performance.now();
+  const report = await app.inject({ method: "POST", url: `${playback}/started`, headers });
+  const reportMs = performance.now() - reportStart;
+  assert.equal(report.statusCode, 204);
+  assert.equal((await app.inject({ method: "DELETE", url: playback, headers })).statusCode, 204);
+  const historyStart = performance.now();
+  const history = await app.inject({ url: "/api/library?kind=liveHistory", headers });
+  const historyMs = performance.now() - historyStart;
+  assert.equal(history.statusCode, 200);
+  assert.equal(history.json().items.length, 1);
+  assert.equal(history.json().items[0].id, count);
   const homeStart = performance.now();
   const home = await app.inject({ url: "/api/home", headers: { cookie: `nuvora=${session}` } });
   const homeMs = performance.now() - homeStart;
   assert.equal(home.statusCode, 200);
+  assert.equal(home.json().liveHistory[0].id, count);
   assert.equal(home.json().recent.length, 10);
   assert.equal(home.json().recent[0].title, `Channel ${count - 1}`);
   assert.deepEqual(home.json().continueWatching, []);
@@ -63,6 +79,8 @@ try {
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.json().library, { live: count, vod: 0, episode: 0, radio: 0 });
   console.log({
+    reportMs,
+    historyMs,
     homeMs,
     overviewMs,
     count,

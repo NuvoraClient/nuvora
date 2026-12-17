@@ -507,7 +507,8 @@ export async function createApp(
     const limit = window ? 12 : 50;
     // Older guide clients assume monotonically increasing media IDs.
     const ordered = window ? window.ordered === true : kind === "live";
-    const order = ordered ? channelPosition : "id";
+    const history = kind === "liveHistory";
+    const order = history ? "live_watched" : ordered ? channelPosition : "id";
     if (window?.anchor !== undefined) {
       if (!ordered || after) throw new Failure(400, "Use an ordered guide without an after cursor");
       const [row] = await db.query<{ cursor: number }>(
@@ -524,7 +525,7 @@ export async function createApp(
         ? "media"
         : `(
         SELECT m.id,m.owner,m.visible,m.seconds,m.revision,m.favorite,
-               i.title,i.kind,i.category,i.provider,i.duration,m.channel_name,m.channel_number,m.channel_position
+               i.title,i.kind,i.category,i.provider,i.duration,m.channel_name,m.channel_number,m.channel_position,m.live_watched
         FROM playlist_items i JOIN playlists p ON p.id=i.playlist
         JOIN media m ON m.id=i.media AND m.owner=p.owner
         WHERE p.enabled AND p.owner=$1 AND p.id=$${values.push(playlist)}
@@ -532,6 +533,7 @@ export async function createApp(
     let where = `owner=$1 AND visible AND ${shownChannels()}`;
     if (kind === "favorites") where += " AND favorite";
     else if (kind === "continue") where += " AND seconds>0";
+    else if (history) where += " AND kind='live' AND live_watched IS NOT NULL";
     else if (kind) where += ` AND kind=$${values.push(kind)}`;
     if (window?.number !== undefined) where += ` AND channel_number=$${values.push(window.number)}`;
     if (window?.favorites) where += " AND favorite";
@@ -544,16 +546,17 @@ export async function createApp(
           AND to_tsvector('simple',${channelTitle()} || ' ' || category) @@ ${term}))`;
     }
 
-    const rows = await db.query<GuideItem & { channelPosition?: number }>(
+    const seek = history && after ? "live_watched<$2" : `${order}>$2`;
+    const rows = await db.query<GuideItem & { channelPosition?: number; visit?: number }>(
       `SELECT id,${channelTitle()} AS title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration
-         ${ordered ? `,${order} AS "channelPosition"` : ""}
-       FROM ${source} WHERE ${where} AND ${order}>$2 ORDER BY ${order} LIMIT ${limit + 1}`,
+         ${history ? ",live_watched AS visit" : ordered ? `,${order} AS "channelPosition"` : ""}
+       FROM ${source} WHERE ${where} AND ${seek} ORDER BY ${order} ${history ? "DESC" : ""} LIMIT ${limit + 1}`,
       values,
     );
     const items = rows.slice(0, limit);
     await attachGuide(db, owner, items, playlist, window?.start, window?.nowNext);
     const last = items.at(-1);
-    const next = rows.length > limit ? (last?.channelPosition ?? last?.id) : null;
+    const next = rows.length > limit ? (last?.visit ?? last?.channelPosition ?? last?.id) : null;
     if (!window || !after) return { items, next };
     // A search jump can land arbitrarily deep in the guide. Seek back one
     // page with the same filters, without counting or visiting earlier pages.
