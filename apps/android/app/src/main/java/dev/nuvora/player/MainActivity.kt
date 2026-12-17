@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<LibraryModel>()
-    private val screens by lazy { Screens(this, model, ::schedule, ::choosePlaylist) }
+    private val screens by lazy { Screens(this, model, ::schedule, ::chooseSubtitle, ::choosePlaylist) }
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         val entry = model.permissionRequest
         model.permissionRequest = null
@@ -97,6 +97,26 @@ class MainActivity : ComponentActivity() {
         } catch (_: ActivityNotFoundException) {
             model.finishPick(null)
             Toast.makeText(this, if (model.standalone) R.string.no_local_picker else R.string.no_picker, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private val subtitlePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val resolver = application.contentResolver
+        if (uri == null) model.finishSubtitlePick(null)
+        else model.finishSubtitlePick {
+            if (uri.scheme == ContentResolver.SCHEME_CONTENT) resolver.openInputStream(uri) else null
+        }
+    }
+
+    private fun chooseSubtitle(item: Title) {
+        if (!model.startSubtitlePick(item)) return
+        try {
+            // Document providers frequently report SRT as plain text or binary.
+            subtitlePicker.launch(arrayOf("*/*"))
+        } catch (error: RuntimeException) {
+            if (error !is ActivityNotFoundException && error !is SecurityException) throw error
+            model.finishSubtitlePick(null)
+            Toast.makeText(this, R.string.subtitle_no_picker, Toast.LENGTH_LONG).show()
         }
     }
 

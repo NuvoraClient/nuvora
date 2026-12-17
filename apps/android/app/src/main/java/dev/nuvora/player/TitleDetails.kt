@@ -20,6 +20,7 @@ internal fun Design.guideTime(show: Programme, now: Long, includeEnd: Boolean = 
 internal fun titleDetails(
     design: Design, item: Title, model: LibraryModel, close: () -> Unit, selectedTime: Long? = null,
     editGuide: Boolean = false, hide: (() -> Unit)? = null, reminder: Pair<Int, () -> Unit>? = null,
+    chooseSubtitle: ((Title) -> Unit)? = null,
     loadArtwork: suspend (Title, Programme) -> android.graphics.Bitmap? = model::programmeArtwork
 ): ScrollView = with(design) {
     val resume = item.canResume && item.seconds > 0
@@ -109,6 +110,13 @@ internal fun titleDetails(
                 accent),null,null,null)
             compoundDrawablePadding = dp(8)
         })
+        if (item.canResume && chooseSubtitle != null) {
+            val action = if (resume) R.string.resume_with_subtitles else R.string.play_with_subtitles
+            stack(button(context.getString(action)) {
+                close()
+                chooseSubtitle(item)
+            })
+        }
         if (editGuide) stack(button(context.getString(R.string.edit_channel_guide)) {
             close()
             model.editChannelGuide(item)

@@ -124,7 +124,15 @@ These choices stay on this Android device. The local library and signed-out dire
 
 While watching video, open **Tracks**. Select an audio track or subtitle language, or choose **Off** under **Subtitles**. A check mark shows each current choice. On TV, use the D-pad and OK. **Back** closes the menu without changing playback. Captions and Audio Track keys also open the menu when Android forwards them.
 
-The menu lists supported tracks from the stream. Choices stay with the open video through pause and resume when the same tracks remain available. Reopening a title or changing channels uses your saved defaults. External subtitle files are still to come.
+Choices stay with the open video through pause and resume when the same tracks remain available. Reopening a title or changing channels uses your saved defaults.
+
+### Play a movie or episode with a subtitle file
+
+Select a movie or episode in **Library** or a Home row. Choose **Play with subtitle file** or **Resume with subtitle file**, then select a UTF-8 SRT or WebVTT document in the Android file picker. Some TVs have no document picker. Cancelling or choosing an unreadable file leaves you in the library.
+
+The file takes precedence over your subtitle defaults for this viewing, even when the default is **Off**. Open **Tracks** to switch to embedded subtitles, turn them off or select **SRT file** or **WebVTT file** again. Your subtitle size and style still apply.
+
+Nuvora keeps one file in memory while this title is open. It never uploads the file or saves its location. After leaving the player or restarting the app, choose the file again. Files can contain up to 1 MiB and 5,000 timed captions.
 
 ### Adjust subtitle appearance on Android
 

@@ -74,3 +74,4 @@
 - Added audio track and subtitle selection to the Android video player in both library modes. Choices follow the open video through pause and resume.
 - Added Android playback defaults for audio and subtitle languages, forced subtitles and subtitles off. Each account and the local library keep separate choices on this device.
 - Added Android subtitle size and style presets with a preview, Android caption defaults and reset for each library on the device.
+- Android now opens movies and episodes with a user-selected UTF-8 SRT or WebVTT file. The file stays on the device for the current viewing.

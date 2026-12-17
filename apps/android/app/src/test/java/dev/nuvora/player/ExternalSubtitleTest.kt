@@ -1,0 +1,54 @@
+package dev.nuvora.player
+
+import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.TrackSelectionParameters
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class ExternalSubtitleTest {
+    private val srt = "1\r\n00:00:01,250 --> 00:00:02,125\r\nHéllo\r\nworld"
+    private val vtt = "WEBVTT\n\nNOTE example\n\ncue-id\n00:01.250 --> 00:02.125 align:start\n字幕"
+
+    private fun read(bytes: ByteArray) = runBlocking { ExternalSubtitle.read(bytes.inputStream()) }
+
+    @Test fun recognizesUtf8CuesWithoutTrustingFileNamesOrContentTypes() {
+        for (prefix in listOf("", "\uFEFF")) {
+            assertEquals(MimeTypes.APPLICATION_SUBRIP, read((prefix + srt).toByteArray()).format.sampleMimeType)
+            assertEquals(MimeTypes.TEXT_VTT, read((prefix + vtt).toByteArray()).format.sampleMimeType)
+        }
+    }
+
+    @Test fun explicitFileOverridesOffAndKeepsTheAudioLanguageForThisPlayerOnly() {
+        val saved = TrackDefaults("de", TrackDefaults.OFF)
+        val defaults = saved.applyTo(TrackSelectionParameters.DEFAULT)
+        val selection = read(srt.toByteArray()).preferFile(defaults)
+        assertTrue(C.TRACK_TYPE_TEXT in defaults.disabledTrackTypes)
+        assertFalse(C.TRACK_TYPE_TEXT in selection.disabledTrackTypes)
+        assertEquals(listOf("de"), selection.preferredAudioLanguages)
+        assertEquals(listOf("SRT file"), selection.preferredTextLabels)
+    }
+
+    @Test fun rejectsInvalidEncodingMissingTextAndBrokenTimestamps() {
+        for (input in listOf("", "WEBVTT\n\nNOTE only", "1\nwrong\nhello", "WEBVTT\n\nhello",
+                srt.substringBefore("Héllo"), "invalid\n\n" + srt, srt.replace("02,125", "01,125"),
+                vtt.replace("WEBVTT", "WEBVTTBAD"), vtt.replace("02.125", "62.125"), vtt + "\u0000", vtt + "\n\nwrong --> time\ntest")) {
+            assertThrows(Exception::class.java) { read(input.toByteArray()) }
+        }
+        assertThrows(Exception::class.java) { read(srt.toByteArray() + 0xff.toByte()) }
+    }
+
+    @Test fun limitsDocumentBytesBlockLengthAndCueCount() {
+        val oversized = ByteArray(2 * 1024 * 1024).inputStream()
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { ExternalSubtitle.read(oversized) } }
+        assertEquals(1024 * 1024 - 1, oversized.available())
+        assertThrows(IllegalArgumentException::class.java) { read((srt + "x".repeat(8192)).toByteArray()) }
+        assertThrows(IllegalArgumentException::class.java) { read((srt + "\r\n\r\n").repeat(5001).toByteArray()) }
+    }
+}

@@ -2,6 +2,7 @@ package dev.nuvora.player
 
 import android.app.Application
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.TrackSelectionParameters
@@ -99,7 +100,9 @@ sealed interface Screen {
     data class Tuning(val title: Title, val error: Int? = null) : Screen
     class Playing(val stream: Stream, val title: Title?, val restart: Boolean = false,
                   val replay: Replay? = null, var replayPosition: Long = 0,
-                  var tracks: TrackSelectionParameters? = null) : Screen
+                  var tracks: TrackSelectionParameters? = null) : Screen {
+        internal var subtitle: ExternalSubtitle? = null
+    }
 }
 
 // Calls are serialized on the same IO lane as navigation and session changes.
@@ -148,6 +151,8 @@ class LibraryModel @JvmOverloads constructor(
     private var checking = false
     private class Pick(val source: LibrarySource, val target: PlaylistTarget?)
     private var picker: Pick? = null
+    private class SubtitlePick(val source: LibrarySource, val screen: Screen, val item: Title)
+    private var subtitlePicker: SubtitlePick? = null
     private var logoPicker: ChannelLogo? = null
     private var atHome = true
     private var timeline: GuidePosition? = null
@@ -198,6 +203,7 @@ class LibraryModel @JvmOverloads constructor(
         homeOffset = 0
         focusSearch = false
         picker = null
+        subtitlePicker = null
         logoPicker = null
         progress = null
         filter = Filter()
@@ -1689,9 +1695,31 @@ class LibraryModel @JvmOverloads constructor(
         start(item, false, Replay(guide.position.playlist, show))
     }
 
+    internal fun startSubtitlePick(item: Title): Boolean {
+        val visible = state.value
+        if (!item.canResume || subtitlePicker != null) return false
+        val listed = when (visible) {
+            is Screen.Library -> item in visible.page.items
+            is Screen.Home -> with(visible.shelves) {
+                item in ongoing || item in favorites || item in recent || item in history
+            }
+            else -> false
+        }
+        if (!listed) return false
+        subtitlePicker = SubtitlePick(source ?: return false, visible, item)
+        return true
+    }
+
+    internal fun finishSubtitlePick(open: (() -> InputStream?)?) {
+        val pick = subtitlePicker ?: return
+        subtitlePicker = null
+        if (open == null || source !== pick.source || state.value !== pick.screen) return
+        start(pick.item, false, document = open)
+    }
+
     fun reopen(playing: Screen.Playing) {
         if (state.value !== playing) return
-        start(playing.title ?: return, false, playing.replay, playing.replayPosition, playing.tracks)
+        start(playing.title ?: return, false, playing.replay, playing.replayPosition, playing.tracks, playing.subtitle)
     }
 
     fun play(item: Title, restart: Boolean = false) {
@@ -1699,14 +1727,26 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     private fun start(item: Title, restart: Boolean, replay: Replay? = null, offset: Long = 0,
-                      tracks: TrackSelectionParameters? = null) {
+                      tracks: TrackSelectionParameters? = null, subtitle: ExternalSubtitle? = null,
+                      document: (() -> InputStream?)? = null) {
         if (restart && !item.canRestart) return
         val api = source ?: return
         cancelChannelLookup()
         activeStream?.let(::releasePlayback)
         val position = if (replay != null) timeline ?: return else (state.value as? Screen.Timeline)?.position
         val pending = if (item.kind == "live" && replay == null) Screen.Tuning(item) else Screen.OpeningPlayback
+        val previous = state.value
         runAction(pending) {
+            val external = if (document == null) subtitle else try {
+                withContext(Dispatchers.IO) {
+                    requireNotNull(document()).use { ExternalSubtitle.read(it) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(getApplication(), R.string.subtitle_invalid, Toast.LENGTH_LONG).show()
+                return@runAction previous
+            }
             val scope = if (item.kind == "live" || replay != null)
                 position?.request?.copy(start = System.currentTimeMillis() / 1000) else null
             val opened = try {
@@ -1729,7 +1769,7 @@ class LibraryModel @JvmOverloads constructor(
                 return@runAction Screen.Problem(R.string.conflict)
             }
             progress = if (item.canResume) ProgressWriter(stream.position) { api.save(item.id, it) } else null
-            Screen.Playing(stream, selected, restart, replay, offset, tracks)
+            Screen.Playing(stream, selected, restart, replay, offset, tracks).also { it.subtitle = external }
         }
     }
 
@@ -1772,7 +1812,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun resume() {
-        if (picker != null) return
+        if (picker != null || subtitlePicker != null) return
         when (val visible = state.value) {
             is Screen.Playing -> reopen(visible)
             is Screen.Library, is Screen.Home, is Screen.Timeline -> reload()

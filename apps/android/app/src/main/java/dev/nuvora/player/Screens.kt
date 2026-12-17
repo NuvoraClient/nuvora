@@ -27,6 +27,7 @@ internal class Screens(
     private val context: Context,
     private val model: LibraryModel,
     private val schedule: (Reminder) -> Unit = { Reminders.save(context, it) },
+    private val chooseSubtitle: ((Title) -> Unit)? = null,
     private val pick: (PlaylistTarget?) -> Unit
 ) {
     private val ui = Design(context)
@@ -558,7 +559,7 @@ internal class Screens(
     }
 
     private fun titleActions(item: Title, design: Design) {
-        val content = titleDetails(design, item, model, ::dismissDialog)
+        val content = titleDetails(design, item, model, ::dismissDialog, chooseSubtitle = chooseSubtitle)
         AlertDialog.Builder(context).setView(content).present()
         activeDialog?.window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
     }

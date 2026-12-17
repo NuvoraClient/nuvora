@@ -50,10 +50,18 @@ internal class Playback(
         }
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun prepare(item: MediaItem, start: Long) {
+        val subtitle = state.subtitle
+        if (subtitle != null) engine.setMediaSource(subtitle.merge(view.context, item), start)
+        else if (start > 0) engine.setMediaItem(item, start) else engine.setMediaItem(item)
+    }
+
     init {
         if (view is PlayerView) {
             val defaults = model.trackDefaults()
-            engine.trackSelectionParameters = state.tracks ?: defaults.applyTo(engine.trackSelectionParameters)
+            val initial = defaults.applyTo(engine.trackSelectionParameters)
+            engine.trackSelectionParameters = state.tracks ?: state.subtitle?.preferFile(initial) ?: initial
             styleSubtitles(view, defaults.appearance)
         }
         engine.addListener(this)
@@ -65,8 +73,7 @@ internal class Playback(
             state.title.canResume -> (state.stream.position.seconds * 1000).toLong()
             else -> 0L
         }
-        val item = MediaItem.fromUri(state.stream.url)
-        if (start > 0) engine.setMediaItem(item, start) else engine.setMediaItem(item)
+        prepare(MediaItem.fromUri(state.stream.url), start)
         engine.prepare()
         engine.play()
     }

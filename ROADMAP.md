@@ -49,10 +49,12 @@ The [Xtream catalog benchmark](docs/performance.md#android-xtream-catalogs) cove
 
 Phone and TV screens now use the Kotlin adapter. JVM checks cover focus, encrypted session restoration, revocation, conflict handling and paging. Android now streams authorized M3U files through the same endpoint as the browser. JVM tests cover reservation release, pause, replay and seeks after completion. On NVIDIA SHIELD Android TV, Media3 rendered H.264 HLS and MP4 video. The device restored its Keystore-backed session and renewed access after a process restart. The focused lifecycle suite verifies movie resume under a single-slot limit and remote revocation during live playback and while stopped. An HTTPS test covers cancellation during playback startup. Verify physical remote behavior, real provider playback and file import separately.
 
-Android video playback now offers audio and subtitle selection for the current video in both modes. The Shield verifies an AAC track change, embedded timed text, subtitles off, missing tracks, focus restoration and resume. External files, subtitle timing and broader codec coverage remain open.
+Android video playback now offers audio and subtitle selection for the current video in both modes. The Shield verifies an AAC track change, embedded timed text, subtitles off, missing tracks, focus restoration and resume. Subtitle timing and broader codec coverage remain open.
 
 Android now saves preferred audio and subtitle languages, Forced only and Off on each device. Standalone and connected accounts have separate defaults. The focused Shield suite covers restart, reset, forced captions, missing languages and manual overrides.
 
 Android subtitle size and contrast presets now include a preview and reset in both modes. Automatic follows Android captions when available. The focused Shield suite checks rendered text after restart and resume.
 
-Next, support external subtitle files on Android. Start with user-selected UTF-8 SRT and WebVTT for movies and episodes. Verify cancellation, unsupported files, caption styling, pause and resume, and isolation from other titles and accounts.
+Android movies and episodes now support one user-selected UTF-8 SRT or WebVTT file per viewing. The focused Shield suite checks cancellation, malformed input, styled captions, track switching and resume in both modes with synthetic document results. The system picker still needs physical device verification.
+
+Next, add playback speed controls for Android movies and episodes. Keep the choice through pause and resume, restore normal speed on a new title and verify D-pad and touch controls in both modes.

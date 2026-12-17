@@ -462,9 +462,17 @@ Passed 64 repository tests, 150 Android JVM tests and the separate HTTPS contrac
 
 All four phases of `npm run test:tv -- tracks` passed on the Shield. In each mode, injected D-pad input selected 150% and Yellow on black. After process restart, the synthetic MP4 produced 25 rows of yellow pixels in a 640 × 360 rendering of the subtitle layer both before and after pause and resume. Verified cleanup of the temporary APK and forwarding rule. The regular installation was unchanged. Physical phones, tablets, remote buttons, platform accessibility settings on hardware and production streams remain unverified. Appearance controls do not change bitmap or burned-in captions.
 
+## Phase 7 · Android external subtitles
+
+Movie and episode details now offer [Play or Resume with subtitle file](README.md#play-a-movie-or-episode-with-a-subtitle-file) in both library modes. Android checks UTF-8 SRT and WebVTT before opening the stream. One file stays in memory for the current video, including a replacement connected player. Leaving the video discards the selection. No server update, persistent file grant or database migration is required.
+
+Passed 64 repository tests, 158 Android JVM tests and the separate HTTPS contract. The APK built with zero lint errors and ten existing version warnings. Inspected simulated phone, tablet and TV layouts. Tests covered document picker cancellation across an activity stop, invalid input, reading limits, stale results, cancellation during a read, episode progress and default subtitle settings.
+
+All four phases of `npm run test:tv -- tracks` passed on the Shield with synthetic document results and injected D-pad input. Verified focus on the subtitle action and cleanup of the temporary APK and forwarding rule. Both standalone and connected playback rendered SRT and WebVTT captions at 150% in yellow on black before and after pause and resume. Switching to embedded captions, switching back, turning subtitles off and reopening with saved defaults passed. Physical phones and tablets, the system picker on hardware, physical remote buttons, audible output and production streams remain unverified.
+
 ## Resume here
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Add external UTF-8 SRT and WebVTT subtitles for Android movies and episodes through the document picker. Keep files on the device and scoped to the current title. Extend the focused tracks test for selection, cancellation, malformed input, styling and resume in both modes. Verify physical phones, tablets, remote buttons, document picker, audible output and real provider streams separately.
+1. Add playback speed controls for Android movies and episodes. Preserve speed through pause and connected reauthorization, reset on a new title and leave live TV and radio unchanged. Exercise touch layouts and a focused TV test in both modes.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

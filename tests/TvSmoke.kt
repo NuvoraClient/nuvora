@@ -308,6 +308,63 @@ class TvSmoke : Instrumentation() {
             await("Tracks focus restored") { activity.hasWindowFocus() && button().hasFocus() }
         }
         fun caption() = engine?.currentCues?.cues?.any { it.text.toString().startsWith("Test caption ") } == true
+        await("movie list focused") { model.screen.value is Screen.Library && activity.currentFocus is ListView }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("movie details opened") { !activity.hasWindowFocus() }
+        repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        step = "subtitle file action focused"
+        check(requireNotNull(uiAutomation.rootInActiveWindow)
+            .findAccessibilityNodeInfosByText(activity.getString(R.string.play_with_subtitles)).any { it.isFocused })
+        key(KeyEvent.KEYCODE_BACK)
+        await("back from subtitle file action") { activity.hasWindowFocus() && activity.currentFocus is ListView }
+
+        // Supply synthetic document results without opening another app on the TV.
+        fun pick(document: String?) {
+            await("library before subtitle selection") { model.screen.value is Screen.Library }
+            ui {
+                val item = (model.screen.value as Screen.Library).page.items.single { it.title == "Languages" }
+                check(model.startSubtitlePick(item))
+                model.finishSubtitlePick(document?.let { { it.byteInputStream() } })
+            }
+        }
+        pick(null)
+        await("cancelled subtitle leaves library open") { model.screen.value is Screen.Library && engine == null }
+        pick("WEBVTT\n\ninvalid --> timing\nBad cue")
+        await("bad subtitle leaves library open") { model.screen.value is Screen.Library && engine == null }
+        for ((format, timing) in listOf(
+            "SRT" to "1\n00:00:00,000 --> 00:00:44,000",
+            "WebVTT" to "WEBVTT\n\n00:00.000 --> 00:44.000"
+        )) {
+            val label = "External $format"
+            fun external() = engine?.currentCues?.cues?.singleOrNull()?.text.toString() == label
+            pick("$timing\n$label\n")
+            frames("$format video decoded")
+            await("$format overrides preferred embedded text") { external() && engine?.audioFormat?.channelCount == 2 }
+            checkCaptionRendering()
+            val original = ui { requireNotNull(engine) }
+            mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+            await("paused with $format") { !original.playWhenReady }
+            mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+            frames("video resumed with $format")
+            await("$format retained after resume") { external() && (model.standalone || engine !== original) }
+            checkCaptionRendering()
+            open()
+            check(requireNotNull(uiAutomation.rootInActiveWindow)
+                .findAccessibilityNodeInfosByText("$format file").isNotEmpty())
+            // German stereo, Off, embedded English, external file.
+            repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            close()
+            await("embedded text replaces file") { caption() }
+            open()
+            repeat(3) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            close()
+            await("file reselected") { external() }
+            open()
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            close()
+            await("external subtitles off") { engine?.currentTracks?.isTypeSelected(C.TRACK_TYPE_TEXT) == false }
+            key(KeyEvent.KEYCODE_BACK)
+        }
         play("Languages")
         await("preferred German stereo and English timed text") {
             engine?.audioFormat?.channelCount == 2 && caption()

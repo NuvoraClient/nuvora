@@ -260,7 +260,8 @@ class ScreensTest {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
             val model = LibraryModel(activity.application)
-            val screens = Screens(activity, model) {}
+            var picked: Title? = null
+            val screens = Screens(activity, model, chooseSubtitle = { picked = it }) {}
             val items = listOf("Beyond the Horizon", "The Silent City", "Northern Lights",
                 "The Deep", "A very long title ".repeat(20)).mapIndexed { i, name ->
                 Title(i + 1, name, "Cinema", "vod", if (i < 2) 672.0 else 0.0, i == 1, duration = 5400, revision = 1)
@@ -292,7 +293,9 @@ class ScreensTest {
             assertTrue(details.descendants.filterIsInstance<TextView>().any { it.text == "11:12 of 1:30:00" })
             if (tv) assertTrue(details.button("Resume at 11:12").hasFocus())
             capture(details, if (tv) "details-tv" else "details-phone")
-            screens.dismissDialog()
+            details.button("Resume with subtitle file").performClick()
+            assertEquals(items[1], picked)
+            assertFalse(dialog.isShowing)
             val empty = state.copy(member = member.copy(canImport = false),
                 shelves = Shelves(emptyList(),emptyList(),emptyList()))
             val restricted = screens.home(empty, Design(activity, "light")) as ViewGroup
@@ -315,6 +318,26 @@ class ScreensTest {
 
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun tvHomeStartsOnResumeWithSidebarToTheLeft() = checkHome(true)
+
+    @Test @Config(qualifiers="w1024dp-h768dp-land")
+    fun tabletOffersSubtitleFilesForEpisodesAndMoviesOnly() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            for (kind in listOf("episode", "vod", "radio", "live", "replay")) {
+                var picked: Title? = null
+                val item = Title(1, "The Crossing", "Season 2", kind, 0.0, false)
+                val details = titleDetails(Design(activity), item, model, {}, chooseSubtitle = { picked = it })
+                activity.setContentView(details)
+                shadowOf(Looper.getMainLooper()).idle()
+                if (kind == "episode" || kind == "vod") {
+                    if (kind == "episode") capture(details, "details-tablet")
+                    details.button("Play with subtitle file").performClick()
+                    assertEquals(item, picked)
+                } else assertFalse(details.descendants.filterIsInstance<Button>().any { "subtitle file" in it.text })
+            }
+        }
+    }
 
     private fun checkPortal(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->

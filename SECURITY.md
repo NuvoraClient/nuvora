@@ -28,6 +28,10 @@ Nuvora Server stores digests of live and spent refresh tokens. It revokes the af
 
 [Ownership transfer](docs/deployment.md#transfer-ownership) is a local maintenance operation. Stop the server to avoid in-flight privileged requests. Have each party enter their own password privately. Review infrastructure access separately, including shell access, backups and database credentials.
 
+## External subtitles on Android
+
+Choose a trusted UTF-8 SRT or WebVTT document. Android grants temporary access to that document. Nuvora keeps the selected subtitle track in memory for the open video and sends neither the file nor its location to Nuvora Server. A cloud document provider may download the file when you select it. Choose a local document for offline access.
+
 ## Remote playlist links on Android
 
 Use direct HTTPS sources you trust. Android rejects redirects and embedded user info. Keep tokens out of display names. The device fetches the provider document separately from Connect. A dedicated Keystore key protects its URL with AES-GCM, bound to the local library or the server origin and username, plus a changing content handle. Stale links are discarded on the next successful playlist listing. Sign-out alone retains encrypted links for that account on this device.

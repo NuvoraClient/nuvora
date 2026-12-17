@@ -17,6 +17,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import org.robolectric.Robolectric
 import org.robolectric.shadows.ShadowAlertDialog
 import java.util.concurrent.CancellationException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -805,6 +807,125 @@ class LocalLibraryTest {
             model.finishLogoPick { error("stale image opened") }
             assertEquals(saved, await<Screen.Timeline>(model).page.items.single())
         }
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun subtitleActionOpensSystemPickerAndHandlesCancellationAndUnreadableFiles() {
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        library().use { it.importPlaylist(one.byteInputStream(), {}, {}) }
+        Robolectric.buildActivity(MainActivity::class.java).create().use { controller ->
+            val activity = controller.get()
+            ViewModelProvider(activity, viewModelFactory { initializer { model } })[LibraryModel::class.java]
+            controller.start().resume().visible()
+            await<Screen.Welcome>(model)
+            model.openLocal()
+            await<Screen.Home>(model)
+            model.search("vod", "")
+            val library = await<Screen.Library>(model)
+            fun select(): Intent {
+                shadowOf(Looper.getMainLooper()).idle()
+                val root = activity.findViewById<ViewGroup>(android.R.id.content)
+                val list = root.descendants.filterIsInstance<android.widget.ListView>().single()
+                list.performItemClick(list.getChildAt(0), 0, 0)
+                val dialog = ShadowAlertDialog.getLatestAlertDialog()
+                val view = dialog.window!!.decorView as ViewGroup
+                view.descendants.filterIsInstance<Button>().single { it.text == "Play with subtitle file" }.performClick()
+                val intent = shadowOf(activity).nextStartedActivityForResult.intent
+                assertEquals(Intent.ACTION_OPEN_DOCUMENT, intent.action)
+                return intent
+            }
+            val request = select()
+            controller.pause().stop().restart().start().resume()
+            shadowOf(activity).receiveResult(request, Activity.RESULT_CANCELED, Intent())
+            assertSame(library, await<Screen.Library>(model))
+            val uri = Uri.parse("content://fixture/selected.srt")
+            shadowOf(activity.contentResolver).registerInputStream(uri, "invalid".byteInputStream())
+            shadowOf(activity).receiveResult(select(), Activity.RESULT_OK, Intent().setData(uri))
+            assertSame(library, await<Screen.Library>(model))
+            assertEquals(activity.getString(R.string.subtitle_invalid),
+                org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+            assertTrue(activity.contentResolver.persistedUriPermissions.isEmpty())
+        }
+    }
+
+    @Test fun stoppingWhileReadingSubtitlesCancelsPlaybackAndClosesTheStream() {
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        library().use { it.importPlaylist(one.byteInputStream(), {}, {}) }
+        await<Screen.Welcome>(model)
+        model.openLocal()
+        val movie = await<Screen.Home>(model).shelves.recent.single()
+        assertFalse(model.startSubtitlePick(movie.copy(id = 123)))
+        assertTrue(model.startSubtitlePick(movie))
+        val reading = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        model.finishSubtitlePick {
+            object : java.io.ByteArrayInputStream("1\n00:00:00,000 --> 00:00:10,000\nHello".toByteArray()) {
+                override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                    reading.countDown()
+                    resume.await(5, TimeUnit.SECONDS)
+                    return super.read(bytes, offset, length)
+                }
+                override fun close() { closed.countDown() }
+            }
+        }
+        try {
+            await<Screen.OpeningPlayback>(model)
+            assertTrue(reading.await(5, TimeUnit.SECONDS))
+            model.stopPlayer()
+            await<Screen.Home>(model)
+        } finally {
+            resume.countDown()
+        }
+        assertTrue(closed.await(5, TimeUnit.SECONDS))
+        assertEquals(movie, await<Screen.Home>(model).shelves.recent.single())
+        model.exitLocal()
+    }
+
+    @Test fun subtitleResultsStayWithTheOriginalEpisodeAndLibrary() {
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        val entries = "$one\n#EXTINF:60,Episode\nhttps://media.invalid/series/2"
+        library().use {
+            it.importPlaylist(entries.byteInputStream(), {}, {})
+            it.save(2, Position(8.5, 0))
+        }
+        await<Screen.Welcome>(model)
+        model.openLocal()
+        val episode = await<Screen.Home>(model).shelves.ongoing.single()
+        assertEquals("episode", episode.kind)
+        for (kind in listOf("live", "radio", "replay")) {
+            assertFalse(model.startSubtitlePick(episode.copy(kind = kind)))
+        }
+        assertTrue(model.startSubtitlePick(episode))
+        assertFalse(model.startSubtitlePick(episode))
+        var closed = false
+        model.finishSubtitlePick {
+            object : java.io.ByteArrayInputStream("WEBVTT\n\n00:01.000 --> 00:45.000\nHello".toByteArray()) {
+                override fun close() { closed = true; super.close() }
+            }
+        }
+        val playing = await<Screen.Playing>(model)
+        assertTrue(closed)
+        assertEquals(episode.id, playing.title?.id)
+        assertEquals(8.5, playing.stream.position.seconds, 0.0)
+        assertNotNull(playing.subtitle)
+        model.resume()
+        assertSame(playing.subtitle, await<Screen.Playing>(model).subtitle)
+        model.home()
+        assertTrue(model.startSubtitlePick(await<Screen.Home>(model).shelves.ongoing.single()))
+        model.search("vod", "")
+        val movie = await<Screen.Library>(model).page.items.single()
+        model.finishSubtitlePick { error("stale result opened") }
+        model.play(movie)
+        assertNull(await<Screen.Playing>(model).subtitle)
+        model.home()
+        assertTrue(model.startSubtitlePick(await<Screen.Home>(model).shelves.ongoing.single()))
+        model.exitLocal()
+        model.openLocal()
+        val fresh = await<Screen.Home>(model)
+        model.finishSubtitlePick { error("opened file after switching libraries") }
+        assertSame(fresh, model.screen.value)
+        model.exitLocal()
     }
 
     @Test @Config(qualifiers="w375dp-h780dp-port")
