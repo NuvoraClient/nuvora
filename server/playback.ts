@@ -1,26 +1,75 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Account } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
-import type { Database } from "../packages/database/index.ts";
+import type { Database, Query } from "../packages/database/index.ts";
 import { portalReference } from "../packages/iptv/m3u.ts";
 import { Failure } from "./failure.ts";
 import { replayZone } from "./guide.ts";
+import { digest } from "./security.ts";
 import { session } from "./sessions.ts";
 
 const params = contract.schema(contract.id);
 const itemId = (req: FastifyRequest) => contract.id.parse(req.params).id;
 const deadline = "statement_timestamp() + interval '45 seconds'";
 
-export function listDevices(db: Database, account: number, access?: string) {
-  return db.query(
-    `SELECT s.id,s.device,s.name,s.started,s.expires,${access ? "s.digest=$2 AS current," : ""}
+type DeviceRow = {
+  id: number;
+  current?: boolean;
+  name: string | null;
+  activePlaybacks: number;
+  lastPlaybackId: number | null;
+  signOutReview?: string;
+};
+
+export async function listDevices(query: Query, account: number, access?: string) {
+  const rows = await query<DeviceRow>(
+    `SELECT s.id,s.device,s.name,s.started,s.expires,${access ? "s.digest=$2 AND s.access_expires>statement_timestamp() AS current," : ""}
      count(p.id)::int AS "activePlaybacks",max(p.id) AS "lastPlaybackId"
-     FROM sessions s LEFT JOIN playbacks p ON p.device=s.id AND p.expires>now()
-     WHERE s.account=$1 AND s.expires>now()
-     GROUP BY s.id,s.device,s.name,s.started,s.expires,s.digest
+     FROM sessions s LEFT JOIN playbacks p ON p.device=s.id AND p.expires>statement_timestamp()
+     WHERE s.account=$1 AND s.expires>statement_timestamp()
+     GROUP BY s.id,s.device,s.name,s.started,s.expires,s.digest,s.access_expires
      ORDER BY s.started DESC,s.id DESC`,
     access ? [account, access] : [account],
   );
+  if (access) {
+    const self = rows.find((row) => row.current);
+    if (!self) throw new Failure(401, "Sign in to continue");
+    if (rows.length > 1) {
+      // IDs are stable across renewal. A replacement player always has a larger ID.
+      const others = rows
+        .filter((row) => !row.current)
+        .map((row) => [row.id, row.name, row.activePlaybacks, row.lastPlaybackId]);
+      self.signOutReview = digest(JSON.stringify([account, self.id, others]));
+    }
+  }
+  return rows;
+}
+
+export async function signOutOthers(db: Database, account: number, access: string, review: string) {
+  await db.transaction(async (q) => {
+    // Use the sign-in and playback-start lock, then take a fresh snapshot after
+    // any competing sign-in, rename, logout, player release or renewal commits.
+    const [enabled] = await q("SELECT id FROM accounts WHERE id=$1 AND NOT disabled FOR UPDATE", [
+      account,
+    ]);
+    if (!enabled) throw new Failure(401, "Sign in to continue");
+    await q("SELECT id FROM sessions WHERE account=$1 ORDER BY id FOR UPDATE", [account]);
+    await q(
+      `SELECT p.id FROM playbacks p JOIN sessions s ON p.device=s.id
+      WHERE s.account=$1 AND s.digest<>$2 ORDER BY p.id FOR UPDATE OF p`,
+      [account, access],
+    );
+    const rows = await listDevices(q, account, access);
+    if (rows.find((row) => row.current)?.signOutReview !== review)
+      throw new Failure(409, "Devices changed. Review the list again.");
+    const targets = rows.filter((row) => !row.current).map((row) => row.id);
+    // Session foreign keys also remove pairing codes, refresh history and player slots.
+    await q("DELETE FROM sessions WHERE account=$1 AND digest<>$2 AND id=ANY($3::int[])", [
+      account,
+      access,
+      targets,
+    ]);
+  });
 }
 
 async function stopPlayers(

@@ -730,6 +730,37 @@ class ServerContractTest {
         assertTrue(api.playlists().isEmpty())
     }
 
+    private fun checkOtherDevices(restored: LibraryModel, origin: String, store: SessionStore) {
+        fun device() = Connect.login(origin, "viewer", System.getenv().getValue("NUVORA_FIXTURE_PASSWORD"))
+        restored.authenticate { device() }
+        await<Screen.Home>(restored)
+        restored.devices()
+        val initial = await<Screen.Devices>(restored)
+        assertNotNull(initial.review)
+        restored.reviewOthers(initial)
+        val cancelled = await<Screen.Devices>(restored) { it.reviewing }
+        restored.devicesBack()
+        restored.signOutOthers(cancelled)
+        assertEquals(initial, restored.screen.value)
+        restored.reviewOthers(restored.screen.value as Screen.Devices)
+        val stale = await<Screen.Devices>(restored) { it.reviewing }
+        val joined = device()
+        restored.signOutOthers(stale)
+        val changed = await<Screen.Devices>(restored)
+        assertEquals(R.string.devices_changed, changed.notice)
+        assertFalse(changed.reviewing)
+        assertEquals("viewer", joined.me().name)
+        restored.reviewOthers(changed)
+        val confirmed = await<Screen.Devices>(restored) { it.reviewing }
+        restored.signOutOthers(confirmed)
+        val result = await<Screen.Devices>(restored)
+        assertEquals(R.string.others_signed_out, result.notice)
+        assertTrue(result.rows.single().current)
+        assertNull(result.review)
+        assertEquals(401, assertThrows(ServerError::class.java) { joined.me() }.status)
+        assertEquals("viewer", requireNotNull(store.client()).me().name)
+    }
+
     @Test fun connectedClientUsesTheServerContract() {
         val env = System.getenv()
         assumeTrue("Run npm run test:android for a live fixture", env.containsKey("NUVORA_FIXTURE_CERT"))
@@ -1078,6 +1109,8 @@ class ServerContractTest {
             fixture("expire")
             assertThrows(SessionStorageError::class.java) { brokenStore.me() }
             assertEquals(401, assertThrows(ServerError::class.java) { login.me() }.status)
+
+            checkOtherDevices(restored, origin, store)
         }
     }
 }

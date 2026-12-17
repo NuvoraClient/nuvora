@@ -1495,7 +1495,8 @@ class ScreensTest {
             val rows = List(25) { index ->
                 Device(index + 1, "Nuvora Android", index == 0, "2026-12-16T12:15:00.000Z",
                     if (index == 1) 1 else 0, if (index == 1) 9 else null,
-                    if (index == 0) "Living room TV" else null)
+                    if (index == 0) "Living room TV" else if (index == 1) "Kitchen" else null,
+                    if (index == 0) "a".repeat(64) else null)
             }
             val state = Screen.Devices(member, rows)
             val root = screens.devices(state, Design(activity)) as ViewGroup
@@ -1503,6 +1504,9 @@ class ScreensTest {
             val main = shadowOf(Looper.getMainLooper())
             main.idle()
             capture(root, if (tv) "devices-tv" else "devices-phone")
+            assertTrue(root.button("Sign out other devices").isShown)
+            assertNull(state.copy(rows = rows.take(1)).review)
+            assertNull(state.copy(rows = rows.map { it.copy(signOutReview = null) }).review)
             val list = root.descendants.filterIsInstance<ListView>().single()
             assertTrue(list.childCount in 2 until rows.size)
             if (tv) {
@@ -1551,6 +1555,19 @@ class ScreensTest {
                 main.idle()
                 assertEquals(10, refreshed.descendants.filterIsInstance<ListView>().single().selectedItemPosition)
             }
+            val review = screens.devices(state.copy(reviewing = true), Design(activity)) as ViewGroup
+            activity.setContentView(review)
+            main.idle()
+            capture(review, if (tv) "sign-out-tv" else "sign-out-phone")
+            val others = review.descendants.filterIsInstance<ListView>().single()
+            assertTrue(review.descendants.filterIsInstance<TextView>().any { it.text == "Sign out 24 other devices?" })
+            assertEquals(24, others.count)
+            assertEquals(rows[1], others.getItemAtPosition(0))
+            assertNull(others.onItemClickListener)
+            assertTrue(review.descendants.filterIsInstance<TextView>().any { it.text.contains("Kitchen") })
+            assertFalse(review.descendants.filterIsInstance<TextView>().any { it.text.contains("Living room TV") })
+            assertTrue(review.button("Sign out").isShown)
+            if (tv) assertTrue(review.button("Cancel").hasFocus())
         }
     }
 

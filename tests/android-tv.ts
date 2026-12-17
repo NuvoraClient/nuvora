@@ -115,6 +115,11 @@ async function test(port: number, issueCode: () => Promise<string>) {
         radioReady = false;
         denied = 0;
         const focusedAccount = phase.startsWith("connected-");
+        // This phase signs out the fixture issuer and must run last.
+        const before =
+          phase === "connected-devices"
+            ? (await db.query<Checkpoint>("SELECT seconds,revision FROM media WHERE kind='vod'"))[0]
+            : undefined;
         mediaUnavailable = phase === "unavailable";
         const output = await adb(
           "shell",
@@ -152,7 +157,16 @@ async function test(port: number, issueCode: () => Promise<string>) {
         if (phase.startsWith("local") || focusedAccount) {
           if (!focusedAccount)
             assert.equal(apiRequests, 0, "Standalone contacted the account server");
-          assert.deepEqual(progress, { seconds: 0, revision: 0 });
+          assert.deepEqual(progress, before ?? { seconds: 0, revision: 0 });
+          if (phase === "connected-devices") {
+            assert.deepEqual(await db.query("SELECT issuer FROM pairing"), []);
+            assert.deepEqual(
+              await db.query(
+                "SELECT id FROM sessions WHERE account IN (SELECT id FROM accounts WHERE NOT admin)",
+              ),
+              [],
+            );
+          }
           assert.deepEqual(
             await db.query("SELECT id FROM sessions WHERE device LIKE 'Nuvora Android%'"),
             [],

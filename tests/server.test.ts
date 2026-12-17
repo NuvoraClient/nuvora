@@ -34,8 +34,10 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     cookie = "",
     payload?: object | string,
     installation?: string,
+    remoteAddress?: string,
   ) {
     const res = await app.inject({
+      remoteAddress,
       method,
       url: `/api/${path}`,
       headers: {
@@ -2332,6 +2334,96 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     ]);
     assert.deepEqual((await api("GET", `audit?before=${cursor}`, 200, owner)).json(), previous);
   });
+  await t.test(
+    "signing out other devices checks the complete review and preserves the caller",
+    async () => {
+      const path = "devices/sign-out-others";
+      const list = async () => (await api("GET", "devices", 200, again)).json();
+      const snapshot = async () => {
+        const rows = await list();
+        const review = rows.find((row: { current: boolean }) => row.current).signOutReview;
+        assert.match(review, /^[a-f0-9]{64}$/);
+        assert.equal(rows.filter((row: { signOutReview?: string }) => row.signOutReview).length, 1);
+        return { review };
+      };
+      // Keep these synthetic devices on a separate authentication rate-limit bucket.
+      const post = (route: string, status: number, cookie: string, payload?: object) =>
+        api("POST", route, status, cookie, payload, undefined, "192.0.2.41");
+      const join = async () => tokens(await post("login", 200, "", credentials));
+
+      const other = await join();
+      const initial = await snapshot();
+      await post(path, 401, "", initial);
+      await post(path, 400, again, {});
+      await post(path, 400, again, { ...initial, account: user.id });
+      await post(path, 409, owner, initial);
+      await post(path, 409, other.cookie, initial);
+      assert.doesNotMatch(
+        (await api("GET", `${policy}/devices`, 200, owner)).body,
+        /signOutReview/,
+      );
+
+      const otherId = (await api("GET", "devices", 200, other.cookie))
+        .json()
+        .find((row: { current: boolean }) => row.current).id;
+      await api("PUT", `devices/${otherId}/name`, 200, again, { name: "Kitchen" });
+      await post(path, 409, again, initial);
+      const beforeJoin = await snapshot();
+      const guest = await join();
+      await post(path, 409, again, beforeJoin);
+      await api("GET", "me", 200, guest.cookie);
+
+      const currentCode = (await post("pairing", 200, again)).json();
+      const remoteCode = (await post("pairing", 200, other.cookie)).json();
+      const play = async (cookie: string) => (await post(start, 201, cookie)).json().playbackId;
+      const one = await play(other.cookie);
+      const playing = await snapshot();
+      await api("DELETE", `playback/${one}`, 204, other.cookie);
+      const next = await play(other.cookie);
+      await post(path, 409, again, playing);
+      await api("PUT", `playback/${next}`, 204, other.cookie);
+      assert.ok((await post("pairing/status", 200, other.cookie, remoteCode)).json().remaining > 0);
+      const ready = await snapshot();
+      const mine = await play(again);
+      const renewed = tokens(await post("refresh", 204, other.cookie));
+      await post(path, 204, again, ready);
+      assert.equal((await list()).length, 1);
+      assert.equal((await list())[0].signOutReview, undefined);
+      await post(path, 409, again, ready);
+      await api("PUT", `playback/${mine}`, 204, again);
+      await api("DELETE", `playback/${mine}`, 204, again);
+      assert.ok((await post("pairing/status", 200, again, currentCode)).json().remaining > 0);
+      await post("pairing/redeem", 401, "", remoteCode);
+      for (const device of [renewed, guest]) {
+        await api("GET", "me", 401, device.cookie);
+        await post("refresh", 401, device.cookie);
+      }
+      assert.deepEqual(await reopened.query("SELECT id FROM playbacks WHERE id=$1", [next]), []);
+      assert.deepEqual(
+        await reopened.query("SELECT device FROM used_refresh WHERE device=$1", [otherId]),
+        [],
+      );
+      await api("GET", "me", 200, owner);
+
+      // Either ordering is valid. A sign-in absent from the review must always survive.
+      const target = await join();
+      const race = await snapshot();
+      const [newSession, result] = await Promise.all([
+        join(),
+        app.inject({
+          method: "POST",
+          url: `/api/${path}`,
+          headers: { "x-nuvora": "1", cookie: again },
+          payload: race,
+        }),
+      ]);
+      assert.ok([204, 409].includes(result.statusCode));
+      await api("GET", "me", 200, newSession.cookie);
+      await api("GET", "me", result.statusCode === 204 ? 401 : 200, target.cookie);
+      await post(path, 204, again, await snapshot());
+    },
+  );
+
   await t.test(
     "password reset reauthenticates the owner and revokes devices and pairing codes",
     async () => {

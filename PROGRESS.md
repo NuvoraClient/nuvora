@@ -422,10 +422,17 @@ Passed 63 repository tests, 47 PostgreSQL checks, 139 Android JVM tests, the sep
 
 Only `npm run test:tv -- catalog` and its connected subset ran on the Shield. Both modes played synthetic HLS through a 10,000-channel refresh, kept the same Media3 player and returned to the renamed favorite. The hardware test uses a background writer. The final connected check also verified that no temporary uploads remained. Full-size hardware memory, rendering, broad searches, real providers and physical phones and tablets remain unverified.
 
+## Phase 2 · Reviewed sign-out of other devices
+
+Connected Android now shows **Devices → Sign out other devices** when the current account has other active sessions and the server provides a review value. The review excludes the current device. Back and Cancel dismiss it. The [server endpoint](docs/api.md) checks the authenticated account and session, the other session IDs, their names and active playback counts and latest player IDs. A stale review changes nothing. A successful confirmation invalidates the other sessions, their unused pairing codes and playback reservations. Configuration transfer restrictions are unchanged.
+
+Passed 64 repository tests, 48 PostgreSQL checks, 139 Android JVM tests and the separate HTTPS contract. Verified concurrent login, replacement playback, cross-account rejection, renewal and cleanup. The debug APK built and lint reported zero errors and ten existing version warnings. Inspected simulated phone and TV layouts with 24 other sessions. Physical phones and tablets remain unverified.
+
+Only `npm run test:tv -- devices` ran on the Shield. The focused check used disposable sessions and verified D-pad cancellation, a new pairing during review, rejection of the stale action and successful sign-out after review. The Shield kept its session until explicit logout. Verified cleanup, the installed debug APK hash and a 1,258 ms cold launch.
+
 ## Resume here
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
-2. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.
-3. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+1. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.
+2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

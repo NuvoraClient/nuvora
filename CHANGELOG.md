@@ -69,3 +69,4 @@
 - Added Xtream catch-up to the Android guide in both modes. Refresh live playlists to see eligible broadcasts. Replay rechecks expiry and playback limits. Connected libraries require server migration 25.
 - Added Xtream radio browsing and refresh in both Android modes. The station player supports pause and retry. Refresh existing Xtream live playlists to recognize marked stations.
 - Fixed Android timeouts publishing large playlists, discarded interrupted uploads and reduced unchanged media writes during refresh. Added an Xtream catalog benchmark and a focused Shield playback check.
+- Added reviewed sign-out of other devices to connected Android. Nuvora Server rejects stale reviews. Signing out releases playback slots and invalidates unused pairing codes.

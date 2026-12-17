@@ -26,7 +26,7 @@ import {
 import { registerHiddenChannels, shownChannels } from "./hidden-channels.ts";
 import { home, ingest } from "./library.ts";
 import { overviewReader } from "./overview.ts";
-import { listDevices, registerPlayback } from "./playback.ts";
+import { listDevices, registerPlayback, signOutOthers } from "./playback.ts";
 import { limitedPlaylist, registerPlaylists } from "./playlists.ts";
 import { digest, hash, matches, token, vault } from "./security.ts";
 import { session, sessions } from "./sessions.ts";
@@ -238,8 +238,19 @@ export async function createApp(
   );
   app.get("/api/devices", async (req) => {
     const user = await current(req);
-    return listDevices(db, user.id, session(req));
+    return listDevices(db.query, user.id, session(req));
   });
+
+  app.post(
+    "/api/devices/sign-out-others",
+    { schema: body(contract.signOutOthers) },
+    async (req, reply) => {
+      const user = await current(req);
+      const { review } = contract.signOutOthers.parse(req.body);
+      await signOutOthers(db, user.id, session(req), review);
+      return reply.code(204).send();
+    },
+  );
 
   app.put(
     "/api/devices/:id/name",
@@ -295,7 +306,7 @@ export async function createApp(
     const id = itemId(req);
     if (!(await db.query("SELECT id FROM accounts WHERE id=$1 AND NOT admin", [id])).length)
       throw new Failure(404, "User not found");
-    return listDevices(db, id);
+    return listDevices(db.query, id);
   });
 
   app.delete(

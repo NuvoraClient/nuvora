@@ -47,6 +47,8 @@ On a signed-in phone or TV, use **Devices → Pair a device**. Check the manual 
 
 On a connected Android phone and TV, open **Devices** from the library. Navigate to a second device with active playback. Confirm that cancelling leaves playback running. Change the selected device’s playback from another client, then confirm **Stop playback** and check for the refreshed list and restored focus. Review the new count, stop its players and verify the other device stays signed in. Choose **Sign out** for that device and verify it loses access. Use Back to return to the same library filter.
 
+On connected Android, open **Devices → Sign out other devices** with two or more sessions. Verify the review excludes this device, lists every other session and starts on **Cancel** on TV. Try Back and reopen. Sign in elsewhere before confirming and verify the refreshed list requires another review. Confirm again and check that only this device remains. A server without the review field must offer only the existing individual actions.
+
 ### Android TV hardware test
 
 Use `npm run test:tv` to list suites without contacting a device. For each milestone, choose the smallest relevant suite. Add a focused case when needed. Reserve `all` for explicit regression runs.
@@ -61,6 +63,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `devices` | Cancel review, pair during review, reject stale sign-out and preserve the current session | Connected |
 | `catalog` | Cancel a 10,000-channel Xtream refresh and play a favorite through the retry | Both |
 | `radio` | Xtream radio selection, import, search, retry, AAC decoding, pause, resume and refresh | Both |
 | `catchup` | Xtream archive availability, replay, pause, resume and guide focus | Both |
@@ -72,6 +75,8 @@ npm run test:tv -- guide-refresh connected
 | `all` | Full regression including refresh, pairing, playback failure and restart checks | Both |
 
 Append `standalone` or `connected` to limit a run. The older `NUVORA_TV_SUITE=standalone` and `NUVORA_TV_SUITE=connected` settings still select that mode and run its regression checks if no feature is specified. Unset the variable to restore the default help screen. Each run uses a fresh test application.
+
+Use `npm run test:tv -- devices` for the connected device review. It pairs a second synthetic Android session while the review is open, reserves playback and issues a code. The test verifies both survive a stale confirmation and that the server removes both after a fresh confirmation. In `all`, this runs last because it signs out the fixture account that issued the pairing codes.
 
 Use `npm run test:tv -- catalog` to check background replacement with synthetic HLS. The test cancels halfway through a refresh, plays the original favorite, verifies that the same player advances during and after a second refresh, then checks the updated title and stable ID. For full-size imports, see the [workstation benchmark](performance.md#android-xtream-catalogs).
 

@@ -85,8 +85,11 @@ sealed interface Screen {
     ) : Screen
     class Connecting(val back: Screen) : Screen
     data class Devices(
-        val member: Member, val rows: List<Device>, val notice: Int? = null, val focusId: Int? = null
-    ) : Screen
+        val member: Member, val rows: List<Device>, val notice: Int? = null, val focusId: Int? = null,
+        val reviewing: Boolean = false
+    ) : Screen {
+        val review = rows.singleOrNull { it.current }?.signOutReview?.takeIf { rows.size > 1 }
+    }
     data object CheckingCode : Screen
     class ConfirmPair(val origin: String, val username: String, val code: String) : Screen
     class Issuing(val previous: Devices) : Screen
@@ -1392,7 +1395,7 @@ class LibraryModel @JvmOverloads constructor(
     fun issueCode() {
         val api = client ?: return
         val previous = when (val visible = state.value) {
-            is Screen.Devices -> visible
+            is Screen.Devices -> visible.takeUnless { it.reviewing } ?: return
             is Screen.Pairing -> visible.previous
             else -> return
         }
@@ -1429,6 +1432,25 @@ class LibraryModel @JvmOverloads constructor(
 
     fun devices() = loadDevices()
 
+    fun devicesBack() {
+        val shown = state.value as? Screen.Devices ?: return
+        if (shown.reviewing) state.value = shown.copy(reviewing = false) else reload()
+    }
+
+    fun reviewOthers(shown: Screen.Devices) {
+        if (state.value !== shown || shown.reviewing || shown.review == null) return
+        state.value = shown.copy(reviewing = true, notice = null, focusId = null)
+    }
+
+    fun signOutOthers(shown: Screen.Devices) {
+        if (state.value !== shown || !shown.reviewing) return
+        val review = shown.review ?: return
+        loadDevices { api ->
+            api.signOutOthers(review)
+            R.string.others_signed_out
+        }
+    }
+
     fun changeDevice(device: Device, action: DeviceAction) = loadDevices(device) { api ->
         api.changeDevice(device, action)
         if (action == DeviceAction.STOP) R.string.slots_released else R.string.device_revoked
@@ -1441,7 +1463,10 @@ class LibraryModel @JvmOverloads constructor(
 
     private fun loadDevices(device: Device? = null, change: ((Connect) -> Int)? = null) {
         val api = client ?: return
-        if (device != null && (state.value as? Screen.Devices)?.rows?.contains(device) != true) return
+        if (device != null) {
+            val shown = state.value as? Screen.Devices ?: return
+            if (shown.reviewing || device !in shown.rows) return
+        }
 
         val member = when (val visible = state.value) {
             is Screen.Library -> visible.member

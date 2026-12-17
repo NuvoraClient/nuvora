@@ -16,9 +16,9 @@ internal fun Device.label(context: android.content.Context): String {
 
 internal fun deviceList(
     design: Design, state: Screen.Devices, back: () -> Unit,
-    refresh: () -> Unit, pair: () -> Unit, select: (Device) -> Unit
+    refresh: () -> Unit, pair: () -> Unit, review: () -> Unit, confirm: () -> Unit, select: (Device) -> Unit
 ): View = with(design) {
-    val rows = state.rows
+    val rows = if (state.reviewing) state.rows.filterNot { it.current } else state.rows
     val list = ListView(context).apply {
         divider = Color.TRANSPARENT.toDrawable()
         dividerHeight = dp(8)
@@ -48,27 +48,41 @@ internal fun deviceList(
                 return row
             }
         }
-        setOnItemClickListener { _, _, index, _ -> select(rows[index]) }
+        if (!state.reviewing) setOnItemClickListener { _, _, index, _ -> select(rows[index]) }
     }
     column().apply {
-        stack(row().apply {
-            addView(button(context.getString(R.string.back), click = back))
-            flex(text(context.getString(R.string.devices), 22, true), gap = 12)
-            addView(button(context.getString(R.string.refresh), click = refresh))
-        }, 0)
-        stack(row().apply {
-            flex(text(context.getString(R.string.devices_for, state.member.name)))
-            addView(button(context.getString(R.string.issue_code), true, pair))
-        }, 4)
-        state.notice?.let { notice ->
-            stack(text(context.getString(notice)).apply {
-                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        if (state.reviewing) {
+            stack(text(context.resources.getQuantityString(R.plurals.review_others, rows.size, rows.size), 22, true), 0)
+            stack(text(context.getString(R.string.others_consequences, state.member.name), 15), 0)
+            val cancel = button(context.getString(android.R.string.cancel), click = back)
+            stack(row().apply {
+                flex(cancel)
+                flex(button(context.getString(R.string.logout), click = confirm), gap = 12)
             }, 4)
+            if (tv) cancel.post { cancel.requestFocus() }
+        } else {
+            stack(row().apply {
+                addView(button(context.getString(R.string.back), click = back))
+                flex(text(context.getString(R.string.devices), 22, true), gap = 12)
+                addView(button(context.getString(R.string.refresh), click = refresh))
+            }, 0)
+            stack(row().apply {
+                flex(text(context.getString(R.string.devices_for, state.member.name)))
+                addView(button(context.getString(R.string.issue_code), true, pair))
+            }, 4)
+            state.notice?.let { notice ->
+                stack(text(context.getString(notice)).apply {
+                    accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                }, 4)
+            }
+            if (state.review != null) {
+                stack(button(context.getString(R.string.sign_out_others), click = review), 6)
+            }
         }
         if (rows.isEmpty()) flex(text(context.getString(R.string.no_devices)))
         else {
             flex(list, gap = 8)
-            if (tv || state.focusId != null) list.post {
+            if (!state.reviewing && (tv || state.focusId != null)) list.post {
                 val index = rows.indexOfFirst { it.id == state.focusId }.coerceAtLeast(0)
                 if (tv) {
                     if (list.isInTouchMode) list.requestFocusFromTouch() else list.requestFocus()

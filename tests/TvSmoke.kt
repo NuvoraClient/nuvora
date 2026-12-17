@@ -108,9 +108,12 @@ class TvSmoke : Instrumentation() {
             ui { model.confirmPair(model.screen.value as Screen.ConfirmPair) }
         } else ui { model.openLocal() }
         await("library ready") { model.screen.value is Screen.Home && model.standalone != connected }
-        ui { model.playlists() }
-        await("sources ready") { model.screen.value is Screen.Playlists }
+        if (phase != "connected-devices") {
+            ui { model.playlists() }
+            await("sources ready") { model.screen.value is Screen.Playlists }
+        }
         when (phase.substringAfter('-')) {
+            "devices" -> signOutOthers(origin)
             "radio" -> radio(origin)
             "catchup" -> catchup(origin)
             "artwork" -> artwork(origin)
@@ -1206,6 +1209,49 @@ class TvSmoke : Instrumentation() {
         }
     }
 
+    private fun signOutOthers(origin: String) {
+        val current = Connect(requireNotNull(SessionStore(targetContext).restore()))
+        fun devices() = model.screen.value as? Screen.Devices
+        fun review(count: Int) {
+            await("device list focused") { activity.currentFocus is ListView }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            select(R.string.sign_out_others)
+            await("review excludes this device and defaults to Cancel") {
+                val heading = activity.resources.getQuantityString(R.plurals.review_others, count, count)
+                devices()?.reviewing == true && root.descendants.filterIsInstance<TextView>().any { it.text == heading } &&
+                    (activity.currentFocus as? Button)?.text == activity.getString(android.R.string.cancel) &&
+                    root.descendants.filterIsInstance<ListView>().singleOrNull()?.count == count
+            }
+        }
+        fun confirm() {
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            select(R.string.logout)
+        }
+        ui { model.devices() }
+        review(1)
+        key(KeyEvent.KEYCODE_BACK)
+        await("Back keeps both devices signed in") { devices()?.reviewing == false && devices()?.rows?.size == 2 }
+        review(1)
+        val remote = Connect.pair(origin, current.issueCode(), username = "viewer")
+        val media = remote.library(Filter("vod")).items.single()
+        val slot = requireNotNull(remote.stream(media.id).playbackId)
+        val code = remote.issueCode()
+        confirm()
+        await("new sign-in forces another review") {
+            devices()?.notice == R.string.devices_changed && devices()?.rows?.size == 3
+        }
+        remote.renewPlayback(slot)
+        check(remote.remaining(code) > 0)
+        review(2)
+        confirm()
+        await("only the current device remains") {
+            devices()?.notice == R.string.others_signed_out && devices()?.rows?.singleOrNull()?.current == true &&
+                root.descendants.filterIsInstance<Button>().none { it.text == activity.getString(R.string.sign_out_others) }
+        }
+        check(current.me().name == "viewer")
+        check((runCatching { remote.me() }.exceptionOrNull() as? ServerError)?.status == 401)
+    }
+
     private fun verifySessionActions() {
         ui { model.devices() }
         await("device list after token rotation") {
@@ -1231,7 +1277,7 @@ class TvSmoke : Instrumentation() {
                 "local", "local-restore" -> local(phase == "local-restore")
                 "pair" -> pair()
                 "local-guide", "local-xtream", "local-live", "connected-live",
-                "local-catalog", "connected-catalog",
+                "local-catalog", "connected-catalog", "connected-devices",
                 "local-radio", "connected-radio",
                 "local-catchup", "connected-catchup",
                 "local-artwork", "connected-artwork", "local-guide-refresh", "connected-guide-refresh" -> focused(phase)

@@ -21,6 +21,7 @@ export const id = z.strictObject({ id: z.int().positive().max(2147483647) });
 export const audit = z.strictObject({ before: id.shape.id.optional() });
 export const limit = z.strictObject({ deviceLimit: id.shape.id.nullable() });
 export const playbackLimit = z.strictObject({ playbackLimit: id.shape.id.nullable() });
+export const signOutOthers = z.strictObject({ review: z.string().regex(/^[a-f0-9]{64}$/) });
 export const playbackActivity = z.strictObject({
   activePlaybacks: id.shape.id,
   lastPlaybackId: id.shape.id,

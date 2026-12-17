@@ -5,11 +5,18 @@ import { tvPhases } from "./tv-suites.ts";
 test("TV checks require an explicit selection and reject invalid combinations", () => {
   assert.deepEqual(tvPhases([]), []);
   assert.deepEqual(tvPhases(["list"], "connected"), []);
-  for (const args of [["typo"], ["live", "typo"], ["live", "all", "extra"], ["guide", "connected"]])
+  for (const args of [
+    ["typo"],
+    ["live", "typo"],
+    ["live", "all", "extra"],
+    ["guide", "connected"],
+    ["devices", "standalone"],
+  ])
     assert.throws(() => tvPhases(args), /Usage/);
 });
 
 test("focused TV checks skip unrelated setup, playback and restart phases", () => {
+  assert.deepEqual(tvPhases(["devices"]), ["connected-devices"]);
   assert.deepEqual(tvPhases(["catalog"]), ["local-catalog", "connected-catalog"]);
   assert.deepEqual(tvPhases(["catalog", "connected"]), ["connected-catalog"]);
   assert.deepEqual(tvPhases(["radio"]), ["local-radio", "connected-radio"]);
@@ -43,6 +50,7 @@ test("explicit regression runs preserve playback checkpoint dependencies in each
     "pair",
     "unavailable",
     "restore",
+    "connected-devices",
   ];
   assert.deepEqual(tvPhases([], "standalone"), local);
   assert.deepEqual(tvPhases(["all", "connected"]), connected);

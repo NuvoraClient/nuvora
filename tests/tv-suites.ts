@@ -1,4 +1,5 @@
 export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
+  devices        Review, cancel and confirm sign-out of other devices (connected)
   catalog        Xtream cancellation, favorites and playback during refresh
   radio          Xtream radio import, audio playback, retry and refresh
   catchup        Replay an archived Xtream programme and return to the guide
@@ -19,6 +20,9 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
   switch (suite) {
     case "list":
       return [];
+    case "devices":
+      if (!connected) throw new Error(tvHelp);
+      return ["connected-devices"];
     case "guide":
     case "xtream":
       if (!local) throw new Error(tvHelp);
@@ -53,6 +57,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "pair",
               "unavailable",
               "restore",
+              "connected-devices",
             ]
           : []),
       ];

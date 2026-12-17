@@ -188,6 +188,13 @@
     <string name="revoke_prompt">Sign out device #%1$d? Playback will stop and any unused pairing code from that device will expire.</string>
     <string name="slots_released">Playback slots released. The device remains signed in.</string>
     <string name="device_revoked">Device signed out.</string>
+    <string name="sign_out_others">Sign out other devices</string>
+    <plurals name="review_others">
+        <item quantity="one">Sign out %1$d other device?</item>
+        <item quantity="other">Sign out %1$d other devices?</item>
+    </plurals>
+    <string name="others_consequences">You’ll stay signed in as %1$s here. On the devices below, unused pairing codes will expire and playback will stop at the next server check.</string>
+    <string name="others_signed_out">The reviewed devices were signed out. You’re still signed in here.</string>
     <string name="devices_changed">Activity changed. Review the refreshed device list and try again.</string>
     <string name="no_devices">No signed-in devices found.</string>
     <string name="managed_playback_limit">Playback limit set by administrator · %1$d</string>

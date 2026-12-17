@@ -40,6 +40,10 @@ Keep the device ID stable across rotation. Migration 4 separates access expiry f
 
 Each listed device is one unexpired session. Owners can inspect regular members’ sessions and revoke a single session. The delete checks the member, session and non-administrator role together. It commits with an audit event. Pairing and token history cascade on deletion. Persistent device preferences survive revocation.
 
+For reviewed sign-out, the caller’s device row carries a digest of account ID, current session ID and the ordered list of other session IDs, names, active player counts and latest active player IDs. A replacement player changes the latest ID even when the count stays constant. Token rotation leaves the session ID unchanged. The digest checks freshness. The authenticated request supplies identity and authority.
+
+The server takes the same account lock as login, pairing redemption and playback start. It locks session rows and the other devices’ reservations before rebuilding the list in a fresh statement, checking access expiry again. A mismatch aborts the transaction. Only the reviewed IDs on this account can be deleted. A sign-in waiting on that lock survives the operation. Current-session pairing, playback and renewal remain available. No configuration transfer permission changes.
+
 Migration 10 stores an optional name on each session. The account can rename any of its unexpired sessions. The Dashboard shows names read-only for member accounts. Session renewal preserves the name. A new sign-in starts unnamed, even on a known installation. Names and user agents are display metadata. Authorization, revocation and audit events use the server-issued ID.
 
 Migration 7 adds a nullable positive session limit for regular members. Login and pairing lock the account with `FOR UPDATE`, count active sessions in a subsequent statement at READ COMMITTED and insert the new session before releasing the lock. A pairing code is consumed in that transaction, so reaching the limit leaves the code usable until it expires. Existing sessions can renew at capacity. Session identity comes from the server. An installation ID has no bearing on the limit.
