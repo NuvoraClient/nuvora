@@ -250,6 +250,8 @@ In a browser or the connected Android library, open **Devices** and choose **Ref
 
 Set **Playback limit** and choose **Save playback** to limit simultaneous players separately from sign-ins. Each tab counts. Pausing, closing or ending playback frees the slot. After a lost connection, allow up to 45 seconds before retrying. Lowering a limit affects new starts. Leave it blank for unlimited playback. **Overview** shows the number of active players, including streams still opening or buffering.
 
+On Android, switching away while a title is opening cancels the request. Select the title again when you return. Switching away during connected movie playback saves your position and frees the slot. Returning requests a new slot. If another device signed you out, sign in again to continue.
+
 Upgrade connected clients with the server. Older clients that read stream addresses directly from the media details endpoint need the new [playback API](docs/api.md#connected-playback).
 
 Browser and Android sessions automatically renew access for up to 12 hours from sign-in. Sign in again when prompted. On shared devices use **Sign out** before leaving. See [session renewal](docs/api.md#session-renewal).

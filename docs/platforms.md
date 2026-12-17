@@ -63,6 +63,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `lifecycle` | Release and resume a movie, revoke while stopped and during live playback | Connected |
 | `devices` | Cancel review, pair during review, reject stale sign-out and preserve the current session | Connected |
 | `catalog` | Cancel a 10,000-channel Xtream refresh and play a favorite through the retry | Both |
 | `radio` | Xtream radio selection, import, search, retry, AAC decoding, pause, resume and refresh | Both |
@@ -75,6 +76,8 @@ npm run test:tv -- guide-refresh connected
 | `all` | Full regression including refresh, pairing, playback failure and restart checks | Both |
 
 Append `standalone` or `connected` to limit a run. The older `NUVORA_TV_SUITE=standalone` and `NUVORA_TV_SUITE=connected` settings still select that mode and run its regression checks if no feature is specified. Unset the variable to restore the default help screen. Each run uses a fresh test application.
+
+Use `npm run test:tv -- lifecycle` to exercise real Android stop and start callbacks with a second activity inside the disposable APK. The check verifies that a movie releases its only slot, resumes with a new reservation and saves progress. A second session signs the player out while stopped and again during live HLS after a new pairing. Both cases must clear the stored login, detach the player and display the expiry message.
 
 Use `npm run test:tv -- devices` for the connected device review. It pairs a second synthetic Android session while the review is open, reserves playback and issues a code. The test verifies both survive a stale confirmation and that the server removes both after a fresh confirmation. In `all`, this runs last because it signs out the fixture account that issued the pairing codes.
 

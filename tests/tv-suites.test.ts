@@ -11,11 +11,13 @@ test("TV checks require an explicit selection and reject invalid combinations", 
     ["live", "all", "extra"],
     ["guide", "connected"],
     ["devices", "standalone"],
+    ["lifecycle", "standalone"],
   ])
     assert.throws(() => tvPhases(args), /Usage/);
 });
 
 test("focused TV checks skip unrelated setup, playback and restart phases", () => {
+  assert.deepEqual(tvPhases(["lifecycle"]), ["connected-lifecycle"]);
   assert.deepEqual(tvPhases(["devices"]), ["connected-devices"]);
   assert.deepEqual(tvPhases(["catalog"]), ["local-catalog", "connected-catalog"]);
   assert.deepEqual(tvPhases(["catalog", "connected"]), ["connected-catalog"]);
@@ -50,6 +52,7 @@ test("explicit regression runs preserve playback checkpoint dependencies in each
     "pair",
     "unavailable",
     "restore",
+    "connected-lifecycle",
     "connected-devices",
   ];
   assert.deepEqual(tvPhases([], "standalone"), local);

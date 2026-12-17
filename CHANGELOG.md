@@ -70,3 +70,4 @@
 - Added Xtream radio browsing and refresh in both Android modes. The station player supports pause and retry. Refresh existing Xtream live playlists to recognize marked stations.
 - Fixed Android timeouts publishing large playlists, discarded interrupted uploads and reduced unchanged media writes during refresh. Added an Xtream catalog benchmark and a focused Shield playback check.
 - Added reviewed sign-out of other devices to connected Android. Nuvora Server rejects stale reviews. Signing out releases playback slots and invalidates unused pairing codes.
+- Fixed Android holding a playback slot when switching away during startup. Added a focused Shield check for movie resume and remote sign-out while stopped or playing live TV.

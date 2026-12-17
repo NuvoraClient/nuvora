@@ -60,6 +60,8 @@ The browser serializes starts and releases within a tab. Android uses its existi
 
 Android monitors both playback intent and actual playback using [Media3 player events](https://developer.android.com/media/media3/exoplayer/listening-to-player-events). A pause, end or error closes the reservation. Subsequent play or seek events on that engine trigger one new server-authorized start. Temporary buffering keeps the reservation.
 
+Android distinguishes a pending playback request from other loading screens. Back or an activity stop cancels the pending start and restores the previous browsing context. The opening mutex covers release of a late reservation before another start can proceed. Stopping an active player saves eligible progress and detaches Media3. Returning to a connected title requests fresh authorization before creating a player.
+
 The device list exposes a count and the latest active reservation ID. A remote stop locks the selected session and compares both values with the deleted rows. The account lock serializes new starts, so a replacement always has a larger ID. A mismatch rolls back the deletion. Administrator stops commit with an audit event. The session and its pairing code remain valid.
 
 ## Playback adapters

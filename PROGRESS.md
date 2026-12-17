@@ -430,9 +430,17 @@ Passed 64 repository tests, 48 PostgreSQL checks, 139 Android JVM tests and the 
 
 Only `npm run test:tv -- devices` ran on the Shield. The focused check used disposable sessions and verified D-pad cancellation, a new pairing during review, rejection of the stale action and successful sign-out after review. The Shield kept its session until explicit logout. Verified cleanup, the installed debug APK hash and a 1,258 ms cold launch.
 
+## Phase 7 · Playback across Android app switches
+
+The Android HTTPS contract reproduced a late reservation reaching the player after the activity stopped. Android now distinguishes pending playback from other loading screens. Back or stopping during startup cancels the request, releases any late reservation and restores browsing. The regression test holds the main thread until the server grants a slot and verifies the library returns with zero active slots.
+
+Only `npm run test:tv -- lifecycle` ran on the Shield. With a one-player limit, the synthetic MP4 released its slot and resumed at 1.497 seconds with a new reservation. Remote sign-out while stopped returned to sign-in. After pairing again, remote sign-out during HLS playback was detected in 8,517 ms. Both paths cleared the stored login, detached Media3 and cleared the screen-on flag. Another app switch preserved sign-out. The test uses an opaque activity in the disposable APK.
+
+Passed 64 repository tests, 139 Android JVM tests and the separate HTTPS contract. The APK built with zero lint errors and ten existing version warnings. Verified test package and forwarding cleanup, the installed debug APK hash and a 1,253 ms cold launch. Hardware coverage used synthetic streams and one Shield.
+
 ## Resume here
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.
+1. Add Android audio track and subtitle selection in standalone and connected playback. Use a focused multitrack TV fixture to check switching, missing tracks, subtitles off and remote focus. Verify physical phones, tablets, remote buttons, document picker, audible output and real provider streams separately.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

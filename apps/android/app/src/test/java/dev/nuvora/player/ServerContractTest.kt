@@ -929,6 +929,16 @@ class ServerContractTest {
             await<Screen.Library>(model)
             fixture("playback-limit")
             assertEquals(1, paired.me().playbackLimit)
+            // Leave Main paused until the server has reserved the slot. Stop before
+            // the pending result can reach the player, as during an app switch.
+            model.play(item)
+            fun slots() = paired.devices().single { it.current }.activePlaybacks
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (slots() == 0 && System.nanoTime() < deadline) Thread.sleep(25)
+            assertEquals(1, slots())
+            assertEquals(Screen.OpeningPlayback, model.screen.value)
+            model.stopPlayer()
+            await<Screen.Library>(model) { slots() == 0 }
             model.play(item)
             val initial = await<Screen.Playing>(model).stream
             assertEquals("https://media.invalid/51.webm", initial.url)

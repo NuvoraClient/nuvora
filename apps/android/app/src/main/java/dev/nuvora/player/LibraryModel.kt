@@ -94,6 +94,7 @@ sealed interface Screen {
     class ConfirmPair(val origin: String, val username: String, val code: String) : Screen
     class Issuing(val previous: Devices) : Screen
     class Pairing(val previous: Devices, val origin: String, val code: String, val deadline: Long) : Screen
+    data object OpeningPlayback : Screen
     data class Tuning(val title: Title, val error: Int? = null) : Screen
     class Playing(val stream: Stream, val title: Title?, val restart: Boolean = false,
                   val replay: Replay? = null, var replayPosition: Long = 0) : Screen
@@ -1511,8 +1512,12 @@ class LibraryModel @JvmOverloads constructor(
     internal fun stopPlayer() {
         cancelChannelLookup()
         activeStream?.let(::releasePlayback)
-        val tuning = state.value as? Screen.Tuning
-        if (tuning != null && tuning.error == null) reload()
+        // Cancel only pending starts. openStream releases a slot granted before cancellation.
+        when (val visible = state.value) {
+            Screen.OpeningPlayback -> reload()
+            is Screen.Tuning -> if (visible.error == null) reload()
+            else -> Unit
+        }
     }
 
     internal fun hasLast(item: Title) = channels.lastFrom(item.id) != null
@@ -1691,7 +1696,7 @@ class LibraryModel @JvmOverloads constructor(
         cancelChannelLookup()
         activeStream?.let(::releasePlayback)
         val position = if (replay != null) timeline ?: return else (state.value as? Screen.Timeline)?.position
-        val pending = if (item.kind == "live" && replay == null) Screen.Tuning(item) else Screen.Working
+        val pending = if (item.kind == "live" && replay == null) Screen.Tuning(item) else Screen.OpeningPlayback
         runAction(pending) {
             val scope = if (item.kind == "live" || replay != null)
                 position?.request?.copy(start = System.currentTimeMillis() / 1000) else null

@@ -62,6 +62,10 @@ async function build(cert: string) {
       )
       .replace('android:exported="true"', 'android:exported="false"')
       .replace(
+        "</application>",
+        '<activity android:name="dev.nuvora.player.TvCover" android:exported="false"/></application>',
+      )
+      .replace(
         "</manifest>",
         `<instrumentation android:name="dev.nuvora.player.TvSmoke" android:targetPackage="${pkg}"/></manifest>`,
       ),
@@ -115,9 +119,8 @@ async function test(port: number, issueCode: () => Promise<string>) {
         radioReady = false;
         denied = 0;
         const focusedAccount = phase.startsWith("connected-");
-        // This phase signs out the fixture issuer and must run last.
         const before =
-          phase === "connected-devices"
+          phase === "connected-devices" || phase === "connected-lifecycle"
             ? (await db.query<Checkpoint>("SELECT seconds,revision FROM media WHERE kind='vod'"))[0]
             : undefined;
         mediaUnavailable = phase === "unavailable";
@@ -157,7 +160,11 @@ async function test(port: number, issueCode: () => Promise<string>) {
         if (phase.startsWith("local") || focusedAccount) {
           if (!focusedAccount)
             assert.equal(apiRequests, 0, "Standalone contacted the account server");
-          assert.deepEqual(progress, before ?? { seconds: 0, revision: 0 });
+          if (phase === "connected-lifecycle") {
+            assert.ok(
+              before && progress && progress.seconds > 0 && progress.revision > before.revision,
+            );
+          } else assert.deepEqual(progress, before ?? { seconds: 0, revision: 0 });
           if (phase === "connected-devices") {
             assert.deepEqual(await db.query("SELECT issuer FROM pairing"), []);
             assert.deepEqual(

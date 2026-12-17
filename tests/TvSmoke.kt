@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.ViewGroup
+import android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ListView
@@ -14,11 +15,14 @@ import android.widget.TextView
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.descendants
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
 // Compiled only in the temporary, self-instrumenting TV test package.
+class TvCover : Activity()
+
 class TvSmoke : Instrumentation() {
     private lateinit var args: Bundle
     private lateinit var activity: MainActivity
@@ -97,17 +101,25 @@ class TvSmoke : Instrumentation() {
         }
     }
 
+    private fun pairAccount(origin: String, code: String) {
+        ui { model.previewPair(origin, code) }
+        await("pairing review") { model.screen.value is Screen.ConfirmPair }
+        ui { model.confirmPair(model.screen.value as Screen.ConfirmPair) }
+        await("paired library ready") { model.screen.value is Screen.Home && !model.standalone }
+    }
+
     // Start just the requested feature with a fresh library or a disposable paired account.
     private fun focused(phase: String) {
         val connected = phase.startsWith("connected-")
         val origin = "https://127.0.0.1:${args.getString("port")}"
         await("welcome") { model.screen.value is Screen.Welcome && activity.hasWindowFocus() }
-        if (connected) {
-            ui { model.previewPair(origin, requireNotNull(args.getString("code"))) }
-            await("pairing review") { model.screen.value is Screen.ConfirmPair }
-            ui { model.confirmPair(model.screen.value as Screen.ConfirmPair) }
-        } else ui { model.openLocal() }
-        await("library ready") { model.screen.value is Screen.Home && model.standalone != connected }
+        if (connected) pairAccount(origin, requireNotNull(args.getString("code")))
+        else {
+            ui { model.openLocal() }
+            await("local library ready") { model.screen.value is Screen.Home && model.standalone }
+        }
+        if (phase == "connected-lifecycle") return playbackLifecycle(origin)
+
         if (phase != "connected-devices") {
             ui { model.playlists() }
             await("sources ready") { model.screen.value is Screen.Playlists }
@@ -1209,6 +1221,89 @@ class TvSmoke : Instrumentation() {
         }
     }
 
+    // An opaque, test-only activity triggers Android's actual stop/start callbacks.
+    private fun background(whileStopped: () -> Unit) {
+        val cover = startActivitySync(Intent(targetContext, TvCover::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            await("stopped activity detached player and cleared screen lock") {
+                cover.hasWindowFocus() && activity.lifecycle.currentState == Lifecycle.State.CREATED &&
+                    engine == null && activity.window.attributes.flags and FLAG_KEEP_SCREEN_ON == 0
+            }
+            whileStopped()
+        } finally {
+            ui { cover.finish() }
+        }
+        await("returned to foreground") {
+            activity.lifecycle.currentState == Lifecycle.State.RESUMED && activity.hasWindowFocus()
+        }
+    }
+
+    private fun playbackLifecycle(origin: String) {
+        val store = SessionStore(targetContext)
+        fun current() = Connect(requireNotNull(store.restore()))
+        fun sessionId() = current().devices().single { it.current }.id
+        val remote = Connect.pair(origin, current().issueCode(), username = "viewer")
+        fun device(id: Int) = remote.devices().single { it.id == id }
+        fun released(id: Int) {
+            step = "waiting for playback release"
+            val deadline = SystemClock.elapsedRealtime() + 5000
+            while (device(id).activePlaybacks != 0) {
+                check(SystemClock.elapsedRealtime() < deadline)
+                SystemClock.sleep(100)
+            }
+        }
+        fun revoke(id: Int) {
+            remote.changeDevice(device(id), DeviceAction.REVOKE)
+            check(remote.devices().none { it.id == id })
+        }
+        fun expired(label: String) {
+            await(label) {
+                (model.screen.value as? Screen.Welcome)?.message == R.string.expired &&
+                    root.descendants.filterIsInstance<TextView>().any { it.text == activity.getString(R.string.expired) } &&
+                    engine == null && activity.window.attributes.flags and FLAG_KEEP_SCREEN_ON == 0
+            }
+            check(store.restore() == null)
+        }
+        try {
+            val first = sessionId()
+            fun movie() = remote.library(Filter("vod")).items.single()
+            val title = movie()
+            ui { model.play(title) }
+            frames("movie playing before app switch")
+            val initial = requireNotNull(device(first).lastPlaybackId)
+            background { released(first) }
+            frames("movie resumed after app switch")
+            val stream = (model.screen.value as Screen.Playing).stream
+            val slot = device(first)
+            check(slot.activePlaybacks == 1 && slot.lastPlaybackId == stream.playbackId && stream.playbackId != initial)
+            check(stream.position.seconds > title.seconds && stream.position.revision > requireNotNull(title.revision))
+            results.appendLine("Fresh slot at ${stream.position.seconds} seconds")
+            background {
+                released(first)
+                check(movie().seconds > stream.position.seconds)
+                revoke(first)
+            }
+            expired("revoked while stopped, returned to sign-in")
+
+            pairAccount(origin, remote.issueCode())
+            val second = sessionId()
+            val live = remote.library(Filter("live")).items.single()
+            ui { model.play(live) }
+            frames("live HLS playing after pairing again")
+            check(device(second).activePlaybacks == 1)
+            val start = SystemClock.elapsedRealtime()
+            revoke(second)
+            // Let the regular foreground renewal discover revocation without app input.
+            expired("revoked during live playback, returned to sign-in")
+            results.appendLine("Live revocation detected in ${SystemClock.elapsedRealtime() - start} ms")
+            background {}
+            expired("another app switch kept the player signed out")
+        } finally {
+            remote.logout()
+        }
+    }
+
     private fun signOutOthers(origin: String) {
         val current = Connect(requireNotNull(SessionStore(targetContext).restore()))
         fun devices() = model.screen.value as? Screen.Devices
@@ -1277,7 +1372,7 @@ class TvSmoke : Instrumentation() {
                 "local", "local-restore" -> local(phase == "local-restore")
                 "pair" -> pair()
                 "local-guide", "local-xtream", "local-live", "connected-live",
-                "local-catalog", "connected-catalog", "connected-devices",
+                "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
                 "local-radio", "connected-radio",
                 "local-catchup", "connected-catchup",
                 "local-artwork", "connected-artwork", "local-guide-refresh", "connected-guide-refresh" -> focused(phase)

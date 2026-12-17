@@ -60,7 +60,8 @@ class MainActivity : ComponentActivity() {
 
     private fun openPending(state: Screen) {
         val action = intent?.action?.takeIf { it.startsWith(Reminders.OPEN) } ?: return
-        if (state === Screen.Working || state is Screen.Importing || state is Screen.Connecting) return
+        if (state === Screen.Working || state === Screen.OpeningPlayback ||
+            state is Screen.Importing || state is Screen.Connecting) return
         intent.action = null
         model.openReminder(action.removePrefix(Reminders.OPEN))
     }
@@ -149,7 +150,7 @@ class MainActivity : ComponentActivity() {
                 return@addCallback
             }
             when (model.screen.value) {
-                is Screen.Playing, is Screen.Tuning -> leavePlayer()
+                is Screen.Playing, is Screen.Tuning, Screen.OpeningPlayback -> leavePlayer()
                 is Screen.Pairing, is Screen.Issuing -> model.hideCode()
                 is Screen.ConfirmPair, Screen.CheckingCode -> model.dismissReview()
                 is Screen.Importing -> model.cancelImport()
@@ -316,7 +317,8 @@ class MainActivity : ComponentActivity() {
             is Screen.Importing -> screens.importStatus(null, state.committed, state.named, state.guide)
             is Screen.Imported -> screens.importStatus(state.result)
             is Screen.Pairing -> pairingView(design, state, model)
-            Screen.CheckingCode, is Screen.Issuing, Screen.Working -> design.text(getString(R.string.working)).apply { gravity = Gravity.CENTER }
+            Screen.CheckingCode, is Screen.Issuing, Screen.Working, Screen.OpeningPlayback ->
+                design.text(getString(R.string.working)).apply { gravity = Gravity.CENTER }
         }
         val gutter = if (state is Screen.Playing || state is Screen.Home) 0 else design.dp(if (design.tv) 32 else 16)
         root.addView(content, FrameLayout.LayoutParams(MATCH, MATCH).apply {
