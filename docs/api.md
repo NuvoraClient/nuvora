@@ -88,7 +88,7 @@ Migration 13 groups previous media under **Imported files**. The existing `POST 
 
 These routes require the current member's import permission. The server never fetches a supplied playlist URL.
 
-- `GET /playlists` returns the member's lists with `id`, `name`, `enabled`, `revision`, `entries` and an opaque content `handle`. Refresh rotates the handle.
+- `GET /playlists` returns the member's lists with `id`, `name`, `enabled`, `revision`, `entries`, `radioOnly` and an opaque content `handle`. Refresh rotates the handle. `radioOnly` is true when every entry is a station. Treat an absent flag from an older server as false. Browse stations with `GET /library?kind=radio` and use the standard playback reservation. Skip live start reporting and progress updates.
 - Stream an M3U as `text/plain` to `POST /playlist-uploads` for `processed`, `skipped` and a private, single-use `upload` token. Publish only after successfully reading the entire source. Uploads expire after 30 minutes. The next upload removes expired staging data.
 - Android stages portal channels separately at `POST /portal-uploads` with the same permission, size cap and publication flow. Each entry requires a title, group, guide ID and `nuvora-portal:<32 lowercase hex characters>:<numeric channel ID>`. Direct URLs are rejected here. Normal playlist imports cannot introduce portal references.
 - Send `{ "name": "News", "upload": "…" }` to `POST /playlists` to create a list. Use a display name of up to 48 characters.

@@ -23,6 +23,7 @@ import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -327,11 +328,19 @@ class MainActivity : ComponentActivity() {
         val status = text(getString(R.string.loading)).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        val video = Playback(this@MainActivity, state, model) { message ->
+        val video = Playback(design, state, model) { message ->
             status.visibility = if (message == null) View.GONE else View.VISIBLE
             if (message != null) status.setText(message)
         }
         playback = video
+        if (video.view !is PlayerView) return@with column().apply {
+            val bar = row().apply {
+                addView(button(context.getString(R.string.back), click = ::leavePlayer))
+                flex(text(context.getString(R.string.radio), 18, true), gap = 12)
+            }
+            addView(bar)
+            flex(video.view)
+        }
         val header = playerHeader(design, state.title, state.title?.let(model::hasLast) == true,
             ::leavePlayer, model::switchChannel, { miniGuide?.show() }, { channelPad?.show() },
             { channelInfo?.show() })

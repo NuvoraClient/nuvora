@@ -144,6 +144,12 @@ The adapter uses the [Xtream-compatible player endpoints](https://xtreamcode.cod
 
 One live or movie category or series season becomes a named playlist. The adapter validates identifiers and extensions and streams generated M3U entries directly into the local transaction or connected upload. It ignores alternate hosts and direct links from the response. The first media route identifies the content type even when credentials contain words like `series`. Live entries use the EPG channel ID when available. The encrypted refresh record includes the account and selection, with a separate authenticated prefix for Xtream data.
 
+## Xtream radio
+
+Opening Radio scans the live stream response incrementally on the import worker. Android keeps up to 10,000 distinct station category IDs for paging during that provider connection. It skips unrelated fields and checks cancellation per record. Selection and manual refresh read the chosen category, check the station flags again and pass only matching entries to the existing playlist transaction. A full live category import keeps both types. The encrypted selection stores the catalog kind.
+
+SQLite and Nuvora Server derive `radioOnly` from playlist memberships so guide actions follow replacements and mixed lists. No migration is required. The station player uses Media3 audio focus, disables video selection and shares the normal reservation lifecycle. A station has no TV controls, channel visit or resume checkpoint.
+
 ## Xtream catch-up
 
 SQLite schema 14 and server migration 25 store archive retention and the provider time zone on each playlist item. The grid receives only the day count alongside the listing. Android checks the corrected start and stop against the clock. Opening replay rechecks active filters and resolves the preferred enabled source, current XMLTV assignment and exact broadcast again. A missing or expired programme returns to the guide.

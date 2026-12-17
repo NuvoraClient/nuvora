@@ -5,7 +5,7 @@
 | Browser | Chrome on Linux decoded synthetic WebM and segmented H.264 HLS, with 375 and 1280 pixel views | Safari, Firefox, real live streams, mobile devices, advanced codec and subtitle matrix |
 | Desktop | Linux CLI played generated WebM headlessly via mpv | Windowed UX, installers, Windows and macOS |
 | Android | Debug APK, lint, Robolectric phone and TV layouts, HTTPS server test | Phone, Google TV, other Android TV and Fire TV devices |
-| NVIDIA SHIELD Android TV | Android 11, ADB D-pad, pairing, Keystore, H.264 HLS and MP4 video, pause and resume | Physical remote, system file picker, app switching, audio and live-edge streams |
+| NVIDIA SHIELD Android TV | Android 11, ADB D-pad, pairing, Keystore, H.264 HLS and MP4 video, silent AAC HLS decoding, pause and resume | Physical remote, system file picker, app switching, audible output and live-edge streams |
 | Apple | SwiftUI and AVPlayer sources plus XcodeGen targets | Xcode builds, signing, iPhone, iPad and Apple TV tests |
 | Server | Linux x86_64 API tests on PGlite and PostgreSQL 18.7 | ARM64, power-loss recovery and representative NAS load |
 
@@ -61,6 +61,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `radio` | Xtream radio selection, import, search, retry, AAC decoding, pause, resume and refresh | Both |
 | `catchup` | Xtream archive availability, replay, pause, resume and guide focus | Both |
 | `artwork` | XMLTV images, rejected redirects, focus and credential isolation | Both |
 | `guide-refresh` | Turn a page during playlist replacement, refresh XMLTV, keep video playing, restore focus and reject a hidden station | Both |
@@ -70,6 +71,8 @@ npm run test:tv -- guide-refresh connected
 | `all` | Full regression including refresh, pairing, playback failure and restart checks | Both |
 
 Append `standalone` or `connected` to limit a run. The older `NUVORA_TV_SUITE=standalone` and `NUVORA_TV_SUITE=connected` settings still select that mode and run its regression checks if no feature is specified. Unset the variable to restore the default help screen. Each run uses a fresh test application.
+
+Use `npm run test:tv -- radio` to exercise a synthetic mixed category and silent AAC over HLS. The station starts offline. The fixture enables the stream once the retry control has focus. Verify decoding and playback position before and after pause. Check sound, audio focus interruptions and live-edge behavior separately with an authorized station.
 
 Run `npm run test:tv -- catchup` on Android 10 or newer. A synthetic Xtream channel and XMLTV guide exercise past programme selection, explicit replay, HLS decoding, pause, resume and focus after Back. The fixture checks the encoded path, duration and time, and rejects account credentials. On touch devices also verify the replay action is absent for live and expired listings.
 

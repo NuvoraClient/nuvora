@@ -1,20 +1,27 @@
 package dev.nuvora.player
 
-import android.content.Context
+import android.view.View
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
-class Playback(
-    context: Context,
+internal class Playback(
+    design: Design,
     private val state: Screen.Playing,
     private val model: LibraryModel,
     private val status: (Int?) -> Unit,
 ) : Player.Listener {
-    private val engine = ExoPlayer.Builder(context).build()
-    val view = PlayerView(context).also { it.player = engine }
+    private val engine = ExoPlayer.Builder(design.context).build()
+    val view: View = if (state.title?.kind == "radio") {
+        engine.setAudioAttributes(AudioAttributes.DEFAULT, true)
+        engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+        RadioView(design, state.title, engine) { model.reopen(state) }
+    } else PlayerView(design.context).also { it.player = engine }
     private var pendingRestart = state.restart
     private var ready = false
     private var recorded = false
@@ -111,7 +118,8 @@ class Playback(
             engine.removeListener(it)
             it.close()
         }
-        view.player = null
+        if (view is RadioView) engine.removeListener(view)
+        if (view is PlayerView) view.player = null
         engine.release()
     }
 }

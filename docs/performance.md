@@ -25,6 +25,10 @@ The embedded measurement includes the database process memory. The external meas
 
 Section 24 targets local search below 100 ms. Measure concurrent refresh, general text queries, guide navigation, startup and playback on representative hardware before claiming that target.
 
+## Xtream radio discovery
+
+From `apps/android`, run `NUVORA_LOCAL_BENCH=1 ./gradlew :app:testDebugUnitTest --tests '*LocalLibraryTest.radioDiscoveryStreamsLargeCatalogAndHonorsCancellation' --rerun-tasks`. Read the output in `app/build/test-results/testDebugUnitTest`. A Robolectric run identified seven radio categories in 100,000 synthetic live entries in 201 ms. This includes generating and parsing JSON. It excludes network time, category name lookup and database writes. Regular tests use 1,000 entries and also check cancellation, invalid input and a TV channel named Radio.
+
 ## Multi-day guide
 
 Run `node tests/guide-benchmark.ts` with `NUVORA_TEST_DATABASE_URL` pointing to an empty disposable PostgreSQL database. The test imports 4,000 channels and generates 2,016,000 half-hour programmes covering 10½ days. It makes 50 authenticated in-process requests at different channel and time offsets and verifies 12 channels and six programmes per channel on each page.

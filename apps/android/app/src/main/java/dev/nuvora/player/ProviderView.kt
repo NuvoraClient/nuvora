@@ -35,6 +35,7 @@ internal fun providerView(
                 val title = row.getChildAt(0) as TextView
                 val symbol = when (item.kind) {
                     Catalog.LIVE -> R.drawable.ic_live
+                    Catalog.RADIO -> R.drawable.ic_radio
                     Catalog.MOVIES -> R.drawable.ic_movie
                     else -> R.drawable.ic_episode
                 }
@@ -66,6 +67,7 @@ internal fun providerView(
         }, 0)
         val subtitle = state.notice ?: when {
             current == null -> R.string.provider_connected
+            current.kind == Catalog.RADIO -> R.string.radio_import
             current.kind == Catalog.SHOW -> R.string.browse_seasons
             current.kind == Catalog.SERIES && current.id.isNotEmpty() -> R.string.browse_series
             else -> R.string.browse_categories
@@ -74,7 +76,10 @@ internal fun providerView(
             setTextColor(accent)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         })
-        if (rows.isEmpty()) flex(text(context.getString(R.string.provider_empty))) else flex(list, gap = 10)
+        if (rows.isEmpty()) {
+            val empty = if (current?.kind == Catalog.RADIO) R.string.radio_empty else R.string.provider_empty
+            flex(text(context.getString(empty)))
+        } else flex(list, gap = 10)
         if (current != null && (state.options.more || state.page > 0)) stack(row().apply {
             if (state.page > 0) addView(button(context.getString(R.string.previous)) {
                 model.browseProvider(current, state.page - 1)

@@ -404,10 +404,18 @@ Passed 62 repository tests, 46 PostgreSQL checks, 134 Android JVM tests and the 
 
 Only `npm run test:tv -- catchup` ran on the Shield. Both modes opened synthetic archived HLS from the guide, rendered video, paused, resumed and returned to the selected programme. Verified test cleanup and the installed debug APK hash. Cold launch took 1,266 ms. Physical phones, tablets, production archives, MPEG-TS replay and provider-specific variants remain unverified.
 
+## Phase 4 · Xtream radio
+
+[Radio on Android](README.md#radio-on-android) now supports Xtream category discovery, station imports, search, favorites, playback and manual refresh in both modes. Live TV imports also recognize stations within mixed categories. Android and Nuvora Server identify station-only playlists without a migration. The audio player keeps station playback separate from channel visits and movie progress.
+
+Passed 63 repository tests, 47 PostgreSQL checks, 138 Android JVM tests and the separate HTTPS contract. The APK built and lint reported zero errors and ten existing version warnings. Reviewed simulated phone and TV layouts. The [radio discovery test](docs/performance.md#xtream-radio-discovery) processed 100,000 synthetic live entries in 201 ms under Robolectric, excluding the network.
+
+Only `npm run test:tv -- radio` and its standalone subset ran on the Shield. Media3 automatically retried the initial 404, so the fixture now stays offline until Try again has focus. Both modes passed import, search, failure recovery, silent AAC HLS decoding, pause, resume, return to search and refresh. Verified test cleanup and the installed debug APK hash. Cold launch took 1,280 ms. Audible output, physical phones, tablets, dedicated radio APIs and real provider streams remain unverified.
+
 ## Resume here
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Add Xtream radio to Android in both modes. Preserve explicit radio metadata, support browsing, refresh and audio playback, and verify isolation from live TV history and guide controls. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+1. Benchmark large Xtream catalogs on Android against the section 12 datasets. Measure paging, import, refresh, memory use and cancellation in both modes. Address bottlenecks and verify favorites and playback remain available during refresh. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
 2. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 3. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.

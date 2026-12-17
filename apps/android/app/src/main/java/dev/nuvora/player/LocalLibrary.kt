@@ -301,12 +301,13 @@ internal class LocalLibrary(
     }
 
     override fun playlists(): List<Playlist> = readableDatabase.rawQuery(
-        """SELECT p.id,p.name,p.enabled,p.revision,p.handle,count(i.media) FROM playlists p
+        """SELECT p.id,p.name,p.enabled,p.revision,p.handle,count(i.media),min(i.kind='radio')
+           FROM playlists p
            LEFT JOIN playlist_items i ON i.playlist=p.id GROUP BY p.id ORDER BY $PLAYLIST_ORDER""", null
     ).use { rows ->
         buildList {
             while (rows.moveToNext()) add(Playlist(rows.getInt(0), rows.getString(1), rows.getInt(2) == 1,
-                rows.getInt(3), rows.getString(4), rows.getInt(5)))
+                rows.getInt(3), rows.getString(4), rows.getInt(5), radioOnly = rows.getInt(6) == 1))
         }
     }
 

@@ -288,15 +288,15 @@ internal class Screens(
             { providerLogin() }, { portalLogin() }, { model.editPlaylistOrder() }) { row ->
             val options = buildList {
                 if (row.linked) add(R.string.refresh)
-                if (row.guideRefresh != null) add(R.string.refresh_guide)
+                if (!row.radioOnly && row.guideRefresh != null) add(R.string.refresh_guide)
                 if (row.enabled) {
                     add(R.string.browse_titles)
-                    add(R.string.tv_guide)
+                    if (!row.radioOnly) add(R.string.tv_guide)
                 }
                 if (row.xtream || row.portal) add(R.string.browse_provider)
-                add(R.string.import_guide)
+                if (!row.radioOnly) add(R.string.import_guide)
                 if (row.remotePlaylist && (row.enabled || row.refresh.hours > 0)) add(R.string.auto_playlist)
-                if (row.guideRefresh != null && (row.enabled || row.guideRefresh.hours > 0)) add(R.string.auto_guide)
+                if (row.guideRefresh != null && (row.enabled && !row.radioOnly || row.guideRefresh.hours > 0)) add(R.string.auto_guide)
                 if (state.rows.size > 1) add(R.string.move_playlist)
                 add(R.string.replace_url)
                 add(R.string.replace_file)
@@ -471,7 +471,11 @@ internal class Screens(
     fun provider(state: Screen.Provider, design: Design) =
         providerView(design, state, model) { choice ->
             val name = ui.input(R.string.playlist_name, limit = 48)
-            val suffix = if (choice.kind == Catalog.SEASON) " " + choice.display(context) else ""
+            val suffix = when (choice.kind) {
+                Catalog.SEASON -> " " + choice.display(context)
+                Catalog.RADIO -> " " + string(R.string.radio)
+                else -> ""
+            }
             val cleaned = choice.name.replace(Regex("""[^\p{L}\p{M}\p{N} ._'()-]"""), " ")
                 .dropWhile { !it.isLetterOrDigit() }.ifBlank { string(R.string.xtream) }
             val suggested = cleaned.take(48 - suffix.length) + suffix
@@ -485,6 +489,7 @@ internal class Screens(
                 .setTitle(if (choice.kind == Catalog.SEASON) R.string.import_season else R.string.import_category)
                 .setView(ui.scroll(ui.column().apply {
                     setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(8))
+                    if (choice.kind == Catalog.RADIO) addView(ui.text(string(R.string.radio_import), 14))
                     addView(ui.text(warning, 14))
                     addView(name)
                 }))

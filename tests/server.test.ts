@@ -1168,6 +1168,48 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   );
 
   await t.test(
+    "radio playlists keep stations out of TV listings and live history across refresh",
+    async () => {
+      const station =
+        '#EXTINF:-1 radio="true" tvg-id="81" group-title="Music",Night FM\nhttps://media.invalid/live/test/secret/81.m3u8';
+      const stage = async (file: string) =>
+        (await api("POST", "playlist-uploads", 200, client, file)).json().upload;
+      const { id } = (
+        await api("POST", "playlists", 200, client, { name: "Radio", upload: await stage(station) })
+      ).json();
+      const list = async () =>
+        (await api("GET", "playlists", 200, second))
+          .json()
+          .find((row: { id: number }) => row.id === id);
+      assert.equal((await list()).radioOnly, true);
+      const path = `library?playlist=${id}&kind=radio&q=Night`;
+      assert.deepEqual((await api("GET", path, 200, owner)).json().items, []);
+      const page = await api("GET", path, 200, second);
+      assert.doesNotMatch(page.body, /secret|media\.invalid/);
+      const [entry] = page.json().items;
+      assert.equal(entry.kind, "radio");
+      assert.equal(entry.group, "Music");
+      const guide = async () =>
+        (await api("GET", `guide?playlist=${id}&start=0`, 200, client)).json().items;
+      assert.deepEqual(await guide(), []);
+      const media = `media/${entry.id}`;
+      await api("POST", `${media}/playback`, 404, owner);
+      const slot = (await api("POST", `${media}/playback`, 201, client)).json().playbackId;
+      await api("POST", `playback/${slot}/started`, 404, client);
+      await api("DELETE", `playback/${slot}`, 204, client);
+      assert.deepEqual((await api("GET", media, 200, client)).json(), { seconds: 0, revision: 0 });
+      await api("PUT", `${media}/favorite`, 200, client, { favorite: true });
+      const mixed = `${station}\n#EXTINF:-1,Radio TV\nhttps://media.invalid/live/test/secret/82.ts`;
+      await api("PUT", `playlists/${id}`, 200, client, { revision: 1, upload: await stage(mixed) });
+      assert.equal((await list()).radioOnly, false);
+      assert.equal((await guide()).length, 1);
+      assert.equal((await guide())[0].title, "Radio TV");
+      assert.equal((await api("GET", path, 200, second)).json().items[0].favorite, true);
+      await api("DELETE", `playlists/${id}`, 200, client, { revision: 2 });
+    },
+  );
+
+  await t.test(
     "catch-up rechecks the corrected listing, source, owner, retention and playback limit",
     async () => {
       const liveUrl = "https://media.invalid/live/test/secret/7.m3u8";

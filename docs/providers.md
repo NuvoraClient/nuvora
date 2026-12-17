@@ -16,6 +16,12 @@ Inside a `<programme>` element, supply a direct child such as `<icon src="https:
 
 The client accepts PNG, JPEG and WebP files up to 2 MiB and 4,096 pixels on each side. Redirects, fragments, embedded user information and provider authentication headers are unsupported. Android contacts the host when details open, revealing the device address and any token already in the link. Nuvora session cookies stay on the account connection. Treat image URLs as private.
 
+## Xtream radio
+
+The Android adapter recognizes [`stream_type: radio_streams` in `get_live_streams`](https://github.com/Dispatcharr/Dispatcharr/releases). It also accepts `stream_type` set to `radio` or an explicit `is_radio` or `radio` flag set to `1` or `true`. Channel and group names alone never establish the type. The Radio browser needs an unfiltered live catalog and matching numeric category IDs in `get_live_categories`. Missing markers or unmatched categories can leave it empty.
+
+The importer requests the chosen live category again, emits `radio="true"` for stations and uses the numeric stream ID as the provider ID. Playback uses the same encoded HTTPS live path and output format as TV. Direct source overrides, station archive tags and alternate hosts are ignored. Dedicated radio APIs and providers that return only custom audio URLs remain unsupported.
+
 ## Xtream catch-up
 
 The Android adapter reads the [archive flag and retention](https://iptvblog.net/guides/catch-up-tv-timeshift-for-operators) on live streams. It requires `tv_archive` enabled and `tv_archive_duration` from 1 to 365 days. Import preserves these as `catchup="xc" catchup-days="3"` with `nuvora-zone` set from `server_info.timezone`. A missing time zone defaults to UTC. Use a time zone recognized by both Android and the server.

@@ -31,7 +31,10 @@ export function xtreamFixture(req: IncomingMessage, res: ServerResponse) {
         server_info: { url: "untrusted.invalid", timezone: "UTC" },
       });
     case "get_live_categories":
-      return send([{ category_id: 5, category_name: "Local news" }]);
+      return send([
+        { category_id: 5, category_name: "Local news" },
+        { category_id: "8", category_name: "Music" },
+      ]);
     case "get_vod_categories":
       return send(
         Array.from({ length: 51 }, (_, i) => ({
@@ -42,6 +45,21 @@ export function xtreamFixture(req: IncomingMessage, res: ServerResponse) {
     case "get_series_categories":
       return send([{ category_id: "6", category_name: "Drama" }]);
     case "get_live_streams":
+      if (category === "8" || !category)
+        return send([
+          {
+            category_id: "8",
+            stream_type: "radio_streams",
+            name: "Night FM",
+            stream_id: 81,
+            tv_archive: 1,
+            tv_archive_duration: 3,
+            direct_source: "https://untrusted.invalid/radio",
+          },
+          { category_id: 8, stream_type: "live", is_radio: false, name: "Radio TV", stream_id: 82 },
+          { category_id: 8, is_radio: true, name: "Day FM", stream_id: 83 },
+          { category_id: 99, radio: "1", name: "Wrong group", stream_id: 84 },
+        ]);
       return send(
         category === "5"
           ? [

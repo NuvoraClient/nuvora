@@ -26,6 +26,7 @@ internal fun titleDetails(
     val position = DateUtils.formatElapsedTime(item.seconds.toLong())
     val label = when {
         selectedTime != null -> context.getString(R.string.watch_live)
+        item.kind == "radio" -> context.getString(R.string.listen)
         resume -> context.getString(R.string.resume, position)
         else -> context.getString(R.string.play)
     }

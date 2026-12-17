@@ -208,6 +208,13 @@
     <string name="resume_row">Continue watching</string>
     <string name="favorites">Favorites</string>
     <string name="featured">Featured</string>
+    <string name="radio">Radio</string>
+    <string name="radio_import">Only radio stations in the selected category will be imported.</string>
+    <string name="radio_empty">No categories with marked radio stations were found.</string>
+    <string name="listen">Listen</string>
+    <string name="pause">Pause</string>
+    <string name="on_air">On air</string>
+    <string name="radio_ended">Station stopped</string>
     <string name="live_tv">Live TV</string>
     <string name="movies">Movies</string>
     <string name="more_titles">See all</string>
@@ -370,7 +377,7 @@
     <string name="back">Back</string>
     <string-array name="categories">
         <item>All titles</item><item>Live TV</item><item>Movies</item><item>Episodes</item>
-        <item>Radio</item><item>Favorites</item><item>Continue watching</item><item>@string/live_history</item>
+        <item>@string/radio</item><item>Favorites</item><item>Continue watching</item><item>@string/live_history</item>
     </string-array>
     <string-array name="themes"><item>Dark</item><item>Light</item><item>OLED</item></string-array>
     <string name="channel_logo">Channel logo</string>

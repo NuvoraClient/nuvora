@@ -1221,7 +1221,8 @@ class LibraryModel @JvmOverloads constructor(
             Screen.Provider(lists, null, Choices(listOf(
                 Choice(Catalog.LIVE, app.getString(R.string.live_tv)),
                 Choice(Catalog.MOVIES, app.getString(R.string.movies)),
-                Choice(Catalog.SERIES, app.getString(R.string.tv_series))
+                Choice(Catalog.SERIES, app.getString(R.string.tv_series)),
+                Choice(Catalog.RADIO, app.getString(R.string.radio))
             )))
         }
     }

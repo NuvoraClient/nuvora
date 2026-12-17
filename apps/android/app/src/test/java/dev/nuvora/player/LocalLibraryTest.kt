@@ -555,6 +555,63 @@ class LocalLibraryTest {
         }
     }
 
+    @Test fun radioDiscoveryStreamsLargeCatalogAndHonorsCancellation() {
+        val count = if (System.getenv("NUVORA_LOCAL_BENCH") == "1") 100_000 else 1000
+        fun catalog() = android.util.JsonReader(PlaylistStream(sequence {
+            yield("[".toByteArray())
+            for (n in 1..count) {
+                val kind = if (n % 100 == 0) "radio_streams" else "live"
+                val comma = if (n == 1) "" else ","
+                yield("""$comma{"stream_id":$n,"category_id":${n % 700},"stream_type":"$kind",
+                    "stream_icon":"https://ignored.invalid/image.png","name":"Radio TV"}""".toByteArray())
+            }
+            yield("]".toByteArray())
+        }.iterator()).reader())
+        val start = System.nanoTime()
+        var reads = 0
+        val ids = catalog().use { radioCategories(it) { reads++ } }
+        println("Radio discovery in $count live entries took ${(System.nanoTime() - start) / 1000000} ms")
+        assertEquals(count, reads)
+        assertEquals(setOf("0", "100", "200", "300", "400", "500", "600"), ids)
+        assertThrows(CancellationException::class.java) {
+            catalog().use { radioCategories(it) { throw CancellationException() } }
+        }
+        fun scan(input: String) = android.util.JsonReader(input.reader()).use { radioCategories(it) {} }
+        assertTrue(scan("""[{"stream_type":"live","name":"Radio","category_id":"3","stream_id":4}]""").isEmpty())
+        assertThrows(InvalidPlaylist::class.java) { scan("[null]") }
+    }
+
+    @Test fun stationRefreshPreservesFavoritesAndNeverCreatesChannelVisitsOrResumePoints() {
+        val file = """#EXTINF:-1 radio="true" tvg-id="81" catchup="xc" catchup-days="3" group-title="Music",Night FM
+            |https://radio.invalid/live/demo/secret/81.m3u8""".trimMargin()
+        library().use { local ->
+            local.publish(PlaylistTarget("Stations"), file.byteInputStream(), {}, {})
+            val item = local.library(Filter("radio", "Night")).items.single()
+            assertFalse(item.canResume)
+            local.favorite(item.id, true)
+            local.played(item.id)
+            assertTrue(local.home().liveHistory.isEmpty())
+            assertTrue(local.timeline(GuideRequest(0)).items.isEmpty())
+            assertThrows(IllegalStateException::class.java) { local.save(item.id, Position(5.0, 0)) }
+        }
+        library().use { local ->
+            val playlist = local.playlists().single()
+            assertTrue(playlist.radioOnly)
+            val target = PlaylistTarget(playlist.name, playlist)
+            assertThrows(InvalidPlaylist::class.java) {
+                local.publish(target, "".byteInputStream(), {}, {})
+            }
+            assertEquals(playlist, local.playlists().single())
+            val mixed = file.replace("Night", "Late") + "\n#EXTINF:-1,Radio TV\nhttps://radio.invalid/live/demo/secret/82.ts"
+            local.publish(target, mixed.byteInputStream(), {}, {})
+            assertFalse(local.playlists().single().radioOnly)
+            val radio = local.library(Filter("radio")).items.single()
+            assertTrue(radio.favorite)
+            assertEquals("Late FM", radio.title)
+            assertEquals("Radio TV", local.timeline(GuideRequest(0)).items.single().title)
+        }
+    }
+
     @Test fun xtreamCredentialsStayBoundToTheSelectedSource() {
         val account = Xtream("https://fixture.invalid", "viewer", "fixture-password")
         val item = Choice(Catalog.MOVIES, "Cinema", "1")

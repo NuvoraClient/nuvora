@@ -446,7 +446,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         return List(rows.length()) { index ->
             val item = rows.getJSONObject(index)
             Playlist(item.getInt("id"), item.getString("name"), item.getBoolean("enabled"),
-                item.getInt("revision"), item.getString("handle"), item.getInt("entries"))
+                item.getInt("revision"), item.getString("handle"), item.getInt("entries"),
+                radioOnly = item.optBoolean("radioOnly"))
         }
     }
 

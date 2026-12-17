@@ -67,3 +67,4 @@
 - Split Android TV hardware checks into selectable suites. Run `npm run test:tv` to list them or `npm run test:tv -- all` for a full regression.
 - Added XMLTV programme artwork to Android guide details in both modes. Refresh existing guides to import images. Connected artwork uses server migration 24 and standalone libraries upgrade to SQLite schema 13.
 - Added Xtream catch-up to the Android guide in both modes. Refresh live playlists to see eligible broadcasts. Replay rechecks expiry and playback limits. Connected libraries require server migration 25.
+- Added Xtream radio browsing and refresh in both Android modes. The station player supports pause and retry. Refresh existing Xtream live playlists to recognize marked stations.

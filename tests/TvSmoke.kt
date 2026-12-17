@@ -111,6 +111,7 @@ class TvSmoke : Instrumentation() {
         ui { model.playlists() }
         await("sources ready") { model.screen.value is Screen.Playlists }
         when (phase.substringAfter('-')) {
+            "radio" -> radio(origin)
             "catchup" -> catchup(origin)
             "artwork" -> artwork(origin)
             "live" -> channelOrder()
@@ -125,6 +126,69 @@ class TvSmoke : Instrumentation() {
         await("left test library") { model.screen.value is Screen.Welcome }
     }
 
+    private fun radio(origin: String) {
+        val name = "Music Radio"
+        fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == name }
+        fun station() = root.descendants.filterIsInstance<RadioView>().singleOrNull()
+        fun focused(label: Int) = (activity.currentFocus as? Button)?.text == activity.getString(label)
+        fun audio() = await("AAC audio decoded without TV controls") {
+            val player = station()?.player as? ExoPlayer ?: return@await false
+            val counters = player.audioDecoderCounters ?: return@await false
+            counters.ensureUpdated()
+            model.liveTitle == null && engine == null && player.isPlaying && player.videoFormat == null &&
+                counters.renderedOutputBufferCount > 10 && player.currentPosition >= 500 && focused(R.string.pause)
+        }
+        ui { model.testProvider(Xtream(origin, "test user", "sample+pass&key")) }
+        await("provider categories") { (activity.currentFocus as? ListView)?.count == 4 }
+        repeat(3) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("only the category containing stations is listed") {
+            (model.screen.value as? Screen.Provider)?.options?.rows?.singleOrNull() == Choice(Catalog.RADIO, "Music", "8")
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("review radio import") { !activity.hasWindowFocus() }
+        key(KeyEvent.KEYCODE_BACK)
+        await("review dismissed") { activity.hasWindowFocus() }
+        ui { model.addSelection((model.screen.value as Screen.Provider).options.rows.single(), name) }
+        await("radio-only playlist") { source()?.let { it.radioOnly && it.entries == 2 && it.xtream } == true }
+        val row = requireNotNull(source())
+        ui { model.openPlaylist(row) }
+        await("station library") { model.screen.value is Screen.Library }
+        ui { model.search("radio", "Night") }
+        await("radio search") {
+            (model.screen.value as? Screen.Library)?.page?.items?.singleOrNull()?.title == "Night FM" &&
+                activity.currentFocus is ListView
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("station details") { !activity.hasWindowFocus() }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("unavailable station reports a playback error") { station()?.player?.playerError != null }
+        await("unavailable station offers retry") { focused(R.string.retry_channel) }
+        // Keep the outage active across automatic Media3 requests until a manual retry.
+        downloadPlaylist("$origin/radio-ready") { it.read() }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        audio()
+        val first = model.screen.value
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("station paused") { station()?.player?.isPlaying == false && focused(R.string.listen) }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("station resumed") { station()?.player?.isPlaying == true && (model.standalone || model.screen.value !== first) }
+        audio()
+        key(KeyEvent.KEYCODE_BACK)
+        await("Back keeps station selection") {
+            (model.screen.value as? Screen.Library)?.filter == Filter("radio", "Night", playlist = row.id) &&
+                activity.currentFocus is ListView
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("station source restored") { source() != null }
+        ui { model.publishPlaylist(PlaylistTarget(row.name, row)) }
+        await("radio refresh keeps TV entries out") {
+            source()?.let { it.revision > row.revision && it.radioOnly && it.entries == 2 } == true
+        }
+        ui { model.changePlaylist(requireNotNull(source()), null, false) }
+        await("radio playlist removed") { model.screen.value is Screen.Playlists && source() == null }
+    }
+
     private fun catchup(origin: String) {
         val name = "Archive"
         fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == name }
@@ -133,7 +197,7 @@ class TvSmoke : Instrumentation() {
         await("provider ready") { provider() != null }
         ui { model.browseProvider(requireNotNull(provider()).options.rows.first { it.kind == Catalog.LIVE }) }
         await("live categories") { provider()?.parent?.kind == Catalog.LIVE }
-        ui { model.addSelection(requireNotNull(provider()).options.rows.single(), name) }
+        ui { model.addSelection(requireNotNull(provider()).options.rows.single { it.id == "5" }, name) }
         await("archive channel") { source() != null }
         val clock = java.text.SimpleDateFormat("yyyyMMddHHmmss Z", java.util.Locale.US)
         val now = System.currentTimeMillis() / 60000 * 60000
@@ -940,7 +1004,7 @@ class TvSmoke : Instrumentation() {
         val origin = "https://127.0.0.1:${args.getString("port")}"
         ui { model.testProvider(Xtream(origin, "test user", "sample+pass&key")) }
         await("provider connection") {
-            model.screen.value is Screen.Provider && (activity.currentFocus as? ListView)?.count == 3
+            model.screen.value is Screen.Provider && (activity.currentFocus as? ListView)?.count == 4
         }
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -1116,6 +1180,7 @@ class TvSmoke : Instrumentation() {
                 "local", "local-restore" -> local(phase == "local-restore")
                 "pair" -> pair()
                 "local-guide", "local-xtream", "local-live", "connected-live",
+                "local-radio", "connected-radio",
                 "local-catchup", "connected-catchup",
                 "local-artwork", "connected-artwork", "local-guide-refresh", "connected-guide-refresh" -> focused(phase)
                 "unavailable", "restore" -> {

@@ -492,6 +492,46 @@ class ServerContractTest {
         assertTrue(api.hiddenEntries().items.isEmpty())
     }
 
+    private fun checkRadio(model: LibraryModel, origin: String, api: Connect) {
+        val account = Xtream(origin, "test user", "sample+pass&key")
+        model.testProvider(account)
+        val root = await<Screen.Provider>(model)
+        model.browseProvider(root.options.rows.single { it.kind == Catalog.RADIO })
+        val category = await<Screen.Provider>(model).options.rows.single()
+        assertEquals(Choice(Catalog.RADIO, "Music", "8"), category)
+        // The same category may contain video when imported as an entire live source.
+        val kinds = mutableListOf<String>()
+        account.playlist(category.copy(kind = Catalog.LIVE), {}) { input ->
+            parseLocalPlaylist(input, {}) { kinds.add(it.kind) }
+        }
+        assertEquals(listOf("radio", "live", "radio"), kinds)
+        model.addSelection(category, "Stations")
+        val row = await<Screen.Playlists>(model).rows.single()
+        assertTrue(row.radioOnly && row.xtream)
+        assertEquals(2, row.entries)
+        fun stations() = api.library(Filter("radio", playlist = row.id)).items
+        val entries = stations()
+        assertEquals(setOf("Night FM", "Day FM"), entries.map { it.title }.toSet())
+        assertTrue(entries.all { it.group == "Music" && !it.canResume && it.guide.isEmpty() })
+        assertFalse(entries.toString().contains("sample"))
+        assertTrue(api.timeline(GuideRequest(System.currentTimeMillis() / 1000, playlist = row.id)).items.isEmpty())
+        val station = entries.single { it.title == "Night FM" }
+        val stream = api.stream(station.id)
+        assertEquals("$origin/live/test%20user/sample%2Bpass%26key/81.m3u8", stream.url)
+        val slot = requireNotNull(stream.playbackId)
+        assertEquals(404, assertThrows(ServerError::class.java) { api.liveStarted(slot) }.status)
+        api.releasePlayback(slot)
+        api.favorite(station.id, true)
+        model.publishPlaylist(PlaylistTarget(row.name, row))
+        val fresh = await<Screen.Playlists>(model).rows.single()
+        assertTrue(fresh.radioOnly && fresh.xtream)
+        assertNotEquals(row.handle, fresh.handle)
+        assertEquals(row.revision + 1, fresh.revision)
+        assertEquals(station.id, stations().single { it.favorite }.id)
+        model.changePlaylist(fresh, null, false)
+        assertTrue(await<Screen.Playlists>(model).rows.isEmpty())
+    }
+
     private fun checkXtream(model: LibraryModel, origin: String, store: SessionStore) {
         model.testProvider(Xtream(origin, "wrong", "wrong"))
         assertEquals(R.string.provider_denied, await<Screen.Playlists>(model).notice)
@@ -503,7 +543,7 @@ class ServerContractTest {
         assertFalse(root.toString().contains("sample+pass"))
         val live = root.options.rows.first { it.kind == Catalog.LIVE }
         model.browseProvider(live)
-        val station = await<Screen.Provider>(model).options.rows.single()
+        val station = await<Screen.Provider>(model).options.rows.single { it.id == "5" }
         model.addSelection(station, "Channels")
         val source = await<Screen.Playlists>(model).rows.single()
         val artwork = "https://images.invalid/poster?token=private"
@@ -751,6 +791,7 @@ class ServerContractTest {
             assertTrue(await<Screen.Playlists>(model).rows.isEmpty())
             checkChannelOrder(model, requireNotNull(store.client()))
             checkPortal(model, origin, store)
+            checkRadio(model, origin, requireNotNull(store.client()))
             checkXtream(model, origin, store)
             model.publishPlaylist(PlaylistTarget("News"), "$origin/provider/playlist?token=test")
             val added = await<Screen.Playlists>(model).rows.single()

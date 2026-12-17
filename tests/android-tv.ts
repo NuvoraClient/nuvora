@@ -85,6 +85,9 @@ async function build(cert: string) {
 let mediaUnavailable = false;
 let apiRequests = 0;
 let replays = 0;
+let radioRequests = 0;
+let radioReady = false;
+let denied = 0;
 const artworkRequests: string[] = [];
 
 async function test(port: number, issueCode: () => Promise<string>) {
@@ -105,6 +108,9 @@ async function test(port: number, issueCode: () => Promise<string>) {
         console.log(`Running ${phase}`);
         artworkRequests.length = 0;
         replays = 0;
+        radioRequests = 0;
+        radioReady = false;
+        denied = 0;
         const focusedAccount = phase.startsWith("connected-");
         mediaUnavailable = phase === "unavailable";
         const output = await adb(
@@ -124,6 +130,14 @@ async function test(port: number, issueCode: () => Promise<string>) {
         );
         console.log(output);
         assert.match(output, /INSTRUMENTATION_CODE: -1/);
+        if (phase.endsWith("-radio")) {
+          assert.ok(denied > 0);
+          assert.ok(radioRequests >= (focusedAccount ? 2 : 1));
+          assert.deepEqual(
+            await db.query("SELECT id FROM media WHERE live_watched IS NOT NULL"),
+            [],
+          );
+        }
         if (phase.endsWith("-catchup")) assert.ok(replays > 0);
         if (phase.endsWith("-artwork")) assert.deepEqual(artworkRequests, ["poster", "redirect"]);
         const [progress] = await db.query<Checkpoint>(
@@ -216,12 +230,55 @@ try {
     "image2pipe",
     "pipe:1",
   ]);
+  let station = "";
+  if (phases.some((phase) => phase.endsWith("-radio"))) {
+    execFileSync("ffmpeg", [
+      "-loglevel",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "anullsrc=r=48000:cl=stereo",
+      "-t",
+      "45",
+      "-c:a",
+      "aac",
+      "-f",
+      "hls",
+      "-hls_time",
+      "2",
+      "-hls_list_size",
+      "0",
+      join(web, "station.m3u8"),
+    ]);
+    station = (await readFile(join(web, "station.m3u8"), "utf8")).replace(
+      /^station\d+\.ts/gm,
+      "/$&",
+    );
+  }
   const app = await createApp(db, { key: token(), secure: true, web });
   await app.ready();
   const server = createServer(
     { cert: await readFile(cert), key: await readFile(key) },
     (req, res) => {
       if (portalFixture(req, res) || xtreamFixture(req, res)) return;
+      if (req.url === "/radio-ready" && station) {
+        radioReady = true;
+        res.writeHead(200).end();
+        return;
+      }
+      if (req.url === "/live/test%20user/sample%2Bpass%26key/81.m3u8" && station) {
+        if (req.headers.cookie || req.headers.authorization || req.headers["x-nuvora"])
+          res.writeHead(403).end();
+        else if (!radioReady) {
+          denied++;
+          res.writeHead(404).end();
+        } else {
+          radioRequests++;
+          res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end(station);
+        }
+        return;
+      }
       if (req.url?.startsWith("/timeshift/")) {
         const match =
           /^\/timeshift\/test%20user\/sample%2Bpass%26key\/30\/(\d{4}-\d\d-\d\d):(\d\d)-(\d\d)\/20\.m3u8$/.exec(

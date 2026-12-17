@@ -49,10 +49,18 @@ In **Playlists**, select an enabled source and choose **Automatic playlist refre
 ### Xtream Codes on Android
 
 1. Open **Playlists → Xtream Codes**. Enter the provider’s HTTPS origin (for example, `https://media.example:8443`), username and password. Choose **Test connection**. Omit paths and query strings.
-2. Choose a live TV or movie category. For **TV series**, choose a category, series and season. Review the destination, name the playlist and choose **Import**.
+2. Choose a live TV, radio or movie category. For **TV series**, choose a category, series and season. Review the destination, name the playlist and choose **Import**.
 3. On the importing device, open the saved playlist and choose **Refresh** to update that selection or **Browse provider** to add another one. Testing alone does not save credentials.
 
 **Connected imports send playback links containing your provider username and password to Nuvora Server.** Only use a trusted server and devices. Choose the local library to keep the import on this device.
+
+### Radio on Android
+
+Choose **Radio** after testing an Xtream connection. Select a category to import just its stations. **Live TV** imports the whole category, including any marked radio stations. The Radio list can take longer to open because Android checks the [provider’s live catalog](docs/providers.md#xtream-radio) for station flags. Refresh an older Xtream playlist to pick up those flags.
+
+In **Library**, filter by **Radio**, search for a station and choose **Listen**. Use **Pause** or the remote’s play/pause button. If a stream stops, choose **Try again**. Back returns to the list. Stations support favorites. They stay out of the TV guide, Recent channels and Continue watching.
+
+Listening requires the app in the foreground. In connected mode a pause releases the playback slot. Listening again opens a new stream and may jump to the live broadcast.
 
 ### Stalker / MAG live TV on Android
 

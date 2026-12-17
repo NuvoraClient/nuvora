@@ -413,6 +413,43 @@ class ScreensTest {
     @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneCatchup() = checkCatchup(false)
     @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvCatchup() = checkCatchup(true)
 
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneRadio() = checkRadio(false)
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvRadio() = checkRadio(true)
+
+    private fun checkRadio(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val design = Design(activity)
+            val station = Title(1, "Night FM", "Music", "radio", 0.0, false)
+            val details = titleDetails(design, station, model, {})
+            activity.setContentView(details)
+            val looper = shadowOf(Looper.getMainLooper())
+            looper.idle()
+            assertTrue(details.button("Listen").isEnabled)
+            assertFalse(details.descendants.filterIsInstance<Button>().any { it.text == "Watch live" })
+            val player = androidx.media3.exoplayer.ExoPlayer.Builder(activity).build()
+            try {
+                val view = RadioView(design, station, player) { fail("Unexpected retry") }
+                activity.setContentView(view)
+                looper.idle()
+                val action = view.button("Listen")
+                if (tv) assertTrue(action.hasFocus())
+                action.performClick()
+                looper.idle()
+                assertTrue(player.playWhenReady)
+                assertEquals("Pause", action.text)
+                action.performClick()
+                looper.idle()
+                assertFalse(player.playWhenReady)
+                assertEquals("Listen", action.text)
+                capture(view, if (tv) "radio-tv" else "radio-phone")
+            } finally {
+                player.release()
+            }
+        }
+    }
+
     private fun checkCatchup(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
