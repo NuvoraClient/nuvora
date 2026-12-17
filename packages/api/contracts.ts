@@ -52,6 +52,7 @@ export const guideSearch = guideScope.extend({
   afterChannel: id.shape.id.optional(),
 });
 export const guideWindow = guideScope.extend({
+  nowNext: z.boolean().optional(),
   ordered: z.boolean().optional(),
   anchor: id.shape.id.optional(),
   after: filters.shape.after,

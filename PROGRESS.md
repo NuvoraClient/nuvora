@@ -344,8 +344,16 @@ Passed 55 repository tests, 114 Android JVM tests and the separate HTTPS contrac
 
 All five [Shield phases](docs/platforms.md#android-tv-hardware-test) passed in two runs. A failed-stream focus issue found on the Shield was fixed and retested. Both libraries rendered synthetic HLS after up, down, Last and D-pad recovery, then restored guide focus. Verified temporary package and forwarding cleanup and installed the matching debug APK. Cold launch took 1,235 ms. Physical phones, tablets, remote key mapping, sustained key repeats and production streams remain unverified.
 
+## Phase 4 · Android mini guide
+
+Android’s [mini guide](README.md#browse-the-mini-guide) keeps live video visible while browsing filtered channels in both modes. Guide toggles the panel and Back closes it. Selecting another station validates its current membership before switching. The optional `nowNext=true` guide query retrieves the current and next listings even across long gaps. Older servers can fall back to a three-hour window. No schema migration is required.
+
+Passed 55 repository tests, 42 PostgreSQL checks, 117 Android JVM tests and the separate HTTPS contract. The APK built and lint reported zero errors and ten existing version warnings. Reviewed phone and TV renders. Tested missing listings, previous and next pages, stale selections, focus during schedule updates, cancellation, guide time independence, account isolation and a one-player limit.
+
+All five [Shield phases](docs/platforms.md#android-tv-hardware-test) passed across connected and standalone runs. With synthetic HLS, the same player advanced during browsing, Back restored button focus and D-pad selection switched stations in both libraries. Verified cleanup, installed the debug APK and confirmed matching hashes. Warm launch took 1,169 ms, above the 500 ms target. Physical phones, tablets, remote key mapping, older server fallback and production streams remain unverified.
+
 ## Resume here
 
-1. Add a mini guide during Android live playback with current and upcoming programmes and quick channel selection. Preserve the active filters and playback while browsing. Test missing listings, channel changes, focus and Back in both modes. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+1. Add numeric tuning by personal channel number during Android live playback. Support a remote number pad and touch entry. Preserve filters and keep playback running for incomplete, unknown or hidden numbers. Verify both modes, cancellation and one-player limits. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
 2. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
 3. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.

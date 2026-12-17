@@ -1012,6 +1012,20 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
         await api("GET", `guide?start=${now}&playlist=${a}&favorites=true`, 200, client)
       ).json();
       assert.deepEqual(favorites.items, [{ ...channel, favorite: true }]);
+      const mini = (start: number) =>
+        `guide?ordered=true&nowNext=true&anchor=${channel.id}&playlist=${a}&favorites=true&start=${start}`;
+      const previous = (await api("GET", mini(now - 900), 200, client)).json().items[0];
+      assert.deepEqual(
+        previous.guide.map((g: { title: string }) => g.title),
+        ["Old", "On air"],
+      );
+      const gap = (await api("GET", mini(now - 86400), 200, client)).json().items[0];
+      assert.deepEqual(
+        gap.guide.map((g: { title: string }) => g.title),
+        ["Old"],
+      );
+      assert.deepEqual((await api("GET", mini(now), 200, owner)).json().items, []);
+      await api("GET", `${mini(now)}&after=1`, 400, client);
       const search = async (q: string, extra = "") =>
         (await api("GET", `guide/search?q=${q}&${extra}`, 200, client)).json().items;
       const match = {

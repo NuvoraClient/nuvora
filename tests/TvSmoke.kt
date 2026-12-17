@@ -101,7 +101,8 @@ class TvSmoke : Instrumentation() {
         val link = "https://127.0.0.1:${args.getString("port")}/logo.png"
         val file = (1..3).joinToString("\n") {
             val path = if (it == 3) "missing.m3u8" else "live.m3u8?station=$it"
-            "#EXTINF:-1 tvg-logo=\"$link\",Station $it\nhttps://127.0.0.1:${args.getString("port")}/$path"
+            val provider = if (it == 2) "demo" else "unlisted$it"
+            "#EXTINF:-1 tvg-id=\"$provider\" tvg-logo=\"$link\",Station $it\nhttps://127.0.0.1:${args.getString("port")}/$path"
         }
         fun fixture() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == name }
         fun publish(previous: Playlist?) {
@@ -145,6 +146,11 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_BACK)
         await("station source retained") { fixture() != null }
         publish(playlist)
+        ui {
+            model.publishPlaylist(PlaylistTarget(name, requireNotNull(fixture()), guide = true),
+                "https://127.0.0.1:${args.getString("port")}/guide.xml.gz")
+        }
+        await("mini guide schedule") { (model.screen.value as? Screen.Playlists)?.result?.processed == 2 }
         ui { model.openGuide(requireNotNull(fixture())) }
         await("channel order and logo survive refresh") { ordered() && savedLogo() && activity.currentFocus is GuideGrid }
         switchChannels()
@@ -171,7 +177,36 @@ class TvSmoke : Instrumentation() {
         await("station details") { !activity.hasWindowFocus() }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         playing(2)
-        channelKey(KeyEvent.KEYCODE_CHANNEL_UP)
+        val original = ui { requireNotNull(engine) }
+        val state = model.screen.value
+        val position = ui { original.currentPosition }
+        ui {
+            root.descendants.filterIsInstance<Button>().single {
+                it.contentDescription == activity.getString(R.string.mini_guide)
+            }.requestFocus()
+        }
+        select(R.string.mini_guide_short)
+        await("mini guide now and next on the playing station") {
+            val row = activity.currentFocus as? MiniChannelRow ?: return@await false
+            val label = row.contentDescription.toString()
+            "Station 2" in label && "Evening news" in label && "Weather" in label && row.height > 0
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("missing listing keeps playing") {
+            val label = activity.currentFocus?.contentDescription.toString()
+            "Station 1" in label && activity.getString(R.string.guide_missing) in label &&
+                engine === original && original.isPlaying && original.currentPosition > position &&
+                model.screen.value === state
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("mini guide Back preserves video and returns focus") {
+            activity.currentFocus?.contentDescription == activity.getString(R.string.mini_guide) &&
+                model.screen.value === state && engine === original && original.isPlaying
+        }
+        channelKey(KeyEvent.KEYCODE_GUIDE)
+        await("guide key opens on the playing channel") { activity.currentFocus is MiniChannelRow }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
         playing(1)
         channelKey(KeyEvent.KEYCODE_CHANNEL_DOWN)
         playing(2)

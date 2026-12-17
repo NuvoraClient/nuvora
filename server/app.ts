@@ -530,7 +530,7 @@ export async function createApp(
       values,
     );
     const items = rows.slice(0, limit);
-    await attachGuide(db, owner, items, playlist, window?.start);
+    await attachGuide(db, owner, items, playlist, window?.start, window?.nowNext);
     const last = items.at(-1);
     const next = rows.length > limit ? (last?.channelPosition ?? last?.id) : null;
     if (!window || !after) return { items, next };

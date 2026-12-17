@@ -791,9 +791,11 @@ class LocalLibraryTest {
         await<Screen.Welcome>(model)
         val group = library().use { local ->
             val playlist = (1..36).joinToString("\n") {
-                "#EXTINF:-1 group-title=\"News\",Station $it\nhttps://media.invalid/$it"
+                "#EXTINF:-1 tvg-id=\"id$it\" group-title=\"News\",Station $it\nhttps://media.invalid/$it"
             }
             local.importPlaylist(playlist.byteInputStream(), {}, {})
+            val guide = fixtureGuide("id24", System.currentTimeMillis() / 1000)
+            local.importGuide(local.playlists().single(), guide.inputStream(), {}, {})
             local.hideChannel(30, null, null)
             local.createChannelGroup("Evening", null)
             for (id in 1..36) {
@@ -806,7 +808,7 @@ class LocalLibraryTest {
         await<Screen.Home>(model)
         model.openGuide()
         val guide = await<Screen.Timeline>(model)
-        val pos = guide.position.copy(favorites = true, custom = group)
+        val pos = guide.position.jump(guide.position.time + 86400).copy(favorites = true, custom = group)
         model.moveGuide(pos)
         val main = shadowOf(Looper.getMainLooper())
         fun advance() = main.idleFor(200, java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -829,13 +831,28 @@ class LocalLibraryTest {
         model.play(first)
         val initial = playing(24)
         model.markPlayed(initial)
+        assertTrue(first.guide.isEmpty())
+        kotlinx.coroutines.runBlocking {
+            val page = requireNotNull(model.miniGuidePage(initial))
+            assertEquals(listOf(24, 26, 28, 34, 36), page.items.map { it.id })
+            assertEquals(listOf("News & sport", "Forecast"), page.items.first().guide.map { it.title })
+            assertTrue(page.items.last().guide.isEmpty())
+            assertTrue(model.selectLiveChannel(initial, 24))
+            library().use { it.hideChannel(36, null, null) }
+            assertFalse(model.selectLiveChannel(initial, 36))
+            assertFalse(model.selectLiveChannel(initial, 32))
+            assertSame(initial, model.screen.value)
+        }
         repeat(3) { model.switchChannel(ChannelAction.UP) }
         advance()
         val next = playing(34)
         assertNull(next.stream.playbackId)
         model.markPlayed(next)
-        model.switchChannel(ChannelAction.DOWN)
-        advance()
+        kotlinx.coroutines.runBlocking {
+            assertNull(model.miniGuidePage(initial))
+            assertFalse(model.selectLiveChannel(initial, 26))
+            assertTrue(model.selectLiveChannel(next, 28))
+        }
         model.liveFailed(playing(28))
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

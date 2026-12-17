@@ -592,8 +592,8 @@ internal class LocalLibrary(
         AND ${source}category NOT IN (SELECT name FROM hidden_channels WHERE media IS NULL)))"""
 
     private fun query(where: String, order: String, limit: Int, args: Array<String> = emptyArray(),
-                      scoped: Boolean = false, window: Long? = null): Page {
-        val now = System.currentTimeMillis() / 1000
+                      scoped: Boolean = false, window: Long? = null,
+                      now: Long = System.currentTimeMillis() / 1000): Page {
         val items = mutableListOf<Title>()
         var cursor = 0
         val slot = if (order == CHANNEL_POSITION) CHANNEL_POSITION else "id"
@@ -719,7 +719,7 @@ internal class LocalLibrary(
         val where = "kind='live'" + (if (request.favorites) " AND favorite=1" else "") +
             (if (request.group != null) " AND category=?" else "") + request.membership("id")
         val page = query("$where AND $CHANNEL_POSITION>CAST(? AS INTEGER)", CHANNEL_POSITION,
-            GUIDE_ROWS, args, scope, request.start)
+            GUIDE_ROWS, args, scope, if (request.nowNext) null else request.start, request.start)
         if (after == 0) return page
         val earlier = """SELECT $CHANNEL_POSITION FROM ${mediaSource(scope)} WHERE visible=1
             AND ${shownChannels()} AND $where AND $CHANNEL_POSITION<=CAST(? AS INTEGER)

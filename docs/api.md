@@ -117,7 +117,9 @@ All fields are required. Times are Unix seconds with an exclusive stop, at most 
 
 Use authenticated `GET /guide?ordered=true&start=1800000000&after=0&favorites=false` for the grid. Supply a nonnegative Unix timestamp in seconds. The optional `playlist` ID scopes both labels and listings to one enabled source. Set `favorites=true` to return only favorite live channels. The result uses the library page format, with at most 12 visible live channels in saved order. Pass `next` as `after` until it is null. Keep the same filters when paging.
 
-Each channel has a `guide` array containing up to 48 programmes in start order that overlap the three hours beginning at `start`. The time range excludes its end. Listings ending exactly at the start are excluded too. Channels with no match have an empty array. For dense schedules request a new window at the end of the last returned programme.
+By default, each channel has a `guide` array containing up to 48 programmes in start order that overlap the three hours beginning at `start`. The time range excludes its end. Listings ending exactly at the start are excluded too. Channels with no match have an empty array. For dense schedules request a new window at the end of the last returned programme.
+
+For the mini guide, use `GET /guide?ordered=true&nowNext=true&start=1800000000&anchor=42`. Each `guide` array contains at most one listing airing at `start` and the first listing starting later, even beyond three hours. A gap can return just a future listing. Use the same visibility filters and paging cursors as the grid. Check the first row’s ID before switching to an anchored channel. Reading this endpoint does not reserve a playback slot.
 
 Migration 15 adds search and group indexes. The three guide reads share the same account, optional playlist and favorites scope. None require import permission. Encode query values as UTF-8 URL components.
 

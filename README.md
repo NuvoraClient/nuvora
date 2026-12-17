@@ -96,6 +96,16 @@ Starting from the guide keeps the playlist, group and Favorites filters. Hidden 
 
 If a stream fails, choose **Try again**, **Previous channel** when available, or **Back**. Connected playback releases the current slot before opening the next stream. Another device can take that slot in between.
 
+### Browse the mini guide
+
+During live playback, choose **Guide** or press the remote’s Guide key if Android forwards it. The video stays visible beside the channel list on wide screens and above it on portrait phones.
+
+- Browse with the D-pad or scroll by touch. **Previous** and **Next** page through the filtered channel list. **Playing** marks the current station.
+- **Now** and **Next** use the current time, even when you started from another day in the full guide. Channels without listings are still selectable.
+- Select a station to switch. **Back**, **Close** or selecting the playing station closes the panel and keeps the same stream. Press **Back** again to leave playback.
+
+Update Nuvora Server for the compact current and next listings. Older versions can omit programmes beyond their three-hour guide window. No database migration is needed for this feature.
+
 ### Create custom channel groups
 
 1. Open a channel in **TV guide**, then choose **My groups → New group**. Name the group and save. This adds the channel immediately, even when it has no programme listings.

@@ -190,6 +190,12 @@ Android resolves channel keys and player buttons through the existing filtered g
 
 A 170 ms delay combines rapid directional presses into one lookup of up to 11 steps. The existing stream stays open during lookup. Once a target is selected, the serialized I/O queue releases the old reservation before requesting a fresh one. An opening mutex covers cancellation between acquiring a slot and delivering the result to Android. A failed start offers explicit recovery. Only Media3 playback advances Last and the return position in the guide.
 
+## Android mini guide
+
+The mini guide shares the live player’s filter scope and ordered cursors. The first page starts at the playing media ID. Android requests up to 12 channels at the current instant, independently of the full guide’s browsing time. SQLite and the server reuse their current and next programme queries, including manual assignments and offsets.
+
+The panel resizes the existing Media3 view. Its coroutine refreshes listings at programme boundaries or after a minute, updates rows by ID to preserve focus and stops when the panel closes. Browsing leaves the stream and reservation intact. Selecting a different channel rechecks its ID against the filtered guide before using the normal playback handoff. Closing the panel cancels pending selection. The panel and its cursor are temporary.
+
 ## Live channel order
 
 Server migration 21 and Android SQLite schema 10 index `coalesce(channel_position,id)`. Existing libraries keep ascending media ID order and new streams append. Each account or standalone library has one order across playlists. Only the ordered guide and live library use these positions. Programme search, reminders and playback retain stable media IDs.

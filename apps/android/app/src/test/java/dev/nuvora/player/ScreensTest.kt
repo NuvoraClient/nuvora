@@ -581,13 +581,134 @@ class ScreensTest {
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun tvLiveControls() = checkLiveControls(true)
 
+    @Test @Config(qualifiers="w360dp-h720dp-port")
+    fun phoneMiniGuide() = checkMiniGuide(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvMiniGuide() = checkMiniGuide(true)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun miniGuideRefreshPreservesFocusAndCloseCancelsPendingSelection() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val main = shadowOf(Looper.getMainLooper())
+            fun layout() = main.idleFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val one = Title(1, "News", "", "live", 0.0, false)
+            val two = Title(2, "Sport", "", "live", 0.0, false)
+            var page = Page(listOf(one, two), null)
+            var choosing = false
+            var started = false
+            val guide = MiniGuide(Design(activity), kotlinx.coroutines.MainScope(), one.id, { page }, {
+                choosing = true
+                kotlinx.coroutines.delay(500)
+                started = true
+                true
+            }) {}
+            activity.setContentView(guide)
+            guide.show()
+            layout()
+            fun rows() = guide.descendants.filterIsInstance<MiniChannelRow>().toList()
+            rows().first().performClick()
+            assertFalse(guide.isShown)
+            assertFalse(choosing)
+            guide.show()
+            layout()
+            val focused = rows()[1]
+            focused.requestFocus()
+            val now = System.currentTimeMillis() / 1000
+            val live = Programme(now - 300, now + 3600, "Match", "")
+            page = Page(listOf(two.copy(guide = listOf(live)), one), null)
+            main.idleFor(61, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(focused.hasFocus())
+            assertTrue(focused.contentDescription.contains("Match"))
+            assertFalse(rows()[0].contentDescription.contains("Match"))
+            focused.performClick()
+            layout()
+            assertTrue(choosing)
+            guide.hide()
+            main.idleFor(1, java.util.concurrent.TimeUnit.SECONDS)
+            assertFalse(started)
+        }
+    }
+
+    private fun checkMiniGuide(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val now = System.currentTimeMillis() / 1000
+            val news = Title(12, "World News HD", "News", "live", 0.0, true, guide = listOf(
+                Programme(now - 360, now + 60, "The morning report", ""),
+                Programme(now + 60, now + 3600, "In conversation", "")))
+            val music = news.copy(id = 14, channelPosition = 14, title = "Live music", guide = emptyList())
+            val sport = news.copy(id = 18, channelPosition = 18, title = "Sport", guide = listOf(
+                Programme(now + 7200, now + 9000, "Quarter-finals", "")))
+            val main = shadowOf(Looper.getMainLooper())
+            fun layout() = main.idleFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val requested = mutableListOf<Int?>()
+            val selected = mutableListOf<Int>()
+            var response: Page? = Page(listOf(news, music, sport), 18)
+            var slow = false
+            val panel = MiniGuide(Design(activity), kotlinx.coroutines.MainScope(), news.id, {
+                requested.add(it)
+                if (slow) kotlinx.coroutines.delay(500)
+                response
+            }, { selected.add(it); it == music.id }) {}
+            activity.setContentView(panel, ViewGroup.LayoutParams(if (tv) 400 else 360, if (tv) 540 else 430))
+            fun rows() = panel.descendants.filterIsInstance<MiniChannelRow>().toList()
+            panel.show()
+            layout()
+            val first = rows().first()
+            if (tv) assertTrue(first.hasFocus())
+            assertTrue(first.contentDescription.contains("In conversation"))
+            assertTrue(rows()[1].contentDescription.contains("No guide information"))
+            assertTrue(rows()[2].contentDescription.contains("Quarter-finals"))
+            capture(panel, if (tv) "mini-guide-tv" else "mini-guide-phone")
+            first.update(news, now + 60)
+            assertFalse(first.contentDescription.contains("morning report"))
+            assertTrue(first.contentDescription.contains("In conversation"))
+            response = Page(listOf(sport), null, 0)
+            panel.button("Next").performClick()
+            layout()
+            assertEquals(18, requested.last())
+            response = Page(listOf(news, music, sport), 18)
+            panel.button("Previous").performClick()
+            layout()
+            assertEquals(0, requested.last())
+            if (tv) assertTrue(rows()[1].hasFocus())
+            assertTrue(selected.isEmpty())
+            rows()[2].performClick()
+            layout()
+            response = null
+            panel.button("Reload guide").performClick()
+            layout()
+            assertTrue(panel.descendants.filterIsInstance<TextView>().any { it.text.contains("load channels") })
+            response = Page(emptyList(), null)
+            panel.button("Reload guide").performClick()
+            layout()
+            assertTrue(panel.descendants.filterIsInstance<TextView>().any { it.text.contains("No channels") })
+            response = Page(listOf(news, music), null)
+            panel.button("Reload guide").performClick()
+            layout()
+            rows()[1].performClick()
+            layout()
+            assertEquals(listOf(18, 14), selected)
+            assertFalse(panel.isShown)
+            slow = true
+            panel.show()
+            layout()
+            panel.button("Close").performClick()
+            main.idleFor(1, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(rows().isEmpty())
+            assertFalse(panel.isShown)
+        }
+    }
+
     private fun checkLiveControls(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
             val live = Title(8, "World News HD", "News", "live", 0.0, false)
             val actions = mutableListOf<ChannelAction>()
             fun header(item: Title, last: Boolean) =
-                playerHeader(Design(activity), item, last, {}, { actions.add(it) })
+                playerHeader(Design(activity), item, last, {}, { actions.add(it) }) {}
             assertFalse(header(live, false).button("Last").isEnabled)
             assertEquals(1, header(live.copy(kind = "vod"), true).descendants.filterIsInstance<Button>().count())
             val root = header(live, true)

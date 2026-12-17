@@ -1445,14 +1445,45 @@ class LibraryModel @JvmOverloads constructor(
             else -> null
         }
 
+    private fun liveScope() = timeline?.request ?: GuidePosition(playlist = scopedList?.id,
+        favorites = !atHome && filter.kind == "favorites").request
+
+    // Browsing never replaces Screen.Playing. Reads belong to the panel's lifetime.
+    internal suspend fun miniGuidePage(playing: Screen.Playing, after: Int? = null,
+                                       anchor: Int? = if (after == null) playing.title?.id else null): Page? {
+        val api = source ?: return null
+        if (state.value !== playing || playing.title?.kind != "live") return null
+        cancelChannelLookup()
+        val request = liveScope().copy(start = System.currentTimeMillis() / 1000, nowNext = true,
+            after = after ?: 0, anchor = anchor)
+        return try {
+            val page = withContext(io) { api.timeline(request) }
+            page.takeIf { state.value === playing }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (state.value === playing && (e is SessionStorageError || e is ServerError && e.status == 401))
+                handle(e)
+            null
+        }
+    }
+
+    internal suspend fun selectLiveChannel(playing: Screen.Playing, id: Int): Boolean {
+        if (state.value !== playing || playing.title?.kind != "live") return false
+        if (playing.title.id == id) return true
+        // A refresh, group edit or hide may have removed the selected row while browsing.
+        val page = miniGuidePage(playing, anchor = id) ?: return false
+        val match = page.items.firstOrNull()?.takeIf { it.id == id } ?: return false
+        play(match)
+        return true
+    }
+
     internal fun switchChannel(command: ChannelAction) {
         val api = source ?: return
         val item = liveTitle ?: return
 
         val last = command == ChannelAction.LAST
         val anchor = if (last) channels.lastFrom(item.id) ?: return else item.id
-        val scope = timeline?.request ?: GuidePosition(playlist = scopedList?.id,
-            favorites = !atHome && filter.kind == "favorites").request
+        val scope = liveScope()
         val steps = if (last) 0 else (channelSteps + command.step).coerceIn(1 - GUIDE_ROWS, GUIDE_ROWS - 1)
         cancelChannelLookup()
         if (!last && steps == 0) return

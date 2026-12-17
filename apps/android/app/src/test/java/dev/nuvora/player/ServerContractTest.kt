@@ -284,6 +284,19 @@ class ServerContractTest {
         }
         model.play(rows.first())
         val initial = started(0)
+        kotlinx.coroutines.runBlocking {
+            val first = requireNotNull(model.miniGuidePage(initial))
+            assertEquals(rows.map { it.id }, first.items.map { it.id })
+            val second = requireNotNull(model.miniGuidePage(initial, requireNotNull(first.next)))
+            assertEquals("Station 13", second.items.first().title)
+            assertEquals(first.items.map { it.id },
+                model.miniGuidePage(initial, requireNotNull(second.previous))?.items?.map { it.id })
+            assertTrue(model.selectLiveChannel(initial, rows.first().id))
+            assertFalse(model.selectLiveChannel(initial, Int.MAX_VALUE))
+            assertSame(initial, model.screen.value)
+            api.renewPlayback(requireNotNull(initial.stream.playbackId))
+            assertEquals(1, slots())
+        }
         repeat(3) { model.switchChannel(ChannelAction.UP) }
         model.switchChannel(ChannelAction.DOWN)
         assertSame(initial, model.screen.value)
@@ -321,7 +334,11 @@ class ServerContractTest {
         model.reload()
         await<Screen.Timeline>(model)
         model.play(rows[2])
-        started(2)
+        val playing = started(2)
+        kotlinx.coroutines.runBlocking {
+            assertTrue(model.selectLiveChannel(playing, rows[1].id))
+        }
+        started(1)
         model.reload()
         await<Screen.Timeline>(model)
         assertEquals(0, slots())

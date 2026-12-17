@@ -312,6 +312,13 @@
     <string name="guide_no_favorites">No favorite channels. Turn off Favorites to see all channels.</string>
     <string name="guide_now">Now</string>
     <string name="guide_next">Next</string>
+    <string name="mini_guide">Mini guide</string>
+    <string name="mini_guide_short">Guide</string>
+    <string name="mini_close">Close</string>
+    <string name="mini_playing">Playing</string>
+    <string name="mini_empty">No channels match these filters.</string>
+    <string name="mini_changed">Couldn’t open this channel. Reload the guide and try again.</string>
+    <string name="mini_refresh">Reload guide</string>
     <string name="guide_missing">No guide information</string>
     <string name="import_m3u">Import M3U</string>
     <string name="import_notice">Choose an authorized M3U playlist up to 512 MiB. The entire file, including private links, will be sent to %1$s.</string>

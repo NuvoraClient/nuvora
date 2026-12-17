@@ -203,14 +203,14 @@ export async function attachGuide(
   items: GuideItem[],
   playlist?: number,
   start?: number,
+  nowNext = start === undefined,
 ) {
   const ids = items.filter((item) => item.kind === "live").map((item) => item.id);
   if (!ids.length) return;
   // Imported programmes last at most seven days. Bound the lookback so a
   // broadcast crossing the left edge is visible without scanning all history.
-  const schedule =
-    start === undefined
-      ? `
+  const schedule = nowNext
+    ? `
       (SELECT starts+c.delta AS start,ends+c.delta AS stop,title,description FROM programmes
         WHERE playlist=c.playlist AND channel=c.provider AND starts BETWEEN c.instant-604800 AND c.instant AND ends>c.instant
         ORDER BY starts DESC LIMIT 1)
@@ -219,7 +219,7 @@ export async function attachGuide(
         WHERE playlist=c.playlist AND channel=c.provider AND starts>c.instant
         ORDER BY starts LIMIT 1)
 `
-      : `
+    : `
       SELECT starts+c.delta AS start,ends+c.delta AS stop,title,description FROM programmes
       WHERE playlist=c.playlist AND channel=c.provider
         AND starts>c.instant-604800 AND starts<c.instant+10800 AND ends>c.instant

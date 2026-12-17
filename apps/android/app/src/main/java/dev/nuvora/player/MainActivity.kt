@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -17,6 +18,7 @@ import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -97,6 +99,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var root: FrameLayout
     private var playback: Playback? = null
+    private var miniGuide: MiniGuide? = null
     private var stopped = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -120,6 +123,11 @@ class MainActivity : ComponentActivity() {
         }
         setContentView(root)
         onBackPressedDispatcher.addCallback(this) {
+            val guide = miniGuide
+            if (guide?.isVisible == true) {
+                guide.hide()
+                return@addCallback
+            }
             when (model.screen.value) {
                 is Screen.Playing, is Screen.Tuning -> leavePlayer()
                 is Screen.Pairing, is Screen.Issuing -> model.hideCode()
@@ -171,6 +179,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleChannelKey(event: KeyEvent): Boolean {
+        val guide = miniGuide
+        if (guide != null && event.keyCode == KeyEvent.KEYCODE_GUIDE) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                if (guide.isVisible) guide.hide() else guide.show()
+            }
+            return true
+        }
         val command = when (event.keyCode) {
             KeyEvent.KEYCODE_CHANNEL_UP -> ChannelAction.UP
             KeyEvent.KEYCODE_CHANNEL_DOWN -> ChannelAction.DOWN
@@ -178,6 +193,7 @@ class MainActivity : ComponentActivity() {
             else -> return false
         }
         if (model.liveTitle == null) return false
+        guide?.hide()
         if (event.action == KeyEvent.ACTION_DOWN && (command != ChannelAction.LAST || event.repeatCount == 0))
             model.switchChannel(command)
         return true
@@ -189,6 +205,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun release() {
+        miniGuide?.hide()
+        miniGuide = null
         playback?.release()
         playback = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -262,11 +280,37 @@ class MainActivity : ComponentActivity() {
             if (message != null) status.setText(message)
         }
         playback = video
+        val header = playerHeader(design, state.title, state.title?.let(model::hasLast) == true,
+            ::leavePlayer, model::switchChannel) { miniGuide?.show() }
+        val area = if (wide) row() else column()
+        val viewport = FrameLayout(context).apply { addView(video.view, MATCH, MATCH) }
+        fun dock(view: View, weight: Float) {
+            area.addView(view, android.widget.LinearLayout.LayoutParams(
+                if (wide) 0 else MATCH, if (wide) MATCH else 0, weight))
+        }
+        dock(viewport, if (wide) 1.4f else .65f)
+        if (state.title?.kind == "live") {
+            var previous: View? = null
+            val guide = MiniGuide(design, lifecycleScope, state.title.id,
+                { after -> model.miniGuidePage(state, after) },
+                { id -> model.selectLiveChannel(state, id) }
+            ) { open ->
+                if (open) previous = currentFocus
+                header.isVisible = !open
+                viewport.descendantFocusability = if (open) ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    else ViewGroup.FOCUS_AFTER_DESCENDANTS
+                video.view.useController = !open
+                if (!open) {
+                    if (previous?.requestFocus() != true) video.view.requestFocus()
+                    previous = null
+                }
+            }
+            miniGuide = guide
+            dock(guide, 1f)
+        }
         column().apply {
-            addView(playerHeader(design, state.title, state.title?.let(model::hasLast) == true,
-                ::leavePlayer, model::switchChannel))
-
-            flex(video.view)
+            addView(header)
+            flex(area)
             addView(status)
             video.view.requestFocus()
         }

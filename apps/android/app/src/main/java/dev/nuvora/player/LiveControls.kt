@@ -4,10 +4,10 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
-import androidx.core.view.isEmpty
 
 internal fun playerHeader(
-    design: Design, title: Title?, hasLast: Boolean, back: () -> Unit, switch: (ChannelAction) -> Unit
+    design: Design, title: Title?, hasLast: Boolean, back: () -> Unit, switch: (ChannelAction) -> Unit,
+    guide: () -> Unit
 ) = with(design) {
     val live = title?.kind == "live"
     fun controls() = row().apply {
@@ -19,11 +19,14 @@ internal fun playerHeader(
                     alpha = 0.5f
                 }
             }
-            val gap = if (isEmpty()) 0 else 6
             if (wide) addView(control, LinearLayout.LayoutParams(WRAP, WRAP).apply {
-                marginStart = dp(gap)
-            }) else flex(control, gap = gap)
+                marginStart = dp(6)
+            }) else flex(control, gap = 6)
         }
+        val open = button(context.getString(R.string.mini_guide_short), true, guide).apply {
+            contentDescription = context.getString(R.string.mini_guide)
+        }
+        if (wide) addView(open) else flex(open)
         channel(R.string.ch_down, R.string.channel_down, ChannelAction.DOWN)
         channel(R.string.ch_up, R.string.channel_up, ChannelAction.UP)
         channel(R.string.channel_last, R.string.previous_channel, ChannelAction.LAST)

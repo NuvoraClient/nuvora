@@ -578,7 +578,14 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
 
     override fun timeline(request: GuideRequest): Page {
         val cursor = request.anchor?.let { "anchor=$it" } ?: "after=${request.after}"
-        val json = call("guide?ordered=true&start=${request.start}&$cursor&${request.scope()}")
+        val path = "guide?ordered=true&start=${request.start}&$cursor&${request.scope()}"
+        val json = if (!request.nowNext) call(path) else try {
+            call("$path&nowNext=true")
+        } catch (e: ServerError) {
+            // Older servers only understand the three-hour guide window.
+            if (e.status != 400) throw e
+            call(path)
+        }
         val items = json.getJSONArray("items").titles(GUIDE_ROWS, GUIDE_SHOWS, request.playlist)
         val next = if (json.isNull("next")) null else json.getInt("next")
         val previous = if (json.isNull("previous")) null else json.getInt("previous")
