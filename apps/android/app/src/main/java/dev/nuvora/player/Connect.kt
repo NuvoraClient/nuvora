@@ -204,6 +204,7 @@ interface LibrarySource {
     fun clearLiveHistory()
     fun library(filter: Filter): Page
     fun timeline(request: GuideRequest): Page
+    fun channelInfo(request: GuideRequest, media: Int): Title?
     fun channelByNumber(request: GuideRequest, number: Int): Title?
     fun moveChannel(source: Title, target: Title, playlist: Int? = null)
     fun hiddenEntries(before: Int? = null): GuidePage<HiddenEntry>
@@ -577,6 +578,19 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         val body = JSONObject().put("source", slot(source)).put("target", slot(target))
         if (playlist != null) body.put("playlist", playlist)
         call("guide/order", "PUT", body)
+    }
+
+    override fun channelInfo(request: GuideRequest, media: Int): Title? {
+        val data = try {
+            call("guide/channel?media=$media&start=${request.start}&${request.scope()}")
+        } catch (e: ServerError) {
+            if (e.status != 404) throw e
+            // Older servers only have the paged guide. A hidden anchor may return its neighbour.
+            return timeline(request.copy(anchor = media, after = 0, nowNext = true))
+                .items.firstOrNull()?.takeIf { it.id == media }
+        }
+        return data.getJSONArray("items").titles(1, playlist = request.playlist)
+            .singleOrNull()?.takeIf { it.id == media }
     }
 
     override fun channelByNumber(request: GuideRequest, number: Int): Title? {

@@ -608,6 +608,10 @@ class LocalLibraryTest {
             assertNull(local.channelByNumber(filter, 91827))
             println("Three exact number lookups in $count titles took ${(System.nanoTime() - lookup)/1000} us")
             local.played(count, live = true)
+            val infoStart = System.nanoTime()
+            assertEquals(count, local.channelInfo(filter, count)?.id)
+            assertNull(local.channelInfo(filter, count - 1))
+            println("Two scoped channel info reads in $count titles took ${(System.nanoTime() - infoStart)/1000} us")
             val historyStart = System.nanoTime()
             val history = local.library(Filter("liveHistory"))
             val duration = (System.nanoTime() - historyStart)/1000
@@ -922,6 +926,12 @@ class LocalLibraryTest {
             assertEquals(listOf(24, 26, 28, 34, 36), page.items.map { it.id })
             assertEquals(listOf("News & sport", "Forecast"), page.items.first().guide.map { it.title })
             assertTrue(page.items.last().guide.isEmpty())
+            assertEquals(page.items.first(), model.channelInfo(initial))
+            library().use {
+                it.hideChannel(24)
+                assertNull(model.channelInfo(initial))
+                it.restoreHidden(it.hiddenEntries().items.first { row -> row.media == 24 }.id)
+            }
             assertTrue(model.selectLiveChannel(initial, 24))
             library().use { it.hideChannel(36, null, null) }
             assertFalse(model.selectLiveChannel(initial, 36))
@@ -940,6 +950,7 @@ class LocalLibraryTest {
         model.markPlayed(next)
         kotlinx.coroutines.runBlocking {
             assertNull(model.miniGuidePage(initial))
+            assertNull(model.channelInfo(initial))
             assertFalse(model.selectLiveChannel(initial, 26))
             assertTrue(model.selectLiveChannel(next, 28))
         }

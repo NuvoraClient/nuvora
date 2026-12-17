@@ -63,6 +63,27 @@ try {
   }
   samples.sort((a, b) => a - b);
 
+  const info: number[] = [];
+  for (let i = 0; i < 50; i++) {
+    const media = 1 + ((i * 127) % count);
+    const slot = (i * 73) % 503;
+    const before = performance.now();
+    const response = await app.inject({
+      url: `/api/guide/channel?media=${media}&start=${start + 1800 * slot + 900}&group=Demo`,
+      headers: { cookie: `nuvora=${session}` },
+    });
+    info.push(performance.now() - before);
+    assert.equal(response.statusCode, 200);
+    const { items } = response.json();
+    assert.equal(items.length, 1);
+    assert.equal(items[0].id, media);
+    assert.deepEqual(
+      items[0].guide.map((item: { title: string }) => item.title),
+      [`Show ${slot}`, `Show ${slot + 1}`],
+    );
+  }
+  info.sort((a, b) => a - b);
+
   const logoStart = performance.now();
   const logos = await app.inject({
     method: "POST",
@@ -167,6 +188,8 @@ try {
     hiddenSearchMs,
     channels: count,
     programmes: count * 504,
+    infoMedianMs: info[24],
+    infoP95Ms: info[47],
     medianMs: samples[24],
     p95Ms: samples[47],
     maxBytes: bytes,

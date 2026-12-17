@@ -31,6 +31,8 @@ Run `node tests/guide-benchmark.ts` with `NUVORA_TEST_DATABASE_URL` pointing to 
 
 With search indexes, reverse paging and the channel settings lookup, one PostgreSQL run measured a 3.63 ms median and 4.92 ms p95 for the grid. The largest response was 7,551 bytes with short synthetic titles and descriptions. These timings exclude the network and Android rendering. Measure frame pacing and concurrent imports separately.
 
+For channel information, the same test queries one channel at a time with a provider group filter and checks the exact current and next programme across 50 channel and time combinations. On PostgreSQL 18.7, the median was 1.21 ms and p95 was 1.55 ms. In the separate 100,000-channel Android test, two scoped SQLite reads under Robolectric took 0.67 ms combined, one match and one filtered result. These workstation measurements exclude network and display time.
+
 The benchmark also searches for ten two-word titles matching 4,000 listings each, with a group filter. The median was 19.35 ms and the slowest request took 24.19 ms. A second-page query matching all 2,016,000 titles took 544 ms. This dataset used automatic IDs and zero offsets. A previous plan underestimated the channel count after bulk import and repeatedly scanned the same title index, taking 48 seconds for a targeted search. The server discourages nested loops only inside the search transaction.
 
 The same PostgreSQL benchmark now hides every other channel and checks the next and previous cursors and every visible ID. One such page took 3.30 ms. After hiding the remaining provider group, a targeted programme search returned no matches in 2.89 ms. The unfiltered grid p95 for this run was 5.57 ms. These are workstation measurements with synthetic data.

@@ -664,6 +664,98 @@ class ScreensTest {
         }
     }
 
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun phoneLiveInfo() = checkLiveInfo(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvLiveInfo() = checkLiveInfo(true)
+
+    private fun checkLiveInfo(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val main = shadowOf(Looper.getMainLooper())
+            fun advance(ms: Long = 100) = main.idleFor(ms, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val start = System.currentTimeMillis() / 1000
+            var now = start
+            val show = Programme(start - 1200, start + 600, "The morning report", "")
+            val next = Programme(show.stop, show.stop + 900, "Around the world", "")
+            val station = Title(42, "42 · World News HD", "News", "live", 0.0, false)
+            var reply: Title? = station.copy(guide = listOf(show, next))
+            var reads = 0
+            var slow = false
+            val toggles = mutableListOf<Boolean>()
+            val overlay = ChannelInfo(Design(activity), kotlinx.coroutines.MainScope(), station, {
+                reads++
+                if (slow) kotlinx.coroutines.delay(1000)
+                reply
+            }, { now }) { toggles.add(it) }
+            val root = android.widget.FrameLayout(activity).apply {
+                setBackgroundColor(activity.getColor(R.color.sky_dusk))
+                addView(overlay)
+            }
+            activity.setContentView(root)
+            fun shows(value: String) = overlay.descendants.filterIsInstance<TextView>()
+                .any { it.isShown && value in it.text }
+            val bar = overlay.descendants.filterIsInstance<android.widget.ProgressBar>().single()
+            overlay.show()
+            advance()
+            assertTrue(shows(station.title) && shows(show.title) && shows(next.title))
+            assertTrue(shows("10 min left"))
+            assertTrue(bar.isShown)
+            assertEquals(1200, bar.progress)
+            assertEquals(1800, bar.max)
+            if (tv) assertTrue(overlay.button("Close").hasFocus())
+            capture(root, if (tv) "channel-info-tv" else "channel-info-phone")
+            now += 1
+            advance(1000)
+            assertEquals(1201, bar.progress)
+            assertEquals(1, reads)
+            now = show.stop
+            reply = station.copy(guide = listOf(next))
+            advance(1000)
+            assertEquals(2, reads)
+            assertFalse(shows(show.title))
+            assertTrue(shows(next.title))
+            assertEquals(0, bar.progress)
+            if (tv) assertTrue(overlay.button("Close").hasFocus())
+            now += 60
+            reply = station.copy(guide = listOf(next.copy(start = now + 5)))
+            advance(1000)
+            assertTrue(shows("No guide information") && shows(next.title))
+            assertFalse(bar.isShown)
+            now += 5
+            reply = station.copy(id = 43, title = "Adjacent channel")
+            advance(5000)
+            assertTrue(shows("Channel information unavailable"))
+            assertFalse(shows("Adjacent channel"))
+            reply = station
+            overlay.button("Reload guide").performClick()
+            advance()
+            assertTrue(shows("No guide information"))
+            assertFalse(shows(next.title))
+            overlay.button("Close").performClick()
+            assertFalse(overlay.isShown)
+            slow = true
+            overlay.show()
+            advance()
+            assertTrue(shows("Loading guide"))
+            val downTime = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val tap = MotionEvent.obtain(downTime, downTime + action * 30L, action, root.width / 2f, 20f, 0)
+                assertTrue(root.dispatchTouchEvent(tap))
+                tap.recycle()
+            }
+            advance()
+            assertFalse(overlay.isShown)
+            val stopped = reads
+            advance(61000)
+            assertEquals(stopped, reads)
+            assertFalse(overlay.isShown)
+            assertFalse(shows(station.title))
+            assertEquals(listOf(true, false, true, false), toggles)
+        }
+    }
+
     private fun checkMiniGuide(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
@@ -826,14 +918,14 @@ class ScreensTest {
             val live = Title(8, "World News HD", "News", "live", 0.0, false)
             val actions = mutableListOf<ChannelAction>()
             fun header(item: Title, last: Boolean) =
-                playerHeader(Design(activity), item, last, {}, { actions.add(it) }, {}, {})
+                playerHeader(Design(activity), item, last, {}, { actions.add(it) }, {}, {}, {})
             assertFalse(header(live, false).button("Last").isEnabled)
             assertEquals(1, header(live.copy(kind = "vod"), true).descendants.filterIsInstance<Button>().count())
             val root = header(live, true)
             activity.setContentView(root)
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals("Tune by channel number", root.button("123").contentDescription)
-            for (name in listOf("Guide", "123", "CH −", "CH +", "Last")) {
+            for (name in listOf("Info", "Guide", "123", "CH −", "CH +", "Last")) {
                 val control = root.button(name)
                 assertTrue(control.width > 0 && control.lineCount == 1)
                 assertTrue(control.performClick())

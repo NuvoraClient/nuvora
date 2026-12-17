@@ -327,6 +327,10 @@
     <string name="tune_missing">No channel with this number matches your filters.</string>
     <string name="tune_upgrade">Update Nuvora Server to tune by number.</string>
     <string name="tune_loading">Finding channel…</string>
+    <string name="channel_info_short">Info</string>
+    <string name="channel_info">Channel information</string>
+    <string name="channel_info_failed">Channel information unavailable</string>
+    <string name="channel_remaining">%1$d min left</string>
     <string name="mini_guide">Mini guide</string>
     <string name="mini_guide_short">Guide</string>
     <string name="mini_close">Close</string>

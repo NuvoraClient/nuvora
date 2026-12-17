@@ -204,6 +204,14 @@ The Android live player accepts remote digits and a docked keypad. It keeps entr
 
 SQLite uses the unique `channel_labels.label_number` index and Nuvora Server uses the account’s unique `media.channel_number` assignment. Both lookups apply the guide’s live visibility, playlist, group and Favorites filters before returning a station. A dedicated server route prevents older servers from interpreting an unknown filter as an unfiltered guide request. Only the existing channel assignment persists.
 
+## Live channel information
+
+The Info overlay sits above the existing Media3 view. It owns a cancellable read tied to the playing screen. Dismissing it restores the prior focus and stops updates. Its progress bar uses wall time and never saves playback progress or reports a new visit.
+
+Both Android modes resolve exactly one media ID using the live guide’s playlist, group, Favorites and visibility filters. SQLite queries by primary key. Nuvora Server reuses the filtered library and current and next schedule queries. On older servers Android falls back to the anchored guide and rejects a different first ID. A missing channel or failed read offers a retry. A visible channel with no current programme can still show a future listing.
+
+Progress updates locally each second. A new read runs when the current programme ends, the next starts or a minute elapses, whichever comes first. The overlay is transient and requires no schema migration.
+
 ## Android mini guide
 
 The mini guide shares the live player’s filter scope and ordered cursors. The first page starts at the playing media ID. Android requests up to 12 channels at the current instant, independently of the full guide’s browsing time. SQLite and the server reuse their current and next programme queries, including manual assignments and offsets.

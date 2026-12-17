@@ -724,6 +724,13 @@ internal class LocalLibrary(
     private fun GuideRequest.liveFilter() = "kind='live'" + (if (favorites) " AND favorite=1" else "") +
         (if (group != null) " AND category=?" else "") + membership("id")
 
+    override fun channelInfo(request: GuideRequest, media: Int): Title? {
+        val args = listOfNotNull(request.playlist?.toString(), request.group,
+            request.customGroup?.toString(), media.toString()).toTypedArray()
+        return query(request.liveFilter() + " AND id=?", CHANNEL_POSITION, 1, args,
+            request.playlist != null, now = request.start).items.singleOrNull()
+    }
+
     override fun channelByNumber(request: GuideRequest, number: Int): Title? {
         require(number in 1..999999)
         val args = listOfNotNull(request.playlist?.toString(), request.group,

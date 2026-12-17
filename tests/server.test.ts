@@ -488,13 +488,29 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.deepEqual(await tune("&customGroup=2147483647"), []);
       assert.deepEqual(await tune("&playlist=2147483647"), []);
       assert.deepEqual((await api("GET", "guide/number?number=71", 200, client)).json().items, []);
+      const infoPath = `guide/channel?media=${first.id}&start=0`;
+      const info = async (extra = "", cookie = second) =>
+        (await api("GET", infoPath + extra, 200, cookie)).json().items;
+      await api("GET", infoPath, 401);
+      await api("GET", `${infoPath}&after=1`, 400, client);
+      await api("GET", "guide/channel?media=0&start=0", 400, client);
+      assert.deepEqual(await info("", owner), []);
+      for (const extra of [
+        "&favorites=true",
+        "&group=Sport",
+        "&customGroup=2147483647",
+        "&playlist=2147483647",
+      ])
+        assert.deepEqual(await info(extra), []);
       const match = await tune(`&playlist=${list}&group=News`);
+      assert.deepEqual(await info(`&playlist=${list}&group=News`), match);
       assert.equal(match.length, 1);
       assert.equal(match[0].id, first.id);
       assert.equal(match[0].title, title);
       assert.equal(match[0].url, undefined);
       await api("POST", "guide/hidden", 204, client, { media: first.id });
       assert.deepEqual(await tune(), []);
+      assert.deepEqual(await info(), []);
       const [hidden] = (await api("GET", "guide/hidden", 200, client)).json().items;
       await api("DELETE", `guide/hidden/${hidden.id}`, 204, client);
       assert.deepEqual((await guide())[0], { ...first, title });
@@ -1037,6 +1053,17 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       const mini = (start: number) =>
         `guide?ordered=true&nowNext=true&anchor=${channel.id}&playlist=${a}&favorites=true&start=${start}`;
       const previous = (await api("GET", mini(now - 900), 200, client)).json().items[0];
+      const lookup = (start: number) =>
+        `guide/channel?media=${channel.id}&playlist=${a}&favorites=true&start=${start}`;
+      assert.deepEqual((await api("GET", lookup(now - 900), 200, client)).json(), {
+        items: [previous],
+        next: null,
+      });
+      const channelInfo = (await api("GET", lookup(now), 200, client)).json().items[0];
+      assert.deepEqual(
+        channelInfo.guide.map((show: { title: string }) => show.title),
+        ["On air", "Later"],
+      );
       assert.deepEqual(
         previous.guide.map((g: { title: string }) => g.title),
         ["Old", "On air"],

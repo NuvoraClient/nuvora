@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var root: FrameLayout
     private var playback: Playback? = null
+    private var channelInfo: ChannelInfo? = null
     private var miniGuide: MiniGuide? = null
     private var channelPad: ChannelPad? = null
     private var stopped = false
@@ -124,6 +125,11 @@ class MainActivity : ComponentActivity() {
         }
         setContentView(root)
         onBackPressedDispatcher.addCallback(this) {
+            val info = channelInfo
+            if (info?.isVisible == true) {
+                info.hide()
+                return@addCallback
+            }
             val pad = channelPad
             if (pad?.isVisible == true) {
                 pad.hide()
@@ -184,12 +190,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Opening a panel may leave no focused child until layout. Consume a release
+    // that bypassed the player tree without repeating the action on key down.
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        handleChannelKey(event) || super.onKeyUp(keyCode, event)
+
     private fun handleChannelKey(event: KeyEvent): Boolean {
+        val info = channelInfo
+        if (info != null && event.keyCode == KeyEvent.KEYCODE_INFO) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                channelPad?.hide()
+                miniGuide?.hide()
+                if (info.isVisible) info.hide() else info.show()
+            }
+            return true
+        }
         if (channelPad?.handle(event) == true) return true
         val guide = miniGuide
         if (guide != null && event.keyCode == KeyEvent.KEYCODE_GUIDE) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 channelPad?.hide()
+                info?.hide()
                 if (guide.isVisible) guide.hide() else guide.show()
             }
             return true
@@ -201,6 +222,7 @@ class MainActivity : ComponentActivity() {
             else -> return false
         }
         if (model.liveTitle == null) return false
+        info?.hide()
         channelPad?.hide()
         guide?.hide()
         if (event.action == KeyEvent.ACTION_DOWN && (command != ChannelAction.LAST || event.repeatCount == 0))
@@ -214,6 +236,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun release() {
+        channelInfo?.hide()
+        channelInfo = null
         channelPad?.hide()
         channelPad = null
         miniGuide?.hide()
@@ -292,7 +316,8 @@ class MainActivity : ComponentActivity() {
         }
         playback = video
         val header = playerHeader(design, state.title, state.title?.let(model::hasLast) == true,
-            ::leavePlayer, model::switchChannel, { miniGuide?.show() }, { channelPad?.show() })
+            ::leavePlayer, model::switchChannel, { miniGuide?.show() }, { channelPad?.show() },
+            { channelInfo?.show() })
         val area = if (wide) row() else column()
         val viewport = FrameLayout(context).apply { addView(video.view, MATCH, MATCH) }
         fun dock(view: View, weight: Float) {
@@ -300,12 +325,24 @@ class MainActivity : ComponentActivity() {
                 if (wide) 0 else MATCH, if (wide) MATCH else 0, weight))
         }
         dock(viewport, if (wide) 1.4f else .65f)
-        if (state.title?.kind == "live") {
+        val player = column().apply {
+            addView(header)
+            flex(area)
+            addView(status)
+            video.view.requestFocus()
+        }
+        if (state.title?.kind != "live") return@with player
+        FrameLayout(context).apply {
+            addView(player, MATCH, MATCH)
             var previous: View? = null
-            fun resize(open: Boolean) {
-                if (open) previous = currentFocus
-                header.isVisible = !open
-                viewport.descendantFocusability = if (open) ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            fun panel(open: Boolean, docked: Boolean = true) {
+                if (open) {
+                    model.cancelChannelLookup()
+                    previous = currentFocus
+                }
+                header.isVisible = !open || !docked
+                val blocked = if (docked) viewport else player
+                blocked.descendantFocusability = if (open) ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     else ViewGroup.FOCUS_AFTER_DESCENDANTS
                 video.view.useController = !open
                 if (!open) {
@@ -315,24 +352,23 @@ class MainActivity : ComponentActivity() {
             }
             val guide = MiniGuide(design, lifecycleScope, state.title.id,
                 { after -> model.miniGuidePage(state, after) },
-                { id -> model.selectLiveChannel(state, id) }, ::resize)
+                { id -> model.selectLiveChannel(state, id) }) { panel(it) }
+            val info = ChannelInfo(design, lifecycleScope, state.title, { model.channelInfo(state) }) {
+                panel(it, docked = false)
+            }
             val pad = ChannelPad(design, lifecycleScope, { model.tuneNumber(state, it) }) { open ->
                 if (open) {
                     guide.hide()
-                    model.cancelChannelLookup()
+                    info.hide()
                 }
-                resize(open)
+                panel(open)
             }
             miniGuide = guide
             channelPad = pad
+            channelInfo = info
             dock(guide, 1f)
             dock(pad, 1f)
-        }
-        column().apply {
-            addView(header)
-            flex(area)
-            addView(status)
-            video.view.requestFocus()
+            addView(info, MATCH, MATCH)
         }
     }
 

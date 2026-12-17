@@ -55,6 +55,7 @@ try {
   assert.ok(code);
   let revocations = 0;
   let offline = false;
+  let legacyGuide = false;
   const server = createServer(
     { key: await readFile(key), cert: await readFile(cert) },
     (req, res) => {
@@ -99,6 +100,12 @@ try {
           )
           .then((rows) => res.writeHead(rows.length === 1 ? 204 : 500).end())
           .catch(() => res.writeHead(500).end());
+      } else if (req.url === "/fixture/legacy-guide") {
+        legacyGuide = true;
+        res.writeHead(204).end();
+      } else if (legacyGuide && req.url?.startsWith("/api/guide/channel?")) {
+        legacyGuide = false;
+        res.writeHead(404).end();
       } else if (req.url === "/fixture/offline") {
         offline = true;
         res.writeHead(204).end();

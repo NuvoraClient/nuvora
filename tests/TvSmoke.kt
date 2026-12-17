@@ -232,6 +232,26 @@ class TvSmoke : Instrumentation() {
         val original = ui { requireNotNull(engine) }
         val state = model.screen.value
         val position = ui { original.currentPosition }
+        fun info() = root.descendants.filterIsInstance<ChannelInfo>().single()
+        ui {
+            root.descendants.filterIsInstance<Button>().single {
+                it.contentDescription == activity.getString(R.string.channel_info)
+            }.requestFocus()
+        }
+        select(R.string.channel_info_short)
+        await("channel info shows personal number, now, next and progress") {
+            val overlay = info()
+            val labels = overlay.descendants.filterIsInstance<TextView>().filter { it.isShown }.map { it.text }.toList()
+            overlay.isShown && "42 · Station 2" in labels && "Evening news" in labels && "Weather" in labels &&
+                overlay.descendants.filterIsInstance<android.widget.ProgressBar>().any { it.isShown && it.progress > 0 } &&
+                (activity.currentFocus as? Button)?.text == activity.getString(R.string.mini_close) &&
+                engine === original && original.isPlaying && original.currentPosition > position
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("info Back restores focus without restarting video") {
+            !info().isShown && engine === original && model.screen.value === state &&
+                activity.currentFocus?.contentDescription == activity.getString(R.string.channel_info)
+        }
         ui {
             root.descendants.filterIsInstance<Button>().single {
                 it.contentDescription == activity.getString(R.string.mini_guide)
@@ -260,6 +280,15 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         playing(1)
+        step = "Info key down and up on the playing station"
+        channelKey(KeyEvent.KEYCODE_INFO)
+        await("info key opens station without listings") {
+            info().isShown && info().descendants.filterIsInstance<TextView>().any {
+                it.isShown && it.text == activity.getString(R.string.guide_missing)
+            }
+        }
+        select(R.string.mini_close)
+        await("D-pad closes info without stopping video") { !info().isShown && engine?.isPlaying == true }
         channelKey(KeyEvent.KEYCODE_CHANNEL_DOWN)
         playing(2)
         channelKey(KeyEvent.KEYCODE_LAST_CHANNEL)

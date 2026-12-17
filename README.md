@@ -96,6 +96,12 @@ Starting from the guide keeps the playlist, group and Favorites filters. Hidden 
 
 If a stream fails, choose **Try again**, **Previous channel** when available, or **Back**. Connected playback releases the current slot before opening the next stream. Another device can take that slot in between.
 
+### Check what’s playing
+
+During live playback, choose **Info** or press the remote’s Info key if Android forwards it. The overlay shows the channel name, personal number and saved logo, the current programme’s time range, progress and minutes left, and the next scheduled programme. Progress follows the broadcast schedule. The overlay uses the current time even if you started from another day in the guide.
+
+A schedule gap can still show the next listing. If the lookup fails, choose **Reload guide**. Use **Close**, **Back**, the Info key or a tap outside the card to dismiss it. The same stream continues playing. The mini guide and number pad replace the overlay when opened.
+
 ### Revisit a live channel
 
 **Home → Recent channels** shows the last ten visible channels that started playing. Replaying a channel moves it to the front. Failed starts and browsing the guide leave the list unchanged. Select **See all** to search older visits, or choose **Recent channels** in the Library category menu. Opening that category inside a playlist limits the results to that playlist.

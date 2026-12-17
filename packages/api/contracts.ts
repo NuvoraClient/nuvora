@@ -65,6 +65,10 @@ export const guideWindow = guideScope.extend({
     .min(0)
     .max(253402300799 - 10800),
 });
+export const guideChannel = guideScope.extend({
+  media: id.shape.id,
+  start: guideWindow.shape.start,
+});
 export const schema = (type: z.ZodType) => {
   const { $schema, ...rest } = z.toJSONSchema(type, { target: "draft-7" });
   return rest;

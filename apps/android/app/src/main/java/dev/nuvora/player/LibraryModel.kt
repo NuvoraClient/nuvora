@@ -1460,22 +1460,30 @@ class LibraryModel @JvmOverloads constructor(
     private fun liveScope() = timeline?.request ?: GuidePosition(playlist = scopedList?.id,
         favorites = !atHome && filter.kind == "favorites").request
 
-    // Browsing never replaces Screen.Playing. Reads belong to the panel's lifetime.
-    internal suspend fun miniGuidePage(playing: Screen.Playing, after: Int? = null,
-                                       anchor: Int? = if (after == null) playing.title?.id else null): Page? {
+    internal suspend fun channelInfo(playing: Screen.Playing): Title? {
+        val id = playing.title?.id ?: return null
+        return readLiveGuide(playing) { api, request -> api.channelInfo(request, id) }
+    }
+
+    private suspend fun <T> readLiveGuide(playing: Screen.Playing, read: (LibrarySource, GuideRequest) -> T): T? {
         val api = source ?: return null
         if (state.value !== playing || playing.title?.kind != "live") return null
-        cancelChannelLookup()
-        val request = liveScope().copy(start = System.currentTimeMillis() / 1000, nowNext = true,
-            after = after ?: 0, anchor = anchor)
+        val request = liveScope().copy(start = System.currentTimeMillis() / 1000, nowNext = true)
         return try {
-            val page = withContext(io) { api.timeline(request) }
-            page.takeIf { state.value === playing }
+            withContext(io) { read(api, request) }.takeIf { state.value === playing }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             if (state.value === playing && (e is SessionStorageError || e is ServerError && e.status == 401))
                 handle(e)
             null
+        }
+    }
+
+    // Browsing never replaces Screen.Playing. Reads belong to the panel's lifetime.
+    internal suspend fun miniGuidePage(playing: Screen.Playing, after: Int? = null,
+                                       anchor: Int? = if (after == null) playing.title?.id else null): Page? {
+        return readLiveGuide(playing) { api, request ->
+            api.timeline(request.copy(after = after ?: 0, anchor = anchor))
         }
     }
 
