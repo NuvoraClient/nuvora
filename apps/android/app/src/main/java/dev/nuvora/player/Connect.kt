@@ -116,7 +116,8 @@ private fun request(
         connection.apply {
             instanceFollowRedirects = false
             connectTimeout = 8000
-            readTimeout = 12000
+            // The final atomic publish can take longer than the upload on large libraries.
+            readTimeout = if (payload?.has("upload") == true) 120_000 else 12_000
             useCaches = false
             requestMethod = method
             setRequestProperty("User-Agent", "Nuvora Android/0.1")
@@ -136,7 +137,11 @@ private fun request(
                 doOutput = true
                 setChunkedStreamingMode(64 * 1024)
                 setRequestProperty("Content-Type", "text/plain")
-                outputStream.use(upload)
+                // Closing the stream sends a successful chunk terminator. On failure,
+                // disconnect in finally without marking a partial upload complete.
+                val output = outputStream
+                upload(output)
+                output.close()
             } else if (method != "GET") {
                 // Android can label an empty write as form data, which the JSON API rejects.
                 val bytes = (payload ?: JSONObject()).toString().toByteArray()

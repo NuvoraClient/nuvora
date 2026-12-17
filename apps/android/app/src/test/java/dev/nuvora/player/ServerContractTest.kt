@@ -734,19 +734,7 @@ class ServerContractTest {
         val env = System.getenv()
         assumeTrue("Run npm run test:android for a live fixture", env.containsKey("NUVORA_FIXTURE_CERT"))
         val origin = env.getValue("NUVORA_FIXTURE_ORIGIN")
-        val certificate = File(env.getValue("NUVORA_FIXTURE_CERT")).inputStream().use {
-            CertificateFactory.getInstance("X.509").generateCertificate(it)
-        }
-        val trust = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
-            load(null, null)
-            setCertificateEntry("fixture", certificate)
-        }
-        val managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-        managers.init(trust)
-        val original = HttpsURLConnection.getDefaultSSLSocketFactory()
-        val tls = SSLContext.getInstance("TLS").apply { init(null, managers.trustManagers, null) }
-        HttpsURLConnection.setDefaultSSLSocketFactory(tls.socketFactory)
-        try {
+        withFixtureCertificate {
             val code = env.getValue("NUVORA_FIXTURE_CODE")
             val app = RuntimeEnvironment.getApplication()
             val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
@@ -1090,8 +1078,27 @@ class ServerContractTest {
             fixture("expire")
             assertThrows(SessionStorageError::class.java) { brokenStore.me() }
             assertEquals(401, assertThrows(ServerError::class.java) { login.me() }.status)
-        } finally {
-            HttpsURLConnection.setDefaultSSLSocketFactory(original)
         }
+    }
+}
+
+internal fun withFixtureCertificate(test: () -> Unit) {
+    val env = System.getenv()
+    val certificate = File(env.getValue("NUVORA_FIXTURE_CERT")).inputStream().use {
+        CertificateFactory.getInstance("X.509").generateCertificate(it)
+    }
+    val trust = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+        load(null, null)
+        setCertificateEntry("fixture", certificate)
+    }
+    val managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+    managers.init(trust)
+    val original = HttpsURLConnection.getDefaultSSLSocketFactory()
+    val tls = SSLContext.getInstance("TLS").apply { init(null, managers.trustManagers, null) }
+    HttpsURLConnection.setDefaultSSLSocketFactory(tls.socketFactory)
+    try {
+        test()
+    } finally {
+        HttpsURLConnection.setDefaultSSLSocketFactory(original)
     }
 }

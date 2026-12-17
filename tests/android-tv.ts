@@ -14,6 +14,7 @@ import { token } from "../server/security.ts";
 import { androidTLS } from "./android-tls.ts";
 import { portalFixture } from "./portal-fixture.ts";
 import { tvHelp, tvPhases } from "./tv-suites.ts";
+import { catalogFixture } from "./xtream-benchmark.ts";
 import { xtreamFixture } from "./xtream-fixture.ts";
 
 const phases = tvPhases(process.argv.slice(2), process.env.NUVORA_TV_SUITE);
@@ -82,6 +83,7 @@ async function build(cert: string) {
   );
 }
 
+let testingCatalog = false;
 let mediaUnavailable = false;
 let apiRequests = 0;
 let replays = 0;
@@ -109,6 +111,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
         artworkRequests.length = 0;
         replays = 0;
         radioRequests = 0;
+        testingCatalog = phase.endsWith("-catalog");
         radioReady = false;
         denied = 0;
         const focusedAccount = phase.startsWith("connected-");
@@ -138,6 +141,8 @@ async function test(port: number, issueCode: () => Promise<string>) {
             [],
           );
         }
+        if (testingCatalog)
+          assert.deepEqual(await db.query("SELECT 1 FROM playlist_uploads LIMIT 1"), []);
         if (phase.endsWith("-catchup")) assert.ok(replays > 0);
         if (phase.endsWith("-artwork")) assert.deepEqual(artworkRequests, ["poster", "redirect"]);
         const [progress] = await db.query<Checkpoint>(
@@ -261,6 +266,13 @@ try {
   const server = createServer(
     { cert: await readFile(cert), key: await readFile(key) },
     (req, res) => {
+      if (testingCatalog && catalogFixture(req, res, 10000)) return;
+      if (testingCatalog && req.url === "/live/test%20user/sample%2Bpass%26key/1.m3u8") {
+        if (req.headers.cookie || req.headers.authorization || req.headers["x-nuvora"])
+          res.writeHead(403).end();
+        else res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end(archive);
+        return;
+      }
       if (portalFixture(req, res) || xtreamFixture(req, res)) return;
       if (req.url === "/radio-ready" && station) {
         radioReady = true;

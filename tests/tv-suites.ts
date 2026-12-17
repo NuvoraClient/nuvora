@@ -1,4 +1,5 @@
 export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
+  catalog        Xtream cancellation, favorites and playback during refresh
   radio          Xtream radio import, audio playback, retry and refresh
   catchup        Replay an archived Xtream programme and return to the guide
   artwork        Programme images, fallback and guide focus
@@ -22,6 +23,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
     case "xtream":
       if (!local) throw new Error(tvHelp);
       return [`local-${suite}`];
+    case "catalog":
     case "radio":
     case "catchup":
     case "artwork":
@@ -38,6 +40,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "local-artwork",
               "local-catchup",
               "local-radio",
+              "local-catalog",
             ]
           : []),
         ...(connected
@@ -46,6 +49,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "connected-artwork",
               "connected-catchup",
               "connected-radio",
+              "connected-catalog",
               "pair",
               "unavailable",
               "restore",

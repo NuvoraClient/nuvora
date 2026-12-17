@@ -15,6 +15,11 @@ android {
     }
 }
 
+// Exercise the streaming benchmark with a fixed heap, including Robolectric itself.
+if (!System.getenv("NUVORA_CATALOG_SIZE").isNullOrEmpty()) {
+    tasks.withType<Test>().configureEach { maxHeapSize = "160m" }
+}
+
 dependencies {
     implementation("com.google.zxing:core:3.5.4")
     implementation("androidx.activity:activity-ktx:1.10.1")

@@ -88,8 +88,9 @@ internal fun radioCategories(json: JsonReader, check: () -> Unit): Set<String> {
     return ids
 }
 
-// Season keys can be sparse or out of order. Avoid materializing all episodes.
-private fun JsonReader.episodes(check: () -> Unit) = sequence {
+// Yield each nonempty season with the reader positioned at its first episode.
+// On resumption, skip unselected records without allocating maps for their fields.
+private fun JsonReader.seasons(check: () -> Unit) = sequence {
     beginObject()
     while (hasNext()) {
         check()
@@ -106,7 +107,14 @@ private fun JsonReader.episodes(check: () -> Unit) = sequence {
                 skipValue()
                 continue
             }
-            for (record in records(check)) yield(season to record)
+            beginArray()
+            if (hasNext()) yield(season)
+            while (hasNext()) {
+                check()
+                if (peek() != JsonToken.BEGIN_OBJECT) throw InvalidPlaylist()
+                skipValue()
+            }
+            endArray()
         }
         if (indexed) endArray() else endObject()
     }
@@ -234,7 +242,7 @@ internal class Xtream(address: String, private val username: String, private val
         check()
         return request("&action=$action") { json ->
             if (parent.kind == Catalog.SHOW) {
-                val seasons = json.episodes(check).map { it.first }.toSortedSet()
+                val seasons = json.seasons(check).toSortedSet()
                 seasons.asSequence().map { Choice(Catalog.SEASON, parent.name, parent.id, it) }.page(page)
             } else {
                 val show = parent.id.isNotEmpty()
@@ -262,8 +270,16 @@ internal class Xtream(address: String, private val username: String, private val
             else -> "get_vod_streams&category_id="
         }
         return request("&action=$action" + choice.id) { json ->
-            val rows = if (series) json.episodes(check).filter { it.first == choice.season }.map { it.second }
-                else json.records(check).filter { it["category_id"]?.let { id -> id == choice.id } != false }
+            val rows = if (series) sequence {
+                for (season in json.seasons(check)) {
+                    if (season != choice.season) continue
+                    while (json.hasNext()) {
+                        check()
+                        if (json.peek() != JsonToken.BEGIN_OBJECT) throw InvalidPlaylist()
+                        yield(json.record())
+                    }
+                }
+            } else json.records(check).filter { it["category_id"]?.let { id -> id == choice.id } != false }
             val entries = sequence {
                 for (item in rows) {
                     val radio = live && item.isStation()

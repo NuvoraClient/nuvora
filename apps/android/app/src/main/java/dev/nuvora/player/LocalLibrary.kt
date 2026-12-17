@@ -262,28 +262,36 @@ internal class LocalLibrary(
                     checkActive()
                     val bytes = item.url.toByteArray()
                     val hash = Base64.encodeToString(digest.digest(bytes), Base64.NO_WRAP)
-                    val values = ContentValues().apply {
-                        put("visible", 1)
-                        put("title", item.title)
-                        put("category", item.group)
-                        put("provider", item.provider)
-                        put("kind", item.kind)
-                        put("duration", item.duration)
-                    }
-                    // Older Android SQLite versions lack ON CONFLICT DO UPDATE.
-                    if (update("media", values, "fingerprint=?", arrayOf(hash)) == 0) {
+                    // A named import reconciles shared URLs once, after all batches.
+                    // Quick imports commit each batch and still update media immediately.
+                    val existing = android.database.DatabaseUtils.longForQuery(this,
+                        "SELECT coalesce((SELECT id FROM media WHERE fingerprint=?),0)", arrayOf(hash))
+                    val id = if (existing != 0L) existing else {
                         if (lastId >= Int.MAX_VALUE) throw PlaylistTooLarge()
-                        values.put("id", ++lastId)
-                        values.put("fingerprint", hash)
-                        values.put("address", Envelope.encrypt(secret, bytes, hash.toByteArray()))
-                        insertOrThrow("media", null, values)
+                        ++lastId
+                    }
+                    if (existing == 0L || target == null) {
+                        val values = ContentValues().apply {
+                            put("visible", 1)
+                            put("title", item.title)
+                            put("category", item.group)
+                            put("provider", item.provider)
+                            put("kind", item.kind)
+                            put("duration", item.duration)
+                        }
+                        if (existing == 0L) {
+                            values.put("id", id)
+                            values.put("fingerprint", hash)
+                            values.put("address", Envelope.encrypt(secret, bytes, hash.toByteArray()))
+                            insertOrThrow("media", null, values)
+                        } else update("media", values, "id=?", arrayOf(id.toString()))
                     }
                     val logo = item.logo?.let {
                         Envelope.encrypt(secret, it.toByteArray(), "logo:$playlist:$hash".toByteArray())
                     }
-                    execSQL("""INSERT OR REPLACE INTO playlist_items
-                        SELECT ?,id,title,kind,category,provider,duration,?,?,? FROM media WHERE fingerprint=?""",
-                        arrayOf<Any?>(playlist, logo, item.archiveDays, item.archiveZone, hash))
+                    execSQL("INSERT OR REPLACE INTO playlist_items VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        arrayOf<Any?>(playlist, id, item.title, item.kind, item.group, item.provider,
+                            item.duration, logo, item.archiveDays, item.archiveZone))
                 }
                 if (lastId != previous) execSQL("UPDATE media_sequence SET last_id=?", arrayOf(lastId))
                 checkActive()
@@ -361,7 +369,10 @@ internal class LocalLibrary(
             "$it=(SELECT c.$it FROM chosen c WHERE c.media=media.id)"
         }
         execSQL("""UPDATE media SET $metadata,visible=(SELECT enabled FROM chosen c WHERE c.media=media.id)
-            WHERE id IN (SELECT media FROM chosen)""")
+            WHERE id IN (SELECT c.media FROM chosen c JOIN media m ON m.id=c.media
+                WHERE m.visible IS NOT c.enabled OR m.title IS NOT c.title OR m.kind IS NOT c.kind
+                   OR m.category IS NOT c.category OR m.provider IS NOT c.provider
+                   OR m.duration IS NOT c.duration)""")
         execSQL("DROP TABLE chosen")
         execSQL("DROP TABLE affected")
     }

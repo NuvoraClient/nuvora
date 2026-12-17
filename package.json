@@ -42,6 +42,7 @@
     "check": "npm run lint && npm run typecheck && npm run build && npm test",
     "desktop": "node apps/desktop/main.ts",
     "bench": "node tests/benchmark.ts",
+    "bench:xtream": "node tests/android.ts --catalog",
     "start": "node dist/server/main.js",
     "dev": "node --watch server/main.ts",
     "e2e": "node tests/browser.ts",

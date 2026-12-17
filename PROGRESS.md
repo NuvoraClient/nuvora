@@ -412,10 +412,20 @@ Passed 63 repository tests, 47 PostgreSQL checks, 138 Android JVM tests and the 
 
 Only `npm run test:tv -- radio` and its standalone subset ran on the Shield. Media3 automatically retried the initial 404, so the fixture now stays offline until Try again has focus. Both modes passed import, search, failure recovery, silent AAC HLS decoding, pause, resume, return to search and refresh. Verified test cleanup and the installed debug APK hash. Cold launch took 1,280 ms. Audible output, physical phones, tablets, dedicated radio APIs and real provider streams remain unverified.
 
+## Phase 4 · Large Xtream catalogs
+
+The [Android catalog benchmark](docs/performance.md#android-xtream-catalogs) streams synthetic HTTPS responses through both modes. It checks three simultaneous playlists, 100,000 channels, 500,000 movies and 100,000 series. Android scans two million episodes and imports one 1,000-episode season. Both modes passed with a 160 MiB test heap. The separate guide benchmark covers XMLTV.
+
+The original connected movie import timed out during publication. Android now allows 120 seconds for this step. Both stores skip unchanged media updates. PostgreSQL refreshes planner statistics after large named uploads, reducing measured connected title search p95 from 174 ms to 5.43–5.57 ms in two runs. The smaller PGlite benchmark exposed incomplete uploads retained after cancellation. Android now disconnects without completing the chunked body on failure. Cancellation retained the original playlist and the subsequent refresh preserved the favorite and playable URL.
+
+Passed 63 repository tests, 47 PostgreSQL checks, 139 Android JVM tests, the separate HTTPS contract and the embedded catalog benchmark. The APK built and lint reported zero errors and ten existing version warnings. Verified the installed Shield debug APK hash and test cleanup. Android reported a warm launch of 1,230 ms.
+
+Only `npm run test:tv -- catalog` and its connected subset ran on the Shield. Both modes played synthetic HLS through a 10,000-channel refresh, kept the same Media3 player and returned to the renamed favorite. The hardware test uses a background writer. The final connected check also verified that no temporary uploads remained. Full-size hardware memory, rendering, broad searches, real providers and physical phones and tablets remain unverified.
+
 ## Resume here
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Benchmark large Xtream catalogs on Android against the section 12 datasets. Measure paging, import, refresh, memory use and cancellation in both modes. Address bottlenecks and verify favorites and playback remain available during refresh. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
-2. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
-3. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.
+1. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.
+2. Extend the [TV hardware test](docs/platforms.md#android-tv-hardware-test) to cover revocation during playback and lifecycle transitions. Verify a physical phone, tablet, remote, document picker, audio and real provider streams separately.
+3. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

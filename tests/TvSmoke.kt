@@ -117,13 +117,64 @@ class TvSmoke : Instrumentation() {
             "live" -> channelOrder()
             "guide" -> guide()
             "xtream" -> xtream()
-            "guide-refresh" -> if (connected) {
-                guideRefresh(Connect(requireNotNull(SessionStore(targetContext).restore())), origin)
-            } else LocalLibrary(targetContext).use { guideRefresh(it, origin) }
+            "guide-refresh", "catalog" -> {
+                val test = if (phase.endsWith("-catalog")) ::catalog else ::guideRefresh
+                if (connected) test(Connect(requireNotNull(SessionStore(targetContext).restore())), origin)
+                else LocalLibrary(targetContext).use { test(it, origin) }
+            }
             else -> error("Unknown TV feature")
         }
         ui { if (connected) model.disconnect() else model.exitLocal() }
         await("left test library") { model.screen.value is Screen.Welcome }
+    }
+
+    private fun catalog(writer: LibrarySource, origin: String) {
+        val account = Xtream(origin, "test user", "sample+pass&key")
+        account.test()
+        val name = "Catalog test"
+        fun source() = writer.playlists().single { it.name == name }
+        fun publish(previous: Playlist?, halfway: () -> Unit = {}) {
+            var rows = 0
+            val start = SystemClock.elapsedRealtime()
+            val live = Choice(Catalog.LIVE, name, if (previous == null) "1" else "2")
+            val result = account.playlist(live, { if (++rows == 5000) halfway() }) {
+                writer.publish(PlaylistTarget(name, previous), it, {}, {})
+            }
+            check(result.result == ImportSummary(10000, 0) && rows == 10000)
+            results.appendLine("Published $rows channels in ${SystemClock.elapsedRealtime() - start} ms")
+        }
+        step = "catalog import"
+        publish(null)
+        val row = source()
+        val channel = writer.library(Filter(playlist = row.id)).items.first()
+        writer.favorite(channel.id, true)
+        step = "cancel replacement"
+        try {
+            publish(row) { throw java.util.concurrent.CancellationException() }
+            error("Cancellation ignored")
+        } catch (_: java.util.concurrent.CancellationException) {
+            check(source() == row)
+        }
+        fun favorite() = (model.screen.value as? Screen.Library)?.page?.items?.singleOrNull { it.id == channel.id }
+        ui { model.search("favorites", "") }
+        await("original favorite after cancellation") { favorite()?.title == "Channel 1" }
+        ui { model.play(requireNotNull(favorite())) }
+        frames("favorite playing before refresh")
+        val player = ui { requireNotNull(engine) }
+        val before = ui { player.currentPosition }
+        var midpoint = before
+        publish(row) {
+            await("video advancing during refresh") {
+                engine === player && player.isPlaying && player.currentPosition > before
+            }
+            midpoint = ui { player.currentPosition }
+        }
+        await("same player advances after publication") {
+            engine === player && player.isPlaying && player.currentPosition > midpoint
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("updated favorite after refresh") { favorite()?.title == "Updated 1" }
+        writer.changePlaylist(source(), null, false)
     }
 
     private fun radio(origin: String) {
@@ -1180,6 +1231,7 @@ class TvSmoke : Instrumentation() {
                 "local", "local-restore" -> local(phase == "local-restore")
                 "pair" -> pair()
                 "local-guide", "local-xtream", "local-live", "connected-live",
+                "local-catalog", "connected-catalog",
                 "local-radio", "connected-radio",
                 "local-catchup", "connected-catchup",
                 "local-artwork", "connected-artwork", "local-guide-refresh", "connected-guide-refresh" -> focused(phase)

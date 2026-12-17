@@ -336,7 +336,12 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.doesNotMatch(JSON.stringify(onlySecond), /private|media.invalid/);
       assert.deepEqual(await scoped(second.id, client, `&after=${shared.id}`), []);
       assert.equal((await scoped(first.id)).length, 2);
+      // Removing a neighbour should leave the unchanged shared media row untouched.
+      const version = async () =>
+        db.query("SELECT xmin::text AS version FROM media WHERE id=$1", [item.id]);
+      const before = await version();
       await api("PUT", path, 200, client, { revision: 4, upload: await upload(source("Changed")) });
+      assert.deepEqual(await version(), before);
       assert.equal((await api("GET", "library?q=new", 200, client)).json().items.length, 0);
       await api("DELETE", path, 409, client, { revision: 4 });
       await api("DELETE", path, 200, client, { revision: 5 });

@@ -10,10 +10,18 @@ import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
 import { androidTLS } from "./android-tls.ts";
 import { portalFixture } from "./portal-fixture.ts";
+import { catalogFixture } from "./xtream-benchmark.ts";
 import { xtreamFixture } from "./xtream-fixture.ts";
 
+const benchmark = process.argv.includes("--catalog");
+const channels = process.argv.includes("--small") ? 10000 : 100000;
+const database = benchmark ? process.env.NUVORA_TEST_DATABASE_URL : undefined;
+if (benchmark && !database && channels > 10000)
+  throw Error(
+    "Set NUVORA_TEST_DATABASE_URL to an empty disposable PostgreSQL database or pass --small",
+  );
 const dir = await mkdtemp(join(tmpdir(), "nuvora-android-"));
-const db = await connect();
+const db = await connect(undefined, database);
 const app = await createApp(db, { key: token(), secure: true });
 try {
   const { cert, key } = androidTLS(dir);
@@ -60,6 +68,7 @@ try {
   const server = createServer(
     { key: await readFile(key), cert: await readFile(cert) },
     (req, res) => {
+      if (benchmark && catalogFixture(req, res, channels)) return;
       if (portalFixture(req, res) || xtreamFixture(req, res)) return;
       // Android may default empty writes to an unsupported form content type.
       if (
@@ -209,13 +218,14 @@ try {
         ":app:testDebugUnitTest",
         "--rerun",
         "--tests",
-        "*ServerContractTest",
+        benchmark ? "*XtreamBenchmarkTest" : "*ServerContractTest",
       ],
       {
         cwd: "apps/android",
         stdio: "inherit",
         env: {
           ...process.env,
+          NUVORA_CATALOG_SIZE: benchmark ? String(channels) : "",
           NUVORA_FIXTURE_ORIGIN: `https://127.0.0.1:${address.port}`,
           NUVORA_FIXTURE_CERT: cert,
           NUVORA_FIXTURE_CODE: code,
@@ -225,7 +235,17 @@ try {
     );
     const [exit] = await once(child, "exit");
     assert.equal(exit, 0);
-    assert.equal(revocations, 1);
+    if (benchmark) {
+      const report = await readFile(
+        "apps/android/app/build/test-results/testDebugUnitTest/TEST-dev.nuvora.player.XtreamBenchmarkTest.xml",
+        "utf8",
+      );
+      for (const line of report.match(/CATALOG [^\n<]+/g) ?? []) console.log(line);
+      assert.ok(report.includes("CATALOG completed"));
+      assert.deepEqual(await db.query("SELECT 1 FROM playlist_uploads LIMIT 1"), []);
+    } else {
+      assert.equal(revocations, 1);
+    }
   } finally {
     server.close();
   }

@@ -245,6 +245,28 @@ class LocalLibraryTest {
         }
     }
 
+    @Test fun namedRefreshWritesOnlyChangedMediaAndKeepsTheLastDuplicate() {
+        library().use { local ->
+            val other = one.replace("Northern Lights", "Unchanged").replace("/movie/1", "/movie/2")
+            fun publish(data: String) {
+                val target = PlaylistTarget("Catalog", local.playlists().singleOrNull())
+                local.publish(target, data.byteInputStream(), {}, {})
+            }
+            publish("$one\n$other")
+            val original = local.library(Filter()).items
+            local.writableDatabase.execSQL("""CREATE TEMP TRIGGER reject_update BEFORE UPDATE ON media
+                WHEN old.title='Unchanged' BEGIN SELECT RAISE(ABORT,'unchanged media rewritten'); END""")
+            val revised = one.replace("Northern Lights", "Revised").replace(":25", ":42")
+            publish("$one\n$other\n$revised")
+            val items = local.library(Filter()).items
+            assertEquals(original.map { it.id }, items.map { it.id })
+            assertEquals(original.last(), items.last())
+            assertEquals("Revised", items.first().title)
+            assertEquals(42, items.first().duration)
+            assertEquals(items.first().id, local.library(Filter(query = "Revised")).items.single().id)
+        }
+    }
+
     @Test fun namedSourcesSurviveFailedRefreshAndShareOnlyMatchingUrls() {
         library().use { local ->
             val first = PlaylistTarget("First")

@@ -61,6 +61,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `catalog` | Cancel a 10,000-channel Xtream refresh and play a favorite through the retry | Both |
 | `radio` | Xtream radio selection, import, search, retry, AAC decoding, pause, resume and refresh | Both |
 | `catchup` | Xtream archive availability, replay, pause, resume and guide focus | Both |
 | `artwork` | XMLTV images, rejected redirects, focus and credential isolation | Both |
@@ -71,6 +72,8 @@ npm run test:tv -- guide-refresh connected
 | `all` | Full regression including refresh, pairing, playback failure and restart checks | Both |
 
 Append `standalone` or `connected` to limit a run. The older `NUVORA_TV_SUITE=standalone` and `NUVORA_TV_SUITE=connected` settings still select that mode and run its regression checks if no feature is specified. Unset the variable to restore the default help screen. Each run uses a fresh test application.
+
+Use `npm run test:tv -- catalog` to check background replacement with synthetic HLS. The test cancels halfway through a refresh, plays the original favorite, verifies that the same player advances during and after a second refresh, then checks the updated title and stable ID. For full-size imports, see the [workstation benchmark](performance.md#android-xtream-catalogs).
 
 Use `npm run test:tv -- radio` to exercise a synthetic mixed category and silent AAC over HLS. The station starts offline. The fixture enables the stream once the retry control has focus. Verify decoding and playback position before and after pause. Check sound, audio focus interruptions and live-edge behavior separately with an authorized station.
 

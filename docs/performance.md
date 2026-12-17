@@ -25,6 +25,34 @@ The embedded measurement includes the database process memory. The external meas
 
 Section 24 targets local search below 100 ms. Measure concurrent refresh, general text queries, guide navigation, startup and playback on representative hardware before claiming that target.
 
+## Android Xtream catalogs
+
+With the [Android toolchain](platforms.md), run `npm run bench:xtream -- --small` for a tenth-scale check with embedded PGlite. For the full run, set `NUVORA_TEST_DATABASE_URL` to a fresh, empty, disposable PostgreSQL database and run `npm run bench:xtream`. The runner migrates the database, creates accounts and leaves the data in place. Discard the database afterward.
+
+A loopback HTTPS provider streams 100,000 series and a stress case with 2,000 seasons of 1,000 episodes each. Browsing scans all two million records. Import scans again and saves only the selected final season. Two other active playlists hold 100,000 channels and 500,000 movies. See the [separate XMLTV benchmark](#multi-day-guide) for two million listings.
+
+Before optimization, the 100,000-channel refresh took 3.68 s locally and 6.42 s connected. Publishing 500,000 movies exceeded Android’s 12-second response timeout. With unchanged media writes removed and a longer final publish timeout, the same workload refreshed in 1.07 s and 4.23 s respectively. The connected movie import completed in 30.59 s. These single runs used the default 512 MiB test heap.
+
+The benchmark now caps the test JVM at 160 MiB and samples used heap every 20 ms. This includes Robolectric and excludes native SQLite buffers, Node and PostgreSQL. Standalone runs first, so connected timings benefit from a warm JVM. Each mode cancels after 50,000 channels, verifies the original playlist and checks favorite and stream access from a second reader halfway through the retry. Cancellation measures client unwinding from a parser checkpoint. Server cleanup is verified separately at the end.
+
+One capped run on Java 17 and PostgreSQL 18.7 measured the following. Search uses the last 50 movie titles and nearest-rank p95. Each library page contains 50 titles. Times include HTTPS and exclude rendering.
+
+| Operation | Standalone | Connected |
+| --- | ---: | ---: |
+| First / last series page | 15 / 162 ms | <1 / 48 ms |
+| Last season page / import selected season | 684 / 768 ms | 581 / 657 ms |
+| Live import / refresh | 3.40 / 1.06 s | 5.40 / 4.28 s |
+| Cancellation at midpoint | 0.66 ms | 0.35 ms |
+| Read favorite and resolve stream during refresh | 1 ms | 40 ms |
+| Movie import | 15.96 s | 26.70 s |
+| First search / p95 | 2.01 / 0.57 ms | 7.36 / 5.57 ms |
+| 50 library pages combined | 399 ms | 74 ms |
+| Peak sampled JVM heap | 109 MiB | 108 MiB |
+
+Before running `ANALYZE media` after large named uploads, connected search p95 reached 174 ms. PostgreSQL chose the guide index for personal labels and discarded 100,000 rows for one movie query. With refreshed statistics it chose the edited-channel index. On the same database, `EXPLAIN ANALYZE` measured 106 ms before and 4 ms after. The search target still needs verification with broad queries and physical hardware.
+
+On the Android 11 Shield, `npm run test:tv -- catalog` published 10,000 channels in 8.38 s locally and 1.60 s connected. The refresh took 4.46 s and 1.33 s respectively. The same Media3 player advanced during and after refresh. These smaller tests use synthetic HLS, ADB forwarding and a workstation server. Full-size hardware memory and frame timing remain open.
+
 ## Xtream radio discovery
 
 From `apps/android`, run `NUVORA_LOCAL_BENCH=1 ./gradlew :app:testDebugUnitTest --tests '*LocalLibraryTest.radioDiscoveryStreamsLargeCatalogAndHonorsCancellation' --rerun-tasks`. Read the output in `app/build/test-results/testDebugUnitTest`. A Robolectric run identified seven radio categories in 100,000 synthetic live entries in 201 ms. This includes generating and parsing JSON. It excludes network time, category name lookup and database writes. Regular tests use 1,000 entries and also check cancellation, invalid input and a TV channel named Radio.

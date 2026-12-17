@@ -27,7 +27,9 @@ async function reconcile(q: Query) {
     JOIN playlist_items i ON i.media=a.media JOIN playlists p ON p.id=i.playlist
     ORDER BY i.media,p.enabled DESC,p.quick DESC,p.id
   ) UPDATE media m SET visible=c.enabled,title=c.title,kind=c.kind,category=c.category,
-    provider=c.provider,duration=c.duration FROM chosen c WHERE m.id=c.media`);
+    provider=c.provider,duration=c.duration FROM chosen c WHERE m.id=c.media
+    AND (m.visible,m.title,m.kind,m.category,m.provider,m.duration)
+        IS DISTINCT FROM (c.enabled,c.title,c.kind,c.category,c.provider,c.duration)`);
 }
 
 async function publish(q: Query, owner: number, id: number, upload: string) {
@@ -107,6 +109,10 @@ function change(db: Database, owner: number, id: number | undefined, edit: Chang
     if (id === undefined) throw Error("Missing id");
     if ("upload" in edit) await publish(q, owner, id, edit.upload);
     await reconcile(q);
+    // Match bulk quick imports. Without fresh statistics a title search can
+    // scan every live channel instead of just the ones with personal labels.
+    if ("upload" in edit && (await q("SELECT 1 FROM affected LIMIT 1 OFFSET 4999")).length)
+      await q("ANALYZE media");
     const [result] = await q("SELECT id,handle FROM playlists WHERE id=$1", [id]);
     return result ?? {};
   });
@@ -234,9 +240,15 @@ export function registerPlaylists(
     await db.query("INSERT INTO playlist_uploads(token,owner) VALUES($1,$2)", [upload, account]);
     try {
       const result = await ingest(db, account, limitedPlaylist(req), seal, upload, portal);
+      // Closing a chunked stream on cancellation can send a valid final chunk.
+      // Discard the stage if the client disconnected while batches were saving.
+      if (req.raw.socket.destroyed) throw new Failure(400, "Upload interrupted");
       return { ...result, upload };
     } catch (e) {
       await db.query("DELETE FROM playlist_uploads WHERE token=$1", [upload]);
+      // A cancelled streaming upload closes the socket before the last chunk.
+      if (req.raw.aborted && (e as NodeJS.ErrnoException)?.code === "ECONNRESET")
+        throw new Failure(400, "Upload interrupted");
       throw e;
     }
   }
