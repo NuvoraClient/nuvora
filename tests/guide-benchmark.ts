@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
+import { publishGuide } from "../server/guide.ts";
 import { ingest } from "../server/library.ts";
 import { digest, token, vault } from "../server/security.ts";
 
@@ -33,9 +34,37 @@ try {
   const stats = await ingest(db, 1, channels(), vault(key).seal);
   assert.equal(stats.processed, count);
   const start = 1800000000;
+  const artwork = "https://images.invalid/programme.png?token=fixture";
+  async function* illustrated() {
+    for (let n = 0; n < count; n++)
+      yield Buffer.from(
+        `${JSON.stringify({
+          channel: String(n),
+          start,
+          stop: start + 1800,
+          title: "Show 0",
+          description: "Demo",
+          artwork,
+        })}\n`,
+      );
+    yield Buffer.from(`{"end":${count}}\n`);
+  }
+  const [source] = await db.query<{ id: number; revision: number }>(
+    "SELECT id,revision FROM playlists WHERE quick",
+  );
+  assert.ok(source);
+  const saved = await publishGuide(
+    db,
+    1,
+    source.id,
+    source.revision,
+    illustrated(),
+    vault(key).seal,
+  );
+  assert.equal(saved.processed, count);
   await db.query(`INSERT INTO programmes(playlist,channel,starts,ends,title,description)
     SELECT playlist,provider,${start}+1800*n,${start}+1800*(n+1),'Show '||n,'Demo'
-    FROM playlist_items CROSS JOIN generate_series(0,503) AS n`);
+    FROM playlist_items CROSS JOIN generate_series(1,503) AS n`);
   await db.query("ANALYZE programmes");
   await db.query(`INSERT INTO channel_logos(media,revision,pixels)
     SELECT id,1,repeat('A',32768) FROM media WHERE id<=1024`);
@@ -51,6 +80,10 @@ try {
     samples.push(performance.now() - before);
     assert.equal(result.statusCode, 200);
     const page = result.json();
+    if (i === 0) {
+      assert.equal(page.items[0].guide[0].hasArtwork, true);
+      assert.doesNotMatch(result.body, /images\.invalid|fixture/);
+    }
     assert.equal(page.next, after + 12);
     if (after > 0) assert.equal(page.previous, Math.max(0, after - 12));
     assert.equal(page.items.length, 12);
@@ -62,6 +95,20 @@ try {
     bytes = Math.max(bytes, result.rawPayload.length);
   }
   samples.sort((a, b) => a - b);
+
+  const art: number[] = [];
+  for (let i = 0; i < 50; i++) {
+    const media = 1 + ((i * 127) % count);
+    const before = performance.now();
+    const response = await app.inject({
+      url: `/api/guide/artwork?media=${media}&start=${start}`,
+      headers: { cookie: `nuvora=${session}` },
+    });
+    art.push(performance.now() - before);
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().url, artwork);
+  }
+  art.sort((a, b) => a - b);
 
   const info: number[] = [];
   for (let i = 0; i < 50; i++) {
@@ -188,6 +235,8 @@ try {
     hiddenSearchMs,
     channels: count,
     programmes: count * 504,
+    artworkMedianMs: art[24],
+    artworkP95Ms: art[47],
     infoMedianMs: info[24],
     infoP95Ms: info[47],
     medianMs: samples[24],

@@ -25,7 +25,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 12), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 13), LibrarySource {
     init { setWriteAheadLoggingEnabled(true) }
     override val origin: String? = null
 
@@ -58,6 +58,7 @@ internal class LocalLibrary(
         addChannelOrder(db)
         createLogos(db)
         createLiveHistory(db)
+        createArtwork(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -72,6 +73,15 @@ internal class LocalLibrary(
         if (oldVersion < 10) addChannelOrder(db)
         if (oldVersion < 11) createLogos(db)
         if (oldVersion < 12) createLiveHistory(db)
+        if (oldVersion < 13) createArtwork(db)
+    }
+
+    private fun createArtwork(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE programme_artwork(playlist INTEGER NOT NULL, channel TEXT NOT NULL,
+            starts INTEGER NOT NULL, link BLOB NOT NULL, PRIMARY KEY(playlist,channel,starts)) WITHOUT ROWID""")
+        db.execSQL("""CREATE TRIGGER delete_programme_artwork AFTER DELETE ON programmes BEGIN
+            DELETE FROM programme_artwork WHERE playlist=old.playlist AND channel=old.channel AND starts=old.starts;
+        END""")
     }
 
     private fun createLiveHistory(db: SQLiteDatabase) {
@@ -405,18 +415,48 @@ internal class LocalLibrary(
                 SELECT 1 FROM guide_settings WHERE playlist=?1 AND channel=?2)""").use { insert ->
             insert.bindLong(1, row.id.toLong())
             insert.bindLong(7, if (keepUnmatched) 1L else 0L)
-            readGuide(input, checkActive, report) { channel, show ->
+            readGuide(input, checkActive, report) { channel, show, artwork ->
                 insert.bindString(2, channel)
                 insert.bindLong(3, show.start)
                 insert.bindLong(4, show.stop)
                 insert.bindString(5, show.title)
                 insert.bindString(6, show.description)
-                saved += insert.executeUpdateDelete()
+                if (insert.executeUpdateDelete() > 0) {
+                    saved++
+                    if (artwork != null) {
+                        val binding = artworkBinding(row.id, channel, show.start)
+                        val link = Envelope.encrypt(key, artwork.toByteArray(), binding)
+                        execSQL("INSERT INTO programme_artwork VALUES(?,?,?,?)", arrayOf(row.id, channel, show.start, link))
+                    }
+                }
             }
         }
         if (saved == 0) throw InvalidGuide()
         checkActive()
         ImportSummary(saved, total - saved)
+    }
+
+    private fun artworkBinding(playlist: Int, channel: String, start: Long) =
+        "art:$playlist:$start:$channel".toByteArray()
+
+    override fun programmeArtwork(media: Int, playlist: Int?, show: Programme): String? {
+        val args = listOfNotNull(media.toString(), playlist?.toString(), show.start.toString()).toTypedArray()
+        val scope = if (playlist != null) "p.id=?" else "m.kind='live'"
+        val labels = if (playlist != null) "i." else "m."
+        return readableDatabase.rawQuery("""WITH source AS (
+            SELECT i.playlist,coalesce(x.channel,i.provider) AS channel,coalesce(x.minutes,0)*60 AS delta
+            FROM media m JOIN playlist_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
+            LEFT JOIN guide_settings x ON x.media=i.media AND x.playlist=i.playlist
+            WHERE m.id=? AND m.visible=1 AND p.enabled=1 AND i.kind='live' AND $scope
+                AND ${shownChannels(labels, "m.")} ORDER BY p.quick DESC,p.id LIMIT 1
+        ) SELECT a.playlist,a.channel,a.starts,a.link,g.title,g.ends+s.delta
+            FROM source s JOIN programmes g ON g.playlist=s.playlist AND g.channel=s.channel
+            JOIN programme_artwork a ON a.playlist=g.playlist AND a.channel=g.channel AND a.starts=g.starts
+            WHERE g.starts=?-s.delta""", args).use { row ->
+            if (!row.moveToFirst() || row.getString(4) != show.title || row.getLong(5) != show.stop) return null
+            val binding = artworkBinding(row.getInt(0), row.getString(1), row.getLong(2))
+            artworkLink(String(Envelope.decrypt(key, row.getBlob(3), binding), Charsets.UTF_8))
+        }
     }
 
     override fun guideSettings(playlist: Int, media: Int, query: String, after: String?): GuideSettings {
@@ -474,13 +514,16 @@ internal class LocalLibrary(
             LEFT JOIN guide_settings x ON x.playlist=i.playlist AND x.media=i.media
             WHERE i.media=? AND p.enabled=1 AND i.kind='live' $scope ORDER BY p.quick DESC,p.id LIMIT 1
         ), schedule AS (
-            SELECT starts,ends,title,description,delta FROM programmes g JOIN source s
+            SELECT starts,ends,title,description,delta,EXISTS(SELECT 1 FROM programme_artwork a
+                WHERE a.playlist=g.playlist AND a.channel=g.channel AND a.starts=g.starts) AS has_art
+            FROM programmes g JOIN source s
             ON g.playlist=s.playlist AND g.channel=s.provider
         ) $schedule""", args.toTypedArray()).use { rows ->
             buildList {
                 while (rows.moveToNext()) {
                     val delta = rows.getLong(4)
-                    add(Programme(rows.getLong(0) + delta, rows.getLong(1) + delta, rows.getString(2), rows.getString(3)))
+                    add(Programme(rows.getLong(0) + delta, rows.getLong(1) + delta,
+                        rows.getString(2), rows.getString(3), rows.getInt(5) != 0))
                 }
             }
         }

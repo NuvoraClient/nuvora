@@ -41,6 +41,56 @@ class GuideTest {
     private val m3u = "#EXTINF:-1 tvg-id=\"one\",Station\nhttps://media.invalid/live/1"
     private val guide = fixtureGuide("one", now)
 
+    @Test fun artworkUpgradePreservesListingsAndKeepsLinksPrivateAcrossReopenAndRefresh() {
+        val link = "https://art.invalid/one?token=private&n=2"
+        val file = String(fixtureGuide("regional", now + 3600, false))
+            .replace("<title>News", """<icon src="http://bad.invalid/x"/><icon src="${link.replace("&", "&amp;")}"/>
+                <icon src="https://unused.invalid/"/><title>News""")
+            .replace("<title>Forecast", """<icon src="https://user:pass@bad.invalid/x"/><title>Forecast""")
+        library().use { db ->
+            db.importPlaylist(m3u.byteInputStream(), {}, {})
+            db.importGuide(db.playlists().single(), guide.inputStream(), {}, {})
+            removeArtwork(db.writableDatabase)
+            db.writableDatabase.version = 12
+        }
+        library().use { db ->
+            assertEquals(13, db.readableDatabase.version)
+            assertFalse(db.timeline(GuideRequest(now)).items.single().guide.first().hasArtwork)
+            val row = db.playlists().single()
+            db.importGuide(row, file.byteInputStream(), {}, {}, true)
+            db.saveGuideSettings(row.id, 1, row.revision + 1, "regional", -60)
+            db.readableDatabase.rawQuery("SELECT link FROM programme_artwork", null).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(1, it.count)
+                assertFalse(String(it.getBlob(0)).contains("private"))
+            }
+        }
+        library().use { db ->
+            val list = db.playlists().single()
+            val title = db.timeline(GuideRequest(now)).items.single()
+            assertFalse(title.toString().contains("private"))
+            val show = title.guide.first()
+            assertTrue(show.hasArtwork)
+            assertFalse(title.guide.last().hasArtwork)
+            assertEquals(link, db.programmeArtwork(1, list.id, show))
+            assertEquals(link, db.programmeArtwork(1, null, show))
+            assertNull(db.programmeArtwork(1, list.id + 1, show))
+            assertNull(db.programmeArtwork(1, null, show.copy(title = "Other")))
+            assertNull(db.programmeArtwork(1, null, show.copy(stop = now)))
+            assertThrows(Exception::class.java) {
+                db.importGuide(list, file.dropLast(5).byteInputStream(), {}, {}, true)
+            }
+            assertEquals(link, db.programmeArtwork(1, null, show))
+            db.hideChannel(1)
+            assertNull(db.programmeArtwork(1, null, show))
+            db.importGuide(list, guide.inputStream(), {}, {})
+            db.readableDatabase.rawQuery("SELECT count(*) FROM programme_artwork", null).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(0, it.getInt(0))
+            }
+        }
+    }
+
     @Test fun windowPagesLiveChannelsAndKeepsMissingRowsAndFavorites() {
         library().use { db ->
             val playlist = (1..14).joinToString("\n") { m3u.replace("live/1", "live/$it")
@@ -225,7 +275,7 @@ https://media.invalid/live/$number"""
             <!DOCTYPE tv SYSTEM "xmltv.dtd">
             <tv><programme channel="one" start="202601010000" stop="202601010100 -0200">
               <title>New year</title></programme></tv>"""
-        assertEquals(1, readGuide(xml.byteInputStream(), {}, {}) { _, show ->
+        assertEquals(1, readGuide(xml.byteInputStream(), {}, {}) { _, show, _ ->
             assertEquals(1767225600L, show.start)
             assertEquals(10800L, show.stop - show.start)
         })
@@ -284,7 +334,8 @@ https://media.invalid/live/$number"""
                 var start = date.format(Date((now - 60L * size + 30) * 1000))
                 repeat(size) { i ->
                     val stop = date.format(Date((now - 60L * (size - i - 1) + if (i == size - 1) 600 else 30) * 1000))
-                    out.append("""<programme channel="one" start="$start" stop="$stop"><title>Show $i</title></programme>""")
+                    val icon = if (i % 10 == 0) """<icon src="https://images.invalid/$i.png"/>""" else ""
+                    out.append("""<programme channel="one" start="$start" stop="$stop"><title>Show $i</title>$icon</programme>""")
                     start = stop
                 }
                 out.append("</tv>")
@@ -308,6 +359,7 @@ https://media.invalid/live/$number"""
                 val elapsed = System.nanoTime() - started
                 assertEquals(GUIDE_SHOWS, shows.size)
                 assertEquals("Show ${index * 13}", shows.first().title)
+                assertEquals(index * 13 % 10 == 0, shows.first().hasArtwork)
                 elapsed
             }.sorted()
             println("SQLite guide p95 ${samples[47] / 1000000.0} ms")
@@ -332,7 +384,7 @@ https://media.invalid/live/$number"""
             }
             assertThrows(Exception::class.java) { db.importGuide(row, guide.copyOf(guide.size - 6).inputStream(), {}, {}) }
             assertThrows(CancellationException::class.java) { db.importGuide(row, guide.inputStream(), {}, { throw CancellationException() }) }
-            assertThrows(PlaylistTooLarge::class.java) { readGuide(guide.inputStream(), {}, {}, 150) { _, _ -> } }
+            assertThrows(PlaylistTooLarge::class.java) { readGuide(guide.inputStream(), {}, {}, 150) { _, _, _ -> } }
             assertEquals(row, db.playlists().single())
             assertEquals(2, db.home().recent.single().guide.size)
         }

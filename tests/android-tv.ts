@@ -84,6 +84,7 @@ async function build(cert: string) {
 
 let mediaUnavailable = false;
 let apiRequests = 0;
+const artworkRequests: string[] = [];
 
 async function test(port: number, issueCode: () => Promise<string>) {
   const socket = `tcp:${port}`;
@@ -101,6 +102,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
       let saved: Checkpoint | undefined;
       for (const phase of phases) {
         console.log(`Running ${phase}`);
+        artworkRequests.length = 0;
         const focusedAccount = phase.startsWith("connected-");
         mediaUnavailable = phase === "unavailable";
         const output = await adb(
@@ -120,6 +122,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
         );
         console.log(output);
         assert.match(output, /INSTRUMENTATION_CODE: -1/);
+        if (phase.endsWith("-artwork")) assert.deepEqual(artworkRequests, ["poster", "redirect"]);
         const [progress] = await db.query<Checkpoint>(
           "SELECT seconds,revision FROM media WHERE kind='vod'",
         );
@@ -222,6 +225,15 @@ try {
         (req.headers.cookie || req.headers.authorization)
       ) {
         res.writeHead(403).end();
+        return;
+      }
+      if (req.url?.startsWith("/art/")) {
+        const path = req.url.slice(5);
+        const leaked = req.headers.cookie || req.headers["x-nuvora"] || req.headers.authorization;
+        artworkRequests.push(leaked ? "unexpected credentials" : path);
+        if (leaked) res.writeHead(403).end();
+        else if (path === "redirect") res.writeHead(302, { location: "/art/unexpected" }).end();
+        else res.writeHead(200, { "content-type": "image/png" }).end(logo);
         return;
       }
       if (req.url === "/logo.png") {

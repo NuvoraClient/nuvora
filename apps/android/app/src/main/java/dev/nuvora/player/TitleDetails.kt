@@ -19,7 +19,8 @@ internal fun Design.guideTime(show: Programme, now: Long, includeEnd: Boolean = 
 
 internal fun titleDetails(
     design: Design, item: Title, model: LibraryModel, close: () -> Unit, selectedTime: Long? = null,
-    editGuide: Boolean = false, hide: (() -> Unit)? = null, reminder: Pair<Int, () -> Unit>? = null
+    editGuide: Boolean = false, hide: (() -> Unit)? = null, reminder: Pair<Int, () -> Unit>? = null,
+    loadArtwork: suspend (Title, Programme) -> android.graphics.Bitmap? = model::programmeArtwork
 ): ScrollView = with(design) {
     val resume = item.canResume && item.seconds > 0
     val position = DateUtils.formatElapsedTime(item.seconds.toLong())
@@ -54,8 +55,24 @@ internal fun titleDetails(
             if (guide.isEmpty()) stack(text(context.getString(R.string.guide_missing), 14))
             for (show in guide) {
                 val range = if (selectedTime == null) guideTime(show, now, true) else programmeRange(context, show)
-                stack(text(range, 13, true).apply { setTextColor(accent) })
-                stack(text(show.title, 17, true), 0)
+                val heading = column().apply {
+                    stack(text(range, 13, true).apply { setTextColor(accent) }, 0)
+                    stack(text(show.title, 17, true), 0)
+                }
+                if (selectedTime != null && show.hasArtwork) {
+                    val art = ProgrammeArtwork(design) { loadArtwork(item, show) }
+                    if (wide) stack(row().apply {
+                        addView(art, android.widget.LinearLayout.LayoutParams(dp(160), dp(90)).apply {
+                            marginEnd = dp(16)
+                        })
+                        flex(heading)
+                    }) else {
+                        addView(art, android.widget.LinearLayout.LayoutParams(MATCH, dp(144)).apply {
+                            topMargin = dp(12)
+                        })
+                        stack(heading)
+                    }
+                } else stack(heading)
                 if (show.description.isNotBlank()) stack(text(show.description, 14), 0)
             }
         }

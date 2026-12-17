@@ -111,6 +111,7 @@ class TvSmoke : Instrumentation() {
         ui { model.playlists() }
         await("sources ready") { model.screen.value is Screen.Playlists }
         when (phase.substringAfter('-')) {
+            "artwork" -> artwork(origin)
             "live" -> channelOrder()
             "guide" -> guide()
             "xtream" -> xtream()
@@ -121,6 +122,53 @@ class TvSmoke : Instrumentation() {
         }
         ui { if (connected) model.disconnect() else model.exitLocal() }
         await("left test library") { model.screen.value is Screen.Welcome }
+    }
+
+    private fun artwork(origin: String) {
+        val name = "Programme images"
+        fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == name }
+        val file = "#EXTINF:-1 tvg-id=\"art\",Arts\n$origin/live.m3u8?art"
+        ui { model.publishPlaylist(PlaylistTarget(name), file = { file.byteInputStream() }) }
+        await("artwork channel") { source() != null }
+        val clock = java.text.SimpleDateFormat("yyyyMMddHHmmss Z", java.util.Locale.US)
+        val now = System.currentTimeMillis()
+        fun time(minutes: Int) = clock.format(java.util.Date(now + minutes * 60000))
+        val xml = """<tv>
+            <programme channel="art" start="${time(-30)}" stop="${time(30)}">
+                <title>Gallery</title><icon src="$origin/art/poster"/></programme>
+            <programme channel="art" start="${time(30)}" stop="${time(60)}">
+                <title>Concert</title><icon src="$origin/art/redirect"/></programme>
+            <programme channel="art" start="${time(60)}" stop="${time(90)}">
+                <title>Studio</title><icon src="$origin/art/unopened"/></programme></tv>"""
+        ui { model.publishPlaylist(PlaylistTarget(name, source(), guide = true), file = { xml.byteInputStream() }) }
+        await("three illustrated programmes") { source()?.revision == 2 }
+        ui { model.openGuide(requireNotNull(source())) }
+        fun selected(title: String) = activity.currentFocus is GuideGrid &&
+            activity.currentFocus?.contentDescription.toString().contains(title)
+        fun details(title: String, expectPicture: Boolean) {
+            await("guide focused on $title") { selected(title) }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("$title keeps Watch live focused with expected artwork state") {
+                val panel = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                    .filterIsInstance<ViewGroup>().firstOrNull { it.hasWindowFocus() && it !== root } ?: return@await false
+                val art = panel.descendants.filterIsInstance<ProgrammeArtwork>().singleOrNull() ?: return@await false
+                val picture = art.descendants.filterIsInstance<android.widget.ImageView>().single()
+                val bitmap = (picture.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                val ready = if (expectPicture) art.isShown && bitmap?.width == 640 && bitmap.height == 360
+                    else !art.isShown && bitmap == null
+                ready && panel.descendants.filterIsInstance<TextView>().any { it.isShown && it.text == title } &&
+                    (panel.findFocus() as? Button)?.text == activity.getString(R.string.watch_live)
+            }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back keeps $title selected") { activity.hasWindowFocus() && selected(title) }
+        }
+        details("Gallery", true)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        details("Concert", false)
+        key(KeyEvent.KEYCODE_BACK)
+        await("source restored") { source() != null }
+        ui { model.changePlaylist(requireNotNull(source()), null, false) }
+        await("artwork source removed") { model.screen.value is Screen.Playlists && source() == null }
     }
 
     private fun guideRefresh(writer: LibrarySource, origin: String) {
@@ -1015,7 +1063,7 @@ class TvSmoke : Instrumentation() {
                 "local", "local-restore" -> local(phase == "local-restore")
                 "pair" -> pair()
                 "local-guide", "local-xtream", "local-live", "connected-live",
-                "local-guide-refresh", "connected-guide-refresh" -> focused(phase)
+                "local-artwork", "connected-artwork", "local-guide-refresh", "connected-guide-refresh" -> focused(phase)
                 "unavailable", "restore" -> {
                     val unavailable = phase == "unavailable"
                     restart(unavailable)

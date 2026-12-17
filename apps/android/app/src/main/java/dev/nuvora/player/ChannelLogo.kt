@@ -26,10 +26,11 @@ private const val WIDTH = 96
 private const val HEIGHT = 64
 private const val MAX_BYTES = 2 * 1024 * 1024
 
-internal fun readLogo(input: InputStream): Bitmap {
+internal fun readImage(input: InputStream, maxSide: Int, checkActive: () -> Unit = {}): Bitmap {
     val buffer = ByteArrayOutputStream()
     val chunk = ByteArray(8192)
     while (true) {
+        checkActive()
         val n = input.read(chunk)
         if (n < 0) break
         require(n > 0 && buffer.size() + n <= MAX_BYTES)
@@ -42,10 +43,15 @@ internal fun readLogo(input: InputStream): Bitmap {
     require(bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096)
     bounds.inJustDecodeBounds = false
     bounds.inSampleSize = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / bounds.inSampleSize > 384) {
+    while (maxOf(bounds.outWidth, bounds.outHeight) > maxSide * bounds.inSampleSize) {
         bounds.inSampleSize *= 2
     }
-    val source = requireNotNull(BitmapFactory.decodeByteArray(data, 0, data.size, bounds))
+    checkActive()
+    return requireNotNull(BitmapFactory.decodeByteArray(data, 0, data.size, bounds))
+}
+
+internal fun readLogo(input: InputStream): Bitmap {
+    val source = readImage(input, 384)
     val image = createBitmap(WIDTH, HEIGHT)
     val scale = min(WIDTH.toFloat() / source.width, HEIGHT.toFloat() / source.height)
     val x = (WIDTH - source.width * scale) / 2

@@ -407,6 +407,48 @@ class ScreensTest {
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun tvProviderLoginAndSeasonReview() = checkProvider(true)
 
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneArtwork() = checkArtwork(false)
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvArtwork() = checkArtwork(true)
+
+    private fun checkArtwork(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val now = System.currentTimeMillis() / 1000
+            val show = Programme(now - 300, now + 900, "Evening news", "Headlines from around the world.", true)
+            val item = Title(1, "World News", "News", "live", 0.0, false, guide = listOf(show))
+            val image = readImage(logoDocument(1600, 900).inputStream(), 768)
+            assertTrue(image.width <= 768 && image.height <= 768)
+            val looper = shadowOf(Looper.getMainLooper())
+            fun open(load: suspend () -> Bitmap?): android.widget.ScrollView {
+                val view = titleDetails(Design(activity), item, model, {}, now, loadArtwork = { _, selected ->
+                    assertEquals(show, selected)
+                    load()
+                })
+                activity.setContentView(view)
+                looper.idle()
+                assertTrue(view.descendants.filterIsInstance<TextView>().any { it.text == show.description })
+                if (tv) assertTrue(view.button(activity.getString(R.string.watch_live)).hasFocus())
+                return view
+            }
+            val pending = kotlinx.coroutines.CompletableDeferred<Bitmap?>()
+            val view = open { pending.await() }
+            val art = view.descendants.filterIsInstance<ProgrammeArtwork>().single()
+            val picture = art.descendants.filterIsInstance<ImageView>().single()
+            assertTrue(art.isShown && picture.drawable == null)
+            pending.complete(image)
+            looper.idle()
+            assertSame(image, (picture.drawable as BitmapDrawable).bitmap)
+            capture(view, if (tv) "artwork-tv" else "artwork-phone")
+            var cancelled = false
+            open { try { kotlinx.coroutines.awaitCancellation() } finally { cancelled = true } }
+            val failed = open { null }
+            assertTrue(cancelled)
+            assertFalse(failed.descendants.filterIsInstance<ProgrammeArtwork>().single().isShown)
+            assertTrue(failed.button(activity.getString(R.string.watch_live)).isEnabled)
+        }
+    }
+
     private fun checkGuide(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

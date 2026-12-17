@@ -1,4 +1,5 @@
 export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
+  artwork        Programme images, fallback and guide focus
   guide-refresh  Page through live updates and return from playback
   live           Channel order, logos, switching, overlays and history
   guide          Portal, XMLTV, filters and reminders (standalone)
@@ -19,13 +20,16 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
     case "xtream":
       if (!local) throw new Error(tvHelp);
       return [`local-${suite}`];
+    case "artwork":
     case "guide-refresh":
     case "live":
       return [...(local ? [`local-${suite}`] : []), ...(connected ? [`connected-${suite}`] : [])];
     case "all":
       return [
-        ...(local ? ["local", "local-restore", "local-guide-refresh"] : []),
-        ...(connected ? ["connected-guide-refresh", "pair", "unavailable", "restore"] : []),
+        ...(local ? ["local", "local-restore", "local-guide-refresh", "local-artwork"] : []),
+        ...(connected
+          ? ["connected-guide-refresh", "connected-artwork", "pair", "unavailable", "restore"]
+          : []),
       ];
     default:
       throw new Error(tvHelp);

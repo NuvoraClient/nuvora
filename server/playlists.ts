@@ -190,6 +190,7 @@ export function registerPlaylists(
         contract.id.parse(req.params).id,
         options.revision,
         limitedPlaylist(req),
+        seal,
         options.keepUnmatched,
       );
     },

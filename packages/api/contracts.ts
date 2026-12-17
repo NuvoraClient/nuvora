@@ -84,6 +84,14 @@ export const group = z.strictObject({
 });
 export const deviceName = z.strictObject({ name: group.shape.name.nullable() });
 export const channelScope = z.strictObject({ playlist: id.shape.id.optional() });
+// Apply the maximum manual guide offset to either end of the XMLTV time range.
+export const guideArtwork = channelScope.extend({
+  media: id.shape.id,
+  start: z
+    .int()
+    .min(-86400)
+    .max(253402300799 + 86400),
+});
 // A 96 × 64 ARGB thumbnail has exactly 24,576 bytes with no Base64 padding.
 export const logoEdit = channelScope.extend({
   revision: position.shape.revision,

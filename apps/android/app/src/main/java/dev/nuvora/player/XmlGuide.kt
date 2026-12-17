@@ -10,7 +10,8 @@ import java.util.zip.GZIPInputStream
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 
-data class Programme(val start: Long, val stop: Long, val title: String, val description: String) {
+data class Programme(val start: Long, val stop: Long, val title: String, val description: String,
+                     val hasArtwork: Boolean = false) {
     fun json(channel: String) = JSONObject().put("channel", channel).put("start", start)
         .put("stop", stop).put("title", title).put("description", description)
 }
@@ -45,7 +46,7 @@ private fun String.compact(size: Int): String {
 
 internal fun readGuide(
     input: InputStream, checkActive: () -> Unit, report: (Int) -> Unit,
-    limit: Long = 512L * 1024 * 1024, accept: (String, Programme) -> Unit
+    limit: Long = 512L * 1024 * 1024, accept: (String, Programme, String?) -> Unit
 ): Int {
     val raw = input.buffered()
     raw.mark(2)
@@ -84,6 +85,7 @@ internal fun readGuide(
     var field = ""
     var title = ""
     var description = ""
+    var artwork: String? = null
     val text = StringBuilder()
     var count = 0
     reader.use {
@@ -113,6 +115,10 @@ internal fun readGuide(
                             throw InvalidGuide()
                         title = ""
                         description = ""
+                        artwork = null
+                    }
+                    depth == 3 && channel.isNotEmpty() && parser.name == "icon" && artwork == null -> {
+                        artwork = artworkLink(parser.getAttributeValue(null, "src"))
                     }
                     depth == 3 && channel.isNotEmpty() && (parser.name == "title" || parser.name == "desc") -> {
                         field = parser.name
@@ -131,7 +137,7 @@ internal fun readGuide(
                     }
                     depth == 2 && parser.name == "programme" -> {
                         if (title.isBlank()) throw InvalidGuide()
-                        accept(channel, Programme(start, stop, title, description))
+                        accept(channel, Programme(start, stop, title, description, artwork != null), artwork)
                         channel = ""
                         count++
                         if (count % 1000 == 0) report(count)

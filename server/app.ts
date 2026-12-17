@@ -16,7 +16,13 @@ import { channelTitle, registerChannelLabels } from "./channel-labels.ts";
 import { registerChannelLogos } from "./channel-logos.ts";
 import { channelPosition, registerChannelOrder } from "./channel-order.ts";
 import { Failure } from "./failure.ts";
-import { attachGuide, type GuideItem, guideGroups, searchGuide } from "./guide.ts";
+import {
+  attachGuide,
+  type GuideItem,
+  guideGroups,
+  programmeArtwork,
+  searchGuide,
+} from "./guide.ts";
 import { registerHiddenChannels, shownChannels } from "./hidden-channels.ts";
 import { home, ingest } from "./library.ts";
 import { overviewReader } from "./overview.ts";
@@ -322,7 +328,7 @@ export async function createApp(
     if (!(await devices.rotate(req, reply))) throw new Failure(401, "Sign in to continue");
     return reply.code(204).send();
   });
-  app.get("/api/me", async (req) => current(req));
+  app.get("/api/me", async (req) => ({ ...(await current(req)), guideArtwork: true }));
   registerAppearance(app, db, current);
   registerTemplates(app, db, current);
   app.put(
@@ -464,6 +470,17 @@ export async function createApp(
     "/api/guide/search",
     { schema: { querystring: contract.schema(contract.guideSearch) } },
     async (req) => searchGuide(db, (await current(req)).id, contract.guideSearch.parse(req.query)),
+  );
+  app.get(
+    "/api/guide/artwork",
+    { schema: { querystring: contract.schema(contract.guideArtwork) } },
+    async (req) =>
+      programmeArtwork(
+        db,
+        (await current(req)).id,
+        contract.guideArtwork.parse(req.query),
+        addresses.open,
+      ),
   );
   app.get(
     "/api/guide/channel",

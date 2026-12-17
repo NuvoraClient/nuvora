@@ -483,6 +483,25 @@ class LibraryModel @JvmOverloads constructor(
         }
     }
 
+    internal suspend fun programmeArtwork(item: Title, show: Programme): android.graphics.Bitmap? {
+        val guide = state.value as? Screen.Timeline ?: return null
+        val api = source ?: return null
+        if (!show.hasArtwork || item !in guide.page.items || show !in item.guide) return null
+        val playlist = guide.position.playlist
+        return try {
+            val url = withContext(if (api is Connect) Dispatchers.IO else io) {
+                api.programmeArtwork(item.id, playlist, show)
+            } ?: return null
+            if (state.value !== guide) return null
+            downloadArtwork(url).takeIf { state.value === guide }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (state.value === guide && (e is SessionStorageError || e is ServerError && e.status == 401))
+                handle(e)
+            null
+        }
+    }
+
     fun editLogo(item: Title) {
         val guide = state.value as? Screen.Timeline ?: return
         val api = source ?: return

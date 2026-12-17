@@ -166,6 +166,12 @@ While the activity is started, Android checks the visible guide window every ten
 
 If the channel moved outside its page, one anchored read looks for the same media ID under the original filters. A missing selection triggers a notice. An empty last page falls back to the preceding window. Starting playback from details checks the exact channel in that scope before requesting a slot. Temporary read failures keep the last page until retry. Session expiry follows the existing sign-out path.
 
+## Programme artwork
+
+The XMLTV parser passes the programme icon URL separately from the display model. SQLite schema 13 stores encrypted links in a sparse table keyed by playlist, channel and original start. A delete trigger removes them with the listing. Server migration 24 adds encrypted fields to staging and published programmes. Both libraries bind ciphertext to the source and listing. The same import transaction publishes text and artwork.
+
+Guide reads include only an availability flag. Opening details resolves a single link by visible channel and adjusted start, using the guide’s source priority and manual mapping. Android checks the title and end time before requesting the image through its separate provider connection. Only the device contacts the image host. A two-worker limit, timeouts, a 2 MiB cap and sampled decoding to at most 768 pixels per side bound image work. Detaching the view cancels delivery and clears its bitmap.
+
 ## Channel guide corrections
 
 SQLite schema 5 and server migration 16 store the manual ID and signed offset by playlist and media ID. Replacing a playlist rebuilds memberships, then prunes corrections for removed or non-live streams. A stable stream URL or portal reference preserves its settings. Disabling a playlist hides its guide without losing settings. Edits advance the playlist revision and require import permission in connected mode.

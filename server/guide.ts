@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type * as contract from "../packages/api/contracts.ts";
 import type { Database } from "../packages/database/index.ts";
+import { directAddress } from "../packages/providers/direct.ts";
 import { channelGroupFilter } from "./channel-groups.ts";
 import { channelTitle } from "./channel-labels.ts";
 import { Failure } from "./failure.ts";
@@ -21,6 +22,7 @@ const programme = z
     stop: instant,
     title: text(256).refine((v) => v.trim().length > 0),
     description: text(512),
+    artwork: text(2048).optional(),
   })
   .refine((v) => v.stop > v.start && v.stop - v.start <= 604800);
 const end = z.strictObject({ end: z.int().positive() });
@@ -74,6 +76,7 @@ export async function publishGuide(
   id: number,
   revision: number,
   stream: AsyncIterable<Buffer>,
+  seal: (value: string) => string,
   keepUnmatched = false,
 ) {
   const params = [id, owner, revision];
@@ -87,9 +90,9 @@ export async function publishGuide(
   async function flush() {
     if (!batch.length) return;
     await db.query(
-      `INSERT INTO guide_stage(upload,channel,starts,ends,title,description)
-      SELECT $1,channel,"start",stop,title,description
-      FROM jsonb_to_recordset($2::jsonb) AS x(channel text,"start" bigint,stop bigint,title text,description text)
+      `INSERT INTO guide_stage(upload,channel,starts,ends,title,description,artwork)
+      SELECT $1,channel,"start",stop,title,description,artwork
+      FROM jsonb_to_recordset($2::jsonb) AS x(channel text,"start" bigint,stop bigint,title text,description text,artwork text)
       ON CONFLICT DO NOTHING`,
       [upload, JSON.stringify(batch)],
     );
@@ -98,6 +101,17 @@ export async function publishGuide(
   }
   try {
     for await (const row of records(stream)) {
+      if (row.artwork !== undefined) {
+        const url = directAddress(row.artwork);
+        const valid =
+          url?.protocol === "https:" &&
+          url.port !== "0" &&
+          !row.artwork.includes("#") &&
+          url.href.length <= 2048;
+        row.artwork = valid
+          ? seal(artworkTag(owner, id, row.start, row.channel) + url.href)
+          : undefined;
+      }
       batch.push(row);
       if (batch.length === 500) await flush();
     }
@@ -113,8 +127,8 @@ export async function publishGuide(
       await q("DELETE FROM programmes WHERE playlist=$1", [id]);
       const [saved] = await q<{ processed: number }>(
         `WITH inserted AS (
-        INSERT INTO programmes(playlist,channel,starts,ends,title,description)
-        SELECT $1,s.channel,s.starts,s.ends,s.title,s.description FROM guide_stage s
+        INSERT INTO programmes(playlist,channel,starts,ends,title,description,artwork)
+        SELECT $1,s.channel,s.starts,s.ends,s.title,s.description,s.artwork FROM guide_stage s
         WHERE s.upload=$2 AND ($3::boolean OR EXISTS(SELECT 1 FROM playlist_items i
           WHERE i.playlist=$1 AND i.kind='live' AND i.provider=s.channel)
           OR EXISTS(SELECT 1 FROM guide_settings x WHERE x.playlist=$1 AND x.channel=s.channel))
@@ -192,7 +206,47 @@ export async function saveGuideSettings(
   });
 }
 
-type Listing = Omit<z.infer<typeof programme>, "channel">;
+function artworkTag(owner: number, playlist: number, start: number, channel: string) {
+  return `art:${JSON.stringify([owner, playlist, start, channel])}:`;
+}
+
+// Resolve the preferred source before joining the listing. Never borrow art from a lower priority feed.
+export async function programmeArtwork(
+  db: Database,
+  owner: number,
+  { media, playlist, start }: z.infer<typeof contract.guideArtwork>,
+  open: (value: string) => string,
+) {
+  const [row] = await db.query<{
+    playlist: number;
+    channel: string;
+    starts: number;
+    stop: number;
+    title: string;
+    artwork: string;
+  }>(
+    `
+    WITH source AS (
+      SELECT p.id AS playlist,coalesce(x.channel,i.provider) AS channel,coalesce(x.minutes,0)*60 AS delta
+      FROM media m JOIN playlist_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
+      LEFT JOIN guide_settings x ON x.media=i.media AND x.playlist=i.playlist
+      WHERE m.owner=$1 AND p.owner=m.owner AND m.visible AND p.enabled AND m.id=$2 AND i.kind='live'
+        AND ${playlist ? "p.id=$4" : "m.kind='live'"} AND ${shownChannels(playlist ? "i." : "m.", "m.")}
+      ORDER BY p.quick DESC,p.id LIMIT 1
+    )
+    SELECT g.playlist,g.channel,g.starts,g.ends+s.delta AS stop,g.title,g.artwork
+    FROM source s JOIN programmes g ON g.playlist=s.playlist AND g.channel=s.channel
+    WHERE g.starts=$3::bigint-s.delta AND g.artwork IS NOT NULL`,
+    playlist ? [owner, media, start, playlist] : [owner, media, start],
+  );
+  if (!row) throw new Failure(404, "Programme artwork unavailable");
+  const tag = artworkTag(owner, row.playlist, Number(row.starts), row.channel);
+  const link = open(row.artwork);
+  if (!link.startsWith(tag)) throw new Failure(404, "Programme artwork unavailable");
+  return { title: row.title, stop: Number(row.stop), url: link.slice(tag.length) };
+}
+
+type Listing = Omit<z.infer<typeof programme>, "channel" | "artwork"> & { hasArtwork?: boolean };
 
 export type GuideItem = { id: number; kind: string; logoVersion?: number; guide?: Listing[] };
 // Match one enabled source per live channel. A shared stream can have different
@@ -211,16 +265,16 @@ export async function attachGuide(
   // broadcast crossing the left edge is visible without scanning all history.
   const schedule = nowNext
     ? `
-      (SELECT starts+c.delta AS start,ends+c.delta AS stop,title,description FROM programmes
+      (SELECT starts+c.delta AS start,ends+c.delta AS stop,title,description,nullif(artwork IS NOT NULL,false) AS "hasArtwork" FROM programmes
         WHERE playlist=c.playlist AND channel=c.provider AND starts BETWEEN c.instant-604800 AND c.instant AND ends>c.instant
         ORDER BY starts DESC LIMIT 1)
       UNION ALL
-      (SELECT starts+c.delta,ends+c.delta,title,description FROM programmes
+      (SELECT starts+c.delta,ends+c.delta,title,description,nullif(artwork IS NOT NULL,false) FROM programmes
         WHERE playlist=c.playlist AND channel=c.provider AND starts>c.instant
         ORDER BY starts LIMIT 1)
 `
     : `
-      SELECT starts+c.delta AS start,ends+c.delta AS stop,title,description FROM programmes
+      SELECT starts+c.delta AS start,ends+c.delta AS stop,title,description,nullif(artwork IS NOT NULL,false) AS "hasArtwork" FROM programmes
       WHERE playlist=c.playlist AND channel=c.provider
         AND starts>c.instant-604800 AND starts<c.instant+10800 AND ends>c.instant
       ORDER BY starts LIMIT 48`;
@@ -235,7 +289,7 @@ export async function attachGuide(
         AND ($3::int IS NULL OR p.id=$3)
       ORDER BY i.media,p.quick DESC,p.id
     )
-    SELECT c.media,l.revision,(SELECT jsonb_agg(g ORDER BY g.start) FROM (${schedule}) g) AS guide
+    SELECT c.media,l.revision,(SELECT jsonb_strip_nulls(jsonb_agg(g ORDER BY g.start)) FROM (${schedule}) g) AS guide
     FROM channels c LEFT JOIN channel_logos l ON l.media=c.media AND l.pixels IS NOT NULL`,
     [owner, ids, playlist ?? null, start ?? Math.floor(Date.now() / 1000)],
   );

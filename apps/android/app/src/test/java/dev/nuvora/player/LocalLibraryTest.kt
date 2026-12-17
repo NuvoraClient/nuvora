@@ -30,7 +30,13 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 // Rebuild the old table because the test engine predates DROP COLUMN.
+internal fun removeArtwork(db: SQLiteDatabase) {
+    db.execSQL("DROP TRIGGER IF EXISTS delete_programme_artwork")
+    db.execSQL("DROP TABLE programme_artwork")
+}
+
 internal fun removeLiveHistory(db: SQLiteDatabase) {
+    removeArtwork(db)
     db.execSQL("DROP TRIGGER delete_live_history")
     db.execSQL("DROP TABLE live_history")
 }
@@ -381,7 +387,7 @@ class LocalLibraryTest {
         val moved = listOf(original.last(), original.first(), original[1])
         library().use { local ->
             assertEquals(original, local.playlists())
-            assertEquals(12, local.readableDatabase.version)
+            assertEquals(13, local.readableDatabase.version)
             local.reorderPlaylists(original.map { it.id }, moved.map { it.id })
         }
         library().use { local ->

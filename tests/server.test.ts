@@ -1168,6 +1168,74 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   );
 
   await t.test(
+    "programme artwork is private, source-specific and follows corrected times",
+    async () => {
+      const file = '#EXTINF:-1 tvg-id="tv",Arts\nhttps://media.invalid/live/art';
+      const add = async (name: string) => {
+        const upload = (await api("POST", "playlist-uploads", 200, client, file)).json().upload;
+        return (await api("POST", "playlists", 200, client, { name, upload })).json().id;
+      };
+      const first = await add("No art");
+      const id = await add("With art");
+      const link = "https://images.invalid/poster?token=sample";
+      const show = {
+        channel: "alt",
+        start: 7200,
+        stop: 10800,
+        title: "Arts",
+        description: "Details",
+        artwork: link,
+      };
+      const feed = (entry: object) => `${JSON.stringify(entry)}\n{"end":1}\n`;
+      const upload = `playlists/${id}/guide?revision=1&keepUnmatched=true`;
+      await api("PUT", upload, 200, client, feed(show));
+      const [stored] = await db.query<{ artwork: string }>(
+        "SELECT artwork FROM programmes WHERE playlist=$1",
+        [id],
+      );
+      assert.ok(stored?.artwork && !stored.artwork.includes("sample"));
+      const grid = async () =>
+        (await api("GET", `guide?playlist=${id}&start=3600`, 200, client)).json().items[0];
+      const media = (await grid()).id;
+      await api("PUT", `playlists/${id}/guide/${media}`, 200, client, {
+        revision: 2,
+        channel: "alt",
+        minutes: -60,
+      });
+      const item = await grid();
+      assert.equal(item.guide[0].hasArtwork, true);
+      assert.doesNotMatch(JSON.stringify(item), /sample|images\.invalid/);
+      const path = `guide/artwork?media=${media}&start=3600`;
+      const scoped = `${path}&playlist=${id}`;
+      await api("GET", scoped, 401);
+      await api("GET", scoped, 404, owner);
+      await api("GET", path, 404, client);
+      await api("GET", scoped.replace("3600", "7200"), 404, client);
+      assert.deepEqual((await api("GET", scoped, 200, client)).json(), {
+        url: link,
+        title: "Arts",
+        stop: 7200,
+      });
+      await api("POST", "guide/hidden", 204, client, { media });
+      await api("GET", scoped, 404, client);
+      const [hidden] = (await api("GET", "guide/hidden", 200, client)).json().items;
+      await api("DELETE", `guide/hidden/${hidden.id}`, 204, client);
+      await api("DELETE", `playlists/${first}`, 200, client, { revision: 1 });
+      assert.equal((await api("GET", path, 200, client)).json().url, link);
+      await api(
+        "PUT",
+        `playlists/${id}/guide?revision=3`,
+        200,
+        client,
+        feed({ ...show, artwork: "https://user:pass@images.invalid/a" }),
+      );
+      assert.equal((await grid()).guide[0].hasArtwork, undefined);
+      await api("GET", path, 404, client);
+      await api("DELETE", `playlists/${id}`, 200, client, { revision: 4 });
+    },
+  );
+
+  await t.test(
     "manual guide assignment and time corrections follow the live item in one playlist",
     async () => {
       const file = '#EXTINF:-1 tvg-id="auto",MapStation\nhttps://media.invalid/live/map';

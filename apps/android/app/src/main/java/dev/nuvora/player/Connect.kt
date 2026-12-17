@@ -192,6 +192,7 @@ interface LibrarySource {
     val origin: String?
     fun importGuide(row: Playlist, input: InputStream, report: (Int) -> Unit, checkActive: () -> Unit,
                     keepUnmatched: Boolean = false): ImportSummary
+    fun programmeArtwork(media: Int, playlist: Int?, show: Programme): String?
     fun guideSettings(playlist: Int, media: Int, query: String = "", after: String? = null): GuideSettings
     fun saveGuideSettings(playlist: Int, media: Int, revision: Int, channel: String?, minutes: Int)
     fun playlists(): List<Playlist>
@@ -329,7 +330,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         }
     }
 
-    override fun me(): Member = call("me").member()
+    @Volatile private var guideArtwork: Boolean? = null
+    override fun me(): Member = call("me").also { guideArtwork = it.optBoolean("guideArtwork") }.member()
     @Synchronized fun logout() { request(session.origin, "logout", "POST", null, session) }
     override fun setTheme(theme: String?, device: Boolean) = call(
         if (device) "settings/device/appearance" else "settings/appearance",
@@ -388,7 +390,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
                     List(guide.length()) { n ->
                         val show = guide.getJSONObject(n)
                         Programme(show.getLong("start"), show.getLong("stop"),
-                            show.getString("title"), show.getString("description"))
+                            show.getString("title"), show.getString("description"), show.optBoolean("hasArtwork"))
                     }
                 }.orEmpty(), row.optInt("channelPosition", row.getInt("id")), images[row.getInt("id")])
         }
@@ -396,17 +398,30 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
 
     override fun importGuide(row: Playlist, input: InputStream, report: (Int) -> Unit,
                              checkActive: () -> Unit, keepUnmatched: Boolean): ImportSummary {
+        // Older servers strictly reject unknown record fields. Preserve their text imports.
+        if (guideArtwork == null) me()
+        val includeArt = guideArtwork == true
         val path = "playlists/${row.id}/guide?revision=${row.revision}&keepUnmatched=$keepUnmatched"
         val result = request(origin, path, "PUT", null, session) { output ->
             val writer = output.bufferedWriter()
-            val count = readGuide(input, checkActive, report) { channel, programme ->
-                writer.append(programme.json(channel).toString()).append('\n')
+            val count = readGuide(input, checkActive, report) { channel, programme, artwork ->
+                val record = programme.json(channel)
+                if (includeArt && artwork != null) record.put("artwork", artwork)
+                val line = record.toString()
+                writer.append(if (line.length <= 8192) line else programme.json(channel).toString()).append('\n')
             }
             checkActive()
             writer.append(JSONObject().put("end", count).toString()).append('\n')
             writer.flush()
         }.json
         return ImportSummary(result.getInt("processed"), result.getInt("skipped"))
+    }
+
+    override fun programmeArtwork(media: Int, playlist: Int?, show: Programme): String? {
+        val scope = playlist?.let { "&playlist=$it" }.orEmpty()
+        val result = call("guide/artwork?media=$media&start=${show.start}$scope")
+        if (result.getLong("stop") != show.stop || result.getString("title") != show.title) return null
+        return artworkLink(result.getString("url"))
     }
 
     override fun guideSettings(playlist: Int, media: Int, query: String, after: String?): GuideSettings {

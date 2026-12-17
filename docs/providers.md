@@ -10,6 +10,12 @@ Only import authorized lists. Direct playback may expose tokens to the device an
 
 The Android importers recognize `tvg-logo` on live M3U entries, `stream_icon` on live Xtream entries and `logo` on portal channels. Use direct, absolute HTTPS image URLs without embedded user information or fragments. Relative paths and images requiring provider cookies, custom headers or redirects are unsupported. A missing image leaves the channel usable. See [channel logos](../README.md#set-a-channel-logo).
 
+## XMLTV programme artwork
+
+Inside a `<programme>` element, supply a direct child such as `<icon src="https://images.example.org/episode.jpg"/>`. Android keeps the first supported absolute HTTPS link up to 2,048 characters. Escape ampersands as `&amp;` in XML. A channel-level icon has no effect on a programme.
+
+The client accepts PNG, JPEG and WebP files up to 2 MiB and 4,096 pixels on each side. Redirects, fragments, embedded user information and provider authentication headers are unsupported. Android contacts the host when details open, revealing the device address and any token already in the link. Nuvora session cookies stay on the account connection. Treat image URLs as private.
+
 ## Stalker / MAG live TV
 
 This Android adapter targets the [documented MAG portal actions](https://github.com/worldofiptvcom/xtream-codes-api-documentation/blob/master/XTREAM_CODES_API_DOCUMENTATION.md#5-mag-portal-api-portalphp). Ask your operator for the exact HTTPS endpoint and a registration authorized for Nuvora on this device. A browser landing page such as `/c/` is insufficient. Some operators require other forms of authorization, including [login and device binding](https://wiki.infomir.eu/eng/ministra-tv-platform/ministra-installation-guide/faq/how-to-organize-the-access-to-the-portal-by-login-and-password).

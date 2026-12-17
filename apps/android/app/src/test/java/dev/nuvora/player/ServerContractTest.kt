@@ -506,7 +506,10 @@ class ServerContractTest {
         val station = await<Screen.Provider>(model).options.rows.single()
         model.addSelection(station, "Channels")
         val source = await<Screen.Playlists>(model).rows.single()
-        val guide = fixtureGuide("channel.test", System.currentTimeMillis() / 1000)
+        val artwork = "https://images.invalid/poster?token=private"
+        fun illustrated(channel: String, time: Long) = String(fixtureGuide(channel, time, false))
+            .replace("<title>News", """<icon src="$artwork"/><title>News""").toByteArray()
+        val guide = illustrated("channel.test", System.currentTimeMillis() / 1000)
         assertTrue(model.startPick(PlaylistTarget(source.name, source, guide = true)))
         model.finishPick { guide.inputStream() }
         val imported = await<Screen.Playlists>(model)
@@ -525,6 +528,11 @@ class ServerContractTest {
         model.openGuide(channels)
         val window = await<Screen.Timeline>(model)
         assertEquals(entry.guide, window.page.items.single().guide)
+        assertTrue(entry.guide.first().hasArtwork)
+        assertFalse(entry.guide.last().hasArtwork)
+        assertFalse(window.toString().contains("private"))
+        assertEquals(artwork, api.programmeArtwork(entry.id, channels.id, entry.guide.first()))
+        assertNull(api.programmeArtwork(entry.id, null, entry.guide.first().copy(title = "Replaced")))
         checkChannelGroups(model, api, window)
         checkChannelLabel(model, api)
         checkHidden(model, api)
@@ -567,12 +575,13 @@ class ServerContractTest {
         model.closeGuide()
         val lists = await<Screen.Playlists>(model)
         assertEquals(channels.id, lists.focusId)
-        val later = fixtureGuide("test.manual", entry.guide.first().start + 3660)
+        val later = illustrated("test.manual", entry.guide.first().start + 3660)
         assertTrue(model.startPick(PlaylistTarget(channels.name, lists.rows.single(), guide = true, keepUnmatched = true)))
         model.finishPick { later.inputStream() }
         val mapped = await<Screen.Playlists>(model)
         assertEquals(ImportSummary(3, 0), mapped.result)
         assertEquals(entry.guide, api.timeline(filtered).items.single().guide)
+        assertEquals(artwork, api.programmeArtwork(entry.id, channels.id, entry.guide.first()))
         assertEquals(match, api.searchGuide(filtered, "news", null).items.single())
         channels = mapped.rows.single()
         val stream = api.stream(entry.id)
@@ -663,7 +672,14 @@ class ServerContractTest {
         fixture("allow")
         model.playlists()
         assertEquals(conflict.rows, await<Screen.Playlists>(model).rows)
-        for (row in rows) {
+        // Legacy servers accept only the original text fields and omit guideArtwork from /me.
+        fixture("legacy-artwork")
+        val legacy = Connect(requireNotNull(store.restore()))
+        legacy.importGuide(rows.single { it.id == channels.id }, later.inputStream(), {}, {}, true)
+        val plain = legacy.timeline(filtered).items.single().guide
+        assertEquals(entry.guide.map { it.copy(hasArtwork = false) }, plain)
+        model.playlists()
+        for (row in await<Screen.Playlists>(model).rows) {
             model.changePlaylist(row, null, false)
             await<Screen.Playlists>(model)
         }

@@ -29,6 +29,10 @@ Section 24 targets local search below 100 ms. Measure concurrent refresh, genera
 
 Run `node tests/guide-benchmark.ts` with `NUVORA_TEST_DATABASE_URL` pointing to an empty disposable PostgreSQL database. The test imports 4,000 channels and generates 2,016,000 half-hour programmes covering 10½ days. It makes 50 authenticated in-process requests at different channel and time offsets and verifies 12 channels and six programmes per channel on each page.
 
+The programme artwork test imports one illustrated listing per channel and verifies that the grid omits image addresses. Across 50 in-process PostgreSQL 18.7 requests each, resolving one encrypted link measured 0.98 ms median and 1.07 ms p95. Grid reads measured 6.11 ms median and 7.82 ms p95. These measurements exclude downloading and decoding provider images.
+
+With an icon on every tenth listing, the standalone benchmark under Robolectric imported 100,000 programmes in 1,523 ms. Across 50 windows of 48 listings, SQLite measured 1.50 ms p95. The test verifies availability without downloading images.
+
 With search indexes, reverse paging and the channel settings lookup, one PostgreSQL run measured a 3.63 ms median and 4.92 ms p95 for the grid. The largest response was 7,551 bytes with short synthetic titles and descriptions. These timings exclude the network and Android rendering. Measure frame pacing and concurrent imports separately.
 
 For channel information, the same test queries one channel at a time with a provider group filter and checks the exact current and next programme across 50 channel and time combinations. On PostgreSQL 18.7, the median was 1.21 ms and p95 was 1.55 ms. In the separate 100,000-channel Android test, two scoped SQLite reads under Robolectric took 0.67 ms combined, one match and one filtered result. These workstation measurements exclude network and display time.

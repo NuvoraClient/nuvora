@@ -90,6 +90,12 @@ Search and group selection require Nuvora Server migration 15 in connected mode.
 
 Each playlist has one guide. Android encrypts its HTTPS guide link on this device and remembers **Keep unmatched IDs**. Use **Refresh TV guide** for an immediate update or enable automatic guide refresh. Reimport older guide links once to save them. Importing a guide from a file clears the saved guide link and its schedule. Connected imports send programme information to your server, including unmatched listings.
 
+### Programme artwork
+
+Open a listing in **TV guide** to see its picture alongside the programme details. **Watch live** remains available while the picture loads. Missing or unsupported artwork leaves the text and controls in place.
+
+Refresh or reimport your XMLTV guide once to pick up [programme icons](docs/providers.md#xmltv-programme-artwork). Connected libraries need Nuvora Server migration 24. Older servers continue to receive text listings. Android contacts the image host directly when you open details, so use trusted feeds.
+
 ### Switch live channels on Android
 
 While watching live TV, select **CH +** for the next channel in guide order or **CH −** for the preceding one. The matching remote keys also work. **Last** switches between the two most recent channels that started playing. Leaving the player clears this shortcut.
