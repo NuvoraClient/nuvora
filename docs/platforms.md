@@ -5,7 +5,7 @@
 | Browser | Chrome on Linux decoded synthetic WebM and segmented H.264 HLS, with 375 and 1280 pixel views | Safari, Firefox, real live streams, mobile devices, advanced codec and subtitle matrix |
 | Desktop | Linux CLI played generated WebM headlessly via mpv | Windowed UX, installers, Windows and macOS |
 | Android | Debug APK, lint, Robolectric phone and TV layouts, HTTPS server test | Phone, Google TV, other Android TV and Fire TV devices |
-| NVIDIA SHIELD Android TV | Android 11, ADB D-pad, pairing, Keystore, H.264 HLS and MP4 video, silent AAC HLS decoding, pause and resume | Physical remote, system file picker, app switching, audible output and live-edge streams |
+| NVIDIA SHIELD Android TV | Android 11, ADB D-pad, pairing, Keystore, H.264 HLS and MP4 video, silent AAC HLS decoding, MP4 audio switching and timed text, pause, resume and activity transitions | Physical remote, system file picker, audible output and live-edge streams |
 | Apple | SwiftUI and AVPlayer sources plus XcodeGen targets | Xcode builds, signing, iPhone, iPad and Apple TV tests |
 | Server | Linux x86_64 API tests on PGlite and PostgreSQL 18.7 | ARM64, power-loss recovery and representative NAS load |
 
@@ -63,6 +63,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `tracks` | Switch AAC tracks, toggle embedded captions, resume and check a video with neither track type | Both |
 | `lifecycle` | Release and resume a movie, revoke while stopped and during live playback | Connected |
 | `devices` | Cancel review, pair during review, reject stale sign-out and preserve the current session | Connected |
 | `catalog` | Cancel a 10,000-channel Xtream refresh and play a favorite through the retry | Both |
@@ -76,6 +77,8 @@ npm run test:tv -- guide-refresh connected
 | `all` | Full regression including refresh, pairing, playback failure and restart checks | Both |
 
 Append `standalone` or `connected` to limit a run. The older `NUVORA_TV_SUITE=standalone` and `NUVORA_TV_SUITE=connected` settings still select that mode and run its regression checks if no feature is specified. Unset the variable to restore the default help screen. Each run uses a fresh test application.
+
+Use `npm run test:tv -- tracks` for the Android video track menu. The fixture adds silent mono and stereo AAC tracks and timed text to an MP4. Check D-pad focus on return, the decoded audio format, caption cues, pause and resume, and subtitles off. A second video checks the empty states. On physical phones and tablets, also try a long list, a device rotation and a live stream with changing tracks. Check audible output separately with authorized media.
 
 Use `npm run test:tv -- lifecycle` to exercise real Android stop and start callbacks with a second activity inside the disposable APK. The check verifies that a movie releases its only slot, resumes with a new reservation and saves progress. A second session signs the player out while stopped and again during live HLS after a new pairing. Both cases must clear the stored login, detach the player and display the expiry message.
 

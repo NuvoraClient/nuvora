@@ -12,6 +12,17 @@
     <string name="retry_channel">Try again</string>
     <string name="channel_boundary">No matching channel. Check the guide or change filters.</string>
     <string name="channel_lookup_failed">Couldn’t load channels. Try again.</string>
+    <string name="tracks">Tracks</string>
+    <string name="track_menu">Audio and subtitles</string>
+    <string name="track_audio">Audio</string>
+    <string name="track_subtitles">Subtitles</string>
+    <string name="track_none_audio">No audio tracks</string>
+    <string name="track_none_subtitles">No subtitles</string>
+    <string name="track_unsupported">No supported tracks on this device</string>
+    <string name="track_selected">%1$s, selected</string>
+    <string name="track_forced">%1$s · Forced</string>
+    <string name="track_number">%1$s · %2$d</string>
+    <string name="track_loading">Reading tracks…</string>
     <string name="loading">Opening stream…</string>
     <string name="failed">Playback failed. Check media access and device support.</string>
     <string name="app_name">Nuvora</string>

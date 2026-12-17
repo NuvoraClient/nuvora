@@ -49,4 +49,6 @@ The [Xtream catalog benchmark](docs/performance.md#android-xtream-catalogs) cove
 
 Phone and TV screens now use the Kotlin adapter. JVM checks cover focus, encrypted session restoration, revocation, conflict handling and paging. Android now streams authorized M3U files through the same endpoint as the browser. JVM tests cover reservation release, pause, replay and seeks after completion. On NVIDIA SHIELD Android TV, Media3 rendered H.264 HLS and MP4 video. The device restored its Keystore-backed session and renewed access after a process restart. The focused lifecycle suite verifies movie resume under a single-slot limit and remote revocation during live playback and while stopped. An HTTPS test covers cancellation during playback startup. Verify physical remote behavior, real provider playback and file import separately.
 
-Next, add audio track and subtitle selection to Android playback in both library modes. Verify track changes, unavailable tracks, disabling subtitles and D-pad focus on the Shield with a multitrack fixture.
+Android video playback now offers audio and subtitle selection for the current video in both modes. The Shield verifies an AAC track change, embedded timed text, subtitles off, missing tracks, focus restoration and resume. External files, subtitle timing and styling, and broader codec coverage remain open.
+
+Next, add preferred audio and subtitle languages and subtitle defaults to Android. Keep standalone and account choices separate. Test reset, restart, forced subtitles, missing languages and manual overrides.

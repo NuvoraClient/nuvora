@@ -438,9 +438,17 @@ Only `npm run test:tv -- lifecycle` ran on the Shield. With a one-player limit, 
 
 Passed 64 repository tests, 139 Android JVM tests and the separate HTTPS contract. The APK built with zero lint errors and ten existing version warnings. Verified test package and forwarding cleanup, the installed debug APK hash and a 1,253 ms cold launch. Hardware coverage used synthetic streams and one Shield.
 
+## Phase 7 · Android audio and subtitle tracks
+
+The video player now opens **Tracks** in standalone and connected mode. Media3 supplies supported tracks, language labels and current selections. The menu distinguishes duplicate names, labels forced subtitles and offers **Off**. Choices stay in memory while the same video is open, including a fresh connected reservation after pause. Starting a new title restores defaults.
+
+Only `npm run test:tv -- tracks` ran on the Shield. Both modes switched between silent mono and stereo AAC, received MP4 timed text, retained selections through pause and resume, turned subtitles off and handled a video with neither audio nor text. Back and selection restored focus to Tracks. Verified temporary package and forwarding cleanup, installed debug APK hash and a 1,152 ms warm launch.
+
+Passed 64 repository tests, 141 Android JVM tests and the separate HTTPS contract. The APK built with zero lint errors and ten existing version warnings. Inspected simulated phone and TV layouts. Physical touch devices, dedicated remote keys, audible output, production streams and other subtitle formats remain unverified.
+
 ## Resume here
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Add Android audio track and subtitle selection in standalone and connected playback. Use a focused multitrack TV fixture to check switching, missing tracks, subtitles off and remote focus. Verify physical phones, tablets, remote buttons, document picker, audible output and real provider streams separately.
+1. Add Android playback defaults for preferred audio and subtitle languages and forced subtitles. Keep standalone and connected preferences separate. Extend the focused tracks test to cover restart, reset, unavailable languages and manual overrides. Verify physical phones, tablets, remote buttons, document picker, audible output and real provider streams separately.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

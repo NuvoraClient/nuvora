@@ -8,7 +8,7 @@ import androidx.core.view.isNotEmpty
 
 internal fun playerHeader(
     design: Design, title: Title?, hasLast: Boolean, back: () -> Unit, switch: (ChannelAction) -> Unit,
-    guide: () -> Unit, keypad: () -> Unit, info: () -> Unit
+    guide: () -> Unit, keypad: () -> Unit, info: () -> Unit, tracks: () -> Unit
 ) = with(design) {
     val live = title?.kind == "live"
     fun controls() = row().apply {
@@ -43,6 +43,9 @@ internal fun playerHeader(
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }, gap = 12)
+            addView(button(context.getString(R.string.tracks), click = tracks).apply {
+                contentDescription = context.getString(R.string.track_menu)
+            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { if (live) marginEnd = dp(6) })
             if (live) addView(button(context.getString(R.string.channel_info_short), click = info).apply {
                 contentDescription = context.getString(R.string.channel_info)
             }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })

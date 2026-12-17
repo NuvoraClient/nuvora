@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.TrackSelectionParameters
 import java.io.InputStream
 import javax.crypto.SecretKey
 import kotlin.coroutines.EmptyCoroutineContext
@@ -97,7 +98,8 @@ sealed interface Screen {
     data object OpeningPlayback : Screen
     data class Tuning(val title: Title, val error: Int? = null) : Screen
     class Playing(val stream: Stream, val title: Title?, val restart: Boolean = false,
-                  val replay: Replay? = null, var replayPosition: Long = 0) : Screen
+                  val replay: Replay? = null, var replayPosition: Long = 0,
+                  var tracks: TrackSelectionParameters? = null) : Screen
 }
 
 // Calls are serialized on the same IO lane as navigation and session changes.
@@ -1683,14 +1685,15 @@ class LibraryModel @JvmOverloads constructor(
 
     fun reopen(playing: Screen.Playing) {
         if (state.value !== playing) return
-        start(playing.title ?: return, false, playing.replay, playing.replayPosition)
+        start(playing.title ?: return, false, playing.replay, playing.replayPosition, playing.tracks)
     }
 
     fun play(item: Title, restart: Boolean = false) {
         if (item.kind != "replay") start(item, restart)
     }
 
-    private fun start(item: Title, restart: Boolean, replay: Replay? = null, offset: Long = 0) {
+    private fun start(item: Title, restart: Boolean, replay: Replay? = null, offset: Long = 0,
+                      tracks: TrackSelectionParameters? = null) {
         if (restart && !item.canRestart) return
         val api = source ?: return
         cancelChannelLookup()
@@ -1720,7 +1723,7 @@ class LibraryModel @JvmOverloads constructor(
                 return@runAction Screen.Problem(R.string.conflict)
             }
             progress = if (item.canResume) ProgressWriter(stream.position) { api.save(item.id, it) } else null
-            Screen.Playing(stream, selected, restart, replay, offset)
+            Screen.Playing(stream, selected, restart, replay, offset, tracks)
         }
     }
 

@@ -62,6 +62,8 @@ Android monitors both playback intent and actual playback using [Media3 player e
 
 Android distinguishes a pending playback request from other loading screens. Back or an activity stop cancels the pending start and restores the previous browsing context. The opening mutex covers release of a late reservation before another start can proceed. Stopping an active player saves eligible progress and detaches Media3. Returning to a connected title requests fresh authorization before creating a player.
 
+The Android track menu reads Media3 track groups from the active video player. Each selectable row targets one supported group and index. Selecting audio or text replaces only that type’s override. Subtitles Off clears and disables text until another text track is selected. The dialog observes track changes while visible and closes on player release. The playing screen carries selection parameters in memory through reauthorization of the same title. A new play action starts with fresh defaults. No track metadata is stored on disk or sent to Nuvora Server.
+
 The device list exposes a count and the latest active reservation ID. A remote stop locks the selected session and compares both values with the deleted rows. The account lock serializes new starts, so a replacement always has a larger ID. A mismatch rolls back the deletion. Administrator stops commit with an audit event. The session and its pairing code remain valid.
 
 ## Playback adapters

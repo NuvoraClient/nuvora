@@ -242,6 +242,60 @@ try {
     "0",
     join(web, "live.m3u8"),
   ]);
+  if (phases.some((phase) => phase.endsWith("-tracks"))) {
+    const time = (second: number) => `00:00:${String(second).padStart(2, "0")},000`;
+    const cues = Array.from(
+      { length: 45 },
+      (_, i) => `${i + 1}\n${time(i)} --> ${time(i + 1)}\nTest caption ${i + 1}\n`,
+    );
+    const subtitles = join(dir, "captions.srt");
+    await writeFile(subtitles, cues.join("\n"));
+    // Both language tracks are silent. Different channel layouts let the device
+    // verify the decoder switch independently of the selected menu item.
+    execFileSync("ffmpeg", [
+      "-loglevel",
+      "error",
+      "-i",
+      join(web, "movie.mp4"),
+      "-f",
+      "lavfi",
+      "-i",
+      "anullsrc=r=48000:cl=mono",
+      "-f",
+      "lavfi",
+      "-i",
+      "anullsrc=r=48000:cl=stereo",
+      "-i",
+      subtitles,
+      "-t",
+      "45",
+      "-map",
+      "0:v",
+      "-map",
+      "1:a",
+      "-map",
+      "2:a",
+      "-map",
+      "3:s",
+      "-c:v",
+      "copy",
+      "-c:a",
+      "aac",
+      "-c:s",
+      "mov_text",
+      "-metadata:s:a:0",
+      "language=eng",
+      "-metadata:s:a:1",
+      "language=deu",
+      "-metadata:s:s:0",
+      "language=eng",
+      "-disposition:s:0",
+      "0",
+      "-movflags",
+      "+faststart",
+      join(web, "tracks.mp4"),
+    ]);
+  }
   const archive = (await readFile(join(web, "live.m3u8"), "utf8")).replace(/^live\d+\.ts/gm, "/$&");
   const logo = execFileSync("ffmpeg", [
     "-loglevel",

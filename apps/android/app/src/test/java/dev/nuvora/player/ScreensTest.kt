@@ -22,6 +22,12 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import androidx.core.view.descendants
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.Tracks
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -1020,20 +1026,82 @@ class ScreensTest {
         }
     }
 
+    @Test @Config(qualifiers="w360dp-h720dp-port")
+    fun phonePlaybackTracks() = checkTracks(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvPlaybackTracks() = checkTracks(true)
+
+    private fun checkTracks(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val design = Design(activity)
+            fun group(id: String, language: String, audio: Boolean, selected: Boolean = false,
+                      support: Int = C.FORMAT_HANDLED): Tracks.Group {
+                val format = Format.Builder().setLanguage(language)
+                    .setSampleMimeType(if (audio) MimeTypes.AUDIO_AAC else MimeTypes.TEXT_VTT)
+                    .setSelectionFlags(if (audio) 0 else C.SELECTION_FLAG_FORCED).build()
+                return Tracks.Group(TrackGroup(id, format), false, intArrayOf(support), booleanArrayOf(selected))
+            }
+            val main = group("main", "en", true, true)
+            val dub = group("dub", "de", true)
+            val text = group("text", "en", false)
+            val unsupported = group("bad", "es", true, support = C.FORMAT_UNSUPPORTED_SUBTYPE)
+            val tracks = Tracks(listOf(main, dub, unsupported, text))
+            val audio = trackOptions(design, tracks, C.TRACK_TYPE_AUDIO)
+            val subtitles = trackOptions(design, tracks, C.TRACK_TYPE_TEXT)
+            assertEquals(2, audio.size)
+            assertTrue(audio.first().selected)
+            assertTrue(subtitles.first().selected)
+            assertTrue(subtitles.last().label.endsWith("Forced"))
+            val same = Tracks(listOf(main, group("commentary", "en", true)))
+            assertEquals(2, trackOptions(design, same, C.TRACK_TYPE_AUDIO).map { it.label }.distinct().size)
+
+            var parameters = TrackSelectionParameters.DEFAULT
+            var closed = false
+            fun show(data: Tracks, loading: Boolean = false, failed: Boolean = false): ViewGroup {
+                val view = trackMenu(design, data, loading, failed, { closed = true }) { parameters = it.applyTo(parameters) }
+                activity.setContentView(view)
+                shadowOf(Looper.getMainLooper()).idleFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+                return view
+            }
+            val root = show(tracks)
+            if (tv) assertTrue(root.button(audio.first().label).hasFocus())
+            capture(root, if (tv) "tracks-tv" else "tracks-phone")
+            root.button(audio.last().label).performClick()
+            root.button(subtitles.last().label).performClick()
+            assertEquals(setOf(dub.mediaTrackGroup, text.mediaTrackGroup), parameters.overrides.keys)
+            root.button("Off").performClick()
+            assertEquals(setOf(dub.mediaTrackGroup), parameters.overrides.keys)
+            assertTrue(C.TRACK_TYPE_TEXT in parameters.disabledTrackTypes)
+            root.button(subtitles.last().label).performClick()
+            assertFalse(C.TRACK_TYPE_TEXT in parameters.disabledTrackTypes)
+            fun ViewGroup.shows(id: Int) = descendants.filterIsInstance<TextView>().any { it.text == activity.getString(id) }
+            assertTrue(show(Tracks.EMPTY, loading = true).shows(R.string.track_loading))
+            assertTrue(show(Tracks.EMPTY, failed = true).shows(R.string.failed))
+            assertTrue(show(Tracks(listOf(unsupported))).shows(R.string.track_unsupported))
+            val empty = show(Tracks.EMPTY)
+            assertTrue(empty.shows(R.string.track_none_audio) && empty.shows(R.string.track_none_subtitles))
+            if (tv) assertTrue(empty.button("Close").hasFocus())
+            empty.button("Close").performClick()
+            assertTrue(closed)
+        }
+    }
+
     private fun checkLiveControls(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
             val live = Title(8, "World News HD", "News", "live", 0.0, false)
             val actions = mutableListOf<ChannelAction>()
             fun header(item: Title, last: Boolean) =
-                playerHeader(Design(activity), item, last, {}, { actions.add(it) }, {}, {}, {})
+                playerHeader(Design(activity), item, last, {}, { actions.add(it) }, {}, {}, {}, {})
             assertFalse(header(live, false).button("Last").isEnabled)
-            assertEquals(1, header(live.copy(kind = "vod"), true).descendants.filterIsInstance<Button>().count())
+            assertEquals(2, header(live.copy(kind = "vod"), true).descendants.filterIsInstance<Button>().count())
             val root = header(live, true)
             activity.setContentView(root)
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals("Tune by channel number", root.button("123").contentDescription)
-            for (name in listOf("Info", "Guide", "123", "CH −", "CH +", "Last")) {
+            for (name in listOf("Tracks", "Info", "Guide", "123", "CH −", "CH +", "Last")) {
                 val control = root.button(name)
                 assertTrue(control.width > 0 && control.lineCount == 1)
                 assertTrue(control.performClick())

@@ -6,6 +6,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
@@ -22,6 +23,9 @@ internal class Playback(
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
         RadioView(design, state.title, engine) { model.reopen(state) }
     } else PlayerView(design.context).also { it.player = engine }
+    private val tracks = lazy { TrackDialog(design, engine) }
+    fun showTracks() = tracks.value.show()
+
     private var pendingRestart = state.restart
     private var ready = false
     private var recorded = false
@@ -47,6 +51,7 @@ internal class Playback(
     }
 
     init {
+        state.tracks?.let { engine.trackSelectionParameters = it }
         engine.addListener(this)
         reservation?.let(engine::addListener)
         val start = when {
@@ -60,6 +65,11 @@ internal class Playback(
         if (start > 0) engine.setMediaItem(item, start) else engine.setMediaItem(item)
         engine.prepare()
         engine.play()
+    }
+
+    override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
+        // Keep choices only for this title, including a new reservation after pause.
+        state.tracks = parameters
     }
 
     private fun save() {
@@ -111,6 +121,7 @@ internal class Playback(
     }
 
     fun release() {
+        if (tracks.isInitialized()) tracks.value.dismiss()
         save()
         view.removeCallbacks(ticker)
         engine.removeListener(this)

@@ -17,6 +17,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.descendants
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
+import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
@@ -126,6 +127,7 @@ class TvSmoke : Instrumentation() {
         }
         when (phase.substringAfter('-')) {
             "devices" -> signOutOthers(origin)
+            "tracks" -> tracks(origin)
             "radio" -> radio(origin)
             "catchup" -> catchup(origin)
             "artwork" -> artwork(origin)
@@ -190,6 +192,89 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_BACK)
         await("updated favorite after refresh") { favorite()?.title == "Updated 1" }
         writer.changePlaylist(source(), null, false)
+    }
+
+    private fun tracks(origin: String) {
+        val name = "Track selection"
+        fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == name }
+        val file = "#EXTINF:45,Languages\n$origin/tracks.mp4\n#EXTINF:45,Silent\n$origin/movie.mp4?empty"
+        ui { model.publishPlaylist(PlaylistTarget(name), file = { file.byteInputStream() }) }
+        await("multitrack playlist ready") { source()?.entries == 2 }
+        ui { model.openPlaylist(requireNotNull(source())) }
+        fun play(title: String) {
+            await("track selection library") { (model.screen.value as? Screen.Library)?.page?.items?.size == 2 }
+            ui { model.play((model.screen.value as Screen.Library).page.items.single { it.title == title }) }
+            frames("$title video decoded")
+        }
+        fun button() = root.descendants.filterIsInstance<Button>().single {
+            it.contentDescription == activity.getString(R.string.track_menu)
+        }
+        fun open() {
+            ui { button().requestFocus() }
+            select(R.string.tracks)
+            await("track menu opened") { !activity.hasWindowFocus() }
+        }
+        fun close(code: Int = KeyEvent.KEYCODE_DPAD_CENTER) {
+            key(code)
+            await("Tracks focus restored") { activity.hasWindowFocus() && button().hasFocus() }
+        }
+        fun caption() = engine?.currentCues?.cues?.any { it.text.toString().startsWith("Test caption ") } == true
+        play("Languages")
+        val player = ui { requireNotNull(engine) }
+        val state = model.screen.value
+        val before = ui { player.currentPosition }
+        val channels = ui { requireNotNull(player.audioFormat).channelCount }
+        check(channels in 1..2)
+        val alternate = 3 - channels
+        open()
+        close(KeyEvent.KEYCODE_BACK)
+        open()
+        key(if (channels == 1) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP)
+        close()
+        await("alternate AAC track decoded on the same player") {
+            player.audioFormat?.channelCount == alternate && player.isPlaying && engine === player &&
+                player.currentPosition > before && model.screen.value === state
+        }
+        open()
+        // Focus starts on the active audio track. Subtitles follow the two audio rows.
+        repeat(4 - alternate) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        close()
+        await("timed text received during playback") {
+            caption() && engine === player && player.isPlaying && model.screen.value === state
+        }
+        mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        await("paused with tracks") { !player.playWhenReady }
+        mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+        frames("resumed video with track choices")
+        await("audio and subtitles retained on resume") {
+            engine?.audioFormat?.channelCount == alternate && caption() &&
+                (model.standalone || engine !== player)
+        }
+        open()
+        repeat(3 - alternate) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        close()
+        await("subtitles off without changing audio") {
+            val current = engine ?: return@await false
+            !current.currentTracks.isTypeSelected(C.TRACK_TYPE_TEXT) && current.currentCues.cues.isEmpty() &&
+                current.audioFormat?.channelCount == alternate && current.isPlaying
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        play("Silent")
+        open()
+        val window = requireNotNull(uiAutomation.rootInActiveWindow)
+        for (label in listOf(R.string.track_none_audio, R.string.track_none_subtitles)) {
+            check(window.findAccessibilityNodeInfosByText(activity.getString(label)).isNotEmpty())
+        }
+        close()
+        await("video without tracks stays playable") {
+            engine?.isPlaying == true && engine?.trackSelectionParameters?.overrides?.isEmpty() == true
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("returned to track library") { model.screen.value is Screen.Library }
+        key(KeyEvent.KEYCODE_BACK)
+        await("returned to track source") { source() != null }
+        ui { model.changePlaylist(requireNotNull(source()), null, false) }
+        await("track source removed") { model.screen.value is Screen.Playlists && source() == null }
     }
 
     private fun radio(origin: String) {
@@ -1373,7 +1458,7 @@ class TvSmoke : Instrumentation() {
                 "pair" -> pair()
                 "local-guide", "local-xtream", "local-live", "connected-live",
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
-                "local-radio", "connected-radio",
+                "local-tracks", "connected-tracks", "local-radio", "connected-radio",
                 "local-catchup", "connected-catchup",
                 "local-artwork", "connected-artwork", "local-guide-refresh", "connected-guide-refresh" -> focused(phase)
                 "unavailable", "restore" -> {

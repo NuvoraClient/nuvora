@@ -216,6 +216,12 @@ class MainActivity : ComponentActivity() {
         handleChannelKey(event) || super.onKeyUp(keyCode, event)
 
     private fun handleChannelKey(event: KeyEvent): Boolean {
+        val video = playback
+        if (video?.view is PlayerView && (event.keyCode == KeyEvent.KEYCODE_CAPTIONS ||
+                event.keyCode == KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) video.showTracks()
+            return true
+        }
         val info = channelInfo
         if (info != null && event.keyCode == KeyEvent.KEYCODE_INFO) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -346,7 +352,7 @@ class MainActivity : ComponentActivity() {
         }
         val header = playerHeader(design, state.title, state.title?.let(model::hasLast) == true,
             ::leavePlayer, model::switchChannel, { miniGuide?.show() }, { channelPad?.show() },
-            { channelInfo?.show() })
+            { channelInfo?.show() }, video::showTracks)
         val area = if (wide) row() else column()
         val viewport = FrameLayout(context).apply { addView(video.view, MATCH, MATCH) }
         fun dock(view: View, weight: Float) {

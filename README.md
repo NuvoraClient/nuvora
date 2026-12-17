@@ -112,6 +112,12 @@ Open a listing in **TV guide** to see its picture alongside the programme detail
 
 Refresh or reimport your XMLTV guide once to pick up [programme icons](docs/providers.md#xmltv-programme-artwork). Connected libraries need Nuvora Server migration 24. Older servers continue to receive text listings. Android contacts the image host directly when you open details, so use trusted feeds.
 
+### Choose audio and subtitles on Android
+
+While watching video, open **Tracks**. Select an audio track or subtitle language, or choose **Off** under **Subtitles**. A check mark shows each current choice. On TV, use the D-pad and OK. **Back** closes the menu without changing playback. Captions and Audio Track keys also open the menu when Android forwards them.
+
+The menu lists supported tracks from the stream. Choices stay with the open video through pause and resume when the same tracks remain available. Starting another title or channel uses the player defaults. External subtitle files and saved language preferences are separate features still to come.
+
 ### Switch live channels on Android
 
 While watching live TV, select **CH +** for the next channel in guide order or **CH −** for the preceding one. The matching remote keys also work. **Last** switches between the two most recent channels that started playing. Leaving the player clears this shortcut.
