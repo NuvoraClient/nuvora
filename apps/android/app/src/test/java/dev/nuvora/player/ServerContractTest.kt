@@ -772,8 +772,10 @@ class ServerContractTest {
             val store = SessionStore(app, key)
             val model = LibraryModel(app, store, playlistKey = { key })
             await<Screen.Welcome>(model)
-            val standaloneTracks = TrackDefaults("fr", TrackDefaults.OFF)
-            val accountTracks = TrackDefaults("de", "en")
+            val standaloneTracks = TrackDefaults("fr", TrackDefaults.OFF,
+                SubtitleAppearance(SubtitleSize.NORMAL, SubtitleStyle.OUTLINE))
+            val accountTracks = TrackDefaults("de", "en",
+                SubtitleAppearance(SubtitleSize.LARGE, SubtitleStyle.YELLOW_ON_BLACK))
             model.trackPreferences.save("local", standaloneTracks)
             assertEquals(standaloneTracks, model.trackDefaults())
             val id = installation(app, origin)

@@ -7,13 +7,16 @@ import android.view.Gravity
 import android.widget.Button
 import androidx.core.content.edit
 import androidx.core.graphics.drawable.toDrawable
+import androidx.core.view.isEmpty
 import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionParameters
 import java.util.Locale
 
 // Empty means leave the player's system-aware default alone. Other values are
 // ISO language codes, except for the two explicit subtitle modes.
-internal data class TrackDefaults(val audio: String = "", val subtitles: String = "") {
+internal data class TrackDefaults(
+    val audio: String = "", val subtitles: String = "", val appearance: SubtitleAppearance = SubtitleAppearance()
+) {
     companion object {
         const val FORCED = "forced"
         const val OFF = "off"
@@ -48,14 +51,22 @@ internal class TrackPreferences(context: Context) {
     fun read(scope: String): TrackDefaults {
         val audio = prefs.getString("audio:$scope", null)
         val text = prefs.getString("text:$scope", null)
+        val size = prefs.getString("size:$scope", null)
+        val style = prefs.getString("style:$scope", null)
+        val appearance = SubtitleAppearance(
+            SubtitleSize.entries.find { it.name == size } ?: SubtitleSize.AUTO,
+            SubtitleStyle.entries.find { it.name == style } ?: SubtitleStyle.AUTO
+        )
         return TrackDefaults(audio?.takeIf { it in languageCodes }.orEmpty(), text?.takeIf {
             it == TrackDefaults.FORCED || it == TrackDefaults.OFF || it in languageCodes
-        }.orEmpty())
+        }.orEmpty(), appearance)
     }
 
     fun save(scope: String, defaults: TrackDefaults) = prefs.edit {
         putString("audio:$scope", defaults.audio.ifEmpty { null })
         putString("text:$scope", defaults.subtitles.ifEmpty { null })
+        putString("size:$scope", defaults.appearance.size.takeUnless { it == SubtitleSize.AUTO }?.name)
+        putString("style:$scope", defaults.appearance.style.takeUnless { it == SubtitleStyle.AUTO }?.name)
     }
 }
 
@@ -77,56 +88,90 @@ internal fun trackDefaultsDialog(
         TrackDefaults.OFF to context.getString(R.string.auto_off)
     ) + ordered
     val audio = choices + ordered
-    fun editor(focusText: Boolean) {
-        fun picker(text: Boolean): Button {
-            val options = if (text) subtitles else audio
-            val selected = if (text) draft.subtitles else draft.audio
-            val title = if (text) R.string.track_subtitles else R.string.track_audio
+    val sizes = SubtitleSize.entries.associateWith {
+        if (it == SubtitleSize.AUTO) context.getString(R.string.track_auto) else "${it.percent}%"
+    }
+    val styles = SubtitleStyle.entries.associateWith { context.getString(it.label) }
+    val config = context.resources.configuration
+    val split = config.screenWidthDp >= 720
+    val stacked = config.screenWidthDp < 360 && config.fontScale > 1.15f ||
+        config.screenWidthDp < 480 && config.fontScale > 1.5f
+    fun editor(focus: Int = R.string.track_audio, offset: Int = 0) {
+        val body = column()
+        val content = scroll(body).apply { isFillViewport = false }
+        lateinit var target: Button
+        fun <T> picker(title: Int, options: Map<T, String>, selected: T, change: (T) -> Unit): Button {
             val label = context.getString(R.string.track_preference, context.getString(title), options[selected])
             return button(label) {
                 val keys = options.keys.toList()
+                val position = content.scrollY
                 present(AlertDialog.Builder(context).setTitle(title)
                     .setSingleChoiceItems(options.values.toTypedArray(), keys.indexOf(selected)) { _, index ->
-                        draft = if (text) draft.copy(subtitles = keys[index]) else draft.copy(audio = keys[index])
-                        editor(text)
+                        change(keys[index])
+                        editor(title, position)
                     }
-                    .setOnCancelListener { editor(text) })
+                    .setOnCancelListener { editor(title, position) })
             }.apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                if (title == focus) target = this
             }
         }
-        val sound = picker(false)
-        val captions = picker(true)
+        val preview = subtitlePreview(draft.appearance)
+        val fields = column().apply {
+            stack(picker(R.string.track_audio, audio, draft.audio) { draft = draft.copy(audio = it) }, 0)
+            stack(picker(R.string.track_subtitles, subtitles, draft.subtitles) { draft = draft.copy(subtitles = it) })
+            if (draft.subtitles == TrackDefaults.FORCED) {
+                stack(text(context.getString(R.string.track_forced_help), 14), 0)
+            }
+            if (!split) {
+                stack(preview, 14)
+                preview.layoutParams.height = dp(124)
+            }
+            stack(picker(R.string.caption_size, sizes, draft.appearance.size) {
+                draft = draft.copy(appearance = draft.appearance.copy(size = it))
+            })
+            stack(picker(R.string.caption_style, styles, draft.appearance.style) {
+                draft = draft.copy(appearance = draft.appearance.copy(style = it))
+            })
+        }
         lateinit var dialog: AlertDialog
-        val body = column().apply {
+        val actions = if (stacked) column() else row()
+        fun action(label: Int, primary: Boolean = false, click: () -> Unit) {
+            val control = button(context.getString(label), primary, click)
+            if (stacked) actions.stack(control, 4)
+            else actions.flex(control, gap = if (actions.isEmpty()) 0 else 8)
+        }
+        action(R.string.guide_reset) {
+            draft = TrackDefaults()
+            editor()
+        }
+        action(android.R.string.cancel) { dialog.dismiss() }
+        action(R.string.guide_save, true) {
+            save(draft)
+            dialog.dismiss()
+        }
+        body.apply {
             background = control(design.background)
-            setPadding(dp(20), dp(12), dp(20), dp(12))
+            setPadding(dp(20), dp(12), dp(20), dp(16))
             stack(text(context.getString(R.string.track_defaults), 19, true), 0)
             stack(text(context.getString(R.string.track_defaults_help), 14), 0)
-            stack(sound)
-            stack(captions)
-            stack(text(context.getString(R.string.track_forced_help), 14), 4)
-            stack(row().apply {
-                flex(button(context.getString(R.string.guide_reset)) {
-                    draft = TrackDefaults()
-                    editor(false)
-                })
-                flex(button(context.getString(android.R.string.cancel)) { dialog.dismiss() }, gap = 8)
-                flex(button(context.getString(R.string.guide_save), true) {
-                    save(draft)
-                    dialog.dismiss()
-                }, gap = 8)
-            }, 14)
+            if (split) stack(row().apply {
+                flex(fields)
+                flex(preview, gap = 16)
+                preview.layoutParams.height = dp(222)
+            }) else stack(fields)
+            stack(actions, 16)
         }
-        dialog = present(AlertDialog.Builder(context).setView(scroll(body).apply { isFillViewport = false }))
+        dialog = present(AlertDialog.Builder(context).setView(content))
         dialog.window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
-        dialog.window?.setLayout(minOf(dp(460), context.resources.displayMetrics.widthPixels - dp(32)), WRAP)
+        val width = minOf(dp(if (split) 760 else 460), context.resources.displayMetrics.widthPixels - dp(32))
+        dialog.window?.setLayout(width, WRAP)
+        if (offset > 0) content.post { content.scrollTo(0, offset) }
         if (tv) {
-            val target = if (focusText) captions else sound
             target.post {
                 if (target.isInTouchMode) target.requestFocusFromTouch() else target.requestFocus()
             }
         }
     }
-    editor(false)
+    editor()
 }

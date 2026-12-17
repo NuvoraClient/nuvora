@@ -454,9 +454,17 @@ Passed 64 repository tests, 144 Android JVM tests and the separate HTTPS contrac
 
 Only `npm run test:tv -- tracks` ran on the Shield. All four phases passed. Both modes loaded the saved languages after a process restart, decoded silent stereo AAC with English timed text, switched to mono, resumed, disabled captions, and restored preferences on a new play. Missing languages left playback available. Forced only selected marked Matroska cues over ordinary default captions and skipped unmarked MP4 text. Reset and cleanup passed. The test seeded the language pair and used injected D-pad input for settings and playback. The regular Shield installation was left unchanged. Physical phones and tablets, audible output, physical remote keys, Android accessibility caption settings and production streams remain unverified.
 
+## Phase 7 · Android subtitle appearance
+
+[Playback defaults](README.md#adjust-subtitle-appearance-on-android) now offers five sizes from 75% to 200% and four styles for text subtitles. Each field can follow Android caption settings independently. The preview uses the same Media3 renderer as the player. Choices stay on this device under the existing library or account. Reset clears appearance and language choices together. No migration or server change is required.
+
+Passed 64 repository tests, 150 Android JVM tests and the separate HTTPS contract. The APK built with zero lint errors and ten existing version warnings. Inspected simulated phone, tablet and TV layouts, including a 320 dp wide phone with 180% text. Tests covered scroll and focus restoration, cancel, reset, legacy settings, embedded formatting and simulated Android caption preferences.
+
+All four phases of `npm run test:tv -- tracks` passed on the Shield. In each mode, injected D-pad input selected 150% and Yellow on black. After process restart, the synthetic MP4 produced 25 rows of yellow pixels in a 640 × 360 rendering of the subtitle layer both before and after pause and resume. Verified cleanup of the temporary APK and forwarding rule. The regular installation was unchanged. Physical phones, tablets, remote buttons, platform accessibility settings on hardware and production streams remain unverified. Appearance controls do not change bitmap or burned-in captions.
+
 ## Resume here
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Add subtitle size and styling controls to Android playback defaults, with a preview and reset. Keep Automatic tied to system caption preferences. Extend the focused tracks test for rendering and persistence in both modes. Verify physical phones, tablets, remote buttons, document picker, audible output and real provider streams separately.
+1. Add external UTF-8 SRT and WebVTT subtitles for Android movies and episodes through the document picker. Keep files on the device and scoped to the current title. Extend the focused tracks test for selection, cancellation, malformed input, styling and resume in both modes. Verify physical phones, tablets, remote buttons, document picker, audible output and real provider streams separately.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

@@ -51,8 +51,10 @@ internal class Playback(
     }
 
     init {
-        if (state.title?.kind != "radio") {
-            engine.trackSelectionParameters = state.tracks ?: model.trackDefaults().applyTo(engine.trackSelectionParameters)
+        if (view is PlayerView) {
+            val defaults = model.trackDefaults()
+            engine.trackSelectionParameters = state.tracks ?: defaults.applyTo(engine.trackSelectionParameters)
+            styleSubtitles(view, defaults.appearance)
         }
         engine.addListener(this)
         reservation?.let(engine::addListener)
@@ -67,6 +69,11 @@ internal class Playback(
         if (start > 0) engine.setMediaItem(item, start) else engine.setMediaItem(item)
         engine.prepare()
         engine.play()
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun styleSubtitles(player: PlayerView, appearance: SubtitleAppearance) {
+        player.subtitleView?.let(appearance::applyTo)
     }
 
     override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {

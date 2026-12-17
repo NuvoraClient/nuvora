@@ -3,6 +3,8 @@ package dev.nuvora.player
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -201,6 +203,9 @@ class TvSmoke : Instrumentation() {
         writer.changePlaylist(source(), null, false)
     }
 
+    private val styledTracks = TrackDefaults("de", "en",
+        SubtitleAppearance(SubtitleSize.LARGER, SubtitleStyle.YELLOW_ON_BLACK))
+
     private fun editDefaults(reset: Boolean, forced: Boolean = false) {
         val home = model.screen.value as Screen.Home
         ui {
@@ -227,24 +232,59 @@ class TvSmoke : Instrumentation() {
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             key(KeyEvent.KEYCODE_DPAD_CENTER)
         } else if (!reset) {
-            // Confirm the current audio language and return to the same control.
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            // Confirm the audio language, then reach both appearance fields by D-pad.
+            fun choose(steps: Int) {
+                key(KeyEvent.KEYCODE_DPAD_CENTER)
+                repeat(steps) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+                key(KeyEvent.KEYCODE_DPAD_CENTER)
+            }
+            choose(0)
+            repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            choose(SubtitleSize.LARGER.ordinal)
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            choose(SubtitleStyle.YELLOW_ON_BLACK.ordinal)
+            val window = requireNotNull(uiAutomation.rootInActiveWindow)
+            check(window.findAccessibilityNodeInfosByText(activity.getString(R.string.caption_sample)).isNotEmpty())
         }
         press(R.string.guide_save)
         val expected = when {
             forced -> TrackDefaults(subtitles = TrackDefaults.FORCED)
             reset -> TrackDefaults()
-            else -> TrackDefaults("de", "en")
+            else -> styledTracks
         }
         await("saved playback defaults") { activity.hasWindowFocus() && model.trackDefaults() == expected }
+    }
+
+    // Draw only the app's subtitle layer. This checks rendered text independently
+    // of the saved settings and never captures the display or video surface.
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun checkCaptionRendering() {
+        step = "rendered subtitle color and height"
+        val image = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888)
+        ui {
+            val view = requireNotNull(root.descendants.filterIsInstance<PlayerView>().single().subtitleView)
+            val canvas = Canvas(image)
+            canvas.scale(image.width.toFloat() / view.width, image.height.toFloat() / view.height)
+            view.draw(canvas)
+        }
+        val yellow = activity.getColor(R.color.caption_yellow)
+        val row = IntArray(image.width)
+        val lines = (0 until image.height).count { y ->
+            image.getPixels(row, 0, image.width, 0, y, image.width, 1)
+            row.any { it == yellow }
+        }
+        image.recycle()
+        results.appendLine("yellow caption height at 360p: $lines rows")
+        // A 150% cue has a 29px em at 360p. Its glyphs should exceed the
+        // regular-size text height while staying within one line.
+        check(lines in 17..32)
     }
 
     private fun tracks(origin: String) {
         val name = "Track selection"
         fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == name }
         val scope = model.scope((model.screen.value as Screen.Playlists).member)
-        await("saved languages after process restart") { model.trackDefaults() == TrackDefaults("de", "en") }
+        await("saved languages and subtitle appearance after process restart") { model.trackDefaults() == styledTracks }
         val file = "#EXTINF:45,Languages\n$origin/tracks.mp4\n#EXTINF:45,Silent\n$origin/movie.mp4?empty" +
             "\n#EXTINF:45,Forced\n$origin/forced.mkv"
         ui { model.publishPlaylist(PlaylistTarget(name), file = { file.byteInputStream() }) }
@@ -272,6 +312,7 @@ class TvSmoke : Instrumentation() {
         await("preferred German stereo and English timed text") {
             engine?.audioFormat?.channelCount == 2 && caption()
         }
+        checkCaptionRendering()
         val player = ui { requireNotNull(engine) }
         val state = model.screen.value
         val before = ui { player.currentPosition }
@@ -302,6 +343,7 @@ class TvSmoke : Instrumentation() {
             engine?.audioFormat?.channelCount == alternate && caption() &&
                 (model.standalone || engine !== player)
         }
+        checkCaptionRendering()
         open()
         repeat(3 - alternate) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         close()

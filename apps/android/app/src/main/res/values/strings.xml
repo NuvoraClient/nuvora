@@ -14,7 +14,15 @@
     <string name="channel_lookup_failed">Couldn’t load channels. Try again.</string>
     <string name="tracks">Tracks</string>
     <string name="track_defaults">Playback defaults</string>
-    <string name="track_defaults_help">For this profile on this device. Choose Tracks during playback to change just one video.</string>
+    <string name="track_defaults_help">Saved on this device. Automatic uses Android caption settings when available.</string>
+    <string name="caption_size">Subtitle size</string>
+    <string name="caption_style">Subtitle style</string>
+    <string name="caption_outline">White with outline</string>
+    <string name="caption_white">White on black</string>
+    <string name="caption_yellow">Yellow on black</string>
+    <string name="caption_black">Black on white</string>
+    <string name="caption_sample">Beyond the ridge</string>
+    <string name="caption_preview">Subtitle preview · %1$s</string>
     <string name="track_auto">Automatic</string>
     <string name="track_forced_only">Forced only</string>
     <string name="track_forced_help">Forced only shows translations marked as forced for the current audio language.</string>

@@ -1158,7 +1158,10 @@ class ScreensTest {
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun tvPlaybackDefaults() = checkDefaults(true)
 
-    private fun checkDefaults(tv: Boolean) {
+    @Test @Config(qualifiers="w1024dp-h768dp-land")
+    fun tabletPlaybackDefaults() = checkDefaults(false, "defaults-tablet")
+
+    private fun checkDefaults(tv: Boolean, shot: String = if (tv) "defaults-tv" else "defaults-phone") {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
             val model = LibraryModel(activity.application)
@@ -1192,15 +1195,28 @@ class ScreensTest {
             panel().button("Subtitles · Automatic").performClick()
             choose("English")
             if (tv) assertTrue(panel().button("Subtitles · English").hasFocus())
-            capture(panel(), if (tv) "defaults-tv" else "defaults-phone")
+            panel().button("Subtitle size · Automatic").performClick()
+            choose("150%")
+            if (tv) assertTrue(panel().button("Subtitle size · 150%").hasFocus())
+            panel().button("Subtitle style · Automatic").performClick()
+            choose("Yellow on black")
+            if (tv) assertTrue(panel().button("Subtitle style · Yellow on black").hasFocus())
+            val appearance = SubtitleAppearance(SubtitleSize.LARGER, SubtitleStyle.YELLOW_ON_BLACK)
+            val expected = TrackDefaults("de", "en", appearance)
+            val preview = panel().descendants.filterIsInstance<androidx.media3.ui.SubtitleView>().single()
+            assertTrue(preview.isShown)
+            assertTrue(preview.contentDescription.contains(activity.getString(R.string.caption_sample)))
+            capture(panel(), shot)
             panel().button("Save").performClick()
             main.idle()
             val stored = TrackPreferences(activity)
-            assertEquals(TrackDefaults("de", "en"), stored.read(scope))
+            assertEquals(expected, stored.read(scope))
             assertEquals(TrackDefaults(), stored.read("local"))
             assertEquals(TrackDefaults(), stored.read(libraryScope(home.origin, member.copy(name = "other"))))
             assertEquals(TrackDefaults(), stored.read(libraryScope("https://other.invalid", member)))
             open()
+            panel().button("Subtitle size · 150%").performClick()
+            choose("75%")
             panel().button("Subtitles · English").performClick()
             choose("Forced only")
             panel().button("Subtitles · Forced only").performClick()
@@ -1208,14 +1224,53 @@ class ScreensTest {
             assertTrue(panel().button("Subtitles · Forced only").isShown)
             latest().cancel()
             main.idle()
-            assertEquals(TrackDefaults("de", "en"), stored.read(scope))
+            assertEquals(expected, stored.read(scope))
             open()
             panel().button("Reset").performClick()
             assertTrue(panel().button("Audio · Automatic").isShown)
-            assertEquals(TrackDefaults("de", "en"), stored.read(scope))
+            assertTrue(panel().button("Subtitle size · Automatic").isShown)
+            assertTrue(panel().button("Subtitle style · Automatic").isShown)
+            assertEquals(expected, stored.read(scope))
             panel().button("Save").performClick()
             main.idle()
             assertEquals(TrackDefaults(), stored.read(scope))
+        }
+    }
+
+    @Test @Config(qualifiers="w320dp-h540dp-port")
+    fun narrowPlaybackDefaultsScrollWithLargeText() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val config = android.content.res.Configuration(activity.resources.configuration).apply { fontScale = 1.8f }
+            val large = android.view.ContextThemeWrapper(activity, android.R.style.Theme_Material_Light).apply {
+                applyOverrideConfiguration(config)
+            }
+            val draft = TrackDefaults("en", TrackDefaults.FORCED,
+                SubtitleAppearance(SubtitleSize.LARGEST, SubtitleStyle.OUTLINE))
+            var saved: TrackDefaults? = null
+            var dialog: android.app.AlertDialog? = null
+            trackDefaultsDialog(Design(large, "light"), draft, {
+                dialog?.dismiss()
+                it.show().also { shown -> dialog = shown }
+            }) { saved = it }
+            val main = shadowOf(Looper.getMainLooper())
+            main.idle()
+            val root = ShadowAlertDialog.getLatestAlertDialog().window!!.decorView as ViewGroup
+            val scroll = root.descendants.filterIsInstance<android.widget.ScrollView>().single { it.isShown }
+            assertTrue(scroll.canScrollVertically(1))
+            scroll.scrollTo(0, scroll.getChildAt(0).height)
+            main.idle()
+            root.button("Subtitle style · White with outline").performClick()
+            main.idle()
+            requireNotNull(dialog).cancel()
+            main.idle()
+            val returned = requireNotNull(dialog).window!!.decorView as ViewGroup
+            capture(returned, "defaults-large")
+            val save = returned.button("Save")
+            assertTrue(save.getGlobalVisibleRect(android.graphics.Rect()))
+            assertEquals(1, save.lineCount)
+            save.performClick()
+            assertEquals(draft, saved)
         }
     }
 

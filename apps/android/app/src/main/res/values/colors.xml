@@ -23,4 +23,7 @@
     <color name="tile_orchid">#8C448B</color>
     <color name="tile_cobalt">#345999</color>
     <color name="tile_forest">#256761</color>
+    <color name="caption_white">#FFFFFF</color>
+    <color name="caption_black">#000000</color>
+    <color name="caption_yellow">#FFEB54</color>
 </resources>
