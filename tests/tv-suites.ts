@@ -1,0 +1,33 @@
+export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
+  guide-refresh  Page through live updates and return from playback
+  live           Channel order, logos, switching, overlays and history
+  guide          Portal, XMLTV, filters and reminders (standalone)
+  xtream         Provider import, refresh and movie playback (standalone)
+  all            Full regression including process restarts
+  list           Show this help without contacting a TV`;
+
+export function tvPhases(args: string[], legacyMode?: string): string[] {
+  const [suite = legacyMode ? "all" : "list", mode = legacyMode ?? "all"] = args;
+  if (args.length > 2 || !["all", "standalone", "connected"].includes(mode))
+    throw new Error(tvHelp);
+  const local = mode !== "connected";
+  const connected = mode !== "standalone";
+  switch (suite) {
+    case "list":
+      return [];
+    case "guide":
+    case "xtream":
+      if (!local) throw new Error(tvHelp);
+      return [`local-${suite}`];
+    case "guide-refresh":
+    case "live":
+      return [...(local ? [`local-${suite}`] : []), ...(connected ? [`connected-${suite}`] : [])];
+    case "all":
+      return [
+        ...(local ? ["local", "local-restore", "local-guide-refresh"] : []),
+        ...(connected ? ["connected-guide-refresh", "pair", "unavailable", "restore"] : []),
+      ];
+    default:
+      throw new Error(tvHelp);
+  }
+}

@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { tvPhases } from "./tv-suites.ts";
+
+test("TV checks require an explicit selection and reject invalid combinations", () => {
+  assert.deepEqual(tvPhases([]), []);
+  assert.deepEqual(tvPhases(["list"], "connected"), []);
+  for (const args of [["typo"], ["live", "typo"], ["live", "all", "extra"], ["guide", "connected"]])
+    assert.throws(() => tvPhases(args), /Usage/);
+});
+
+test("focused TV checks skip unrelated setup, playback and restart phases", () => {
+  assert.deepEqual(tvPhases(["guide-refresh"]), ["local-guide-refresh", "connected-guide-refresh"]);
+  assert.deepEqual(tvPhases(["guide-refresh", "connected"]), ["connected-guide-refresh"]);
+  assert.deepEqual(tvPhases(["live"], "standalone"), ["local-live"]);
+  assert.deepEqual(tvPhases(["guide"]), ["local-guide"]);
+  assert.deepEqual(tvPhases(["xtream"]), ["local-xtream"]);
+});
+
+test("explicit regression runs preserve playback checkpoint dependencies in each mode", () => {
+  const local = ["local", "local-restore", "local-guide-refresh"];
+  const connected = ["connected-guide-refresh", "pair", "unavailable", "restore"];
+  assert.deepEqual(tvPhases([], "standalone"), local);
+  assert.deepEqual(tvPhases(["all", "connected"]), connected);
+  assert.deepEqual(tvPhases(["all"]), [...local, ...connected]);
+});

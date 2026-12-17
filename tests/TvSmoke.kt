@@ -97,7 +97,118 @@ class TvSmoke : Instrumentation() {
         }
     }
 
+    // Start just the requested feature with a fresh library or a disposable paired account.
+    private fun focused(phase: String) {
+        val connected = phase.startsWith("connected-")
+        val origin = "https://127.0.0.1:${args.getString("port")}"
+        await("welcome") { model.screen.value is Screen.Welcome && activity.hasWindowFocus() }
+        if (connected) {
+            ui { model.previewPair(origin, requireNotNull(args.getString("code"))) }
+            await("pairing review") { model.screen.value is Screen.ConfirmPair }
+            ui { model.confirmPair(model.screen.value as Screen.ConfirmPair) }
+        } else ui { model.openLocal() }
+        await("library ready") { model.screen.value is Screen.Home && model.standalone != connected }
+        ui { model.playlists() }
+        await("sources ready") { model.screen.value is Screen.Playlists }
+        when (phase.substringAfter('-')) {
+            "live" -> channelOrder()
+            "guide" -> guide()
+            "xtream" -> xtream()
+            "guide-refresh" -> if (connected) {
+                guideRefresh(Connect(requireNotNull(SessionStore(targetContext).restore())), origin)
+            } else LocalLibrary(targetContext).use { guideRefresh(it, origin) }
+            else -> error("Unknown TV feature")
+        }
+        ui { if (connected) model.disconnect() else model.exitLocal() }
+        await("left test library") { model.screen.value is Screen.Welcome }
+    }
+
+    private fun guideRefresh(writer: LibrarySource, origin: String) {
+        val name = "Refresh fixture"
+        fun source() = writer.playlists().single { it.name == name }
+        fun current() = model.screen.value as? Screen.Timeline
+        fun focused(label: String) = activity.currentFocus is GuideGrid &&
+            activity.currentFocus?.contentDescription.toString().contains(label)
+        fun publish(prefix: String, previous: Playlist? = null, during: () -> Unit = {}) {
+            val file = (1..14).joinToString("\n") {
+                "#EXTINF:-1 tvg-id=\"id$it\" group-title=\"News\",$prefix $it\n$origin/live.m3u8?refresh=$it"
+            }
+            var started = false
+            writer.publish(PlaylistTarget(name, previous), file.byteInputStream(), {}, {
+                if (!started) {
+                    started = true
+                    during()
+                }
+            })
+            check(started)
+        }
+        fun listings(title: String) {
+            val clock = java.text.SimpleDateFormat("yyyyMMddHHmmss Z", java.util.Locale.US)
+            val now = System.currentTimeMillis()
+            fun time(offset: Long) = clock.format(java.util.Date(now + offset))
+            val xml = """<tv><programme channel="id13" start="${time(-600000)}" stop="${time(7200000)}">
+                <title>$title</title></programme></tv>"""
+            check(writer.importGuide(source(), xml.byteInputStream(), {}, {}).processed == 1)
+        }
+        publish("Original")
+        listings("Morning")
+        ui { model.playlists() }
+        await("refresh fixture published") { (model.screen.value as? Screen.Playlists)?.rows?.any { it.name == name } == true }
+        val row = (model.screen.value as Screen.Playlists).rows.single { it.name == name }
+        ui { model.openGuide(row) }
+        await("first guide page") { focused("Original 1,") }
+        ui {
+            val pos = requireNotNull(current()).position
+            model.moveGuide(pos.jump(pos.time + 1800).copy(group = "News"))
+        }
+        await("filtered future window") { current()?.position?.group == "News" && focused("Original 1,") }
+        val time = requireNotNull(current()).position.time
+        repeat(GUIDE_ROWS) {
+            if (ui { current()?.position?.row != GUIDE_ROWS - 1 }) key(KeyEvent.KEYCODE_PAGE_DOWN)
+        }
+        await("end of first page") { focused("Original 12,") }
+        val started = SystemClock.elapsedRealtime()
+        publish("Updated", source()) {
+            // Turn the page while replacement is in flight, before the writer can commit.
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("consistent second page during playlist replacement") { focused("Original 13,") && focused("Morning") }
+        }
+        results.appendLine("Page turn and publication took ${SystemClock.elapsedRealtime() - started} ms")
+        val channel = requireNotNull(current()?.position?.channel)
+        fun retained() = current()?.position?.let {
+            it.channel == channel && it.time == time && it.group == "News" && it.playlist == row.id
+        } == true
+        listings("Bulletin")
+        val published = SystemClock.elapsedRealtime()
+        await("automatic playlist and XMLTV refresh retains channel, time, group and focus") {
+            retained() && focused("Updated 13,") && focused("Bulletin")
+        }
+        results.appendLine("Updated listings visible after ${SystemClock.elapsedRealtime() - published} ms")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("refreshed channel details") { !activity.hasWindowFocus() }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        frames("refreshed channel plays")
+        val player = ui { requireNotNull(engine) }
+        val before = ui { player.currentPosition }
+        publish("Final", source())
+        listings("Sport")
+        await("same player advances across both updates") {
+            engine === player && player.isPlaying && player.currentPosition > before
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("Back restores selection with latest listings") { retained() && focused("Final 13,") && focused("Sport") }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("details open before channel is hidden") { !activity.hasWindowFocus() }
+        writer.hideChannel(channel, row.id)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("hidden channel refuses stale Play and explains new selection") {
+            current()?.notice == R.string.guide_selection_lost && focused("Final 14,") && engine == null
+        }
+        writer.changePlaylist(source(), null, false)
+    }
+
     private fun channelOrder() {
+        val originalCount = (model.screen.value as Screen.Playlists).rows.size
         val name = "Temporary stations"
         val link = "https://127.0.0.1:${args.getString("port")}/logo.png"
         val file = (1..3).joinToString("\n") {
@@ -172,7 +283,7 @@ class TvSmoke : Instrumentation() {
         await("stations after clearing history") { fixture() != null }
         ui { model.changePlaylist(requireNotNull(fixture()), null, false) }
         await("station fixture removed") {
-            (model.screen.value as? Screen.Playlists)?.rows?.size == 1 && fixture() == null
+            (model.screen.value as? Screen.Playlists)?.rows?.size == originalCount && fixture() == null
         }
     }
 
@@ -479,6 +590,7 @@ class TvSmoke : Instrumentation() {
     }
 
     private fun guide() {
+        val originalCount = (model.screen.value as Screen.Playlists).rows.size
         val origin = "https://127.0.0.1:${args.getString("port")}"
         ui { model.testProvider(Portal("$origin/fixture/portal.php", "02:00:00:00:01:02")) }
         await("portal live categories") {
@@ -586,7 +698,7 @@ class TvSmoke : Instrumentation() {
         val updated = (model.screen.value as Screen.Playlists).rows.first { it.id == saved.id }
         check(updated.revision == saved.revision + 1)
         ui { model.changePlaylist(updated, null, false) }
-        await("guide removed") { (model.screen.value as? Screen.Playlists)?.rows?.size == 1 }
+        await("guide removed") { (model.screen.value as? Screen.Playlists)?.rows?.size == originalCount }
     }
 
     private fun editChannel(steps: Int) {
@@ -723,6 +835,7 @@ class TvSmoke : Instrumentation() {
     }
 
     private fun xtream() {
+        val originalCount = (model.screen.value as Screen.Playlists).rows.size
         val origin = "https://127.0.0.1:${args.getString("port")}"
         ui { model.testProvider(Xtream(origin, "test user", "sample+pass&key")) }
         await("provider connection") {
@@ -763,7 +876,7 @@ class TvSmoke : Instrumentation() {
         }
         val updated = (model.screen.value as Screen.Playlists).rows.first()
         ui { model.changePlaylist(updated, null, false) }
-        await("provider removed") { (model.screen.value as? Screen.Playlists)?.rows?.size == 1 }
+        await("provider removed") { (model.screen.value as? Screen.Playlists)?.rows?.size == originalCount }
     }
 
     private fun pair() {
@@ -901,11 +1014,14 @@ class TvSmoke : Instrumentation() {
             when (val phase = args.getString("phase")) {
                 "local", "local-restore" -> local(phase == "local-restore")
                 "pair" -> pair()
-                else -> {
+                "local-guide", "local-xtream", "local-live", "connected-live",
+                "local-guide-refresh", "connected-guide-refresh" -> focused(phase)
+                "unavailable", "restore" -> {
                     val unavailable = phase == "unavailable"
                     restart(unavailable)
                     if (!unavailable) verifySessionActions()
                 }
+                else -> error("Unknown TV phase")
             }
             ui { activity.finish() }
         }

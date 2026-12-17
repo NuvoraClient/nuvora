@@ -64,3 +64,4 @@
 - Added Recent channels to Android Home and Library in both modes. Search or clear live history without losing favorites or resume points. Connected visits follow the signed-in account.
 - Added an Info overlay for live TV on Android. Both modes show current and upcoming programmes and broadcast progress. Nuvora Server can return listings for one visible channel. No migration is needed.
 - Android now refreshes the open TV guide while preserving the selected channel, time and filters. It reports missing stations and rechecks visibility before playback.
+- Split Android TV hardware checks into selectable suites. Run `npm run test:tv` to list them or `npm run test:tv -- all` for a full regression.

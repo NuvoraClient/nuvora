@@ -13,17 +13,16 @@ import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
 import { androidTLS } from "./android-tls.ts";
 import { portalFixture } from "./portal-fixture.ts";
+import { tvHelp, tvPhases } from "./tv-suites.ts";
 import { xtreamFixture } from "./xtream-fixture.ts";
 
-const suite = process.env.NUVORA_TV_SUITE ?? "all";
-assert.ok(
-  ["all", "standalone", "connected"].includes(suite),
-  "Choose all, standalone or connected",
-);
-const phases = [
-  ...(suite === "connected" ? [] : ["local", "local-restore"]),
-  ...(suite === "standalone" ? [] : ["pair", "unavailable", "restore"]),
-];
+const phases = tvPhases(process.argv.slice(2), process.env.NUVORA_TV_SUITE);
+if (!phases.length) {
+  console.log(tvHelp);
+  process.exit(0);
+}
+console.log(`TV phases: ${phases.join(", ")}`);
+
 const serial = process.env.ANDROID_SERIAL;
 assert.ok(serial, "Set ANDROID_SERIAL to the authorized test TV");
 const run = promisify(execFile);
@@ -101,6 +100,8 @@ async function test(port: number, issueCode: () => Promise<string>) {
       type Checkpoint = { seconds: number; revision: number };
       let saved: Checkpoint | undefined;
       for (const phase of phases) {
+        console.log(`Running ${phase}`);
+        const focusedAccount = phase.startsWith("connected-");
         mediaUnavailable = phase === "unavailable";
         const output = await adb(
           "shell",
@@ -114,7 +115,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
           "-e",
           "port",
           String(port),
-          ...(phase === "pair" ? ["-e", "code", await issueCode()] : []),
+          ...(phase === "pair" || focusedAccount ? ["-e", "code", await issueCode()] : []),
           component,
         );
         console.log(output);
@@ -123,8 +124,9 @@ async function test(port: number, issueCode: () => Promise<string>) {
           "SELECT seconds,revision FROM media WHERE kind='vod'",
         );
         assert.deepEqual(await db.query("SELECT id FROM playbacks"), []);
-        if (phase.startsWith("local")) {
-          assert.equal(apiRequests, 0, "Standalone contacted the account server");
+        if (phase.startsWith("local") || focusedAccount) {
+          if (!focusedAccount)
+            assert.equal(apiRequests, 0, "Standalone contacted the account server");
           assert.deepEqual(progress, { seconds: 0, revision: 0 });
           assert.deepEqual(
             await db.query("SELECT id FROM sessions WHERE device LIKE 'Nuvora Android%'"),

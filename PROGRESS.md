@@ -382,7 +382,15 @@ Android now checks the [visible guide](README.md#browse-and-search-the-schedule)
 
 Passed 127 Android JVM tests and the separate HTTPS contract. The APK built and lint reported zero errors and ten existing version warnings. Tests cover late reads, same-pixel logos, filtered empty pages, moved stations, removal from one of two playlists and recovery after HTTP 503. The first contract run caught an extra dispatch to Main before reserving playback. Moving the scope check into the stream opening operation restored the cancellation and slot cleanup guarantees.
 
+## Focused Shield tests
+
+Passed 60 repository tests, including selection and invalid command checks. Both phases of `npm run test:tv -- guide-refresh` passed on the Shield using synthetic HLS. Turning the page during replacement and finishing publication took 874 ms standalone and 876 ms connected, including ADB input. New XMLTV listings appeared after 5.12 s and 4.96 s respectively. The same player advanced across updates. Back restored the current listings and a hidden station could no longer start from open details.
+
+The regular debug APK matched the installed hash and cold launch took 1,263 ms. The temporary package and ADB forwarding were removed. The other TV suites were deliberately skipped. Physical phones, tablets, remote controls and production streams remain unverified.
+
 ## Resume here
+
+For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
 1. Add programme artwork to Android guide details in both modes. Keep list navigation fast, bound image loading, isolate credentials and preserve text when art is missing or fails. Track additional portal compatibility separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
 2. Continue Phase 2 with a reviewed sign-out of other devices. Show the affected sessions and guard against changes after review. Cover concurrent sign-in, pairing code invalidation and playback cleanup. Preserve the current session and configuration transfer restrictions.

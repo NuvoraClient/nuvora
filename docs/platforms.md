@@ -49,9 +49,25 @@ On a connected Android phone and TV, open **Devices** from the library. Navigate
 
 ### Android TV hardware test
 
-Use an idle, authorized test TV with ADB enabled. Connect it with `adb connect HOST:PORT` and check for `device` in `adb devices`. Use the Android prerequisites above with platform-tools on PATH and FFmpeg with libx264. From the repository root run `ANDROID_SERIAL=HOST:PORT npm run test:tv`. A USB serial works too. Keep the TV awake and the test in the foreground while it sends directional keys. If the TV goes into standby, wake it and rerun the suite.
+Use `npm run test:tv` to list suites without contacting a device. For each milestone, choose the smallest relevant suite. Add a focused case when needed. Reserve `all` for explicit regression runs.
 
-The default command runs all five phases. To resume an interrupted run, use `NUVORA_TV_SUITE=connected` with the same command for pairing and both restoration checks, or `NUVORA_TV_SUITE=standalone` for local playback and local restoration. Each run uses a fresh test application.
+Connect an idle, authorized TV with `adb connect HOST:PORT` and check for `device` in `adb devices`. Use the Android prerequisites above with platform-tools on PATH and FFmpeg with libx264. Keep the TV awake and the test in the foreground. From the repository root, set `ANDROID_SERIAL` to the ADB address or USB serial.
+
+```sh
+export ANDROID_SERIAL=HOST:PORT
+npm run test:tv -- guide-refresh
+npm run test:tv -- guide-refresh connected
+```
+
+| Suite | Coverage | Modes |
+| --- | --- | --- |
+| `guide-refresh` | Turn a page during playlist replacement, refresh XMLTV, keep video playing, restore focus and reject a hidden station | Both |
+| `live` | Channel order, logos, switching, overlays, number entry and recent channels | Both |
+| `guide` | Portal, XMLTV, search, filters, channel edits and reminders | Standalone |
+| `xtream` | Browse, import, play and refresh a movie source | Standalone |
+| `all` | Full regression including refresh, pairing, playback failure and restart checks | Both |
+
+Append `standalone` or `connected` to limit a run. The older `NUVORA_TV_SUITE=standalone` and `NUVORA_TV_SUITE=connected` settings still select that mode and run its regression checks if no feature is specified. Unset the variable to restore the default help screen. Each run uses a fresh test application.
 
 The harness starts a temporary HTTPS server on loopback with two disposable accounts and generated silent video. It installs a uniquely named test APK, forwards one port with ADB reverse and removes both after the run. Only the test APK trusts the temporary certificate for the loopback address. No changes to the TV trust store or an existing Nuvora installation are required.
 
