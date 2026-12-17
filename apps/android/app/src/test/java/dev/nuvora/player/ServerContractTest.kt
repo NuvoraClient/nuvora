@@ -772,6 +772,10 @@ class ServerContractTest {
             val store = SessionStore(app, key)
             val model = LibraryModel(app, store, playlistKey = { key })
             await<Screen.Welcome>(model)
+            val standaloneTracks = TrackDefaults("fr", TrackDefaults.OFF)
+            val accountTracks = TrackDefaults("de", "en")
+            model.trackPreferences.save("local", standaloneTracks)
+            assertEquals(standaloneTracks, model.trackDefaults())
             val id = installation(app, origin)
             assertEquals(id, installation(app, origin))
             assertTrue(id != installation(app, "https://another.invalid"))
@@ -793,7 +797,11 @@ class ServerContractTest {
             fixture("unlimited")
             model.previewPair(origin, code.lowercase())
             model.confirmPair(await<Screen.ConfirmPair>(model))
-            assertNull(await<Screen.Home>(model).shelves.featured)
+            val pairedHome = await<Screen.Home>(model)
+            assertNull(pairedHome.shelves.featured)
+            assertEquals(TrackDefaults(), model.trackDefaults())
+            model.trackPreferences.save(model.scope(pairedHome.member), accountTracks)
+            assertEquals(accountTracks, model.trackDefaults())
             assertTrue(model.startPick())
             fixture("deny")
             var opened = false
@@ -1096,6 +1104,7 @@ class ServerContractTest {
             fixture("expire")
             val restored = LibraryModel(app, SessionStore(app, key))
             assertEquals("light", await<Screen.Home>(restored).member.theme)
+            assertEquals(accountTracks, restored.trackDefaults())
             assertTrue(rotated.refresh != requireNotNull(store.restore()).refresh)
             fixture("offline")
             restored.verifySession()
@@ -1103,6 +1112,7 @@ class ServerContractTest {
             assertNotNull(store.restore())
             restored.direct("https://media.invalid/example.webm")
             assertTrue(restored.screen.value is Screen.Problem)
+            assertEquals(accountTracks, restored.trackDefaults())
             restored.reload()
             await<Screen.Home>(restored)
             restored.play(item)
@@ -1110,6 +1120,7 @@ class ServerContractTest {
             fixture("revoke")
             restored.verifySession()
             assertEquals(R.string.expired, await<Screen.Welcome>(restored).message)
+            assertEquals(standaloneTracks, restored.trackDefaults())
             assertNull(store.restore())
             assertEquals(401, assertThrows(ServerError::class.java) { paired.stream(item.id) }.status)
             val login = Connect.login(origin, "viewer", env.getValue("NUVORA_FIXTURE_PASSWORD"), id)
@@ -1121,6 +1132,7 @@ class ServerContractTest {
             assertEquals(401, assertThrows(ServerError::class.java) { login.me() }.status)
 
             checkOtherDevices(restored, origin, store)
+            assertEquals(accountTracks, restored.trackDefaults())
         }
     }
 }

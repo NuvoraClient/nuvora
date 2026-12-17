@@ -13,6 +13,12 @@
     <string name="channel_boundary">No matching channel. Check the guide or change filters.</string>
     <string name="channel_lookup_failed">Couldn’t load channels. Try again.</string>
     <string name="tracks">Tracks</string>
+    <string name="track_defaults">Playback defaults</string>
+    <string name="track_defaults_help">For this profile on this device. Choose Tracks during playback to change just one video.</string>
+    <string name="track_auto">Automatic</string>
+    <string name="track_forced_only">Forced only</string>
+    <string name="track_forced_help">Forced only shows translations marked as forced for the current audio language.</string>
+    <string name="track_preference">%1$s · %2$s</string>
     <string name="track_menu">Audio and subtitles</string>
     <string name="track_audio">Audio</string>
     <string name="track_subtitles">Subtitles</string>

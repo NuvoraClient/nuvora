@@ -343,7 +343,12 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     }
 
     @Volatile private var guideArtwork: Boolean? = null
-    override fun me(): Member = call("me").also { guideArtwork = it.optBoolean("guideArtwork") }.member()
+    @Volatile internal var accountScope: String? = null
+        private set
+
+    override fun me(): Member = call("me").also { guideArtwork = it.optBoolean("guideArtwork") }.member().also {
+        if (accountScope == null) accountScope = libraryScope(origin, it)
+    }
     @Synchronized fun logout() { request(session.origin, "logout", "POST", null, session) }
     override fun setTheme(theme: String?, device: Boolean) = call(
         if (device) "settings/device/appearance" else "settings/appearance",

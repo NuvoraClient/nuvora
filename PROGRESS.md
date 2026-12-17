@@ -446,9 +446,17 @@ Only `npm run test:tv -- tracks` ran on the Shield. Both modes switched between 
 
 Passed 64 repository tests, 141 Android JVM tests and the separate HTTPS contract. The APK built with zero lint errors and ten existing version warnings. Inspected simulated phone and TV layouts. Physical touch devices, dedicated remote keys, audible output, production streams and other subtitle formats remain unverified.
 
+## Phase 7 · Android playback defaults
+
+[Playback defaults](README.md#choose-audio-and-subtitles-on-android) now saves preferred audio and subtitle languages, Automatic, Forced only and Off on the Android device. The local library and signed-out direct playback share defaults. Each server and username has a separate set. Manual changes apply to the current video through pause and resume. No server update is required.
+
+Passed 64 repository tests, 144 Android JVM tests and the separate HTTPS contract. The APK built with zero lint errors and ten existing version warnings. Inspected simulated phone and TV layouts and corrected initial TV focus. The contract checked isolation through pairing, session renewal, an outage, revocation and signing in again.
+
+Only `npm run test:tv -- tracks` ran on the Shield. All four phases passed. Both modes loaded the saved languages after a process restart, decoded silent stereo AAC with English timed text, switched to mono, resumed, disabled captions, and restored preferences on a new play. Missing languages left playback available. Forced only selected marked Matroska cues over ordinary default captions and skipped unmarked MP4 text. Reset and cleanup passed. The test seeded the language pair and used injected D-pad input for settings and playback. The regular Shield installation was left unchanged. Physical phones and tablets, audible output, physical remote keys, Android accessibility caption settings and production streams remain unverified.
+
 ## Resume here
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Add Android playback defaults for preferred audio and subtitle languages and forced subtitles. Keep standalone and connected preferences separate. Extend the focused tracks test to cover restart, reset, unavailable languages and manual overrides. Verify physical phones, tablets, remote buttons, document picker, audible output and real provider streams separately.
+1. Add subtitle size and styling controls to Android playback defaults, with a preview and reset. Keep Automatic tied to system caption preferences. Extend the focused tracks test for rendering and persistence in both modes. Verify physical phones, tablets, remote buttons, document picker, audible output and real provider streams separately.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

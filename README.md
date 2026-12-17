@@ -114,9 +114,17 @@ Refresh or reimport your XMLTV guide once to pick up [programme icons](docs/prov
 
 ### Choose audio and subtitles on Android
 
+From **Home**, select **On device** or your account name, then **Playback defaults**. Choose an audio language and a subtitle option. Select **Save** to use them on the next video. **Back** discards the draft. **Reset → Save** returns both choices to **Automatic**.
+
+- **Automatic** uses the player’s normal selection, including Android caption preferences where available.
+- Choose a subtitle language to request captions in that language. If it’s missing, you may still see forced translations for the audio language. Missing preferred audio falls back to an available track.
+- **Forced only** shows tracks marked as forced for the current audio language, such as translations of foreign dialogue. **Off** disables all automatic subtitles, including forced tracks.
+
+These choices stay on this Android device. The local library and signed-out direct links share one set. Each account on each server has its own set, retained across sign-out. Results depend on the stream’s language and forced-track labels.
+
 While watching video, open **Tracks**. Select an audio track or subtitle language, or choose **Off** under **Subtitles**. A check mark shows each current choice. On TV, use the D-pad and OK. **Back** closes the menu without changing playback. Captions and Audio Track keys also open the menu when Android forwards them.
 
-The menu lists supported tracks from the stream. Choices stay with the open video through pause and resume when the same tracks remain available. Starting another title or channel uses the player defaults. External subtitle files and saved language preferences are separate features still to come.
+The menu lists supported tracks from the stream. Choices stay with the open video through pause and resume when the same tracks remain available. Reopening a title or changing channels uses your saved defaults. External subtitle files are still to come.
 
 ### Switch live channels on Android
 

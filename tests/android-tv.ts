@@ -295,6 +295,39 @@ try {
       "+faststart",
       join(web, "tracks.mp4"),
     ]);
+    // Matroska preserves both subtitle dispositions. The normal track is the
+    // stream default, so a forced-only selection must actively exclude it.
+    const forced = join(dir, "forced.srt");
+    await writeFile(forced, cues.join("\n").replaceAll("Test caption", "Forced caption"));
+    execFileSync("ffmpeg", [
+      "-loglevel",
+      "error",
+      "-i",
+      join(web, "tracks.mp4"),
+      "-i",
+      subtitles,
+      "-i",
+      forced,
+      "-map",
+      "0:v",
+      "-map",
+      "0:a:0",
+      "-map",
+      "1:s",
+      "-map",
+      "2:s",
+      "-c",
+      "copy",
+      "-metadata:s:s:0",
+      "language=eng",
+      "-metadata:s:s:1",
+      "language=eng",
+      "-disposition:s:0",
+      "default",
+      "-disposition:s:1",
+      "forced",
+      join(web, "forced.mkv"),
+    ]);
   }
   const archive = (await readFile(join(web, "live.m3u8"), "utf8")).replace(/^live\d+\.ts/gm, "/$&");
   const logo = execFileSync("ffmpeg", [

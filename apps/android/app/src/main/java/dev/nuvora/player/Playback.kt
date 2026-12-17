@@ -51,7 +51,9 @@ internal class Playback(
     }
 
     init {
-        state.tracks?.let { engine.trackSelectionParameters = it }
+        if (state.title?.kind != "radio") {
+            engine.trackSelectionParameters = state.tracks ?: model.trackDefaults().applyTo(engine.trackSelectionParameters)
+        }
         engine.addListener(this)
         reservation?.let(engine::addListener)
         val start = when {

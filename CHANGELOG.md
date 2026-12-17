@@ -72,3 +72,4 @@
 - Added reviewed sign-out of other devices to connected Android. Nuvora Server rejects stale reviews. Signing out releases playback slots and invalidates unused pairing codes.
 - Fixed Android holding a playback slot when switching away during startup. Added a focused Shield check for movie resume and remote sign-out while stopped or playing live TV.
 - Added audio track and subtitle selection to the Android video player in both library modes. Choices follow the open video through pause and resume.
+- Added Android playback defaults for audio and subtitle languages, forced subtitles and subtitles off. Each account and the local library keep separate choices on this device.

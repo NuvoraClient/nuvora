@@ -51,4 +51,6 @@ Phone and TV screens now use the Kotlin adapter. JVM checks cover focus, encrypt
 
 Android video playback now offers audio and subtitle selection for the current video in both modes. The Shield verifies an AAC track change, embedded timed text, subtitles off, missing tracks, focus restoration and resume. External files, subtitle timing and styling, and broader codec coverage remain open.
 
-Next, add preferred audio and subtitle languages and subtitle defaults to Android. Keep standalone and account choices separate. Test reset, restart, forced subtitles, missing languages and manual overrides.
+Android now saves preferred audio and subtitle languages, Forced only and Off on each device. Standalone and connected accounts have separate defaults. The focused Shield suite covers restart, reset, forced captions, missing languages and manual overrides.
+
+Next, add Android subtitle size and styling controls with a preview and reset. Preserve system caption preferences when the viewer leaves styling on Automatic. Verify both library modes, large text, narrow screens and TV focus.

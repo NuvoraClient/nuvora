@@ -1152,6 +1152,97 @@ class ScreensTest {
         }
     }
 
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun phonePlaybackDefaults() = checkDefaults(false)
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvPlaybackDefaults() = checkDefaults(true)
+
+    private fun checkDefaults(tv: Boolean) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val screens = Screens(activity, model) {}
+            val home = Screen.Home(member.copy(canImport = false), Shelves(emptyList(), emptyList(), emptyList()),
+                "https://server.invalid")
+            val scope = libraryScope(home.origin, home.member)
+            val root = screens.home(home, Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            val main = shadowOf(Looper.getMainLooper())
+            fun latest(): android.app.AlertDialog {
+                main.idle()
+                return ShadowAlertDialog.getLatestAlertDialog()
+            }
+            fun panel() = latest().window!!.decorView as ViewGroup
+            fun choose(label: String) {
+                val list = latest().listView
+                val index = (0 until list.count).first { list.adapter.getItem(it) == label }
+                list.performItemClick(list.adapter.getView(index, null, list), index, list.adapter.getItemId(index))
+                main.idle()
+            }
+            fun open() {
+                root.button(member.name).performClick()
+                choose("Playback defaults")
+            }
+            open()
+            val audio = panel().button("Audio · Automatic")
+            if (tv) assertTrue(audio.hasFocus())
+            audio.performClick()
+            choose("German")
+            panel().button("Subtitles · Automatic").performClick()
+            choose("English")
+            if (tv) assertTrue(panel().button("Subtitles · English").hasFocus())
+            capture(panel(), if (tv) "defaults-tv" else "defaults-phone")
+            panel().button("Save").performClick()
+            main.idle()
+            val stored = TrackPreferences(activity)
+            assertEquals(TrackDefaults("de", "en"), stored.read(scope))
+            assertEquals(TrackDefaults(), stored.read("local"))
+            assertEquals(TrackDefaults(), stored.read(libraryScope(home.origin, member.copy(name = "other"))))
+            assertEquals(TrackDefaults(), stored.read(libraryScope("https://other.invalid", member)))
+            open()
+            panel().button("Subtitles · English").performClick()
+            choose("Forced only")
+            panel().button("Subtitles · Forced only").performClick()
+            latest().cancel()
+            assertTrue(panel().button("Subtitles · Forced only").isShown)
+            latest().cancel()
+            main.idle()
+            assertEquals(TrackDefaults("de", "en"), stored.read(scope))
+            open()
+            panel().button("Reset").performClick()
+            assertTrue(panel().button("Audio · Automatic").isShown)
+            assertEquals(TrackDefaults("de", "en"), stored.read(scope))
+            panel().button("Save").performClick()
+            main.idle()
+            assertEquals(TrackDefaults(), stored.read(scope))
+        }
+    }
+
+    @Test fun explicitTrackDefaultsRespectAutomaticAndCanBeOverridden() {
+        val system = TrackSelectionParameters.DEFAULT.buildUpon().setPreferredAudioLanguage("it")
+            .setPreferredTextLanguage("es").setPreferredTextRoleFlags(C.ROLE_FLAG_CAPTION)
+            .setSelectUndeterminedTextLanguage(true).setSelectTextByDefault(true).build()
+        assertEquals(system, TrackDefaults().applyTo(system))
+        val forced = TrackDefaults("de", TrackDefaults.FORCED).applyTo(system)
+        assertEquals(listOf("de"), forced.preferredAudioLanguages)
+        assertTrue(forced.preferredTextLanguages.isEmpty())
+        assertEquals(0, forced.preferredTextRoleFlags)
+        assertFalse(forced.selectUndeterminedTextLanguage)
+        assertFalse(forced.selectTextByDefault)
+        assertEquals(C.SELECTION_FLAG_DEFAULT, forced.ignoredTextSelectionFlags)
+        val preferred = TrackDefaults(subtitles = "fr").applyTo(system)
+        assertEquals(listOf("it"), preferred.preferredAudioLanguages)
+        assertEquals(listOf("fr"), preferred.preferredTextLanguages)
+        val off = TrackDefaults(subtitles = TrackDefaults.OFF).applyTo(system)
+        assertTrue(C.TRACK_TYPE_TEXT in off.disabledTrackTypes)
+        val group = TrackGroup("caption", Format.Builder().setSampleMimeType(MimeTypes.TEXT_VTT).build())
+        val choice = TrackOption("French", false, androidx.media3.common.TrackSelectionOverride(group, 0))
+        val manual = choice.applyTo(off)
+        assertFalse(C.TRACK_TYPE_TEXT in manual.disabledTrackTypes)
+        assertTrue(group in manual.overrides)
+    }
+
     @Test @Config(qualifiers="w360dp-h720dp-port")
     fun phoneChannelMove() = checkChannelMove(false)
 

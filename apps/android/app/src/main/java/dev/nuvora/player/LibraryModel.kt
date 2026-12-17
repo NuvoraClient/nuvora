@@ -126,6 +126,12 @@ class LibraryModel @JvmOverloads constructor(
     private val playlistKey: () -> SecretKey = ::playlistKey
 ) : AndroidViewModel(application) {
     private val refresh = RefreshStore(application, playlistKey)
+    internal val trackPreferences = TrackPreferences(application)
+    internal fun trackDefaults(): TrackDefaults {
+        val connected = client ?: return trackPreferences.read("local")
+        return connected.accountScope?.let(trackPreferences::read) ?: TrackDefaults()
+    }
+
     private val io = Dispatchers.IO.limitedParallelism(1)
     private val state = MutableStateFlow<Screen>(Screen.Working)
     val screen = state.asStateFlow()

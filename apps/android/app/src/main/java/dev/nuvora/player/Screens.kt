@@ -40,9 +40,9 @@ internal class Screens(
         activeDialog = null
     }
 
-    private fun AlertDialog.Builder.present() {
+    private fun AlertDialog.Builder.present(): AlertDialog {
         dismissDialog()
-        activeDialog = show()
+        return show().also { activeDialog = it }
     }
 
     fun welcome(message: Int?): View = with(ui) {
@@ -669,6 +669,7 @@ internal class Screens(
             val member = state.member
             val options = buildList {
                 add(R.string.appearance)
+                add(R.string.track_defaults)
                 add(R.string.import_m3u)
                 if (state.origin == null) {
                     if (state.shelves.history.isNotEmpty()) add(R.string.clear_history)
@@ -679,6 +680,13 @@ internal class Screens(
                 .setItems(options.map(::string).toTypedArray()) { _, choice ->
                     when (options[choice]) {
                         R.string.appearance -> chooseTheme(member, member.deviceTheme != null)
+                        R.string.track_defaults -> {
+                            val scope = libraryScope(state.origin, member)
+                            val preferences = model.trackPreferences
+                            trackDefaultsDialog(design, preferences.read(scope), { it.present() }) {
+                                preferences.save(scope, it)
+                            }
+                        }
                         R.string.import_m3u -> importPlaylist(member, state.origin)
                         R.string.clear_history -> confirmClearHistory()
                         R.string.exit_local -> model.exitLocal()

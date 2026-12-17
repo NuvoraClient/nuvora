@@ -121,12 +121,19 @@ class TvSmoke : Instrumentation() {
         }
         if (phase == "connected-lifecycle") return playbackLifecycle(origin)
 
-        if (phase != "connected-devices") {
+        if (phase != "connected-devices" && !phase.endsWith("-track-defaults")) {
             ui { model.playlists() }
             await("sources ready") { model.screen.value is Screen.Playlists }
         }
         when (phase.substringAfter('-')) {
             "devices" -> signOutOthers(origin)
+            "track-defaults" -> {
+                val home = model.screen.value as Screen.Home
+                check(model.trackDefaults() == TrackDefaults())
+                // Seed two distant entries without scrolling the whole language list.
+                model.trackPreferences.save(model.scope(home.member), TrackDefaults("de", "en"))
+                editDefaults(reset = false)
+            }
             "tracks" -> tracks(origin)
             "radio" -> radio(origin)
             "catchup" -> catchup(origin)
@@ -194,15 +201,57 @@ class TvSmoke : Instrumentation() {
         writer.changePlaylist(source(), null, false)
     }
 
+    private fun editDefaults(reset: Boolean, forced: Boolean = false) {
+        val home = model.screen.value as Screen.Home
+        ui {
+            root.descendants.filterIsInstance<Button>().single {
+                it.contentDescription == activity.getString(R.string.account_menu, home.member.name)
+            }.requestFocus()
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("account menu") { !activity.hasWindowFocus() }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        fun press(label: Int) {
+            val text = activity.getString(label)
+            step = text
+            val node = requireNotNull(uiAutomation.rootInActiveWindow)
+                .findAccessibilityNodeInfosByText(text).single { it.text == text }
+            if (!node.isFocused) check(node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_FOCUS))
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+        }
+        if (reset) press(R.string.guide_reset)
+        if (forced) {
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+        } else if (!reset) {
+            // Confirm the current audio language and return to the same control.
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+        }
+        press(R.string.guide_save)
+        val expected = when {
+            forced -> TrackDefaults(subtitles = TrackDefaults.FORCED)
+            reset -> TrackDefaults()
+            else -> TrackDefaults("de", "en")
+        }
+        await("saved playback defaults") { activity.hasWindowFocus() && model.trackDefaults() == expected }
+    }
+
     private fun tracks(origin: String) {
         val name = "Track selection"
         fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == name }
-        val file = "#EXTINF:45,Languages\n$origin/tracks.mp4\n#EXTINF:45,Silent\n$origin/movie.mp4?empty"
+        val scope = model.scope((model.screen.value as Screen.Playlists).member)
+        await("saved languages after process restart") { model.trackDefaults() == TrackDefaults("de", "en") }
+        val file = "#EXTINF:45,Languages\n$origin/tracks.mp4\n#EXTINF:45,Silent\n$origin/movie.mp4?empty" +
+            "\n#EXTINF:45,Forced\n$origin/forced.mkv"
         ui { model.publishPlaylist(PlaylistTarget(name), file = { file.byteInputStream() }) }
-        await("multitrack playlist ready") { source()?.entries == 2 }
+        await("multitrack playlist ready") { source()?.entries == 3 }
         ui { model.openPlaylist(requireNotNull(source())) }
         fun play(title: String) {
-            await("track selection library") { (model.screen.value as? Screen.Library)?.page?.items?.size == 2 }
+            await("track selection library") { (model.screen.value as? Screen.Library)?.page?.items?.size == 3 }
             ui { model.play((model.screen.value as Screen.Library).page.items.single { it.title == title }) }
             frames("$title video decoded")
         }
@@ -220,6 +269,9 @@ class TvSmoke : Instrumentation() {
         }
         fun caption() = engine?.currentCues?.cues?.any { it.text.toString().startsWith("Test caption ") } == true
         play("Languages")
+        await("preferred German stereo and English timed text") {
+            engine?.audioFormat?.channelCount == 2 && caption()
+        }
         val player = ui { requireNotNull(engine) }
         val state = model.screen.value
         val before = ui { player.currentPosition }
@@ -259,6 +311,18 @@ class TvSmoke : Instrumentation() {
                 current.audioFormat?.channelCount == alternate && current.isPlaying
         }
         key(KeyEvent.KEYCODE_BACK)
+        play("Languages")
+        await("manual choices stay with the previous player") {
+            engine?.audioFormat?.channelCount == 2 && caption() && engine?.trackSelectionParameters?.overrides?.isEmpty() == true
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        model.trackPreferences.save(scope, TrackDefaults("ja", "ja"))
+        play("Languages")
+        await("missing preferences fall back to playable audio without unrelated captions") {
+            val current = engine ?: return@await false
+            current.audioFormat != null && !current.currentTracks.isTypeSelected(C.TRACK_TYPE_TEXT)
+        }
+        key(KeyEvent.KEYCODE_BACK)
         play("Silent")
         open()
         val window = requireNotNull(uiAutomation.rootInActiveWindow)
@@ -273,8 +337,30 @@ class TvSmoke : Instrumentation() {
         await("returned to track library") { model.screen.value is Screen.Library }
         key(KeyEvent.KEYCODE_BACK)
         await("returned to track source") { source() != null }
+        ui { model.home() }
+        await("home before forced subtitles") { model.screen.value is Screen.Home }
+        editDefaults(reset = true, forced = true)
+        ui { model.playlists() }
+        await("playlists after setting forced subtitles") { source() != null }
+        ui { model.openPlaylist(requireNotNull(source())) }
+        play("Forced")
+        await("forced text preferred over the ordinary default") {
+            engine?.currentCues?.cues?.any { it.text.toString().startsWith("Forced caption ") } == true
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        play("Languages")
+        await("forced only excludes ordinary subtitles") {
+            engine?.currentTracks?.isTypeSelected(C.TRACK_TYPE_TEXT) == false
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("returned to library after forced subtitles") { model.screen.value is Screen.Library }
+        key(KeyEvent.KEYCODE_BACK)
+        await("returned to playlist after forced subtitles") { source() != null }
         ui { model.changePlaylist(requireNotNull(source()), null, false) }
         await("track source removed") { model.screen.value is Screen.Playlists && source() == null }
+        ui { model.home() }
+        await("home before reset") { model.screen.value is Screen.Home }
+        editDefaults(reset = true)
     }
 
     private fun radio(origin: String) {
@@ -1458,6 +1544,7 @@ class TvSmoke : Instrumentation() {
                 "pair" -> pair()
                 "local-guide", "local-xtream", "local-live", "connected-live",
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
+                "local-track-defaults", "connected-track-defaults",
                 "local-tracks", "connected-tracks", "local-radio", "connected-radio",
                 "local-catchup", "connected-catchup",
                 "local-artwork", "connected-artwork", "local-guide-refresh", "connected-guide-refresh" -> focused(phase)
