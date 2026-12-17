@@ -1,4 +1,5 @@
 export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
+  speed          Movie and episode speed, pause, reauthorization and reset
   tracks         Playback defaults, restart, forced subtitles and manual track selection
   lifecycle      Release, resume and revoke playback across app switches (connected)
   devices        Review, cancel and confirm sign-out of other devices (connected)
@@ -35,6 +36,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
         ...(local ? ["local-track-defaults", "local-tracks"] : []),
         ...(connected ? ["connected-track-defaults", "connected-tracks"] : []),
       ];
+    case "speed":
     case "catalog":
     case "radio":
     case "catchup":
@@ -53,6 +55,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "local-catchup",
               "local-radio",
               "local-catalog",
+              "local-speed",
               "local-track-defaults",
               "local-tracks",
             ]
@@ -64,6 +67,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "connected-catchup",
               "connected-radio",
               "connected-catalog",
+              "connected-speed",
               "connected-track-defaults",
               "connected-tracks",
               "pair",

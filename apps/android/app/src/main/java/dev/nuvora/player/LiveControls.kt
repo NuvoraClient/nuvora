@@ -8,7 +8,7 @@ import androidx.core.view.isNotEmpty
 
 internal fun playerHeader(
     design: Design, title: Title?, hasLast: Boolean, back: () -> Unit, switch: (ChannelAction) -> Unit,
-    guide: () -> Unit, keypad: () -> Unit, info: () -> Unit, tracks: () -> Unit
+    guide: () -> Unit, keypad: () -> Unit, info: () -> Unit, tracks: () -> Unit, speed: PlaybackSpeed? = null
 ) = with(design) {
     val live = title?.kind == "live"
     fun controls() = row().apply {
@@ -37,12 +37,22 @@ internal fun playerHeader(
         channel(R.string.channel_last, R.string.previous_channel, ChannelAction.LAST)
     }
     column().apply {
+        val config = context.resources.configuration
+        val stacked = speed != null && !wide && config.screenWidthDp < 260 * config.fontScale
+        val heading = text(title?.title ?: context.getString(R.string.player), 16, true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
         addView(row().apply {
-            addView(button(context.getString(R.string.back), click = back))
-            flex(text(title?.title ?: context.getString(R.string.player), 16, true).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }, gap = 12)
+            val exit = button(context.getString(R.string.back), click = back)
+            if (stacked) flex(exit) else {
+                addView(exit)
+                flex(heading, gap = 12)
+            }
+            if (speed != null) addView(speed.button, LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                marginStart = dp(6)
+                marginEnd = dp(6)
+            })
             addView(button(context.getString(R.string.tracks), click = tracks).apply {
                 contentDescription = context.getString(R.string.track_menu)
             }, LinearLayout.LayoutParams(WRAP, WRAP).apply { if (live) marginEnd = dp(6) })
@@ -51,6 +61,7 @@ internal fun playerHeader(
             }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })
             if (live && wide) addView(controls())
         })
+        if (stacked) addView(heading)
         if (live && !wide) stack(controls(), 6)
     }
 }

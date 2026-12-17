@@ -63,6 +63,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `speed` | Measure movie and episode playback speed, cancel, pause, reauthorize, return from background and reset | Both |
 | `tracks` | Restore subtitle appearance and language defaults, check rendered captions, switch AAC tracks, test SRT and WebVTT files, forced and unavailable captions, resume and reset | Both |
 | `lifecycle` | Release and resume a movie, revoke while stopped and during live playback | Connected |
 | `devices` | Cancel review, pair during review, reject stale sign-out and preserve the current session | Connected |
@@ -77,6 +78,10 @@ npm run test:tv -- guide-refresh connected
 | `all` | Full regression including refresh, pairing, playback failure and restart checks | Both |
 
 Append `standalone` or `connected` to limit a run. The older `NUVORA_TV_SUITE=standalone` and `NUVORA_TV_SUITE=connected` settings still select that mode and run its regression checks if no feature is specified. Unset the variable to restore the default help screen. Each run uses a fresh test application.
+
+Use `npm run test:tv -- speed` to check the speed menu with injected D-pad input and synthetic MP4 video with silent AAC. The test compares media position with elapsed time over 1.6 seconds at 1.5× before and after pause, 0.5× on an episode and 1× after reset. It checks focus on cancellation, replacement of the connected player on resume, normal speed on a new title and restoration of half speed after an activity stop.
+
+On a physical phone or tablet, try **1×** beside **Tracks** during playback and while paused. Choose 0.25× and 2×, rotate the screen, switch apps and return. Verify that captions follow the dialogue and listen for audio artifacts using authorized media. Check the same actions with the physical TV remote and confirm that opening the title again restores normal speed.
 
 Use `npm run test:tv -- tracks` for Android playback defaults and the video track menu. Each mode starts with seeded German audio and English subtitles. D-pad input selects 150% size and Yellow on black, then saves. The test reopens the library in another process. It draws just the player’s subtitle layer into a 640 × 360 bitmap and checks the yellow text height before and after pause and resume. A synthetic MP4 has silent mono and stereo AAC and timed text. The test checks decoded audio, caption cues, D-pad focus, manual selection through pause and resume, restoration on replay, missing languages and a silent video without subtitles. It selects Forced only, checks forced cues against a competing default track in Matroska, then resets the preferences.
 

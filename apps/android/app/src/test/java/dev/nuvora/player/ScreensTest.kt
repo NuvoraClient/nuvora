@@ -1111,6 +1111,113 @@ class ScreensTest {
         }
     }
 
+    @Test @Config(qualifiers="w360dp-h720dp-port")
+    fun phonePlaybackSpeed() = checkSpeed("phone")
+
+    @Test @Config(qualifiers="w1024dp-h768dp-land")
+    fun tabletPlaybackSpeed() = checkSpeed("tablet")
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvPlaybackSpeed() = checkSpeed("tv")
+
+    @Test @Config(qualifiers="w320dp-h520dp-port")
+    fun largeTextPlaybackSpeed() = checkSpeed("large")
+
+    private fun checkSpeed(layout: String) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val context = if (layout == "large") {
+                val config = android.content.res.Configuration(activity.resources.configuration).apply { fontScale = 1.8f }
+                android.view.ContextThemeWrapper(activity, android.R.style.Theme_Material).apply {
+                    applyOverrideConfiguration(config)
+                }
+            } else activity
+            val design = Design(context)
+            val player = androidx.media3.exoplayer.ExoPlayer.Builder(activity).build()
+            val stream = Stream("https://media.invalid/movie", Position(0.0, 0))
+            val title = Title(42, "A long title ".repeat(10), "", "vod", 0.0, false)
+            val state = Screen.Playing(stream, title)
+            val speed = requireNotNull(PlaybackSpeed.forTitle(design, player, state))
+            val main = shadowOf(Looper.getMainLooper())
+            fun open(): ViewGroup {
+                speed.button.performClick()
+                main.idle()
+                return ShadowAlertDialog.getLatestAlertDialog().window!!.decorView as ViewGroup
+            }
+            try {
+                for (kind in listOf("radio", "live", "replay", null)) {
+                    val other = Screen.Playing(stream, kind?.let { title.copy(kind = it) })
+                    assertNull(PlaybackSpeed.forTitle(design, player, other))
+                }
+                val header = playerHeader(design, title, false, {}, {}, {}, {}, {}, {}, speed)
+                activity.setContentView(header)
+                main.idle()
+                assertEquals("Playback speed, 1×", header.button("1×").contentDescription)
+                val first = open()
+                if (design.tv) assertTrue(first.button("1× · Normal").hasFocus())
+                capture(first, "speed-$layout")
+                first.button("1.75×").performClick()
+                main.idle()
+                assertEquals(1.75f, state.speed)
+                assertEquals(1.75f, player.playbackParameters.speed)
+                assertFalse(player.playWhenReady)
+                assertEquals("1.75×", speed.button.text)
+                for (control in listOf(header.button("Back"), speed.button, header.button("Tracks"))) {
+                    assertTrue(control.getGlobalVisibleRect(android.graphics.Rect()))
+                    assertEquals(1, control.lineCount)
+                    assertTrue(control.right <= header.width)
+                }
+                val heading = header.descendants.filterIsInstance<TextView>().single { it.text == title.title }
+                assertTrue(heading.width >= design.dp(100))
+                if (layout == "large") assertTrue(heading.top >= speed.button.bottom)
+                capture(header, "speed-header-$layout")
+                val second = open()
+                assertEquals("1.75×, selected", second.button("1.75×").contentDescription)
+                if (design.tv) assertTrue(second.button("1.75×").hasFocus())
+                second.button("Close").performClick()
+                assertEquals(1.75f, state.speed)
+                player.setPlaybackSpeed(.75f)
+                main.idle()
+                assertEquals("0.75×", speed.button.text)
+                assertEquals(.75f, state.speed)
+                open().button("1× · Normal").performClick()
+                assertEquals(1f, state.speed)
+                player.setPlaybackSpeed(2f)
+                val selected = open().button("2×")
+                val bounds = android.graphics.Rect()
+                assertTrue(selected.getGlobalVisibleRect(bounds))
+                assertEquals(selected.height, bounds.height())
+            } finally {
+                speed.release()
+                player.release()
+            }
+            assertFalse(ShadowAlertDialog.getLatestAlertDialog().isShowing)
+        }
+    }
+
+    @Test fun unsupportedPlaybackSpeedLeavesThePlayerAtNormalSpeed() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val engine = androidx.media3.exoplayer.ExoPlayer.Builder(activity).build()
+            val player = object : androidx.media3.common.ForwardingPlayer(engine) {
+                override fun isCommandAvailable(command: Int) =
+                    command != androidx.media3.common.Player.COMMAND_SET_SPEED_AND_PITCH && super.isCommandAvailable(command)
+            }
+            val stream = Stream("https://media.invalid/series/1", Position(0.0, 0))
+            val state = Screen.Playing(stream, Title(1, "Episode", "", "episode", 0.0, false))
+            state.speed = 1.5f
+            val speed = requireNotNull(PlaybackSpeed.forTitle(Design(activity), player, state))
+            try {
+                assertFalse(speed.button.isEnabled)
+                assertEquals("1×", speed.button.text)
+                assertEquals(1f, engine.playbackParameters.speed)
+            } finally {
+                speed.release()
+                engine.release()
+            }
+        }
+    }
+
     private fun checkLiveControls(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
@@ -1119,7 +1226,7 @@ class ScreensTest {
             fun header(item: Title, last: Boolean) =
                 playerHeader(Design(activity), item, last, {}, { actions.add(it) }, {}, {}, {}, {})
             assertFalse(header(live, false).button("Last").isEnabled)
-            assertEquals(2, header(live.copy(kind = "vod"), true).descendants.filterIsInstance<Button>().count())
+            assertEquals(2, header(live.copy(kind = "replay"), true).descendants.filterIsInstance<Button>().count())
             val root = header(live, true)
             activity.setContentView(root)
             shadowOf(Looper.getMainLooper()).idle()

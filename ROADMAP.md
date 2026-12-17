@@ -57,4 +57,6 @@ Android subtitle size and contrast presets now include a preview and reset in bo
 
 Android movies and episodes now support one user-selected UTF-8 SRT or WebVTT file per viewing. The focused Shield suite checks cancellation, malformed input, styled captions, track switching and resume in both modes with synthetic document results. The system picker still needs physical device verification.
 
-Next, add playback speed controls for Android movies and episodes. Keep the choice through pause and resume, restore normal speed on a new title and verify D-pad and touch controls in both modes.
+Android movies and episodes now offer 0.25× to 2× playback. The focused Shield suite measures the media clock in both modes, checks pause and resume, and verifies that a new title starts at normal speed.
+
+Next, add configurable backward and forward seek intervals for Android movies and episodes. Check saved settings, position bounds, D-pad and touch controls, and connected resume in both modes.

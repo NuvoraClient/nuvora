@@ -23,6 +23,7 @@ internal class Playback(
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
         RadioView(design, state.title, engine) { model.reopen(state) }
     } else PlayerView(design.context).also { it.player = engine }
+    val speed = PlaybackSpeed.forTitle(design, engine, state)
     private val tracks = lazy { TrackDialog(design, engine) }
     fun showTracks() = tracks.value.show()
 
@@ -137,6 +138,7 @@ internal class Playback(
     }
 
     fun release() {
+        speed?.release()
         if (tracks.isInitialized()) tracks.value.dismiss()
         save()
         view.removeCallbacks(ticker)

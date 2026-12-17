@@ -950,11 +950,15 @@ class ServerContractTest {
             model.stopPlayer()
             await<Screen.Library>(model) { slots() == 0 }
             model.play(item)
-            val initial = await<Screen.Playing>(model).stream
-            assertEquals("https://media.invalid/51.webm", initial.url)
+            val initial = await<Screen.Playing>(model)
+            assertEquals("https://media.invalid/51.webm", initial.stream.url)
+            assertEquals(1f, initial.speed)
+            initial.speed = 1.5f
             model.checkpoint(8500)
             model.resume()
-            val resumed = await<Screen.Playing>(model).stream
+            val reopened = await<Screen.Playing>(model)
+            assertEquals(1.5f, reopened.speed)
+            val resumed = reopened.stream
             val saved = resumed.position
             assertEquals(8.5, saved.seconds, 0.001)
             val other = Connect.login(origin, "viewer", env.getValue("NUVORA_FIXTURE_PASSWORD"))
@@ -970,14 +974,14 @@ class ServerContractTest {
             assertEquals(R.string.playback_limit, await<Screen.Problem>(model).message)
             other.releasePlayback(requireNotNull(competing.playbackId))
             model.play(item)
-            await<Screen.Playing>(model)
+            assertEquals(1f, await<Screen.Playing>(model).speed)
             fixture("playback-expire")
             model.verifySession()
             assertEquals(R.string.playback_expired, await<Screen.Problem>(model).message)
             model.reload()
             await<Screen.Library>(model)
             assertEquals(409, assertThrows(ServerError::class.java) {
-                paired.save(item.id, initial.position)
+                paired.save(item.id, initial.stream.position)
             }.status)
             val reviewed = paired.home().ongoing.single()
             assertTrue(reviewed.canRestart)

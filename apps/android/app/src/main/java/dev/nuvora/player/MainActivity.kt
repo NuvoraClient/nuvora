@@ -372,7 +372,7 @@ class MainActivity : ComponentActivity() {
         }
         val header = playerHeader(design, state.title, state.title?.let(model::hasLast) == true,
             ::leavePlayer, model::switchChannel, { miniGuide?.show() }, { channelPad?.show() },
-            { channelInfo?.show() }, video::showTracks)
+            { channelInfo?.show() }, video::showTracks, video.speed)
         val area = if (wide) row() else column()
         val viewport = FrameLayout(context).apply { addView(video.view, MATCH, MATCH) }
         fun dock(view: View, weight: Float) {

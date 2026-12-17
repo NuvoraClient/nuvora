@@ -102,6 +102,7 @@ sealed interface Screen {
                   val replay: Replay? = null, var replayPosition: Long = 0,
                   var tracks: TrackSelectionParameters? = null) : Screen {
         internal var subtitle: ExternalSubtitle? = null
+        internal var speed = 1f
     }
 }
 
@@ -1719,16 +1720,15 @@ class LibraryModel @JvmOverloads constructor(
 
     fun reopen(playing: Screen.Playing) {
         if (state.value !== playing) return
-        start(playing.title ?: return, false, playing.replay, playing.replayPosition, playing.tracks, playing.subtitle)
+        start(playing.title ?: return, false, playing.replay, resume = playing)
     }
 
     fun play(item: Title, restart: Boolean = false) {
         if (item.kind != "replay") start(item, restart)
     }
 
-    private fun start(item: Title, restart: Boolean, replay: Replay? = null, offset: Long = 0,
-                      tracks: TrackSelectionParameters? = null, subtitle: ExternalSubtitle? = null,
-                      document: (() -> InputStream?)? = null) {
+    private fun start(item: Title, restart: Boolean, replay: Replay? = null,
+                      resume: Screen.Playing? = null, document: (() -> InputStream?)? = null) {
         if (restart && !item.canRestart) return
         val api = source ?: return
         cancelChannelLookup()
@@ -1737,7 +1737,7 @@ class LibraryModel @JvmOverloads constructor(
         val pending = if (item.kind == "live" && replay == null) Screen.Tuning(item) else Screen.OpeningPlayback
         val previous = state.value
         runAction(pending) {
-            val external = if (document == null) subtitle else try {
+            val external = if (document == null) resume?.subtitle else try {
                 withContext(Dispatchers.IO) {
                     requireNotNull(document()).use { ExternalSubtitle.read(it) }
                 }
@@ -1769,7 +1769,10 @@ class LibraryModel @JvmOverloads constructor(
                 return@runAction Screen.Problem(R.string.conflict)
             }
             progress = if (item.canResume) ProgressWriter(stream.position) { api.save(item.id, it) } else null
-            Screen.Playing(stream, selected, restart, replay, offset, tracks).also { it.subtitle = external }
+            Screen.Playing(stream, selected, restart, replay, resume?.replayPosition ?: 0, resume?.tracks).also {
+                it.subtitle = external
+                it.speed = resume?.speed ?: 1f
+            }
         }
     }
 

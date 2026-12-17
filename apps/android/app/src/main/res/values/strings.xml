@@ -12,6 +12,10 @@
     <string name="retry_channel">Try again</string>
     <string name="channel_boundary">No matching channel. Check the guide or change filters.</string>
     <string name="channel_lookup_failed">Couldn’t load channels. Try again.</string>
+    <string name="playback_speed">Playback speed</string>
+    <string name="speed_value">%1$s×</string>
+    <string name="speed_current">Playback speed, %1$s</string>
+    <string name="speed_normal">%1$s · Normal</string>
     <string name="tracks">Tracks</string>
     <string name="track_defaults">Playback defaults</string>
     <string name="track_defaults_help">Saved on this device. Automatic uses Android caption settings when available.</string>

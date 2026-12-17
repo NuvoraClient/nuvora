@@ -470,9 +470,17 @@ Passed 64 repository tests, 158 Android JVM tests and the separate HTTPS contrac
 
 All four phases of `npm run test:tv -- tracks` passed on the Shield with synthetic document results and injected D-pad input. Verified focus on the subtitle action and cleanup of the temporary APK and forwarding rule. Both standalone and connected playback rendered SRT and WebVTT captions at 150% in yellow on black before and after pause and resume. Switching to embedded captions, switching back, turning subtitles off and reopening with saved defaults passed. Physical phones and tablets, the system picker on hardware, physical remote buttons, audible output and production streams remain unverified.
 
+## Phase 7 · Android playback speed
+
+The [speed button](README.md#change-playback-speed-on-android) beside Tracks offers eight speeds from 0.25× through 2× for movies and episodes. The current video retains its speed through pause, connected reauthorization and an activity stop. Opening a title from the library starts at 1×. Speed stays in memory. Server checkpoints continue to record the media position. No migration or server change is required.
+
+Passed 64 repository tests, 163 Android JVM tests and the separate HTTPS contract. The debug APK built with zero lint errors and ten existing version warnings. Inspected simulated phone, tablet and TV layouts, including a 320 dp phone at 180% text size. Tests covered touch selection, TV focus, cancellation, unavailable controls, changes through Media3 and reset.
+
+Both modes passed `npm run test:tv -- speed` on the Shield with injected D-pad input, synthetic MP4 video and silent AAC. Measured 1.49× to 1.53× for a 1.5× movie before and after pause, 0.51× for a half-speed episode and 0.98× to 0.99× after reset. Verified focus restoration, replacement of the connected player, half speed after returning from the background and cleanup of the temporary APK and forwarding rule. Physical touch devices, remote buttons, audible output, caption synchronization at different speeds and production streams still need verification.
+
 ## Resume here
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Add playback speed controls for Android movies and episodes. Preserve speed through pause and connected reauthorization, reset on a new title and leave live TV and radio unchanged. Exercise touch layouts and a focused TV test in both modes.
+1. Add configurable backward and forward seek intervals for Android movies and episodes. Keep choices on the device under the existing library or account. Test position bounds, unavailable seeking, saved preferences, touch controls and D-pad input. Extend the focused TV tests for both modes and check connected reauthorization.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

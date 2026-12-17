@@ -112,6 +112,12 @@ Open a listing in **TV guide** to see its picture alongside the programme detail
 
 Refresh or reimport your XMLTV guide once to pick up [programme icons](docs/providers.md#xmltv-programme-artwork). Connected libraries need Nuvora Server migration 24. Older servers continue to receive text listings. Android contacts the image host directly when you open details, so use trusted feeds.
 
+### Change playback speed on Android
+
+While watching a movie or episode, select **1×** beside **Tracks**. Choose a speed from 0.25× to 2× in 0.25× steps. The button shows the current speed. On TV, press Left from **Tracks**, then OK. The menu opens on the selected speed. **Back** cancels the change. Choose **1× · Normal** to reset.
+
+The speed stays with the open video through pause, resume and app switches while Nuvora retains the player screen. Opening a title from the library always starts at normal speed, even when resuming from a saved position. The control is disabled when the player cannot change speed. Live TV, radio, catch-up and direct links keep their existing controls.
+
 ### Choose audio and subtitles on Android
 
 From **Home**, select **On device** or your account name, then **Playback defaults**. Choose an audio language and a subtitle option. Select **Save** to use them on the next video. **Back** discards the draft. **Reset → Save** returns all playback defaults, including subtitle appearance, to **Automatic**.

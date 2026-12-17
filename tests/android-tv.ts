@@ -242,7 +242,7 @@ try {
     "0",
     join(web, "live.m3u8"),
   ]);
-  if (phases.some((phase) => phase.endsWith("-tracks"))) {
+  if (phases.some((phase) => phase.endsWith("-tracks") || phase.endsWith("-speed"))) {
     const time = (second: number) => `00:00:${String(second).padStart(2, "0")},000`;
     const cues = Array.from(
       { length: 45 },
@@ -418,6 +418,7 @@ try {
         }
         return;
       }
+      if (req.url === "/series/episode.mp4") req.url = "/tracks.mp4";
       if (req.url === "/movie/test%20user/sample%2Bpass%26key/42.mp4") req.url = "/movie.mp4";
       if (req.url?.startsWith("/api/")) apiRequests++;
       if (

@@ -136,6 +136,7 @@ class TvSmoke : Instrumentation() {
                 model.trackPreferences.save(model.scope(home.member), TrackDefaults("de", "en"))
                 editDefaults(reset = false)
             }
+            "speed" -> speed(origin)
             "tracks" -> tracks(origin)
             "radio" -> radio(origin)
             "catchup" -> catchup(origin)
@@ -278,6 +279,88 @@ class TvSmoke : Instrumentation() {
         // A 150% cue has a 29px em at 360p. Its glyphs should exceed the
         // regular-size text height while staying within one line.
         check(lines in 17..32)
+    }
+
+    private fun speed(origin: String) {
+        val name = "Playback speed"
+        val file = "#EXTINF:45,Film\n$origin/tracks.mp4\n#EXTINF:45,Episode\n$origin/series/episode.mp4"
+        fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == name }
+        ui { model.publishPlaylist(PlaylistTarget(name), file = { file.byteInputStream() }) }
+        await("speed playlist ready") { source()?.entries == 2 }
+        ui { model.openPlaylist(requireNotNull(source())) }
+        fun play(kind: String) {
+            await("speed library ready") { model.screen.value is Screen.Library }
+            ui { model.play((model.screen.value as Screen.Library).page.items.single { it.kind == kind }) }
+            frames("$kind video decoded")
+            await("$kind starts at normal speed") { engine?.playbackParameters?.speed == 1f }
+        }
+        fun control() = root.descendants.filterIsInstance<Button>().single {
+            it.contentDescription == activity.getString(R.string.speed_current, it.text)
+        }
+        fun choose(steps: Int, expected: Float, cancel: Boolean = false) {
+            ui {
+                root.descendants.filterIsInstance<Button>().single {
+                    it.contentDescription == activity.getString(R.string.track_menu)
+                }.requestFocus()
+            }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("speed control reached from Tracks") { control().hasFocus() }
+            val original = ui { engine }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("speed menu opened") { !activity.hasWindowFocus() }
+            repeat(kotlin.math.abs(steps)) {
+                key(if (steps < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN)
+            }
+            key(if (cancel) KeyEvent.KEYCODE_BACK else KeyEvent.KEYCODE_DPAD_CENTER)
+            await("speed $expected and focus restored on same player") {
+                activity.hasWindowFocus() && control().hasFocus() && engine === original &&
+                    engine?.playbackParameters?.speed == expected && engine?.isPlaying == true
+            }
+        }
+        fun measure(rate: Float) {
+            step = "media clock at $rate"
+            val player = ui { requireNotNull(engine) }
+            val (time, position) = ui { SystemClock.elapsedRealtime() to player.currentPosition }
+            SystemClock.sleep(1600)
+            val actual = ui {
+                check(engine === player && player.isPlaying && player.audioFormat != null)
+                (player.currentPosition - position).toFloat() / (SystemClock.elapsedRealtime() - time)
+            }
+            results.appendLine("media clock at $rate measured $actual")
+            check(kotlin.math.abs(rate - actual) < .15f)
+        }
+
+        play("vod")
+        choose(-1, 1f, cancel = true)
+        choose(2, 1.5f)
+        measure(1.5f)
+        val movie = ui { requireNotNull(engine) }
+        mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        await("movie paused") { !movie.playWhenReady }
+        val paused = ui { movie.currentPosition }
+        mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+        frames("movie resumed")
+        await("movie resumed from media position at selected speed") {
+            val current = engine ?: return@await false
+            (model.standalone || current !== movie) && current.currentPosition >= paused &&
+                current.playbackParameters.speed == 1.5f
+        }
+        measure(1.5f)
+        key(KeyEvent.KEYCODE_BACK)
+        play("episode")
+        choose(-2, .5f)
+        measure(.5f)
+        background {}
+        frames("episode restored after background")
+        await("episode retained half speed") { engine?.playbackParameters?.speed == .5f }
+        choose(2, 1f)
+        measure(1f)
+        key(KeyEvent.KEYCODE_BACK)
+        await("returned to speed library") { model.screen.value is Screen.Library }
+        key(KeyEvent.KEYCODE_BACK)
+        await("returned to speed playlist") { source() != null }
+        ui { model.changePlaylist(requireNotNull(source()), null, false) }
+        await("speed playlist removed") { model.screen.value is Screen.Playlists && source() == null }
     }
 
     private fun tracks(origin: String) {
@@ -1643,7 +1726,7 @@ class TvSmoke : Instrumentation() {
                 "pair" -> pair()
                 "local-guide", "local-xtream", "local-live", "connected-live",
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
-                "local-track-defaults", "connected-track-defaults",
+                "local-speed", "connected-speed", "local-track-defaults", "connected-track-defaults",
                 "local-tracks", "connected-tracks", "local-radio", "connected-radio",
                 "local-catchup", "connected-catchup",
                 "local-artwork", "connected-artwork", "local-guide-refresh", "connected-guide-refresh" -> focused(phase)
