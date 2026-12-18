@@ -9,6 +9,7 @@ import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
 import { androidTLS } from "./android-tls.ts";
+import { mediaServerFixture } from "./media-server-fixture.ts";
 import { portalFixture } from "./portal-fixture.ts";
 import { catalogFixture } from "./xtream-benchmark.ts";
 import { xtreamFixture } from "./xtream-fixture.ts";
@@ -65,9 +66,11 @@ try {
   let offline = false;
   let legacyGuide = false;
   let legacyArtwork = false;
+  const personal = mediaServerFixture();
   const server = createServer(
     { key: await readFile(key), cert: await readFile(cert) },
     (req, res) => {
+      if (personal(req, res)) return;
       if (benchmark && catalogFixture(req, res, channels)) return;
       if (portalFixture(req, res) || xtreamFixture(req, res)) return;
       // Android may default empty writes to an unsupported form content type.

@@ -556,11 +556,23 @@ All four phases of `npm run test:tv -- recording` passed on the Android 11 Shiel
 
 The [hardware checklist](docs/platforms.md#android-tv-hardware-test) still needs phones and tablets, physical remote input, real providers, audio, physical disk pressure, manual date and time entry, a full reboot and long recordings under power restrictions. The job handoff test shortens the interval on the JVM. The Shield test uses actual short jobs. A final JVM regression test verified that a failed timeshift closes the player, frees the slot and allows ordinary playback.
 
+## Goal 6 · Media server integrations
+
+Both Android libraries now support [Jellyfin, Plex and Emby](README.md#watch-a-media-server-on-android). Open **Media servers** to discover a server or enter its HTTPS origin, sign in, browse permitted movie and episode libraries, play original or transcoded video and resume from provider progress. Android encrypts saved connections separately for each library. Update Nuvora Server for connected playback reservations and remote stop. No migration is required.
+
+Passed 68 repository tests, 52 checks on disposable PostgreSQL, the Chrome workflow and 220 regular Android JVM tests. The debug APK built and lint reported zero errors and five existing version warnings. Ran the nine opt-in tests separately, covering two HTTPS contracts, the small Xtream benchmark and six real-server checks. Inspected phone, tablet and TV renders.
+
+The [provider results](docs/platforms.md#android-media-server-checks) distinguish live services from fixtures. Jellyfin and Emby each passed local discovery queries over loopback, user login, movie browsing, direct video, server transcoding, progress persistence and session revocation. An unclaimed Plex Media Server passed section browsing, direct video, transcoding and timeline persistence. Plex linking, account permissions and revocation used HTTPS fixtures. All three fixtures denied access during playback and on reopen.
+
+On the Android 11 Shield, `npm run test:tv -- servers` passed standalone and connected with injected D-pad input, including focus restoration, pause, seek, resume, revocation and slot cleanup. Separate runs against the three real servers decoded direct MP4 and resumed through server-transcoded HLS in both modes using a synthetic seven-minute film. Revoking the real Jellyfin and Emby sessions stopped playback. Removed temporary APKs, reverse ports and disposable servers. The regular Shield installation was unchanged.
+
+Follow up with a claimed Plex account, deployed share changes, LAN discovery from Android, multi-page show libraries on hardware, physical phones and tablets, remote buttons and audible output. See [provider constraints](docs/providers.md#android-media-servers).
+
 ## Resume here
 
-The next development task falls under [Goal 6 · Media server integrations](docs/goals.md#goal-6--media-server-integrations). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
+The next development task falls under [Goal 7 · Stremio-compatible addons](docs/goals.md#goal-7--stremio-compatible-addons). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Start with Jellyfin authentication, permission-aware library browsing and direct playback using an authorized test server or synthetic HTTPS fixture. Check revoked access and progress synchronization. Track Plex and Emby separately.
+1. Extend offline manifest inspection to validate HTTPS manifests and persist addon installations per library. Test malformed manifests, unsafe redirects, timeouts and continued access to other addons before connecting catalogs and streams.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

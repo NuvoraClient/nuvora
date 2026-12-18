@@ -22,6 +22,17 @@ Choose **Open local library → Import M3U → Choose file** while signed out. S
 
 No server account is required. Search by title or group, open a card to favorite it, or use **History** to find previously played titles. Choose **On device** to change the theme, import more titles, clear history and resume points, or exit. Reopening the local library restores your data. Quick imports go into **Imported files**.
 
+### Watch a media server on Android
+
+From **Home**, open the account menu (or **On device**) and choose **Media servers**. An empty Home also has a shortcut. Use a personal account that can access the movies or shows you want to watch.
+
+- **Jellyfin or Emby** — Enter the HTTPS origin, username and password. **Find nearby servers** offers local suggestions. Check the hostname and port before signing in. Replace the suggestion with your trusted HTTPS address if needed.
+- **Plex** — Choose **Link with Plex**, enter the displayed code at [plex.tv/link](https://plex.tv/link) and then choose **Check for Plex servers**. Select a trusted secure connection. For manual sign-in, supply the HTTPS origin, a connection name and your own server access token.
+
+Choose a library, then a movie or episode. **Direct play** opens the original video. Use **Transcode on server** if your device cannot decode it and your server allows transcoding. Both use the server’s resume point. To restart, choose **Play from beginning** or **Transcode from beginning**. Back returns to the current page. Use **Refresh** to pick up changes from another device.
+
+Select a saved connection to browse again or remove it from this device. Removing it keeps the server library and history intact. Revoke the session at the provider to invalidate its token. Connections are separate for each Nuvora account and the local library. Connected playback needs the updated Nuvora Server and counts against its playback limit. See [supported configurations and limits](docs/providers.md#android-media-servers).
+
 ### Manage playlists on Android
 
 From Home open **Playlists**. Choose **Add file** or **Add URL**, enter a display name and select an authorized file or direct HTTPS playlist URL. Links that redirect require the final address. Android saves the refresh URL encrypted on this device. Connected imports upload the playlist contents, including media links, to the displayed server. Members need import permission.

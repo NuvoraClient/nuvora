@@ -102,6 +102,8 @@ See [Android recording controls](../README.md#record-and-rewind-live-tv-on-andro
 
 **Verify** browsing, playback, progress and revoked access separately for each integration. Identify which checks used fixtures and which used a real server.
 
+See [Android setup](../README.md#watch-a-media-server-on-android), [provider limits](providers.md#android-media-servers) and the [verification record](../PROGRESS.md#goal-6--media-server-integrations).
+
 ## Goal 7 · Stremio-compatible addons
 
 - Extend [offline manifest inspection](providers.md) with addon installation, validation, management, ordering and priority.

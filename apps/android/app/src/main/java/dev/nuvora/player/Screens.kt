@@ -675,6 +675,8 @@ internal class Screens(
         recordings(design).record(item, show, playlist, playing, manual)
     }
 
+    fun servers(state: Screen.Servers, design: Design) = serverView(design, state, model) { present() }
+
     fun home(state: Screen.Home, design: Design) =
         homeView(design, state, model, { titleActions(it, design) }, { importPlaylist(state.member, state.origin) }) {
             val member = state.member
@@ -682,6 +684,7 @@ internal class Screens(
                 add(R.string.appearance)
                 add(R.string.track_defaults)
                 add(R.string.recordings)
+                add(R.string.media_servers)
                 add(R.string.import_m3u)
                 if (state.origin == null) {
                     if (state.shelves.history.isNotEmpty()) add(R.string.clear_history)
@@ -692,6 +695,7 @@ internal class Screens(
                 .setItems(options.map(::string).toTypedArray()) { _, choice ->
                     when (options[choice]) {
                         R.string.appearance -> chooseTheme(member, member.deviceTheme != null)
+                        R.string.media_servers -> model.mediaServers()
                         R.string.recordings -> recordings(design).list()
                         R.string.track_defaults -> {
                             val scope = libraryScope(state.origin, member)

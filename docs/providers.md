@@ -1,5 +1,19 @@
 # Sources and Nuvora Addons
 
+## Android media servers
+
+The Android adapter supports personal video libraries. Use the root HTTPS origin with a certificate trusted by Android, for example `https://movies.example:8920`. Use a dedicated hostname for a reverse proxy. Android adds the Emby API prefix itself. HTTP, proxy subpaths, redirects, Plex Relay and media on other origins are unsupported. Each request uses the selected account. A failure in one connection leaves other connections available.
+
+- **Jellyfin** uses [local discovery](https://jellyfin.org/docs/general/networking/) and the [Jellyfin API](https://api.jellyfin.org/). Android sends a MediaBrowser authorization header and reads the signed-in user’s views and items.
+- **Emby** uses its [UDP discovery](https://dev.emby.media/doc/restapi/Locating-the-Server.html), [user sign-in](https://dev.emby.media/reference/RestAPI/UserService/postUsersAuthenticatebyname.html) and user-specific items under `/emby`. Both systems negotiate playback through PlaybackInfo and report start, progress and stop with the source and play session IDs.
+- **Plex** uses [link codes](https://support.plex.tv/articles/203395277-connect-app-to-your-plex-account/) and HTTPS connections advertised by the linked account. Manual setup accepts an existing authorized server token. The [server API](https://developer.plex.tv/pms/) supplies sections, metadata, video parts, transcode decisions and timeline updates. Select the connection for the correct Plex user. There is no Plex Home user switcher.
+
+Discovery runs on request. UDP broadcasts use port 7359 and wait up to two seconds. An HTTP announcement suggests HTTPS on 8920. Check the actual domain and port. Network isolation, Android local network controls or a server without a trusted certificate can prevent discovery or connection.
+
+Browse movies and individual episodes in pages of 40. Plex supports movie and show sections. Android selects the first compatible media source or first Plex version. Multipart Plex videos and non-video libraries are outside this adapter. Each library can save up to 32 connections. Metadata responses are limited to 4 MiB each. Direct video needs range support for seeking. Transcoding requests HLS and requires provider permission, working server codecs and any subscription required by that provider. If playback fails, go back and choose the other method.
+
+Progress belongs to the provider. Android reads it again when selecting a title and sends updates during playback, on pause and on exit. Server thresholds can ignore short clips and early stops or mark a nearly finished title watched. The client does not queue offline reports. Provider titles stay in **Media servers** and do not enter Nuvora playlist search, history or Home shelves.
+
 ## Direct media
 
 The M3U adapter reads a UTF-8 byte stream and yields individual source records. Preserve the provider identifier and group. Map radio flags, series paths, live paths, positive durations and common movie extensions in that order. Treat unclassified streams as live. Use `packages/providers/direct.ts` to validate browser playback addresses. A valid client URL does not authorize an outbound server request.

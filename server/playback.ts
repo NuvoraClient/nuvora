@@ -179,7 +179,7 @@ export function registerPlayback(
       const { id } = await current(req);
       const { origin } = contract.mediaServer.parse(req.body);
       const url = URL.parse(origin);
-      if (!url || url.protocol !== "https:" || url.origin !== origin || url.port === "0")
+      if (url?.protocol !== "https:" || url.origin !== origin || url.port === "0")
         throw new Failure(400, "Expected an HTTPS origin");
       const slot = await db.transaction(async (q) => {
         const { account, device } = await lockPlayer(q, id, session(req));

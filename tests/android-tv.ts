@@ -12,6 +12,7 @@ import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
 import { androidTLS } from "./android-tls.ts";
+import { mediaServerFixture } from "./media-server-fixture.ts";
 import { portalFixture } from "./portal-fixture.ts";
 import { tvHelp, tvPhases } from "./tv-suites.ts";
 import { catalogFixture } from "./xtream-benchmark.ts";
@@ -498,9 +499,11 @@ try {
   const app = await createApp(db, { key: token(), secure: true, web });
   await app.ready();
   const started = new Map<string, number>();
+  const personal = mediaServerFixture();
   const server = createServer(
     { cert: await readFile(cert), key: await readFile(key) },
     (req, res) => {
+      if (personal(req, res)) return;
       if (req.url?.startsWith("/rolling/")) {
         assert.ok(!req.headers.cookie && !req.headers.authorization && !req.headers["x-nuvora"]);
         if (!started.has(req.url)) started.set(req.url, Date.now());

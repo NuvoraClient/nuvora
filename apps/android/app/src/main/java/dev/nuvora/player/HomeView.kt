@@ -227,6 +227,13 @@ internal fun homeView(
         }
     }
     content.stack(hero(state,main,favorite),if (side) 0 else 16)
+    if (feature == null) content.stack(button(context.getString(R.string.media_servers)) {
+        model.mediaServers()
+    }.apply {
+        remember("media-servers")
+        setCompoundDrawablesRelative(icon(R.drawable.ic_library, accent), null, null, null)
+        compoundDrawablePadding = dp(10)
+    }, 16)
     fun shelf(title: Int, kind: String, items: List<Title>) {
         if (items.isEmpty()) return
         val section = context.getString(title)

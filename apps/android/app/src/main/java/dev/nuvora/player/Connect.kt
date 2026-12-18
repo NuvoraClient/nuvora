@@ -82,7 +82,9 @@ data class Episode(val id: Int, val playlist: Int, val title: String, val season
 data class Episodes(val playlist: Int, val previous: Episode?, val next: Episode?)
 data class EpisodeStep(val id: Int, val playlist: Int, val next: Boolean)
 class Stream(val url: String, val position: Position, val playbackId: Int? = null, val episodes: Episodes? = null,
-             val connections: Int? = null, val portal: Boolean = false, val recordable: Boolean = false)
+             val connections: Int? = null, val portal: Boolean = false, val recordable: Boolean = false) {
+    internal var external: ServerPlayback? = null
+}
 
 private fun JSONObject.position() = Position(getDouble("seconds"), getInt("revision"), optBoolean("watched"))
 private fun JSONObject.member() = Member(
@@ -748,6 +750,9 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
 
     fun liveStarted(id: Int) { call("playback/$id/started", "POST") }
     override fun clearLiveHistory() { call("live-history", "DELETE") }
+
+    internal fun reserveServer(origin: String) = call("media-server/playback", "POST",
+        JSONObject().put("origin", origin)).getInt("playbackId")
 
     fun renewPlayback(id: Int) { call("playback/$id", "PUT") }
     fun releasePlayback(id: Int) { call("playback/$id", "DELETE") }

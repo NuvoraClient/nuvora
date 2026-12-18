@@ -29,6 +29,7 @@ sealed interface Screen {
     data class Importing(val committed: Int = 0, val named: Boolean = false, val guide: Boolean = false) : Screen
     data class Imported(val result: ImportSummary) : Screen
     data class Problem(val message: Int) : Screen
+    class Servers internal constructor(internal val browser: ServerBrowser, val loading: Boolean = false) : Screen
     data class Home(val member: Member, val shelves: Shelves, val origin: String?) : Screen
     data class Library(
         val member: Member, val page: Page, val filter: Filter, val pageNumber: Int, val origin: String?,
@@ -208,6 +209,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     private fun reset() {
+        returnToServer = null
         cancelChannelLookup()
         channels = LiveChannels()
         permissionRequest = null
@@ -239,6 +241,7 @@ class LibraryModel @JvmOverloads constructor(
     private suspend fun handle(error: Exception) {
         if (error is CancellationException) throw error
         activeStream?.let(::releasePlayback)
+        returnToServer = null
         progress = null
         if (error is SessionStorageError || (error is ServerError && error.status == 401)) {
             val hadSession = client != null
@@ -443,6 +446,7 @@ class LibraryModel @JvmOverloads constructor(
         if (source == null) source = LocalLibrary(getApplication(), localKey)
         val api = source ?: return
         activeStream?.let(::releasePlayback)
+        returnToServer = null
         progress = null
         runAction {
             val member = withContext(io) { api.me() }
@@ -1083,7 +1087,123 @@ class LibraryModel @JvmOverloads constructor(
         reload()
     }
 
+    private val serverIo = Dispatchers.IO.limitedParallelism(1)
+    private var returnToServer: ServerBrowser? = null
+    internal val servers = ServerBrowserActions(ServerAccounts(application), serverIo,
+        { (state.value as? Screen.Servers)?.browser },
+        { state.value = Screen.Servers(it) }) { back, request ->
+        val api = source ?: return@ServerBrowserActions
+        runAction(Screen.Servers(back, loading = true)) {
+            if (api is Connect) withContext(io) { api.me() }
+            val result = request()
+            if (api is Connect) withContext(io) { api.me() }
+            result
+        }
+    }
+
+    internal fun mediaServers() {
+        val home = state.value as? Screen.Home ?: return
+        servers.open(ServerBrowser(home.member, recordingScope() ?: return))
+    }
+
+    internal fun serverBack() {
+        val visible = state.value as? Screen.Servers ?: return
+        action?.cancel()
+        if (visible.loading) state.value = Screen.Servers(visible.browser)
+        else visible.browser.back()?.let { state.value = Screen.Servers(it) } ?: home()
+    }
+
+    internal fun playServer(video: ServerVideo, transcode: Boolean, restart: Boolean = false,
+                            resume: Screen.Playing? = null) {
+        val view = if (resume != null && state.value === resume) returnToServer
+            else (state.value as? Screen.Servers)?.browser
+        val account = view?.account ?: return
+        val library = view.library ?: return
+        if (view.rows?.videos?.none { it.id == video.id } != false) return
+        val back = view.copy(selected = video.id, notice = null)
+        returnToServer = back
+        activeStream?.let(::releasePlayback)
+        val api = client
+        progress = null
+        runAction(Screen.OpeningPlayback) {
+            var slot: Int? = null
+            var opened: ServerPlayback? = null
+            try {
+                opening.withLock {
+                    try {
+                        val remote = withContext(serverIo) {
+                            account.api.resolve(library, video.id, transcode).also { opened = it }
+                        }
+                        if (api != null) withContext(io) { slot = api.reserveServer(account.origin) }
+                        val old = resume?.stream?.external
+                        val start = when {
+                            restart || old?.finished == true -> 0L
+                            old != null && old.started -> old.position
+                            else -> remote.video.ms
+                        }
+                        remote.position = start
+                        val stream = Stream(remote.url, Position(start / 1000.0, 0), slot).also { it.external = remote }
+                        if (api == null) LocalStreams.acquire(stream)
+                        activeStream = stream
+                        Screen.Playing(stream, remote.video.title(), restart, tracks = resume?.tracks).also {
+                            it.speed = resume?.speed ?: 1f
+                        }
+                    } catch (e: Exception) {
+                        val id = slot
+                        if (api != null && id != null) withContext(NonCancellable + io) {
+                            runCatching { api.releasePlayback(id) }
+                        }
+                        opened?.let { serverIo.dispatch(EmptyCoroutineContext) { runCatching { it.close() } } }
+                        throw e
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (e is SessionStorageError || e is ServerError && e.status == 401) throw e
+                returnToServer = null
+                Screen.Servers(when {
+                    e is MediaDenied -> back.denied()
+                    e is ServerError && e.status == 409 -> back.copy(notice = R.string.playback_limit)
+                    else -> back.copy(notice = R.string.media_failed)
+                })
+            }
+        }
+    }
+
+    internal fun serverReport(playing: Screen.Playing, event: ServerEvent, ms: Long, duration: Long) {
+        val remote = playing.stream.external ?: return
+        if (state.value !== playing || activeStream !== playing.stream || ms < 0 || remote.finished) return
+        if (event == ServerEvent.START) remote.started = true
+        if (!remote.started) return
+        remote.position = ms
+        remote.finished = event == ServerEvent.STOP
+        val length = if (duration > 0) duration else remote.video.duration
+        viewModelScope.launch {
+            try {
+                withContext(serverIo) { remote.report(event, ms, length) }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (state.value === playing && activeStream === playing.stream) serverFailure(playing.stream, e)
+            }
+        }
+    }
+
+    private fun serverFailure(stream: Stream, error: Exception) {
+        val view = returnToServer ?: return
+        releasePlayback(stream)
+        returnToServer = null
+        state.value = Screen.Servers(if (error is MediaDenied) view.denied()
+            else view.copy(notice = R.string.media_failed))
+    }
+
     fun reload() {
+        returnToServer?.let { back ->
+            activeStream?.let(::releasePlayback)
+            returnToServer = null
+            state.value = Screen.Servers(back)
+            servers.refresh()
+            return
+        }
         cancelChannelLookup()
         channels = LiveChannels()
         activeStream?.let(::releasePlayback)
@@ -1555,6 +1675,9 @@ class LibraryModel @JvmOverloads constructor(
             else -> return
         }
         LocalStreams.release(stream)
+        stream.external?.let { remote ->
+            serverIo.dispatch(EmptyCoroutineContext) { runCatching { remote.close() } }
+        }
         val api = client ?: return
         val id = stream.playbackId ?: return
         // Queue before the next start and let teardown finish even when the
@@ -1849,6 +1972,10 @@ class LibraryModel @JvmOverloads constructor(
 
     fun reopen(playing: Screen.Playing) {
         if (state.value !== playing) return
+        playing.stream.external?.let {
+            playServer(it.video, it.transcode, resume = playing)
+            return
+        }
         if (playing.title == null) {
             if (activeStream == null) {
                 try { LocalStreams.acquire(playing.stream) }
@@ -1970,7 +2097,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun markPlayed(playing: Screen.Playing) {
-        if (playing.replay != null || playing.recording != null) return
+        if (playing.stream.external != null || playing.replay != null || playing.recording != null) return
         val title = playing.title ?: return
         if (state.value !== playing) return
         if (title.kind == "live") {
@@ -2012,6 +2139,7 @@ class LibraryModel @JvmOverloads constructor(
         when (val visible = state.value) {
             is Screen.Playing -> if (visible.finished) reload() else reopen(visible)
             is Screen.Library, is Screen.Home, is Screen.Timeline -> reload()
+            is Screen.Servers -> if (!visible.loading && visible.browser.system == null) servers.refresh()
             is Screen.Devices -> devices()
             is Screen.Playlists -> playlists()
             else -> Unit
@@ -2021,6 +2149,53 @@ class LibraryModel @JvmOverloads constructor(
     fun verifySession() {
         val visible = state.value
         if (checking) return
+        // A pending server action already validates Connect before and after the provider request.
+        if (visible is Screen.Servers && visible.loading) return
+        if (visible is Screen.Servers && visible.browser.account != null) {
+            val view = visible.browser
+            val api = client
+            checking = true
+            viewModelScope.launch {
+                try {
+                    if (api != null) withContext(io) { api.me() }
+                    val available = withContext(serverIo) { requireNotNull(view.account).api.libraries() }
+                    if (state.value === visible && available != view.libraries) {
+                        state.value = Screen.Servers(if (view.library != null && view.library !in available)
+                            view.denied() else view.copy(libraries = available))
+                    }
+                } catch (e: Exception) {
+                    if (state.value !== visible || e is CancellationException) return@launch
+                    if (e is ServerError || e is SessionStorageError) handle(e)
+                    else state.value = Screen.Servers(if (e is MediaDenied) view.denied()
+                        else view.root().copy(notice = R.string.media_failed))
+                } finally { checking = false }
+            }
+            return
+        }
+        val external = (visible as? Screen.Playing)?.stream?.external
+        if (external != null) {
+            val stream = visible.stream
+            val api = client
+            checking = true
+            viewModelScope.launch {
+                try {
+                    try {
+                        if (api != null) withContext(io) {
+                            if (stream.playbackId != null && activeStream === stream) api.renewPlayback(stream.playbackId)
+                            else api.me()
+                        }
+                    } catch (e: Exception) {
+                        if (state.value === visible) handle(e)
+                        return@launch
+                    }
+                    withContext(serverIo) { external.server.checkAccess(external.library, external.video.id) }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    if (state.value === visible) serverFailure(stream, e)
+                } finally { checking = false }
+            }
+            return
+        }
         val local = source as? LocalLibrary
         if (local != null && visible is Screen.Playing && (visible.timeshift || visible.recording != null)) {
             checking = true
@@ -2034,7 +2209,7 @@ class LibraryModel @JvmOverloads constructor(
             }
         }
         val api = client ?: return
-        if (visible !is Screen.LogoEditor && visible !is Screen.ChannelMove && visible !is Screen.Hidden &&
+        if (visible !is Screen.Servers && visible !is Screen.LogoEditor && visible !is Screen.ChannelMove && visible !is Screen.Hidden &&
             visible !is Screen.ChannelEditor && visible !is Screen.ChannelGroups && visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
             visible !is Screen.PlaylistOrder && visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream

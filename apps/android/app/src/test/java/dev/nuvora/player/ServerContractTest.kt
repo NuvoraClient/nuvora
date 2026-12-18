@@ -32,6 +32,50 @@ import org.junit.Test
 @Config(sdk = [34])
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class ServerContractTest {
+    @Test fun personalServersKeepProviderSessionsSeparate() {
+        val origin = System.getenv("NUVORA_FIXTURE_ORIGIN").orEmpty()
+        assumeTrue(origin.isNotEmpty())
+        withFixtureCertificate {
+            fixture("media-reset")
+            val pin = PlexPin.create(origin)
+            assertEquals("LINK", pin.code)
+            assertTrue(pin.servers().isEmpty())
+            val secure = pin.servers().single()
+            assertEquals("PLEX-test", secure.token)
+            assertEquals("Cinema", secure.api.libraries().single().name)
+            for (type in MediaSystem.entries) {
+                val bad = runCatching { authenticateServer(type, origin, "viewer", "wrong").api.libraries() }
+                assertTrue(bad.exceptionOrNull() is MediaDenied)
+                val token = if (type == MediaSystem.PLEX) "PLEX-test" else "test"
+                val account = authenticateServer(type, origin, "viewer", token)
+                val provider = account.api
+                val library = provider.libraries().single()
+                assertEquals("Cinema", library.name)
+                val video = provider.page(library, 0).videos.single()
+                assertEquals(0L, video.ms)
+                assertThrows(MediaDenied::class.java) {
+                    provider.resolve(library.copy(id = "another"), video.id, false)
+                }
+                val direct = provider.resolve(library, video.id, false)
+                assertFalse(direct.url.contains(account.token))
+                direct.report(ServerEvent.START, 0, video.duration)
+                direct.report(ServerEvent.PROGRESS, 8700L, video.duration)
+                direct.report(ServerEvent.PAUSE, 10500L, video.duration)
+                direct.report(ServerEvent.STOP, 11000L, video.duration)
+                assertEquals(11000L, provider.page(library, 0).videos.single().ms)
+                val hls = account.api.resolve(library, video.id, true)
+                assertEquals(11000L, hls.video.ms)
+                assertFalse(hls.url.contains("api_key"))
+                assertTrue(provider.transport.request(hls.url.removePrefix(origin)).startsWith("#EXTM3U"))
+                hls.close()
+                fixture("revoke-media/$type")
+                assertThrows(MediaDenied::class.java) { provider.libraries() }
+                assertThrows(MediaDenied::class.java) { provider.resolve(library, video.id, true) }
+                assertThrows(MediaDenied::class.java) { provider.checkAccess(library, video.id) }
+            }
+        }
+    }
+
     private inline fun <reified T : Screen> await(model: LibraryModel, ready: (T) -> Boolean = { true }): T {
         val main = shadowOf(Looper.getMainLooper())
         for (i in 0..1000) {

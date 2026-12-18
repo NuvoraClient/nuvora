@@ -41,6 +41,52 @@ import org.robolectric.shadows.ShadowAlertDialog
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTest {
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneServers() = checkServers("phone")
+    @Test @Config(qualifiers="w1024dp-h768dp-land") fun tabletServers() = checkServers("tablet")
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvServers() = checkServers("tv")
+
+    private fun checkServers(name: String) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val ui = Design(activity)
+            val screens = Screens(activity, model) {}
+            fun render(browser: ServerBrowser): ViewGroup {
+                val tree = screens.servers(Screen.Servers(browser), ui) as ViewGroup
+                activity.setContentView(tree)
+                shadowOf(Looper.getMainLooper()).idle()
+                return tree
+            }
+            val account = ServerAccount(MediaSystem.JELLYFIN, "https://movies.invalid", "Viewer", "id", "fixture")
+            val browser = ServerBrowser(member, "local", accounts = listOf(account))
+            val form = render(browser.copy(system = MediaSystem.EMBY))
+            val fields = form.descendants.filterIsInstance<EditText>().toList()
+            assertEquals(3, fields.size)
+            assertFalse(fields.any { it.isSaveEnabled })
+            assertTrue(fields.last().transformationMethod is android.text.method.PasswordTransformationMethod)
+            form.button("Sign in").performClick()
+            assertNotNull(fields.first().error)
+            val menu = render(browser)
+            capture(menu, "servers-$name")
+            val library = ServerLibrary("7", "Movies")
+            val videos = List(40) { ServerVideo("m$it", "Film ${it+1}", false, it*12000L, 400000, false) }
+            val titles = render(browser.copy(account = account, library = library,
+                rows = ServerPage(videos, true), selected = "m3"))
+            val list = titles.descendants.filterIsInstance<ListView>().single()
+            assertEquals(40, list.count)
+            if (ui.tv) {
+                assertTrue(list.hasFocus())
+                assertEquals(3, list.selectedItemPosition)
+            }
+            capture(titles, "server-titles-$name")
+            list.performItemClick(list.getChildAt(0), 3, 3)
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            assertEquals(4, dialog.listView.count)
+            assertEquals("Transcode on server", dialog.listView.adapter.getItem(1))
+            dialog.cancel()
+        }
+    }
+
     private fun capture(root: ViewGroup, name: String) {
         val dir = System.getenv("NUVORA_SCREENSHOTS") ?: return
         val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)

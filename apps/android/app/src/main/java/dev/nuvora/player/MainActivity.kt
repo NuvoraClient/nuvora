@@ -287,6 +287,7 @@ class MainActivity : ComponentActivity() {
                 is Screen.ConfirmPair, Screen.CheckingCode -> model.dismissReview()
                 is Screen.Importing -> model.cancelImport()
                 is Screen.Home -> if (model.standalone) model.exitLocal() else finish()
+                is Screen.Servers -> model.serverBack()
                 is Screen.PlaylistOrder -> model.cancelPlaylistOrder()
                 is Screen.ChannelGroups -> model.leaveChannelGroups()
                 is Screen.ChannelMove -> model.cancelChannelMove()
@@ -422,11 +423,12 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
-        if (state is Screen.Pairing) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (state is Screen.Pairing || state is Screen.Servers && state.browser.system != null) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val design = Design(this, when (state) {
             is Screen.Pairing -> state.previous.member.theme
             is Screen.Issuing -> state.previous.member.theme
+            is Screen.Servers -> state.browser.member.theme
             is Screen.Home -> state.member.theme
             is Screen.ChannelGroups -> state.guide.member.theme
             is Screen.ChannelMove -> state.guide.member.theme
@@ -447,6 +449,7 @@ class MainActivity : ComponentActivity() {
         val content = when (state) {
             is Screen.Welcome -> screens.welcome(state.message)
             is Screen.ConfirmPair -> screens.confirmPair(state)
+            is Screen.Servers -> screens.servers(state, design)
             is Screen.Home -> screens.home(state, design)
             is Screen.Timeline -> screens.timeline(state, design)
             is Screen.ChannelGroups -> screens.channelGroups(state, design)

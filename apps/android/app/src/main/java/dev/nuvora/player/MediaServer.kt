@@ -1,0 +1,195 @@
+package dev.nuvora.player
+
+import java.net.URI
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal data class ServerLibrary(val id: String, val name: String, val shows: Boolean = false)
+internal data class ServerVideo(val id: String, val name: String, val episode: Boolean, val ms: Long,
+                                val duration: Long, val watched: Boolean) {
+    // External ids are never used as local library keys.
+    fun title() = Title(0, name, "", if (episode) "episode" else "vod", ms / 1000.0, false,
+        (duration / 1000).toInt().takeIf { it > 0 }, watched = watched)
+}
+internal data class ServerPage(val videos: List<ServerVideo>, val more: Boolean)
+internal const val SERVER_PAGE = 40
+private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
+
+internal class MediaServer(val account: ServerAccount) {
+    private val plex = account.system == MediaSystem.PLEX
+    private val emby = account.system == MediaSystem.EMBY
+    private val prefix = if (emby) "/emby" else ""
+    private val user = account.user
+    private val items = if (emby) "/emby/Users/$user/Items" else "/Items"
+    val transport = ServerTransport(account.origin, if (plex)
+        plexHeaders(account.device) + ("X-Plex-Token" to account.token)
+        else browserHeaders(account.system, account.device, account.token))
+
+    private fun container(path: String) = transport.json(path).getJSONObject("MediaContainer")
+
+    fun libraries(): List<ServerLibrary> {
+        val rows = if (plex) container("/library/sections").optJSONArray("Directory") ?: JSONArray()
+            else transport.json(if (emby) "/emby/Users/$user/Views" else "/UserViews?userId=$user")
+                .getJSONArray("Items")
+        return rows.objects().mapNotNull { item ->
+            if (plex) {
+                val type = item.optString("type")
+                if (type !in listOf("movie", "show")) return@mapNotNull null
+                ServerLibrary(mediaId(item.getString("key")), item.getString("title").take(200), type == "show")
+            } else {
+                if (item.optString("CollectionType").lowercase() in
+                    listOf("music", "photos", "livetv", "books", "playlists")) return@mapNotNull null
+                ServerLibrary(mediaId(item.getString("Id")), item.getString("Name").take(200))
+            }
+        }
+    }
+
+    private fun video(item: JSONObject): ServerVideo? {
+        val type = item.optString(if (plex) "type" else "Type").lowercase()
+        if (type !in listOf("movie", "episode")) return null
+        val id = mediaId(item.getString(if (plex) "ratingKey" else "Id"))
+        val series = item.optString(if (plex) "grandparentTitle" else "SeriesName", "")
+        val title = item.getString(if (plex) "title" else "Name")
+        val name = if (series.isBlank()) title else "$series · $title"
+        val data = item.optJSONObject("UserData")
+        val offset = if (plex) item.optLong("viewOffset") else (data?.optLong("PlaybackPositionTicks") ?: 0) / 10000
+        val duration = if (plex) item.optLong("duration") else item.optLong("RunTimeTicks") / 10000
+        val watched = if (plex) item.optInt("viewCount") > 0 else data?.optBoolean("Played") == true
+        return ServerVideo(id, name.take(300), type == "episode", offset.coerceIn(0, 31536000000L),
+            duration.coerceIn(0, 31536000000L), watched)
+    }
+
+    fun page(library: ServerLibrary, page: Int): ServerPage {
+        require(page in 0..1000000)
+        val start = page * SERVER_PAGE
+        val key = mediaId(library.id)
+        val response = if (plex) container("/library/sections/$key/all?type=${if (library.shows) 4 else 1}" +
+            "&X-Plex-Container-Start=$start&X-Plex-Container-Size=$SERVER_PAGE")
+        else transport.json("$items?UserId=$user&ParentId=$key&Recursive=true&IncludeItemTypes=Movie,Episode" +
+            "&EnableUserData=true&EnableImages=false&SortBy=SortName&SortOrder=Ascending&StartIndex=$start&Limit=$SERVER_PAGE")
+        val rows = if (plex) response.optJSONArray("Metadata") ?: JSONArray() else response.getJSONArray("Items")
+        require(rows.length() <= SERVER_PAGE)
+        val count = response.optInt(if (plex) "totalSize" else "TotalRecordCount", -1)
+        return ServerPage(rows.objects().mapNotNull(::video),
+            if (count < 0) rows.length() == SERVER_PAGE else rows.length() > 0 && start + rows.length() < count)
+    }
+
+    // Recheck the provider's current user view, even when the player has buffered the entire clip.
+    fun checkAccess(library: ServerLibrary, id: String): JSONObject {
+        if (libraries().none { it.id == library.id }) throw MediaDenied()
+        val key = mediaId(id)
+        val item = if (plex) container("/library/metadata/$key").getJSONArray("Metadata").getJSONObject(0)
+            else transport.json("$items/$key?UserId=$user")
+        if (plex && item.has("librarySectionID") && item.optString("librarySectionID") != library.id)
+            throw MediaDenied()
+        if (video(item)?.id != id || item.optString("PlayAccess") in listOf("None", "Restricted"))
+            throw MediaDenied()
+        return item
+    }
+
+    fun resolve(library: ServerLibrary, id: String, transcode: Boolean): ServerPlayback {
+        val item = checkAccess(library, id)
+        val current = requireNotNull(video(item))
+        if (plex) {
+            val session = deviceId()
+            val path = if (transcode) {
+                val query = "?path=%2Flibrary%2Fmetadata%2F$id" +
+                    "&mediaIndex=0&partIndex=0&directPlay=0&directStream=0&protocol=hls&location=lan" +
+                    "&videoQuality=100&maxVideoBitrate=8000&videoResolution=1920x1080&session=$session"
+                val decision = container("/video/:/transcode/universal/decision$query")
+                if (decision.optInt("generalDecisionCode") >= 2000) throw MediaDenied()
+                "/video/:/transcode/universal/start.m3u8$query"
+            } else {
+                val parts = item.getJSONArray("Media").getJSONObject(0).getJSONArray("Part")
+                if (parts.length() != 1) throw MediaUnavailable()
+                parts.getJSONObject(0).getString("key").also { require(it.startsWith("/library/parts/")) }
+            }
+            return ServerPlayback(this, library, current, safePath(path), transcode, session, "")
+        }
+
+        val profile = JSONObject("""{
+            "Name":"Nuvora Android","MaxStreamingBitrate":8000000,
+            "DirectPlayProfiles":[{"Type":"Video","Container":"mp4,mkv,webm,mov,ts,m4v,avi"}],
+            "TranscodingProfiles":[{"Type":"Video","Context":"Streaming","Protocol":"hls",
+              "Container":"ts","VideoCodec":"h264","AudioCodec":"aac","MaxAudioChannels":"2",
+              "MinSegments":1,"BreakOnNonKeyFrames":true}]
+        }""")
+        val request = JSONObject().put("UserId", user).put("DeviceProfile", profile)
+            .put("EnableDirectPlay", !transcode).put("EnableDirectStream", !transcode)
+            .put("EnableTranscoding", transcode).put("AllowVideoStreamCopy", !transcode)
+            .put("AllowAudioStreamCopy", !transcode)
+        val info = transport.json("$prefix/Items/$id/PlaybackInfo?UserId=$user", request)
+        val session = mediaId(info.getString("PlaySessionId"))
+        val source = info.getJSONArray("MediaSources").objects().firstOrNull {
+            if (transcode) it.optBoolean("SupportsTranscoding") && !it.isNull("TranscodingUrl")
+            else it.optBoolean("SupportsDirectPlay") || it.optBoolean("SupportsDirectStream")
+        } ?: throw MediaUnavailable()
+        val sourceId = mediaId(source.getString("Id"))
+        val path = if (transcode) {
+            val relative = source.getString("TranscodingUrl")
+            if (emby && relative.startsWith("/Videos/", true)) prefix + relative else relative
+        } else "$prefix/Videos/$id/stream?Static=true&MediaSourceId=$sourceId&PlaySessionId=$session"
+        return ServerPlayback(this, library, current, safePath(path), transcode, session, sourceId)
+    }
+
+    private fun safePath(path: String): String {
+        require(path.startsWith("/") && !path.startsWith("//") && path.length <= 8192)
+        val uri = URI(path)
+        require(uri.rawAuthority == null && uri.rawFragment == null && uri.normalize() == uri)
+        // Authentication is supplied on every read, including segments.
+        val query = uri.rawQuery?.split("&")?.filterNot { it.substringBefore('=').equals("api_key", true) }
+        return account.origin + uri.rawPath + if (query.isNullOrEmpty()) "" else "?" + query.joinToString("&")
+    }
+}
+
+internal enum class ServerEvent { START, PROGRESS, PAUSE, STOP }
+
+internal class ServerPlayback(
+    val server: MediaServer, val library: ServerLibrary, val video: ServerVideo, val url: String,
+    val transcode: Boolean, private val session: String, private val source: String
+) {
+    private val plex = server.account.system == MediaSystem.PLEX
+    private val prefix = if (server.account.system == MediaSystem.EMBY) "/emby" else ""
+    private val transport = server.transport
+    @Volatile var position = video.ms
+    @Volatile var started = false
+    @Volatile var finished = false
+    private var stopped = false
+
+    // All reports for one player use the serialized worker, including teardown.
+    fun report(event: ServerEvent, ms: Long, duration: Long) {
+        if (stopped) return
+        if (event == ServerEvent.STOP) stopped = true
+        if (plex) {
+            val state = when (event) {
+                ServerEvent.PAUSE -> "paused"
+                ServerEvent.STOP -> "stopped"
+                else -> "playing"
+            }
+            transport.request("/:/timeline?ratingKey=${video.id}&key=%2Flibrary%2Fmetadata%2F${video.id}" +
+                "&state=$state&time=$ms&duration=$duration&identifier=com.plexapp.plugins.library&hasMDE=1")
+        } else {
+            val suffix = when (event) {
+                ServerEvent.START -> ""
+                ServerEvent.STOP -> "/Stopped"
+                else -> "/Progress"
+            }
+            transport.request("$prefix/Sessions/Playing$suffix", JSONObject().put("ItemId", video.id)
+                .put("MediaSourceId", source).put("PlaySessionId", session).put("PositionTicks", ms * 10000)
+                .put("IsPaused", event == ServerEvent.PAUSE).put("CanSeek", true)
+                .put("PlayMethod", if (transcode) "Transcode" else "DirectPlay"))
+        }
+    }
+
+    fun close() {
+        try {
+            if (started) report(ServerEvent.STOP, position, video.duration)
+        } finally {
+            if (transcode) {
+                if (plex) transport.request("/video/:/transcode/universal/stop?session=$session")
+                else transport.request("$prefix/Videos/ActiveEncodings?DeviceId=${server.account.device}&PlaySessionId=$session",
+                    method = "DELETE")
+            }
+        }
+    }
+}

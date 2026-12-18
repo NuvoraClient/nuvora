@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added personal Jellyfin, Plex and Emby connections on Android, with discovery, library browsing, direct video, server-transcoded HLS and provider resume. Connected playback shares Nuvora Server limits. No migration is needed.
+
 - Added Android live pause and rewind, instant and scheduled recordings, TV guide bookings, storage controls and playback of saved video. Recording requires an authorized HLS channel. Server migration 28 adds an audited Dashboard permission for members. Standalone Android upgrades to SQLite 17.
 
 - Established the Nuvora architecture, contributor workflow and ten-phase roadmap.

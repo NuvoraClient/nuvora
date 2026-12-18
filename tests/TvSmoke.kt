@@ -178,11 +178,12 @@ class TvSmoke : Instrumentation() {
         }
         if (phase == "connected-lifecycle") return playbackLifecycle(origin)
 
-        if (phase != "connected-devices" && !phase.endsWith("-defaults")) {
+        if (!phase.endsWith("-servers") && phase != "connected-devices" && !phase.endsWith("-defaults")) {
             ui { model.playlists() }
             await("sources ready") { model.screen.value is Screen.Playlists }
         }
         when (phase.substringAfter('-')) {
+            "servers" -> servers(origin)
             "devices" -> signOutOthers(origin)
             "track-defaults" -> {
                 val home = model.screen.value as Screen.Home
@@ -224,6 +225,61 @@ class TvSmoke : Instrumentation() {
         }
         ui { if (connected) model.disconnect() else model.exitLocal() }
         await("left test library") { model.screen.value is Screen.Welcome }
+    }
+
+    private fun servers(origin: String) {
+        fun view() = (model.screen.value as? Screen.Servers)?.takeUnless { it.loading }?.browser
+        fun control(path: String) {
+            val request = java.net.URL("$origin/fixture/$path").openConnection() as javax.net.ssl.HttpsURLConnection
+            try { check(request.responseCode == 204) } finally { request.disconnect() }
+        }
+        control("media-reset")
+        ui { model.mediaServers() }
+        await("empty server list for this library") { view()?.accounts?.isEmpty() == true }
+        for (type in MediaSystem.entries) {
+            ui {
+                model.servers.add(type)
+                model.servers.login(origin, "viewer", if (type == MediaSystem.PLEX) "PLEX-test" else "test")
+            }
+            await("$type library focus") {
+                view()?.libraries?.singleOrNull()?.name == "Cinema" && activity.currentFocus is ListView
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("$type movie focus") {
+                view()?.rows?.videos?.singleOrNull()?.name == "Test film" && activity.currentFocus is ListView
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("$type playback menu") { !activity.hasWindowFocus() }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            frames("$type direct MP4")
+            ui { engine!!.seekTo(12000) }
+            await("$type seeking") { engine?.let { it.isPlaying && it.currentPosition >= 12000 } == true }
+            val first = ui { engine }
+            mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+            await("$type paused") { engine?.playWhenReady == false }
+            mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+            await("$type authorized resume") {
+                engine?.let { it.isPlaying && it.currentPosition >= 12000 && (model.standalone || it !== first) } == true
+            }
+            key(KeyEvent.KEYCODE_BACK)
+            await("$type progress and focus") {
+                (view()?.rows?.videos?.singleOrNull()?.ms ?: 0) >= 12000 && activity.currentFocus is ListView
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("$type resume menu") { !activity.hasWindowFocus() }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            frames("$type HLS")
+            check(ui { (model.screen.value as Screen.Playing).stream.external?.transcode == true &&
+                engine!!.currentPosition >= 12000 })
+            control("revoke-media/$type")
+            ui { model.verifySession() }
+            await("$type denied, player closed") { view()?.notice == R.string.media_denied && engine == null }
+            ui { model.servers.select(requireNotNull(view()).accounts.last()) }
+            await("$type cannot reopen") { view()?.notice == R.string.media_denied }
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("returned to Home") { model.screen.value is Screen.Home }
     }
 
     private fun catalog(writer: LibrarySource, origin: String) {
@@ -2568,6 +2624,7 @@ class TvSmoke : Instrumentation() {
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
                 "local-controls", "connected-controls", "local-controls-restore", "connected-controls-restore",
                 "local-seek-defaults", "connected-seek-defaults", "local-seek", "connected-seek",
+                "local-servers", "connected-servers",
                 "local-output", "connected-output",
                 "local-recording", "connected-recording", "local-recording-restore", "connected-recording-restore",
                 "local-advanced", "connected-advanced",

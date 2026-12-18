@@ -290,7 +290,7 @@
     <string name="home">Home</string>
     <string name="account_menu">Account settings for %1$s</string>
     <string name="welcome_home">Your library starts here</string>
-    <string name="home_import">Import an M3U playlist to start watching.</string>
+    <string name="home_import">Import an M3U playlist or connect a media server.</string>
     <string name="home_managed">Your administrator manages playlist imports.</string>
     <string name="recent">Recently added</string>
     <string name="resume_row">Continue watching</string>
@@ -584,4 +584,25 @@
     <string name="rec_hint">Timeshift is on. Pause or rewind with the player controls. The oldest video expires as storage fills.</string>
     <string name="rec_check">Checking recording permission…</string>
     <string name="rec_saved">Recording scheduled. Check Recordings in the Home menu.</string>
+    <string name="media_servers">Media servers</string>
+    <string name="media_personal">Personal connections on this device. Your media server controls library access and saves progress.</string>
+    <string name="media_add">Add a server</string>
+    <string name="media_full">Remove a connection before adding another.</string>
+    <string name="media_browse">Browse libraries</string>
+    <string name="media_find">Find nearby servers</string>
+    <string name="media_trust">For manual sign-in, verify the HTTPS address before entering credentials. Nearby addresses are unverified suggestions.</string>
+    <string name="media_none">No servers found. Enter the HTTPS address below.</string>
+    <string name="media_forget">Remove %1$s from this device? Your media server keeps its library and viewing history.</string>
+    <string name="media_token">Plex server access token</string>
+    <string name="media_name">Connection name</string>
+    <string name="plex_signin">Link with Plex</string>
+    <string name="plex_link">Visit plex.tv/link and enter %1$s. Then check for servers.</string>
+    <string name="plex_check">Check for Plex servers</string>
+    <string name="plex_empty">No secure servers found yet. Check the code or go back to start again.</string>
+    <string name="media_denied">Media access is unavailable. Check your permissions or sign in again.</string>
+    <string name="media_empty">No accessible movies or episodes on this page.</string>
+    <string name="media_failed">Could not complete the media server request. Check the connection and playback permissions, then try again.</string>
+    <string name="media_direct">Direct play</string>
+    <string name="media_transcode">Transcode on server</string>
+    <string name="media_transcode_restart">Transcode from beginning</string>
 </resources>

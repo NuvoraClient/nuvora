@@ -23,6 +23,7 @@ test("focused TV checks skip unrelated setup, playback and restart phases", () =
     "connected-recording",
     "connected-recording-restore",
   ]);
+  assert.deepEqual(tvPhases(["servers"]), ["local-servers", "connected-servers"]);
   assert.deepEqual(tvPhases(["output"]), ["local-output", "connected-output"]);
   assert.deepEqual(tvPhases(["advanced"]), ["local-advanced", "connected-advanced"]);
   assert.deepEqual(tvPhases(["series"]), ["local-series", "connected-series"]);
@@ -78,6 +79,7 @@ test("explicit regression runs preserve playback checkpoint dependencies in each
     "local-catalog",
     "local-controls",
     "local-controls-restore",
+    "local-servers",
     "local-output",
     "local-recording",
     "local-recording-restore",
@@ -97,6 +99,7 @@ test("explicit regression runs preserve playback checkpoint dependencies in each
     "connected-catalog",
     "connected-controls",
     "connected-controls-restore",
+    "connected-servers",
     "connected-output",
     "connected-recording",
     "connected-recording-restore",

@@ -89,6 +89,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `servers` | Jellyfin, Plex and Emby library access, direct MP4, HLS, resume and revocation with fixtures | Both |
 | `recording` | Live pause, rewind, instant capture, guide scheduling, restart and recorded playback | Both |
 | `output` | Startup, mode changes, hardware codecs, fallback and audio routing | Both |
 | `advanced` | HLS recovery, two players, slot limits, quick tuning, audio and fallback | Both |
@@ -204,3 +205,17 @@ The Shield check used 640×360 H.264 at 24 fps. Each successful playback asserti
 On macOS install Xcode with iOS and tvOS simulator runtimes and XcodeGen. In `apps/apple` run `xcodegen generate` and open `Nuvora.xcodeproj`. Select Nuvora or NuvoraTV. Set `NUVORA_BUNDLE_PREFIX` and a signing team for device builds. Test HTTPS playback and unavailable media. The workflow includes unsigned simulator builds.
 
 The Apple client currently supports direct addresses only. Neither native app has an offline library yet. Use short-lived URLs without embedded credentials. Never submit playlist secrets in screenshots or diagnostics.
+
+## Android media server checks
+
+Run `npm run test:android` for the HTTPS contracts, including the synthetic Plex link flow. Run `npm run test:tv -- servers` on an idle, authorized Shield with the [hardware setup](#android-tv-hardware-test). Each provider fixture checks D-pad library and movie selection, direct MP4, a seek, pause and resume, restoring position and focus, HLS playback and denial during playback and on reopen. Both Android modes use a generated clip. The connected case enforces one slot. The fixture serves prepared HLS segments.
+
+For real-server contract tests, use **disposable instances only**. The tests change playback history and sign out test sessions. Create a movie library called **Test** with a single H.264 and AAC MP4 called **NuvoraTest** lasting seven minutes. Grant a temporary viewer named `viewer` access. Enable transcoding. Expose each server at its own HTTPS origin through a test certificate trusted only by the test. In the Gradle process environment set `NUVORA_FIXTURE_CERT` to that certificate and one or more of `NUVORA_TEST_JELLYFIN`, `NUVORA_TEST_EMBY`, `NUVORA_TEST_PLEX` to the corresponding origin. Set each matching variable ending in `_SECRET` to the temporary password or Plex server token. Use local secret injection and keep values out of logs. In `apps/android` run `./gradlew :app:testDebugUnitTest --rerun --tests '*RealServerTest'`. Unconfigured servers skip their two tests.
+
+| Server | Real server with synthetic film | Fixture or follow-up |
+| --- | --- | --- |
+| Jellyfin 12.4.0 | User sign-in, library, direct MP4, HLS transcoding, progress, logout during playback | Verify LAN broadcast from Android and restricted users on a deployed server |
+| Plex Media Server 1.43.6.11212 | Unclaimed local instance, movie section, direct part, HLS decision and transcode, timeline persistence | Link code, account resources, token denial and revocation used fixtures. Verify on a claimed shared server |
+| Emby 4.10.3.0 | User sign-in, library, direct MP4, HLS transcoding, progress, logout during playback | Verify LAN broadcast from Android and restricted users on a deployed server |
+
+The real-server Shield runs used a temporary variant of the focused harness with the isolated servers behind loopback TLS and temporary ADB reverse ports. Both modes decoded direct and transcoded video and resumed after seeking. The regular suite above remains self-contained. For a manual run, repeat on each server with a user who sees only one of two libraries. Withdraw that share while browsing and while playing. Verify the player closes and the title cannot reopen. Check a multi-page show library, an unavailable transcoder, relaunch after saving a connection and removal from a second device profile. Physical phones, tablets, remote buttons, audible output and WAN behavior remain unverified.

@@ -131,9 +131,9 @@ internal class Playback(
     }
     private var shiftDirectory: File? = null
     private var capture: Job? = null
-    private val reservation = state.stream.playbackId?.let {
+    private val reservation = if (state.stream.playbackId == null && state.stream.external == null) null else
         ReservationListener(
-            keepPaused = state.timeshift || state.recording != null,
+            keepPaused = state.timeshift || state.recording != null || state.stream.playbackId == null,
             pause = engine::pause,
             retrying = { reconnecting },
             release = { model.releasePlayback(state.stream) },
@@ -142,7 +142,6 @@ internal class Playback(
                 model.reopen(state)
             }
         )
-    }
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -156,7 +155,14 @@ internal class Playback(
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun prepare(item: MediaItem, start: Long) {
         val subtitle = state.subtitle
-        if (subtitle != null) engine.setMediaSource(subtitle.merge(view.context, item), start)
+        val remote = state.stream.external
+        if (remote != null) {
+            val data = androidx.media3.datasource.DataSource.Factory { ServerDataSource(remote.server.transport) }
+            val factory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(data)
+            val video = if (remote.transcode) item.buildUpon().setMimeType(
+                androidx.media3.common.MimeTypes.APPLICATION_M3U8).build() else item
+            engine.setMediaSource(factory.createMediaSource(video), start)
+        } else if (subtitle != null) engine.setMediaSource(subtitle.merge(view.context, item), start)
         else if (start > 0) engine.setMediaItem(item, start) else engine.setMediaItem(item)
     }
 
@@ -254,7 +260,10 @@ internal class Playback(
 
     private fun save() {
         if (!ready || pendingRestart || ended || reservation?.closed == true || model.screen.value !== state) return
-        if (state.replay != null) state.replayPosition = engine.currentPosition
+        if (state.stream.external != null) {
+            val event = if (engine.playWhenReady) ServerEvent.PROGRESS else ServerEvent.PAUSE
+            model.serverReport(state, event, engine.currentPosition, engine.duration)
+        } else if (state.replay != null) state.replayPosition = engine.currentPosition
         else if (state.title == null) model.localPosition = engine.currentPosition
         else if (state.title.canResume) model.checkpoint(engine.currentPosition)
     }
@@ -275,7 +284,9 @@ internal class Playback(
         if (reason == Player.DISCONTINUITY_REASON_SEEK && state.title?.canResume == true &&
             ready && !pendingRestart && !engine.playWhenReady && engine.playerError == null &&
             reservation?.closed == true && model.screen.value === state) {
-            model.checkpoint(newPosition.positionMs)
+            val remote = state.stream.external
+            if (remote != null) remote.position = newPosition.positionMs
+            else model.checkpoint(newPosition.positionMs)
         }
     }
 
@@ -285,7 +296,9 @@ internal class Playback(
             retries.playing(android.os.SystemClock.elapsedRealtime())
             if (!recorded) {
                 recorded = true
-                model.markPlayed(state)
+                if (state.stream.external != null)
+                    model.serverReport(state, ServerEvent.START, engine.currentPosition, engine.duration)
+                else model.markPlayed(state)
             }
             if (pendingRestart) {
                 // A failed prepare must leave the saved resume point intact.
@@ -335,7 +348,9 @@ internal class Playback(
                 if (state.title == null) model.localPosition = 0
                 else if (state.title.canResume) {
                     state.finished = true
-                    model.checkpoint(0, watched = true)
+                    if (state.stream.external != null)
+                        model.serverReport(state, ServerEvent.STOP, engine.currentPosition, engine.duration)
+                    else model.checkpoint(0, watched = true)
                     val target = state.stream.episodes?.next
                     if (target != null && defaults.autoplay > 0 && view.hasWindowFocus()) {
                         countdown = EpisodeCountdown(design, target, defaults.autoplay) {
