@@ -87,6 +87,7 @@ async function build(cert: string) {
   );
 }
 
+let recovering = false;
 let testingCatalog = false;
 let mediaUnavailable = false;
 let apiRequests = 0;
@@ -117,6 +118,12 @@ async function test(port: number, issueCode: () => Promise<string>) {
         radioRequests = 0;
         testingCatalog = phase.endsWith("-catalog");
         radioReady = false;
+        recovering = false;
+        if (phase.startsWith("connected-")) {
+          await db.query("UPDATE accounts SET playback_limit=$1 WHERE NOT admin", [
+            phase === "connected-advanced" ? 2 : 1,
+          ]);
+        }
         denied = 0;
         const focusedAccount = phase.startsWith("connected-");
         const before =
@@ -232,8 +239,19 @@ try {
     "error",
     "-i",
     join(web, "movie.mp4"),
-    "-c",
-    "copy",
+    ...(phases.some((phase) => phase.endsWith("-advanced"))
+      ? [
+          "-f",
+          "lavfi",
+          "-i",
+          "anullsrc=r=48000:cl=stereo",
+          "-shortest",
+          "-c:v",
+          "copy",
+          "-c:a",
+          "aac",
+        ]
+      : ["-c", "copy"]),
     "-f",
     "hls",
     "-hls_time",
@@ -421,6 +439,18 @@ try {
   const server = createServer(
     { cert: await readFile(cert), key: await readFile(key) },
     (req, res) => {
+      if (req.url === "/recover") {
+        recovering = true;
+        res.writeHead(200).end();
+        return;
+      }
+      if (req.url?.startsWith("/multi/")) {
+        if (req.headers.cookie || req.headers.authorization) return res.writeHead(403).end();
+        if (req.url === "/multi/Offline.m3u8") return res.writeHead(404).end();
+        if (req.url === "/multi/North.m3u8" && !recovering) return res.destroy();
+        res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end(archive);
+        return;
+      }
       if (testingCatalog && catalogFixture(req, res, 10000)) return;
       if (testingCatalog && req.url === "/live/test%20user/sample%2Bpass%26key/1.m3u8") {
         if (req.headers.cookie || req.headers.authorization || req.headers["x-nuvora"])

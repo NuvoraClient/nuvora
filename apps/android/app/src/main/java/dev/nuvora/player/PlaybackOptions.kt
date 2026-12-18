@@ -24,6 +24,7 @@ internal class PlaybackOptions(
     private val timing: VideoTiming,
     private val episodes: Episodes? = null,
     private val switchEpisode: (Boolean) -> Unit = {},
+    private val liveActions: () -> Map<Int, () -> Unit> = { emptyMap() },
     private val save: (VideoSettings) -> Unit
 ) : ComponentDialog(design.context), Player.Listener {
     private val body = design.column()
@@ -150,6 +151,15 @@ internal class PlaybackOptions(
             }, 0)
         }
 
+        var first: View? = null
+        for ((label, run) in liveActions()) {
+            val action = button(context.getString(label)) {
+                dismiss()
+                run()
+            }
+            if (first == null) first = action
+            rows.stack(action, 5)
+        }
         val jump = button("") { chapterList() }
         chapters = jump
         updateChapters()
@@ -189,7 +199,7 @@ internal class PlaybackOptions(
         display(R.string.player_options, scroll(rows).apply { isFillViewport = false }, when (returnTo) {
             R.string.aspect_ratio -> ratio
             R.string.stats_title -> stats
-            else -> if (jump.isEnabled) jump else stats
+            else -> first ?: if (jump.isEnabled) jump else stats
         })
     }
 

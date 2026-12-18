@@ -63,6 +63,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `advanced` | HLS recovery, two players, slot limits, quick tuning, audio and fallback | Both |
 | `series` | Episode order, autoplay, watched status, chapter skips and resume | Both |
 | `controls` | Timing, picture, chapter jumps, diagnostics, restart and reset | Both |
 | `seek` | Save rewind and fast-forward intervals, restart, seek while paused, resume, check both bounds and reset | Both |
@@ -81,6 +82,10 @@ npm run test:tv -- guide-refresh connected
 | `all` | Full regression including refresh, pairing, playback failure and restart checks | Both |
 
 Append `standalone` or `connected` to limit a run. The older `NUVORA_TV_SUITE=standalone` and `NUVORA_TV_SUITE=connected` settings still select that mode and run its regression checks if no feature is specified. Unset the variable to restore the default help screen. Each run uses a fresh test application.
+
+Run `npm run test:tv -- advanced` on Android 10 or later. A synthetic HTTPS server drops requests until the player reports reconnection. A second channel with a one-stream limit must be refused. Two authorized channels should decode simultaneously. Switch sound and close just the second player, then reopen multiview and exit both. Check the server reports zero players. A failed secondary should leave one player active. Tune using the quick list and switch to another app with background audio enabled. Only audio should stay selected. Return to the same player and verify the video track. A separate 404 tests an explicitly selected backup. In connected mode the server then stops background playback and checks for zero slots in use.
+
+On a supported phone or tablet, try **⋯ → Picture-in-picture** in each mode. Verify the same player survives entry and expansion, controls disappear in the small window, closing releases the slot, and a remote stop or sign-out removes the video. Repeat with PiP disabled in system settings. Test rotation, portrait multiview, the audio notification, a real headset disconnect and a full network outage. Try a source with no audio, a device with only one available decoder and a provider with a known limit. Test sound with authorized audible media.
 
 Run `npm run test:tv -- series` on Android 10 or later. Two synthetic episodes arrive in reverse order. The first includes intro, story and end-credit chapters. The second has no chapters. Check both skip buttons, Cancel focus, manual navigation across seasons, countdown expiry, resume and the final episode. Verify both watched flags, manual reset, restart from a saved point and autoplay off.
 

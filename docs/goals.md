@@ -75,6 +75,8 @@ See [episode playback](../README.md#watch-episodes-on-android), [supported ident
 
 **Verify** network loss, stream failure, exhausted slots and release of every stream when leaving multiview.
 
+See [advanced live TV](../README.md#advanced-live-tv-on-android), [connection limits](providers.md#provider-connections) and the [verification record](../PROGRESS.md#goal-3--advanced-live-tv).
+
 ## Goal 4 · Hardware and playback optimization
 
 - Add automatic frame rate, display refresh rate and resolution matching, hardware decoder preferences, decoder fallback and audio passthrough where supported.

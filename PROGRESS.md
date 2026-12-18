@@ -520,11 +520,21 @@ Physical phone, tablet and remote input, two physical playback devices, producti
 
 Server migration 27 checks imported connection limits across active reservations under the existing account lock. All 66 repository tests and 50 checks against disposable PostgreSQL 18.7 passed. The new test covers two sessions, another origin, replacement and release.
 
+## Goal 3 · Advanced live TV
+
+Android now supports [quick tuning, two-channel multiview, picture-in-picture and background listening](README.md#advanced-live-tv-on-android). Buffer presets and backup choices stay on the device, scoped to the library or account. Standalone upgrades to SQLite 16. Update Nuvora Server to migration 27 and refresh Xtream lists or reimport [tagged playlists](docs/providers.md#provider-connections). The existing Dashboard playback limit applies to both players. Declared provider limits cover one account and origin. Independent apps, aliases and other accounts are outside that count.
+
+Passed 66 repository tests, 50 PostgreSQL checks, the Chrome workflow, 194 Android JVM tests, the separate HTTPS contract and the small Xtream benchmark. The debug APK built with zero lint errors and five existing version warnings. Inspected phone, tablet and TV renders. Robolectric exercised PiP callbacks and controls. The HTTPS contract checked exhausted account capacity and cancellation after a second grant. Tests covered backup eligibility, cycle prevention, retry bounds and preference isolation.
+
+Both phases of `npm run test:tv -- advanced` passed on the Android 11 Shield with synthetic H.264 HLS, silent AAC and injected keys. Dropped stream requests triggered reconnect and playback recovered. A one-stream limit blocked multiview. Two authorized decoders advanced together and switched sound selection. The server counted two slots, one after closing the secondary, and zero on exiting both. A secondary 404 left the original playing. A primary 404 switched to the selected backup. Quick tuning, background audio with video disabled, video restoration on the same player and server stop while backgrounded passed. Verified removal of the temporary APK and reverse forwarding. The regular installation was unchanged.
+
+No physical phone or tablet was available. Check system PiP entry, expansion, dismissal and revocation on a supported device in both modes. Physical remote input, audible output, a device-wide outage and production providers still need [hardware verification](docs/platforms.md#android-tv-hardware-test).
+
 ## Resume here
 
-The next development task falls under [Goal 3 · Advanced live TV](docs/goals.md#goal-3--advanced-live-tv). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
+The next development task falls under [Goal 4 · Hardware and playback optimization](docs/goals.md#goal-4--hardware-and-playback-optimization). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Start Goal 3 with picture-in-picture for live playback on supported Android devices. Check activity transitions, exit, reservation renewal and revocation before extending to multiview.
+1. Measure playback startup and record the current display mode on the Shield before adding automatic frame rate, refresh rate and resolution matching. Check actual output and fallback on unsupported displays.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

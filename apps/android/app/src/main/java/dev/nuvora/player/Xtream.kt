@@ -165,6 +165,7 @@ internal class Xtream(address: String, private val username: String, private val
     private val origin = serverOrigin(address)
     private val user = encoded(username)
     private val secret = encoded(password)
+    private var connections: Int? = null
     private var liveFormat = "ts"
     private var zone: String? = "UTC"
     private var radioIds: Set<String>? = null
@@ -188,6 +189,7 @@ internal class Xtream(address: String, private val username: String, private val
             var status = ""
             var expiry = 0L
             radioIds = null
+            connections = null
             zone = "UTC"
             val formats = mutableSetOf<String>()
             json.fields { key ->
@@ -202,6 +204,8 @@ internal class Xtream(address: String, private val username: String, private val
                         field == "auth" -> auth = if (json.peek() == JsonToken.BOOLEAN) json.nextBoolean()
                             else json.nextString() == "1"
                         field == "status" -> status = json.nextString()
+                        field == "max_connections" && json.peek() in listOf(JsonToken.STRING, JsonToken.NUMBER) ->
+                            connections = json.nextString().toIntOrNull()?.takeIf { it in 1..999999 }
                         field == "exp_date" -> expiry = json.nextString().toLongOrNull() ?: 0L
                         field == "allowed_output_formats" && json.peek() == JsonToken.BEGIN_ARRAY -> {
                             json.beginArray()
@@ -308,7 +312,8 @@ internal class Xtream(address: String, private val username: String, private val
                         series && episode != null -> " series-id=\"$seriesId\" season=\"${choice.season}\" episode=\"$episode\""
                         else -> ""
                     }
-                    val meta = "#EXTINF:$duration tvg-id=\"$provider\" group-title=\"$group\"$tags,$name"
+                    val limit = connections?.let { " nuvora-connections=\"$it\"" }.orEmpty()
+                    val meta = "#EXTINF:$duration tvg-id=\"$provider\" group-title=\"$group\"$limit$tags,$name"
                     yield("$meta\n$origin/$path/$user/$secret/$id.$ext\n".toByteArray())
                 }
                 if (json.peek() != JsonToken.END_DOCUMENT) throw InvalidPlaylist()

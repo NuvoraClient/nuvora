@@ -20,7 +20,7 @@ private val seekSeconds = listOf(5, 10, 15, 20, 30, 60)
 internal data class TrackDefaults(
     val audio: String = "", val subtitles: String = "", val appearance: SubtitleAppearance = SubtitleAppearance(),
     val rewindSeconds: Int = 5, val forwardSeconds: Int = 15, val video: VideoSettings = VideoSettings(),
-    val autoplay: Int = 10
+    val autoplay: Int = 10, val buffer: LiveBuffer = LiveBuffer.AUTO
 ) {
     companion object {
         const val FORCED = "forced"
@@ -78,7 +78,8 @@ internal class TrackPreferences(context: Context) {
         return TrackDefaults(audio?.takeIf { it in languageCodes }.orEmpty(), text?.takeIf {
             it == TrackDefaults.FORCED || it == TrackDefaults.OFF || it in languageCodes
         }.orEmpty(), appearance, interval("rewind", defaults.rewindSeconds), interval("forward", defaults.forwardSeconds), video,
-            prefs.getInt("autoplay:$scope", defaults.autoplay).takeIf { it in autoplaySeconds } ?: defaults.autoplay)
+            prefs.getInt("autoplay:$scope", defaults.autoplay).takeIf { it in autoplaySeconds } ?: defaults.autoplay,
+            LiveBuffer.entries.find { it.name == prefs.getString("buffer:$scope", null) } ?: LiveBuffer.AUTO)
     }
 
     fun save(scope: String, defaults: TrackDefaults) = prefs.edit {
@@ -86,6 +87,7 @@ internal class TrackPreferences(context: Context) {
         putString("text:$scope", defaults.subtitles.ifEmpty { null })
         putString("size:$scope", defaults.appearance.size.takeUnless { it == SubtitleSize.AUTO }?.name)
         putString("style:$scope", defaults.appearance.style.takeUnless { it == SubtitleStyle.AUTO }?.name)
+        putString("buffer:$scope", defaults.buffer.name)
         putInt("autoplay:$scope", defaults.autoplay)
         putInt("rewind:$scope", defaults.rewindSeconds)
         putInt("forward:$scope", defaults.forwardSeconds)
@@ -205,6 +207,8 @@ internal fun trackDefaultsDialog(
                 if (it == 0) context.getString(R.string.auto_off) else intervals.getValue(it)
             }
             stack(picker(R.string.episode_autoplay, countdowns, draft.autoplay) { draft = draft.copy(autoplay = it) })
+            val buffers = LiveBuffer.entries.associateWith { context.getString(it.label) }
+            stack(picker(R.string.live_buffer, buffers, draft.buffer) { draft = draft.copy(buffer = it) })
             stack(actions, 16)
         }
         dialog = present(AlertDialog.Builder(context).setView(content))

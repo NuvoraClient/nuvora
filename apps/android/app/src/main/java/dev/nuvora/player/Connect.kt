@@ -81,7 +81,8 @@ data class Position(val seconds: Double, val revision: Int, val watched: Boolean
 data class Episode(val id: Int, val playlist: Int, val title: String, val season: Int, val episode: Int)
 data class Episodes(val playlist: Int, val previous: Episode?, val next: Episode?)
 data class EpisodeStep(val id: Int, val playlist: Int, val next: Boolean)
-class Stream(val url: String, val position: Position, val playbackId: Int? = null, val episodes: Episodes? = null)
+class Stream(val url: String, val position: Position, val playbackId: Int? = null, val episodes: Episodes? = null,
+             val connections: Int? = null, val portal: Boolean = false)
 
 private fun JSONObject.position() = Position(getDouble("seconds"), getInt("revision"), optBoolean("watched"))
 private fun JSONObject.member() = Member(
@@ -714,7 +715,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
                 renewPlayback(playbackId)
                 url
             } else json.getString("url")
-            return Stream(playbackUrl(address), json.position(), playbackId)
+            return Stream(playbackUrl(address), json.position(), playbackId,
+                connections = json.optInt("connections").takeIf { it in 1..999999 }, portal = json.has("portal"))
         } catch (e: Exception) {
             runCatching { releasePlayback(playbackId) }
             throw e

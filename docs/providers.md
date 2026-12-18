@@ -8,6 +8,8 @@ Only import authorized lists. Direct playback may expose tokens to the device an
 
 ## Provider connections
 
+The Android Xtream adapter copies a positive `user_info.max_connections` into generated M3U entries when you import or refresh. Refresh when your subscription changes. The value is a capacity, independent of a provider’s momentary count of active connections.
+
 Set `nuvora-connections="2"` on each authorized extended M3U `#EXTINF` entry for a two-stream subscription. Supply the actual positive decimal limit (up to six digits). Missing, zero and malformed values give no declared capacity. The limit cannot raise an administrator’s playback limit.
 
 Nuvora Server groups direct streams by URL origin within an account. It uses the smallest declared limit among enabled copies of the requested stream and existing active reservations on that origin. Playback, including replay, counts across sessions. A reservation keeps its limit through a playlist replacement. Portal references share one slot per account. Different subscriptions at a shared origin can therefore be restricted together.

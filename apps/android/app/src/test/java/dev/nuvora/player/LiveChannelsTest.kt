@@ -8,6 +8,18 @@ class LiveChannelsTest {
     private fun title(id: Int, slot: Int) = Title(id, "Station $id", "Sports", "live", 0.0, true,
         channelPosition = slot)
 
+    @Test fun networkRetriesBackOffAndResetOnlyAfterStablePlayback() {
+        val retry = LiveRetries()
+        val network = androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
+        assertNull(retry.retry(androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FAILED, 1))
+        assertEquals(1000L, retry.retry(network, 10))
+        retry.playing(1200)
+        assertEquals(3000L, retry.retry(network, 2000))
+        assertNull(retry.retry(network, 6000))
+        retry.playing(9000)
+        assertEquals(1000L, retry.retry(network, 39000))
+    }
+
     @Test fun previousUsesSlotsAndPreservesScopeEvenOnAPartialFirstPage() {
         val first = title(100, 8)
         val current = title(3, 10)

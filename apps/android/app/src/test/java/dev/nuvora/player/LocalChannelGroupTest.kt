@@ -91,7 +91,7 @@ class LocalChannelGroupTest {
             id
         }
         library().use { db ->
-            assertEquals(15, db.readableDatabase.version)
+            assertEquals(16, db.readableDatabase.version)
             assertTrue(db.hiddenEntries().items.isEmpty())
             rejected(409) { db.hideChannel(media, group = "Obsolete") }
             db.hideChannel(media)
@@ -195,7 +195,7 @@ class LocalChannelGroupTest {
             db.playlists()
         }
         val media = library().use { db ->
-            assertEquals(15, db.readableDatabase.version)
+            assertEquals(16, db.readableDatabase.version)
             assertEquals(original, db.playlists())
             assertTrue(db.channelGroups().isEmpty())
             val item = db.timeline(GuideRequest(now, favorites = true)).items.single()

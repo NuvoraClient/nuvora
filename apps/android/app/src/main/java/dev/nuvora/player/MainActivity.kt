@@ -1,11 +1,14 @@
 package dev.nuvora.player
 
 import android.Manifest
-import android.content.Intent
-import android.os.Build
+import android.app.PictureInPictureParams
 import android.content.ActivityNotFoundException
 import android.content.ContentResolver
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -23,7 +26,10 @@ import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -126,9 +132,106 @@ class MainActivity : ComponentActivity() {
     private var miniGuide: MiniGuide? = null
     private var channelPad: ChannelPad? = null
     private var stopped = false
+    private var quick: QuickChannels? = null
+    private var multi: Multiview? = null
+    private var pipChrome: ((Boolean) -> Unit)? = null
+    private var enteringPip = false
+    private var layoutWidth = 0
+    private var audio: Job? = null
+    private var audioButton: android.widget.Button? = null
+    private val stopAudio: () -> Unit = {
+        if (audio != null) leavePlayer()
+    }
+    private val audioListener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (!player.playWhenReady || player.playbackState == Player.STATE_ENDED ||
+                player.playerError != null && playback?.reconnecting != true) {
+                if (stopped) {
+                    root.post { if (playback?.engine === player) stopAudio() }
+                } else disableAudio()
+            }
+        }
+    }
+
+    private fun disableAudio() {
+        audio?.cancel()
+        audio = null
+        audioButton?.setText(R.string.background_listen)
+        playback?.engine?.apply {
+            removeListener(audioListener)
+            setWakeMode(C.WAKE_MODE_NONE)
+        }
+        LiveAudioService.finish(this, stopAudio)
+    }
+
+    private fun toggleAudio(video: Playback) {
+        if (audio != null) return disableAudio()
+        val engine = video.engine
+        if (!engine.isPlaying || !engine.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) ||
+            !LiveAudioService.start(this, stopAudio)) {
+            Toast.makeText(this, R.string.background_failed, Toast.LENGTH_LONG).show()
+            return
+        }
+        multi?.hide()
+        engine.setWakeMode(C.WAKE_MODE_NETWORK)
+        engine.addListener(audioListener)
+        audioButton?.setText(R.string.background_disable)
+        Toast.makeText(this, R.string.background_ready, Toast.LENGTH_SHORT).show()
+        audio = lifecycleScope.launch {
+            launch {
+                while (true) {
+                    delay(10000)
+                    if (stopped) model.verifySession()
+                }
+            }
+            model.screen.collect { state ->
+                if (stopped && video.state !== state) {
+                    release()
+                    model.stopPlayer()
+                }
+            }
+        }
+    }
+
+    private fun pictureInPicture(video: Playback) {
+        if (Build.VERSION.SDK_INT < 26 || !Design(this).supportsLivePip()) return
+        if (!video.engine.isPlaying) {
+            Toast.makeText(this, R.string.start_first, Toast.LENGTH_SHORT).show()
+            return
+        }
+        disableAudio()
+        multi?.hide()
+        model.cancelChannelLookup()
+        val bounds = android.graphics.Rect()
+        video.view.getGlobalVisibleRect(bounds)
+        val params = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+            .setSourceRectHint(bounds).apply {
+                // Home still stops ordinary playback. PiP is an explicit action.
+                if (Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(false)
+            }.build()
+        enteringPip = true
+        if (!runCatching { enterPictureInPictureMode(params) }.getOrDefault(false)) {
+            enteringPip = false
+            Toast.makeText(this, R.string.pip_failed, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        enteringPip = false
+        pipChrome?.invoke(isInPictureInPictureMode)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // PiP resizing must not restart the engine. Other screens still need
+        // their ordinary resource and layout selection on rotation.
+        if (!enteringPip && !isInPictureInPictureMode && layoutWidth != newConfig.screenWidthDp) recreate()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        layoutWidth = resources.configuration.screenWidthDp
         // Keep the other sign-in options visible until the viewer selects an input.
         if (Design(this).tv) {
             window.setSoftInputMode(
@@ -169,6 +272,10 @@ class MainActivity : ComponentActivity() {
                 guide.hide()
                 return@addCallback
             }
+            if (multi?.showing == true) {
+                multi?.hide()
+                return@addCallback
+            }
             when (model.screen.value) {
                 is Screen.Playing, is Screen.Tuning, Screen.OpeningPlayback -> leavePlayer()
                 is Screen.Pairing, is Screen.Issuing -> model.hideCode()
@@ -199,7 +306,7 @@ class MainActivity : ComponentActivity() {
                     model.screen.collectLatest { state ->
                         openPending(state)
                         if (model.screen.value !== state) return@collectLatest
-                        render(state)
+                        if (state !== playback?.state) render(state)
                         if (state is Screen.Library) followGuide(root, model, state)
                     }
                 }
@@ -236,6 +343,7 @@ class MainActivity : ComponentActivity() {
         handleChannelKey(event) || super.onKeyUp(keyCode, event)
 
     private fun handleChannelKey(event: KeyEvent): Boolean {
+        if (isInPictureInPictureMode) return false
         val video = playback
         if (video?.view is PlayerView && (event.keyCode == KeyEvent.KEYCODE_CAPTIONS ||
                 event.keyCode == KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK)) {
@@ -282,6 +390,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun release() {
+        quick?.dismiss()
+        quick = null
+        multi?.hide()
+        multi = null
+        disableAudio()
+        audioButton = null
+        pipChrome = null
         channelInfo?.hide()
         channelInfo = null
         channelPad?.hide()
@@ -297,6 +412,11 @@ class MainActivity : ComponentActivity() {
         release()
         screens.dismissDialog()
         root.removeAllViews()
+        if (isInPictureInPictureMode && state !is Screen.Playing &&
+            (state !is Screen.Tuning || state.error != null)) {
+            finish()
+            return
+        }
         if (state is Screen.Pairing) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val design = Design(this, when (state) {
@@ -370,6 +490,8 @@ class MainActivity : ComponentActivity() {
             }
             addView(bar)
             flex(video.view)
+            audioButton = button(context.getString(R.string.background_listen)) { toggleAudio(video) }
+            addView(audioButton, MATCH, WRAP)
         }
         val header = playerHeader(design, state.title, state.title?.let(model::hasLast) == true,
             ::leavePlayer, model::switchChannel, { miniGuide?.show() }, { channelPad?.show() },
@@ -388,11 +510,61 @@ class MainActivity : ComponentActivity() {
             video.view.requestFocus()
         }
         if (state.title?.kind != "live") return@with player
+        pipChrome = { pip ->
+            header.isVisible = !pip
+            video.view.useController = !pip
+            if (!pip) video.view.requestFocus()
+        }
+        if (isInPictureInPictureMode) pipChrome?.invoke(true)
+        fun picker(purpose: Int) {
+            model.cancelChannelLookup()
+            quick = QuickChannels(design, lifecycleScope, purpose, state.title.id, model.backup(state),
+                { after -> model.miniGuidePage(state, after) }) { item ->
+                when (purpose) {
+                    R.string.quick_channels -> model.selectLiveChannel(state, item.id)
+                    R.string.backup_choose -> {
+                        val match = model.miniGuidePage(state, anchor = item.id)?.items?.firstOrNull()
+                        if (match?.id != item.id) false else {
+                            model.setBackup(state, item.id)
+                            Toast.makeText(context, getString(R.string.backup_saved, match.title), Toast.LENGTH_SHORT).show()
+                            true
+                        }
+                    }
+                    else -> {
+                        val stream = model.addChannel(state, item)
+                        if (stream == null) false else {
+                            disableAudio()
+                            val pair = multi ?: Multiview(design, video, model).also {
+                                multi = it
+                                dock(it.pane, if (wide) 1.4f else .65f)
+                            }
+                            pair.show(item, stream)
+                            true
+                        }
+                    }
+                }
+            }.also { it.show() }
+        }
+        video.liveActions = {
+            buildMap {
+                put(R.string.quick_channels) { picker(R.string.quick_channels) }
+                if (multi?.showing == true) put(R.string.multiview_close) { multi?.hide() }
+                else put(R.string.multiview) {
+                    if (video.engine.isPlaying) picker(R.string.multiview)
+                    else Toast.makeText(context, R.string.start_first, Toast.LENGTH_SHORT).show()
+                }
+                if (supportsLivePip()) put(R.string.pip) { pictureInPicture(video) }
+                put(if (audio == null) R.string.background_listen else R.string.background_disable) { toggleAudio(video) }
+                put(R.string.backup_choose) { picker(R.string.backup_choose) }
+                if (model.backup(state) != null) put(R.string.backup_clear) { model.setBackup(state, null) }
+            }
+        }
         FrameLayout(context).apply {
             addView(player, MATCH, MATCH)
             var previous: View? = null
             fun panel(open: Boolean, docked: Boolean = true) {
                 if (open) {
+                    if (docked) multi?.hide()
                     model.cancelChannelLookup()
                     previous = currentFocus
                 }
@@ -429,7 +601,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() {
-        if (stopped && intent?.action?.startsWith(Reminders.OPEN) != true) model.resume()
+        val retained = playback
+        if (stopped && retained != null && audio != null) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            LiveAudioService.audioOnly(false)
+            retained.audioOnly(false)
+            model.verifySession()
+        } else if (stopped && intent?.action?.startsWith(Reminders.OPEN) != true) model.resume()
         stopped = false
         super.onStart()
     }
@@ -445,8 +623,28 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         screens.dismissDialog()
         stopped = true
-        release()
-        model.stopPlayer()
+        val retained = playback
+        if (audio != null && !isFinishing && !isChangingConfigurations && retained?.engine?.playWhenReady == true) {
+            model.cancelChannelLookup()
+            quick?.dismiss()
+            channelInfo?.hide()
+            channelPad?.hide()
+            miniGuide?.hide()
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            retained.audioOnly(true)
+            LiveAudioService.audioOnly(true)
+        } else {
+            release()
+            model.stopPlayer()
+        }
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (playback != null) {
+            release()
+            model.stopPlayer()
+        }
+        super.onDestroy()
     }
 }

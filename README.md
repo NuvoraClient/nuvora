@@ -62,7 +62,7 @@ Choose **Radio** after testing an Xtream connection. Select a category to import
 
 In **Library**, filter by **Radio**, search for a station and choose **Listen**. Use **Pause** or the remote’s play/pause button. If a stream stops, choose **Try again**. Back returns to the list. Stations support favorites. They stay out of the TV guide, Recent channels and Continue watching.
 
-Listening requires the app in the foreground. In connected mode a pause releases the playback slot. Listening again opens a new stream and may jump to the live broadcast.
+Choose [Background audio](#advanced-live-tv-on-android) to keep listening while using other apps. In connected mode a pause releases the playback slot. Listening again opens a new stream and may jump to the live broadcast.
 
 ### Stalker / MAG live TV on Android
 
@@ -197,6 +197,24 @@ In **Playback defaults**, choose **Subtitle size** and **Subtitle style**. The s
 - Leave either field on **Automatic** to follow Android caption settings when available. To keep your language choices while restoring the original appearance, set just these two fields to **Automatic**.
 
 Custom styles replace formatting supplied by text tracks. An explicit size overrides embedded font sizes. Picture-based subtitles and captions already drawn into the video cannot be restyled.
+
+### Advanced live TV on Android
+
+Update Nuvora Server to migration 27. Standalone Android upgrades to SQLite 16 automatically. Refresh your Xtream playlists or reimport [lists with provider limits](docs/providers.md#provider-connections) to pick up connection counts.
+
+While watching live TV, select **⋯** for these actions.
+
+- **Quick channel list** opens a compact, paged list starting at the first channel in the current guide filters. Choose a channel to tune. Back keeps the current stream.
+- **Multiview** adds a second channel alongside the first or below it on a phone. Choose **Listen to** to change the audible channel. **Close multiview** or remote Back releases the second player. The player’s main **Back** button closes both. Pausing the primary, switching channels or opening a docked guide or keypad also ends multiview.
+- **Picture-in-picture** puts the current channel in a floating window on supported Android 8 or newer phones and tablets. Use Android’s window controls to expand or close it. Android TV uses in-app multiview.
+- **Background audio** keeps the audio playing when you leave the app. It requires an active audio track. Radio has its own **Background audio** button. Reopen Nuvora to return to the player. Use the system playback controls to stop listening or choose **Turn off background audio** in Nuvora before leaving. The choice lasts for this play only. Closing the task ends playback.
+- **Choose backup stream** lets you identify a second authorized feed for the current channel. Nuvora saves the choice on this device for the current library or account. **Remove backup stream** clears it. A backup must still be visible in the active guide filters. Each failure can trigger one switch, even when two channels point to each other.
+
+Multiview needs two available decoders and two authorized connections. Each player takes a separate account slot, including during buffering. For two channels on the same origin, both must declare capacity for at least two streams. Only one portal channel can be open. A denied second start leaves the original playing. Picture-in-picture and background listening use one player.
+
+From **Home → On device** or the account menu, choose **Playback defaults → Live buffer**. **Quick start** targets up to 8 seconds of media and **Steady** up to 45 seconds. **Automatic** uses Media3 defaults. Save for the next channel or radio station. The buffer depends on the network and available live segments. It does not provide timeshift.
+
+After Media3’s own recovery, the live player retries I/O failures after one and three seconds. If the primary still fails, Nuvora releases its slot before trying the saved backup. A failed secondary channel leaves the primary available. A lost server authorization stops playback. Reopen the channel when the server is available again.
 
 ### Switch live channels on Android
 

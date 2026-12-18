@@ -142,6 +142,14 @@ Migration 12 adds a nullable runtime for movies and episodes. M3U imports take w
 
 Android compares the progress revision shown in title details with the one returned by the playback reservation. A mismatch releases the slot and requests a refresh. **Play from beginning** starts at zero locally. The first playing event submits zero using the reserved revision. A failed prepare preserves the resume point, and concurrent writes remain subject to the server revision check.
 
+## Live playback and connection limits
+
+Server migration 27 and Android SQLite schema 16 store [provider capacity](docs/providers.md#provider-connections) per playlist entry. Under the account lock, the server checks both the account limit and the smallest declared limit among enabled copies of the requested stream and active reservations on the same origin. Each reservation records the capacity and a digest of account and origin so a refresh cannot erase a running stream's limit. Portal references use one shared slot per account.
+
+Android owns at most two live players. The second requires a separate authorization and shares the first player's lifetime. For a common origin both entries must explicitly allow two connections. Cancellation after a grant releases it before another start. Each engine retries transient failures within its own reservation. Only the primary can switch to a saved backup. The model releases the pair and rechecks the backup ID against the current guide before starting it. A backup cannot trigger another switch.
+
+The same player and reservation survive [picture-in-picture](https://developer.android.com/develop/ui/views/picture-in-picture) on supported touch devices. [Android TV](https://developer.android.com/training/tv/get-started/multitasking) excludes entertainment playback from system PiP. An explicit background listening request starts a [media playback foreground service](https://developer.android.com/develop/background-work/services/fgs/service-types#media). While stopped, the activity detaches the view, disables video and text, and keeps checking authorization. System controls can end the session. No stream URL or account data goes into the notification.
+
 ## Episode selection and completion
 
 Server migration 26 and Android SQLite schema 15 store indexed episode coordinates per playlist membership. An origin and series identifier determine the series key. The server also includes the owner in the digest. SQLite packs the bounded coordinates into `season * 100000 + episode`. Each start reads at most one neighboring record in each direction across enabled memberships. Ties use media ID, quick imports and playlist ID. A separate episode start request checks the selected title, source and, during a switch, adjacency under the account lock or SQLite transaction. Starting a neighbor uses its latest progress. The previous reservation is released first.

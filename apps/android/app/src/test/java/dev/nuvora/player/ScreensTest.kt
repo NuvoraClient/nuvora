@@ -2079,4 +2079,54 @@ class ScreensTest {
                 root.descendants.filterIsInstance<Button>().map { it.text.toString() }.toList())
         }
     }
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun quickPhone() = checkQuick("phone")
+    @Test @Config(qualifiers="w1024dp-h768dp-land") fun quickTablet() = checkQuick("tablet")
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun quickTv() = checkQuick("tv")
+
+    private fun checkQuick(layout: String) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val design = Design(activity)
+            val manager = shadowOf(activity.packageManager)
+            manager.setSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE, false)
+            assertFalse(design.supportsLivePip())
+            manager.setSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE, true)
+            assertEquals(!design.tv, design.supportsLivePip())
+            val main = shadowOf(Looper.getMainLooper())
+            val stations = listOf("Community TV", "Public affairs", "Classical music", "Weather", "Sports")
+                .mapIndexed { i, name -> Title(i+1, name, "News", "live", 0.0, false) }
+            val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
+            var selected = 0
+            val list = QuickChannels(design, scope, R.string.quick_channels, 1, null,
+                { if (it == 0) Page(stations.take(4), 4) else Page(stations.drop(4), null, 0) },
+                { selected = it.id; true })
+            list.show()
+            main.idle()
+            val root = list.window!!.decorView as ViewGroup
+            capture(root, "quick-$layout")
+            if (design.tv) assertTrue((root.findFocus() as Button).text.startsWith("Community TV"))
+            root.button(activity.getString(R.string.next)).performClick()
+            main.idle()
+            root.button("Sports").performClick()
+            main.idle()
+            assertFalse(list.isShowing)
+            assertEquals(5, selected)
+        }
+    }
+
+    @Test fun liveBuffersResetAndRemainScopedAcrossReopen() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val context = controller.get()
+            val prefs = TrackPreferences(context)
+            prefs.save("local", TrackDefaults(buffer = LiveBuffer.QUICK))
+            prefs.save("account", TrackDefaults(buffer = LiveBuffer.STEADY))
+            assertEquals(LiveBuffer.QUICK, TrackPreferences(context).read("local").buffer)
+            assertNotNull(LiveBuffer.QUICK.loadControl())
+            assertNotNull(LiveBuffer.STEADY.loadControl())
+            prefs.save("local", TrackDefaults())
+            assertEquals(LiveBuffer.AUTO, prefs.read("local").buffer)
+            assertEquals(LiveBuffer.STEADY, prefs.read("account").buffer)
+        }
+    }
+
 }

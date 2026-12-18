@@ -17,6 +17,11 @@ internal fun playbackEngine(context: Context, title: Title?, defaults: TrackDefa
                             timing: VideoTiming = VideoTiming(defaults.video)): ExoPlayer =
     ExoPlayer.Builder(context, timing.factory(context)).apply {
         setBandwidthMeter(androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context).build())
+        if (title?.kind == "live" || title?.kind == "radio") {
+            defaults.buffer.loadControl()?.let { setLoadControl(it) }
+            setAudioAttributes(AudioAttributes.DEFAULT, true)
+            setHandleAudioBecomingNoisy(true)
+        }
         if (title?.canResume == true) {
             setSeekBackIncrementMs(defaults.rewindSeconds * 1000L)
             setSeekForwardIncrementMs(defaults.forwardSeconds * 1000L)
@@ -26,16 +31,15 @@ internal fun playbackEngine(context: Context, title: Title?, defaults: TrackDefa
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class Playback(
     private val design: Design,
-    private val state: Screen.Playing,
+    val state: Screen.Playing,
     private val model: LibraryModel,
     private val status: (Int?) -> Unit,
 ) : Player.Listener {
     private val defaults = model.trackDefaults()
     private val timing = VideoTiming(defaults.video)
-    private val engine = playbackEngine(design.context, state.title, defaults, timing)
+    val engine = playbackEngine(design.context, state.title, defaults, timing)
     private val info = PlaybackInfo()
     val view: View = if (state.title?.kind == "radio") {
-        engine.setAudioAttributes(AudioAttributes.DEFAULT, true)
         engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
         RadioView(design, state.title, engine) { model.reopen(state) }
@@ -55,9 +59,10 @@ internal class Playback(
         model.switchEpisode(state, next)
     }
 
+    var liveActions: () -> Map<Int, () -> Unit> = { emptyMap() }
     private val options = lazy {
         PlaybackOptions(design, engine, info, view as? VideoView, timing,
-            state.stream.episodes, ::switchEpisode) { model.saveVideoSettings(state, it) }
+            state.stream.episodes, ::switchEpisode, { liveActions() }) { model.saveVideoSettings(state, it) }
     }
     fun showOptions() = options.value.show()
     val speed = PlaybackSpeed.forTitle(design, engine, state)
@@ -68,9 +73,38 @@ internal class Playback(
     private var ready = false
     private var recorded = false
     private var ended = false
+    private val retries = LiveRetries()
+    var reconnecting = false
+        private set
+    private var videoTracks: TrackSelectionParameters? = null
+
+    // Background listening never needs a video decoder. Do not overwrite
+    // the viewer's selected video or caption tracks with this temporary mode.
+    fun audioOnly(enabled: Boolean) {
+        if (view !is PlayerView) return
+        if (enabled) {
+            videoTracks = engine.trackSelectionParameters
+            view.player = null
+            engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+        } else {
+            videoTracks?.let { engine.trackSelectionParameters = it }
+            videoTracks = null
+            view.player = engine
+        }
+    }
+    private val reconnect = Runnable {
+        reconnecting = false
+        if (model.screen.value === state && engine.playWhenReady) {
+            engine.seekToDefaultPosition()
+            engine.prepare()
+        }
+    }
     private val reservation = state.stream.playbackId?.let {
         ReservationListener(
             pause = engine::pause,
+            retrying = { reconnecting },
             release = { model.releasePlayback(state.stream) },
             reopen = {
                 if (state.replay != null) state.replayPosition = engine.currentPosition
@@ -128,7 +162,7 @@ internal class Playback(
 
     override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
         // Keep choices only for this title, including a new reservation after pause.
-        state.tracks = parameters
+        if (videoTracks == null) state.tracks = parameters
     }
 
     private fun save() {
@@ -139,7 +173,11 @@ internal class Playback(
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-        if (!playWhenReady) save()
+        if (!playWhenReady) {
+            reconnecting = false
+            view.removeCallbacks(reconnect)
+            save()
+        }
     }
 
     override fun onPositionDiscontinuity(
@@ -157,6 +195,7 @@ internal class Playback(
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         view.removeCallbacks(ticker)
         if (isPlaying && reservation?.closed != true) {
+            retries.playing(android.os.SystemClock.elapsedRealtime())
             if (!recorded) {
                 recorded = true
                 model.markPlayed(state)
@@ -174,6 +213,15 @@ internal class Playback(
     }
 
     override fun onPlayerError(error: PlaybackException) {
+        if (state.title?.kind == "live" && engine.playWhenReady && reservation?.closed != true) {
+            val wait = retries.retry(error.errorCode, android.os.SystemClock.elapsedRealtime())
+            if (wait != null) {
+                reconnecting = true
+                status(R.string.reconnecting)
+                view.postDelayed(reconnect, wait)
+                return
+            }
+        }
         status(R.string.failed)
         model.liveFailed(state)
     }
@@ -205,6 +253,7 @@ internal class Playback(
 
     fun release() {
         cancelCountdown()
+        view.removeCallbacks(reconnect)
         skip?.release()
         if (options.isInitialized()) options.value.dismiss()
         engine.removeAnalyticsListener(info)
@@ -228,7 +277,8 @@ internal class Playback(
 internal class ReservationListener(
     private val pause: () -> Unit,
     private val release: () -> Unit,
-    private val reopen: () -> Unit
+    private val reopen: () -> Unit,
+    private val retrying: () -> Boolean = { false }
 ) : Player.Listener {
     var closed = false
         private set
@@ -264,5 +314,7 @@ internal class ReservationListener(
         if (playbackState == Player.STATE_ENDED) finish()
     }
 
-    override fun onPlayerError(error: PlaybackException) = finish()
+    override fun onPlayerError(error: PlaybackException) {
+        if (!retrying()) finish()
+    }
 }

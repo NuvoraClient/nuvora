@@ -152,13 +152,13 @@ try {
           .query("UPDATE playbacks SET expires=now() RETURNING id")
           .then((rows) => res.writeHead(rows.length === 1 ? 204 : 500).end())
           .catch(() => res.writeHead(500).end());
-      } else if (req.url === "/fixture/playback-limit") {
+      } else if (req.url === "/fixture/playback-limit" || req.url === "/fixture/two-players") {
         void app
           .inject({
             url: `/api/users/${viewer.id}/playback-limit`,
             method: "PUT",
             headers: { cookie: admin, "x-nuvora": "1" },
-            payload: { playbackLimit: 1 },
+            payload: { playbackLimit: req.url === "/fixture/two-players" ? 2 : 1 },
           })
           .then((result) => res.writeHead(result.statusCode === 200 ? 204 : 500).end())
           .catch(() => res.writeHead(500).end());

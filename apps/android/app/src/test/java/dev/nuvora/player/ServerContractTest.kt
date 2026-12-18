@@ -1,6 +1,7 @@
 package dev.nuvora.player
 
 import android.os.Looper
+import kotlinx.coroutines.launch
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
@@ -293,6 +294,38 @@ class ServerContractTest {
         api.saveChannelLabel(numbered, null, api.channelLabel(numbered, null).copy(number = 999999))
         model.play(rows.first())
         val initial = started(0)
+        val denied = assertThrows(ServerError::class.java) {
+            kotlinx.coroutines.runBlocking { model.addChannel(initial, rows[1]) }
+        }
+        assertEquals(409, denied.status)
+        fixture("two-players")
+        // Hold Main until the second start commits, then dismiss the picker
+        // before it can create an engine. The original slot must survive.
+        val pending = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate).launch {
+            model.addChannel(initial, rows[1])
+            fail("Cancelled channel was delivered")
+        }
+        for (i in 1..100) {
+            if (slots() == 2) break
+            Thread.sleep(10)
+        }
+        assertEquals(2, slots())
+        pending.cancel()
+        for (i in 1..100) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (pending.isCompleted) break
+            Thread.sleep(10)
+        }
+        assertTrue(pending.isCompleted)
+        assertEquals(1, slots())
+        // Neither feed declares parallel connections. The same-origin guard
+        // must release the extra grant even when the account allows two.
+        assertEquals(409, assertThrows(ServerError::class.java) {
+            kotlinx.coroutines.runBlocking { model.addChannel(initial, rows[1]) }
+        }.status)
+        fixture("playback-limit")
+        assertSame(initial, model.screen.value)
+        assertEquals(1, slots())
         kotlinx.coroutines.runBlocking {
             assertEquals(rows.first().id, model.channelInfo(initial)?.id)
             fixture("legacy-guide")
@@ -629,6 +662,7 @@ class ServerContractTest {
         assertEquals(match, api.searchGuide(filtered, "news", null).items.single())
         channels = mapped.rows.single()
         val stream = api.stream(entry.id)
+        assertEquals(2, stream.connections)
         assertEquals("$origin/live/test%20user/sample%2Bpass%26key/20.m3u8", stream.url)
         api.releasePlayback(requireNotNull(stream.playbackId))
         model.testProvider(saved = channels)

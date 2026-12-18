@@ -82,3 +82,5 @@
 - Added Android audio and subtitle delays, aspect ratios, crop and zoom with per-library or account preferences and reset. Added chapter navigation and live playback, codec, network and buffer statistics.
 - Added episode ordering, playback selection checks and shared watched status to Nuvora Server.
 - Added previous and next episodes, cancellable autoplay with a saved delay, intro and credit skips, and watched status for Android movies and episodes. Refresh existing Xtream seasons to enable navigation. Connected Android requires server migration 26.
+- Added two-channel multiview, a quick channel list, picture-in-picture on supported phones and tablets, and optional background audio for live TV and radio on Android. Live playback now offers buffer presets, automatic retry and a user-selected backup channel.
+- Nuvora Server migration 27 enforces declared provider capacity across active sessions within an account. Refresh Xtream playlists or reimport [tagged lists](docs/providers.md#provider-connections) to apply the limits.

@@ -25,7 +25,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 15), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 16), LibrarySource {
     init { setWriteAheadLoggingEnabled(true) }
     override val origin: String? = null
 
@@ -61,6 +61,7 @@ internal class LocalLibrary(
         createArtwork(db)
         createArchives(db)
         createSeries(db)
+        addConnections(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -78,6 +79,11 @@ internal class LocalLibrary(
         if (oldVersion < 13) createArtwork(db)
         if (oldVersion < 14) createArchives(db)
         if (oldVersion < 15) createSeries(db)
+        if (oldVersion < 16) addConnections(db)
+    }
+
+    private fun addConnections(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE playlist_items ADD COLUMN connections INTEGER CHECK(connections BETWEEN 1 AND 999999)")
     }
 
     private fun createSeries(db: SQLiteDatabase) {
@@ -302,11 +308,11 @@ internal class LocalLibrary(
                     val logo = item.logo?.let {
                         Envelope.encrypt(secret, it.toByteArray(), "logo:$playlist:$hash".toByteArray())
                     }
-                    execSQL("INSERT OR REPLACE INTO playlist_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    execSQL("INSERT OR REPLACE INTO playlist_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         arrayOf<Any?>(playlist, id, item.title, item.kind, item.group, item.provider,
                             item.duration, logo, item.archiveDays, item.archiveZone,
                             item.series?.let { Base64.encodeToString(digest.digest(it.toByteArray()), Base64.NO_WRAP) },
-                            item.ordinal))
+                            item.ordinal, item.connections))
                 }
                 if (lastId != previous) execSQL("UPDATE media_sequence SET last_id=?", arrayOf(lastId))
                 checkActive()
@@ -1003,14 +1009,19 @@ internal class LocalLibrary(
             val bytes = Envelope.decrypt(key, it.getBlob(0), it.getString(1).toByteArray())
             String(bytes, Charsets.UTF_8) to Position(it.getDouble(2), it.getInt(3), it.getInt(4) == 1)
         }
-        if (!portalReference.matches(address)) return Stream(playbackUrl(address), position)
+        if (!portalReference.matches(address)) {
+            val cap = readableDatabase.rawQuery("""SELECT min(i.connections) FROM playlist_items i
+                JOIN playlists p ON p.id=i.playlist WHERE p.enabled=1 AND i.media=?""",
+                arrayOf(id.toString())).use { it.moveToFirst(); it.getInt(0).takeIf { n -> n > 0 } }
+            return Stream(playbackUrl(address), position, connections = cap)
+        }
         val handle = readableDatabase.rawQuery("""SELECT p.handle FROM playlists p JOIN playlist_items i
             ON i.playlist=p.id WHERE p.enabled=1 AND i.kind='live' AND i.media=? ORDER BY p.id LIMIT 1""",
             arrayOf(id.toString())).use {
             if (!it.moveToFirst()) throw PortalUnavailable()
             it.getString(0)
         }
-        return Stream(playbackUrl(resolve(handle, address)), position)
+        return Stream(playbackUrl(resolve(handle, address)), position, connections = 1, portal = true)
     }
 
     override fun favorite(id: Int, enabled: Boolean) {

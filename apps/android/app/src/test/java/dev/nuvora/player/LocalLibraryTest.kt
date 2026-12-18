@@ -468,7 +468,7 @@ class LocalLibraryTest {
         val moved = listOf(original.last(), original.first(), original[1])
         library().use { local ->
             assertEquals(original, local.playlists())
-            assertEquals(15, local.readableDatabase.version)
+            assertEquals(16, local.readableDatabase.version)
             local.reorderPlaylists(original.map { it.id }, moved.map { it.id })
         }
         library().use { local ->
@@ -1409,4 +1409,86 @@ class LocalLibraryTest {
         assertNull(store.restore())
         assertFalse(model.standalone)
     }
+
+    @Test fun connectionLimitsPersistAndRespectTheMostRestrictiveEnabledMembership() {
+        val link = "https://media.invalid/live/1"
+        val shared = "#EXTINF:-1 nuvora-connections=\"2\",Station\n$link"
+        val id = library().use { local ->
+            local.importPlaylist(shared.byteInputStream(), {}, {})
+            local.publish(PlaylistTarget("Limited"), shared.replace("\"2\"", "\"1\"").byteInputStream(), {}, {})
+            local.library(Filter("live")).items.single().id
+        }
+        library().use { local ->
+            val limited = local.stream(id)
+            assertEquals(1, limited.connections)
+            val second = Stream("https://MEDIA.invalid:443/live/2", Position(0.0, 0), connections = 2)
+            assertFalse(limited.canShareWith(second))
+            val playlist = local.playlists().single { it.name == "Limited" }
+            local.changePlaylist(playlist, playlist.name, false)
+            assertTrue(local.stream(id).canShareWith(second))
+            assertFalse(local.stream(id).canShareWith(Stream(link, Position(0.0, 0))))
+        }
+    }
+
+    @Test fun fallbackRechecksVisibilityAndCannotCycle() {
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        library().use { it.importPlaylist("https://media.invalid/live/1\nhttps://media.invalid/live/2".byteInputStream(), {}, {}) }
+        await<Screen.Welcome>(model)
+        model.openLocal()
+        val rows = await<Screen.Home>(model).shelves.recent
+        model.play(rows.first())
+        val original = await<Screen.Playing>(model)
+        model.setBackup(original, rows.last().id)
+        model.liveFailed(original)
+        val alternate = await<Screen.Playing>(model)
+        assertEquals(rows.last().id, alternate.title?.id)
+        model.setBackup(alternate, rows.first().id)
+        model.liveFailed(alternate)
+        assertEquals(R.string.failed, await<Screen.Tuning>(model).error)
+        model.play(rows.first())
+        val fresh = await<Screen.Playing>(model)
+        assertEquals(rows.last().id, model.backup(fresh))
+        library().use { it.hideChannel(rows.last().id) }
+        model.liveFailed(fresh)
+        for (attempt in 1..100) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if ((model.screen.value as? Screen.Tuning)?.error == R.string.failed) break
+            Thread.sleep(5)
+        }
+        assertEquals(R.string.failed, (model.screen.value as? Screen.Tuning)?.error)
+        model.exitLocal()
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun pictureInPictureCallbacksRetainThePlayerAndHideControlsUntilExpansion() {
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        library().use { it.importPlaylist("https://media.invalid/live/1".byteInputStream(), {}, {}) }
+        Robolectric.buildActivity(MainActivity::class.java).create().use { controller ->
+            val activity = controller.get()
+            ViewModelProvider(activity, viewModelFactory { initializer { model } })[LibraryModel::class.java]
+            controller.start().resume().visible()
+            val root = activity.findViewById<ViewGroup>(android.R.id.content)
+            await<Screen.Welcome>(model)
+            model.openLocal()
+            model.play(await<Screen.Home>(model).shelves.recent.first())
+            val playing = await<Screen.Playing>(model)
+            val view = root.descendants.filterIsInstance<androidx.media3.ui.PlayerView>().single()
+            val engine = requireNotNull(view.player)
+            val header = root.descendants.filterIsInstance<Button>().first { it.text == "Tracks" }
+            controller.pause()
+            activity.onPictureInPictureModeChanged(true, activity.resources.configuration)
+            assertFalse(view.useController)
+            assertFalse(header.isShown)
+            assertSame(engine, view.player)
+            assertSame(playing, model.screen.value)
+            activity.onPictureInPictureModeChanged(false, activity.resources.configuration)
+            controller.resume()
+            assertTrue(view.useController)
+            assertTrue(header.isShown)
+            assertSame(engine, view.player)
+            controller.pause().stop()
+            assertNull(view.player)
+        }
+    }
+
 }

@@ -53,7 +53,7 @@ class TvSmoke : Instrumentation() {
         val deadline = SystemClock.elapsedRealtime() + 15000
         while (!ui(condition)) {
             val problem = model.screen.value as? Screen.Problem
-            if (problem != null) {
+            if (problem != null && problem.message != R.string.playback_expired) {
                 results.appendLine(activity.getString(problem.message))
                 error("Unexpected problem screen")
             }
@@ -141,6 +141,7 @@ class TvSmoke : Instrumentation() {
                 val restore = phase.endsWith("-restore")
                 videos(origin, "Playback options", { controls(restore) }, "chapters.mp4")
             }
+            "advanced" -> advanced(origin)
             "series" -> series(origin)
             "speed" -> videos(origin, "Playback speed", ::speed)
             "seek-defaults" -> editDefaults(reset = false, seek = true)
@@ -300,6 +301,152 @@ class TvSmoke : Instrumentation() {
         // A 150% cue has a 29px em at 360p. Its glyphs should exceed the
         // regular-size text height while staying within one line.
         check(lines in 17..32)
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun advanced(origin: String) {
+        val api = if (model.standalone) null else Connect(requireNotNull(SessionStore(targetContext).restore()))
+        fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == "Multiview" }
+        fun panel() = android.view.inspector.WindowInspector.getGlobalWindowViews()
+            .filterIsInstance<ViewGroup>().singleOrNull { it.hasWindowFocus() && it !== root }
+        fun press(name: String) {
+            await(name) {
+                panel()?.descendants?.filterIsInstance<Button>()?.firstOrNull {
+                    it.isEnabled && it.text == name
+                }?.requestFocus() == true
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+        }
+        fun options(label: Int) {
+            await("options available") {
+                activity.hasWindowFocus() && root.descendants.filterIsInstance<Button>().singleOrNull {
+                    it.contentDescription == activity.getString(R.string.player_options)
+                }?.requestFocus() == true
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            press(activity.getString(label))
+        }
+        fun slots(count: Int) {
+            if (api == null) return
+            step = "checking $count slots"
+            val deadline = SystemClock.elapsedRealtime() + 5000
+            while (api.devices().single { it.current }.activePlaybacks != count) {
+                check(SystemClock.elapsedRealtime() < deadline)
+                SystemClock.sleep(100)
+            }
+            results.appendLine("Confirmed $count slots")
+        }
+        fun players() = root.descendants.filterIsInstance<PlayerView>().mapNotNull { it.player as? ExoPlayer }.toList()
+        val file = listOf("North","South","Offline","Restricted").joinToString("\n") {
+            val cap = if (it == "Restricted") 1 else 2
+            "#EXTINF:-1 nuvora-connections=\"$cap\",$it\n$origin/multi/$it.m3u8"
+        }
+        ui { model.publishPlaylist(PlaylistTarget("Multiview"), file = { file.byteInputStream() }) }
+        await("multiview playlist ready") { source()?.entries == 4 }
+        ui { model.openPlaylist(requireNotNull(source())) }
+        await("channels") { model.screen.value is Screen.Library }
+        val items = (model.screen.value as Screen.Library).page.items.associateBy { it.title }
+        ui { model.play(items.getValue("North")) }
+        await("network loss triggers bounded reconnect") {
+            root.descendants.filterIsInstance<TextView>().any { it.isShown && it.text == activity.getString(R.string.reconnecting) }
+        }
+        downloadPlaylist("$origin/recover") { it.read() }
+        frames("stream recovered")
+        val first = ui { engine!! }
+        options(R.string.multiview)
+        press("Restricted")
+        await("provider limit, first stays active") {
+            first.isPlaying && panel()?.descendants?.filterIsInstance<TextView>()?.any {
+                it.text == activity.getString(R.string.multiview_limit)
+            } == true
+        }
+        slots(1)
+        key(KeyEvent.KEYCODE_BACK)
+        fun pair() {
+            options(R.string.multiview)
+            press("South")
+            await("two HLS decoders advancing") {
+                val pair = players()
+                pair.size == 2 && pair.first() === first && pair.all { player ->
+                    player.isPlaying && (player.videoDecoderCounters?.renderedOutputBufferCount ?: 0) >= 24
+                }
+            }
+            slots(2)
+        }
+        pair()
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("audio switched") { players().map { it.volume } == listOf(0f,1f) }
+        key(KeyEvent.KEYCODE_BACK)
+        await("Back keeps the primary") { players() == listOf(first) && first.volume == 1f && first.isPlaying }
+        slots(1)
+        pair()
+        ui { model.verifySession() }
+        SystemClock.sleep(500)
+        slots(2)
+        ui { root.descendants.filterIsInstance<Button>().single { it.text == activity.getString(R.string.back) }.performClick() }
+        await("both players detached") { model.screen.value is Screen.Library && players().isEmpty() }
+        slots(0)
+
+        ui { model.play(items.getValue("North")) }
+        frames("primary restarted")
+        options(R.string.multiview)
+        press("Offline")
+        await("unavailable secondary releases only its slot") {
+            players().singleOrNull()?.isPlaying == true && root.descendants.filterIsInstance<TextView>().any {
+                it.isShown && it.text == activity.getString(R.string.multiview_error)
+            }
+        }
+        slots(1)
+        key(KeyEvent.KEYCODE_BACK)
+        options(R.string.quick_channels)
+        press("South")
+        await("quick tuned") { model.liveTitle?.title == "South" }
+        frames("second channel playing")
+        val original = ui { engine!! }
+        options(R.string.background_listen)
+        val before = ui { original.currentPosition }
+        background {
+            await("background audio advanced on the same player") {
+                original.isPlaying && original.currentPosition > before + 1300 && original.audioFormat != null &&
+                    !original.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+            }
+            slots(1)
+        }
+        await("video reattached without a new stream") {
+            engine === original && original.isPlaying && original.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+        }
+        options(R.string.background_disable)
+        key(KeyEvent.KEYCODE_BACK)
+        await("left audio") { model.screen.value is Screen.Library }
+        slots(0)
+        ui { model.play(items.getValue("Offline")) }
+        await("unavailable stream") { model.liveTitle?.title == "Offline" && engine != null }
+        options(R.string.backup_choose)
+        press("North")
+        await("backup saved") { (model.screen.value as? Screen.Playing)?.let { model.backup(it) } == items.getValue("North").id }
+        await("failed feed replaced") { model.liveTitle?.title == "North" }
+        frames("backup decoded")
+        slots(1)
+        if (api != null) {
+            val stream = ui { engine!! }
+            val slot = api.devices().single { it.current }
+            options(R.string.background_listen)
+            background {
+                // The normal periodic check must also apply while the activity is stopped.
+                api.changeDevice(slot, DeviceAction.STOP)
+                await("background stop honored") {
+                    (model.screen.value as? Screen.Problem)?.message == R.string.playback_expired && !stream.isPlaying
+                }
+            }
+            slots(0)
+            ui { model.reload() }
+        } else key(KeyEvent.KEYCODE_BACK)
+        await("channel list restored") { model.screen.value is Screen.Library }
+        key(KeyEvent.KEYCODE_BACK)
+        await("playlist restored") { source() != null }
+        ui { model.changePlaylist(requireNotNull(source()), null, false) }
+        await("playlist removed") { model.screen.value is Screen.Playlists && source() == null }
     }
 
     private fun videos(origin: String, name: String, test: () -> Unit, movie: String = "tracks.mp4") {
@@ -2081,6 +2228,7 @@ class TvSmoke : Instrumentation() {
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
                 "local-controls", "connected-controls", "local-controls-restore", "connected-controls-restore",
                 "local-seek-defaults", "connected-seek-defaults", "local-seek", "connected-seek",
+                "local-advanced", "connected-advanced",
                 "local-series", "connected-series",
                 "local-speed", "connected-speed", "local-track-defaults", "connected-track-defaults",
                 "local-tracks", "connected-tracks", "local-radio", "connected-radio",

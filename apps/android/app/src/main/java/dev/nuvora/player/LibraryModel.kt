@@ -3,6 +3,7 @@ package dev.nuvora.player
 import android.app.Application
 import android.os.SystemClock
 import android.widget.Toast
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.TrackSelectionParameters
@@ -10,16 +11,16 @@ import java.io.InputStream
 import javax.crypto.SecretKey
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 sealed interface Screen {
@@ -104,6 +105,7 @@ sealed interface Screen {
         internal var subtitle: ExternalSubtitle? = null
         internal var speed = 1f
         internal var finished = false
+        internal var backupAttempt = false
     }
 }
 
@@ -154,6 +156,7 @@ class LibraryModel @JvmOverloads constructor(
     val standalone get() = source is LocalLibrary
     private var progress: ProgressWriter? = null
     private var activeStream: Stream? = null
+    private var secondStream: Stream? = null
     private val opening = Mutex()
     private var channels = LiveChannels()
     private var lookupChannel: Job? = null
@@ -205,6 +208,7 @@ class LibraryModel @JvmOverloads constructor(
         channels = LiveChannels()
         permissionRequest = null
         activeStream = null
+        secondStream = null
         provider = null
         scopedList = null
         timeline = null
@@ -350,6 +354,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     override fun onCleared() {
+        activeStream?.let(::releasePlayback)
         closeLocal()
         super.onCleared()
     }
@@ -1526,12 +1531,19 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun releasePlayback(stream: Stream) {
-        if (activeStream !== stream) return
-        activeStream = null
+        when (stream) {
+            activeStream -> {
+                secondStream?.let(::releasePlayback)
+                activeStream = null
+            }
+            secondStream -> secondStream = null
+            else -> return
+        }
         val api = client ?: return
         val id = stream.playbackId ?: return
-        // Queue before the next start. Lost releases expire on the server.
-        viewModelScope.launch(io) { runCatching { api.releasePlayback(id) } }
+        // Queue before the next start and let teardown finish even when the
+        // activity closes and viewModelScope is cancelled. Lost releases expire.
+        io.dispatch(EmptyCoroutineContext) { runCatching { api.releasePlayback(id) } }
     }
 
     internal fun cancelChannelLookup() {
@@ -1655,6 +1667,48 @@ class LibraryModel @JvmOverloads constructor(
         android.widget.Toast.makeText(getApplication(), message, android.widget.Toast.LENGTH_SHORT).show()
     }
 
+    private fun backupKey(id: Int): String? {
+        val scope = if (standalone) "local" else client?.accountScope ?: return null
+        return "backup:$scope:$id"
+    }
+
+    private val backups = application.getSharedPreferences("live-backups", android.content.Context.MODE_PRIVATE)
+
+    internal fun backup(playing: Screen.Playing): Int? {
+        val key = backupKey(playing.title?.id ?: return null) ?: return null
+        return backups.getInt(key, 0).takeIf { it > 0 }
+    }
+
+    internal fun setBackup(playing: Screen.Playing, id: Int?) {
+        if (state.value !== playing || playing.title?.kind != "live" || playing.title.id == id) return
+        val key = backupKey(playing.title.id) ?: return
+        backups.edit {
+            if (id == null) remove(key) else putInt(key, id)
+        }
+    }
+
+    internal suspend fun addChannel(playing: Screen.Playing, item: Title): Stream? {
+        val api = source ?: return null
+        if (state.value !== playing || playing.title?.kind != "live" || item.kind != "live" ||
+            playing.title.id == item.id || activeStream !== playing.stream || secondStream != null) return null
+        val scope = liveScope().copy(start = System.currentTimeMillis() / 1000)
+        val stream = try {
+            openStream(api, item, scope, null, null, null, playing.stream)?.first ?: return null
+        } catch (e: Exception) {
+            if (state.value === playing && (e is SessionStorageError || e is ServerError && e.status == 401)) handle(e)
+            throw e
+        }
+        if (state.value !== playing || activeStream !== playing.stream || secondStream != null ||
+            !playing.stream.canShareWith(stream)) {
+            if (api is Connect) stream.playbackId?.let { id ->
+                withContext(NonCancellable + io) { runCatching { api.releasePlayback(id) } }
+            }
+            throw ServerError(409)
+        }
+        secondStream = stream
+        return stream
+    }
+
     internal fun liveFailed(playing: Screen.Playing) {
         val title = playing.title ?: return
         if (state.value !== playing) return
@@ -1667,14 +1721,33 @@ class LibraryModel @JvmOverloads constructor(
         }
         if (title.kind != "live") return
         releasePlayback(playing.stream)
-        state.value = Screen.Tuning(title, R.string.failed)
+        val backup = backup(playing)
+        if (playing.backupAttempt || backup == null || backup == title.id) {
+            state.value = Screen.Tuning(title, R.string.failed)
+            return
+        }
+        cancelChannelLookup()
+        val api = source ?: return
+        val scope = liveScope().copy(start = System.currentTimeMillis() / 1000)
+        runAction(Screen.Tuning(title)) {
+            val (stream, alternate) = try {
+                openStream(api, title.copy(id = backup), scope, null, null, null)
+            } catch (e: ServerError) {
+                if (e.status == 409) return@runAction Screen.Tuning(title, R.string.playback_limit)
+                throw e
+            } ?: return@runAction Screen.Tuning(title, R.string.failed)
+            activeStream = stream
+            Toast.makeText(getApplication(), getApplication<Application>().getString(
+                R.string.backup_start, alternate.title), Toast.LENGTH_SHORT).show()
+            Screen.Playing(stream, alternate).also { it.backupAttempt = true }
+        }
     }
 
     // Cancellation can arrive after the server granted a slot but before dispatch
     // back to Main. Finish releasing that slot before another start can run.
     private suspend fun openStream(api: LibrarySource, item: Title,
                                    scope: GuideRequest?, replay: Replay?,
-                                   playlist: Int?, from: EpisodeStep?): Pair<Stream, Title>? = opening.withLock {
+                                   playlist: Int?, from: EpisodeStep?, primary: Stream? = null): Pair<Stream, Title>? = opening.withLock {
         var acquired: Stream? = null
         try {
             withContext(io) {
@@ -1695,6 +1768,7 @@ class LibraryModel @JvmOverloads constructor(
                         revision = stream.position.revision, watched = stream.position.watched)
                 }
                 api.stream(selected.id) { handle, reference ->
+                    if (primary?.portal == true) throw ServerError(409)
                     val storage = links(api, api.me())
                     try {
                         storage.resolve(handle, reference)
@@ -1807,6 +1881,7 @@ class LibraryModel @JvmOverloads constructor(
             Screen.Playing(stream, selected, restart, replay, resume?.replayPosition ?: 0, resume?.tracks).also {
                 it.subtitle = external
                 it.speed = resume?.speed ?: 1f
+                it.backupAttempt = resume?.backupAttempt == true
             }
         }
     }
@@ -1869,6 +1944,7 @@ class LibraryModel @JvmOverloads constructor(
             visible !is Screen.PlaylistOrder && visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream
         val playbackId = stream?.playbackId
+        val extra = secondStream
         checking = true
         viewModelScope.launch {
             try {
@@ -1879,6 +1955,13 @@ class LibraryModel @JvmOverloads constructor(
                 }
                 if (playbackId != null) {
                     withContext(io) { api.renewPlayback(playbackId) }
+                    if (extra != null && secondStream === extra) {
+                        try {
+                            withContext(io) { extra.playbackId?.let(api::renewPlayback) }
+                        } catch (failure: Exception) {
+                            if (secondStream === extra || failure is CancellationException) throw failure
+                        }
+                    }
                     return@launch
                 }
                 val current = withContext(io) { api.me() }

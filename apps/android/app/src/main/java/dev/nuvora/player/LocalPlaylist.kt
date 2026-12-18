@@ -8,7 +8,7 @@ internal class LocalEntry(
     val url: String, val title: String, val group: String, val provider: String,
     val kind: String, val duration: Int?, val logo: String? = null,
     val archiveDays: Int? = null, val archiveZone: String? = null,
-    val series: String? = null, val ordinal: Int? = null
+    val series: String? = null, val ordinal: Int? = null, val connections: Int? = null
 )
 
 internal class InvalidPlaylist : Exception()
@@ -18,6 +18,7 @@ private val attributes = Regex("""(?:^|\s)([\w-]+)="([^"]*)"""")
 private val seconds = Regex("""\d+(?:\.\d+)?""")
 private val seriesId = Regex("[a-zA-Z0-9._-]{1,128}")
 private val seasonNumber = Regex("[0-9]{1,4}")
+private val connectionCount = Regex("[1-9][0-9]{0,5}")
 private val episodeNumber = Regex("[0-9]{1,5}")
 private val mediaRoute = Regex("/(series|live|movie)/", RegexOption.IGNORE_CASE)
 private val movie = Regex("""\.(mp4|mkv|webm|mov|avi)$""", RegexOption.IGNORE_CASE)
@@ -70,7 +71,8 @@ private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
     }?.let { uri.host.lowercase() + ":" + (if (uri.port < 0) 443 else uri.port) + "/" + it }
     val ordinal = if (series != null) requireNotNull(season) * 100000 + requireNotNull(episode) else null
     return LocalEntry(url, title.take(512), category.take(256), provider.take(256), if (series != null) "episode" else kind, runtime,
-        if (kind == "live") logoLink(tags["tvg-logo"]) else null, days.takeIf { zone != null }, zone, series, ordinal)
+        if (kind == "live") logoLink(tags["tvg-logo"]) else null, days.takeIf { zone != null }, zone, series, ordinal,
+        tags["nuvora-connections"]?.takeIf { it.matches(connectionCount) }?.toInt())
 }
 
 // Bound lines before decoding so even a file without newlines stays bounded.
