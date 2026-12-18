@@ -486,11 +486,15 @@ Passed 64 repository tests, 166 Android JVM tests and the separate HTTPS contrac
 
 All four phases of `npm run test:tv -- seek` passed on the Shield in standalone and connected modes. After a process restart, injected D-pad and media keys verified 10 seconds back and 30 seconds forward. Both movies and episodes resumed at the selected 20-second position, including through connected reauthorization. Rewind stopped at zero. The last jump targeted 44,999 ms of a 45,000 ms clip, reached the end and cleared progress. Verified reset and removal of the temporary APK and forwarding rule. Physical phones and tablets, dedicated remote buttons, audible output, real provider streams and external caption synchronization remain unverified.
 
+## Phase 7 · Touch seeking
+
+Android movies and episodes now accept double taps on the video background. The debug build and eight focused Robolectric tests passed, including button dispatch, single taps, cancellation, touch exploration, unavailable commands and paused command delivery. Physical touch devices remain unverified.
+
 ## Resume here
 
 The next task falls under [Goal 1 · Advanced playback controls](docs/goals.md#goal-1--advanced-playback-controls) in Phase 7. The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Add double-tap seeking for Android movies and episodes on touch devices. Reuse the saved intervals. Preserve single-tap controls, accessibility and D-pad behavior. Test taps over controls, paused playback, position bounds and streams that cannot seek in both modes.
+1. Continue Goal 1 with audio and subtitle timing, picture adjustments, chapter navigation and diagnostics.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

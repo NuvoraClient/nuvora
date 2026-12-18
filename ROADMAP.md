@@ -63,4 +63,4 @@ Android movies and episodes now offer 0.25× to 2× playback. The focused Shield
 
 Android playback defaults now include independent rewind and fast-forward intervals for movies and episodes. The focused seek suite covers process restart, D-pad controls, position bounds, paused seeking and resume in both modes.
 
-Next, add double-tap seeking to Android movies and episodes on touch devices. Reuse the saved intervals. Preserve single-tap player controls, accessibility and TV navigation.
+Movies and episodes on touch devices now support double-tap seeking with saved intervals. Physical phone and tablet checks remain open.

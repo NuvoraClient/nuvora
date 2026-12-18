@@ -120,6 +120,8 @@ From **Home**, select **On device** or your account name, then **Playback defaul
 
 Tap the video or use the TV remote to show the player controls. The arrows beside Play show how many seconds each press skips. You can also use remote rewind and fast-forward keys when Android forwards them. If you seek while paused, press Play to continue from the new position. Connected playback needs a fresh reservation on resume.
 
+On phones and tablets, double-tap the left half of the video to rewind or the right half to fast-forward by those same intervals. A single tap toggles the controls. When touch exploration is active, use the accessible player buttons instead.
+
 The player disables unavailable actions on streams that cannot seek. These settings stay on the device, separately for the local library and each connected account. Live TV, radio, catch-up and direct links keep their existing controls.
 
 ### Change playback speed on Android
