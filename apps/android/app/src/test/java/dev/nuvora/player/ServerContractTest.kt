@@ -32,6 +32,106 @@ import org.junit.Test
 @Config(sdk = [34])
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class ServerContractTest {
+    @Test fun cloudProvidersVerifyIdentityRotateAndResolveOnlyAvailableFiles() {
+        val origin = System.getenv("NUVORA_FIXTURE_ORIGIN").orEmpty()
+        assumeTrue(origin.isNotEmpty())
+        withFixtureCertificate {
+            val app = RuntimeEnvironment.getApplication()
+            val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+            val model = LibraryModel(app, SessionStore(app, key), localKey = { key },
+                cloudKey = { key }, cloudEndpoint = { origin })
+            await<Screen.Welcome>(model)
+            model.openLocal()
+            await<Screen.Home>(model)
+            model.openDebrid()
+            fun browser() = await<Screen.Debrid>(model) { !it.loading }.browser
+            assertTrue(browser().accounts.isEmpty())
+            for (service in DebridService.entries) {
+                val actions = model.debrid
+                actions.begin(service)
+                assertEquals(service, browser().linking)
+                if (service == DebridService.REAL) {
+                    assertEquals("NUVORA", browser().code!!.display)
+                    actions.link()
+                    assertEquals(R.string.cloud_pending, browser().notice)
+                    shadowOf(Looper.getMainLooper()).idleFor(6, java.util.concurrent.TimeUnit.SECONDS)
+                } else {
+                    actions.link("expired")
+                    assertEquals(R.string.cloud_denied, browser().notice)
+                    actions.link("redirect")
+                    assertEquals(R.string.cloud_unavailable, browser().notice)
+                }
+                actions.link("fixture+key")
+                val profile = requireNotNull(browser().account)
+                assertEquals(1893456000L, profile.until)
+                actions.browse(profile)
+                val folder = browser().directory!!.page.items.single()
+                actions.browse(profile, folder)
+                val file = browser().directory!!.page.items.single()
+                assertTrue(file.name.endsWith("Aurora.mp4"))
+                model.selectCloud(profile, file, 0)
+                assertEquals(0L, browser().progress)
+                model.playCloud()
+                assertEquals("$origin/movie.mp4", await<Screen.Playing>(model).stream.url)
+                model.checkpoint(12345)
+                model.reload()
+                assertEquals(12345L, browser().progress)
+                model.playCloud()
+                assertEquals(12.345, await<Screen.Playing>(model).stream.position.seconds, 0.001)
+                model.reload()
+                browser()
+                repeat(4) { model.debridBack() }
+                assertNull(browser().account)
+            }
+            model.debrid.begin(DebridService.ALL)
+            model.debrid.link("missing")
+            val missing = requireNotNull(browser().account)
+            model.debrid.edit(CloudEdit.UP)
+            assertEquals(missing, browser().accounts[3])
+            model.debridBack()
+            model.debrid.combined()
+            val sections = requireNotNull(browser().sections)
+            assertEquals(R.string.cloud_unavailable, sections[3].error)
+            assertEquals("Aurora", sections.last().items.single().name)
+            model.debridBack()
+            model.debridBack()
+            await<Screen.Home>(model)
+            model.exitLocal()
+            await<Screen.Welcome>(model)
+            kotlinx.coroutines.runBlocking {
+                for (service in DebridService.entries) {
+                    val transport = DebridTransport { origin }
+                    fun api(key: String) = DebridApi(service, CloudToken(key), transport)
+                    if (service == DebridService.PREMIUMIZE) {
+                        val item = api("unsafe").page("north", 0).items.single()
+                        assertTrue(runCatching { api("unsafe").resolve(item) }.isFailure)
+                    }
+                    if (service == DebridService.ALL || service == DebridService.PREMIUMIZE)
+                        assertEquals(R.string.cloud_denied, (runCatching { api("bad").profile() }.exceptionOrNull() as CloudFailure).notice)
+                    if (service == DebridService.TORBOX) for (category in listOf("webdl", "usenet")) {
+                        val provider = api(category)
+                        val directory = provider.page(null, 0).items.single()
+                        val selected = provider.page(directory.id, 0).items.single()
+                        assertEquals("$origin/movie.mp4", provider.resolve(selected))
+                    }
+                    val token = if (service == DebridService.PREMIUMIZE) "busy" else "limited"
+                    repeat(2) {
+                        val failure = runCatching { api(token).profile() }.exceptionOrNull()
+                        assertEquals(R.string.cloud_limited, (failure as CloudFailure).notice)
+                    }
+                    val expired = runCatching { api("expired").profile() }.exceptionOrNull()
+                    assertEquals(R.string.cloud_denied, (expired as CloudFailure).notice)
+                    val other = api(if (service == DebridService.REAL) "rotated" else "fixture+key")
+                    assertEquals(service, other.profile().service)
+                    val folder = other.page(null, 0).items.single()
+                    val file = other.page(folder.id, 0).items.single()
+                    assertTrue(runCatching { other.resolve(file.copy(id = "gone")) }.isFailure)
+                    assertTrue(runCatching { other.resolve(file.copy(name = "changed.mp4")) }.isFailure)
+                }
+            }
+        }
+    }
+
     @Test fun addonFailureLeavesOtherCatalogsAndPlaybackAvailable() {
         val origin = System.getenv("NUVORA_FIXTURE_ORIGIN").orEmpty()
         assumeTrue(origin.isNotEmpty())
@@ -994,7 +1094,8 @@ class ServerContractTest {
             val app = RuntimeEnvironment.getApplication()
             val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
             val store = SessionStore(app, key)
-            val model = LibraryModel(app, store, playlistKey = { key }, addonKey = { key })
+            val model = LibraryModel(app, store, playlistKey = { key }, addonKey = { key },
+                cloudKey = { key }, cloudEndpoint = { origin })
             await<Screen.Welcome>(model)
             val standaloneTracks = TrackDefaults("fr", TrackDefaults.OFF,
                 SubtitleAppearance(SubtitleSize.NORMAL, SubtitleStyle.OUTLINE), rewindSeconds = 20, forwardSeconds = 60,
@@ -1029,6 +1130,32 @@ class ServerContractTest {
             model.confirmPair(await<Screen.ConfirmPair>(model))
             val pairedHome = await<Screen.Home>(model)
             assertNull(pairedHome.shelves.featured)
+            val cloudStore = DebridStore(app) { key }
+            val personal = CloudProfile(DebridService.PREMIUMIZE, "local-only", "Local", "Premium", null)
+            cloudStore.link("local", personal, CloudToken("local-secret"))
+            model.openDebrid()
+            fun cloud() = await<Screen.Debrid>(model) { !it.loading }.browser
+            assertTrue(cloud().accounts.isEmpty())
+            model.debrid.begin(DebridService.PREMIUMIZE)
+            model.debrid.link("fixture+key")
+            val profile = requireNotNull(cloud().account)
+            val cloudScope = requireNotNull(model.recordingScope())
+            assertEquals(listOf(profile), cloudStore.profiles(cloudScope))
+            assertEquals(listOf(personal), cloudStore.profiles("local"))
+            model.debrid.browse(profile)
+            model.debrid.browse(profile, cloud().directory!!.page.items.single())
+            val file = cloud().directory!!.page.items.single()
+            model.selectCloud(profile, file, 0)
+            assertEquals(0L, cloud().progress)
+            model.playCloud()
+            val cloudStream = await<Screen.Playing>(model).stream
+            assertNotNull(cloudStream.playbackId)
+            model.checkpoint(6200)
+            model.reload()
+            assertEquals(6200L, cloud().progress)
+            assertEquals(0L, cloudStore.positions.position(profile.positionKey("local", file)))
+            repeat(5) { model.debridBack() }
+            await<Screen.Home>(model)
             fixture("addons-required")
             model.openAddons()
             fun addons() = await<Screen.Addons>(model) { !it.loading }.browser

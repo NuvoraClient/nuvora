@@ -580,11 +580,21 @@ Both phases of `npm run test:tv -- addons` passed on the Android 11 Shield. With
 
 Production publishers, physical phones, tablets, remote buttons and audible playback remain unverified. Follow the [compatibility guide](docs/providers.md#android-addon-compatibility) for the supported HTTPS subset.
 
+## Goal 8 · Debrid integrations
+
+Both Android libraries now support [debrid accounts](README.md#watch-debrid-cloud-files-on-android). Real-Debrid uses device approval and token renewal. AllDebrid, Premiumize and TorBox use personal API keys. The encrypted device registry separates local and connected accounts. Users can inspect plans and expiry, check access, change priority, disable or remove an account, browse cloud files and resume playback. Connected players use existing server and Dashboard playback limits. No migration is required.
+
+Passed 70 repository tests, 231 regular Android JVM tests, four separate HTTPS contracts and one opt-in AllDebrid public demo check. The debug APK built and lint reported zero errors and five existing warnings. The unrelated Xtream benchmark and six personal media server checks were skipped. Inspected simulated phone, tablet and TV layouts. The contracts covered expired credentials, rate limits, redirects, file changes, missing sources, priority, token rotation, account isolation and separate progress. The AllDebrid demo returned account details, a ready library and file metadata.
+
+Both phases of `npm run test:tv -- debrid` passed on the Android 11 Shield. All four adapters played synthetic H.264 MP4 through loopback provider fixtures. Injected D-pad and media keys exercised navigation, pause, connected reauthorization, resume, focus restoration and combined browsing. The server verified slot cleanup. Confirmed removal of the temporary APK and reverse port. The regular installation was unchanged.
+
+Live credentials and authorized playback still need verification for all four providers. Use the [provider checklist](docs/platforms.md#android-debrid-checks) on a personal test account, then check physical phones, tablets, remote buttons and audible playback.
+
 ## Resume here
 
-The next development task falls under [Goal 8 · Debrid integrations](docs/goals.md#goal-8--debrid-integrations). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
+The next development task falls under [Goal 9 · Local and network media](docs/goals.md#goal-9--local-and-network-media). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Check the documented APIs for Real-Debrid, AllDebrid, Premiumize and TorBox. Begin with scoped account linking, encrypted storage, status and expiry, using disposable HTTPS fixtures for denial, rate limits and account isolation. Track live credentials separately.
+1. Begin Goal 9 with Android local and USB folder selection, persisted access, rescanning, stable file identity and revoked access. Continue with SMB and WebDAV. Keep live debrid checks separate until authorized accounts are available.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

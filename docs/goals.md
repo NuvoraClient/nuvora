@@ -120,6 +120,8 @@ See [Android setup](../README.md#use-nuvora-addons-on-android), [protocol covera
 
 **Verify** expired credentials, rate limits, unavailable sources and account isolation. Record any services that still need live credentials.
 
+See [Android setup](../README.md#watch-debrid-cloud-files-on-android), [provider coverage](providers.md#android-debrid-services) and [verification results](platforms.md#android-debrid-checks).
+
 ## Goal 9 · Local and network media
 
 - Browse local and USB storage, SMB shares and WebDAV. Manage folders, permissions and authentication.

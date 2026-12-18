@@ -157,6 +157,7 @@ internal class Playback(
         val subtitle = state.subtitle
         val remote = state.stream.external
         val transport = remote?.server?.transport ?: state.stream.addon?.let { ServerTransport(it.origin, emptyMap()) }
+            ?: state.stream.cloud?.let { ServerTransport(providerOrigin(state.stream.url), emptyMap()) }
         if (transport != null) {
             val data = androidx.media3.datasource.DataSource.Factory { ServerDataSource(transport) }
             val factory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(data)

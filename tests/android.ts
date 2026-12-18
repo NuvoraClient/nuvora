@@ -11,6 +11,7 @@ import { token } from "../server/security.ts";
 import { addonFixture } from "./addon-fixture.ts";
 import { sdkFixture } from "./addon-sdk.ts";
 import { androidTLS } from "./android-tls.ts";
+import { debridFixture } from "./debrid-fixture.ts";
 import { mediaServerFixture } from "./media-server-fixture.ts";
 import { portalFixture } from "./portal-fixture.ts";
 import { catalogFixture } from "./xtream-benchmark.ts";
@@ -93,6 +94,7 @@ try {
       }
       if (sdk?.(req, res)) return;
       if (addonFixture(req, res)) return;
+      if (debridFixture(req, res)) return;
       if (personal(req, res)) return;
       if (benchmark && catalogFixture(req, res, channels)) return;
       if (portalFixture(req, res) || xtreamFixture(req, res)) return;

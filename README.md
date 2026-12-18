@@ -22,6 +22,19 @@ Choose **Open local library → Import M3U → Choose file** while signed out. S
 
 No server account is required. Search by title or group, open a card to favorite it, or use **History** to find previously played titles. Choose **On device** to change the theme, import more titles, clear history and resume points, or exit. Reopening the local library restores your data. Quick imports go into **Imported files**.
 
+### Watch debrid cloud files on Android
+
+From **Home**, open **On device** or your account name, then **Debrid accounts → Link account**. Use only your own accounts and files you have permission to play.
+
+- For **Real-Debrid**, visit [real-debrid.com/device](https://real-debrid.com/device) on another device. Enter the displayed code, approve access and choose **Check approval** on Android. If the code expires, go back and start again.
+- For **AllDebrid**, **Premiumize** and **TorBox**, enter your personal API key from the provider’s account settings. Android masks the key and checks the account before saving it. Keep the key private.
+
+Open a linked account to review the plan and expiry, **Test connection** or **Browse cloud**. Choose a folder, a file, then **Play now**. On a return visit choose **Resume** or **Play from beginning**. If a link expires, go back and play the file again to request a fresh link. If access is denied, check your subscription and link the same account again to replace its credentials.
+
+**Browse all** previews each enabled account in priority order. Use **Move up**, **Move down** or **Disable** on an account to change these results. **Remove** forgets its credentials and resume positions on this device. Other accounts, provider files and subscriptions stay intact.
+
+Each library can link up to 12 accounts. Connected playback uses the same server limit as personal media servers. See [supported libraries](docs/providers.md#android-debrid-services) and [shared-device precautions](SECURITY.md#debrid-accounts).
+
 ### Use Nuvora Addons on Android
 
 From **Home**, open **On device** or your account name, then **Nuvora Addons**. Connected libraries require Nuvora Server migration 29.

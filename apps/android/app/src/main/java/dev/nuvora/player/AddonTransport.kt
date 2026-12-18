@@ -1,7 +1,5 @@
 package dev.nuvora.player
 
-import android.util.JsonReader
-import android.util.JsonToken
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URI
@@ -9,18 +7,11 @@ import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import org.json.JSONArray
 import org.json.JSONObject
 
 internal class AddonFailure(val messageId: Int) : IOException()
 
-internal fun addonOrigin(address: String): String {
-    val uri = URI(address)
-    require(address.length <= 16384 && uri.scheme == "https" && uri.rawFragment == null &&
-        uri.rawUserInfo == null && uri.host != null && !uri.host.endsWith('.') &&
-        uri.port in -1..65535 && uri.port != 0 && uri.rawAuthority.length <= 504)
-    return mediaOrigin("https://${uri.rawAuthority}")
-}
+internal fun addonOrigin(address: String) = providerOrigin(address)
 
 internal fun addonAddress(address: String): String {
     val uri = URI(address)
@@ -29,42 +20,7 @@ internal fun addonAddress(address: String): String {
     return addonOrigin(address) + uri.rawPath
 }
 
-// Reject excessive nesting and duplicate keys. Android's JSONObject(String)
-// alone also accepts comments and trailing data.
-internal fun addonJson(text: String): JSONObject = JsonReader(text.reader()).use { reader ->
-    var remaining = 60000
-    fun value(depth: Int): Any {
-        require(depth <= 24 && --remaining >= 0)
-        return when (reader.peek()) {
-            JsonToken.BEGIN_OBJECT -> {
-                reader.beginObject()
-                val row = JSONObject()
-                while (reader.hasNext()) {
-                    val key = reader.nextName()
-                    require(key.length <= 256 && !row.has(key))
-                    row.put(key, value(depth + 1))
-                }
-                reader.endObject()
-                row
-            }
-            JsonToken.BEGIN_ARRAY -> {
-                reader.beginArray()
-                val list = JSONArray()
-                while (reader.hasNext()) list.put(value(depth + 1))
-                reader.endArray()
-                list
-            }
-            JsonToken.STRING -> reader.nextString()
-            JsonToken.NUMBER -> reader.nextDouble().also { require(it.isFinite()) }
-            JsonToken.BOOLEAN -> reader.nextBoolean()
-            JsonToken.NULL -> { reader.nextNull(); JSONObject.NULL }
-            else -> throw IOException()
-        }
-    }
-    val result = value(0) as JSONObject
-    require(reader.peek() == JsonToken.END_DOCUMENT)
-    result
-}
+internal fun addonJson(text: String) = providerJson(text) as JSONObject
 
 private object AddonQuota {
     private val requests = mutableMapOf<String, MutableList<Long>>()

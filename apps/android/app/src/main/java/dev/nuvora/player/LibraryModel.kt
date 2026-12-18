@@ -29,6 +29,7 @@ sealed interface Screen {
     data class Importing(val committed: Int = 0, val named: Boolean = false, val guide: Boolean = false) : Screen
     data class Imported(val result: ImportSummary) : Screen
     data class Problem(val message: Int) : Screen
+    class Debrid internal constructor(internal val browser: DebridBrowser, val loading: Boolean = false) : Screen
     class Addons internal constructor(internal val browser: AddonBrowser, val loading: Boolean = false) : Screen
     class Servers internal constructor(internal val browser: ServerBrowser, val loading: Boolean = false) : Screen
     data class Home(val member: Member, val shelves: Shelves, val origin: String?) : Screen
@@ -132,12 +133,14 @@ class ProgressWriter(initial: Position, private val send: (Position) -> Position
     }
 }
 
-class LibraryModel @JvmOverloads constructor(
+class LibraryModel @JvmOverloads internal constructor(
     application: Application,
     private val store: SessionStore = SessionStore(application),
     private val localKey: () -> SecretKey = ::libraryKey,
     private val playlistKey: () -> SecretKey = ::playlistKey,
-    addonKey: () -> SecretKey = { keystoreKey("nuvora.addons.v1") }
+    addonKey: () -> SecretKey = { keystoreKey("nuvora.addons.v1") },
+    cloudKey: () -> SecretKey = { keystoreKey("nuvora.debrid.v1") },
+    cloudEndpoint: (DebridService) -> String = { it.origin }
 ) : AndroidViewModel(application) {
     internal val recordings = Recordings(application)
     private val refresh = RefreshStore(application, playlistKey)
@@ -211,6 +214,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     private fun reset() {
+        returnToCloud = null
         returnToAddon = null
         returnToServer = null
         cancelChannelLookup()
@@ -244,6 +248,7 @@ class LibraryModel @JvmOverloads constructor(
     private suspend fun handle(error: Exception) {
         if (error is CancellationException) throw error
         activeStream?.let(::releasePlayback)
+        returnToCloud = null
         returnToAddon = null
         returnToServer = null
         progress = null
@@ -347,6 +352,7 @@ class LibraryModel @JvmOverloads constructor(
         if (state.value is Screen.Home) update {
             library.clearHistory()
             addonStore.clearPositions("local")
+            cloudStore.positions.clear("local")
         }
     }
 
@@ -453,6 +459,7 @@ class LibraryModel @JvmOverloads constructor(
         if (source == null) source = LocalLibrary(getApplication(), localKey)
         val api = source ?: return
         activeStream?.let(::releasePlayback)
+        returnToCloud = null
         returnToAddon = null
         returnToServer = null
         progress = null
@@ -1095,6 +1102,103 @@ class LibraryModel @JvmOverloads constructor(
         reload()
     }
 
+    private val cloudStore = DebridStore(application, cloudKey)
+    private val cloudTransport = DebridTransport(cloudEndpoint)
+    private val cloudIo = Dispatchers.IO.limitedParallelism(1)
+    private var returnToCloud: DebridBrowser? = null
+    private fun cloudView() = (state.value as? Screen.Debrid)?.takeUnless { it.loading }?.browser
+    internal val debrid = DebridActions(cloudStore, cloudTransport, ::cloudView,
+        { state.value = Screen.Debrid(it) }) { back, request ->
+        if (back.scope != recordingScope()) return@DebridActions
+        val api = client
+        runAction(Screen.Debrid(back, loading = true)) {
+            if (api != null) withContext(io) { api.me() }
+            val result = try {
+                withContext(cloudIo) { request() }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { back.copy(notice = e.cloudNotice()) }
+            if (api != null) withContext(io) { api.me() }
+            Screen.Debrid(result)
+        }
+    }
+
+    internal fun openDebrid() {
+        val home = state.value as? Screen.Home ?: return
+        debrid.open(DebridBrowser(home.member, recordingScope() ?: return))
+    }
+
+    internal fun debridBack() {
+        val visible = state.value as? Screen.Debrid ?: return
+        action?.cancel()
+        if (visible.loading) state.value = Screen.Debrid(visible.browser)
+        else visible.browser.back()?.let { state.value = Screen.Debrid(it) } ?: home()
+    }
+
+    internal fun selectCloud(profile: CloudProfile, file: CloudItem, focus: Int) {
+        val view = cloudView() ?: return
+        if (!view.contains(profile, file) || file.folder) return
+        showCloudFile(view.copy(selection = CloudSelection(profile, file), focus = focus, notice = null))
+    }
+
+    private fun showCloudFile(view: DebridBrowser) {
+        val selection = requireNotNull(view.selection)
+        runAction(Screen.Debrid(view, loading = true)) {
+            val ms = withContext(io) { cloudStore.positions.position(selection.profile.positionKey(view.scope, selection.file)) }
+            Screen.Debrid(view.copy(progress = ms))
+        }
+    }
+
+    internal fun playCloud(restart: Boolean = false, resume: Screen.Playing? = null) {
+        val view = if (resume != null && state.value === resume) returnToCloud else cloudView()
+        val selection = view?.selection ?: return
+        val (profile, file) = selection
+        if (view.scope != recordingScope() || !view.contains(profile, file)) return
+        returnToCloud = view
+        activeStream?.let(::releasePlayback)
+        val api = client
+        progress = null
+        runAction(Screen.OpeningPlayback) {
+            var slot: Int? = null
+            try {
+                opening.withLock {
+                    try {
+                        if (api != null) withContext(io) { api.me() }
+                        val address = withContext(cloudIo) {
+                            cloudStore.api(view.scope, profile, cloudTransport).resolve(file)
+                        }
+                        val key = profile.positionKey(view.scope, file)
+                        val ms = withContext(io) {
+                            if (api != null) slot = api.reserveServer(providerOrigin(address))
+                            if (restart) 0L else cloudStore.positions.position(key)
+                        }
+                        val position = Position(ms / 1000.0, 0)
+                        val stream = Stream(address, position, slot).also { it.cloud = selection }
+                        if (api == null) LocalStreams.acquire(stream)
+                        activeStream = stream
+                        val title = Title(0, file.name, profile.service.label, "vod", position.seconds, false)
+                        progress = ProgressWriter(if (restart) Position(-1.0, 0) else position) {
+                            cloudStore.positions.record(key, it)
+                        }
+                        Screen.Playing(stream, title, restart, tracks = resume?.tracks).also {
+                            it.speed = resume?.speed ?: 1f
+                        }
+                    } catch (e: Exception) {
+                        val id = slot
+                        if (api != null && id != null) withContext(NonCancellable + io) {
+                            runCatching { api.releasePlayback(id) }
+                        }
+                        throw e
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException || e is SessionStorageError || e is ServerError && e.status == 401) throw e
+                returnToCloud = null
+                Screen.Debrid(view.copy(notice = if (e is ServerError && e.status == 409)
+                    R.string.playback_limit else e.cloudNotice()))
+            }
+        }
+    }
+
     private val addonStore = AddonStore(application, addonKey)
     private val addonIo = Dispatchers.IO.limitedParallelism(1)
     private var returnToAddon: AddonBrowser? = null
@@ -1304,6 +1408,14 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun reload() {
+        returnToCloud?.let { back ->
+            action?.cancel()
+            activeStream?.let(::releasePlayback)
+            returnToCloud = null
+            progress = null
+            showCloudFile(back)
+            return
+        }
         returnToAddon?.let { back ->
             action?.cancel()
             activeStream?.let(::releasePlayback)
@@ -2090,6 +2202,10 @@ class LibraryModel @JvmOverloads constructor(
 
     fun reopen(playing: Screen.Playing) {
         if (state.value !== playing) return
+        if (playing.stream.cloud != null) {
+            playCloud(resume = playing)
+            return
+        }
         playing.stream.addon?.let {
             playAddon(it, resume = playing)
             return
@@ -2219,7 +2335,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun markPlayed(playing: Screen.Playing) {
-        if (playing.stream.addon != null || playing.stream.external != null || playing.replay != null || playing.recording != null) return
+        if (playing.stream.cloud != null || playing.stream.addon != null || playing.stream.external != null || playing.replay != null || playing.recording != null) return
         val title = playing.title ?: return
         if (state.value !== playing) return
         if (title.kind == "live") {
@@ -2345,7 +2461,7 @@ class LibraryModel @JvmOverloads constructor(
             }
             return
         }
-        if (visible !is Screen.Servers && visible !is Screen.LogoEditor && visible !is Screen.ChannelMove && visible !is Screen.Hidden &&
+        if (visible !is Screen.Debrid && visible !is Screen.Servers && visible !is Screen.LogoEditor && visible !is Screen.ChannelMove && visible !is Screen.Hidden &&
             visible !is Screen.ChannelEditor && visible !is Screen.ChannelGroups && visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
             visible !is Screen.PlaylistOrder && visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream

@@ -13,6 +13,7 @@ import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
 import { addonFixture } from "./addon-fixture.ts";
 import { androidTLS } from "./android-tls.ts";
+import { debridFixture } from "./debrid-fixture.ts";
 import { mediaServerFixture } from "./media-server-fixture.ts";
 import { portalFixture } from "./portal-fixture.ts";
 import { tvHelp, tvPhases } from "./tv-suites.ts";
@@ -80,6 +81,15 @@ async function build(cert: string) {
     <domain-config cleartextTrafficPermitted="false"><domain>127.0.0.1</domain>
     <trust-anchors><certificates src="@raw/fixture"/></trust-anchors></domain-config>
   </network-security-config>`,
+  );
+  // Point only the disposable build at the loopback provider contracts.
+  const model = join(main, "java/dev/nuvora/player/LibraryModel.kt");
+  const source = await readFile(model, "utf8");
+  const endpoint = "cloudEndpoint: (DebridService) -> String = { it.origin }";
+  assert.ok(source.includes(endpoint));
+  await writeFile(
+    model,
+    source.replace(endpoint, endpoint.replace("it.origin", "TvSmoke.fixtureOrigin")),
   );
   await cp("tests/TvSmoke.kt", join(main, "java/dev/nuvora/player/TvSmoke.kt"));
   execFileSync(
@@ -505,6 +515,7 @@ try {
     { cert: await readFile(cert), key: await readFile(key) },
     (req, res) => {
       if (addonFixture(req, res)) return;
+      if (debridFixture(req, res)) return;
       if (personal(req, res)) return;
       if (req.url?.startsWith("/rolling/")) {
         assert.ok(!req.headers.cookie && !req.headers.authorization && !req.headers["x-nuvora"]);

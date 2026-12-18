@@ -89,6 +89,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `debrid` | Link four accounts, play cloud files, pause, reauthorize, resume and browse in priority order | Both |
 | `servers` | Jellyfin, Plex and Emby library access, direct MP4, HLS, resume and revocation with fixtures | Both |
 | `recording` | Live pause, rewind, instant capture, guide scheduling, restart and recorded playback | Both |
 | `output` | Startup, mode changes, hardware codecs, fallback and audio routing | Both |
@@ -235,3 +236,24 @@ The SDK run passed the manifest, a catalog with an encoded search and skip, meta
 On an idle, authorized Shield with the [hardware setup](#android-tv-hardware-test), run `npm run test:tv -- addons`. The focused test submits fixture addresses through the model and uses injected D-pad input to install both addons. One returns HTTP 503 for resource requests. Both standalone and connected runs on the Android 11 Shield restored the saved order, opened the working catalog, loaded metadata, selected an English WebVTT track, rendered synthetic H.264 MP4 and delivered the expected cue. Pause, seek, connected reauthorization under a one-slot limit, resume from the source list and Back focus passed. The test removes its own app and forwarding rule.
 
 For manual checks enter a configured URL with a physical remote and on touch devices. Verify masked entry, large text, process restart, an authorized publisher update, unavailable subtitles and a changed Dashboard policy during playback. Production addon variants, physical phones, tablets, remote buttons and audible playback remain unverified.
+
+## Android debrid checks
+
+Run `npm run test:android` for the four-service HTTPS fixture. It covers authorization, expired credentials, Real-Debrid token rotation, HTTP and provider-level rate limits, redirects, stale selections, partial failure, progress and isolation of a paired library from local credentials. The normal Gradle tests cover encryption, reopening, priority, removal, masked entry and focus on simulated phone, tablet and TV layouts.
+
+For an optional network check in `apps/android`, run the following command. It uses the public static demo key in [AllDebrid’s documentation](https://docs.alldebrid.com/) and makes no playback request.
+
+```sh
+NUVORA_ALLDEBRID_DEMO=1 ./gradlew :app:testDebugUnitTest --rerun --tests '*DebridTest.allDebridPublicDemo'
+```
+
+On an idle, authorized Shield with the [hardware setup](#android-tv-hardware-test), run `npm run test:tv -- debrid`. The temporary package uses loopback provider fixtures in both libraries. Verify all four adapters play synthetic H.264 MP4, seek, pause, reauthorize in connected mode, resume and restore focus. The server should report no reservations after exit.
+
+| Service | Verified | Remaining |
+| --- | --- | --- |
+| Real-Debrid | Fixture device code, exchange, refresh, selected files and link generation | Live approval, expiry, provider link behavior |
+| AllDebrid | Public demo account, ready library and file listing. Fixture key denial, nested paths and link generation | Personal account, live unlock and playback |
+| Premiumize | Fixture customer status, folder and file navigation, link checks | Live account and media links |
+| TorBox | Fixture plan, combined download list, torrent, Usenet and web download file and link requests | Live account and media links |
+
+For live verification, use a small authorized file in each personal cloud. Compare the plan and expiration, play and resume in both libraries, check a removed file, then revoke access and retry. Never include API keys, private titles or links in the verification record. Physical phone, tablet and remote input and audible output need separate checks.

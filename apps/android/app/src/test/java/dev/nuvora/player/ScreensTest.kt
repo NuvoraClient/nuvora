@@ -41,6 +41,38 @@ import org.robolectric.shadows.ShadowAlertDialog
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTest {
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneDebrid() = checkDebrid("phone")
+    @Test @Config(qualifiers="w1024dp-h768dp-land") fun tabletDebrid() = checkDebrid("tablet")
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvDebrid() = checkDebrid("tv")
+
+    private fun checkDebrid(name: String) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val ui = Design(activity)
+            val screens = Screens(activity, LibraryModel(activity.application)) {}
+            fun render(browser: DebridBrowser): ViewGroup {
+                val tree = screens.debrid(Screen.Debrid(browser), ui) as ViewGroup
+                activity.setContentView(tree)
+                shadowOf(Looper.getMainLooper()).idle()
+                return tree
+            }
+            val rows = DebridService.entries.map { CloudProfile(it, "1234", "Viewer", "Premium", 1893456000L) }
+            val browser = DebridBrowser(member, "local", rows)
+            val field = render(browser.copy(linking = DebridService.ALL)).descendants.filterIsInstance<EditText>().single()
+            assertFalse(field.isSaveEnabled)
+            assertTrue(field.transformationMethod is android.text.method.PasswordTransformationMethod)
+            capture(render(browser), "cloud-$name")
+            val manage = render(browser.copy(account = rows[1]))
+            capture(manage, "cloud-settings-$name")
+            if (ui.tv) assertTrue(manage.button("Browse cloud").hasFocus())
+            val items = List(20) { CloudItem("$it", "Film $it") }
+            val folder = CloudDirectory(rows.first(), null, CloudPage(items, true), 0, browser)
+            val list = render(browser.copy(directory = folder, focus = 15))
+            assertNotNull(list.button("Next"))
+            if (ui.tv) assertTrue(list.button("Film 15").hasFocus())
+        }
+    }
+
     @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneAddons() = checkAddons("phone")
     @Test @Config(qualifiers="w1024dp-h768dp-land") fun tabletAddons() = checkAddons("tablet")
     @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvAddons() = checkAddons("tv")

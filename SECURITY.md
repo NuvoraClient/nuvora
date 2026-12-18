@@ -81,3 +81,11 @@ Install only trusted addons and use authorized streams. Android makes direct req
 Configured manifest paths may contain credentials. Keep them out of screenshots, logs and support reports. Android masks entry, encrypts the saved URL and manifest under a library-bound Keystore key, and keeps playback links and subtitle bytes in memory. Resume positions are in private preferences under hashed identifiers. They survive removal and sign-out until cleared. Remove the installation to forget its configuration. Revoke exposed tokens at the provider.
 
 Dashboard rules use public HTTPS origins, visible to every signed-in member. The server checks the reported addon origins and policy revision when reserving playback. An edit revokes addon reservations, which stops connected players on renewal. Devices contact providers directly. Nuvora Server cannot verify the provenance of a URL supplied to a modified client or revoke access outside Nuvora. Host rules are separate from parental controls, content licensing and network filtering.
+
+## Debrid accounts
+
+Use only authorized account files. Android contacts the provider directly and encrypts the account registry with a dedicated Keystore key. The server origin, username and account ID determine the connected library scope. The local library has its own scope. Anyone with access to the same library on the same Android user can use its linked accounts. Signing out hides connected accounts. Remove a connection before sharing the device. Revoke the grant or rotate the key at the provider if it was exposed.
+
+Treat API keys, approval codes and download links as secrets. Android requests screen protection while linking. TorBox requires the API key in the HTTPS query when generating a link. Protect provider and debugging logs. Media requests use the resulting URL without provider authentication headers. The hosting service can see the device address and any credentials embedded in that URL.
+
+Connected playback sends Nuvora Server the media origin for capacity accounting. File paths and provider credentials stay off Nuvora Server. The provider checks access on each new resolution. Revoking a grant might leave an already issued link usable until it expires. Device resume positions use hashed identifiers in app-private storage. Removing the account clears those positions.

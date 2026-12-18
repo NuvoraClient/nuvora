@@ -31,6 +31,7 @@ import androidx.media3.ui.PlayerView
 class TvCover : Activity()
 
 class TvSmoke : Instrumentation() {
+    companion object { lateinit var fixtureOrigin: String }
     private lateinit var args: Bundle
     private lateinit var activity: MainActivity
     private lateinit var model: LibraryModel
@@ -41,6 +42,7 @@ class TvSmoke : Instrumentation() {
 
     override fun onCreate(arguments: Bundle) {
         super.onCreate(arguments)
+        fixtureOrigin = "https://127.0.0.1:${arguments.getString("port")}"
         args = arguments
         start()
     }
@@ -178,11 +180,12 @@ class TvSmoke : Instrumentation() {
         }
         if (phase == "connected-lifecycle") return playbackLifecycle(origin)
 
-        if (!phase.endsWith("-addons") && !phase.endsWith("-servers") && phase != "connected-devices" && !phase.endsWith("-defaults")) {
+        if (!phase.endsWith("-debrid") && !phase.endsWith("-addons") && !phase.endsWith("-servers") && phase != "connected-devices" && !phase.endsWith("-defaults")) {
             ui { model.playlists() }
             await("sources ready") { model.screen.value is Screen.Playlists }
         }
         when (phase.substringAfter('-')) {
+            "debrid" -> debrid()
             "addons" -> addons(origin)
             "servers" -> servers(origin)
             "devices" -> signOutOthers(origin)
@@ -226,6 +229,62 @@ class TvSmoke : Instrumentation() {
         }
         ui { if (connected) model.disconnect() else model.exitLocal() }
         await("left test library") { model.screen.value is Screen.Welcome }
+    }
+
+    private fun debrid() {
+        fun view() = (model.screen.value as? Screen.Debrid)?.takeUnless { it.loading }?.browser
+        fun focused(label: String) = (activity.currentFocus as? Button)?.text?.startsWith(label) == true
+        fun ok() = key(KeyEvent.KEYCODE_DPAD_CENTER)
+        ui { model.openDebrid() }
+        await("empty debrid accounts") { view()?.accounts?.isEmpty() == true && focused("Link account") }
+        for (service in DebridService.entries) {
+            ui { model.debrid.begin(service) }
+            await("link ${service.label}") { view()?.linking == service }
+            if (service == DebridService.REAL) {
+                await("device approval") { focused("Check approval") && view()?.code?.display == "NUVORA" }
+                SystemClock.sleep(5100)
+                ok()
+            } else ui { model.debrid.link("fixture+key") }
+            await("verified ${service.label}") { view()?.account?.service == service && focused("Browse cloud") }
+            ok()
+            await("cloud folder") { view()?.directory != null && focused("Aurora") }
+            ok()
+            await("file selection") { view()?.directory?.folder != null && (focused("Aurora.mp4") || focused("North/Aurora")) }
+            ok()
+            await("play action") { focused("Play now") }
+            ok()
+            frames("${service.label} playback")
+            ui { engine!!.seekTo(12000) }
+            await("cloud seek") { engine?.let { it.isPlaying && it.currentPosition >= 12000 } == true }
+            val first = ui { engine }
+            mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+            await("paused") { engine?.playWhenReady == false }
+            mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+            await("authorized after pause") {
+                engine?.let { it.isPlaying && it.currentPosition >= 12000 && (model.standalone || it !== first) } == true
+            }
+            key(KeyEvent.KEYCODE_BACK)
+            await("cloud checkpoint") { (view()?.progress ?: 0) >= 12000 && focused("Resume at") }
+            ok()
+            frames("cloud resume")
+            check(ui { engine!!.currentPosition >= 12000 })
+            key(KeyEvent.KEYCODE_BACK)
+            await("resume focus") { focused("Resume at") }
+            key(KeyEvent.KEYCODE_BACK)
+            await("return to file") { focused("Aurora.mp4") || focused("North/Aurora") }
+            repeat(3) { key(KeyEvent.KEYCODE_BACK) }
+            await("linked accounts") { view()?.account == null && view()?.directory == null && focused("${service.ordinal + 1}   ") }
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("home after playback") { model.screen.value is Screen.Home }
+        ui { model.openDebrid() }
+        await("saved priority") { view()?.accounts?.size == 4 && focused("1   Real-Debrid") }
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        await("all accounts") { focused("Browse all") }
+        ok()
+        await("combined results") { view()?.sections?.count { it.items.size == 1 } == 4 }
+        repeat(2) { key(KeyEvent.KEYCODE_BACK) }
+        await("back to Home") { model.screen.value is Screen.Home }
     }
 
     private fun addons(origin: String) {
@@ -2687,6 +2746,7 @@ class TvSmoke : Instrumentation() {
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
                 "local-controls", "connected-controls", "local-controls-restore", "connected-controls-restore",
                 "local-seek-defaults", "connected-seek-defaults", "local-seek", "connected-seek",
+                "local-debrid", "connected-debrid",
                 "local-servers", "connected-servers", "local-addons", "connected-addons",
                 "local-output", "connected-output",
                 "local-recording", "connected-recording", "local-recording-restore", "connected-recording-restore",

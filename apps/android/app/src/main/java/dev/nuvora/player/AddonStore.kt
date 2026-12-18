@@ -2,8 +2,6 @@ package dev.nuvora.player
 
 import android.content.Context
 import android.util.Base64
-import androidx.core.content.edit
-import java.security.MessageDigest
 import javax.crypto.SecretKey
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,7 +16,7 @@ internal data class Installation(val addon: Addon, val enabled: Boolean = true, 
     val success: Long = System.currentTimeMillis(), val failed: Boolean = false)
 
 internal class AddonStore(context: Context, private val key: () -> SecretKey = { keystoreKey("nuvora.addons.v1") }) {
-    private val positions = context.getSharedPreferences("addon-positions", Context.MODE_PRIVATE)
+    private val positions = DevicePositions(context, "addon-positions")
     private val preferences = context.getSharedPreferences("addons", Context.MODE_PRIVATE)
 
     fun read(scope: String): List<Installation> {
@@ -46,21 +44,10 @@ internal class AddonStore(context: Context, private val key: () -> SecretKey = {
 
     // Never use a transient stream URL or a numeric playlist media ID for addon progress.
     fun progressKey(scope: String, source: Addon, type: String, video: String): String {
-        val binding = listOf(scope, source.origin, source.id, type, video).joinToString("\u0000")
-        return "$scope." + Base64.encodeToString(MessageDigest.getInstance("SHA-256")
-            .digest(binding.toByteArray()), Base64.NO_WRAP)
+        return "$scope." + positionDigest(scope, source.origin, source.id, type, video)
     }
 
-    fun clearPositions(scope: String) {
-        val keys = positions.all.keys.filter { it.startsWith("$scope.") }
-        positions.edit { keys.forEach { remove(it) } }
-    }
-
-    fun position(key: String) = positions.getLong(key, 0).coerceAtLeast(0)
-    fun record(key: String, position: Position): Position {
-        positions.edit {
-            if (position.seconds == 0.0) remove(key) else putLong(key, (position.seconds * 1000).toLong())
-        }
-        return position
-    }
+    fun clearPositions(scope: String) = positions.clear(scope)
+    fun position(key: String) = positions.position(key)
+    fun record(key: String, position: Position) = positions.record(key, position)
 }

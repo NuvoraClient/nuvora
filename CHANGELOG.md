@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Android debrid accounts for Real-Debrid, AllDebrid, Premiumize and TorBox. Both libraries support account checks, subscription details, cloud browsing by priority, HTTPS playback and device resume. Connected playback uses existing server reservations. Production account checks remain open.
+
 - Added Nuvora Addons on Android with encrypted HTTPS installations, priority, catalog filtering, metadata, episode and stream selection, subtitles and local resume. Nuvora Dashboard manages required, allowed and blocked hosts. Connected mode requires Nuvora Server migration 29.
 
 - Added personal Jellyfin, Plex and Emby connections on Android, with discovery, library browsing, direct video, server-transcoded HLS and provider resume. Connected playback shares Nuvora Server limits. No migration is needed.

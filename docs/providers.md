@@ -1,5 +1,20 @@
 # Sources and Nuvora Addons
 
+## Android debrid services
+
+[Link a personal account](../README.md#watch-debrid-cloud-files-on-android) to browse existing cloud files. The adapters use these provider contracts.
+
+| Service | Account and authorization | Cloud browsing and playback |
+| --- | --- | --- |
+| [Real-Debrid](https://api.real-debrid.com/) | Open-source device OAuth, user-bound client credentials, token renewal, user ID, username, account type and expiry | Page downloaded entries in `/rest/1.0/torrents`. Read `torrents/info`, pair selected files with links in order and call `unrestrict/link` on the chosen link. Mismatched file and link counts are rejected. |
+| [AllDebrid](https://docs.alldebrid.com/) | Personal bearer key, username, trial or premium status and expiry from `/v4/user` | Read ready entries from `/v4.1/magnet/status`, flatten the nested paths from `/v4/magnet/files` and request `/v4/link/unlock` for one file. Delayed links require a later retry. |
+| [Premiumize](https://www.premiumize.me/api) | Personal bearer key, customer ID and premium expiry from `account/info` | Follow `folder/list` from the root. Recheck ID, name and size through `item/details` when opening a file. |
+| [TorBox](https://api.torbox.app/openapi.json) | Personal bearer key, user ID, plan and expiry from `user/me` | Page cached entries in `downloads/mylist`. Use the torrent, Usenet or web download `myitem` and `requestdl` endpoints. Skip quarantined entries and flagged infected or zipped files. The link request requires the API key in its HTTPS query. |
+
+The combined view previews up to three entries from each enabled account’s first page. Open an account to page through 20 entries at a time. Real-Debrid and TorBox page on the service. Other listings and individual file lists are paged on Android after a bounded read. The client limits responses to 4 MiB, 60,000 JSON values and 24 nesting levels. A very large directory can exceed those limits. Up to 32 directory levels are retained for Back.
+
+Playback requires a direct HTTPS link, a supported media format and provider permission. Redirects and cross-origin HLS children are refused. Provider availability, plan restrictions and link lifetimes vary. If a request is throttled, the client waits for the numeric retry interval or one minute by default. Choose another account or retry later. No automatic transfer creation, archive extraction, playlist import or cross-provider matching occurs. [Verification results](platforms.md#android-debrid-checks) distinguish demo data from live accounts.
+
 ## Android media servers
 
 The Android adapter supports personal video libraries. Use the root HTTPS origin with a certificate trusted by Android, for example `https://movies.example:8920`. Use a dedicated hostname for a reverse proxy. Android adds the Emby API prefix itself. HTTP, proxy subpaths, redirects, Plex Relay and media on other origins are unsupported. Each request uses the selected account. A failure in one connection leaves other connections available.

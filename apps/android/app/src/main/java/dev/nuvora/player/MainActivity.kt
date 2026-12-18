@@ -287,6 +287,7 @@ class MainActivity : ComponentActivity() {
                 is Screen.ConfirmPair, Screen.CheckingCode -> model.dismissReview()
                 is Screen.Importing -> model.cancelImport()
                 is Screen.Home -> if (model.standalone) model.exitLocal() else finish()
+                is Screen.Debrid -> model.debridBack()
                 is Screen.Addons -> model.addonBack()
                 is Screen.Servers -> model.serverBack()
                 is Screen.PlaylistOrder -> model.cancelPlaylistOrder()
@@ -424,11 +425,14 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
-        if (state is Screen.Pairing || state is Screen.Addons && state.browser.form || state is Screen.Servers && state.browser.system != null) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val sensitive = state is Screen.Pairing || state is Screen.Debrid && state.browser.linking != null ||
+            state is Screen.Addons && state.browser.form || state is Screen.Servers && state.browser.system != null
+        if (sensitive) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val design = Design(this, when (state) {
             is Screen.Pairing -> state.previous.member.theme
             is Screen.Issuing -> state.previous.member.theme
+            is Screen.Debrid -> state.browser.member.theme
             is Screen.Addons -> state.browser.member.theme
             is Screen.Servers -> state.browser.member.theme
             is Screen.Home -> state.member.theme
@@ -451,6 +455,7 @@ class MainActivity : ComponentActivity() {
         val content = when (state) {
             is Screen.Welcome -> screens.welcome(state.message)
             is Screen.ConfirmPair -> screens.confirmPair(state)
+            is Screen.Debrid -> screens.debrid(state, design)
             is Screen.Addons -> screens.addons(state, design)
             is Screen.Servers -> screens.servers(state, design)
             is Screen.Home -> screens.home(state, design)
