@@ -16,6 +16,17 @@ Inside a `<programme>` element, supply a direct child such as `<icon src="https:
 
 The client accepts PNG, JPEG and WebP files up to 2 MiB and 4,096 pixels on each side. Redirects, fragments, embedded user information and provider authentication headers are unsupported. Android contacts the host when details open, revealing the device address and any token already in the link. Nuvora session cookies stay on the account connection. Treat image URLs as private.
 
+## Episode order
+
+For an episode path or on-demand video, supply all three attributes in the extended M3U record.
+
+```text
+#EXTINF:1200 series-id="coast" season="2" episode="3",Arrival
+https://media.example/series/71.mp4
+```
+
+Use a stable series ID of 1–128 ASCII letters, digits, dots, underscores or hyphens. Season accepts 1–4 decimal digits and episode accepts 1–5. Zero is allowed. Ordering is numeric across enabled playlists with the same stream origin and series ID. A duplicate number counts as one slot. Missing or malformed identifiers leave the entry playable without inferring order from its name.
+
 ## Xtream radio
 
 The Android adapter recognizes [`stream_type: radio_streams` in `get_live_streams`](https://github.com/Dispatcharr/Dispatcharr/releases). It also accepts `stream_type` set to `radio` or an explicit `is_radio` or `radio` flag set to `1` or `true`. Channel and group names alone never establish the type. The Radio browser needs an unfiltered live catalog and matching numeric category IDs in `get_live_categories`. Missing markers or unmatched categories can leave it empty.

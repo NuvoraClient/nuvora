@@ -200,4 +200,7 @@ CREATE UNIQUE INDEX live_history ON media(owner,live_watched) WHERE live_watched
 ALTER TABLE guide_stage ADD COLUMN artwork text;`,
   `ALTER TABLE playlist_items ADD COLUMN archive_days integer CHECK(archive_days BETWEEN 1 AND 365),
     ADD COLUMN archive_zone text;`,
+  `ALTER TABLE media ADD COLUMN completed boolean NOT NULL DEFAULT false;
+    ALTER TABLE playlist_items ADD COLUMN series text, ADD COLUMN season integer, ADD COLUMN episode integer;
+    CREATE INDEX episode_sequence ON playlist_items(series,season,episode,media) WHERE series IS NOT NULL;`,
 ];

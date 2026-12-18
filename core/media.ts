@@ -7,6 +7,9 @@ export interface Source {
   providerId: string;
   duration?: number | null;
   logo?: string;
+  series?: string;
+  season?: number;
+  episode?: number;
   archiveDays?: number;
   archiveZone?: string;
   url: string;
@@ -16,6 +19,7 @@ export interface Entry extends Omit<Source, "url" | "logo" | "archiveDays" | "ar
   seconds: number;
   revision: number;
   favorite: boolean;
+  watched?: boolean;
 }
 export interface Account {
   id: number;

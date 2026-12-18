@@ -3,6 +3,7 @@ import type { Account } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { portalReference } from "../packages/iptv/m3u.ts";
+import { episodes } from "./episodes.ts";
 import { Failure } from "./failure.ts";
 import { replayZone } from "./guide.ts";
 import { digest } from "./security.ts";
@@ -142,10 +143,17 @@ export function registerPlayback(
     (req, reply) => start(req, reply, contract.replay.parse(req.body)),
   );
 
+  app.post(
+    "/api/media/:id/episode-playback",
+    { schema: { params, body: contract.schema(contract.episodeStart) } },
+    (req, reply) => start(req, reply, undefined, contract.episodeStart.parse(req.body)),
+  );
+
   async function start(
     req: FastifyRequest,
     reply: FastifyReply,
     replay?: ReturnType<typeof contract.replay.parse>,
+    episode?: ReturnType<typeof contract.episodeStart.parse>,
   ) {
     const user = await current(req);
     const result = await db.transaction(async (q) => {
@@ -160,11 +168,17 @@ export function registerPlayback(
         [user.id, session(req)],
       );
       if (!account || !device) throw new Failure(401, "Sign in to continue");
-      const [media] = await q<{ address: string; seconds: number; revision: number }>(
-        "SELECT address,seconds,revision FROM media WHERE id=$1 AND owner=$2 AND visible",
+      const [media] = await q<{
+        address: string;
+        seconds: number;
+        revision: number;
+        completed: boolean;
+      }>(
+        "SELECT address,seconds,revision,completed FROM media WHERE id=$1 AND owner=$2 AND visible",
         [itemId(req), user.id],
       );
       if (!media) throw new Failure(404, "Media not found");
+      const navigation = episode ? await episodes(q, user.id, itemId(req), episode) : undefined;
       const zone = replay ? await replayZone(q, user.id, itemId(req), replay) : undefined;
       await q("DELETE FROM playbacks WHERE expires<=statement_timestamp()");
       if (account.playback_limit !== null) {
@@ -198,6 +212,8 @@ export function registerPlayback(
         ...source,
         seconds: media.seconds,
         revision: media.revision,
+        watched: media.completed,
+        navigation,
       };
     });
     return reply.code(201).send(result);

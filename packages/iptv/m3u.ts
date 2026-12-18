@@ -46,6 +46,19 @@ function archive(url: URL, tags?: Map<string, string>) {
   return { archiveDays: +days, archiveZone: zone };
 }
 
+function sequence(url: URL, tags?: Map<string, string>) {
+  const id = tags?.get("series-id") ?? "";
+  const season = tags?.get("season") ?? "";
+  const episode = tags?.get("episode") ?? "";
+  if (
+    !/^[a-zA-Z0-9._-]{1,128}$/.test(id) ||
+    !/^[0-9]{1,4}$/.test(season) ||
+    !/^[0-9]{1,5}$/.test(episode)
+  )
+    return {};
+  return { series: `${url.origin}/${id}`, season: +season, episode: +episode };
+}
+
 function metadata(line: string) {
   let quoted = false;
   for (let i = 8; i < line.length; i++) {
@@ -125,7 +138,14 @@ export async function* parsePlaylist(
       invalid = false;
       continue;
     }
-    const kind = classify(url.pathname, info?.attributes.get("radio") === "true", info?.duration);
+    const classified = classify(
+      url.pathname,
+      info?.attributes.get("radio") === "true",
+      info?.duration,
+    );
+    const order =
+      classified === "episode" || classified === "vod" ? sequence(url, info?.attributes) : {};
+    const kind = "series" in order ? "episode" : classified;
     const duration = Math.floor(info?.duration ?? 0);
     yield {
       ...((kind === "vod" || kind === "episode") && duration > 0 && duration <= 31536000
@@ -136,6 +156,7 @@ export async function* parsePlaylist(
       kind,
       providerId: info?.attributes.get("tvg-id")?.slice(0, 256).toWellFormed() ?? "",
       ...(kind === "live" ? { ...artwork, ...archive(url, info?.attributes) } : {}),
+      ...order,
       url: url.href,
     };
   }

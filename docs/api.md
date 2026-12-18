@@ -15,6 +15,14 @@ Run the built server from the repository root. Read the generated request schema
 
 Errors carry an `error` string. Expect 401 on expiry, 403 on policy denial, 422 on invalid playlists and 429 on repeated login attempts.
 
+## Episodes and watched status
+
+Migration 26 adds a boolean `watched` to Home, Library, playback starts and successful progress writes. For movies and episodes, send `{ "seconds": 0, "watched": true, "revision": 3 }` to `PUT /media/{id}/progress` to mark watched. Send false and zero to reset. Saving a resume point clears watched status. Omitted flags default to false. An outdated revision or missing enabled movie or episode returns 409. This is a personal viewing action and requires no import permission.
+
+Use `POST /media/{id}/episode-playback` with the displayed `title` and optional source `playlist` ID. The ordinary reservation rules apply. The response adds `navigation` with the selected playlist and nullable `previous` and `next` records. These contain only media ID (`id`), playlist ID, title, season and episode number. Without a playlist, the preferred enabled membership wins.
+
+To switch, release the existing reservation and send the neighbor's title and playlist to its episode playback endpoint. Include `"from": {"id": 42, "playlist": 7, "direction": "next"}` with the old media ID, its selected playlist and either `next` or `previous`. The server verifies the order again. Reload after 412 (changed selection) or 404 (missing title). Use the newly returned position even when another device has advanced it.
+
 ## Connected playback
 
 - `POST /media/{id}/playback` with no body reserves one slot and returns 201 with `playbackId`, private `url`, `seconds` and `revision`. For a portal channel the response replaces `url` with an opaque `portal` reference and current playlist `handle`. Resolve the channel on its registered Android device and release the slot if resolution fails. Only the importing account can start playback. A full account returns 409. Each player needs a separate start, including tabs sharing the same session.

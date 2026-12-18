@@ -246,6 +246,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
         "revision",
         "seconds",
         "title",
+        "watched",
       ]);
       assert.ok(!JSON.stringify(before).includes("secret"));
       const extra = Array.from(
@@ -275,6 +276,71 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
         user.id,
         films.map((film: { id: number }) => film.id),
       ]);
+    },
+  );
+  await t.test(
+    "episode handoffs recheck order and watched state shares progress revisions across devices",
+    async () => {
+      const make = async (name: string, content: string) => {
+        const upload = (await api("POST", "playlist-uploads", 200, client, content)).json().upload;
+        return (await api("POST", "playlists", 200, client, { name, upload })).json().id;
+      };
+      const episode = (s: number, e: number, series = "42", host = "media") =>
+        `#EXTINF:30 series-id="${series}" season="${s}" episode="${e}",Part ${e}\nhttps://${host}.invalid/series/private/${series}/${s}/${e}.mp4`;
+      const a = await make(
+        "One",
+        [episode(1, 10), episode(1, 2), episode(1, 4, "other"), episode(1, 6, "42", "other")].join(
+          "\n",
+        ),
+      );
+      const b = await make("Two", episode(2, 1));
+      const library = async () =>
+        (await api("GET", `library?playlist=${a}`, 200, second)).json().items;
+      const [ten, two] = await library();
+      const path = `media/${ten.id}`;
+      const start = { title: ten.title, playlist: a };
+      await api("POST", `${path}/episode-playback`, 404, owner, start);
+      await api("POST", `${path}/episode-playback`, 412, client, { ...start, playlist: b });
+      await api("POST", `${path}/episode-playback`, 412, client, { ...start, title: "Old" });
+      const play = (await api("POST", `${path}/episode-playback`, 201, client, start)).json();
+      assert.equal(play.navigation.previous.id, two.id);
+      assert.equal(play.navigation.next.playlist, b);
+      assert.ok(!JSON.stringify(play.navigation).includes("private"));
+      await api("DELETE", `playback/${play.playbackId}`, 204, client);
+      const next = play.navigation.next;
+      const handoff = {
+        title: next.title,
+        playlist: b,
+        from: { playlist: a, id: ten.id, direction: "next" },
+      };
+      const endpoint = `media/${next.id}/episode-playback`;
+      const last = (await api("POST", endpoint, 201, client, handoff)).json();
+      assert.equal(last.navigation.next, null);
+      assert.equal(last.navigation.previous.id, ten.id);
+      await api("DELETE", `playback/${last.playbackId}`, 204, client);
+      await api("PUT", `${path}/progress`, 409, owner, { revision: 0, seconds: 0, watched: true });
+      await api("PUT", `${path}/progress`, 400, client, { revision: 0, seconds: 9, watched: true });
+      await api("PUT", `${path}/progress`, 200, client, { revision: 0, seconds: 9 });
+      await api("PUT", `${path}/progress`, 200, second, { revision: 1, seconds: 0, watched: true });
+      await api("PUT", `${path}/progress`, 409, client, { revision: 1, seconds: 12 });
+      assert.equal((await library())[0].watched, true);
+      const replay = (await api("POST", `${path}/episode-playback`, 201, client, start)).json();
+      assert.equal(replay.seconds, 0);
+      assert.equal(replay.watched, true);
+      await api("DELETE", `playback/${replay.playbackId}`, 204, client);
+      await api("PUT", `${path}/progress`, 200, client, {
+        revision: 2,
+        seconds: 0,
+        watched: false,
+      });
+      assert.equal((await library())[0].watched, false);
+      const mid = await make("Changed", episode(1, 11));
+      await api("POST", endpoint, 412, client, handoff);
+      await api("DELETE", `playlists/${mid}`, 200, client, { revision: 1 });
+      await api("PUT", `playlists/${a}`, 200, client, { revision: 1, name: "One", enabled: false });
+      await api("POST", endpoint, 412, client, handoff);
+      await api("DELETE", `playlists/${a}`, 200, client, { revision: 2 });
+      await api("DELETE", `playlists/${b}`, 200, client, { revision: 1 });
     },
   );
   await t.test(

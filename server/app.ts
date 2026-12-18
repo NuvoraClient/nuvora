@@ -565,7 +565,7 @@ export async function createApp(
       playlist === undefined
         ? "media"
         : `(
-        SELECT m.id,m.owner,m.visible,m.seconds,m.revision,m.favorite,
+        SELECT m.id,m.owner,m.visible,m.seconds,m.revision,m.favorite,m.completed,
                i.title,i.kind,i.category,i.provider,i.duration,m.channel_name,m.channel_number,m.channel_position,m.live_watched
         FROM playlist_items i JOIN playlists p ON p.id=i.playlist
         JOIN media m ON m.id=i.media AND m.owner=p.owner
@@ -590,7 +590,7 @@ export async function createApp(
 
     const seek = history && after ? "live_watched<$2" : `${order}>$2`;
     const rows = await db.query<GuideItem & { channelPosition?: number; visit?: number }>(
-      `SELECT id,${channelTitle()} AS title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration
+      `SELECT id,${channelTitle()} AS title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration,completed AS watched
          ${history ? ",live_watched AS visit" : ordered ? `,${order} AS "channelPosition"` : ""}
        FROM ${source} WHERE ${where} AND ${seek} ORDER BY ${order} ${history ? "DESC" : ""} LIMIT ${limit + 1}`,
       values,
@@ -643,10 +643,15 @@ export async function createApp(
     { schema: { params, ...body(contract.position) } },
     async (req) => {
       const user = await current(req);
-      const { seconds, revision } = contract.position.parse(req.body);
+      const { seconds, revision, watched = false } = contract.position.parse(req.body);
+      if (watched && seconds !== 0) throw new Failure(400, "A watched title has no resume point");
       const [saved] = await db.query(
-        "UPDATE media SET seconds=$1,revision=revision+1,progress_updated=statement_timestamp() WHERE id=$2 AND owner=$3 AND visible AND revision=$4 RETURNING seconds,revision",
-        [seconds, itemId(req), user.id, revision],
+        `UPDATE media SET seconds=$1,completed=$5,revision=revision+1,progress_updated=statement_timestamp()
+        WHERE id=$2 AND owner=$3 AND visible AND revision=$4 AND EXISTS(
+          SELECT 1 FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+          WHERE i.media=$2 AND p.owner=$3 AND p.enabled AND i.kind IN ('vod','episode'))
+        RETURNING seconds,revision,completed AS watched`,
+        [seconds, itemId(req), user.id, revision, watched],
       );
       if (!saved) throw new Failure(409, "Playback changed. Reopen this title to sync.");
       return saved;

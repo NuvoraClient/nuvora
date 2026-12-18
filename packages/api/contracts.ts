@@ -14,10 +14,22 @@ export const setup = credentials.extend({ code: z.string().max(256).optional() }
 export const policy = z.strictObject({ canImport: z.boolean(), disabled: z.boolean() });
 export const favorite = z.strictObject({ favorite: z.boolean() });
 export const position = z.strictObject({
+  watched: z.boolean().optional(),
   seconds: z.number().min(0).max(31536000),
   revision: z.int().nonnegative().max(2147483646),
 });
 export const id = z.strictObject({ id: z.int().positive().max(2147483647) });
+export const episodeStart = z.strictObject({
+  playlist: id.shape.id.optional(),
+  title: z.string().min(1).max(512),
+  from: z
+    .strictObject({
+      id: id.shape.id,
+      playlist: id.shape.id,
+      direction: z.enum(["previous", "next"]),
+    })
+    .optional(),
+});
 export const audit = z.strictObject({ before: id.shape.id.optional() });
 export const limit = z.strictObject({ deviceLimit: id.shape.id.nullable() });
 export const playbackLimit = z.strictObject({ playbackLimit: id.shape.id.nullable() });

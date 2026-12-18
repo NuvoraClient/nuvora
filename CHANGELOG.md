@@ -80,3 +80,4 @@
 - Documented 14 [Android session goals](docs/goals.md) with reusable commands and verification steps.
 - Added Android double-tap seeking with saved intervals for movies and episodes.
 - Added Android audio and subtitle delays, aspect ratios, crop and zoom with per-library or account preferences and reset. Added chapter navigation and live playback, codec, network and buffer statistics.
+- Added episode ordering, playback selection checks and shared watched status to Nuvora Server.

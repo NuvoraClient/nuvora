@@ -502,6 +502,10 @@ All four phases of `npm run test:tv -- controls` passed on the Android 11 Shield
 
 The tests used synthetic H.264 and silent AAC, injected keys and simulated touch. Verified removal of the test package and port forwarding. The regular installation was unchanged. For remaining [hardware checks](docs/platforms.md#android-tv-hardware-test), use physical phones and tablets, a physical remote and an authorized audible sync clip. Panel geometry, audible lip sync, other chapter formats and real providers remain unverified.
 
+## Goal 2 · Server episode playback
+
+Migration 26 adds per-membership episode order and shared watched status. The server verifies the reviewed episode and adjacency under the playback lock. The 65 repository tests and 49 checks on disposable PostgreSQL 18.7 passed, including disabled sources, order changes, the final episode and revision conflicts between two sessions.
+
 ## Resume here
 
 The next development task falls under [Goal 2 · TV series and continuous playback](docs/goals.md#goal-2--tv-series-and-continuous-playback). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
