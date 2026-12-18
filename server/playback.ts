@@ -208,6 +208,21 @@ export function registerPlayback(
     },
   );
 
+  // Local and SMB files have no HTTPS origin. Keep paths and share names on device.
+  app.post(
+    "/api/folders/playback",
+    { schema: { body: { type: "object", additionalProperties: false } } },
+    async (req, reply) => {
+      const { id } = await current(req);
+      const slot = await db.transaction(async (q) => {
+        const { account, device } = await lockPlayer(q, id, session(req));
+        await checkCapacity(q, id, account.playback_limit);
+        return reserve(q, id, device.id, null, null, null, false);
+      });
+      return reply.code(201).send({ playbackId: slot.id });
+    },
+  );
+
   // Android contacts providers directly. Only public origins enter this API.
   for (const kind of ["media-server", "addons"]) {
     const addon = kind === "addons";
@@ -423,7 +438,7 @@ async function reserve(
   owner: number,
   device: number,
   media: number | null,
-  provider: string,
+  provider: string | null,
   connections: number | null,
   capture: boolean,
   addon = false,

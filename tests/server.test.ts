@@ -1761,6 +1761,17 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       );
     },
   );
+  await t.test("folder files reserve a session slot without identifying a share", async () => {
+    const path = "folders/playback";
+    await api("POST", path, 401, undefined, {});
+    const { playbackId } = (await api("POST", path, 201, client, {})).json();
+    await api("POST", start, 409, second);
+    await api("POST", path, 409, second, {});
+    const lease = `playback/${playbackId}`;
+    await api("PUT", lease, 404, second);
+    await api("PUT", lease, 204, client);
+    await api("DELETE", lease, 204, client);
+  });
   await t.test(
     "personal media servers share the account limit and expose no library item",
     async () => {
