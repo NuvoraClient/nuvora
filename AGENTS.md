@@ -11,6 +11,8 @@ Before planning or editing, read **all four files in full**, in this order:
 
 Inspect `git status --short`, recent commits, and the relevant implementation. Review the README and applicable documentation. Resume the latest unfinished milestone unless the user directs otherwise. If a required document is missing, check Git history and report the gap. Never silently replace the specification.
 
+When the user refers to a numbered goal, look it up in [docs/goals.md](docs/goals.md) after the startup checks. Goal numbers are separate from roadmap phases. For implementation requests, follow the shared instructions and resume the selected goal using `PROGRESS.md`.
+
 ## Current Priority
 
 Build the complete Android client first, including phones, tablets and TV. Continue Nuvora Server, the Dashboard and shared infrastructure. Defer feature development for the browser player, desktop and Apple clients until the user changes priorities.

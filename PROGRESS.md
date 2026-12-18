@@ -488,6 +488,8 @@ All four phases of `npm run test:tv -- seek` passed on the Shield in standalone 
 
 ## Resume here
 
+The next task falls under [Goal 1 · Advanced playback controls](docs/goals.md#goal-1--advanced-playback-controls) in Phase 7. The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
+
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
 1. Add double-tap seeking for Android movies and episodes on touch devices. Reuse the saved intervals. Preserve single-tap controls, accessibility and D-pad behavior. Test taps over controls, paused playback, position bounds and streams that cannot seek in both modes.

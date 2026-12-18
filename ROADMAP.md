@@ -17,6 +17,8 @@
 
 ## Android first
 
+The [Android session goals](docs/goals.md) group work across these phases into 14 numbered scopes. See [Resume here](PROGRESS.md#resume-here) for the next task.
+
 Develop the full Android client across the phases above. Continue Nuvora Server, shared services and the administrative Dashboard alongside Android. Preserve existing player clients and defer further browser player, desktop and Apple development. The cross-platform acceptance gates remain in the permanent specification.
 
 Prioritize connected Home and navigation, title details, standalone library and import, TV guide and providers, then playback, synchronization and customization. Test on phones, tablets and TV, including the Shield when authorized. Keep account controls and recovery moving alongside the interface work.

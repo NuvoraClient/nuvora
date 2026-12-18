@@ -14,6 +14,8 @@ For playback checks on an authorized TV, see the [Android TV hardware test](docs
 
 Active development targets Android phones, tablets and TV alongside Nuvora Server and the Dashboard. Other playback clients are on hold.
 
+See [Android session goals](docs/goals.md) for 14 numbered goals, copyable `/goal` commands and verification steps.
+
 ### Standalone Android
 
 Choose **Open local library → Import M3U → Choose file** while signed out. Select an authorized UTF-8 M3U or M3U8 channel list up to 512 MiB. Media entries need absolute HTTPS URLs. To play an HLS stream directly, use **Play a direct link**.
