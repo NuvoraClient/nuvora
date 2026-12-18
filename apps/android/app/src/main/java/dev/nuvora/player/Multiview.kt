@@ -68,7 +68,9 @@ internal class Multiview(
         retries = LiveRetries()
         primary.engine.addListener(this)
         try {
-            val player = playbackEngine(design.context, item, model.trackDefaults())
+            val defaults = model.trackDefaults()
+            val player = playbackEngine(design.context, item, defaults.copy(
+                output = defaults.output.copy(match = DisplayMatch.OFF)))
             extra = player
             player.setAudioAttributes(AudioAttributes.DEFAULT, false)
             video.player = player

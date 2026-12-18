@@ -92,6 +92,18 @@ The chapter list reads [Media3 chapter entries](https://developer.android.com/re
 
 Each engine has its own bandwidth meter. [Bandwidth samples](https://developer.android.com/reference/androidx/media3/exoplayer/analytics/AnalyticsListener) supply transfer bytes, elapsed time and the player's estimate. The statistics screen reads active formats, video counters and buffered duration every second while visible. No stream addresses, diagnostic logs or account data are collected or transmitted by this feature.
 
+## Android display and decoder selection
+
+Each engine reads the output settings from the existing device and library scope. The default uses Media3’s seamless [frame rate hints](https://developer.android.com/media/optimize/performance/frame-rate). Only an explicit preference enables a window mode request. The primary video waits 800 ms for playback to settle, then matches its frame rate times playback speed against the display’s supported modes. A fixed frame rate estimator reads presentation timestamps when the source omits the rate. The second player sends no frame rate hint.
+
+Match integer multiples within 0.01 Hz. Prefer the selected resolution, then the original mode when compatible. If no source-sized mode matches, try the original size. Without a usable rate, keep the original refresh rate. Android can decline the request. Clear the override on exit, playback end, failure, multi-window entry or loss of the video track. No system display settings change.
+
+A mode change can cause the HDMI receiver to disappear temporarily. When audio is selected, require PCM output or a supported alternate AAC, raw or MPEG audio track before requesting a disruptive switch. An explicit audio selection rules out an automatic alternative. Allow Media3 to reselect a track during HDMI negotiation. If the player had sound selected before the switch and loses all selected audio for four seconds, withdraw the mode request and suppress further switches on that engine. Playback authorization, progress and saved preferences remain unchanged.
+
+For [HDR playback](https://developer.android.com/media/grow/hdr-playback), keep the video surface and rely on Media3 track support. Android 14 and later expose HDR types per display mode. Skip incompatible modes for known HDR sources. Older versions provide display-wide capabilities. The statistics dialog reads decoder profiles separately on a worker and reports the active Android display mode and audio track encoding.
+
+The video selector reorders the platform’s secure and tunneling candidates without discarding alternatives. Media3 [decoder fallback](https://developer.android.com/reference/androidx/media3/exoplayer/DefaultRenderersFactory#setEnableDecoderFallback(boolean)) applies during initialization. A missing video decoder stops an otherwise audio-only movie before progress reporting. Automatic audio uses the route-aware Media3 sink. Turning passthrough off restricts direct input to PCM so the player selects a decodable track. No media address or capability report leaves the device through these controls.
+
 ## Playback adapters
 
 Use browser video with optional HLS support for the first connected client. Choose mpv for desktop direct play and evaluate packaging and licenses before distribution. Target SwiftUI with [AVPlayer](https://developer.apple.com/documentation/avfoundation/avplayer) on Apple devices and Kotlin with [Media3](https://developer.android.com/media/media3/exoplayer/supported-formats) on Android and Fire TV. Native clients consume the HTTP contract. Share test vectors for offline implementations. Native focus, remote input and device decoding need hardware checks. Browser success cannot certify TV playback.

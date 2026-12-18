@@ -154,9 +154,21 @@ Use **Reset picture and delays** for the original picture and zero delays. Langu
 
 Open **⋯ → Chapters** and select a chapter by title or time. The list highlights the current chapter. A paused video stays paused. **Back** returns to the options. **No chapters** means Media3 found no usable chapter markers. The player disables jumps while seeking is unavailable.
 
+### Match the display and choose decoders on Android
+
+From **Home**, open **On device** or your account menu, then **Playback defaults**. Scroll to **Video and audio output**. Select **Save** for the next play. Settings stay on this device for the current library or server account. Direct links use local defaults. **Reset → Save** restores all playback defaults.
+
+- **Display matching** starts on **Seamless only**. Nuvora lets Android match the video frame rate without a disruptive switch. Choose **Refresh rate** to also request a compatible refresh rate at your current resolution. **Refresh rate and resolution** prefers the source dimensions when available. These two options can briefly blank the screen while the display switches. Use **Off** to stop requesting changes.
+- **Video decoder** follows the platform order by default. Try **Prefer hardware** or **Prefer software** if playback is unreliable. Nuvora can try another available decoder when initialization fails. If the device has no compatible video track, choose another version of the title.
+- **Audio passthrough** starts on **Automatic**. Media3 can send encoded sound to a compatible audio output. Try **Off** if your receiver is silent or unreliable. This requires an audio track the device can decode to PCM. If video plays without sound, check **Tracks** for another language or format.
+
+Only the primary video requests a display mode. Android decides which mode to use. If playback relies on encoded audio with no suitable alternative, Nuvora skips disruptive switches to protect sound. An HDMI change can briefly interrupt sound. If the player loses its selected audio track for four seconds without finding a replacement, it withdraws the mode request for that play. Keep **Seamless only** if your receiver has trouble switching. Check **⋯ → Playback statistics** during playback to see the active mode, decoder and audio output. The display and decoder can report different HDR formats. Neither list confirms that the current picture is HDR.
+
 ### Check playback statistics
 
 Select **⋯ → Playback statistics** or use **Playback statistics** in the radio player. The panel updates once per second while open. It shows playback state, position, speed, available video and audio codecs, source dimensions and frame rate, rendered and dropped frames, audio channels and sample rate, and buffered time.
+
+**Player startup** measures the time from the new player’s setup to its first playing event. It excludes library lookup, server authorization and any later display switch. **Audio output** shows the encoding passed to Android. A receiver can process that signal further.
 
 **Last transfer** measures the latest network sample. **Estimated bandwidth** is the player's estimate for stream selection. Values can stay unchanged while buffered media plays. These readings describe the current player and may be unavailable until data arrives. Closing the panel stops the updates.
 

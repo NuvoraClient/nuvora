@@ -84,6 +84,8 @@ See [advanced live TV](../README.md#advanced-live-tv-on-android), [connection li
 
 **Verify** actual output on each tested device and display, fallback on unsupported hardware, and startup timings before and after changes. Record untested combinations separately.
 
+See [Android output controls](../README.md#match-the-display-and-choose-decoders-on-android), [startup results](performance.md#android-playback-startup) and the [device matrix](platforms.md#android-playback-output).
+
 ## Goal 5 · Recording and timeshift
 
 - Support pausing and rewinding live TV, configurable timeshift storage, instant recording, scheduled recording and recording from the programme guide where authorized and supported.

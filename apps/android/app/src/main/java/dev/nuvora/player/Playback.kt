@@ -1,5 +1,6 @@
 package dev.nuvora.player
 
+import android.app.Activity
 import android.content.Context
 import android.view.View
 import androidx.media3.common.AudioAttributes
@@ -8,6 +9,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
@@ -15,7 +18,9 @@ import androidx.media3.ui.PlayerView
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun playbackEngine(context: Context, title: Title?, defaults: TrackDefaults,
                             timing: VideoTiming = VideoTiming(defaults.video)): ExoPlayer =
-    ExoPlayer.Builder(context, timing.factory(context)).apply {
+    ExoPlayer.Builder(context, timing.factory(context, defaults.output)).apply {
+        setVideoChangeFrameRateStrategy(if (defaults.output.match == DisplayMatch.OFF)
+            C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
         setBandwidthMeter(androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context).build())
         if (title?.kind == "live" || title?.kind == "radio") {
             defaults.buffer.loadControl()?.let { setLoadControl(it) }
@@ -23,6 +28,11 @@ internal fun playbackEngine(context: Context, title: Title?, defaults: TrackDefa
             setHandleAudioBecomingNoisy(true)
         }
         if (title?.canResume == true) {
+            // Reduce the initial wait without shrinking steady-state or stall recovery buffers.
+            setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMsForStreaming(
+                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                500, DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+            ).build())
             setSeekBackIncrementMs(defaults.rewindSeconds * 1000L)
             setSeekForwardIncrementMs(defaults.forwardSeconds * 1000L)
         }
@@ -39,6 +49,9 @@ internal class Playback(
     private val timing = VideoTiming(defaults.video)
     val engine = playbackEngine(design.context, state.title, defaults, timing)
     private val info = PlaybackInfo()
+    private val matching = (design.context as? Activity)?.takeIf {
+        defaults.output.match == DisplayMatch.RATE || defaults.output.match == DisplayMatch.SOURCE
+    }?.let { DisplayMatching(it, engine, defaults.output.match) }
     val view: View = if (state.title?.kind == "radio") {
         engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
@@ -76,6 +89,11 @@ internal class Playback(
     private val retries = LiveRetries()
     var reconnecting = false
         private set
+
+    fun windowChanged(multiWindow: Boolean) {
+        if (multiWindow) matching?.restore() else matching?.schedule()
+    }
+
     private var videoTracks: TrackSelectionParameters? = null
 
     // Background listening never needs a video decoder. Do not overwrite
@@ -83,6 +101,7 @@ internal class Playback(
     fun audioOnly(enabled: Boolean) {
         if (view !is PlayerView) return
         if (enabled) {
+            matching?.restore()
             videoTracks = engine.trackSelectionParameters
             view.player = null
             engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
@@ -131,6 +150,7 @@ internal class Playback(
 
     init {
         engine.addAnalyticsListener(info)
+        matching?.let(engine::addAnalyticsListener)
         if (view is VideoView) {
             view.applyPicture(defaults.video)
             val initial = defaults.applyTo(engine.trackSelectionParameters)
@@ -156,8 +176,26 @@ internal class Playback(
         player.subtitleView?.let(appearance::applyTo)
     }
 
-    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+    override fun onTracksChanged(tracks: Tracks) {
         timing.hasAudio = tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)
+        if (view is VideoView && videoTracks == null && tracks.containsType(C.TRACK_TYPE_VIDEO) &&
+            !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, true)) {
+            // An audio-only start of a movie must not erase a resume point,
+            // count as a visit or mark the title watched.
+            ready = false
+            engine.pause()
+            engine.stop()
+            status(R.string.video_unsupported)
+            model.liveFailed(state)
+        } else if (engine.playbackState == Player.STATE_READY) showTrackStatus(tracks)
+    }
+
+    private fun showTrackStatus(tracks: Tracks) {
+        status(when {
+            tracks.containsType(C.TRACK_TYPE_AUDIO) &&
+                !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO, true) -> R.string.audio_unsupported
+            else -> null
+        })
     }
 
     override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
@@ -194,7 +232,7 @@ internal class Playback(
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         view.removeCallbacks(ticker)
-        if (isPlaying && reservation?.closed != true) {
+        if (isPlaying && engine.isPlaying && reservation?.closed != true) {
             retries.playing(android.os.SystemClock.elapsedRealtime())
             if (!recorded) {
                 recorded = true
@@ -222,7 +260,12 @@ internal class Playback(
                 return
             }
         }
-        status(R.string.failed)
+        status(when (error.errorCode) {
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES -> R.string.decoder_failed
+            else -> R.string.failed
+        })
         model.liveFailed(state)
     }
 
@@ -230,7 +273,7 @@ internal class Playback(
         when (playbackState) {
             Player.STATE_IDLE -> Unit
             Player.STATE_BUFFERING -> status(R.string.loading)
-            Player.STATE_READY -> { ready = true; status(null) }
+            Player.STATE_READY -> { ready = true; showTrackStatus(engine.currentTracks) }
             Player.STATE_ENDED -> {
                 if (ended || model.screen.value !== state) return
                 ended = true
@@ -256,6 +299,10 @@ internal class Playback(
         view.removeCallbacks(reconnect)
         skip?.release()
         if (options.isInitialized()) options.value.dismiss()
+        matching?.let {
+            engine.removeAnalyticsListener(it)
+            it.release()
+        }
         engine.removeAnalyticsListener(info)
         speed?.release()
         if (tracks.isInitialized()) tracks.value.dismiss()

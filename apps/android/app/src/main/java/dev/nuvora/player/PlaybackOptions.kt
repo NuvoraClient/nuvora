@@ -15,6 +15,10 @@ import android.widget.TextView
 import androidx.core.graphics.drawable.toDrawable
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal class PlaybackOptions(
     private val design: Design,
@@ -285,15 +289,21 @@ internal class PlaybackOptions(
         display(R.string.stats_title, scroll(rows).apply { isFillViewport = false }, close)
         for (key in listOf(R.string.stats_playback, R.string.stats_video, R.string.stats_picture,
                 R.string.stats_frames, R.string.stats_audio, R.string.stats_sound, R.string.stats_buffer,
-                R.string.stats_transfer, R.string.stats_estimate)) {
+                R.string.stats_transfer, R.string.stats_estimate, R.string.stats_start, R.string.video_decoder,
+                R.string.audio_output, R.string.display_output, R.string.display_hdr, R.string.decoder_hdr)) {
             fields[key] = text("", 15, true).also { rows.stack(it, 4) }
         }
         stats()
+        if (info.profiles == null) lifecycleScope.launch {
+            val profiles = withContext(Dispatchers.IO) { runCatching { hdrDecoderProfiles() }.getOrNull() }
+            info.profiles = profiles?.joinToString()?.ifEmpty { context.getString(R.string.hdr_none) }
+                ?: context.getString(R.string.stats_missing)
+        }
         body.postDelayed(refresh, 1000)
     }
 
     private fun stats() {
-        val readings = info.lines(context, engine).toMap()
+        val readings = info.lines(design.context, engine).toMap()
         fields.forEach { (key, field) ->
             val value = readings[key]
             field.visibility = if (value == null) View.GONE else View.VISIBLE

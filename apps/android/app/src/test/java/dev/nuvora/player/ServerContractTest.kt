@@ -864,10 +864,12 @@ class ServerContractTest {
             await<Screen.Welcome>(model)
             val standaloneTracks = TrackDefaults("fr", TrackDefaults.OFF,
                 SubtitleAppearance(SubtitleSize.NORMAL, SubtitleStyle.OUTLINE), rewindSeconds = 20, forwardSeconds = 60,
-                video = VideoSettings(150, -300, VideoRatio.CINEMA, true, 120))
+                video = VideoSettings(150, -300, VideoRatio.CINEMA, true, 120),
+                output = OutputSettings(DisplayMatch.SOURCE, Decoder.HARDWARE))
             val accountTracks = TrackDefaults("de", "en",
                 SubtitleAppearance(SubtitleSize.LARGE, SubtitleStyle.YELLOW_ON_BLACK), rewindSeconds = 10, forwardSeconds = 30,
-                video = VideoSettings(-100, 400, VideoRatio.STANDARD, false, 110))
+                video = VideoSettings(-100, 400, VideoRatio.STANDARD, false, 110),
+                output = OutputSettings(DisplayMatch.OFF, Decoder.SOFTWARE, false))
             model.trackPreferences.save("local", standaloneTracks)
             assertEquals(standaloneTracks, model.trackDefaults())
             val id = installation(app, origin)

@@ -22,6 +22,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.ui.PlayerView
 
 // Compiled only in the temporary, self-instrumenting TV test package.
@@ -141,6 +144,7 @@ class TvSmoke : Instrumentation() {
                 val restore = phase.endsWith("-restore")
                 videos(origin, "Playback options", { controls(restore) }, "chapters.mp4")
             }
+            "output" -> output(origin)
             "advanced" -> advanced(origin)
             "series" -> series(origin)
             "speed" -> videos(origin, "Playback speed", ::speed)
@@ -447,6 +451,203 @@ class TvSmoke : Instrumentation() {
         await("playlist restored") { source() != null }
         ui { model.changePlaylist(requireNotNull(source()), null, false) }
         await("playlist removed") { model.screen.value is Screen.Playlists && source() == null }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun output(origin: String) {
+        val clips = (0..5).map { "startup/$it.mp4" }
+        val formats = listOf("hevc.mp4", "vp9.mkv", "av1.mp4", "ac3.mp4", "eac3.mp4",
+            "dts.mkv", "truehd.mkv", "pcm.mp4", "route.mp4")
+        val scope = model.scope((model.screen.value as Screen.Playlists).member)
+        val file = (clips + formats).joinToString("\n") { "#EXTINF:45,$it\n$origin/$it" }
+        fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == "Output" }
+        ui { model.publishPlaylist(PlaylistTarget("Output"), file = { file.byteInputStream() }) }
+        await("output fixtures imported") { source()?.entries == clips.size + formats.size }
+        ui { model.openPlaylist(requireNotNull(source())) }
+        fun start(name: String): Long {
+            await("ready for $name") { model.screen.value is Screen.Library }
+            return ui {
+                val item = (model.screen.value as Screen.Library).page.items.single { it.title == name }
+                SystemClock.elapsedRealtime().also { model.play(item) }
+            }
+        }
+        results.appendLine("initial ${ui { root.display.mode }}")
+        for (clip in clips) {
+            val begin = start(clip)
+            while (!ui {
+                val player = engine ?: return@ui false
+                val counters = player.videoDecoderCounters ?: return@ui false
+                counters.ensureUpdated()
+                player.isPlaying && counters.renderedOutputBufferCount > 0
+            }) {
+                check(SystemClock.elapsedRealtime() - begin < 15000)
+                SystemClock.sleep(10)
+            }
+            results.appendLine("playing with video in ${SystemClock.elapsedRealtime() - begin} ms")
+            frames("24 frames")
+            key(KeyEvent.KEYCODE_BACK)
+        }
+        val initial = ui { root.display.mode }
+        var directAc3 = false
+        for (fileName in formats) {
+            val settings = when (fileName) {
+                "hevc.mp4", "vp9.mkv" -> OutputSettings(DisplayMatch.SOURCE, Decoder.HARDWARE)
+                "av1.mp4" -> OutputSettings(decoder = Decoder.HARDWARE)
+                "route.mp4" -> OutputSettings(DisplayMatch.RATE)
+                "pcm.mp4" -> OutputSettings(DisplayMatch.OFF, Decoder.SOFTWARE, false)
+                else -> OutputSettings()
+            }
+            model.trackPreferences.save(scope, TrackDefaults(output = settings))
+            await("format library") { model.screen.value is Screen.Library }
+            val before = (model.screen.value as Screen.Library).page.items.single { it.title == fileName }
+            start(fileName)
+            fun warning(label: Int) = root.descendants.filterIsInstance<TextView>().any {
+                it.isShown && it.text == activity.getString(label)
+            }
+            await("video or unsupported format") {
+                val player = engine ?: return@await false
+                val counters = player.videoDecoderCounters
+                counters?.ensureUpdated()
+                warning(R.string.video_unsupported) && !player.isPlaying ||
+                    player.isPlaying && (counters?.renderedOutputBufferCount ?: 0) >= 30
+            }
+            // HDMI changes may temporarily remove the audio route. Sample
+            // again after the display has had time to renegotiate it.
+            SystemClock.sleep(when (settings.match) {
+                DisplayMatch.RATE -> 10000
+                DisplayMatch.SOURCE -> 3700
+                else -> 1200
+            })
+            val mode = ui { root.display.mode }
+            val request = ui { activity.window.attributes.preferredDisplayModeId }
+            results.appendLine("active $mode request $request")
+            val unsupported = ui { warning(R.string.video_unsupported) }
+            val text = outputStats()
+            results.appendLine(text)
+            if (unsupported) {
+                check(fileName == "av1.mp4" && text.contains("Stopped") && !text.contains("Player startup"))
+                results.appendLine("unsupported AV1 stopped before playback")
+            } else {
+                check(text.contains("Video decoder") && text.contains("Rendered"))
+                val audioSelected = ui { engine?.currentTracks?.isTypeSelected(C.TRACK_TYPE_AUDIO) == true }
+                if (audioSelected) check(text.contains("Audio output"))
+                else {
+                    check(ui { warning(R.string.audio_unsupported) })
+                    check(settings.match != DisplayMatch.SOURCE)
+                    results.appendLine("no compatible audio track after switching")
+                }
+                if (fileName == "pcm.mp4") check(text.contains("Audio output · PCM"))
+                if (fileName == "ac3.mp4") directAc3 = text.contains("Audio output · AC3")
+                if (fileName == "route.mp4" && directAc3) {
+                    check(audioSelected && text.contains("Audio output · AC3"))
+                    check(request == 0 && mode.modeId == initial.modeId)
+                }
+                if (settings.match == DisplayMatch.SOURCE) {
+                    val rate = if (fileName == "hevc.mp4") 24f else 25f
+                    val width = if (fileName == "hevc.mp4") 1920 else 640
+                    val modes = ui { root.display.supportedModes }
+                    val expected = modes.firstOrNull {
+                        it.physicalWidth == width && kotlin.math.abs(it.refreshRate - rate) < .01f
+                    } ?: modes.firstOrNull {
+                        it.physicalWidth == initial.physicalWidth && kotlin.math.abs(it.refreshRate - rate) < .01f
+                    }
+                    if (expected != null && kotlin.math.abs(initial.refreshRate - rate) > .01f &&
+                        initial.refreshRate % rate > .01f) {
+                        check(request == expected.modeId)
+                        if (mode.modeId != expected.modeId) results.appendLine("display declined requested mode")
+                    }
+                }
+            }
+            key(KeyEvent.KEYCODE_BACK)
+            await("original mode after exit") {
+                model.screen.value is Screen.Library && activity.window.attributes.preferredDisplayModeId == 0 &&
+                    root.display.mode.modeId == initial.modeId
+            }
+            if (unsupported) {
+                val item = (model.screen.value as Screen.Library).page.items.single { it.title == fileName }
+                check(!item.watched && item.seconds == 0.0 && item.revision == before.revision)
+            }
+        }
+        model.trackPreferences.save(scope, TrackDefaults())
+        await("output library") { model.screen.value is Screen.Library }
+        key(KeyEvent.KEYCODE_BACK)
+        await("output playlist") { source() != null }
+        ui { model.changePlaylist(requireNotNull(source()), null, false) }
+        await("output removed") { model.screen.value is Screen.Playlists && source() == null }
+        if (model.standalone) decoderFallback(origin)
+    }
+
+    // Inject a nonexistent first decoder only in this isolated player. Keep
+    // the real platform candidates so Media3 must recover and render frames.
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun decoderFallback(origin: String) {
+        val rejected = "OMX.nuvora.unavailable"
+        var failed = false
+        var opened = ""
+        val view = ui { PlayerView(activity).also { root.addView(it, 320, 180) } }
+        val player = ui {
+            val factory = OutputRenderers(activity, OutputSettings()).setMediaCodecSelector { mime, secure, tunnel ->
+                val available = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunnel)
+                if (mime != "video/avc" || available.isEmpty()) available else {
+                    val real = available.first()
+                    val missing = MediaCodecInfo.newInstance(rejected, mime, real.codecMimeType, real.capabilities,
+                        true, false, true, false, secure)
+                    listOf(missing) + available
+                }
+            }
+            ExoPlayer.Builder(activity, factory).build().apply {
+                view.player = this
+                addAnalyticsListener(object : AnalyticsListener {
+                    override fun onVideoCodecError(eventTime: AnalyticsListener.EventTime, videoCodecError: Exception) {
+                        failed = true
+                    }
+                    override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String,
+                                                           initializedTimestampMs: Long, initializationDurationMs: Long) {
+                        opened = decoderName
+                    }
+                })
+                setMediaItem(androidx.media3.common.MediaItem.fromUri("$origin/movie.mp4"))
+                prepare()
+                play()
+            }
+        }
+        try {
+            await("decoder initialization failure followed by video") {
+                val counters = player.videoDecoderCounters ?: return@await false
+                counters.ensureUpdated()
+                failed && opened.isNotEmpty() && opened != rejected && counters.renderedOutputBufferCount >= 24
+            }
+            results.appendLine("recovered with $opened")
+        } finally {
+            ui {
+                view.player = null
+                root.removeView(view)
+                player.release()
+            }
+        }
+    }
+
+    private fun outputStats(): String {
+        fun panel() = android.view.inspector.WindowInspector.getGlobalWindowViews()
+            .filterIsInstance<ViewGroup>().singleOrNull { it.hasWindowFocus() && it !== root }
+        ui { root.descendants.filterIsInstance<Button>().single {
+            it.contentDescription == activity.getString(R.string.player_options)
+        }.performClick() }
+        await("output options") { panel() != null }
+        ui { panel()!!.descendants.filterIsInstance<Button>().single {
+            it.text == activity.getString(R.string.stats_title)
+        }.performClick() }
+        fun readings() = panel()?.descendants?.filterIsInstance<TextView>()
+            ?.filter { it.visibility == android.view.View.VISIBLE }?.joinToString { it.text }.orEmpty()
+        await("output readings") {
+            val text = readings()
+            text.contains("Display mode") && text.contains("HDR decoder profiles") &&
+                !text.contains(activity.getString(R.string.track_loading))
+        }
+        val text = ui { readings() }
+        key(KeyEvent.KEYCODE_BACK)
+        key(KeyEvent.KEYCODE_BACK)
+        return text
     }
 
     private fun videos(origin: String, name: String, test: () -> Unit, movie: String = "tracks.mp4") {
@@ -2228,6 +2429,7 @@ class TvSmoke : Instrumentation() {
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
                 "local-controls", "connected-controls", "local-controls-restore", "connected-controls-restore",
                 "local-seek-defaults", "connected-seek-defaults", "local-seek", "connected-seek",
+                "local-output", "connected-output",
                 "local-advanced", "connected-advanced",
                 "local-series", "connected-series",
                 "local-speed", "connected-speed", "local-track-defaults", "connected-track-defaults",

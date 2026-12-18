@@ -9,6 +9,32 @@
 | Apple | SwiftUI and AVPlayer sources plus XcodeGen targets | Xcode builds, signing, iPhone, iPad and Apple TV tests |
 | Server | Linux x86_64 API tests on PGlite and PostgreSQL 18.7 | ARM64, power-loss recovery and representative NAS load |
 
+## Android playback output
+
+Run `npm run test:tv -- output` on an idle, authorized Android 10 or later TV with the [hardware setup](#android-tv-hardware-test). Expect short HDMI interruptions during mode changes. The test needs FFmpeg with libx264, libx265, libvpx-vp9, libaom-av1, AAC, AC-3, E-AC-3, DCA and TrueHD encoders. It uses synthetic patterns and silent audio. See [startup measurements](performance.md#android-playback-startup).
+
+The test reads the active Android display mode, decoder name, rendered frames and AudioTrack encoding during each play. Check the requested and active modes separately. Each exit should clear the request and restore the original mode. A standalone test inserts an unavailable first decoder into a separate test player and waits for recovery using a real AVC decoder.
+
+For physical checks, enable each [output preference](../README.md#match-the-display-and-choose-decoders-on-android) in turn. Test 23.976 and 24 fps, a speed change, an adaptive stream, a missing resolution, audio route changes, picture-in-picture and app switching. Compare Android statistics with the display’s input information and the receiver’s reported codec. Use authorized HDR10, HLG and Dolby Vision clips and an audible channel test. Verify an SDR display and a device without passthrough. Reopen after a process restart and check Reset in both libraries.
+
+### Shield output matrix
+
+The Android 11 SHIELD started at 3840 × 2160 and 59.940 Hz. The attached display reported HDR10. Android listed Dolby Vision, HEVC HDR10, VP9 HDR and VP9 HDR10+ decoder capabilities. Both standalone and connected checks used synthetic SDR clips. A codec listing alone cannot establish HDR output.
+
+| Synthetic input | Observed Android output |
+| --- | --- |
+| 1920 × 1080 HEVC at 24 fps with AC-3 and AAC | NVIDIA HEVC decoder, 1920 × 1080 at 24 Hz, AAC to PCM-16 after switching |
+| 640 × 360 VP9 at 25 fps with E-AC-3 and AAC | NVIDIA VP9 decoder, 3840 × 2160 at 25 Hz, AAC to PCM-16 after switching. The display has no 640 × 360 mode. |
+| 320 × 180 AV1 with AAC | No compatible video decoder. The player stopped with a warning and left the progress revision unchanged. |
+| H.264 with separate AC-3, E-AC-3, DTS and TrueHD fixtures | NVIDIA AVC decoder. Android reported the corresponding encoded AudioTrack for each fixture at the original mode. |
+| H.264 with AC-3 and AAC, passthrough off | AAC to PCM-16. The software preference still allowed NVIDIA AVC. |
+| H.264 with only AC-3 and refresh matching enabled | The player stayed at 3840 × 2160 and 59.940 Hz with AC-3 still selected after 12 seconds. |
+| AVC with an unavailable first decoder, standalone test player | Initialization failed for the injected candidate. The NVIDIA decoder then rendered at least 24 frames. |
+
+The initial mode-switch trials lost the only AC-3 or E-AC-3 track during HDMI renegotiation. Even returning to the prior mode could leave the running player without sound. The player now avoids a disruptive switch when encoded sound has no compatible alternative. Try **Seamless only** and reopen the title if a receiver fails to reconnect.
+
+The test checks Android APIs and frame counters. No external HDMI analyzer, receiver readout, audible signal, physical remote, phone, tablet or second TV was used. Successful AV1 decoding, HDR output, Atmos, other hardware and sustained playback on real networks remain unverified.
+
 ## Manual pairing
 
 In a signed-out browser and on Android, enter a valid code and select **Check code**. Verify the server and account. Go back and check that the code field is empty and the device remains signed out. Retry with the same code. Cancel it on the issuing device before confirming and verify sign-in fails. Repeat with a fresh code and confirm successfully.
@@ -63,6 +89,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `output` | Startup, mode changes, hardware codecs, fallback and audio routing | Both |
 | `advanced` | HLS recovery, two players, slot limits, quick tuning, audio and fallback | Both |
 | `series` | Episode order, autoplay, watched status, chapter skips and resume | Both |
 | `controls` | Timing, picture, chapter jumps, diagnostics, restart and reset | Both |

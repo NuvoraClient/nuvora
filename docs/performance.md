@@ -86,3 +86,16 @@ For a separate standalone measurement run `NUVORA_LOCAL_BENCH=1 ./gradlew :app:t
 ## Android TV launch
 
 On NVIDIA SHIELD Android TV with Android 11 and a 1920×1080 UI, three cold launches of debug builds with the keyboard fix reported 1,267 ms, 1,026 ms and 1,158 ms via `adb shell am start -W` (`TotalTime`). These are activity launch samples. Measure warm launch, first usable library, playback startup and sustained frame pacing separately.
+
+## Android playback startup
+
+On an Android 11 NVIDIA SHIELD, `npm run test:tv -- output` measured six fresh plays per library in each build. The timer starts at the library play action and ends when Media3 is playing and its rendered video counter is positive, sampled about every 10 ms. The connected measurement includes authorization. Each run uses a separate test process per mode with an already open library.
+
+The test serves the same synthetic 640 × 360, 24 fps H.264 fast-start MP4 without sound over HTTPS at about twice its average bitrate. Each URL is new, with no resume point. The initial display mode was 3840 × 2160 at 59.940 Hz. The baseline used commit `c3082e9` with the timing harness. The comparison used the same stream and seamless display setting with a 500 ms initial streaming threshold for movies and episodes, down from 1,000 ms. The 2,000 ms recovery threshold and live presets stayed unchanged.
+
+| Library | First play before → after | Next five before (ms) | Next five after (ms) | Median of five before → after |
+| --- | ---: | --- | --- | ---: |
+| Standalone | 1,060 → 859 ms | 729, 738, 695, 726, 690 | 483, 475, 456, 486, 462 | 726 → 475 ms |
+| Connected | 995 → 813 ms | 658, 678, 665, 678, 671 | 436, 429, 398, 407, 407 | 671 → 407 ms |
+
+An earlier run with the reduced threshold measured repeat medians of 472 ms standalone and 421 ms connected. Each play reached at least 24 rendered frames. These are small samples on one device with a paced local server. They exclude app launch and HDMI renegotiation. A shorter initial buffer leaves less protection against an early network stall. Measure startup and stalls together on variable networks and production media before generalizing. The in-app startup reading starts later, during player setup.

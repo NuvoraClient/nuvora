@@ -222,6 +222,11 @@ class MainActivity : ComponentActivity() {
         pipChrome?.invoke(isInPictureInPictureMode)
     }
 
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        playback?.windowChanged(isInMultiWindowMode)
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         // PiP resizing must not restart the engine. Other screens still need

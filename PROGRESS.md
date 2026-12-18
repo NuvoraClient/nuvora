@@ -530,11 +530,25 @@ Both phases of `npm run test:tv -- advanced` passed on the Android 11 Shield wit
 
 No physical phone or tablet was available. Check system PiP entry, expansion, dismissal and revocation on a supported device in both modes. Physical remote input, audible output, a device-wide outage and production providers still need [hardware verification](docs/platforms.md#android-tv-hardware-test).
 
+## Goal 4 · Hardware and playback optimization
+
+[Android output settings](README.md#match-the-display-and-choose-decoders-on-android) now include seamless matching, optional refresh rate and resolution changes, video decoder priority and automatic audio passthrough or PCM decoding. Both libraries use device preferences with reset. The primary video can estimate a missing frame rate from presentation timestamps. Playback statistics show the display mode, decoder, AudioTrack encoding, startup and separate HDR reports for the display and decoders. No server, Dashboard or schema update is needed.
+
+[Startup measurements](docs/performance.md#android-playback-startup) on the Android 11 Shield used six paced H.264 starts per mode before and after halving the movie and episode startup buffer. The median of five repeat starts went from 726 to 475 ms standalone and 671 to 407 ms connected. The first starts also improved. The steady-state buffer, recovery threshold and live presets are unchanged.
+
+Passed 66 repository tests, the Chrome workflow, 202 Android JVM tests, the separate HTTPS contract and the small Xtream benchmark. The debug APK built with zero lint errors and five existing version warnings. Inspected simulated phone, tablet and TV settings, including a 320 dp phone at 180% text. Tests cover fractional rates, missing modes, decoder ordering, PCM restrictions, isolated preferences, focus, cancellation and reset.
+
+The focused Shield test uses synthetic media and a temporary package. The original VP9 file provided no frame rate. Estimating from timestamps enabled a 25 Hz match. Android exposed a Dolby Vision decoder but the display advertised only HDR10. Unsupported AV1 initially played audio alone. It now stops with an explanation and leaves progress unchanged. Injecting an unavailable first AVC decoder in a separate standalone player exercised initialization fallback to the NVIDIA decoder.
+
+Both phases of `npm run test:tv -- output` passed. HEVC switched from 3840 × 2160 at 59.940 Hz to 1920 × 1080 at 24 Hz. VP9 kept 3840 × 2160 and switched to 25 Hz. HDMI renegotiation initially lost the only encoded audio track. The player now avoids disruptive switches without a suitable alternative. The final test verified AC-3 on the original mode, AAC to PCM after both switches, encoded E-AC-3, DTS and TrueHD on separate titles, and restoration after all nine format checks in each mode. The server verified slot cleanup. Verified removal of the temporary APK and reverse forwarding. The regular Shield installation was unchanged.
+
+Physical phones and tablets, other TV hardware, AV1 decoding, HDR and Dolby Vision rendering, receiver-side bitstreams, audible output and production streams remain unverified. Follow the [output checklist](docs/platforms.md#android-playback-output) with compatible hardware and authorized clips.
+
 ## Resume here
 
-The next development task falls under [Goal 4 · Hardware and playback optimization](docs/goals.md#goal-4--hardware-and-playback-optimization). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
+The next development task falls under [Goal 5 · Recording and timeshift](docs/goals.md#goal-5--recording-and-timeshift). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Measure playback startup and record the current display mode on the Shield before adding automatic frame rate, refresh rate and resolution matching. Check actual output and fallback on unsupported displays.
+1. Establish which sources permit timeshift and recording. Start with a synthetic authorized live stream, bounded storage and pause and rewind under the existing playback limits. Test disallowed sources and insufficient space before scheduling recordings.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

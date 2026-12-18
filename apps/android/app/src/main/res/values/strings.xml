@@ -36,6 +36,7 @@
     <string name="stats_title">Playback statistics</string>
     <string name="stats_missing">Unavailable</string>
     <string name="stats_mbps">%1$.2f Mbps</string>
+    <string name="stats_stopped">Stopped</string>
     <string name="stats_ended">Ended</string>
     <string name="stats_buffering">Buffering</string>
     <string name="stats_playing">Playing</string>
@@ -527,4 +528,26 @@
     <string name="buffer_stable">Steady · up to 45 s</string>
     <string name="reconnecting">Reconnecting…</string>
     <string name="start_first">Wait for live playback to start, then try again.</string>
+    <string name="output_title">Video and audio output</string>
+    <string name="display_match">Display matching</string>
+    <string name="seamless">Seamless only</string>
+    <string name="match_rate">Refresh rate</string>
+    <string name="match_source">Refresh rate and resolution</string>
+    <string name="match_help">Seamless only lets Android match the video frame rate without interrupting playback. Other matching modes can briefly blank the screen.</string>
+    <string name="video_decoder">Video decoder</string>
+    <string name="hardware_first">Prefer hardware</string>
+    <string name="software_first">Prefer software</string>
+    <string name="passthrough">Audio passthrough</string>
+    <string name="passthrough_help">Automatic sends compatible audio directly to the output. Choose Off to decode to PCM on this device. Some formats need a compatible receiver.</string>
+    <string name="audio_output">Audio output</string>
+    <string name="display_output">Display mode</string>
+    <string name="display_format">%1$d × %2$d · %3$.3f Hz</string>
+    <string name="display_hdr">Display HDR</string>
+    <string name="decoder_hdr">HDR decoder profiles</string>
+    <string name="hdr_none">None reported</string>
+    <string name="stats_start">Player startup</string>
+    <string name="stats_start_ms">%1$d ms</string>
+    <string name="audio_unsupported">No supported audio track. Try another source or audio output.</string>
+    <string name="video_unsupported">No supported video track. Try another source.</string>
+    <string name="decoder_failed">Decoding failed. Try another source or change Playback defaults.</string>
 </resources>

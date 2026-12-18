@@ -20,7 +20,8 @@ private val seekSeconds = listOf(5, 10, 15, 20, 30, 60)
 internal data class TrackDefaults(
     val audio: String = "", val subtitles: String = "", val appearance: SubtitleAppearance = SubtitleAppearance(),
     val rewindSeconds: Int = 5, val forwardSeconds: Int = 15, val video: VideoSettings = VideoSettings(),
-    val autoplay: Int = 10, val buffer: LiveBuffer = LiveBuffer.AUTO
+    val autoplay: Int = 10, val buffer: LiveBuffer = LiveBuffer.AUTO,
+    val output: OutputSettings = OutputSettings()
 ) {
     companion object {
         const val FORCED = "forced"
@@ -75,11 +76,16 @@ internal class TrackPreferences(context: Context) {
             prefs.getBoolean("crop:$scope", false),
             setting("zoom", VideoSettings.zoomRange, 100)
         )
+        val output = OutputSettings(
+            DisplayMatch.entries.find { it.name == prefs.getString("match:$scope", null) } ?: DisplayMatch.SEAMLESS,
+            Decoder.entries.find { it.name == prefs.getString("decoder:$scope", null) } ?: Decoder.AUTO,
+            prefs.getBoolean("passthrough:$scope", true)
+        )
         return TrackDefaults(audio?.takeIf { it in languageCodes }.orEmpty(), text?.takeIf {
             it == TrackDefaults.FORCED || it == TrackDefaults.OFF || it in languageCodes
         }.orEmpty(), appearance, interval("rewind", defaults.rewindSeconds), interval("forward", defaults.forwardSeconds), video,
             prefs.getInt("autoplay:$scope", defaults.autoplay).takeIf { it in autoplaySeconds } ?: defaults.autoplay,
-            LiveBuffer.entries.find { it.name == prefs.getString("buffer:$scope", null) } ?: LiveBuffer.AUTO)
+            LiveBuffer.entries.find { it.name == prefs.getString("buffer:$scope", null) } ?: LiveBuffer.AUTO, output)
     }
 
     fun save(scope: String, defaults: TrackDefaults) = prefs.edit {
@@ -88,6 +94,9 @@ internal class TrackPreferences(context: Context) {
         putString("size:$scope", defaults.appearance.size.takeUnless { it == SubtitleSize.AUTO }?.name)
         putString("style:$scope", defaults.appearance.style.takeUnless { it == SubtitleStyle.AUTO }?.name)
         putString("buffer:$scope", defaults.buffer.name)
+        putString("match:$scope", defaults.output.match.name)
+        putString("decoder:$scope", defaults.output.decoder.name)
+        putBoolean("passthrough:$scope", defaults.output.passthrough)
         putInt("autoplay:$scope", defaults.autoplay)
         putInt("rewind:$scope", defaults.rewindSeconds)
         putInt("forward:$scope", defaults.forwardSeconds)
@@ -209,6 +218,21 @@ internal fun trackDefaultsDialog(
             stack(picker(R.string.episode_autoplay, countdowns, draft.autoplay) { draft = draft.copy(autoplay = it) })
             val buffers = LiveBuffer.entries.associateWith { context.getString(it.label) }
             stack(picker(R.string.live_buffer, buffers, draft.buffer) { draft = draft.copy(buffer = it) })
+            stack(text(context.getString(R.string.output_title), 17, true), 16)
+            val modes = DisplayMatch.entries.associateWith { context.getString(it.label) }
+            stack(picker(R.string.display_match, modes, draft.output.match) {
+                draft = draft.copy(output = draft.output.copy(match = it))
+            }, 0)
+            stack(text(context.getString(R.string.match_help), 14), 0)
+            val decoders = Decoder.entries.associateWith { context.getString(it.label) }
+            stack(picker(R.string.video_decoder, decoders, draft.output.decoder) {
+                draft = draft.copy(output = draft.output.copy(decoder = it))
+            })
+            val routes = mapOf(true to context.getString(R.string.track_auto), false to context.getString(R.string.auto_off))
+            stack(picker(R.string.passthrough, routes, draft.output.passthrough) {
+                draft = draft.copy(output = draft.output.copy(passthrough = it))
+            })
+            stack(text(context.getString(R.string.passthrough_help), 14), 0)
             stack(actions, 16)
         }
         dialog = present(AlertDialog.Builder(context).setView(content))

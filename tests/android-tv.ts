@@ -395,6 +395,65 @@ try {
     ]);
   }
   const archive = (await readFile(join(web, "live.m3u8"), "utf8")).replace(/^live\d+\.ts/gm, "/$&");
+  const startup = phases.some((phase) => phase.endsWith("-output"))
+    ? await readFile(join(web, "movie.mp4"))
+    : null;
+  if (startup) {
+    // All audio is synthetic silence. Use exact 24 fps and 25 fps to check
+    // resolution matching and refresh-only fallback on a 59.94 Hz display.
+    for (const [file, video, audio, size, rate] of [
+      ["hevc.mp4", "libx265", "ac3", "1920x1080", "24"],
+      ["vp9.mkv", "libvpx-vp9", "eac3", "640x360", "25"],
+      ["av1.mp4", "libaom-av1", "aac", "320x180", "24"],
+      ["ac3.mp4", "libx264", "ac3", "640x360", "24"],
+      ["eac3.mp4", "libx264", "eac3", "640x360", "24"],
+      ["route.mp4", "libx264", "ac3", "640x360", "24"],
+      ["dts.mkv", "libx264", "dca", "640x360", "24"],
+      ["truehd.mkv", "libx264", "truehd", "640x360", "24"],
+      ["pcm.mp4", "libx264", "ac3", "640x360", "24"],
+    ] as const) {
+      const flags = {
+        libx265: [
+          "-preset",
+          "ultrafast",
+          "-x265-params",
+          "pools=2:log-level=error",
+          "-tag:v",
+          "hvc1",
+        ],
+        "libvpx-vp9": ["-deadline", "realtime", "-cpu-used", "8"],
+        "libaom-av1": ["-cpu-used", "8", "-crf", "40"],
+        libx264: ["-preset", "ultrafast"],
+      };
+      execFileSync("ffmpeg", [
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        `testsrc=size=${size}:rate=${rate}`,
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=r=48000:cl=5.1",
+        "-t",
+        file === "route.mp4" ? "20" : "12",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:v",
+        video,
+        ...flags[video],
+        "-c:a",
+        audio,
+        ...(["pcm.mp4", "hevc.mp4", "vp9.mkv"].includes(file)
+          ? ["-map", "0:v", "-map", "1:a", "-map", "1:a", "-c:a:1", "aac"]
+          : []),
+        "-strict",
+        "experimental",
+        join(web, file),
+      ]);
+    }
+  }
   const logo = execFileSync("ffmpeg", [
     "-loglevel",
     "error",
@@ -442,6 +501,23 @@ try {
       if (req.url === "/recover") {
         recovering = true;
         res.writeHead(200).end();
+        return;
+      }
+      if (startup && req.url?.startsWith("/startup/")) {
+        assert.ok(!req.headers.cookie && !req.headers.authorization && !req.headers["x-nuvora"]);
+        // Deliver identical fast-start files at twice their average media rate.
+        res.writeHead(200, { "content-type": "video/mp4", "content-length": startup.length });
+        const chunk = Math.ceil(startup.length / (45 * 20));
+        let offset = 0;
+        const timer = setInterval(() => {
+          res.write(startup.subarray(offset, offset + chunk));
+          offset += chunk;
+          if (offset >= startup.length) {
+            clearInterval(timer);
+            res.end();
+          }
+        }, 25);
+        res.on("close", () => clearInterval(timer));
         return;
       }
       if (req.url?.startsWith("/multi/")) {

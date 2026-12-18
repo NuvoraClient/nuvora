@@ -2,7 +2,6 @@ package dev.nuvora.player
 
 import android.content.Context
 import androidx.media3.common.C
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RenderersFactory
@@ -46,8 +45,8 @@ internal class VideoTiming(initial: VideoSettings) {
         }
     }
 
-    fun factory(context: Context): RenderersFactory {
-        val base = DefaultRenderersFactory(context)
+    fun factory(context: Context, output: OutputSettings): RenderersFactory {
+        val base = OutputRenderers(context, output)
         return RenderersFactory { handler, video, audio, text, metadata ->
             base.createRenderers(handler, video, audio, text, metadata).map { renderer ->
                 when (renderer.trackType) {

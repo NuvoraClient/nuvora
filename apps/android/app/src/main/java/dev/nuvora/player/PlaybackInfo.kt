@@ -1,14 +1,19 @@
 package dev.nuvora.player
 
+import android.app.Activity
 import android.content.Context
+import android.os.SystemClock
 import android.text.format.DateUtils
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
+import androidx.media3.common.util.Util
+import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.extractor.metadata.Chapter
 
 internal data class ChapterPoint(val position: Long, val title: String, val end: Long? = null)
@@ -54,6 +59,37 @@ internal fun Player.jumpTo(point: ChapterPoint): Boolean {
 // No URLs, metadata dumps, session IDs or exception messages in diagnostics.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class PlaybackInfo : AnalyticsListener {
+    private val began = SystemClock.elapsedRealtime()
+    private var startupMs: Long? = null
+    private var decoder: String? = null
+    private var audioTrack: AudioSink.AudioTrackConfig? = null
+    var profiles: String? = null
+
+    override fun onIsPlayingChanged(eventTime: AnalyticsListener.EventTime, isPlaying: Boolean) {
+        if (isPlaying && startupMs == null) startupMs = (eventTime.realtimeMs - began).coerceAtLeast(0)
+    }
+
+    override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String,
+                                           initializedTimestampMs: Long, initializationDurationMs: Long) {
+        decoder = decoderName
+    }
+
+    override fun onVideoDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
+        if (decoder == decoderName) decoder = null
+    }
+
+    override fun onAudioDisabled(eventTime: AnalyticsListener.EventTime, decoderCounters: DecoderCounters) {
+        audioTrack = null
+    }
+
+    override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
+        audioTrack = audioTrackConfig
+    }
+
+    override fun onAudioTrackReleased(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
+        if (audioTrack === audioTrackConfig) audioTrack = null
+    }
+
     private var networkMbps: Double? = null
     private var estimateMbps: Double? = null
 
@@ -77,12 +113,17 @@ internal class PlaybackInfo : AnalyticsListener {
         val state = when {
             player.playerError != null -> R.string.failed
             player.playbackState == Player.STATE_ENDED -> R.string.stats_ended
+            player.playbackState == Player.STATE_IDLE -> R.string.stats_stopped
             player.playbackState != Player.STATE_READY -> R.string.stats_buffering
             player.isPlaying -> R.string.stats_playing
             else -> R.string.auto_paused
         }
         val video = player.videoFormat
-        val audio = player.audioFormat
+        // Passthrough may bypass the decoder and leave audioFormat unset.
+        val audio = player.audioFormat ?: player.currentTracks.groups.firstNotNullOfOrNull { group ->
+            if (group.type != C.TRACK_TYPE_AUDIO) null
+            else (0 until group.length).firstOrNull { group.isTrackSelected(it) }?.let { group.getTrackFormat(it) }
+        }
         val counters = player.videoDecoderCounters
         counters?.ensureUpdated()
         val time = DateUtils.formatElapsedTime(player.currentPosition.coerceAtLeast(0) / 1000)
@@ -103,6 +144,19 @@ internal class PlaybackInfo : AnalyticsListener {
             add(R.string.stats_buffer to getString(R.string.stats_seconds, player.totalBufferedDuration / 1000.0))
             add(R.string.stats_transfer to rate(networkMbps))
             add(R.string.stats_estimate to rate(estimateMbps))
+            startupMs?.let { add(R.string.stats_start to getString(R.string.stats_start_ms, it)) }
+            decoder?.let { add(R.string.video_decoder to it) }
+            audioTrack?.let {
+                add(R.string.audio_output to Util.getEncodingString(it.encoding).uppercase(java.util.Locale.ROOT))
+            }
+            (context as? Activity)?.window?.decorView?.display?.let { display ->
+                val mode = display.mode
+                add(R.string.display_output to getString(R.string.display_format,
+                    mode.physicalWidth, mode.physicalHeight, mode.refreshRate))
+                val types = display.hdrTypes().asList().mapNotNull { hdrName(it) }
+                add(R.string.display_hdr to types.joinToString().ifEmpty { getString(R.string.hdr_none) })
+                add(R.string.decoder_hdr to (profiles ?: getString(R.string.track_loading)))
+            }
         }
     }
 
