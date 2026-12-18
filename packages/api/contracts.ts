@@ -11,7 +11,11 @@ export const passwordReset = z.strictObject({
   newPassword: credentials.shape.password,
 });
 export const setup = credentials.extend({ code: z.string().max(256).optional() });
-export const policy = z.strictObject({ canImport: z.boolean(), disabled: z.boolean() });
+export const policy = z.strictObject({
+  canImport: z.boolean(),
+  canRecord: z.boolean().optional(),
+  disabled: z.boolean(),
+});
 export const favorite = z.strictObject({ favorite: z.boolean() });
 export const position = z.strictObject({
   watched: z.boolean().optional(),

@@ -11,6 +11,11 @@ import { session } from "./sessions.ts";
 
 const params = contract.schema(contract.id);
 const itemId = (req: FastifyRequest) => contract.id.parse(req.params).id;
+// A shared URL must allow capture in every enabled membership. Reuse this
+// predicate at review, reservation and renewal so publication can revoke access.
+const captureAllowed = `m.visible AND m.kind='live' AND (a.admin OR a.can_record)
+  AND (SELECT bool_and(i.recordable AND i.kind='live') FROM playlist_items i
+       JOIN playlists l ON l.id=i.playlist WHERE l.enabled AND i.media=m.id)`;
 const deadline = "statement_timestamp() + interval '45 seconds'";
 
 type DeviceRow = {
@@ -149,11 +154,28 @@ export function registerPlayback(
     (req, reply) => start(req, reply, undefined, contract.episodeStart.parse(req.body)),
   );
 
+  app.get("/api/media/:id/capture", { schema: { params } }, async (req) => {
+    const user = await current(req);
+    const [row] = await db.query(
+      `SELECT 1 FROM media m JOIN accounts a ON a.id=m.owner
+       WHERE m.id=$1 AND a.id=$2 AND NOT a.disabled AND ${captureAllowed}`,
+      [itemId(req), user.id],
+    );
+    return { allowed: Boolean(row) };
+  });
+
+  for (const purpose of ["capture", "recording-playback"] as const) {
+    app.post(`/api/media/:id/${purpose}`, { schema: { params } }, (req, reply) =>
+      start(req, reply, undefined, undefined, purpose),
+    );
+  }
+
   async function start(
     req: FastifyRequest,
     reply: FastifyReply,
     replay?: ReturnType<typeof contract.replay.parse>,
     episode?: ReturnType<typeof contract.episodeStart.parse>,
+    purpose?: "capture" | "recording-playback",
   ) {
     const user = await current(req);
     const result = await db.transaction(async (q) => {
@@ -174,14 +196,16 @@ export function registerPlayback(
         revision: number;
         completed: boolean;
         connections: number | null;
+        allowed: boolean;
       }>(
-        `SELECT address,seconds,revision,completed,
+        `SELECT m.address,m.seconds,m.revision,m.completed,(${captureAllowed}) AS allowed,
          (SELECT min(i.connections) FROM playlist_items i JOIN playlists l ON l.id=i.playlist
           WHERE i.media=m.id AND l.enabled) AS connections
-         FROM media m WHERE id=$1 AND owner=$2 AND visible`,
+         FROM media m JOIN accounts a ON a.id=m.owner WHERE m.id=$1 AND m.owner=$2 AND m.visible`,
         [itemId(req), user.id],
       );
       if (!media) throw new Failure(404, "Media not found");
+      if (purpose && !media.allowed) throw new Failure(403, "Recording is unavailable");
       const navigation = episode ? await episodes(q, user.id, itemId(req), episode) : undefined;
       const zone = replay ? await replayZone(q, user.id, itemId(req), replay) : undefined;
       await q("DELETE FROM playbacks WHERE expires<=statement_timestamp()");
@@ -193,6 +217,15 @@ export function registerPlayback(
         );
         if (!count || count.total >= account.playback_limit)
           throw new Failure(409, "Playback limit reached. Pause another player and try again.");
+      }
+      // A local recording consumes an account slot but opens no provider connection.
+      if (purpose === "recording-playback") {
+        const [slot] = await q<{ id: number }>(
+          `INSERT INTO playbacks(device,expires,media,capture) VALUES($1,${deadline},$2,true) RETURNING id`,
+          [device.id, itemId(req)],
+        );
+        if (!slot) throw Error("Missing playback reservation");
+        return { playbackId: slot.id };
       }
       // Count all sessions and media types, including replay. Keep the scope on
       // the reservation even if its playlist is refreshed during playback.
@@ -212,9 +245,9 @@ export function registerPlayback(
       if (!usage || usage.total >= Math.min(connections ?? Infinity, usage.cap ?? Infinity))
         throw new Failure(409, "Provider connection limit reached");
       const [lease] = await q<{ id: number }>(
-        `INSERT INTO playbacks(device,expires,media,provider_key,connections)
-         VALUES($1,${deadline},$2,$3,$4) RETURNING id`,
-        [device.id, replay ? null : itemId(req), provider, connections],
+        `INSERT INTO playbacks(device,expires,media,provider_key,connections,capture)
+         VALUES($1,${deadline},$2,$3,$4,$5) RETURNING id`,
+        [device.id, replay ? null : itemId(req), provider, connections, !!purpose],
       );
       if (!lease) throw Error("Missing playback reservation");
       if (zone) return { playbackId: lease.id, liveUrl: address, zone };
@@ -231,6 +264,7 @@ export function registerPlayback(
       return {
         playbackId: lease.id,
         ...source,
+        ...(media.allowed ? { recordable: true } : {}),
         ...(connections ? { connections } : {}),
         seconds: media.seconds,
         revision: media.revision,
@@ -285,7 +319,9 @@ export function registerPlayback(
     const updated = await db.query(
       `UPDATE playbacks p SET expires=${deadline} FROM sessions s
        WHERE p.id=$1 AND p.device=s.id AND s.digest=$2 AND p.expires>statement_timestamp()
-       AND s.expires>statement_timestamp() AND s.access_expires>statement_timestamp() RETURNING p.id`,
+       AND s.expires>statement_timestamp() AND s.access_expires>statement_timestamp()
+       AND (NOT p.capture OR EXISTS (SELECT 1 FROM media m JOIN accounts a ON a.id=m.owner
+            WHERE m.id=p.media AND a.id=s.account AND ${captureAllowed})) RETURNING p.id`,
       [itemId(req), session(req)],
     );
     if (!updated.length)

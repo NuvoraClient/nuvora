@@ -158,6 +158,12 @@ export async function* parsePlaylist(
       providerId: info?.attributes.get("tvg-id")?.slice(0, 256).toWellFormed() ?? "",
       ...(kind === "live" ? { ...artwork, ...archive(url, info?.attributes) } : {}),
       ...(/^[1-9]\d{0,5}$/.test(connections) ? { connections: Number(connections) } : {}),
+      ...(kind === "live" &&
+      url.protocol === "https:" &&
+      url.pathname.endsWith(".m3u8") &&
+      info?.attributes.get("nuvora-record") === "true"
+        ? { recordable: true }
+        : {}),
       ...order,
       url: url.href,
     };

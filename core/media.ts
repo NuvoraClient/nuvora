@@ -11,6 +11,7 @@ export interface Source {
   season?: number;
   episode?: number;
   connections?: number;
+  recordable?: boolean;
   archiveDays?: number;
   archiveZone?: string;
   url: string;
@@ -27,6 +28,7 @@ export interface Account {
   username: string;
   admin: boolean;
   canImport: boolean;
+  canRecord: boolean;
   theme: Theme;
   defaultTheme: Theme;
   groupId: number | null;

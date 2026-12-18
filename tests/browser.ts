@@ -98,6 +98,20 @@ try {
   await account(admin, "viewer", "Create user");
   const permission = admin.getByLabel("Allow playlist imports");
   await permission.waitFor();
+  const recording = admin.getByLabel("Allow recording and timeshift");
+  assert.equal(await recording.isChecked(), false);
+  for (const enabled of [true, false]) {
+    const saved = admin.waitForResponse(
+      (response) =>
+        response.request().method() === "PUT" && /\/api\/users\/\d+$/.test(response.url()),
+    );
+    await recording.click();
+    assert.equal((await (await saved).json()).canRecord, enabled);
+    await admin
+      .locator(`input[type="checkbox"]${enabled ? ":checked" : ":not(:checked)"}`)
+      .and(recording)
+      .waitFor();
+  }
   await capture(admin, "accounts");
   const playerSettings = admin.getByRole("dialog", { name: "Devices for viewer" });
   await admin.getByRole("button", { name: "Devices for viewer" }).click();

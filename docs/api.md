@@ -23,6 +23,16 @@ Use `POST /media/{id}/episode-playback` with the displayed `title` and optional 
 
 To switch, release the existing reservation and send the neighbor's title and playlist to its episode playback endpoint. Include `"from": {"id": 42, "playlist": 7, "direction": "next"}` with the old media ID, its selected playlist and either `next` or `previous`. The server verifies the order again. Reload after 412 (changed selection) or 404 (missing title). Use the newly returned position even when another device has advanced it.
 
+## Recording authorization
+
+Migration 28 adds `canRecord` to accounts. An owner can set the optional boolean in `PUT /users/{id}` alongside `canImport` and `disabled`. Omitting it preserves the existing choice. Members default to blocked. The owner still needs an [eligible channel](providers.md#recording-permission).
+
+- `GET /media/{id}/capture` returns `{"allowed":true}` or false for review. It grants no slot or URL.
+- `POST /media/{id}/capture` reserves a live input for timeshift or recording. It returns the playback fields with `recordable` set to true. A normal playback response can advertise the same capability. Use the capture endpoint to start saving video.
+- `POST /media/{id}/recording-playback` authorizes playback of an existing device recording. It returns only `playbackId` and takes an account slot without contacting the provider.
+
+Both starts check the current grant and visible source. They use the normal renewal and release routes. A denied start returns 403, missing media returns 404 and capacity conflicts return 409. Stop reading on a failed renewal. No recording bytes or schedules are sent to Nuvora Server.
+
 ## Connected playback
 
 Migration 27 adds an optional positive `connections` field to successful playback starts. Each player needs its own reservation. The server checks both the member limit and the [provider limit](providers.md#provider-connections) before granting a slot. Either limit can cause HTTP 409. Stop the affected start and leave existing players alone. A denied renewal must stop playback.

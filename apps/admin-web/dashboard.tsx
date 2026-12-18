@@ -51,7 +51,11 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
     setError("");
     const path = `users/${user.id}`;
     const changes = {
-      permissions: [path, "PUT", { canImport: user.canImport, disabled: user.disabled }],
+      permissions: [
+        path,
+        "PUT",
+        { canImport: user.canImport, canRecord: user.canRecord, disabled: user.disabled },
+      ],
       lock: [`${path}/appearance`, "PUT", { lockedTheme: user.lockedTheme }],
       reset: [`${path}/appearance`, "DELETE", undefined],
       group: [`${path}/group`, "PUT", { groupId: user.groupId }],
@@ -100,6 +104,15 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
                         onChange={() => update({ ...user, canImport: !user.canImport })}
                       />{" "}
                       Allow playlist imports
+                    </label>
+                    <label className="account-import">
+                      <input
+                        type="checkbox"
+                        checked={user.canRecord}
+                        disabled={busy}
+                        onChange={() => update({ ...user, canRecord: !user.canRecord })}
+                      />{" "}
+                      Allow recording and timeshift
                     </label>
                     <div className="account-settings">
                       <label>

@@ -108,7 +108,7 @@ export function auditEntry(row: AuditRow) {
   if ("canImport" in event)
     return {
       ...entry,
-      description: `Account ${event.disabled ? "disabled" : "enabled"} · Playlist imports ${event.canImport ? "allowed" : "blocked"}`,
+      description: `Account ${event.disabled ? "disabled" : "enabled"} · Playlist imports ${event.canImport ? "allowed" : "blocked"}${event.canRecord === undefined ? "" : event.canRecord ? " · Recording allowed" : " · Recording blocked"}`,
     };
   if ("lockedTheme" in event)
     return {

@@ -412,17 +412,17 @@ export async function createApp(
   });
   app.put("/api/users/:id", { schema: { params, ...body(contract.policy) } }, async (req) => {
     const actor = await current(req, true);
-    const { canImport, disabled } = contract.policy.parse(req.body);
+    const { canImport, canRecord, disabled } = contract.policy.parse(req.body);
     return db.transaction(async (q) => {
       const [user] = await q<Account>(
-        `UPDATE accounts SET can_import=$1, disabled=$2 WHERE id=$3 AND NOT admin RETURNING ${accountFields}`,
-        [canImport, disabled, itemId(req)],
+        `UPDATE accounts SET can_import=$1, disabled=$2, can_record=coalesce($4,can_record) WHERE id=$3 AND NOT admin RETURNING ${accountFields}`,
+        [canImport, disabled, itemId(req), canRecord ?? null],
       );
       if (!user) throw new Failure(404, "User not found");
       if (disabled) await q("DELETE FROM sessions WHERE account=$1", [user.id]);
       await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
         actor.id,
-        JSON.stringify({ canImport, disabled }),
+        JSON.stringify({ canImport, canRecord, disabled }),
         user.id,
       ]);
       return user;
