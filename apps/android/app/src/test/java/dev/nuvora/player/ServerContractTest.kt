@@ -773,9 +773,11 @@ class ServerContractTest {
             val model = LibraryModel(app, store, playlistKey = { key })
             await<Screen.Welcome>(model)
             val standaloneTracks = TrackDefaults("fr", TrackDefaults.OFF,
-                SubtitleAppearance(SubtitleSize.NORMAL, SubtitleStyle.OUTLINE), rewindSeconds = 20, forwardSeconds = 60)
+                SubtitleAppearance(SubtitleSize.NORMAL, SubtitleStyle.OUTLINE), rewindSeconds = 20, forwardSeconds = 60,
+                video = VideoSettings(150, -300, VideoRatio.CINEMA, true, 120))
             val accountTracks = TrackDefaults("de", "en",
-                SubtitleAppearance(SubtitleSize.LARGE, SubtitleStyle.YELLOW_ON_BLACK), rewindSeconds = 10, forwardSeconds = 30)
+                SubtitleAppearance(SubtitleSize.LARGE, SubtitleStyle.YELLOW_ON_BLACK), rewindSeconds = 10, forwardSeconds = 30,
+                video = VideoSettings(-100, 400, VideoRatio.STANDARD, false, 110))
             model.trackPreferences.save("local", standaloneTracks)
             assertEquals(standaloneTracks, model.trackDefaults())
             val id = installation(app, origin)

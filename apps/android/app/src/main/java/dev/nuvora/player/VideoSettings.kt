@@ -1,0 +1,68 @@
+package dev.nuvora.player
+
+import android.content.Context
+import androidx.media3.common.C
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ForwardingRenderer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.RenderersFactory
+
+internal enum class VideoRatio(val label: Int, val aspect: Float) {
+    SOURCE(R.string.track_auto, 0f),
+    STANDARD(R.string.ratio_standard, 4f / 3),
+    WIDE(R.string.ratio_wide, 16f / 9),
+    CINEMA(R.string.ratio_cinema, 2.35f)
+}
+
+internal data class VideoSettings(
+    val audioMs: Int = 0,
+    val subtitleMs: Int = 0,
+    val ratio: VideoRatio = VideoRatio.SOURCE,
+    val crop: Boolean = false,
+    val zoom: Int = 100
+) {
+    companion object {
+        val audioRange = -1000..1000 step 50
+        val subtitleRange = -5000..5000 step 100
+        val zoomRange = 100..200 step 10
+    }
+}
+
+// Media3 uses the audio sink as its clock. Advance picture and captions together
+// to delay sound relative to the picture, then apply the independent text delay.
+// Leave audio, seeks, the public media clock and progress reporting untouched.
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal class VideoTiming(initial: VideoSettings) {
+    @Volatile var settings = initial
+    @Volatile var hasAudio = false
+
+    fun offsetUs(type: Int): Long {
+        val current = settings
+        val audio = if (hasAudio) current.audioMs else 0
+        return when (type) {
+            C.TRACK_TYPE_VIDEO -> audio * 1000L
+            C.TRACK_TYPE_TEXT -> (audio - current.subtitleMs) * 1000L
+            else -> 0L
+        }
+    }
+
+    fun factory(context: Context): RenderersFactory {
+        val base = DefaultRenderersFactory(context)
+        return RenderersFactory { handler, video, audio, text, metadata ->
+            base.createRenderers(handler, video, audio, text, metadata).map { renderer ->
+                when (renderer.trackType) {
+                    C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_TEXT -> TimedRenderer(renderer)
+                    else -> renderer
+                }
+            }.toTypedArray()
+        }
+    }
+
+    private inner class TimedRenderer(renderer: Renderer) : ForwardingRenderer(renderer) {
+        override fun render(positionUs: Long, elapsedRealtimeUs: Long) =
+            super.render(positionUs + offsetUs(trackType), elapsedRealtimeUs)
+
+        override fun getDurationToProgressUs(positionUs: Long, elapsedRealtimeUs: Long) =
+            super.getDurationToProgressUs(positionUs + offsetUs(trackType), elapsedRealtimeUs)
+    }
+}

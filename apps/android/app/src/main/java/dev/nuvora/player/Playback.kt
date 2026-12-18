@@ -12,14 +12,18 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
 // Use the same increments for PlayerView buttons and remote media keys.
-internal fun playbackEngine(context: Context, title: Title?, defaults: TrackDefaults): ExoPlayer =
-    ExoPlayer.Builder(context).apply {
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun playbackEngine(context: Context, title: Title?, defaults: TrackDefaults,
+                            timing: VideoTiming = VideoTiming(defaults.video)): ExoPlayer =
+    ExoPlayer.Builder(context, timing.factory(context)).apply {
+        setBandwidthMeter(androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context).build())
         if (title?.canResume == true) {
             setSeekBackIncrementMs(defaults.rewindSeconds * 1000L)
             setSeekForwardIncrementMs(defaults.forwardSeconds * 1000L)
         }
     }.build()
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class Playback(
     design: Design,
     private val state: Screen.Playing,
@@ -27,13 +31,19 @@ internal class Playback(
     private val status: (Int?) -> Unit,
 ) : Player.Listener {
     private val defaults = model.trackDefaults()
-    private val engine = playbackEngine(design.context, state.title, defaults)
+    private val timing = VideoTiming(defaults.video)
+    private val engine = playbackEngine(design.context, state.title, defaults, timing)
+    private val info = PlaybackInfo()
     val view: View = if (state.title?.kind == "radio") {
         engine.setAudioAttributes(AudioAttributes.DEFAULT, true)
         engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
         RadioView(design, state.title, engine) { model.reopen(state) }
     } else VideoView(design.context, !design.tv && state.title?.canResume == true).also { it.player = engine }
+    private val options = lazy {
+        PlaybackOptions(design, engine, info, view as? VideoView, timing) { model.saveVideoSettings(state, it) }
+    }
+    fun showOptions() = options.value.show()
     val speed = PlaybackSpeed.forTitle(design, engine, state)
     private val tracks = lazy { TrackDialog(design, engine) }
     fun showTracks() = tracks.value.show()
@@ -70,7 +80,9 @@ internal class Playback(
     }
 
     init {
-        if (view is PlayerView) {
+        engine.addAnalyticsListener(info)
+        if (view is VideoView) {
+            view.applyPicture(defaults.video)
             val initial = defaults.applyTo(engine.trackSelectionParameters)
             engine.trackSelectionParameters = state.tracks ?: state.subtitle?.preferFile(initial) ?: initial
             styleSubtitles(view, defaults.appearance)
@@ -92,6 +104,10 @@ internal class Playback(
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun styleSubtitles(player: PlayerView, appearance: SubtitleAppearance) {
         player.subtitleView?.let(appearance::applyTo)
+    }
+
+    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+        timing.hasAudio = tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)
     }
 
     override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
@@ -160,6 +176,8 @@ internal class Playback(
     }
 
     fun release() {
+        if (options.isInitialized()) options.value.dismiss()
+        engine.removeAnalyticsListener(info)
         speed?.release()
         if (tracks.isInitialized()) tracks.value.dismiss()
         save()

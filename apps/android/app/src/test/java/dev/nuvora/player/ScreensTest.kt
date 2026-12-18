@@ -1123,6 +1123,84 @@ class ScreensTest {
     @Test @Config(qualifiers="w320dp-h520dp-port")
     fun largeTextPlaybackSpeed() = checkSpeed("large")
 
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneVideoOptions() = checkVideoOptions("phone")
+    @Test @Config(qualifiers="w1024dp-h768dp-land") fun tabletVideoOptions() = checkVideoOptions("tablet")
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvVideoOptions() = checkVideoOptions("tv")
+    @Test @Config(qualifiers="w320dp-h520dp-port") fun largeTextVideoOptions() = checkVideoOptions("large")
+
+    private fun checkVideoOptions(layout: String) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val context = if (layout == "large") {
+                val config = android.content.res.Configuration(activity.resources.configuration).apply { fontScale = 1.8f }
+                android.view.ContextThemeWrapper(activity, android.R.style.Theme_Material).apply {
+                    applyOverrideConfiguration(config)
+                }
+            } else activity
+            val design = Design(context)
+            val player = playbackEngine(activity, null, TrackDefaults())
+            val video = VideoView(context, true)
+            activity.setContentView(video)
+            video.player = player
+            val timing = VideoTiming(VideoSettings())
+            var saved = VideoSettings()
+            val dialog = PlaybackOptions(design, player, PlaybackInfo(), video, timing) { saved = it }
+            val main = shadowOf(Looper.getMainLooper())
+            fun root(): ViewGroup {
+                main.idle()
+                return dialog.window!!.decorView as ViewGroup
+            }
+            fun plus(name: String) = root().descendants.filterIsInstance<Button>().single {
+                it.contentDescription?.startsWith("Increase, $name") == true
+            }
+            try {
+                dialog.show()
+                val menu = root()
+                capture(menu, "options-$layout")
+                if (design.tv) assertTrue(menu.button("Playback statistics").hasFocus())
+                assertFalse(menu.button("Reading tracks…").isEnabled)
+                plus("Audio delay").performClick()
+                plus("Subtitle delay").performClick()
+                menu.button("Aspect ratio · Automatic").performClick()
+                root().button("4∶3").performClick()
+                root().button("Crop to fill · Off").performClick()
+                plus("Zoom").performClick()
+                assertEquals(VideoSettings(50, 100, VideoRatio.STANDARD, true, 110), saved)
+                assertEquals(saved, timing.settings)
+                val increment = plus("Zoom")
+                if (design.tv) increment.requestFocus()
+                repeat(9) { increment.performClick() }
+                assertEquals(200, saved.zoom)
+                assertFalse(increment.isEnabled)
+                if (design.tv) assertTrue(menu.findFocus().contentDescription.startsWith("Decrease, Zoom"))
+                main.idle()
+                val surface = video.videoSurfaceView!!
+                assertEquals(4f / 3, surface.width.toFloat() / surface.height, .02f)
+                assertTrue(surface.scaleX >= 1.1f)
+                assertEquals(1f, video.subtitleView!!.scaleX)
+                menu.button("Playback statistics").performClick()
+                capture(root(), "stats-$layout")
+                assertTrue(root().descendants.filterIsInstance<TextView>().any {
+                    it.text == "Estimated bandwidth · Unavailable"
+                })
+                dialog.onBackPressedDispatcher.onBackPressed()
+                if (design.tv) assertTrue(root().button("Playback statistics").hasFocus())
+                root().button("Reset picture and delays").performClick()
+                assertEquals(VideoSettings(), saved)
+                assertEquals(1f, surface.scaleX)
+                dialog.onBackPressedDispatcher.onBackPressed()
+                assertFalse(dialog.isShowing)
+                dialog.show()
+                root().button("Close").performClick()
+                assertFalse(dialog.isShowing)
+            } finally {
+                dialog.dismiss()
+                video.player = null
+                player.release()
+            }
+        }
+    }
+
     private fun checkSpeed(layout: String) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
@@ -1149,7 +1227,7 @@ class ScreensTest {
                     val other = Screen.Playing(stream, kind?.let { title.copy(kind = it) })
                     assertNull(PlaybackSpeed.forTitle(design, player, other))
                 }
-                val header = playerHeader(design, title, false, {}, {}, {}, {}, {}, {}, speed)
+                val header = playerHeader(design, title, false, {}, {}, {}, {}, {}, {}, speed, {})
                 activity.setContentView(header)
                 main.idle()
                 assertEquals("Playback speed, 1×", header.button("1×").contentDescription)
@@ -1224,14 +1302,14 @@ class ScreensTest {
             val live = Title(8, "World News HD", "News", "live", 0.0, false)
             val actions = mutableListOf<ChannelAction>()
             fun header(item: Title, last: Boolean) =
-                playerHeader(Design(activity), item, last, {}, { actions.add(it) }, {}, {}, {}, {})
+                playerHeader(Design(activity), item, last, {}, { actions.add(it) }, {}, {}, {}, {}, options = {})
             assertFalse(header(live, false).button("Last").isEnabled)
-            assertEquals(2, header(live.copy(kind = "replay"), true).descendants.filterIsInstance<Button>().count())
+            assertEquals(3, header(live.copy(kind = "replay"), true).descendants.filterIsInstance<Button>().count())
             val root = header(live, true)
             activity.setContentView(root)
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals("Tune by channel number", root.button("123").contentDescription)
-            for (name in listOf("Tracks", "Info", "Guide", "123", "CH −", "CH +", "Last")) {
+            for (name in listOf("⋯", "Tracks", "Info", "Guide", "123", "CH −", "CH +", "Last")) {
                 val control = root.button(name)
                 assertTrue(control.width > 0 && control.lineCount == 1)
                 assertTrue(control.performClick())

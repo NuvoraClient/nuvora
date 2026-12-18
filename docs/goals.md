@@ -57,6 +57,8 @@ After verification, update my regular Nuvora APK in place on the idle Shield, pr
 
 **Verify** paused seeking, bounds, unavailable commands, missing chapters, timing changes, focus and preference restoration after restart in both modes.
 
+See the [Android controls](../README.md#adjust-picture-and-timing-on-android), [verification record](../PROGRESS.md#goal-1--advanced-playback-controls) and [device checklist](platforms.md#android-tv-hardware-test).
+
 ## Goal 2 · TV series and continuous playback
 
 - Add episode navigation, automatic next episode with a cancellable countdown, configurable autoplay, and intro and credit skipping when timing data exists.

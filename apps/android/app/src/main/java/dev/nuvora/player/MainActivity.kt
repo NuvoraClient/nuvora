@@ -366,13 +366,14 @@ class MainActivity : ComponentActivity() {
             val bar = row().apply {
                 addView(button(context.getString(R.string.back), click = ::leavePlayer))
                 flex(text(context.getString(R.string.radio), 18, true), gap = 12)
+                addView(button(context.getString(R.string.stats_title), click = video::showOptions))
             }
             addView(bar)
             flex(video.view)
         }
         val header = playerHeader(design, state.title, state.title?.let(model::hasLast) == true,
             ::leavePlayer, model::switchChannel, { miniGuide?.show() }, { channelPad?.show() },
-            { channelInfo?.show() }, video::showTracks, video.speed)
+            { channelInfo?.show() }, video::showTracks, video.speed, video::showOptions)
         val area = if (wide) row() else column()
         val viewport = FrameLayout(context).apply { addView(video.view, MATCH, MATCH) }
         fun dock(view: View, weight: Float) {

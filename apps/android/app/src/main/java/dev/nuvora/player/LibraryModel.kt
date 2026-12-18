@@ -131,6 +131,13 @@ class LibraryModel @JvmOverloads constructor(
 ) : AndroidViewModel(application) {
     private val refresh = RefreshStore(application, playlistKey)
     internal val trackPreferences = TrackPreferences(application)
+    internal fun saveVideoSettings(playing: Screen.Playing, video: VideoSettings) {
+        if (state.value !== playing) return
+        val connected = client
+        val scope = if (connected == null) "local" else connected.accountScope ?: return
+        trackPreferences.save(scope, trackPreferences.read(scope).copy(video = video))
+    }
+
     internal fun trackDefaults(): TrackDefaults {
         val connected = client ?: return trackPreferences.read("local")
         return connected.accountScope?.let(trackPreferences::read) ?: TrackDefaults()

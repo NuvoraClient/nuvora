@@ -79,3 +79,4 @@
 - Android now saves separate rewind and fast-forward intervals for movies and episodes. Connected playback resumes from the position selected while paused.
 - Documented 14 [Android session goals](docs/goals.md) with reusable commands and verification steps.
 - Added Android double-tap seeking with saved intervals for movies and episodes.
+- Added Android audio and subtitle delays, aspect ratios, crop and zoom with per-library or account preferences and reset. Added chapter navigation and live playback, codec, network and buffer statistics.

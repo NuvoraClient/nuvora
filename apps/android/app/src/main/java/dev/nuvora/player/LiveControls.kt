@@ -8,7 +8,8 @@ import androidx.core.view.isNotEmpty
 
 internal fun playerHeader(
     design: Design, title: Title?, hasLast: Boolean, back: () -> Unit, switch: (ChannelAction) -> Unit,
-    guide: () -> Unit, keypad: () -> Unit, info: () -> Unit, tracks: () -> Unit, speed: PlaybackSpeed? = null
+    guide: () -> Unit, keypad: () -> Unit, info: () -> Unit, tracks: () -> Unit, speed: PlaybackSpeed? = null,
+    options: () -> Unit
 ) = with(design) {
     val live = title?.kind == "live"
     fun controls() = row().apply {
@@ -38,31 +39,42 @@ internal fun playerHeader(
     }
     column().apply {
         val config = context.resources.configuration
-        val stacked = speed != null && !wide && config.screenWidthDp < 260 * config.fontScale
+        val stacked = (speed != null || live) && !wide && config.screenWidthDp < 320 * config.fontScale
+        val compact = live && wide && config.screenWidthDp < 780 * config.fontScale
         val heading = text(title?.title ?: context.getString(R.string.player), 16, true).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         addView(row().apply {
             val exit = button(context.getString(R.string.back), click = back)
+            exit.minWidth = dp(48)
+            if (!wide) exit.setPadding(dp(6), dp(6), dp(6), dp(6))
             if (stacked) flex(exit) else {
                 addView(exit)
                 flex(heading, gap = 12)
             }
+            addView(button("⋯", click = options).apply {
+                contentDescription = context.getString(R.string.player_options)
+                setPadding(0, 0, 0, 0)
+                textSize = 22f
+            }, LinearLayout.LayoutParams(dp(48), WRAP).apply { if (speed == null) marginEnd = dp(6) else marginStart = dp(6) })
             if (speed != null) addView(speed.button, LinearLayout.LayoutParams(WRAP, WRAP).apply {
                 marginStart = dp(6)
                 marginEnd = dp(6)
             })
             addView(button(context.getString(R.string.tracks), click = tracks).apply {
                 contentDescription = context.getString(R.string.track_menu)
+                if (!wide) setPadding(dp(6), dp(6), dp(6), dp(6))
             }, LinearLayout.LayoutParams(WRAP, WRAP).apply { if (live) marginEnd = dp(6) })
             if (live) addView(button(context.getString(R.string.channel_info_short), click = info).apply {
+                minWidth = dp(48)
                 contentDescription = context.getString(R.string.channel_info)
+                if (!wide) setPadding(dp(6), dp(6), dp(6), dp(6))
             }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })
-            if (live && wide) addView(controls())
+            if (live && wide && !compact) addView(controls())
         })
         if (stacked) addView(heading)
-        if (live && !wide) stack(controls(), 6)
+        if (live && (!wide || compact)) stack(controls(), 6)
     }
 }
 

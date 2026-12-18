@@ -1,0 +1,127 @@
+package dev.nuvora.player
+
+import android.content.Context
+import androidx.core.content.edit
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.Label
+import androidx.media3.common.Metadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.Tracks
+import androidx.media3.extractor.metadata.Chapter
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class VideoSettingsTest {
+    private val context get() = RuntimeEnvironment.getApplication()
+
+    @Test fun timingUsesAudioClockAndKeepsCaptionAdjustmentIndependent() {
+        val timing = VideoTiming(VideoSettings(250, -300))
+        assertEquals(0L, timing.offsetUs(C.TRACK_TYPE_VIDEO))
+        assertEquals(300000L, timing.offsetUs(C.TRACK_TYPE_TEXT))
+        timing.hasAudio = true
+        assertEquals(250000L, timing.offsetUs(C.TRACK_TYPE_VIDEO))
+        assertEquals(550000L, timing.offsetUs(C.TRACK_TYPE_TEXT))
+        timing.settings = VideoSettings(-150, 500)
+        assertEquals(-150000L, timing.offsetUs(C.TRACK_TYPE_VIDEO))
+        assertEquals(-650000L, timing.offsetUs(C.TRACK_TYPE_TEXT))
+        assertEquals(0L, timing.offsetUs(C.TRACK_TYPE_AUDIO))
+        timing.settings = VideoSettings()
+        assertEquals(0L, timing.offsetUs(C.TRACK_TYPE_TEXT))
+    }
+
+    @Test fun independentVideoSettingsSurviveReopenAndRejectInvalidData() {
+        val local = TrackDefaults("fr", "it", video = VideoSettings(-1000, 5000, VideoRatio.WIDE, true, 200))
+        val member = TrackDefaults(video = VideoSettings(1000, -5000, VideoRatio.CINEMA, false, 130))
+        TrackPreferences(context).apply {
+            save("local", local)
+            save("member", member)
+        }
+        val store = TrackPreferences(context)
+        assertEquals(local, store.read("local"))
+        assertEquals(member, store.read("member"))
+        context.getSharedPreferences("track-defaults", Context.MODE_PRIVATE).edit {
+            putString("ratio:local", "obsolete")
+            putInt("audioDelay:local", -2000)
+            putInt("zoom:local", 101)
+            putInt("textDelay:local", 5010)
+        }
+        assertEquals(local.copy(video = VideoSettings(crop = true)), store.read("local"))
+        store.save("local", TrackDefaults())
+        assertEquals(TrackDefaults(), store.read("local"))
+        assertEquals(member, store.read("member"))
+    }
+
+    @Test fun diagnosticsUseOnlyValidTransferSamplesFromThisPlayer() {
+        val engine = playbackEngine(context, null, TrackDefaults())
+        try {
+            val info = PlaybackInfo()
+            val empty = androidx.media3.common.Timeline.EMPTY
+            val time = androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime(
+                0, empty, 0, null, 0, empty, 0, null, 0, 0)
+            fun reading(key: Int) = info.lines(context, engine).toMap()[key]
+            val missing = context.getString(R.string.stats_missing)
+            assertEquals(missing, reading(R.string.stats_video))
+            assertEquals(missing, reading(R.string.stats_audio))
+            info.onBandwidthEstimate(time, 0, 1, 2000000)
+            assertEquals(missing, reading(R.string.stats_transfer))
+            info.onBandwidthEstimate(time, 500, 1000000, 7000000)
+            assertEquals(context.getString(R.string.stats_mbps, 16.0), reading(R.string.stats_transfer))
+            assertEquals(context.getString(R.string.stats_mbps, 7.0), reading(R.string.stats_estimate))
+            assertEquals(missing, PlaybackInfo().lines(context, engine).toMap()[R.string.stats_estimate])
+        } finally {
+            engine.release()
+        }
+    }
+
+    private fun chapterTracks(): Tracks {
+        fun point(start: Long, name: String, hidden: Boolean = false) =
+            Chapter.Builder().setStartTimeMs(start).setHidden(hidden).setTitle(Label(null, name)).build()
+        val data = Metadata(point(3000, ""), point(4000, "Hidden", true), point(0, "Past"),
+            point(3000, "Second"), point(11000, "End"), point(1000, "First"))
+        val format = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H264).setMetadata(data).build()
+        return Tracks(listOf(Tracks.Group(TrackGroup("video", format), false,
+            intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true))))
+    }
+
+    @Test fun chaptersAreVisibleUniqueSortedAndRelativeToThePlaybackWindow() {
+        assertTrue(chapterPoints(Tracks.EMPTY, 0, C.TIME_UNSET).isEmpty())
+        assertEquals(listOf(ChapterPoint(0, "First"), ChapterPoint(2000, "Second")),
+            chapterPoints(chapterTracks(), -1000L, 10000L))
+        assertEquals(4, chapterPoints(chapterTracks(), 0, C.TIME_UNSET).size)
+    }
+
+    @Test fun chapterSelectionRechecksCommandAvailabilityAndMetadata() {
+        val engine = playbackEngine(context, null, TrackDefaults())
+        try {
+            engine.setMediaItem(androidx.media3.common.MediaItem.fromUri("https://media.invalid/example"))
+            var allowed = false
+            var target = -1L
+            val player = object : ForwardingPlayer(engine) {
+                override fun getCurrentTracks() = chapterTracks()
+                override fun isCommandAvailable(command: Int) =
+                    command != Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM || allowed
+                override fun seekTo(positionMs: Long) { target = positionMs }
+            }
+            val second = ChapterPoint(3000, "Second")
+            assertFalse(player.jumpTo(second))
+            allowed = true
+            assertFalse(player.jumpTo(second.copy(title = "Other")))
+            assertEquals(-1L, target)
+            assertTrue(player.jumpTo(second))
+            assertEquals(3000L, target)
+            assertFalse(player.playWhenReady)
+        } finally {
+            engine.release()
+        }
+    }
+}

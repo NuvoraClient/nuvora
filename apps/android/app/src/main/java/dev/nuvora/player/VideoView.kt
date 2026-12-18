@@ -6,11 +6,45 @@ import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityManager
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.AspectRatioFrameLayout
 
 // Child buttons and the time bar get first refusal in dispatchTouchEvent.
 // Only background taps reach this view. Accessibility clicks still use PlayerView.performClick.
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @android.annotation.SuppressLint("ViewConstructor")
 internal class VideoView(context: Context, private val doubleTap: Boolean) : PlayerView(context) {
+    private var sourceRatio = 0f
+    private var picture = VideoSettings()
+
+    override fun onContentAspectRatioChanged(frame: AspectRatioFrameLayout?, ratio: Float) {
+        sourceRatio = ratio
+        super.onContentAspectRatioChanged(frame, picture.ratio.aspect.takeIf { it > 0 } ?: ratio)
+    }
+
+    fun applyPicture(settings: VideoSettings) {
+        picture = settings
+        val frame = findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
+        onContentAspectRatioChanged(frame, sourceRatio)
+        // Scale only the surface. Keep controls and captions inside the viewport.
+        clipChildren = false
+        frame.clipChildren = false
+        updateScale()
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        updateScale()
+    }
+
+    private fun updateScale() {
+        val surface = videoSurfaceView ?: return
+        if (surface.width == 0 || surface.height == 0) return
+        val fill = if (picture.crop) maxOf(width.toFloat() / surface.width, height.toFloat() / surface.height) else 1f
+        val scale = fill * picture.zoom / 100f
+        surface.scaleX = scale
+        surface.scaleY = scale
+    }
+
     private val accessibility = context.getSystemService(AccessibilityManager::class.java)
     private val config = ViewConfiguration.get(context)
     private val timeout = ViewConfiguration.getDoubleTapTimeout().toLong()
@@ -18,10 +52,7 @@ internal class VideoView(context: Context, private val doubleTap: Boolean) : Pla
     private var downY = 0f
     private var tapping = false
     private var firstUp: Long? = null
-    private val single = Runnable {
-        firstUp = null
-        performClick()
-    }
+    private val single = Runnable { performClick() }
 
     private fun near(event: MotionEvent, slop: Int): Boolean {
         val x = event.x - downX
@@ -29,16 +60,24 @@ internal class VideoView(context: Context, private val doubleTap: Boolean) : Pla
         return x * x + y * y <= slop * slop
     }
 
+    override fun performClick(): Boolean {
+        cancelTap()
+        return super.performClick()
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!doubleTap || accessibility.isTouchExplorationEnabled ||
-            event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) return super.onTouchEvent(event)
+            event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) {
+            cancelTap()
+            return super.onTouchEvent(event)
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val previous = firstUp
                 if (previous != null) {
                     removeCallbacks(single)
                     if (event.eventTime - previous !in 0..timeout || !near(event, config.scaledDoubleTapSlop) ||
-                        (downX < width / 2f) != (event.x < width / 2f)) single.run()
+                        (downX < width / 2f) != (event.x < width / 2f)) performClick()
                 }
                 downX = event.x
                 downY = event.y

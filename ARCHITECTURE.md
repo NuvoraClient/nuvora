@@ -82,6 +82,16 @@ The playing screen holds the bytes in memory. Media3 merges a byte-array source 
 
 The device list exposes a count and the latest active reservation ID. A remote stop locks the selected session and compares both values with the deleted rows. The account lock serializes new starts, so a replacement always has a larger ID. A mismatch rolls back the deletion. Administrator stops commit with an audit event. The session and its pairing code remain valid.
 
+## Android picture, timing and diagnostics
+
+The playback options dialog writes picture and timing fields to the existing device preferences only while its playing screen is current. The player reads them on creation, including after connected reauthorization. The video view retains the source aspect ratio for reset and scales only the video surface for crop and zoom. It recalculates the scale after layout changes.
+
+Media3 normally uses the audio sink as its clock. A [forwarding renderer](https://developer.android.com/reference/androidx/media3/exoplayer/ForwardingRenderer) adjusts the position supplied to video rendering and its next progress calculation. A positive audio delay advances the picture relative to the audio clock. Text receives the same adjustment minus the subtitle delay. Without selected audio, only the subtitle delay applies. Values are in media time. New offsets affect upcoming frames and cues. A large change can hold or skip frames during adjustment. The engine's clock, seek targets, playback reservations and progress revisions are unchanged.
+
+The chapter list reads [Media3 chapter entries](https://developer.android.com/reference/androidx/media3/extractor/metadata/Chapter) from track metadata. It adds the current period's position in the window, filters hidden and out-of-range markers, merges duplicate times and recycles visible rows. Selection rechecks both metadata and seek availability before calling the player.
+
+Each engine has its own bandwidth meter. [Bandwidth samples](https://developer.android.com/reference/androidx/media3/exoplayer/analytics/AnalyticsListener) supply transfer bytes, elapsed time and the player's estimate. The statistics screen reads active formats, video counters and buffered duration every second while visible. No stream addresses, diagnostic logs or account data are collected or transmitted by this feature.
+
 ## Playback adapters
 
 Use browser video with optional HLS support for the first connected client. Choose mpv for desktop direct play and evaluate packaging and licenses before distribution. Target SwiftUI with [AVPlayer](https://developer.apple.com/documentation/avfoundation/avplayer) on Apple devices and Kotlin with [Media3](https://developer.android.com/media/media3/exoplayer/supported-formats) on Android and Fire TV. Native clients consume the HTTP contract. Share test vectors for offline implementations. Native focus, remote input and device decoding need hardware checks. Browser success cannot certify TV playback.

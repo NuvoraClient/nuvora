@@ -490,11 +490,23 @@ All four phases of `npm run test:tv -- seek` passed on the Shield in standalone 
 
 Android movies and episodes now accept double taps on the video background. The debug build and eight focused Robolectric tests passed, including button dispatch, single taps, cancellation, touch exploration, unavailable commands and paused command delivery. Physical touch devices remain unverified.
 
+## Goal 1 · Advanced playback controls
+
+The [Android player](README.md#adjust-picture-and-timing-on-android) now offers independent audio and subtitle delay, source and fixed aspect ratios, crop to fill, zoom, chapter selection and playback statistics. The statistics include active codecs, frames, buffer and measured network rates. Picture and timing changes persist immediately within the current local library or connected account. The dedicated reset keeps other preferences. No migration, server or Dashboard changes are needed.
+
+Passed 64 repository tests, 180 Android JVM tests and the separate HTTPS contract. The Gradle run excludes the separately invoked contract and the unrelated opt-in Xtream benchmark. The debug APK built and lint reported zero errors and five existing version warnings. Inspected phone, tablet and TV renders, including 180% text at 320 dp. Fixed narrow header sizing and tested D-pad focus at the zoom limit. Tests also cover missing and stale chapters, unavailable commands, touch exploration, invalid settings, account isolation and rate calculations.
+
+All four phases of `npm run test:tv -- seek` passed on the Shield in standalone and connected modes. A temporary touch-enabled view on the same paused episode handled injected double taps from 20 seconds to 10, zero, 30 and back to 20. Both modes resumed at the selected point. D-pad and media keys verified both title types, a final seek to 44,999 ms of 45,000 ms and cleared progress.
+
+All four phases of `npm run test:tv -- controls` passed on the Android 11 Shield. Both libraries opened the second MP4 chapter while paused at 18 seconds, resumed, showed codec and network readings, restored focus and retained 4∶3, crop and 110% zoom after process restart. An episode without chapters disabled navigation. With ±300 ms audio delay, queued picture timestamps relative to the player clock measured +320 and −263 ms standalone and +347 and −262 ms connected. Timed text matched the expected cues with ±1,000 ms subtitle delay. Reset succeeded.
+
+The tests used synthetic H.264 and silent AAC, injected keys and simulated touch. Verified removal of the test package and port forwarding. The regular installation was unchanged. For remaining [hardware checks](docs/platforms.md#android-tv-hardware-test), use physical phones and tablets, a physical remote and an authorized audible sync clip. Panel geometry, audible lip sync, other chapter formats and real providers remain unverified.
+
 ## Resume here
 
-The next task falls under [Goal 1 · Advanced playback controls](docs/goals.md#goal-1--advanced-playback-controls) in Phase 7. The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
+The next development task falls under [Goal 2 · TV series and continuous playback](docs/goals.md#goal-2--tv-series-and-continuous-playback). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Continue Goal 1 with audio and subtitle timing, picture adjustments, chapter navigation and diagnostics.
+1. Start Goal 2 by connecting episode navigation to imported series and season identifiers in standalone and connected libraries. Check the last episode and stale title selections before implementing autoplay.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

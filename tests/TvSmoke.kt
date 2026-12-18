@@ -137,6 +137,10 @@ class TvSmoke : Instrumentation() {
                 model.trackPreferences.save(model.scope(home.member), TrackDefaults("de", "en"))
                 editDefaults(reset = false)
             }
+            "controls", "controls-restore" -> {
+                val restore = phase.endsWith("-restore")
+                videos(origin, "Playback options", { controls(restore) }, "chapters.mp4")
+            }
             "speed" -> videos(origin, "Playback speed", ::speed)
             "seek-defaults" -> editDefaults(reset = false, seek = true)
             "seek" -> {
@@ -297,8 +301,8 @@ class TvSmoke : Instrumentation() {
         check(lines in 17..32)
     }
 
-    private fun videos(origin: String, name: String, test: () -> Unit) {
-        val file = "#EXTINF:45,Film\n$origin/tracks.mp4\n#EXTINF:45,Episode\n$origin/series/episode.mp4"
+    private fun videos(origin: String, name: String, test: () -> Unit, movie: String = "tracks.mp4") {
+        val file = "#EXTINF:45,Film\n$origin/$movie\n#EXTINF:45,Episode\n$origin/series/episode.mp4"
         fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == name }
         ui { model.publishPlaylist(PlaylistTarget(name), file = { file.byteInputStream() }) }
         await("$name playlist ready") { source()?.entries == 2 }
@@ -316,6 +320,175 @@ class TvSmoke : Instrumentation() {
         ui { model.play((model.screen.value as Screen.Library).page.items.single { it.kind == kind }) }
         frames("$kind video decoded")
         await("$kind starts at normal speed") { engine?.playbackParameters?.speed == 1f }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun checkTiming(current: ExoPlayer, positive: Boolean) {
+        val direction = if (positive) "positive" else "negative"
+        val frame = java.util.concurrent.atomic.AtomicLong()
+        val listener = androidx.media3.exoplayer.video.VideoFrameMetadataListener { timestamp, _, _, _ ->
+            frame.set(timestamp / 1000)
+        }
+        ui { current.setVideoFrameMetadataListener(listener) }
+        await("frame and cue offsets match $direction delays") {
+            val position = current.currentPosition
+            val offset = frame.get() - position
+            val cue = current.currentCues.cues.firstOrNull()?.text?.toString()
+            val expected = if (positive) position / 1000 else position / 1000 + 2
+            val window = if (positive) 200L..500L else 500L..800L
+            val range = if (positive) 200L..450L else -400L..-150L
+            if (position % 1000 in window && offset in range && cue == "Test caption $expected") {
+                results.appendLine("Picture offset $offset ms at $position ms with $cue")
+                true
+            } else false
+        }
+        ui { current.clearVideoFrameMetadataListener(listener) }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun controls(restore: Boolean) {
+        val expected = VideoSettings(300, 1000, VideoRatio.STANDARD, true, 110)
+        fun panel() = android.view.inspector.WindowInspector.getGlobalWindowViews()
+            .filterIsInstance<ViewGroup>().singleOrNull { it.hasWindowFocus() && it !== root }
+        fun buttons() = panel()?.descendants?.filterIsInstance<Button>().orEmpty()
+        fun option() = root.descendants.filterIsInstance<Button>().single {
+            it.contentDescription == activity.getString(R.string.player_options)
+        }
+        fun open() {
+            ui { option().requestFocus() }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("playback menu") { panel() != null }
+        }
+        fun press(label: String, count: Int = 1) {
+            step = label
+            ui { check(buttons().single { it.text.startsWith(label) || it.contentDescription?.startsWith(label) == true }.requestFocus()) }
+            repeat(count) { key(KeyEvent.KEYCODE_DPAD_CENTER) }
+        }
+        fun close() {
+            key(KeyEvent.KEYCODE_BACK)
+            await("options focus restored") { activity.hasWindowFocus() && option().hasFocus() }
+        }
+        if (restore) {
+            await("settings survived restart") { model.trackDefaults().video == expected }
+            playVideo("episode")
+            await("restored crop and zoom") {
+                val view = root.descendants.filterIsInstance<PlayerView>().single()
+                (view.videoSurfaceView?.scaleX ?: 0f) > 1.1f
+            }
+            open()
+            await("no chapter navigation on episode") {
+                buttons().any { it.text == activity.getString(R.string.no_chapters) && !it.isEnabled }
+            }
+            press("Reset picture")
+            val current = ui { requireNotNull(engine) }
+            ui {
+                current.trackSelectionParameters = current.trackSelectionParameters.buildUpon()
+                    .setPreferredTextLanguage("en").build()
+            }
+            await("episode captions") { current.currentCues.cues.isNotEmpty() }
+            press("Decrease, Audio delay", 6)
+            press("Decrease, Subtitle delay", 10)
+            checkTiming(current, false)
+            press("Reset picture")
+            await("reset saved") { model.trackDefaults().video == VideoSettings() }
+            close()
+            key(KeyEvent.KEYCODE_BACK)
+            return
+        }
+        await("initial video settings") { model.trackDefaults().video == VideoSettings() }
+        playVideo("vod")
+        val player = ui { requireNotNull(engine) }
+        ui {
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setPreferredTextLanguage("en").build()
+        }
+        await("timed text decoded") { player.currentCues.cues.isNotEmpty() }
+        mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        open()
+        await("chapter action focused") { (panel()?.findFocus() as? Button)?.text == "Chapters" }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("chapter names from MP4") {
+            panel()?.descendants?.filterIsInstance<TextView>()?.any { it.text.endsWith("Second act") } == true
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("chapter jump while paused") {
+            activity.hasWindowFocus() && option().hasFocus() && !player.playWhenReady && player.currentPosition == 18000L
+        }
+        open()
+        press("Increase, Audio delay", 6)
+        press("Increase, Subtitle delay", 10)
+        press("Aspect ratio")
+        press(activity.getString(R.string.ratio_standard))
+        press("Crop to fill")
+        press("Increase, Zoom")
+        await("timing and picture saved") { model.trackDefaults().video == expected }
+        close()
+        mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+        frames("chapter playback after resume")
+        await("selected chapter and settings after resume") {
+            val current = engine ?: return@await false
+            (model.standalone || current !== player) && current.currentPosition in 18000L..22999L &&
+                model.trackDefaults().video == expected
+        }
+        val current = ui { requireNotNull(engine) }
+        checkTiming(current, true)
+        open()
+        press("Playback statistics")
+        await("codec, buffer, transfer and frame statistics") {
+            val text = panel()?.descendants?.filterIsInstance<TextView>()?.joinToString { it.text } ?: ""
+            text.contains("avc") && text.contains("mp4a") && text.contains("Mbps") &&
+                text.contains("Buffered ahead") && text.contains("Rendered") && current.isPlaying
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("Back restores statistics focus") { (panel()?.findFocus() as? Button)?.text == "Playback statistics" }
+        close()
+        key(KeyEvent.KEYCODE_BACK)
+    }
+
+    // Exercise the touch layout against the paused Media3 engine without
+    // changing the TV's input configuration or enabling gestures on the TV UI.
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun touchSeek(player: ExoPlayer) {
+        val original = ui { root.descendants.filterIsInstance<PlayerView>().single() }
+        val touch = ui {
+            VideoView(activity, true).apply {
+                (original.parent as ViewGroup).addView(this, MATCH, MATCH)
+                PlayerView.switchTargetView(player, original, this)
+                setControllerAnimationEnabled(false)
+                hideController()
+            }
+        }
+        try {
+            await("touch view ready") { touch.width > 0 && touch.height > 0 }
+            fun doubleTap(fraction: Float) {
+                repeat(2) {
+                    ui {
+                        val now = SystemClock.uptimeMillis()
+                        for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                            val event = android.view.MotionEvent.obtain(now, now, action,
+                                touch.width * fraction, touch.height * .15f, 0)
+                            touch.dispatchTouchEvent(event)
+                            event.recycle()
+                        }
+                    }
+                    SystemClock.sleep(65)
+                }
+            }
+            doubleTap(.2f)
+            await("touch rewind from 20 seconds") { player.currentPosition == 10000L && !player.playWhenReady }
+            doubleTap(.2f)
+            await("touch rewind stops at zero") { player.currentPosition == 0L && !player.playWhenReady }
+            doubleTap(.8f)
+            await("touch forward uses 30 seconds") { player.currentPosition == 30000L && !player.playWhenReady }
+            doubleTap(.2f)
+            await("touch rewind uses 10 seconds") { player.currentPosition == 20000L && !player.playWhenReady }
+        } finally {
+            ui {
+                PlayerView.switchTargetView(player, touch, original)
+                (touch.parent as ViewGroup).removeView(touch)
+            }
+        }
     }
 
     private fun seek() {
@@ -341,6 +514,7 @@ class TvSmoke : Instrumentation() {
             await("rewind control shows 10 seconds") { (activity.currentFocus as? Button)?.text.toString() == "10" }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("rewind to 20 seconds while paused") { !player.playWhenReady && player.currentPosition == 20000L }
+            if (kind == "episode") touchSeek(player)
             mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
             frames("$kind resumed after seeking")
             await("new playback resumes at the selected position") {
@@ -1803,6 +1977,7 @@ class TvSmoke : Instrumentation() {
                 "pair" -> pair()
                 "local-guide", "local-xtream", "local-live", "connected-live",
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
+                "local-controls", "connected-controls", "local-controls-restore", "connected-controls-restore",
                 "local-seek-defaults", "connected-seek-defaults", "local-seek", "connected-seek",
                 "local-speed", "connected-speed", "local-track-defaults", "connected-track-defaults",
                 "local-tracks", "connected-tracks", "local-radio", "connected-radio",

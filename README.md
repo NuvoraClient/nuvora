@@ -124,6 +124,27 @@ On phones and tablets, double-tap the left half of the video to rewind or the ri
 
 The player disables unavailable actions on streams that cannot seek. These settings stay on the device, separately for the local library and each connected account. Live TV, radio, catch-up and direct links keep their existing controls.
 
+### Adjust picture and timing on Android
+
+While watching video, select **⋯** in the top bar to open **Playback options**. On TV, use the D-pad and OK. Changes apply immediately and stay on this device for the local library or the current server account. Direct links share the local settings.
+
+- **Audio delay** adjusts sound relative to the picture by up to one second in 50 ms steps. If sound arrives early, press **+**. If it arrives late, press **−**.
+- **Subtitle delay** adjusts captions relative to the picture by up to five seconds in 100 ms steps. Positive values show captions later. Use **Tracks** to select a track first. Burned-in captions cannot move.
+- **Aspect ratio** uses the source proportions by default. Choose 4∶3, 16∶9 or 2.35∶1 to correct a stretched image.
+- **Crop to fill** removes empty space by trimming the edges. **Zoom** enlarges the center of the video from 100% to 200% in 10% steps. The controls and subtitle layer stay inside the player.
+
+Use **Reset picture and delays** for the original picture and zero delays. Language, caption appearance and seek intervals stay unchanged. **Playback defaults → Reset → Save** resets all these preferences together.
+
+### Jump to a chapter
+
+Open **⋯ → Chapters** and select a chapter by title or time. The list highlights the current chapter. A paused video stays paused. **Back** returns to the options. **No chapters** means Media3 found no usable chapter markers. The player disables jumps while seeking is unavailable.
+
+### Check playback statistics
+
+Select **⋯ → Playback statistics** or use **Playback statistics** in the radio player. The panel updates once per second while open. It shows playback state, position, speed, available video and audio codecs, source dimensions and frame rate, rendered and dropped frames, audio channels and sample rate, and buffered time.
+
+**Last transfer** measures the latest network sample. **Estimated bandwidth** is the player's estimate for stream selection. Values can stay unchanged while buffered media plays. These readings describe the current player and may be unavailable until data arrives. Closing the panel stops the updates.
+
 ### Change playback speed on Android
 
 While watching a movie or episode, select **1×** beside **Tracks**. Choose a speed from 0.25× to 2× in 0.25× steps. The button shows the current speed. On TV, press Left from **Tracks**, then OK. The menu opens on the selected speed. **Back** cancels the change. Choose **1× · Normal** to reset.

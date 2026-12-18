@@ -1,4 +1,5 @@
 export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
+  controls       Picture, delays, chapters, playback statistics, restart and reset
   seek           Save jump intervals, restart, seek and resume movies and episodes
   speed          Movie and episode speed, pause, reauthorization and reset
   tracks         Playback defaults, restart, forced subtitles and manual track selection
@@ -32,6 +33,11 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
     case "xtream":
       if (!local) throw new Error(tvHelp);
       return [`local-${suite}`];
+    case "controls":
+      return [
+        ...(local ? ["local-controls", "local-controls-restore"] : []),
+        ...(connected ? ["connected-controls", "connected-controls-restore"] : []),
+      ];
     case "seek":
       return [
         ...(local ? ["local-seek-defaults", "local-seek"] : []),
@@ -61,6 +67,8 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "local-catchup",
               "local-radio",
               "local-catalog",
+              "local-controls",
+              "local-controls-restore",
               "local-speed",
               "local-seek-defaults",
               "local-seek",
@@ -75,6 +83,8 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "connected-catchup",
               "connected-radio",
               "connected-catalog",
+              "connected-controls",
+              "connected-controls-restore",
               "connected-speed",
               "connected-seek-defaults",
               "connected-seek",

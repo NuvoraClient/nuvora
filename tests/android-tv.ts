@@ -244,7 +244,11 @@ try {
   ]);
   if (
     phases.some(
-      (phase) => phase.endsWith("-tracks") || phase.endsWith("-speed") || phase.endsWith("-seek"),
+      (phase) =>
+        phase.endsWith("-tracks") ||
+        phase.endsWith("-speed") ||
+        phase.endsWith("-seek") ||
+        phase.includes("-controls"),
     )
   ) {
     const time = (second: number) => `00:00:${String(second).padStart(2, "0")},000`;
@@ -299,6 +303,41 @@ try {
       "+faststart",
       join(web, "tracks.mp4"),
     ]);
+    if (phases.some((phase) => phase.includes("-controls"))) {
+      const chapters = join(dir, "chapters.txt");
+      await writeFile(
+        chapters,
+        `;FFMETADATA1
+[CHAPTER]
+TIMEBASE=1/1000
+START=0
+END=18000
+title=Opening
+[CHAPTER]
+TIMEBASE=1/1000
+START=18000
+END=45000
+title=Second act
+`,
+      );
+      execFileSync("ffmpeg", [
+        "-loglevel",
+        "error",
+        "-i",
+        join(web, "tracks.mp4"),
+        "-i",
+        chapters,
+        "-map",
+        "0",
+        "-map_chapters",
+        "1",
+        "-c",
+        "copy",
+        "-movflags",
+        "+faststart",
+        join(web, "chapters.mp4"),
+      ]);
+    }
     // Matroska preserves both subtitle dispositions. The normal track is the
     // stream default, so a forced-only selection must actively exclude it.
     const forced = join(dir, "forced.srt");

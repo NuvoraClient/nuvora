@@ -1,0 +1,111 @@
+package dev.nuvora.player
+
+import android.content.Context
+import android.text.format.DateUtils
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.extractor.metadata.Chapter
+
+internal data class ChapterPoint(val position: Long, val title: String)
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun chapterPoints(tracks: Tracks, periodStart: Long, duration: Long): List<ChapterPoint> {
+    val points = sortedMapOf<Long, ChapterPoint>()
+    for (group in tracks.groups) {
+        for (index in 0 until group.length) {
+            val data = group.getTrackFormat(index).metadata ?: continue
+            for (i in 0 until data.length()) {
+                val chapter = data[i] as? Chapter ?: continue
+                if (chapter.isHidden || chapter.startTimeMs < 0) continue
+                val time = chapter.startTimeMs + periodStart
+                if (time < 0 || duration != C.TIME_UNSET && time >= duration) continue
+                val title = chapter.title?.value?.take(160)?.trim().orEmpty()
+                if (points[time]?.title.isNullOrEmpty()) points[time] = ChapterPoint(time, title)
+            }
+        }
+    }
+    return points.values.toList()
+}
+
+internal fun Player.chapters(): List<ChapterPoint> {
+    if (!isCommandAvailable(Player.COMMAND_GET_TRACKS) || !isCommandAvailable(Player.COMMAND_GET_TIMELINE))
+        return emptyList()
+    val timeline = currentTimeline
+    if (timeline.isEmpty) return emptyList()
+    val start = timeline.getPeriod(currentPeriodIndex, Timeline.Period()).positionInWindowMs
+    return chapterPoints(currentTracks, start, duration)
+}
+
+internal fun Player.canJump() = playerError == null && !isPlayingAd &&
+    isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+
+internal fun Player.jumpTo(point: ChapterPoint): Boolean {
+    if (!canJump() || point !in chapters()) return false
+    seekTo(point.position)
+    return true
+}
+
+// No URLs, metadata dumps, session IDs or exception messages in diagnostics.
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal class PlaybackInfo : AnalyticsListener {
+    private var networkMbps: Double? = null
+    private var estimateMbps: Double? = null
+
+    override fun onBandwidthEstimate(
+        eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long
+    ) {
+        if (totalLoadTimeMs <= 0 || totalBytesLoaded <= 0) return
+        networkMbps = totalBytesLoaded * .008 / totalLoadTimeMs
+        estimateMbps = bitrateEstimate.takeIf { it > 0 }?.div(1_000_000.0)
+    }
+
+    fun lines(context: Context, player: ExoPlayer): List<Pair<Int, String>> = with(context) {
+        val missing = getString(R.string.stats_missing)
+        fun rate(value: Double?) = value?.let { getString(R.string.stats_mbps, it) } ?: missing
+        fun codec(format: Format?): String {
+            if (format == null) return missing
+            val name = format.sampleMimeType?.substringAfter('/')?.takeIf { it.matches(codecName) }
+            val description = format.codecs?.takeIf { it.matches(codecName) }
+            return listOfNotNull(name, description).distinct().joinToString(" · ").ifEmpty { missing }
+        }
+        val state = when {
+            player.playerError != null -> R.string.failed
+            player.playbackState == Player.STATE_ENDED -> R.string.stats_ended
+            player.playbackState != Player.STATE_READY -> R.string.stats_buffering
+            player.isPlaying -> R.string.stats_playing
+            else -> R.string.auto_paused
+        }
+        val video = player.videoFormat
+        val audio = player.audioFormat
+        val counters = player.videoDecoderCounters
+        counters?.ensureUpdated()
+        val time = DateUtils.formatElapsedTime(player.currentPosition.coerceAtLeast(0) / 1000)
+        buildList {
+            add(R.string.stats_playback to getString(R.string.stats_progress,
+                getString(state), time, player.playbackParameters.speed))
+            add(R.string.stats_video to codec(video))
+            if (video != null && video.width > 0 && video.height > 0) {
+                val size = "${video.width} × ${video.height}"
+                add(R.string.stats_picture to if (video.frameRate > 0)
+                    getString(R.string.stats_fps, size, video.frameRate) else size)
+            }
+            if (counters != null) add(R.string.stats_frames to getString(R.string.stats_counts,
+                counters.renderedOutputBufferCount, counters.droppedBufferCount))
+            add(R.string.stats_audio to codec(audio))
+            if (audio != null && audio.channelCount > 0 && audio.sampleRate > 0)
+                add(R.string.stats_sound to getString(R.string.stats_channels, audio.channelCount, audio.sampleRate))
+            add(R.string.stats_buffer to getString(R.string.stats_seconds, player.totalBufferedDuration / 1000.0))
+            add(R.string.stats_transfer to rate(networkMbps))
+            add(R.string.stats_estimate to rate(estimateMbps))
+        }
+    }
+
+    private companion object {
+        val codecName = Regex("[a-zA-Z0-9._+ -]{1,64}")
+    }
+}

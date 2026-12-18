@@ -18,7 +18,7 @@ private val seekSeconds = listOf(5, 10, 15, 20, 30, 60)
 // ISO language codes, except for the two explicit subtitle modes.
 internal data class TrackDefaults(
     val audio: String = "", val subtitles: String = "", val appearance: SubtitleAppearance = SubtitleAppearance(),
-    val rewindSeconds: Int = 5, val forwardSeconds: Int = 15
+    val rewindSeconds: Int = 5, val forwardSeconds: Int = 15, val video: VideoSettings = VideoSettings()
 ) {
     companion object {
         const val FORCED = "forced"
@@ -63,9 +63,19 @@ internal class TrackPreferences(context: Context) {
         val defaults = TrackDefaults()
         fun interval(key: String, fallback: Int) =
             prefs.getInt("$key:$scope", fallback).takeIf { it in seekSeconds } ?: fallback
+        val ratio = prefs.getString("ratio:$scope", null)
+        fun setting(key: String, range: IntProgression, fallback: Int = 0) =
+            prefs.getInt("$key:$scope", fallback).takeIf { it in range } ?: fallback
+        val video = VideoSettings(
+            setting("audioDelay", VideoSettings.audioRange),
+            setting("textDelay", VideoSettings.subtitleRange),
+            VideoRatio.entries.find { it.name == ratio } ?: VideoRatio.SOURCE,
+            prefs.getBoolean("crop:$scope", false),
+            setting("zoom", VideoSettings.zoomRange, 100)
+        )
         return TrackDefaults(audio?.takeIf { it in languageCodes }.orEmpty(), text?.takeIf {
             it == TrackDefaults.FORCED || it == TrackDefaults.OFF || it in languageCodes
-        }.orEmpty(), appearance, interval("rewind", defaults.rewindSeconds), interval("forward", defaults.forwardSeconds))
+        }.orEmpty(), appearance, interval("rewind", defaults.rewindSeconds), interval("forward", defaults.forwardSeconds), video)
     }
 
     fun save(scope: String, defaults: TrackDefaults) = prefs.edit {
@@ -75,6 +85,11 @@ internal class TrackPreferences(context: Context) {
         putString("style:$scope", defaults.appearance.style.takeUnless { it == SubtitleStyle.AUTO }?.name)
         putInt("rewind:$scope", defaults.rewindSeconds)
         putInt("forward:$scope", defaults.forwardSeconds)
+        putInt("audioDelay:$scope", defaults.video.audioMs)
+        putInt("textDelay:$scope", defaults.video.subtitleMs)
+        putString("ratio:$scope", defaults.video.ratio.name)
+        putBoolean("crop:$scope", defaults.video.crop)
+        putInt("zoom:$scope", defaults.video.zoom)
     }
 }
 
