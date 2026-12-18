@@ -41,6 +41,38 @@ import org.robolectric.shadows.ShadowAlertDialog
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTest {
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneFolders() = checkFolders("phone")
+    @Test @Config(qualifiers="w1024dp-h768dp-land") fun tabletFolders() = checkFolders("tablet")
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvFolders() = checkFolders("tv")
+
+    private fun checkFolders(name: String) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val ui = Design(activity)
+            val screens = Screens(activity, LibraryModel(activity.application)) {}
+            fun render(browser: FolderBrowser): ViewGroup {
+                val tree = screens.folders(Screen.Folders(browser), ui) {} as ViewGroup
+                activity.setContentView(tree)
+                shadowOf(Looper.getMainLooper()).idle()
+                return tree
+            }
+            val roots = FolderKind.entries.mapIndexed { i, kind ->
+                MediaFolder("$i", kind, listOf("Travel", "studio / Films", "archive.example / Music")[i], 35)
+            }
+            val browser = FolderBrowser(member, "local", roots)
+            capture(render(browser), "folders-$name")
+            val form = render(browser.copy(form = FolderKind.SMB))
+            val field = form.descendants.filterIsInstance<EditText>().last()
+            assertFalse(field.isSaveEnabled)
+            assertTrue(field.transformationMethod is android.text.method.PasswordTransformationMethod)
+            capture(form, "folder-login-$name")
+            val items = List(FOLDER_PAGE) { FolderItem("$it", "Film $it.mp4", false) }
+            val listing = render(browser.copy(root = roots.first(), page = FolderPage(items, true), focus = 20))
+            assertNotNull(listing.button("Next"))
+            if (ui.tv) assertTrue(listing.button("Film 20.mp4").hasFocus())
+        }
+    }
+
     @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneDebrid() = checkDebrid("phone")
     @Test @Config(qualifiers="w1024dp-h768dp-land") fun tabletDebrid() = checkDebrid("tablet")
     @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvDebrid() = checkDebrid("tv")

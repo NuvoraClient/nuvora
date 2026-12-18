@@ -66,7 +66,7 @@ async function build(cert: string) {
       .replace('android:exported="true"', 'android:exported="false"')
       .replace(
         "</application>",
-        '<activity android:name="dev.nuvora.player.TvCover" android:exported="false"/></application>',
+        `<provider android:name="dev.nuvora.player.TvDrive" android:authorities="${pkg}.drive" android:grantUriPermissions="true" android:exported="false"/><activity android:name="dev.nuvora.player.TvCover" android:exported="false"/></application>`,
       )
       .replace(
         "</manifest>",
@@ -91,6 +91,7 @@ async function build(cert: string) {
     model,
     source.replace(endpoint, endpoint.replace("it.origin", "TvSmoke.fixtureOrigin")),
   );
+  await cp("tests/TvDrive.kt", join(main, "java/dev/nuvora/player/TvDrive.kt"));
   await cp("tests/TvSmoke.kt", join(main, "java/dev/nuvora/player/TvSmoke.kt"));
   execFileSync(
     "./gradlew",
@@ -101,6 +102,7 @@ async function build(cert: string) {
 
 let recovering = false;
 let testingCatalog = false;
+let davOffline = false;
 let mediaUnavailable = false;
 let apiRequests = 0;
 let replays = 0;
@@ -110,10 +112,19 @@ let denied = 0;
 const artworkRequests: string[] = [];
 
 async function test(port: number, issueCode: () => Promise<string>) {
+  const samba = phases.some((p) => p.endsWith("-folders"))
+    ? process.env.NUVORA_SAMBA_FIXTURE
+    : undefined;
+  if (samba) assert.ok(/^\d{4,5}$/.test(samba) && Number(samba) <= 65535);
   const socket = `tcp:${port}`;
   const component = `${pkg}/dev.nuvora.player.TvSmoke`;
   await adb("reverse", "--no-rebind", socket, socket);
+  let forwarded = false;
   try {
+    if (samba) {
+      await adb("reverse", "--no-rebind", `tcp:${samba}`, `tcp:${samba}`);
+      forwarded = true;
+    }
     assert.match(
       await adb("install", "-t", join(dir, "app/build/outputs/apk/debug/app-debug.apk")),
       /Success/,
@@ -156,6 +167,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
           "-e",
           "port",
           String(port),
+          ...(samba ? ["-e", "samba", samba] : []),
           ...(phase === "pair" || focusedAccount ? ["-e", "code", await issueCode()] : []),
           component,
         );
@@ -224,6 +236,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
     }
   } finally {
     await adb("reverse", "--remove", socket);
+    if (forwarded) await adb("reverse", "--remove", `tcp:${samba}`);
   }
 }
 
@@ -514,6 +527,38 @@ try {
   const server = createServer(
     { cert: await readFile(cert), key: await readFile(key) },
     (req, res) => {
+      if (req.url === "/fixture/dav-offline" || req.url === "/fixture/dav-online") {
+        davOffline = req.url.endsWith("-offline");
+        res.writeHead(204).end();
+        return;
+      }
+      if (req.url?.startsWith("/dav/")) {
+        assert.ok(!req.headers.cookie && !req.headers["x-nuvora"]);
+        if (
+          req.headers.authorization !== `Basic ${Buffer.from("viewer:fixture9").toString("base64")}`
+        ) {
+          res.writeHead(401).end();
+          return;
+        }
+        if (req.method === "PROPFIND") {
+          assert.equal(req.headers.depth, "1");
+          if (davOffline && req.url === "/dav/Series/") {
+            res.destroy();
+            return;
+          }
+          const row = (link: string, dir: boolean) =>
+            `<response><href>${link}</href><propstat><prop><resourcetype>${dir ? "<collection/>" : ""}</resourcetype></prop><status>HTTP/1.1 200 OK</status></propstat></response>`;
+          const child =
+            req.url === "/dav/" ? row("/dav/Series/", true) : row("/dav/Series/clip.mp4", false);
+          res
+            .writeHead(207, { "content-type": "application/xml" })
+            .end(`<multistatus xmlns="DAV:">${row(req.url, true)}${child}</multistatus>`);
+          return;
+        }
+        assert.equal(req.url, "/dav/Series/clip.mp4");
+        delete req.headers.authorization;
+        req.url = "/movie.mp4";
+      }
       if (addonFixture(req, res)) return;
       if (debridFixture(req, res)) return;
       if (personal(req, res)) return;

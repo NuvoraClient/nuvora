@@ -29,6 +29,10 @@ sealed interface Screen {
     data class Importing(val committed: Int = 0, val named: Boolean = false, val guide: Boolean = false) : Screen
     data class Imported(val result: ImportSummary) : Screen
     data class Problem(val message: Int) : Screen
+    class Folders internal constructor(internal val browser: FolderBrowser, val loading: Boolean = false,
+                                       count: Int? = null) : Screen {
+        internal val scanned = MutableStateFlow(count)
+    }
     class Debrid internal constructor(internal val browser: DebridBrowser, val loading: Boolean = false) : Screen
     class Addons internal constructor(internal val browser: AddonBrowser, val loading: Boolean = false) : Screen
     class Servers internal constructor(internal val browser: ServerBrowser, val loading: Boolean = false) : Screen
@@ -140,6 +144,7 @@ class LibraryModel @JvmOverloads internal constructor(
     private val playlistKey: () -> SecretKey = ::playlistKey,
     addonKey: () -> SecretKey = { keystoreKey("nuvora.addons.v1") },
     cloudKey: () -> SecretKey = { keystoreKey("nuvora.debrid.v1") },
+    folderKey: () -> SecretKey = { keystoreKey("nuvora.folders.v1") },
     cloudEndpoint: (DebridService) -> String = { it.origin }
 ) : AndroidViewModel(application) {
     internal val recordings = Recordings(application)
@@ -214,6 +219,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     private fun reset() {
+        returnToFolder = null
         returnToCloud = null
         returnToAddon = null
         returnToServer = null
@@ -248,6 +254,7 @@ class LibraryModel @JvmOverloads internal constructor(
     private suspend fun handle(error: Exception) {
         if (error is CancellationException) throw error
         activeStream?.let(::releasePlayback)
+        returnToFolder = null
         returnToCloud = null
         returnToAddon = null
         returnToServer = null
@@ -353,6 +360,7 @@ class LibraryModel @JvmOverloads internal constructor(
             library.clearHistory()
             addonStore.clearPositions("local")
             cloudStore.positions.clear("local")
+            folderStore.positions.clear("local")
         }
     }
 
@@ -378,6 +386,7 @@ class LibraryModel @JvmOverloads internal constructor(
     override fun onCleared() {
         activeStream?.let(::releasePlayback)
         closeLocal()
+        folderIo.dispatch(EmptyCoroutineContext) { folderStore.close() }
         super.onCleared()
     }
 
@@ -459,6 +468,7 @@ class LibraryModel @JvmOverloads internal constructor(
         if (source == null) source = LocalLibrary(getApplication(), localKey)
         val api = source ?: return
         activeStream?.let(::releasePlayback)
+        returnToFolder = null
         returnToCloud = null
         returnToAddon = null
         returnToServer = null
@@ -1102,6 +1112,104 @@ class LibraryModel @JvmOverloads internal constructor(
         reload()
     }
 
+    private val folderStore = FolderStore(application, folderKey)
+    private val folderIo = Dispatchers.IO.limitedParallelism(1)
+    private var returnToFolder: FolderBrowser? = null
+    private fun folderView() = (state.value as? Screen.Folders)?.takeUnless { it.loading }?.browser
+    internal val folders = FolderActions(folderStore, application.contentResolver, ::folderView,
+        { state.value = Screen.Folders(it) }) { back, scan, request ->
+        if (back.scope != recordingScope()) return@FolderActions
+        val api = client
+        val pending = Screen.Folders(back, true, if (scan) 0 else null)
+        runAction(pending) {
+            // Drain queued checkpoints before reading file details, including on standalone Back.
+            withContext(io) { api?.me() }
+            val result = try {
+                withContext(folderIo) {
+                    var last = SystemClock.elapsedRealtime()
+                    request { count ->
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - last >= 300) {
+                            last = now
+                            pending.scanned.value = count
+                        }
+                    }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { back.copy(notice = when {
+                e is SecurityException -> R.string.folder_denied
+                else -> R.string.folder_failed
+            }) }
+            if (api != null) withContext(io) { api.me() }
+            Screen.Folders(result)
+        }
+    }
+
+    internal fun openFolders() {
+        val home = state.value as? Screen.Home ?: return
+        folders.open(FolderBrowser(home.member, recordingScope() ?: return))
+    }
+
+    internal fun folderBack() {
+        val visible = state.value as? Screen.Folders ?: return
+        action?.cancel()
+        if (visible.loading) state.value = Screen.Folders(visible.browser.copy(notice = R.string.folder_cancelled))
+        else visible.browser.back()?.let { state.value = Screen.Folders(it) } ?: home()
+    }
+
+    internal fun playFile(restart: Boolean = false, resume: Screen.Playing? = null) {
+        val view = if (resume != null && state.value === resume) returnToFolder else folderView()
+        val folder = view?.root ?: return
+        val file = view.file ?: return
+        if (view.scope != recordingScope() || file.directory || view.page?.items?.contains(file) != true) return
+        returnToFolder = view
+        activeStream?.let(::releasePlayback)
+        val api = client
+        progress = null
+        runAction(Screen.OpeningPlayback) {
+            var slot: Int? = null
+            try {
+                opening.withLock {
+                    try {
+                        val access = withContext(folderIo) { folderStore.access(view.scope, folder) }
+                        val key = file.key(view.scope, folder)
+                        val origin = if (access.kind == FolderKind.DAV) providerOrigin(access.address) else null
+                        val ms = withContext(io) {
+                            if (api != null) slot = if (origin != null) api.reserveServer(origin) else api.reserveFolder()
+                            if (restart) 0L else folderStore.positions.position(key)
+                        }
+                        val resolver = getApplication<Application>().contentResolver
+                        val playback = FolderPlayback(access.kind != FolderKind.DEVICE, file, origin) {
+                            access.reader(resolver)
+                        }
+                        val position = Position(ms / 1000.0, 0)
+                        val stream = Stream(playback.uri, position, slot).also { it.folder = playback }
+                        if (api == null && origin != null) LocalStreams.acquire(stream)
+                        activeStream = stream
+                        val title = Title(0, file.name, folder.label, "vod", position.seconds, false)
+                        progress = ProgressWriter(if (restart) Position(-1.0, 0) else position) {
+                            folderStore.positions.record(key, it)
+                        }
+                        Screen.Playing(stream, title, restart, tracks = resume?.tracks).also {
+                            it.speed = resume?.speed ?: 1f
+                        }
+                    } catch (e: Exception) {
+                        val id = slot
+                        if (api != null && id != null) withContext(NonCancellable + io) {
+                            runCatching { api.releasePlayback(id) }
+                        }
+                        throw e
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException || e is SessionStorageError || e is ServerError && e.status == 401) throw e
+                returnToFolder = null
+                Screen.Folders(view.copy(notice = if (e is ServerError && e.status == 409)
+                    R.string.playback_limit else R.string.folder_failed))
+            }
+        }
+    }
+
     private val cloudStore = DebridStore(application, cloudKey)
     private val cloudTransport = DebridTransport(cloudEndpoint)
     private val cloudIo = Dispatchers.IO.limitedParallelism(1)
@@ -1408,6 +1516,14 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     fun reload() {
+        returnToFolder?.let { back ->
+            action?.cancel()
+            activeStream?.let(::releasePlayback)
+            returnToFolder = null
+            progress = null
+            folders.details(back)
+            return
+        }
         returnToCloud?.let { back ->
             action?.cancel()
             activeStream?.let(::releasePlayback)
@@ -2202,6 +2318,10 @@ class LibraryModel @JvmOverloads internal constructor(
 
     fun reopen(playing: Screen.Playing) {
         if (state.value !== playing) return
+        if (playing.stream.folder != null) {
+            playFile(resume = playing)
+            return
+        }
         if (playing.stream.cloud != null) {
             playCloud(resume = playing)
             return
@@ -2335,7 +2455,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     fun markPlayed(playing: Screen.Playing) {
-        if (playing.stream.cloud != null || playing.stream.addon != null || playing.stream.external != null || playing.replay != null || playing.recording != null) return
+        if (playing.stream.folder != null || playing.stream.cloud != null || playing.stream.addon != null || playing.stream.external != null || playing.replay != null || playing.recording != null) return
         val title = playing.title ?: return
         if (state.value !== playing) return
         if (title.kind == "live") {
@@ -2410,6 +2530,18 @@ class LibraryModel @JvmOverloads internal constructor(
             }
             return
         }
+        val folder = (visible as? Screen.Playing)?.stream?.folder
+        if (folder != null && !folder.network) {
+            viewModelScope.launch {
+                val granted = withContext(folderIo) {
+                    runCatching { folder.reader().use { (it as? DeviceFolder)?.checkGrant() } }.isSuccess
+                }
+                if (!granted && state.value === visible) {
+                    returnToFolder = returnToFolder?.copy(notice = R.string.folder_denied)
+                    reload()
+                }
+            }
+        }
         val external = (visible as? Screen.Playing)?.stream?.external
         if (external != null) {
             val stream = visible.stream
@@ -2461,7 +2593,7 @@ class LibraryModel @JvmOverloads internal constructor(
             }
             return
         }
-        if (visible !is Screen.Debrid && visible !is Screen.Servers && visible !is Screen.LogoEditor && visible !is Screen.ChannelMove && visible !is Screen.Hidden &&
+        if (visible !is Screen.Folders && visible !is Screen.Debrid && visible !is Screen.Servers && visible !is Screen.LogoEditor && visible !is Screen.ChannelMove && visible !is Screen.Hidden &&
             visible !is Screen.ChannelEditor && visible !is Screen.ChannelGroups && visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
             visible !is Screen.PlaylistOrder && visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream
@@ -2512,6 +2644,7 @@ class LibraryModel @JvmOverloads internal constructor(
                 }
             } catch (e: Exception) {
                 if (state.value !== visible || activeStream !== stream) return@launch
+                if (visible is Screen.Folders) action?.cancel()
                 // The independent guide read shows the retry notice. Keep the last page navigable.
                 if (visible is Screen.Timeline && canRetryGuide(e)) return@launch
                 if (stream != null && e is ServerError && e.status == 404) {

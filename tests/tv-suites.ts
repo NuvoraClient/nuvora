@@ -1,4 +1,5 @@
 export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
+  folders        WebDAV and optional Samba playback and rescan
   debrid         Cloud accounts, source resolution, playback and resume
   addons         Addon installation, partial failure, subtitle playback and resume
   servers        Personal Jellyfin, Plex and Emby playback and revocation
@@ -60,6 +61,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
         ...(local ? ["local-recording", "local-recording-restore"] : []),
         ...(connected ? ["connected-recording", "connected-recording-restore"] : []),
       ];
+    case "folders":
     case "debrid":
     case "addons":
     case "servers":
@@ -89,6 +91,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "local-controls-restore",
               "local-servers",
               "local-addons",
+              "local-folders",
               "local-debrid",
               "local-output",
               "local-recording",
@@ -113,6 +116,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "connected-controls-restore",
               "connected-servers",
               "connected-addons",
+              "connected-folders",
               "connected-debrid",
               "connected-output",
               "connected-recording",

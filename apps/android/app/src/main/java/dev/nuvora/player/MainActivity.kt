@@ -72,6 +72,20 @@ class MainActivity : ComponentActivity() {
         model.openReminder(action.removePrefix(Reminders.OPEN))
     }
 
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
+        model.folders.finishPick(it)
+    }
+
+    private fun chooseFolder() {
+        if (!model.folders.startPick()) return
+        try {
+            folderPicker.launch(null)
+        } catch (_: ActivityNotFoundException) {
+            model.folders.finishPick(null)
+            Toast.makeText(this, R.string.folder_no_picker, Toast.LENGTH_LONG).show()
+        }
+    }
+
     private val logoPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri?.scheme == ContentResolver.SCHEME_CONTENT) {
             val resolver = application.contentResolver
@@ -287,6 +301,7 @@ class MainActivity : ComponentActivity() {
                 is Screen.ConfirmPair, Screen.CheckingCode -> model.dismissReview()
                 is Screen.Importing -> model.cancelImport()
                 is Screen.Home -> if (model.standalone) model.exitLocal() else finish()
+                is Screen.Folders -> model.folderBack()
                 is Screen.Debrid -> model.debridBack()
                 is Screen.Addons -> model.addonBack()
                 is Screen.Servers -> model.serverBack()
@@ -425,13 +440,15 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
-        val sensitive = state is Screen.Pairing || state is Screen.Debrid && state.browser.linking != null ||
+        val sensitive = state is Screen.Folders && state.browser.form != null ||
+            state is Screen.Pairing || state is Screen.Debrid && state.browser.linking != null ||
             state is Screen.Addons && state.browser.form || state is Screen.Servers && state.browser.system != null
         if (sensitive) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val design = Design(this, when (state) {
             is Screen.Pairing -> state.previous.member.theme
             is Screen.Issuing -> state.previous.member.theme
+            is Screen.Folders -> state.browser.member.theme
             is Screen.Debrid -> state.browser.member.theme
             is Screen.Addons -> state.browser.member.theme
             is Screen.Servers -> state.browser.member.theme
@@ -455,6 +472,7 @@ class MainActivity : ComponentActivity() {
         val content = when (state) {
             is Screen.Welcome -> screens.welcome(state.message)
             is Screen.ConfirmPair -> screens.confirmPair(state)
+            is Screen.Folders -> screens.folders(state, design, ::chooseFolder)
             is Screen.Debrid -> screens.debrid(state, design)
             is Screen.Addons -> screens.addons(state, design)
             is Screen.Servers -> screens.servers(state, design)

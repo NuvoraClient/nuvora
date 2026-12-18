@@ -158,7 +158,13 @@ internal class Playback(
         val remote = state.stream.external
         val transport = remote?.server?.transport ?: state.stream.addon?.let { ServerTransport(it.origin, emptyMap()) }
             ?: state.stream.cloud?.let { ServerTransport(providerOrigin(state.stream.url), emptyMap()) }
-        if (transport != null) {
+        val folder = state.stream.folder
+        if (folder != null) {
+            val factory = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory {
+                FolderDataSource(folder)
+            }
+            engine.setMediaSource(factory.createMediaSource(item), start)
+        } else if (transport != null) {
             val data = androidx.media3.datasource.DataSource.Factory { ServerDataSource(transport) }
             val factory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(data)
             val video = if (remote?.transcode == true) item.buildUpon().setMimeType(
@@ -331,7 +337,7 @@ internal class Playback(
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES -> R.string.decoder_failed
-            else -> R.string.failed
+            else -> if (state.stream.folder != null) R.string.folder_failed else R.string.failed
         })
         capture?.cancel()
         model.liveFailed(state)

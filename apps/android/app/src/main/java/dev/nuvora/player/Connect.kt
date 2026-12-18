@@ -83,6 +83,7 @@ data class Episodes(val playlist: Int, val previous: Episode?, val next: Episode
 data class EpisodeStep(val id: Int, val playlist: Int, val next: Boolean)
 class Stream(val url: String, val position: Position, val playbackId: Int? = null, val episodes: Episodes? = null,
              val connections: Int? = null, val portal: Boolean = false, val recordable: Boolean = false) {
+    internal var folder: FolderPlayback? = null
     internal var cloud: CloudSelection? = null
     internal var addon: AddonLink? = null
     internal var external: ServerPlayback? = null
@@ -767,6 +768,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     internal fun reserveAddon(view: AddonBrowser, link: AddonLink) = call("addons/playback", "POST",
         JSONObject().put("revision", view.policy.revision).put("origin", link.origin)
             .put("addons", JSONArray(view.origins(link)))).getInt("playbackId")
+
+    internal fun reserveFolder() = call("folders/playback", "POST", JSONObject()).getInt("playbackId")
 
     internal fun reserveServer(origin: String) = call("media-server/playback", "POST",
         JSONObject().put("origin", origin)).getInt("playbackId")

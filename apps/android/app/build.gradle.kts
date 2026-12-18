@@ -21,6 +21,8 @@ if (!System.getenv("NUVORA_CATALOG_SIZE").isNullOrEmpty()) {
 }
 
 dependencies {
+    implementation("com.hierynomus:smbj:0.15.0")
+    implementation("com.squareup.okhttp3:okhttp:5.3.2")
     implementation("com.google.zxing:core:3.5.4")
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")

@@ -675,6 +675,9 @@ internal class Screens(
         recordings(design).record(item, show, playlist, playing, manual)
     }
 
+    fun folders(state: Screen.Folders, design: Design, choose: () -> Unit) =
+        folderView(design, state, model, choose) { present() }
+
     fun debrid(state: Screen.Debrid, design: Design) = debridView(design, state, model) { present() }
 
     fun addons(state: Screen.Addons, design: Design) = addonView(design, state, model) { present() }
@@ -691,6 +694,7 @@ internal class Screens(
                 add(R.string.media_servers)
                 add(R.string.addons)
                 add(R.string.debrid)
+                add(R.string.folders)
                 add(R.string.import_m3u)
                 if (state.origin == null) {
                     if (state.shelves.history.isNotEmpty()) add(R.string.clear_history)
@@ -701,6 +705,7 @@ internal class Screens(
                 .setItems(options.map(::string).toTypedArray()) { _, choice ->
                     when (options[choice]) {
                         R.string.appearance -> chooseTheme(member, member.deviceTheme != null)
+                        R.string.folders -> model.openFolders()
                         R.string.debrid -> model.openDebrid()
                         R.string.addons -> model.openAddons()
                         R.string.media_servers -> model.mediaServers()

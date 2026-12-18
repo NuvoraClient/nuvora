@@ -180,11 +180,12 @@ class TvSmoke : Instrumentation() {
         }
         if (phase == "connected-lifecycle") return playbackLifecycle(origin)
 
-        if (!phase.endsWith("-debrid") && !phase.endsWith("-addons") && !phase.endsWith("-servers") && phase != "connected-devices" && !phase.endsWith("-defaults")) {
+        if (!phase.endsWith("-folders") && !phase.endsWith("-debrid") && !phase.endsWith("-addons") && !phase.endsWith("-servers") && phase != "connected-devices" && !phase.endsWith("-defaults")) {
             ui { model.playlists() }
             await("sources ready") { model.screen.value is Screen.Playlists }
         }
         when (phase.substringAfter('-')) {
+            "folders" -> folders(origin)
             "debrid" -> debrid()
             "addons" -> addons(origin)
             "servers" -> servers(origin)
@@ -229,6 +230,126 @@ class TvSmoke : Instrumentation() {
         }
         ui { if (connected) model.disconnect() else model.exitLocal() }
         await("left test library") { model.screen.value is Screen.Welcome }
+    }
+
+    private fun folders(origin: String) {
+        fun view() = (model.screen.value as? Screen.Folders)?.takeUnless { it.loading }?.browser
+        fun focused(label: String) = (activity.currentFocus as? Button)?.text?.startsWith(label) == true
+        fun ok() = key(KeyEvent.KEYCODE_DPAD_CENTER)
+        ui { model.openFolders() }
+        await("empty folders") { view()?.roots?.isEmpty() == true && focused("Device or USB") }
+        val tree = android.provider.DocumentsContract.buildTreeDocumentUri(targetContext.packageName + ".drive", "media")
+        fun pick() {
+            targetContext.grantUriPermission(targetContext.packageName, tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+            ui {
+                check(model.folders.startPick())
+                model.folders.finishPick(tree)
+            }
+        }
+        val sources = mutableMapOf(FolderKind.DEVICE to "", FolderKind.DAV to "$origin/dav/")
+        args.getString("samba")?.let { sources[FolderKind.SMB] = "smb://127.0.0.1:$it/Films/series" }
+        for ((kind, address) in sources) {
+            if (kind == FolderKind.DEVICE) {
+                java.net.URL("$origin/movie.mp4").openStream().use { input ->
+                    java.io.File(targetContext.cacheDir, "clip.mp4").outputStream().use { input.copyTo(it) }
+                }
+                pick()
+            } else {
+                ui { model.folders.begin(kind) }
+                await("network folder form") { view()?.form == kind }
+                ui { model.folders.link(address, "viewer", "wrong") }
+                await("denied credentials") { view()?.notice != null && view()?.form == kind }
+                ui { model.folders.link(address, "viewer", "fixture9") }
+            }
+            await("$kind scan") { view()?.root?.count == 1 && focused("Browse files") }
+            fun browse() {
+                ok()
+                if (kind == FolderKind.DAV) {
+                    await("nested directory") { focused("Series") }
+                    ok()
+                }
+                await("selected file") { focused("clip.mp4") }
+                ok()
+            }
+            browse()
+            await("file ready") { focused("Play now") }
+            ok()
+            frames("$kind playback")
+            ui { engine!!.seekTo(12000) }
+            await("file seek") { engine?.let { it.isPlaying && it.currentPosition >= 12000 } == true }
+            val first = ui { engine }
+            mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+            await("paused") { engine?.playWhenReady == false }
+            mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+            await("authorized after pause") {
+                engine?.let { it.isPlaying && it.currentPosition >= 12000 && (model.standalone || it !== first) } == true
+            }
+            key(KeyEvent.KEYCODE_BACK)
+            await("checkpoint") { (view()?.progress ?: 0) >= 12000 && focused("Resume at") }
+            key(KeyEvent.KEYCODE_BACK)
+            await("file focus restored") { focused("clip.mp4") }
+            repeat(if (kind == FolderKind.DAV) 2 else 1) { key(KeyEvent.KEYCODE_BACK) }
+            await("manage folder") { focused("Browse files") }
+            if (kind == FolderKind.DEVICE) {
+                TvDrive.hold = true
+                try {
+                    ui { model.folders.rescan() }
+                    await("scan reading") { TvDrive.reading }
+                    key(KeyEvent.KEYCODE_BACK)
+                    await("cancelled scan") { view()?.notice == R.string.folder_cancelled }
+                } finally { TvDrive.hold = false }
+                TvDrive.mounted = false
+                ui { model.folders.rescan() }
+                await("drive removed") { view()?.notice == R.string.folder_failed }
+                TvDrive.mounted = true
+                targetContext.contentResolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                ui { model.folders.rescan() }
+                await("revoked grant") { view()?.notice == R.string.folder_denied }
+                key(KeyEvent.KEYCODE_BACK)
+                await("one saved folder") { view()?.root == null && view()?.roots?.singleOrNull()?.count == 1 }
+                pick()
+                await("access restored") { view()?.root?.count == 1 && focused("Browse files") }
+            }
+            if (kind == FolderKind.DAV) {
+                java.net.URL("$origin/fixture/dav-offline").openStream().close()
+                try {
+                    ui { model.folders.rescan() }
+                    await("disconnected inside a subfolder") { view()?.notice == R.string.folder_failed }
+                    browse()
+                    await("cached file survives failed scan") { focused("Resume at") }
+                    repeat(3) { key(KeyEvent.KEYCODE_BACK) }
+                    await("retry available") { focused("Browse files") }
+                } finally { java.net.URL("$origin/fixture/dav-online").openStream().close() }
+            }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            select(R.string.folder_rescan)
+            await("rescan") { view()?.root?.count == 1 && focused("Browse files") && view()?.notice == null }
+            browse()
+            await("resume after rescan") { focused("Resume at") }
+            ok()
+            frames("$kind resumed")
+            check(ui { engine!!.currentPosition >= 12000 })
+            repeat(if (kind == FolderKind.DAV) 5 else 4) { key(KeyEvent.KEYCODE_BACK) }
+            await("saved folders") { view()?.root == null && view()?.roots?.any { it.kind == kind } == true }
+            if (kind != FolderKind.DEVICE) {
+                val root = ui { view()!!.roots.single { it.kind == kind } }
+                ui { model.folders.manage(root) }
+                await("manage saved connection") { focused("Browse files") }
+                repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+                select(R.string.folder_relink)
+                await("update password") { view()?.user == "viewer" && activity.currentFocus is EditText }
+                enter("fixture9")
+                key(KeyEvent.KEYCODE_DPAD_DOWN)
+                select(R.string.folder_scan)
+                await("one saved connection after linking again") {
+                    view()?.roots?.singleOrNull { it.kind == kind } == root && focused("Browse files")
+                }
+                key(KeyEvent.KEYCODE_BACK)
+            }
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("home after playback") { model.screen.value is Screen.Home }
     }
 
     private fun debrid() {
@@ -2746,6 +2867,7 @@ class TvSmoke : Instrumentation() {
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
                 "local-controls", "connected-controls", "local-controls-restore", "connected-controls-restore",
                 "local-seek-defaults", "connected-seek-defaults", "local-seek", "connected-seek",
+                "local-folders", "connected-folders",
                 "local-debrid", "connected-debrid",
                 "local-servers", "connected-servers", "local-addons", "connected-addons",
                 "local-output", "connected-output",
