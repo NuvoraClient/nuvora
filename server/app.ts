@@ -468,6 +468,26 @@ export async function createApp(
     },
   );
   app.get(
+    "/api/library/versions",
+    { schema: { querystring: contract.schema(contract.catalogCursor) } },
+    async (req) => {
+      const owner = (await current(req)).id;
+      const { after } = contract.catalogCursor.parse(req.query);
+      // One playable version per address. Resolve the same membership as episode playback.
+      const items = await db.query(
+        `SELECT m.id,m.title,m.kind,m.provider,pick.name,pick.season,pick.episode
+         FROM media m JOIN LATERAL (
+           SELECT p.name,i.season,i.episode FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+           WHERE i.media=m.id AND p.enabled AND p.owner=m.owner ORDER BY p.quick DESC,p.id LIMIT 1
+         ) pick ON true
+         WHERE m.owner=$1 AND m.id>$2 AND m.visible AND m.kind IN ('vod','episode')
+         ORDER BY m.id LIMIT 200`,
+        [owner, after],
+      );
+      return { items };
+    },
+  );
+  app.get(
     "/api/library",
     { schema: { querystring: contract.schema(contract.filters) } },
     async (req) => libraryPage((await current(req)).id, contract.filters.parse(req.query)),

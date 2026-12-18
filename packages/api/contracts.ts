@@ -44,6 +44,7 @@ export const playbackActivity = z.strictObject({
   lastPlaybackId: id.shape.id,
 });
 export const memberDevice = id.extend({ device: id.shape.id });
+export const catalogCursor = z.strictObject({ after: z.int().nonnegative().max(2147483647) });
 export const filters = z.strictObject({
   playlist: id.shape.id.optional(),
   kind: z

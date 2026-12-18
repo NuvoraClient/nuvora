@@ -214,6 +214,27 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       assert.ok(stored.every((row) => !row.address.includes("https")));
     },
   );
+  await t.test("version scans expose only this account’s visible movies and episodes", async () => {
+    const path = "library/versions?after=";
+    await api("GET", path + 0, 401, "");
+    await api("GET", `${path}-1`, 400, client);
+    const rows = async (after: number, cookie = client) =>
+      (await api("GET", path + after, 200, cookie)).json().items;
+    assert.deepEqual(await rows(0, owner), []);
+    const items = await rows(0);
+    assert.deepEqual(items, [
+      {
+        id: Number(media.split("/")[1]),
+        title: "Demo movie",
+        kind: "vod",
+        provider: "",
+        name: "Imported files",
+        season: null,
+        episode: null,
+      },
+    ]);
+    assert.deepEqual(await rows(Number(media.split("/")[1])), []);
+  });
   await t.test("imports more than one batch and supports cursor pagination", async () => {
     const batch = Array.from({ length: 501 }, (_, i) => `https://example.invalid/${i}`).join("\n");
     await api("POST", "playlist", 200, client, batch);
