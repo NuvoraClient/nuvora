@@ -1,5 +1,6 @@
 package dev.nuvora.player
 
+import android.content.Context
 import android.view.View
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -10,13 +11,23 @@ import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
+// Use the same increments for PlayerView buttons and remote media keys.
+internal fun playbackEngine(context: Context, title: Title?, defaults: TrackDefaults): ExoPlayer =
+    ExoPlayer.Builder(context).apply {
+        if (title?.canResume == true) {
+            setSeekBackIncrementMs(defaults.rewindSeconds * 1000L)
+            setSeekForwardIncrementMs(defaults.forwardSeconds * 1000L)
+        }
+    }.build()
+
 internal class Playback(
     design: Design,
     private val state: Screen.Playing,
     private val model: LibraryModel,
     private val status: (Int?) -> Unit,
 ) : Player.Listener {
-    private val engine = ExoPlayer.Builder(design.context).build()
+    private val defaults = model.trackDefaults()
+    private val engine = playbackEngine(design.context, state.title, defaults)
     val view: View = if (state.title?.kind == "radio") {
         engine.setAudioAttributes(AudioAttributes.DEFAULT, true)
         engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
@@ -60,7 +71,6 @@ internal class Playback(
 
     init {
         if (view is PlayerView) {
-            val defaults = model.trackDefaults()
             val initial = defaults.applyTo(engine.trackSelectionParameters)
             engine.trackSelectionParameters = state.tracks ?: state.subtitle?.preferFile(initial) ?: initial
             styleSubtitles(view, defaults.appearance)
@@ -98,6 +108,18 @@ internal class Playback(
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
         if (!playWhenReady) save()
+    }
+
+    override fun onPositionDiscontinuity(
+        oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int
+    ) {
+        // Connected pause released the slot. Queue the viewer's explicit seek before
+        // reauthorization reads the checkpoint, without resuming the old player.
+        if (reason == Player.DISCONTINUITY_REASON_SEEK && state.title?.canResume == true &&
+            ready && !pendingRestart && !engine.playWhenReady && engine.playerError == null &&
+            reservation?.closed == true && model.screen.value === state) {
+            model.checkpoint(newPosition.positionMs)
+        }
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {

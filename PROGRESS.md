@@ -478,9 +478,17 @@ Passed 64 repository tests, 163 Android JVM tests and the separate HTTPS contrac
 
 Both modes passed `npm run test:tv -- speed` on the Shield with injected D-pad input, synthetic MP4 video and silent AAC. Measured 1.49× to 1.53× for a 1.5× movie before and after pause, 0.51× for a half-speed episode and 0.98× to 0.99× after reset. Verified focus restoration, replacement of the connected player, half speed after returning from the background and cleanup of the temporary APK and forwarding rule. Physical touch devices, remote buttons, audible output, caption synchronization at different speeds and production streams still need verification.
 
+## Phase 7 · Android seek intervals
+
+[Playback defaults](README.md#set-rewind-and-fast-forward-intervals-on-android) now offers independent rewind and fast-forward intervals of 5, 10, 15, 20, 30 or 60 seconds. Movies and episodes use the saved choices for the current library or account. The defaults remain 5 seconds back and 15 seconds forward. Connected playback records explicit seeks while paused so the next reservation picks up at the selected position. No server update or migration is required.
+
+Passed 64 repository tests, 166 Android JVM tests and the separate HTTPS contract. The APK built with zero lint errors and five existing version warnings. Inspected simulated phone, tablet and TV layouts, including a 320 dp phone at 180% text size. Tests covered cancel, reset, invalid intervals, account isolation, unavailable commands and unchanged controls for live TV, radio, catch-up and direct links.
+
+All four phases of `npm run test:tv -- seek` passed on the Shield in standalone and connected modes. After a process restart, injected D-pad and media keys verified 10 seconds back and 30 seconds forward. Both movies and episodes resumed at the selected 20-second position, including through connected reauthorization. Rewind stopped at zero. The last jump targeted 44,999 ms of a 45,000 ms clip, reached the end and cleared progress. Verified reset and removal of the temporary APK and forwarding rule. Physical phones and tablets, dedicated remote buttons, audible output, real provider streams and external caption synchronization remain unverified.
+
 ## Resume here
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Add configurable backward and forward seek intervals for Android movies and episodes. Keep choices on the device under the existing library or account. Test position bounds, unavailable seeking, saved preferences, touch controls and D-pad input. Extend the focused TV tests for both modes and check connected reauthorization.
+1. Add double-tap seeking for Android movies and episodes on touch devices. Reuse the saved intervals. Preserve single-tap controls, accessibility and D-pad behavior. Test taps over controls, paused playback, position bounds and streams that cannot seek in both modes.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

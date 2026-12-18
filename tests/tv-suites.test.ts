@@ -17,6 +17,13 @@ test("TV checks require an explicit selection and reject invalid combinations", 
 });
 
 test("focused TV checks skip unrelated setup, playback and restart phases", () => {
+  assert.deepEqual(tvPhases(["seek"]), [
+    "local-seek-defaults",
+    "local-seek",
+    "connected-seek-defaults",
+    "connected-seek",
+  ]);
+  assert.deepEqual(tvPhases(["seek", "connected"]), ["connected-seek-defaults", "connected-seek"]);
   assert.deepEqual(tvPhases(["speed"]), ["local-speed", "connected-speed"]);
   assert.deepEqual(tvPhases(["speed", "connected"]), ["connected-speed"]);
   assert.deepEqual(tvPhases(["tracks"]), [
@@ -55,6 +62,8 @@ test("explicit regression runs preserve playback checkpoint dependencies in each
     "local-radio",
     "local-catalog",
     "local-speed",
+    "local-seek-defaults",
+    "local-seek",
     "local-track-defaults",
     "local-tracks",
   ];
@@ -65,6 +74,8 @@ test("explicit regression runs preserve playback checkpoint dependencies in each
     "connected-radio",
     "connected-catalog",
     "connected-speed",
+    "connected-seek-defaults",
+    "connected-seek",
     "connected-track-defaults",
     "connected-tracks",
     "pair",

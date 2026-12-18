@@ -76,3 +76,4 @@
 - Added Android subtitle size and style presets with a preview, Android caption defaults and reset for each library on the device.
 - Android now opens movies and episodes with a user-selected UTF-8 SRT or WebVTT file. The file stays on the device for the current viewing.
 - Added playback speed controls from 0.25× to 2× for Android movies and episodes. The open video retains its speed through pause and resume in both modes.
+- Android now saves separate rewind and fast-forward intervals for movies and episodes. Connected playback resumes from the position selected while paused.

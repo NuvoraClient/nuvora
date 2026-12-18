@@ -242,7 +242,11 @@ try {
     "0",
     join(web, "live.m3u8"),
   ]);
-  if (phases.some((phase) => phase.endsWith("-tracks") || phase.endsWith("-speed"))) {
+  if (
+    phases.some(
+      (phase) => phase.endsWith("-tracks") || phase.endsWith("-speed") || phase.endsWith("-seek"),
+    )
+  ) {
     const time = (second: number) => `00:00:${String(second).padStart(2, "0")},000`;
     const cues = Array.from(
       { length: 45 },

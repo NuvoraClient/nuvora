@@ -59,4 +59,6 @@ Android movies and episodes now support one user-selected UTF-8 SRT or WebVTT fi
 
 Android movies and episodes now offer 0.25× to 2× playback. The focused Shield suite measures the media clock in both modes, checks pause and resume, and verifies that a new title starts at normal speed.
 
-Next, add configurable backward and forward seek intervals for Android movies and episodes. Check saved settings, position bounds, D-pad and touch controls, and connected resume in both modes.
+Android playback defaults now include independent rewind and fast-forward intervals for movies and episodes. The focused seek suite covers process restart, D-pad controls, position bounds, paused seeking and resume in both modes.
+
+Next, add double-tap seeking to Android movies and episodes on touch devices. Reuse the saved intervals. Preserve single-tap player controls, accessibility and TV navigation.

@@ -12,10 +12,13 @@ import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionParameters
 import java.util.Locale
 
+private val seekSeconds = listOf(5, 10, 15, 20, 30, 60)
+
 // Empty means leave the player's system-aware default alone. Other values are
 // ISO language codes, except for the two explicit subtitle modes.
 internal data class TrackDefaults(
-    val audio: String = "", val subtitles: String = "", val appearance: SubtitleAppearance = SubtitleAppearance()
+    val audio: String = "", val subtitles: String = "", val appearance: SubtitleAppearance = SubtitleAppearance(),
+    val rewindSeconds: Int = 5, val forwardSeconds: Int = 15
 ) {
     companion object {
         const val FORCED = "forced"
@@ -57,9 +60,12 @@ internal class TrackPreferences(context: Context) {
             SubtitleSize.entries.find { it.name == size } ?: SubtitleSize.AUTO,
             SubtitleStyle.entries.find { it.name == style } ?: SubtitleStyle.AUTO
         )
+        val defaults = TrackDefaults()
+        fun interval(key: String, fallback: Int) =
+            prefs.getInt("$key:$scope", fallback).takeIf { it in seekSeconds } ?: fallback
         return TrackDefaults(audio?.takeIf { it in languageCodes }.orEmpty(), text?.takeIf {
             it == TrackDefaults.FORCED || it == TrackDefaults.OFF || it in languageCodes
-        }.orEmpty(), appearance)
+        }.orEmpty(), appearance, interval("rewind", defaults.rewindSeconds), interval("forward", defaults.forwardSeconds))
     }
 
     fun save(scope: String, defaults: TrackDefaults) = prefs.edit {
@@ -67,6 +73,8 @@ internal class TrackPreferences(context: Context) {
         putString("text:$scope", defaults.subtitles.ifEmpty { null })
         putString("size:$scope", defaults.appearance.size.takeUnless { it == SubtitleSize.AUTO }?.name)
         putString("style:$scope", defaults.appearance.style.takeUnless { it == SubtitleStyle.AUTO }?.name)
+        putInt("rewind:$scope", defaults.rewindSeconds)
+        putInt("forward:$scope", defaults.forwardSeconds)
     }
 }
 
@@ -92,6 +100,7 @@ internal fun trackDefaultsDialog(
         if (it == SubtitleSize.AUTO) context.getString(R.string.track_auto) else "${it.percent}%"
     }
     val styles = SubtitleStyle.entries.associateWith { context.getString(it.label) }
+    val intervals = seekSeconds.associateWith { context.resources.getQuantityString(R.plurals.seek_seconds, it, it) }
     val config = context.resources.configuration
     val split = config.screenWidthDp >= 720
     val stacked = config.screenWidthDp < 360 && config.fontScale > 1.15f ||
@@ -160,6 +169,19 @@ internal fun trackDefaultsDialog(
                 flex(preview, gap = 16)
                 preview.layoutParams.height = dp(222)
             }) else stack(fields)
+            val rewind = picker(R.string.seek_rewind, intervals, draft.rewindSeconds) {
+                draft = draft.copy(rewindSeconds = it)
+            }
+            val forward = picker(R.string.seek_forward, intervals, draft.forwardSeconds) {
+                draft = draft.copy(forwardSeconds = it)
+            }
+            if (split) stack(row().apply {
+                flex(rewind)
+                flex(forward, gap = 16)
+            }) else {
+                stack(rewind)
+                stack(forward)
+            }
             stack(actions, 16)
         }
         dialog = present(AlertDialog.Builder(context).setView(content))

@@ -20,6 +20,7 @@ import androidx.core.view.descendants
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
@@ -123,7 +124,7 @@ class TvSmoke : Instrumentation() {
         }
         if (phase == "connected-lifecycle") return playbackLifecycle(origin)
 
-        if (phase != "connected-devices" && !phase.endsWith("-track-defaults")) {
+        if (phase != "connected-devices" && !phase.endsWith("-defaults")) {
             ui { model.playlists() }
             await("sources ready") { model.screen.value is Screen.Playlists }
         }
@@ -136,7 +137,15 @@ class TvSmoke : Instrumentation() {
                 model.trackPreferences.save(model.scope(home.member), TrackDefaults("de", "en"))
                 editDefaults(reset = false)
             }
-            "speed" -> speed(origin)
+            "speed" -> videos(origin, "Playback speed", ::speed)
+            "seek-defaults" -> editDefaults(reset = false, seek = true)
+            "seek" -> {
+                await("saved intervals after process restart") { model.trackDefaults() == seekDefaults }
+                videos(origin, "Seek intervals", ::seek)
+                ui { model.home() }
+                await("home before resetting intervals") { model.screen.value is Screen.Home }
+                editDefaults(reset = true)
+            }
             "tracks" -> tracks(origin)
             "radio" -> radio(origin)
             "catchup" -> catchup(origin)
@@ -207,7 +216,9 @@ class TvSmoke : Instrumentation() {
     private val styledTracks = TrackDefaults("de", "en",
         SubtitleAppearance(SubtitleSize.LARGER, SubtitleStyle.YELLOW_ON_BLACK))
 
-    private fun editDefaults(reset: Boolean, forced: Boolean = false) {
+    private val seekDefaults = TrackDefaults(rewindSeconds = 10, forwardSeconds = 30)
+
+    private fun editDefaults(reset: Boolean, forced: Boolean = false, seek: Boolean = false) {
         val home = model.screen.value as Screen.Home
         ui {
             root.descendants.filterIsInstance<Button>().single {
@@ -226,19 +237,23 @@ class TvSmoke : Instrumentation() {
             if (!node.isFocused) check(node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_FOCUS))
             key(KeyEvent.KEYCODE_DPAD_CENTER)
         }
+        fun choose(steps: Int) {
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            repeat(steps) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+        }
         if (reset) press(R.string.guide_reset)
-        if (forced) {
+        if (seek) {
+            repeat(4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            choose(1)
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            choose(2)
+        } else if (forced) {
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             key(KeyEvent.KEYCODE_DPAD_CENTER)
         } else if (!reset) {
-            // Confirm the audio language, then reach both appearance fields by D-pad.
-            fun choose(steps: Int) {
-                key(KeyEvent.KEYCODE_DPAD_CENTER)
-                repeat(steps) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
-                key(KeyEvent.KEYCODE_DPAD_CENTER)
-            }
             choose(0)
             repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
             choose(SubtitleSize.LARGER.ordinal)
@@ -249,6 +264,7 @@ class TvSmoke : Instrumentation() {
         }
         press(R.string.guide_save)
         val expected = when {
+            seek -> seekDefaults
             forced -> TrackDefaults(subtitles = TrackDefaults.FORCED)
             reset -> TrackDefaults()
             else -> styledTracks
@@ -281,19 +297,85 @@ class TvSmoke : Instrumentation() {
         check(lines in 17..32)
     }
 
-    private fun speed(origin: String) {
-        val name = "Playback speed"
+    private fun videos(origin: String, name: String, test: () -> Unit) {
         val file = "#EXTINF:45,Film\n$origin/tracks.mp4\n#EXTINF:45,Episode\n$origin/series/episode.mp4"
         fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == name }
         ui { model.publishPlaylist(PlaylistTarget(name), file = { file.byteInputStream() }) }
-        await("speed playlist ready") { source()?.entries == 2 }
+        await("$name playlist ready") { source()?.entries == 2 }
         ui { model.openPlaylist(requireNotNull(source())) }
-        fun play(kind: String) {
-            await("speed library ready") { model.screen.value is Screen.Library }
-            ui { model.play((model.screen.value as Screen.Library).page.items.single { it.kind == kind }) }
-            frames("$kind video decoded")
-            await("$kind starts at normal speed") { engine?.playbackParameters?.speed == 1f }
+        test()
+        await("returned to $name library") { model.screen.value is Screen.Library }
+        key(KeyEvent.KEYCODE_BACK)
+        await("returned to $name playlist") { source() != null }
+        ui { model.changePlaylist(requireNotNull(source()), null, false) }
+        await("$name playlist removed") { model.screen.value is Screen.Playlists && source() == null }
+    }
+
+    private fun playVideo(kind: String) {
+        await("video library ready") { model.screen.value is Screen.Library }
+        ui { model.play((model.screen.value as Screen.Library).page.items.single { it.kind == kind }) }
+        frames("$kind video decoded")
+        await("$kind starts at normal speed") { engine?.playbackParameters?.speed == 1f }
+    }
+
+    private fun seek() {
+        for (kind in listOf("vod", "episode")) {
+            playVideo(kind)
+            val player = ui { requireNotNull(engine) }
+            mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+            await("$kind paused with saved intervals") {
+                !player.playWhenReady && player.seekBackIncrement == 10000L && player.seekForwardIncrement == 30000L
+            }
+            mediaKey(KeyEvent.KEYCODE_MEDIA_REWIND)
+            await("rewind stops at zero") { player.currentPosition == 0L && !player.isPlaying }
+            ui {
+                val view = root.descendants.filterIsInstance<PlayerView>().single()
+                view.showController()
+                view.findViewById<android.view.View>(androidx.media3.ui.R.id.exo_play_pause).requestFocus()
+            }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("forward control shows 30 seconds") { (activity.currentFocus as? Button)?.text.toString() == "30" }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("forward to 30 seconds while paused") { !player.playWhenReady && player.currentPosition == 30000L }
+            repeat(2) { key(KeyEvent.KEYCODE_DPAD_LEFT) }
+            await("rewind control shows 10 seconds") { (activity.currentFocus as? Button)?.text.toString() == "10" }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("rewind to 20 seconds while paused") { !player.playWhenReady && player.currentPosition == 20000L }
+            mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+            frames("$kind resumed after seeking")
+            await("new playback resumes at the selected position") {
+                val current = engine ?: return@await false
+                (model.standalone || current !== player) && current.currentPosition in 20000L..24999L &&
+                    current.seekBackIncrement == 10000L && current.seekForwardIncrement == 30000L
+            }
+            val current = ui { requireNotNull(engine) }
+            // Measure the seek target itself. The playback clock can advance a
+            // frame past the nominal duration while the decoders finish.
+            var target = -1L
+            val listener = object : Player.Listener {
+                override fun onPositionDiscontinuity(
+                    oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int
+                ) {
+                    if (reason == Player.DISCONTINUITY_REASON_SEEK) target = newPosition.positionMs
+                }
+            }
+            ui { current.addListener(listener) }
+            mediaKey(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
+            await("fast forward reaches the end") { current.playbackState == Player.STATE_ENDED }
+            ui {
+                current.removeListener(listener)
+                results.appendLine("seek target $target of ${current.duration} ms")
+                // The last microsecond of a period rounds down to durationMs - 1.
+                check(current.duration - target in 0L..1L)
+            }
+            key(KeyEvent.KEYCODE_BACK)
+            await("finished $kind has no resume point") {
+                (model.screen.value as? Screen.Library)?.page?.items?.singleOrNull { it.kind == kind }?.seconds == 0.0
+            }
         }
+    }
+
+    private fun speed() {
         fun control() = root.descendants.filterIsInstance<Button>().single {
             it.contentDescription == activity.getString(R.string.speed_current, it.text)
         }
@@ -330,7 +412,7 @@ class TvSmoke : Instrumentation() {
             check(kotlin.math.abs(rate - actual) < .15f)
         }
 
-        play("vod")
+        playVideo("vod")
         choose(-1, 1f, cancel = true)
         choose(2, 1.5f)
         measure(1.5f)
@@ -347,7 +429,7 @@ class TvSmoke : Instrumentation() {
         }
         measure(1.5f)
         key(KeyEvent.KEYCODE_BACK)
-        play("episode")
+        playVideo("episode")
         choose(-2, .5f)
         measure(.5f)
         background {}
@@ -356,11 +438,6 @@ class TvSmoke : Instrumentation() {
         choose(2, 1f)
         measure(1f)
         key(KeyEvent.KEYCODE_BACK)
-        await("returned to speed library") { model.screen.value is Screen.Library }
-        key(KeyEvent.KEYCODE_BACK)
-        await("returned to speed playlist") { source() != null }
-        ui { model.changePlaylist(requireNotNull(source()), null, false) }
-        await("speed playlist removed") { model.screen.value is Screen.Playlists && source() == null }
     }
 
     private fun tracks(origin: String) {
@@ -1726,6 +1803,7 @@ class TvSmoke : Instrumentation() {
                 "pair" -> pair()
                 "local-guide", "local-xtream", "local-live", "connected-live",
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
+                "local-seek-defaults", "connected-seek-defaults", "local-seek", "connected-seek",
                 "local-speed", "connected-speed", "local-track-defaults", "connected-track-defaults",
                 "local-tracks", "connected-tracks", "local-radio", "connected-radio",
                 "local-catchup", "connected-catchup",

@@ -63,6 +63,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `seek` | Save rewind and fast-forward intervals, restart, seek while paused, resume, check both bounds and reset | Both |
 | `speed` | Measure movie and episode playback speed, cancel, pause, reauthorize, return from background and reset | Both |
 | `tracks` | Restore subtitle appearance and language defaults, check rendered captions, switch AAC tracks, test SRT and WebVTT files, forced and unavailable captions, resume and reset | Both |
 | `lifecycle` | Release and resume a movie, revoke while stopped and during live playback | Connected |
@@ -78,6 +79,10 @@ npm run test:tv -- guide-refresh connected
 | `all` | Full regression including refresh, pairing, playback failure and restart checks | Both |
 
 Append `standalone` or `connected` to limit a run. The older `NUVORA_TV_SUITE=standalone` and `NUVORA_TV_SUITE=connected` settings still select that mode and run its regression checks if no feature is specified. Unset the variable to restore the default help screen. Each run uses a fresh test application.
+
+Use `npm run test:tv -- seek` for configurable intervals. Injected D-pad input saves 10 seconds back and 30 seconds forward. A new process opens a synthetic 45-second movie and episode. The test pauses, rewinds to zero, jumps to 30 seconds and returns to 20 seconds. Resume must continue there with the same intervals and a replacement player in connected mode. The final jump must target the duration and clear progress on completion.
+
+On physical phones and tablets, tap each arrow while playing and paused. Check the displayed intervals after rotation and after switching accounts. Try an unseekable source, a 60-second jump on a shorter video and a seek with external captions. On TV, try both the D-pad and dedicated remote buttons. Some devices route media keys to another app.
 
 Use `npm run test:tv -- speed` to check the speed menu with injected D-pad input and synthetic MP4 video with silent AAC. The test compares media position with elapsed time over 1.6 seconds at 1.5× before and after pause, 0.5× on an episode and 1× after reset. It checks focus on cancellation, replacement of the connected player on resume, normal speed on a new title and restoration of half speed after an activity stop.
 
