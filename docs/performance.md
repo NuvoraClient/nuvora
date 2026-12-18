@@ -99,3 +99,7 @@ The test serves the same synthetic 640 × 360, 24 fps H.264 fast-start MP4 witho
 | Connected | 995 → 813 ms | 658, 678, 665, 678, 671 | 436, 429, 398, 407, 407 | 671 → 407 ms |
 
 An earlier run with the reduced threshold measured repeat medians of 472 ms standalone and 421 ms connected. Each play reached at least 24 rendered frames. These are small samples on one device with a paced local server. They exclude app launch and HDMI renegotiation. A shorter initial buffer leaves less protection against an early network stall. Measure startup and stalls together on variable networks and production media before generalizing. The in-app startup reading starts later, during player setup.
+
+## Android unified library paging
+
+With `NUVORA_LOCAL_BENCH=1`, run `./gradlew :app:testDebugUnitTest --rerun --tests '*UnifiedTest.pageAcrossVersionsWithoutMaterializingTheLibrary'` from `apps/android`. The test writes 100,000 synthetic playlist versions in 50,000 matched pairs, checks counts, page boundaries and the last record. One host run with Robolectric API 34 took 1,850 ms for encrypted indexing and 4.53 ms to read the first 24 works plus one lookahead. These measurements exclude network requests, UI rendering and hardware Keystore latency. Large collections still need timing on physical Android hardware.

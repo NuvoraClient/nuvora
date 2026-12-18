@@ -15,6 +15,12 @@ Run the built server from the repository root. Read the generated request schema
 
 Errors carry an `error` string. Expect 401 on expiry, 403 on policy denial, 422 on invalid playlists and 429 on repeated login attempts.
 
+## Video versions
+
+Authenticated Android clients call `GET /api/library/versions?after=0` to refresh playlist matches. Pass the last returned media ID as `after` until a page contains fewer than 200 rows. The cursor is a required nonnegative integer. The `items` array is ordered by ascending ID and includes `id`, `title`, `kind`, `provider`, playlist `name`, `season` and `episode`. Coordinates can be null.
+
+Only visible movies (`vod`) and episodes owned by the session account with an enabled playlist membership qualify. A shared media row appears once, using the quick import or earliest enabled playlist. The endpoint returns no playback address or reservation. Selecting a version still uses the normal playback authorization flow. Deploy the updated server for connected refresh. No schema migration is required.
+
 ## Episodes and watched status
 
 Migration 26 adds a boolean `watched` to Home, Library, playback starts and successful progress writes. For movies and episodes, send `{ "seconds": 0, "watched": true, "revision": 3 }` to `PUT /media/{id}/progress` to mark watched. Send false and zero to reset. Saving a resume point clears watched status. Omitted flags default to false. An outdated revision or missing enabled movie or episode returns 409. This is a personal viewing action and requires no import permission.

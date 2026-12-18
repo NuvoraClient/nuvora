@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Android Unified library with movie and episode matching, version selection, manual corrections and encrypted on-demand metadata and artwork caching. Refresh combines playlists, folders and media servers. Cloud and addon videos can be linked individually. Connected refresh requires the updated Nuvora Server without a migration. Live metadata verification remains open.
+
 - Added Android Media folders for device storage, USB, signed SMB and HTTPS WebDAV. Both libraries support cancellable scans, browsing, playback and on-device resume after rescans. Update Nuvora Server for local, USB and SMB playback in connected mode. No migration is needed.
 
 - Added Android debrid accounts for Real-Debrid, AllDebrid, Premiumize and TorBox. Both libraries support account checks, subscription details, cloud browsing by priority, HTTPS playback and device resume. Connected playback uses existing server reservations. Production account checks remain open.

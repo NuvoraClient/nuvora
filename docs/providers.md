@@ -13,7 +13,7 @@
 
 The combined view previews up to three entries from each enabled account’s first page. Open an account to page through 20 entries at a time. Real-Debrid and TorBox page on the service. Other listings and individual file lists are paged on Android after a bounded read. The client limits responses to 4 MiB, 60,000 JSON values and 24 nesting levels. A very large directory can exceed those limits. Up to 32 directory levels are retained for Back.
 
-Playback requires a direct HTTPS link, a supported media format and provider permission. Redirects and cross-origin HLS children are refused. Provider availability, plan restrictions and link lifetimes vary. If a request is throttled, the client waits for the numeric retry interval or one minute by default. Choose another account or retry later. No automatic transfer creation, archive extraction, playlist import or cross-provider matching occurs. [Verification results](platforms.md#android-debrid-checks) distinguish demo data from live accounts.
+Playback requires a direct HTTPS link, a supported media format and provider permission. Redirects and cross-origin HLS children are refused. Provider availability, plan restrictions and link lifetimes vary. If a request is throttled, the client waits for the numeric retry interval or one minute by default. Choose another account or retry later. Cloud browsing never creates transfers, extracts archives or imports playlists. Only individually linked files participate in [unified matching](#android-video-metadata). [Verification results](platforms.md#android-debrid-checks) distinguish demo data from live accounts.
 
 ## Android media servers
 
@@ -27,7 +27,7 @@ Discovery runs on request. UDP broadcasts use port 7359 and wait up to two secon
 
 Browse movies and individual episodes in pages of 40. Plex supports movie and show sections. Android selects the first compatible media source or first Plex version. Multipart Plex videos and non-video libraries are outside this adapter. Each library can save up to 32 connections. Metadata responses are limited to 4 MiB each. Direct video needs range support for seeking. Transcoding requests HLS and requires provider permission, working server codecs and any subscription required by that provider. If playback fails, go back and choose the other method.
 
-Progress belongs to the provider. Android reads it again when selecting a title and sends updates during playback, on pause and on exit. Server thresholds can ignore short clips and early stops or mark a nearly finished title watched. The client does not queue offline reports. Provider titles stay in **Media servers** and do not enter Nuvora playlist search, history or Home shelves.
+Progress belongs to the provider. Android reads it again when selecting a title and sends updates during playback, on pause and on exit. Server thresholds can ignore short clips and early stops or mark a nearly finished title watched. The client does not queue offline reports. Provider titles appear in **Media servers** and, after refresh, **Unified library**. They remain outside Nuvora playlist search, history and Home shelves.
 
 ## Direct media
 
@@ -156,3 +156,24 @@ These extensions determine visibility. The device and Media3 must support the ac
 **WebDAV** requires a direct HTTPS URL with platform-trusted TLS, anonymous access or HTTP Basic authentication and [Depth 1 PROPFIND](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.1). Each collection must return a UTF-8 207 response with its own entry, direct children, successful resource types and ideally file lengths. The client accepts absolute paths or same-origin HTTPS links. Redirects, embedded credentials, query strings, path traversal, DTDs and responses over 8 MiB fail the scan. Reads use GET. Seeking needs byte ranges with a matching 206 response.
 
 Each scan accepts up to one million entries, 8,192 characters per document ID or relative path and 1,024 per name. Cancellation takes effect between operations. A blocked provider read can delay the next scan. A completed scan replaces the previous listing. Matching document IDs or network paths and reported file sizes keep resume points. Moving, renaming or resizing a file can change its identity. Replacing a file with another of the same size at the same path can retain its position. Select **Play from beginning** to start over. Overlapping roots keep independent positions.
+
+## Android video metadata
+
+[Unified library](../README.md#choose-a-version-on-android) matches movies separately from episodes. A recognized external ID from a provider, M3U `tvg-id` or filename tag such as `[tt1234567]` takes precedence. Use individual episode IDs for IMDb and TVDB. A series ID reused on several episodes can group the wrong files. Use **Correct match** to fix the affected versions.
+
+Without such an ID, automatic grouping requires a normalized title and release year. Episodes also need a series year, season and episode number. For example, `Harbour (2024) S02E03` and `Harbour.2024.S2E3.mkv` match. Different years, missing years and unrecognized words after the year stay separate. Distinct works sharing the same normalized name and year can require a manual split. Android does not translate between ID systems. Assign a common ID to connect different identifiers or to replace a name match. Custom labels only group items locally.
+
+| Service | What to enter in Metadata providers | Lookup and result |
+| --- | --- | --- |
+| [TMDB](https://developer.themoviedb.org/reference/movie-details) | API read access token | `tmdb:42` for a movie or `tmdb:42:1:3` for [series 42, season 1, episode 3](https://developer.themoviedb.org/reference/tv-episode-details). A name match must return one exact title and year on a single results page. Fetches a title, overview and poster or still when available. |
+| [TheTVDB](https://github.com/thetvdb/v4-api/blob/main/docs/swagger.yml) | v4 key and subscriber PIN if required | `tvdb:42` selects the extended movie or episode record. Android signs in for the lookup and reads the name, overview, image and available series ID. |
+| [Fanart.tv](https://api.fanart.tv/) | Project API key | Uses a TMDB movie ID or the series ID returned by a TVDB episode lookup. Tries a poster, then background art. The original metadata service image is the download fallback. |
+| [IMDb](https://developer.imdb.com/documentation/api-documentation/sample-queries/title-name/) | HTTPS origin of your licensed gateway and its bearer token together | A title ID such as `tt1234567` requests title text, year and aggregate rating. Android checks the returned ID and title type. |
+
+The IMDb option requires an independently operated gateway authorized for the data. Supply a bare HTTPS origin, without a path. The gateway must accept a JSON `POST /graphql` with `Authorization: Bearer …` and a `query` string for `title(id: …) { id titleType { id } titleText { text } releaseYear { year } ratingsSummary { aggregateRating } }`. Return the GraphQL result under `data.title`. Keep upstream signing credentials on that gateway. Nuvora ships no gateway or data license.
+
+Use the services only with permission to display and cache their data. Check [TMDB attribution](https://developer.themoviedb.org/docs/faq) and each provider’s terms before distribution. The language setting accepts `de` or `de-DE` and defaults to `en-US`. It selects the TMDB locale and preferred Fanart.tv language. Blank fields retain credentials and a dash clears a field. Saving clears the metadata cache. Resetting provider settings also restores the default resolution preference.
+
+Lookups run on request with at least two seconds between starts in each library. If a provider fails, check credentials, quota and ID before trying again. A failed lookup leaves the earlier record available. Android keeps up to 100 encrypted records per library, each up to 512 KiB including one compressed image. Refreshing a source list does not refetch images or descriptions.
+
+Jellyfin, Emby and Plex versions use the file IDs returned with each library item. The chooser shows available size, height, codecs, range, audio language, bitrate and subtitle languages when reported. Items without file IDs use default provider playback. Files under a single provider item share its provider resume position. The existing single-part Plex restriction applies. Manual addon selection lists current stream choices. Automatic playback uses the first resolved link for that addon video.

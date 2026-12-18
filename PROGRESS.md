@@ -600,11 +600,24 @@ Both phases of `npm run test:tv -- folders` passed on the Android 11 Shield with
 
 The [hardware checklist](docs/platforms.md#android-media-folder-checks) still needs a physical USB drive, the system picker, touch hardware, a physical remote, audible playback and a NAS over the LAN. Network and file support is limited to the [documented subset](docs/providers.md#android-media-folders).
 
+## Goal 10 · Metadata and unified library
+
+Both Android modes have a [Unified library](README.md#choose-a-version-on-android). Refresh indexes playlist videos, scanned folders and media server versions. Addon videos and cloud files are linked individually. Android preserves source references and progress, supports manual corrections and ranks automatic playback by the preferred resolution. Indexing connected playlists requires the [version endpoint](docs/api.md#video-versions). No migration or Dashboard setting is needed.
+
+[Metadata providers](docs/providers.md#android-video-metadata) support on-demand TMDB, TheTVDB, Fanart.tv and licensed IMDb gateway requests. Encrypted metadata, one image per work, credentials, corrections and source preferences are scoped to this library on this device. Cross-device matching and settings sync remain open. Different ID schemes can need manual matching. A same-name, same-year collision can require **Keep separate**.
+
+Passed 72 repository tests, 55 server tests on disposable PostgreSQL 18.7 and the Android debug build. Lint reported zero errors and five existing version warnings. The Gradle run passed 250 tests. Of 15 opt-in skips, all five HTTPS contracts passed separately. The Xtream benchmark, AllDebrid demo, two network folder tests and six live media server tests were omitted in this run. Inspected simulated phone, tablet and TV screens. Verified remakes, ambiguous searches, episode coordinates, multiple server files, removal, rollback, persistence across refresh and reopening, and isolation of credentials and corrections. The [100,000-version test](docs/performance.md#android-unified-library-paging) passed on the host.
+
+Both phases of `npm run test:tv -- unified` passed on the Android 11 Shield. Injected D-pad keys and synthetic MP4s exercised automatic and manual playback, focus restoration, corrections and resume after refresh. Verified removal of the temporary APK and reverse port. The regular installation was unchanged.
+
+The four metadata integrations passed synthetic HTTPS contracts. No live credentials or licensed IMDb gateway were available. Live provider responses, attribution and cache permissions for deployment, physical touch devices, physical remote operation and audible playback still need [verification](docs/platforms.md#android-unified-library-checks).
+
 ## Resume here
 
-The next development task falls under [Goal 10 · Metadata and unified library](docs/goals.md#goal-10--metadata-and-unified-library). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
+[Goal 10](docs/goals.md#goal-10--metadata-and-unified-library) remains open for live verification. [Goal 11 · Discovery and interface](docs/goals.md#goal-11--discovery-and-interface) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Begin Goal 10 with canonical media identifiers and source links. Test matching and manual correction for remakes, ambiguous titles and multiple versions, preserving each source and resume point. Keep live debrid checks separate until authorized accounts are available.
-2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+1. With authorized credentials, follow the [metadata checklist](docs/platforms.md#android-unified-library-checks) for one movie, a remake and one episode. Verify the licensed IMDb gateway separately. Keep live debrid checks separate.
+2. Begin Goal 11 with movie, show, season and episode details that support missing and partial metadata, preserve version selection and restore focus.
+3. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

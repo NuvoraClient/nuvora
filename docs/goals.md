@@ -138,6 +138,8 @@ See [Android setup](../README.md#watch-media-folders-on-android), [storage and n
 
 **Verify** remakes, ambiguous titles, multiple versions, source removal and preservation of corrections and progress after refresh.
 
+See [version selection](../README.md#choose-a-version-on-android), [provider setup and matching](providers.md#android-video-metadata) and [verification results](platforms.md#android-unified-library-checks).
+
 ## Goal 11 · Discovery and interface
 
 - Build richer movie, show, season and episode pages with artwork, cast, crew and trailers.

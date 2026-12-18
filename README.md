@@ -22,6 +22,16 @@ Choose **Open local library → Import M3U → Choose file** while signed out. S
 
 No server account is required. Search by title or group, open a card to favorite it, or use **History** to find previously played titles. Choose **On device** to change the theme, import more titles, clear history and resume points, or exit. Reopening the local library restores your data. Quick imports go into **Imported files**.
 
+### Choose a version on Android
+
+From **Home**, open **On device** or your account name, then **Unified library → Refresh**. Connected accounts need the current Nuvora Server. Refresh reads your enabled movie and episode playlists, scanned media folders and available media server libraries. For cloud files and addon videos, open the individual selection and choose **Add to unified library**. Refresh again after changing a playlist, folder scan or server library.
+
+- Open a title to compare versions. **Play automatically** prefers the highest known resolution. Select the resolution preference to switch to lower quality, or choose **Play** beside a specific source. If playback fails, choose another version. Each source keeps its own resume rules.
+- Choose **Correct match** on a version to assign a provider ID or group copies with the same label, such as `custom:holiday`. **Keep separate** splits one version out. **Reset** on this screen restores automatic matching. **Remove this link** unpins an addon or cloud selection without deleting the original.
+- To fetch descriptions and pictures, open **Metadata providers** and supply [authorized credentials](docs/providers.md#android-video-metadata). Open a matched title and choose **Look up metadata**. **Refresh metadata** updates that title. The library works without metadata keys.
+
+Matches, corrections, provider settings and cached details stay on this device, separately for each library. A correction survives refresh while the source retains its identity. Changing a match leaves playback progress with the original item.
+
 ### Watch media folders on Android
 
 From **Home**, open **On device** or your account name, then **Media folders**. Choose a folder you have permission to read. In connected mode update Nuvora Server first. The Dashboard playback limit applies to these files too.
