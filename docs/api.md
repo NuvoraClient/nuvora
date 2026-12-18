@@ -233,3 +233,13 @@ Migration 20 adds account-scoped display preferences. All three routes require a
 - `DELETE /guide/hidden/13` restores that entry. Use its hidden entry ID, distinct from the channel ID. Restoring one entry leaves other filters in effect.
 
 Writes return 204. Invalid input returns 400. An unavailable source or missing entry returns 404. Duplicate hides and a changed category return 409. Reload before retrying. Hiding affects browsing queries only. It grants no permissions and provides no playback restrictions.
+
+## Nuvora Addons
+
+Migration 29 adds a server-wide, versioned policy. All origins use canonical HTTPS form, such as `https://addons.example.org`, without credentials, paths, trailing slashes or default ports.
+
+- Authenticated `GET /addons` returns the ordered policy. Initially this is `{"revision":1,"personal":true,"rules":[]}`.
+- Administrator-only `PUT /addons` accepts that shape with the reviewed revision. Each of up to 12 rules has a distinct `origin` and a `mode` of `required`, `allowed` or `blocked`. Required origins supply a root manifest in priority order. Allowed origins accept personal installations. Blocked origins take precedence over `personal`, which controls unlisted hosts. Success returns the new policy, increments the revision, logs an `addon_policy` audit event and revokes existing addon reservations. A 409 means the policy changed. Reload before editing again.
+- Authenticated `POST /addons/playback` accepts `{"revision":2,"origin":"https://video.example.org","addons":["https://addons.example.org"]}`. Supply the media origin and the distinct addon origins used for the catalog, stream and optional subtitle. A stale policy or denied addon returns 403. Account and provider limits return 409. A successful 201 contains only `playbackId`. Use the usual renewal and release routes.
+
+These rules govern addon origins. The media origin is used for capacity accounting. Nuvora Server never fetches a manifest or receives the private configuration path. See [Android addon security](../SECURITY.md#nuvora-addons).

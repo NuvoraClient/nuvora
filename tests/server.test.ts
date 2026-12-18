@@ -1786,6 +1786,48 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     },
   );
   await t.test(
+    "addon policy is reviewed, enforced at start and revokes existing grants",
+    async () => {
+      const initial = { revision: 1, personal: true, rules: [] };
+      const origin = "https://addon.invalid";
+      const change = { ...initial, personal: false, rules: [{ origin, mode: "required" }] };
+      const startAddon = (revision: number, addons = [origin]) => ({
+        revision,
+        addons,
+        origin: "https://cdn.invalid",
+      });
+      const path = "addons/playback";
+      await api("GET", "addons", 401);
+      assert.deepEqual((await api("GET", "addons", 200, client)).json(), initial);
+      await api("PUT", "addons", 403, client, change);
+      for (const bad of ["http://addon.invalid", `${origin}/secret`, "https://u@addon.invalid"])
+        await api("PUT", "addons", 400, owner, {
+          ...change,
+          rules: [{ origin: bad, mode: "required" }],
+        });
+      await api("PUT", "addons", 400, owner, {
+        ...change,
+        rules: change.rules.concat(change.rules),
+      });
+      await api("PUT", "addons", 200, owner, change);
+      await api("PUT", "addons", 409, owner, change);
+      await api("POST", path, 403, client, startAddon(1));
+      await api("POST", path, 403, client, startAddon(2, [origin, "https://other.invalid"]));
+      const { playbackId } = (await api("POST", path, 201, client, startAddon(2))).json();
+      await api("POST", start, 409, second);
+      await api("PUT", `playback/${playbackId}`, 204, client);
+      await api("PUT", "addons", 200, owner, {
+        revision: 2,
+        personal: true,
+        rules: [{ origin, mode: "blocked" }],
+      });
+      await api("PUT", `playback/${playbackId}`, 404, client);
+      await api("POST", path, 403, client, startAddon(3));
+      await api("PUT", "addons", 200, owner, { ...initial, revision: 3 });
+      assert.equal((await api("GET", "audit", 200, owner)).json()[0].action, "addon_policy");
+    },
+  );
+  await t.test(
     "unlimited players survive a lower limit until they release or sign out",
     async () => {
       await api("PUT", limitPath, 200, owner, { playbackLimit: null });
@@ -1868,7 +1910,11 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     await api("PUT", policy, 200, owner, { canImport: false, disabled: false });
     await api("GET", "me", 401, second);
     const history = (await api("GET", "audit", 200, owner)).json();
-    assert.equal(history.length, 11);
+    assert.equal(history.length, 14);
+    assert.equal(
+      history.filter((row: { action: string }) => row.action === "addon_policy").length,
+      3,
+    );
     assert.equal(
       history.filter((row: { description: string }) => row.description.includes("Recording "))
         .length,

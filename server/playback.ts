@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { type AddonPolicy, permitsAddon, validOrigin } from "../core/addons.ts";
 import type { Account } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database, Query } from "../packages/database/index.ts";
@@ -170,25 +171,81 @@ export function registerPlayback(
     );
   }
 
-  // The device authenticates to its own media server. No library item or
-  // credential is stored here. Share capacity with every other playback.
-  app.post(
-    "/api/media-server/playback",
-    { schema: { body: contract.schema(contract.mediaServer) } },
-    async (req, reply) => {
-      const { id } = await current(req);
-      const { origin } = contract.mediaServer.parse(req.body);
-      const url = URL.parse(origin);
-      if (url?.protocol !== "https:" || url.origin !== origin || url.port === "0")
-        throw new Failure(400, "Expected an HTTPS origin");
-      const slot = await db.transaction(async (q) => {
-        const { account, device } = await lockPlayer(q, id, session(req));
-        await checkCapacity(q, id, account.playback_limit);
-        return reserve(q, id, device.id, null, digest(JSON.stringify([id, origin])), null, false);
+  async function policy(q: Query, lock = false) {
+    const [row] = await q<AddonPolicy>(
+      `SELECT revision,personal,rules FROM addon_policy${lock ? " FOR SHARE" : ""}`,
+    );
+    if (!row) throw Error("Missing addon policy");
+    return row;
+  }
+
+  app.get("/api/addons", async (req) => {
+    await current(req);
+    return policy(db.query);
+  });
+
+  app.put(
+    "/api/addons",
+    { schema: { body: contract.schema(contract.addonPolicy) } },
+    async (req) => {
+      const actor = await current(req, true);
+      const { revision, personal, rules } = contract.addonPolicy.parse(req.body);
+      const origins = rules.map((rule) => rule.origin);
+      if (!origins.every(validOrigin) || new Set(origins).size !== origins.length)
+        throw new Failure(400, "Use distinct HTTPS origins without a path");
+      return db.transaction(async (q) => {
+        const [updated] = await q<AddonPolicy>(
+          `UPDATE addon_policy SET personal=$1,rules=$2,revision=revision+1 WHERE revision=$3
+         RETURNING revision,personal,rules`,
+          [personal, JSON.stringify(rules), revision],
+        );
+        if (!updated) throw new Failure(409, "Addon policy changed. Reload before saving.");
+        // Invalidate only addon grants, including starts racing a policy edit.
+        await q("DELETE FROM playbacks WHERE addon");
+        await q("INSERT INTO audit(actor,action,subject) VALUES($1,'addon_policy',$1)", [actor.id]);
+        return updated;
       });
-      return reply.code(201).send({ playbackId: slot.id });
     },
   );
+
+  // Android contacts providers directly. Only public origins enter this API.
+  for (const kind of ["media-server", "addons"]) {
+    const addon = kind === "addons";
+    const body = addon ? contract.addonPlayback : contract.mediaServer;
+    app.post(
+      `/api/${kind}/playback`,
+      { schema: { body: contract.schema(body) } },
+      async (req, reply) => {
+        const { id } = await current(req);
+        const input = body.parse(req.body);
+        if (!validOrigin(input.origin)) throw new Failure(400, "Expected an HTTPS origin");
+        const slot = await db.transaction(async (q) => {
+          const { account, device } = await lockPlayer(q, id, session(req));
+          if (addon) {
+            const request = contract.addonPlayback.parse(req.body);
+            const active = await policy(q, true);
+            if (
+              active.revision !== request.revision ||
+              !request.addons.every((origin) => validOrigin(origin) && permitsAddon(active, origin))
+            )
+              throw new Failure(403, "Review addon access");
+          }
+          await checkCapacity(q, id, account.playback_limit);
+          return reserve(
+            q,
+            id,
+            device.id,
+            null,
+            digest(JSON.stringify([id, input.origin])),
+            null,
+            false,
+            addon,
+          );
+        });
+        return reply.code(201).send({ playbackId: slot.id });
+      },
+    );
+  }
 
   async function start(
     req: FastifyRequest,
@@ -369,6 +426,7 @@ async function reserve(
   provider: string,
   connections: number | null,
   capture: boolean,
+  addon = false,
 ) {
   const [usage] = await q<{ total: number; cap: number | null }>(
     `SELECT count(*)::int AS total, min(p.connections) AS cap
@@ -380,9 +438,9 @@ async function reserve(
   if (!usage || usage.total >= Math.min(connections ?? Infinity, usage.cap ?? Infinity))
     throw new Failure(409, "Provider connection limit reached");
   const [lease] = await q<{ id: number }>(
-    `INSERT INTO playbacks(device,expires,media,provider_key,connections,capture)
-         VALUES($1,${deadline},$2,$3,$4,$5) RETURNING id`,
-    [device, media, provider, connections, capture],
+    `INSERT INTO playbacks(device,expires,media,provider_key,connections,capture,addon)
+         VALUES($1,${deadline},$2,$3,$4,$5,$6) RETURNING id`,
+    [device, media, provider, connections, capture, addon],
   );
   if (!lease) throw Error("Missing playback reservation");
   return lease;

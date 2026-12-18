@@ -6,6 +6,7 @@ import { api, message } from "../../packages/api/client.ts";
 import { Credentials } from "../web/credentials.tsx";
 import { Devices } from "../web/devices.tsx";
 import { AccountDirectory } from "./account-directory.tsx";
+import { Addons } from "./addons.tsx";
 import { AuditLog } from "./audit-log.tsx";
 import { DeviceLimit } from "./device-limit.tsx";
 import { Groups } from "./groups.tsx";
@@ -76,6 +77,7 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
         <h1>Nuvora Dashboard</h1>
         <div className="template-actions">
           <Overview />
+          <Addons />
           <Templates saved={refreshAccounts} />
           <AuditLog />
         </div>

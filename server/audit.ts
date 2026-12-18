@@ -13,6 +13,7 @@ import {
 
 const actions = new Map([
   ["created", "Created account"],
+  ["addon_policy", "Changed Nuvora Addons policy"],
   ["password_reset", "Reset password and signed out devices"],
   ["owner_recovery", "Recovered owner password"],
   ["ownership_transfer", "Transferred ownership"],
