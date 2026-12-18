@@ -24,10 +24,12 @@ internal enum class LiveBuffer(val label: Int) {
     }
 }
 
+internal fun Stream.providerOrigin() =
+    URI(url).let { it.host.lowercase() to if (it.port < 0) 443 else it.port }
+
 internal fun Stream.canShareWith(other: Stream): Boolean {
     if (portal && other.portal) return false
-    fun origin(url: String) = URI(url).let { it.host.lowercase() to if (it.port < 0) 443 else it.port }
-    return origin(url) != origin(other.url) || (connections ?: 1) >= 2 && (other.connections ?: 1) >= 2
+    return providerOrigin() != other.providerOrigin() || (connections ?: 1) >= 2 && (other.connections ?: 1) >= 2
 }
 
 // Bound retries even when a stream alternates between playing and failing.

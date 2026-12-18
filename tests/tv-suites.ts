@@ -1,5 +1,6 @@
 export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
   output         Startup, display modes, video decoders and audio output
+  recording      Rolling HLS, pause, rewind, recording and local replay
   advanced       Live multiview, quick tuning, audio, reconnection and fallback
   series         Episode order, countdown, watched status and intro and credit skips
   controls       Picture, delays, chapters, playback statistics, restart and reset
@@ -51,6 +52,11 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
         ...(local ? ["local-track-defaults", "local-tracks"] : []),
         ...(connected ? ["connected-track-defaults", "connected-tracks"] : []),
       ];
+    case "recording":
+      return [
+        ...(local ? ["local-recording", "local-recording-restore"] : []),
+        ...(connected ? ["connected-recording", "connected-recording-restore"] : []),
+      ];
     case "output":
     case "advanced":
     case "series":
@@ -76,6 +82,8 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "local-controls",
               "local-controls-restore",
               "local-output",
+              "local-recording",
+              "local-recording-restore",
               "local-advanced",
               "local-series",
               "local-speed",
@@ -95,6 +103,8 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "connected-controls",
               "connected-controls-restore",
               "connected-output",
+              "connected-recording",
+              "connected-recording-restore",
               "connected-advanced",
               "connected-series",
               "connected-speed",

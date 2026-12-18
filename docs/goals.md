@@ -93,6 +93,8 @@ See [Android output controls](../README.md#match-the-display-and-choose-decoders
 
 **Verify** conflicting schedules, low storage, interrupted streams, restarts, playback of completed recordings and provider limits.
 
+See [Android recording controls](../README.md#record-and-rewind-live-tv-on-android), [source requirements](providers.md#recording-permission) and the [verification record](../PROGRESS.md#goal-5--recording-and-timeshift).
+
 ## Goal 6 · Media server integrations
 
 - Integrate Jellyfin, Plex and Emby with discovery where available, authentication, library browsing, direct playback and server transcoding.

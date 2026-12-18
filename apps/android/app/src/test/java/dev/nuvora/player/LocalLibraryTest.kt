@@ -468,7 +468,7 @@ class LocalLibraryTest {
         val moved = listOf(original.last(), original.first(), original[1])
         library().use { local ->
             assertEquals(original, local.playlists())
-            assertEquals(16, local.readableDatabase.version)
+            assertEquals(17, local.readableDatabase.version)
             local.reorderPlaylists(original.map { it.id }, moved.map { it.id })
         }
         library().use { local ->
@@ -799,6 +799,32 @@ class LocalLibraryTest {
             }
             println("Local titles $count, import ${(imported - start)/1000000} ms, Home and search ${(read - imported)/1000000} ms")
         }
+    }
+
+    @Test fun failedTimeshiftReleasesTheOnlySlotAndAllowsOrdinaryPlayback() {
+        val station = "#EXTINF:-1 nuvora-record=\"true\" nuvora-connections=\"1\",Station\nhttps://media.invalid/live/test.m3u8"
+        val item = library().use {
+            it.importPlaylist(station.byteInputStream(), {}, {})
+            it.library(Filter()).items.single()
+        }
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        await<Screen.Welcome>(model)
+        model.openLocal()
+        await<Screen.Home>(model)
+        model.play(item)
+        model.shift(await<Screen.Playing>(model))
+        val buffer = await<Screen.Playing>(model)
+        assertTrue(buffer.timeshift)
+        model.timeshiftFailed(buffer, RecordingStatus.FULL)
+        assertEquals(R.string.rec_full, await<Screen.Tuning>(model).error)
+        model.play(item)
+        val ordinary = await<Screen.Playing>(model)
+        assertFalse(ordinary.timeshift)
+        model.timeshiftFailed(buffer, RecordingStatus.INTERRUPTED)
+        assertSame(ordinary, model.screen.value)
+        model.reload()
+        await<Screen.Home>(model)
+        model.exitLocal()
     }
 
     private inline fun <reified T : Screen> await(model: LibraryModel): T {

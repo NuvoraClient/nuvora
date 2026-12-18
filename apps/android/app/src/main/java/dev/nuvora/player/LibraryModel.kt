@@ -102,6 +102,8 @@ sealed interface Screen {
     class Playing(val stream: Stream, val title: Title?, val restart: Boolean = false,
                   val replay: Replay? = null, var replayPosition: Long = 0,
                   var tracks: TrackSelectionParameters? = null) : Screen {
+        internal var timeshift = false
+        internal var recording: Recording? = null
         internal var subtitle: ExternalSubtitle? = null
         internal var speed = 1f
         internal var finished = false
@@ -134,6 +136,7 @@ class LibraryModel @JvmOverloads constructor(
     private val localKey: () -> SecretKey = ::libraryKey,
     private val playlistKey: () -> SecretKey = ::playlistKey
 ) : AndroidViewModel(application) {
+    internal val recordings = Recordings(application)
     private val refresh = RefreshStore(application, playlistKey)
     internal val trackPreferences = TrackPreferences(application)
     internal fun saveVideoSettings(playing: Screen.Playing, video: VideoSettings) {
@@ -189,6 +192,7 @@ class LibraryModel @JvmOverloads constructor(
                 withContext(io) {
                     // Android may have removed jobs after a force stop.
                     runCatching { refresh.rearm() }
+                    runCatching { recordings.rearm() }
                     store.client()
                 }
             } catch (_: Exception) {
@@ -240,6 +244,7 @@ class LibraryModel @JvmOverloads constructor(
             val hadSession = client != null
             reset()
             withContext(io) {
+                runCatching { recordings.signOut() }
                 refresh.signOut()
                 Reminders.signOut(getApplication())
                 store.clear()
@@ -252,6 +257,7 @@ class LibraryModel @JvmOverloads constructor(
             return
         }
         val message = when {
+            error is CaptureFailure -> error.reason.label
             error is PortalUnavailable -> R.string.portal_unavailable
             error is ProviderDenied -> R.string.provider_denied
             error is ProviderExpired -> R.string.provider_expired
@@ -382,6 +388,7 @@ class LibraryModel @JvmOverloads constructor(
         reset()
         runAction {
             val revoked = withContext(io) {
+                runCatching { recordings.signOut() }
                 refresh.signOut()
                 Reminders.signOut(getApplication())
                 store.clear()
@@ -1527,7 +1534,15 @@ class LibraryModel @JvmOverloads constructor(
     fun direct(url: String) {
         if (source != null || state.value !is Screen.Welcome) return
         localPosition = 0L
-        state.value = Screen.Playing(Stream(playbackUrl(url), Position(0.0, 0)), null)
+        val stream = Stream(playbackUrl(url), Position(0.0, 0))
+        try {
+            LocalStreams.acquire(stream)
+        } catch (_: ServerError) {
+            state.value = Screen.Welcome(R.string.playback_limit)
+            return
+        }
+        activeStream = stream
+        state.value = Screen.Playing(stream, null)
     }
 
     fun releasePlayback(stream: Stream) {
@@ -1539,6 +1554,7 @@ class LibraryModel @JvmOverloads constructor(
             secondStream -> secondStream = null
             else -> return
         }
+        LocalStreams.release(stream)
         val api = client ?: return
         val id = stream.playbackId ?: return
         // Queue before the next start and let teardown finish even when the
@@ -1700,6 +1716,7 @@ class LibraryModel @JvmOverloads constructor(
         }
         if (state.value !== playing || activeStream !== playing.stream || secondStream != null ||
             !playing.stream.canShareWith(stream)) {
+            LocalStreams.release(stream)
             if (api is Connect) stream.playbackId?.let { id ->
                 withContext(NonCancellable + io) { runCatching { api.releasePlayback(id) } }
             }
@@ -1747,15 +1764,28 @@ class LibraryModel @JvmOverloads constructor(
     // back to Main. Finish releasing that slot before another start can run.
     private suspend fun openStream(api: LibrarySource, item: Title,
                                    scope: GuideRequest?, replay: Replay?,
-                                   playlist: Int?, from: EpisodeStep?, primary: Stream? = null): Pair<Stream, Title>? = opening.withLock {
+                                   playlist: Int?, from: EpisodeStep?, primary: Stream? = null,
+                                   shift: Boolean = false, saved: Recording? = null): Pair<Stream, Title>? = opening.withLock {
         var acquired: Stream? = null
         try {
-            withContext(io) {
+            val result = withContext(io) {
                 // Details may have stayed open through an import. Check the original filters
                 // immediately before reserving playback, without a round trip to Main.
                 val selected = if (scope == null) item else
                     api.channelInfo(scope, item.id) ?: return@withContext null
                 ensureActive()
+                if (shift || saved != null) {
+                    val file = saved?.let {
+                        if (recordingScope(api.origin, api.me()) != it.scope || recordings.get(it.id) != it || it.pending)
+                            throw ServerError(403)
+                        val index = java.io.File(recordings.folder(it), "index.m3u8")
+                        if (!index.isFile) failCapture(RecordingStatus.INTERRUPTED)
+                        android.net.Uri.fromFile(index).toString()
+                    }
+                    val stream = api.capture(selected.id, file)
+                    acquired = stream
+                    return@withContext stream to selected
+                }
                 if (replay != null) {
                     val stream = api.replay(selected.id, replay)
                     acquired = stream
@@ -1778,6 +1808,8 @@ class LibraryModel @JvmOverloads constructor(
                     }
                 }.also { acquired = it } to selected
             }
+            if (api is LocalLibrary && result != null) LocalStreams.acquire(result.first)
+            return@withLock result
         } catch (e: CancellationException) {
             val id = acquired?.playbackId
             if (id != null && api is Connect) withContext(NonCancellable + io) {
@@ -1817,7 +1849,19 @@ class LibraryModel @JvmOverloads constructor(
 
     fun reopen(playing: Screen.Playing) {
         if (state.value !== playing) return
-        start(playing.title ?: return, false, playing.replay, resume = playing)
+        if (playing.title == null) {
+            if (activeStream == null) {
+                try { LocalStreams.acquire(playing.stream) }
+                catch (_: ServerError) {
+                    state.value = Screen.Welcome(R.string.playback_limit)
+                    return
+                }
+                activeStream = playing.stream
+            }
+            return
+        }
+        start(playing.title, false, playing.replay, resume = playing,
+            shift = playing.timeshift, saved = playing.recording)
     }
 
     internal fun switchEpisode(playing: Screen.Playing, next: Boolean) {
@@ -1828,6 +1872,43 @@ class LibraryModel @JvmOverloads constructor(
         start(item, false, episodePlaylist = target.playlist, from = EpisodeStep(playing.title.id, order.playlist, next))
     }
 
+    internal fun recordingScope(): String? = if (standalone) "local" else client?.recordingScope
+
+    internal fun timeshiftFailed(playing: Screen.Playing, reason: RecordingStatus) {
+        if (state.value !== playing || !playing.timeshift) return
+        releasePlayback(playing.stream)
+        state.value = Screen.Tuning(requireNotNull(playing.title), reason.label)
+    }
+
+    internal fun shift(playing: Screen.Playing) {
+        if (playing !== state.value || !playing.stream.recordable) return
+        start(playing.title ?: return, false, shift = true)
+    }
+
+    internal fun watch(row: Recording) {
+        if (row.pending || row.scope != recordingScope()) return
+        start(Title(row.media, row.title, "", "recording", 0.0, false), false, saved = row)
+    }
+
+    internal suspend fun reviewRecording(id: Int): Boolean {
+        val api = source ?: return false
+        val allowed = withContext(io) { api.canCapture(id) }
+        return source === api && allowed
+    }
+
+    internal suspend fun scheduleRecording(plan: Recording, playing: Screen.Playing?) {
+        val api = source ?: throw ServerError(403)
+        if (plan.scope != recordingScope()) throw ServerError(403)
+        withContext(io) {
+            plan.verify(api)
+            recordings.preflight(plan)
+        }
+        if (api !== source || playing != null && playing !== state.value) throw ServerError(403)
+        // Release before an immediate job competes for the same provider slot.
+        if (playing != null && plan.start <= epochSeconds()) reload()
+        withContext(io) { recordings.schedule(plan) }
+    }
+
     fun play(item: Title, restart: Boolean = false) {
         if (item.kind != "replay") start(item, restart)
     }
@@ -1835,7 +1916,7 @@ class LibraryModel @JvmOverloads constructor(
     private fun start(item: Title, restart: Boolean, replay: Replay? = null,
                       resume: Screen.Playing? = null, document: (() -> InputStream?)? = null,
                       episodePlaylist: Int? = resume?.stream?.episodes?.playlist ?: scopedList?.id,
-                      from: EpisodeStep? = null) {
+                      from: EpisodeStep? = null, shift: Boolean = false, saved: Recording? = null) {
         if (restart && !item.canRestart) return
         val api = source ?: return
         cancelChannelLookup()
@@ -1857,7 +1938,7 @@ class LibraryModel @JvmOverloads constructor(
             val scope = if (item.kind == "live" || replay != null)
                 position?.request?.copy(start = System.currentTimeMillis() / 1000) else null
             val opened = try {
-                openStream(api, item, scope, replay, episodePlaylist, from)
+                openStream(api, item, scope, replay, episodePlaylist, from, shift = shift, saved = saved)
             } catch (e: ServerError) {
                 when {
                     item.kind == "episode" && (e.status == 412 || e.status == 404) ->
@@ -1879,6 +1960,8 @@ class LibraryModel @JvmOverloads constructor(
             }
             progress = if (item.canResume) ProgressWriter(stream.position) { api.save(item.id, it) } else null
             Screen.Playing(stream, selected, restart, replay, resume?.replayPosition ?: 0, resume?.tracks).also {
+                it.timeshift = shift
+                it.recording = saved
                 it.subtitle = external
                 it.speed = resume?.speed ?: 1f
                 it.backupAttempt = resume?.backupAttempt == true
@@ -1887,7 +1970,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun markPlayed(playing: Screen.Playing) {
-        if (playing.replay != null) return
+        if (playing.replay != null || playing.recording != null) return
         val title = playing.title ?: return
         if (state.value !== playing) return
         if (title.kind == "live") {
@@ -1936,9 +2019,21 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun verifySession() {
-        val api = client ?: return
         val visible = state.value
         if (checking) return
+        val local = source as? LocalLibrary
+        if (local != null && visible is Screen.Playing && (visible.timeshift || visible.recording != null)) {
+            checking = true
+            viewModelScope.launch {
+                try {
+                    val allowed = withContext(io) { local.canCapture(requireNotNull(visible.title).id) }
+                    if (!allowed && state.value === visible) handle(CaptureFailure(RecordingStatus.DENIED))
+                } catch (e: Exception) {
+                    if (state.value === visible) handle(e)
+                } finally { checking = false }
+            }
+        }
+        val api = client ?: return
         if (visible !is Screen.LogoEditor && visible !is Screen.ChannelMove && visible !is Screen.Hidden &&
             visible !is Screen.ChannelEditor && visible !is Screen.ChannelGroups && visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
             visible !is Screen.PlaylistOrder && visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return

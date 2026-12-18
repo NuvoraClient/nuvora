@@ -552,6 +552,15 @@ class MainActivity : ComponentActivity() {
         }
         video.liveActions = {
             buildMap {
+                if (state.stream.recordable) {
+                    if (!state.timeshift) put(R.string.rec_shift) { model.shift(state) }
+                    else put(R.string.rec_live) {
+                        video.engine.seekToDefaultPosition()
+                        video.engine.play()
+                    }
+                    put(R.string.rec_now) { screens.record(design, state.title, playing = state) }
+                    put(R.string.rec_manual) { screens.record(design, state.title, playing = state, manual = true) }
+                }
                 put(R.string.quick_channels) { picker(R.string.quick_channels) }
                 if (multi?.showing == true) put(R.string.multiview_close) { multi?.hide() }
                 else put(R.string.multiview) {

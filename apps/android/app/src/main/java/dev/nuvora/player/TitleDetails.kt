@@ -20,7 +20,7 @@ internal fun Design.guideTime(show: Programme, now: Long, includeEnd: Boolean = 
 internal fun titleDetails(
     design: Design, item: Title, model: LibraryModel, close: () -> Unit, selectedTime: Long? = null,
     editGuide: Boolean = false, hide: (() -> Unit)? = null, reminder: Pair<Int, () -> Unit>? = null,
-    chooseSubtitle: ((Title) -> Unit)? = null,
+    chooseSubtitle: ((Title) -> Unit)? = null, record: (() -> Unit)? = null,
     loadArtwork: suspend (Title, Programme) -> android.graphics.Bitmap? = model::programmeArtwork
 ): ScrollView = with(design) {
     val resume = item.canResume && item.seconds > 0
@@ -154,6 +154,13 @@ internal fun titleDetails(
                 close()
                 model.startChannelMove(item)
             })
+            if (record != null) {
+                val label = if (past != null && past.stop > epochSeconds()) R.string.rec_guide else R.string.rec_manual
+                stack(button(context.getString(label)) {
+                    close()
+                    record()
+                })
+            }
             stack(button(context.getString(R.string.channel_logo)) {
                 close()
                 model.editLogo(item)

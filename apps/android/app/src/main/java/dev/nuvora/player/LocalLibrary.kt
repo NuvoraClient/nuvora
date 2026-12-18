@@ -25,7 +25,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 16), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 17), LibrarySource {
     init { setWriteAheadLoggingEnabled(true) }
     override val origin: String? = null
 
@@ -62,6 +62,7 @@ internal class LocalLibrary(
         createArchives(db)
         createSeries(db)
         addConnections(db)
+        addRecording(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -80,7 +81,25 @@ internal class LocalLibrary(
         if (oldVersion < 14) createArchives(db)
         if (oldVersion < 15) createSeries(db)
         if (oldVersion < 16) addConnections(db)
+        if (oldVersion < 17) addRecording(db)
     }
+
+    private fun addRecording(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE playlist_items ADD COLUMN recordable INTEGER NOT NULL DEFAULT 0")
+    }
+
+    override fun canCapture(id: Int) = readableDatabase.rawQuery("""
+        SELECT min(i.recordable AND i.kind='live') FROM playlist_items i
+        JOIN playlists p ON p.id=i.playlist JOIN media m ON m.id=i.media
+        WHERE i.media=? AND p.enabled=1 AND m.visible=1 AND m.kind='live'
+    """, arrayOf(id.toString())).use { it.moveToFirst() && it.getInt(0) == 1 }
+
+    override fun capture(id: Int, recording: String?): Stream {
+        if (!canCapture(id)) throw ServerError(403)
+        if (recording != null) return Stream(recording, Position(0.0, 0))
+        return stream(id).also { if (!it.recordable) throw ServerError(403) }
+    }
+
 
     private fun addConnections(db: SQLiteDatabase) {
         db.execSQL("ALTER TABLE playlist_items ADD COLUMN connections INTEGER CHECK(connections BETWEEN 1 AND 999999)")
@@ -308,11 +327,11 @@ internal class LocalLibrary(
                     val logo = item.logo?.let {
                         Envelope.encrypt(secret, it.toByteArray(), "logo:$playlist:$hash".toByteArray())
                     }
-                    execSQL("INSERT OR REPLACE INTO playlist_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    execSQL("INSERT OR REPLACE INTO playlist_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         arrayOf<Any?>(playlist, id, item.title, item.kind, item.group, item.provider,
                             item.duration, logo, item.archiveDays, item.archiveZone,
                             item.series?.let { Base64.encodeToString(digest.digest(it.toByteArray()), Base64.NO_WRAP) },
-                            item.ordinal, item.connections))
+                            item.ordinal, item.connections, if (item.recordable) 1 else 0))
                 }
                 if (lastId != previous) execSQL("UPDATE media_sequence SET last_id=?", arrayOf(lastId))
                 checkActive()
@@ -1013,7 +1032,7 @@ internal class LocalLibrary(
             val cap = readableDatabase.rawQuery("""SELECT min(i.connections) FROM playlist_items i
                 JOIN playlists p ON p.id=i.playlist WHERE p.enabled=1 AND i.media=?""",
                 arrayOf(id.toString())).use { it.moveToFirst(); it.getInt(0).takeIf { n -> n > 0 } }
-            return Stream(playbackUrl(address), position, connections = cap)
+            return Stream(playbackUrl(address), position, connections = cap, recordable = canCapture(id))
         }
         val handle = readableDatabase.rawQuery("""SELECT p.handle FROM playlists p JOIN playlist_items i
             ON i.playlist=p.id WHERE p.enabled=1 AND i.kind='live' AND i.media=? ORDER BY p.id LIMIT 1""",

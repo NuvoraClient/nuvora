@@ -119,6 +119,57 @@ class TvSmoke : Instrumentation() {
     private fun focused(phase: String) {
         val connected = phase.startsWith("connected-")
         val origin = "https://127.0.0.1:${args.getString("port")}"
+        if (phase.endsWith("-recording-restore")) {
+            if (!connected) {
+                await("welcome after restart") { model.screen.value is Screen.Welcome }
+                ui { model.openLocal() }
+            }
+            await("restored account") { model.screen.value is Screen.Home }
+            val scope = requireNotNull(model.recordingScope())
+            val rows = model.recordings
+            val row = rows.list(scope).single()
+            check(row.title == "Bulletin")
+            results.appendLine("After restart: ${row.status}")
+            await("scheduled recording finished") { rows.get(row.id)?.pending == false }
+            val saved = requireNotNull(rows.get(row.id))
+            results.appendLine("Scheduled ${saved.status} ${saved.bytes} bytes")
+            check(saved.status == RecordingStatus.COMPLETE)
+            val home = model.screen.value as Screen.Home
+            await("Home menu ready") {
+                root.descendants.filterIsInstance<Button>().singleOrNull {
+                    it.contentDescription == activity.getString(R.string.account_menu, home.member.name)
+                }?.requestFocus() == true
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("open account menu") { !activity.hasWindowFocus() }
+            repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            fun focusedButton() = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                .firstOrNull { it.hasWindowFocus() }?.findFocus() as? Button
+            await("saved recording takes focus") {
+                focusedButton()?.text?.startsWith("Bulletin") == true
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("recording actions") {
+                android.view.inspector.WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>()
+                    .filter { it.hasWindowFocus() }.flatMap { it.descendants.toList() }
+                    .filterIsInstance<Button>().firstOrNull { it.text == activity.getString(R.string.rec_play) }
+                    ?.requestFocus() == true
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            frames("saved programme played")
+            key(KeyEvent.KEYCODE_BACK)
+            await("back to Home") { model.screen.value is Screen.Home }
+            rows.delete(saved)
+            ui { model.playlists() }
+            fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == "Recorder" }
+            await("recording source ready") { source() != null }
+            ui { model.changePlaylist(requireNotNull(source()), null, false) }
+            await("source removed") { model.screen.value is Screen.Playlists && source() == null }
+            ui { if (connected) model.disconnect() else model.exitLocal() }
+            await("left library") { model.screen.value is Screen.Welcome }
+            return
+        }
         await("welcome") { model.screen.value is Screen.Welcome && activity.hasWindowFocus() }
         if (connected) pairAccount(origin, requireNotNull(args.getString("code")))
         else {
@@ -145,6 +196,7 @@ class TvSmoke : Instrumentation() {
                 videos(origin, "Playback options", { controls(restore) }, "chapters.mp4")
             }
             "output" -> output(origin)
+            "recording" -> return recording(origin)
             "advanced" -> advanced(origin)
             "series" -> series(origin)
             "speed" -> videos(origin, "Playback speed", ::speed)
@@ -308,6 +360,93 @@ class TvSmoke : Instrumentation() {
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun recording(origin: String) {
+        val scope = requireNotNull(model.recordingScope())
+        val api = if (model.standalone) null else Connect(requireNotNull(SessionStore(targetContext).restore()))
+        fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == "Recorder" }
+        val tags = "#EXTINF:-1 nuvora-record=\"true\" nuvora-connections=\"1\","
+        val file = "${tags}Rolling\n$origin/rolling/$scope.m3u8\n${tags.dropLast(1)} tvg-id=\"finite\",Finite\n$origin/multi/Finite.m3u8"
+        ui { model.publishPlaylist(PlaylistTarget("Recorder"), file = { file.byteInputStream() }) }
+        await("recordable channels imported") { source()?.entries == 2 }
+        ui { model.openPlaylist(requireNotNull(source())) }
+        await("channel list") { model.screen.value is Screen.Library }
+        val items = (model.screen.value as Screen.Library).page.items.associateBy { it.title }
+        fun press(label: String) {
+            await(label) {
+                android.view.inspector.WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>()
+                    .filter { it.hasWindowFocus() }.flatMap { it.descendants.toList() }
+                    .filterIsInstance<TextView>().firstOrNull { it.isShown &&
+                        (it.text.toString().equals(label, true) || it.contentDescription == label)
+                    }?.let { if (it is Button) it.requestFocus() else (it.parent as? android.widget.ListView)?.let { list ->
+                        list.setSelection(0)
+                        list.requestFocus()
+                    } } == true
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+        }
+        ui { model.play(items.getValue("Rolling")) }
+        frames("rolling stream")
+        press(activity.getString(R.string.player_options))
+        press(activity.getString(R.string.rec_shift))
+        await("timeshift selected") { (model.screen.value as? Screen.Playing)?.timeshift == true }
+        frames("timeshift playing")
+        await("enough buffered history") { (engine?.currentPosition ?: 0) > 4000L }
+        val player = ui { engine!! }
+        ui { player.pause() }
+        val (position, duration) = ui { player.currentPosition to player.duration }
+        await("buffer grows while paused") { !player.isPlaying && player.duration > duration }
+        if (api != null) {
+            check(api.devices().single { it.current }.activePlaybacks == 1)
+            check((runCatching { api.stream(items.getValue("Finite").id) }.exceptionOrNull() as? ServerError)?.status == 409)
+        }
+        ui { player.seekBack() }
+        await("rewound while paused") { player.currentPosition < position - 1000 && !player.isPlaying }
+        ui { player.play() }
+        frames("resumed from buffer")
+        key(KeyEvent.KEYCODE_BACK)
+        await("left timeshift") { model.screen.value is Screen.Library }
+        ui { model.play(items.getValue("Finite")) }
+        frames("authorized finite feed")
+        press(activity.getString(R.string.player_options))
+        press(activity.getString(R.string.rec_now))
+        press(activity.getString(R.string.rec_minutes, 15))
+        press(activity.getString(R.string.rec_confirm))
+        await("returned to library") { model.screen.value is Screen.Library }
+        val rows = model.recordings
+        await("recording finished") { rows.list(scope).singleOrNull()?.pending == false }
+        val row = rows.list(scope).single()
+        results.appendLine("Recording ${row.status} ${row.bytes} bytes")
+        check(row.status == RecordingStatus.COMPLETE)
+        ui { model.watch(row) }
+        frames("local recording decoded")
+        check(ui { engine!!.currentMediaItem?.localConfiguration?.uri?.scheme } == "file")
+        key(KeyEvent.KEYCODE_BACK)
+        await("recording closed") { model.screen.value is Screen.Library }
+        rows.delete(row)
+        check(rows.list(scope).isEmpty())
+        ui { model.playlists() }
+        await("return to recording playlist") { source() != null }
+        val clock = java.text.SimpleDateFormat("yyyyMMddHHmmss Z", java.util.Locale.US)
+        val now = System.currentTimeMillis()
+        fun time(seconds: Int) = clock.format(java.util.Date(now + seconds * 1000))
+        val xml = """<tv>
+            <programme channel="finite" start="${time(-60)}" stop="${time(12)}"><title>Current</title></programme>
+            <programme channel="finite" start="${time(12)}" stop="${time(300)}"><title>Bulletin</title></programme>
+            </tv>"""
+        ui { model.publishPlaylist(PlaylistTarget("Recorder", source(), guide = true), file = { xml.byteInputStream() }) }
+        await("guide imported") { source()?.revision == 2 }
+        ui { model.openGuide(requireNotNull(source())) }
+        await("recording guide focused") { activity.currentFocus is GuideGrid }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("selected finite feed") { activity.currentFocus?.contentDescription.toString().contains("Current") }
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        await("future programme") { activity.currentFocus?.contentDescription.toString().contains("Bulletin") }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(activity.getString(R.string.rec_guide))
+        press(activity.getString(R.string.rec_confirm))
+        await("future recording booked") { rows.list(scope).singleOrNull()?.status == RecordingStatus.PLANNED }
+    }
+
     private fun advanced(origin: String) {
         val api = if (model.standalone) null else Connect(requireNotNull(SessionStore(targetContext).restore()))
         fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == "Multiview" }
@@ -2430,6 +2569,7 @@ class TvSmoke : Instrumentation() {
                 "local-controls", "connected-controls", "local-controls-restore", "connected-controls-restore",
                 "local-seek-defaults", "connected-seek-defaults", "local-seek", "connected-seek",
                 "local-output", "connected-output",
+                "local-recording", "connected-recording", "local-recording-restore", "connected-recording-restore",
                 "local-advanced", "connected-advanced",
                 "local-series", "connected-series",
                 "local-speed", "connected-speed", "local-track-defaults", "connected-track-defaults",

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Android live pause and rewind, instant and scheduled recordings, TV guide bookings, storage controls and playback of saved video. Recording requires an authorized HLS channel. Server migration 28 adds an audited Dashboard permission for members. Standalone Android upgrades to SQLite 17.
+
 - Established the Nuvora architecture, contributor workflow and ten-phase roadmap.
 - Added the M3U parser, standalone mpv player and SQLite recent-file history.
 - Added the Nuvora Server API, PostgreSQL migrations, roles, encrypted playlist addresses and versioned playback state.

@@ -51,6 +51,39 @@ class ScreensTest {
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneRecordings() = checkRecordings("phone")
+    @Test @Config(qualifiers="w1024dp-h768dp-land") fun tabletRecordings() = checkRecordings("tablet")
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvRecordings() = checkRecordings("tv")
+
+    private fun checkRecordings(name: String) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val design = Design(activity)
+            val rows = listOf("Daily bulletin", "A night at the observatory", "Northern lights").mapIndexed { i, title ->
+                val from = 1800000000L - i * 3600
+                val status = listOf(RecordingStatus.PLANNED, RecordingStatus.COMPLETE, RecordingStatus.INTERRUPTED)[i]
+                Recording("local", 1, title, from, from + 1800, id = i, status = status)
+            }
+            var choice: Recording? = null
+            val panel = recordingPanel(design, "216 MB of 2.1 GB used · 8.6 GB free on device", rows,
+                {}, {}, {}) { choice = it }
+            val dialog = android.app.AlertDialog.Builder(activity).setView(panel).show()
+            dialog.window!!.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            shadowOf(Looper.getMainLooper()).idle()
+            val root = dialog.window!!.decorView as ViewGroup
+            capture(root, "recordings-$name")
+            val cards = panel.descendants.filterIsInstance<Button>().filter { it.contentDescription != null }.toList()
+            assertEquals(3, cards.size)
+            if (design.tv) {
+                assertTrue(cards.first().hasFocus())
+                assertSame(cards[1], cards.first().focusSearch(android.view.View.FOCUS_DOWN))
+            }
+            cards[1].performClick()
+            assertEquals(rows[1], choice)
+            dialog.dismiss()
+        }
+    }
+
     private val page = Page(List(50) { Title(it+1, "Movie $it", "Demo", "vod", 18.5, it == 0) }, 50)
     private val member = Member("viewer", "dark", true, true)
     private fun ViewGroup.button(text: String) = descendants.filterIsInstance<Button>().first { it.text == text }

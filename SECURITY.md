@@ -59,3 +59,11 @@ Portal sessions, commands and resolved playback URLs are transient. Playback lin
 ### TV guides
 
 Use trusted XMLTV files and direct HTTPS links. Android does not persist the guide URL. Connected imports upload normalized channel IDs, programme times, titles and descriptions for matching on the server. Keep private information out of those fields. They are stored unencrypted and may be present in backups. Removing a playlist deletes its active guide data.
+
+## Recordings
+
+Only mark channels for which the provider authorizes both local recording and timeshift. A server administrator must also grant recording access to members. The grant applies to the Nuvora capture and recording playback APIs. Ordinary direct playback still reveals a stream address to the authorized device. Nuvora cannot prevent copying through other software.
+
+The Android app checks the same account, media ID and current source authorization for saved playback. Sign-out hides connected recordings and stops pending work. It leaves the recording files in app-private, backup-excluded storage. Delete them before removing a channel or relinquishing a device. Clearing app data removes all local libraries, recordings and credentials.
+
+The saved segments themselves are unencrypted. They rely on Android app isolation and device protection. Root access or a compromised device can expose them, along with programme titles and timing information. The local manifests and job metadata omit provider addresses, keys and credentials. Only the device fetches the channel and its same-origin segments.

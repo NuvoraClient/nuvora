@@ -544,11 +544,23 @@ Both phases of `npm run test:tv -- output` passed. HEVC switched from 3840 × 21
 
 Physical phones and tablets, other TV hardware, AV1 decoding, HDR and Dolby Vision rendering, receiver-side bitstreams, audible output and production streams remain unverified. Follow the [output checklist](docs/platforms.md#android-playback-output) with compatible hardware and authorized clips.
 
+## Goal 5 · Recording and timeshift
+
+[Android recording and timeshift](README.md#record-and-rewind-live-tv-on-android) now work with explicitly authorized, clear single-rendition HLS using MPEG-TS segments. Standalone upgrades to SQLite 17. Update Nuvora Server to migration 28 and grant **Allow recording and timeshift** to selected members. Reimport or refresh [marked M3U entries](docs/providers.md#recording-permission). Every enabled copy must permit capture. Nuvora Server verifies ownership, permission, source availability, account capacity and provider limits. Only Android retrieves and stores video.
+
+The device supports a rolling pause and rewind buffer, instant capture, manual date and time scheduling, guide bookings, conflict detection, independent storage budgets, cancellation, stopping, deletion and local playback. Connected recordings require the original library and an active grant. One recording can run at a time. Android may defer or interrupt jobs. A missing sequence, lost authorization or low storage stops capture. Complete segments can remain playable.
+
+Passed 67 repository tests, 51 checks on disposable PostgreSQL 18.7, the Chrome workflow, 214 Android JVM tests, the separate HTTPS contract and the small Xtream benchmark. The debug APK built and lint reported zero errors and five existing version warnings. The regular JVM run excludes the two separately invoked checks. Tested denied and overlapping requests, revoked access, guide changes, low space, ring eviction, provider limits, partial playback indexes and continuation at a job boundary. Inspected phone, tablet and TV renders and fixed initial D-pad focus.
+
+All four phases of `npm run test:tv -- recording` passed on the Android 11 Shield. With synthetic H.264 video, the rolling playlist grew while paused. Both libraries rewound and resumed, recorded a finite 45-second feed, decoded the local copy, booked a future guide programme, restored the booking after a process restart and played it through Home with injected D-pad input. The first connected fixture shared a URL with an unmarked list. The client withheld recording as intended. A dedicated eligible URL passed. Verified slot cleanup, removal of the temporary APK and reverse forwarding. The regular Shield installation was unchanged.
+
+The [hardware checklist](docs/platforms.md#android-tv-hardware-test) still needs phones and tablets, physical remote input, real providers, audio, physical disk pressure, manual date and time entry, a full reboot and long recordings under power restrictions. The job handoff test shortens the interval on the JVM. The Shield test uses actual short jobs. A final JVM regression test verified that a failed timeshift closes the player, frees the slot and allows ordinary playback.
+
 ## Resume here
 
-The next development task falls under [Goal 5 · Recording and timeshift](docs/goals.md#goal-5--recording-and-timeshift). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
+The next development task falls under [Goal 6 · Media server integrations](docs/goals.md#goal-6--media-server-integrations). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Establish which sources permit timeshift and recording. Start with a synthetic authorized live stream, bounded storage and pause and rewind under the existing playback limits. Test disallowed sources and insufficient space before scheduling recordings.
+1. Start with Jellyfin authentication, permission-aware library browsing and direct playback using an authorized test server or synthetic HTTPS fixture. Check revoked access and progress synchronization. Track Plex and Emby separately.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

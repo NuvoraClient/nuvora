@@ -50,7 +50,7 @@ data class Member(
     val defaultTheme: String? = null, val preferredTheme: String? = theme,
     val groupTheme: String? = null, val deviceTheme: String? = null,
     val supportsDeviceTheme: Boolean = false, val deviceLimit: Int? = null,
-    val playbackLimit: Int? = null
+    val playbackLimit: Int? = null, val accountId: Int = 0, val canRecord: Boolean = false
 )
 data class Device(
     val id: Int, val description: String, val current: Boolean, val started: String,
@@ -82,7 +82,7 @@ data class Episode(val id: Int, val playlist: Int, val title: String, val season
 data class Episodes(val playlist: Int, val previous: Episode?, val next: Episode?)
 data class EpisodeStep(val id: Int, val playlist: Int, val next: Boolean)
 class Stream(val url: String, val position: Position, val playbackId: Int? = null, val episodes: Episodes? = null,
-             val connections: Int? = null, val portal: Boolean = false)
+             val connections: Int? = null, val portal: Boolean = false, val recordable: Boolean = false)
 
 private fun JSONObject.position() = Position(getDouble("seconds"), getInt("revision"), optBoolean("watched"))
 private fun JSONObject.member() = Member(
@@ -92,7 +92,7 @@ private fun JSONObject.member() = Member(
     if (isNull("groupTheme")) null else getString("groupTheme"),
     if (isNull("deviceTheme")) null else getString("deviceTheme"),
     has("deviceTheme"), if (isNull("deviceLimit")) null else getInt("deviceLimit"),
-    if (isNull("playbackLimit")) null else getInt("playbackLimit")
+    if (isNull("playbackLimit")) null else getInt("playbackLimit"), optInt("id"), optBoolean("canRecord")
 )
 
 private class Response(val body: String, private val cookies: List<String>) {
@@ -232,6 +232,8 @@ interface LibrarySource {
     fun searchGuide(request: GuideRequest, query: String, after: ProgrammeCursor?): GuidePage<ProgrammeHit>
     fun replay(id: Int, request: Replay): Stream
     fun episode(item: Title, playlist: Int?, from: EpisodeStep? = null): Stream
+    fun canCapture(id: Int): Boolean
+    fun capture(id: Int, recording: String? = null): Stream
     fun stream(id: Int, resolve: (String, String) -> String = { _, _ -> throw PortalUnavailable() }): Stream
     fun favorite(id: Int, enabled: Boolean)
     fun save(id: Int, position: Position): Position
@@ -348,10 +350,13 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     }
 
     @Volatile private var guideArtwork: Boolean? = null
+    @Volatile internal var recordingScope: String? = null
+        private set
     @Volatile internal var accountScope: String? = null
         private set
 
     override fun me(): Member = call("me").also { guideArtwork = it.optBoolean("guideArtwork") }.member().also {
+        recordingScope = recordingScope(origin, it)
         if (accountScope == null) accountScope = libraryScope(origin, it)
     }
     @Synchronized fun logout() { request(session.origin, "logout", "POST", null, session) }
@@ -705,6 +710,23 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         }
     }
 
+    override fun canCapture(id: Int) = call("media/$id/capture").optBoolean("allowed")
+
+    override fun capture(id: Int, recording: String?): Stream {
+        val route = if (recording == null) "capture" else "recording-playback"
+        val json = call("media/$id/$route", "POST")
+        val slot = json.getInt("playbackId")
+        try {
+            if (recording != null) return Stream(recording, Position(0.0, 0), slot)
+            if (!json.optBoolean("recordable")) throw ServerError(403)
+            return Stream(playbackUrl(json.getString("url")), json.position(), slot,
+                connections = json.optInt("connections").takeIf { it > 0 }, recordable = true)
+        } catch (e: Exception) {
+            runCatching { releasePlayback(slot) }
+            throw e
+        }
+    }
+
     override fun stream(id: Int, resolve: (String, String) -> String): Stream {
         val json = call("media/$id/playback", "POST")
         val playbackId = json.getInt("playbackId")
@@ -716,7 +738,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
                 url
             } else json.getString("url")
             return Stream(playbackUrl(address), json.position(), playbackId,
-                connections = json.optInt("connections").takeIf { it in 1..999999 }, portal = json.has("portal"))
+                connections = json.optInt("connections").takeIf { it in 1..999999 }, portal = json.has("portal"),
+                recordable = json.optBoolean("recordable"))
         } catch (e: Exception) {
             runCatching { releasePlayback(playbackId) }
             throw e

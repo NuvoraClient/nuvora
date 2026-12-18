@@ -8,7 +8,7 @@ internal class LocalEntry(
     val url: String, val title: String, val group: String, val provider: String,
     val kind: String, val duration: Int?, val logo: String? = null,
     val archiveDays: Int? = null, val archiveZone: String? = null,
-    val series: String? = null, val ordinal: Int? = null, val connections: Int? = null
+    val series: String? = null, val ordinal: Int? = null, val connections: Int? = null, val recordable: Boolean = false
 )
 
 internal class InvalidPlaylist : Exception()
@@ -72,7 +72,8 @@ private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
     val ordinal = if (series != null) requireNotNull(season) * 100000 + requireNotNull(episode) else null
     return LocalEntry(url, title.take(512), category.take(256), provider.take(256), if (series != null) "episode" else kind, runtime,
         if (kind == "live") logoLink(tags["tvg-logo"]) else null, days.takeIf { zone != null }, zone, series, ordinal,
-        tags["nuvora-connections"]?.takeIf { it.matches(connectionCount) }?.toInt())
+        tags["nuvora-connections"]?.takeIf { it.matches(connectionCount) }?.toInt(),
+        kind == "live" && path.endsWith(".m3u8") && tags["nuvora-record"] == "true")
 }
 
 // Bound lines before decoding so even a file without newlines stays bounded.

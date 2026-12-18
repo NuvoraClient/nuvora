@@ -120,8 +120,9 @@ async function test(port: number, issueCode: () => Promise<string>) {
         radioReady = false;
         recovering = false;
         if (phase.startsWith("connected-")) {
-          await db.query("UPDATE accounts SET playback_limit=$1 WHERE NOT admin", [
+          await db.query("UPDATE accounts SET playback_limit=$1, can_record=$2 WHERE NOT admin", [
             phase === "connected-advanced" ? 2 : 1,
+            phase.startsWith("connected-recording"),
           ]);
         }
         denied = 0;
@@ -164,6 +165,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
           "SELECT seconds,revision FROM media WHERE kind='vod'",
         );
         assert.deepEqual(await db.query("SELECT id FROM playbacks"), []);
+        if (phase.endsWith("-recording")) continue;
         if (phase.startsWith("local") || focusedAccount) {
           if (!focusedAccount)
             assert.equal(apiRequests, 0, "Standalone contacted the account server");
@@ -495,9 +497,20 @@ try {
   }
   const app = await createApp(db, { key: token(), secure: true, web });
   await app.ready();
+  const started = new Map<string, number>();
   const server = createServer(
     { cert: await readFile(cert), key: await readFile(key) },
     (req, res) => {
+      if (req.url?.startsWith("/rolling/")) {
+        assert.ok(!req.headers.cookie && !req.headers.authorization && !req.headers["x-nuvora"]);
+        if (!started.has(req.url)) started.set(req.url, Date.now());
+        const end = Math.min(22, 5 + Math.floor((Date.now() - (started.get(req.url) ?? 0)) / 2000));
+        const first = end - 5;
+        let body = `#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:${first}\n`;
+        for (let i = first; i < end; i++) body += `#EXTINF:2,\n/live${i}.ts\n`;
+        res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end(body);
+        return;
+      }
       if (req.url === "/recover") {
         recovering = true;
         res.writeHead(200).end();

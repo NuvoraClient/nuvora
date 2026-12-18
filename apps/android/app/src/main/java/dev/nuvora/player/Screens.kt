@@ -661,9 +661,19 @@ internal class Screens(
                         .setItems(options) { _, choice -> model.hideChannel(item, choice == 1) }
                         .setNegativeButton(android.R.string.cancel, null).present()
                 },
-                reminder = reminderAction(state, item, time))
+                reminder = reminderAction(state, item, time),
+                record = if (model.standalone || state.member.canRecord) ({
+                    record(design, item, item.programmeAt(time), state.position.playlist)
+                }) else null)
             AlertDialog.Builder(context).setView(content).present()
         }
+
+    private fun recordings(design: Design) = RecordingDialogs(design, model) { it.present() }
+
+    fun record(design: Design, item: Title, show: Programme? = null, playlist: Int? = null,
+               playing: Screen.Playing? = null, manual: Boolean = false) {
+        recordings(design).record(item, show, playlist, playing, manual)
+    }
 
     fun home(state: Screen.Home, design: Design) =
         homeView(design, state, model, { titleActions(it, design) }, { importPlaylist(state.member, state.origin) }) {
@@ -671,6 +681,7 @@ internal class Screens(
             val options = buildList {
                 add(R.string.appearance)
                 add(R.string.track_defaults)
+                add(R.string.recordings)
                 add(R.string.import_m3u)
                 if (state.origin == null) {
                     if (state.shelves.history.isNotEmpty()) add(R.string.clear_history)
@@ -681,6 +692,7 @@ internal class Screens(
                 .setItems(options.map(::string).toTypedArray()) { _, choice ->
                     when (options[choice]) {
                         R.string.appearance -> chooseTheme(member, member.deviceTheme != null)
+                        R.string.recordings -> recordings(design).list()
                         R.string.track_defaults -> {
                             val scope = libraryScope(state.origin, member)
                             val preferences = model.trackPreferences

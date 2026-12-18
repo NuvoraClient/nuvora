@@ -3,6 +3,8 @@ package dev.nuvora.player
 import android.app.Activity
 import android.content.Context
 import android.view.View
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -13,6 +15,13 @@ import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Use the same increments for PlayerView buttons and remote media keys.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -120,8 +129,11 @@ internal class Playback(
             engine.prepare()
         }
     }
+    private var shiftDirectory: File? = null
+    private var capture: Job? = null
     private val reservation = state.stream.playbackId?.let {
         ReservationListener(
+            keepPaused = state.timeshift || state.recording != null,
             pause = engine::pause,
             retrying = { reconnecting },
             release = { model.releasePlayback(state.stream) },
@@ -166,9 +178,46 @@ internal class Playback(
             state.title.canResume -> (state.stream.position.seconds * 1000).toLong()
             else -> 0L
         }
-        prepare(MediaItem.fromUri(state.stream.url), start)
-        engine.prepare()
-        engine.play()
+        if (state.timeshift) startTimeshift() else {
+            prepare(MediaItem.fromUri(state.stream.url), start)
+            engine.prepare()
+            engine.play()
+        }
+    }
+
+    private fun startTimeshift() {
+        val scope = requireNotNull(model.recordingScope())
+        val limit = model.recordings.buffer(scope) * MIB
+        val owner = design.context as LifecycleOwner
+        val dir = File(design.context.noBackupFilesDir, "timeshift/${java.util.UUID.randomUUID()}")
+        shiftDirectory = dir
+        capture = owner.lifecycleScope.launch(Dispatchers.IO) {
+            val files = CaptureFiles(dir, limit, true)
+            try {
+                if (availableBytes(design.context.noBackupFilesDir) <= RESERVE) failCapture(RecordingStatus.FULL)
+                HlsCapture(files).run(state.stream.url, { ensureActive() }) {
+                    val uri = android.net.Uri.fromFile(files.index)
+                    launch(Dispatchers.Main) play@{
+                        if (model.screen.value !== state) return@play
+                        prepare(MediaItem.fromUri(uri), 0)
+                        engine.prepare()
+                        engine.play()
+                        android.widget.Toast.makeText(design.context, R.string.rec_hint,
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+                files.finish()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    if (model.screen.value === state) {
+                        engine.stop()
+                        model.timeshiftFailed(state, recordingError(e))
+                    }
+                }
+            }
+        }
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -251,8 +300,11 @@ internal class Playback(
     }
 
     override fun onPlayerError(error: PlaybackException) {
-        if (state.title?.kind == "live" && engine.playWhenReady && reservation?.closed != true) {
-            val wait = retries.retry(error.errorCode, android.os.SystemClock.elapsedRealtime())
+        val expired = state.timeshift && (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND)
+        if ((!state.timeshift || expired) && state.title?.kind == "live" && engine.playWhenReady && reservation?.closed != true) {
+            val wait = retries.retry(if (expired) PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW else error.errorCode,
+                android.os.SystemClock.elapsedRealtime())
             if (wait != null) {
                 reconnecting = true
                 status(R.string.reconnecting)
@@ -266,6 +318,7 @@ internal class Playback(
             PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES -> R.string.decoder_failed
             else -> R.string.failed
         })
+        capture?.cancel()
         model.liveFailed(state)
     }
 
@@ -316,6 +369,12 @@ internal class Playback(
         if (view is RadioView) engine.removeListener(view)
         if (view is PlayerView) view.player = null
         engine.release()
+        capture?.let { job ->
+            job.cancel()
+            job.invokeOnCompletion {
+                Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext) { shiftDirectory?.deleteRecursively() }
+            }
+        }
     }
 }
 
@@ -325,7 +384,8 @@ internal class ReservationListener(
     private val pause: () -> Unit,
     private val release: () -> Unit,
     private val reopen: () -> Unit,
-    private val retrying: () -> Boolean = { false }
+    private val retrying: () -> Boolean = { false },
+    private val keepPaused: Boolean = false
 ) : Player.Listener {
     var closed = false
         private set
@@ -350,7 +410,7 @@ internal class ReservationListener(
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-        if (playWhenReady) checkStart() else close()
+        if (playWhenReady) checkStart() else if (!keepPaused) close()
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {

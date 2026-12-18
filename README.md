@@ -228,6 +228,20 @@ From **Home → On device** or the account menu, choose **Playback defaults → 
 
 After Media3’s own recovery, the live player retries I/O failures after one and three seconds. If the primary still fails, Nuvora releases its slot before trying the saved backup. A failed secondary channel leaves the primary available. A lost server authorization stops playback. Reopen the channel when the server is available again.
 
+### Record and rewind live TV on Android
+
+Use an [authorized HLS channel](docs/providers.md#recording-permission). Both recording and timeshift require `nuvora-record="true"` in the imported M3U. Refresh after changing a list. Standalone libraries upgrade to SQLite 17. In connected mode update Nuvora Server to migration 28 and enable **Allow recording and timeshift** on the member in Nuvora Dashboard.
+
+- While watching, select **⋯ → Start timeshift**. The player reopens the channel and builds a temporary buffer. Pause, rewind, seek forward or choose **Go to live edge**. The oldest segments expire as the buffer fills. A paused channel keeps its connection. Changing channels, closing playback or stopping the player discards the buffer.
+- Choose **⋯ → Record now**, select a duration from 15 minutes to 3 hours and confirm. Nuvora closes live playback to free its slot. Capture starts with the latest available segments. Earlier timeshift video stays out of the recording.
+- Use **⋯ → Schedule a recording** to pick a date, local time and duration. In **TV guide**, open a current or future listing and choose **Record programme**. Confirm the title and end time. With no listing, choose **Schedule a recording** to set the time yourself.
+- Open **Home → On device** or your account menu, then **Recordings**. Choose **Refresh** for current status. Select a row to cancel a booking, stop a capture, play saved video or delete it. Stopping keeps complete segments. Interrupted recordings may still play. Deletion frees space on this device.
+- In **Recordings → Storage limits**, press each setting to cycle through the choices and select **OK**. The default timeshift limit is 256 MiB (64–1,024 MiB) with at most 720 segments. The separate recording budget starts at 2,048 MiB (512–16,384 MiB). Settings follow the current library or account on this device. Stop recording before changing limits. Delete saved video before reducing the budget below current usage.
+
+One recorder serves this device. Overlaps are rejected, including across libraries. Up to 64 bookings and saved entries fit on the device. A guide recording can run up to 24 hours. Capture stops at the limit or when less than 64 MiB would remain free. Nuvora keeps existing recordings until you delete them.
+
+Keep the device powered and online. Android can delay or interrupt jobs. A changed guide entry, expired login, revoked permission or exhausted connection limit can prevent recording. Playback and recording use separate slots. Sign-out cancels connected bookings. Saved video stays in private app storage. Playback requires the original enabled, authorized channel and, for connected video, access to the same account and server. See [storage and privacy](SECURITY.md#recordings).
+
 ### Switch live channels on Android
 
 While watching live TV, select **CH +** for the next channel in guide order or **CH −** for the preceding one. The matching remote keys also work. **Last** switches between the two most recent channels that started playing. Leaving the player clears this shortcut.

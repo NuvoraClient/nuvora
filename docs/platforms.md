@@ -89,6 +89,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `recording` | Live pause, rewind, instant capture, guide scheduling, restart and recorded playback | Both |
 | `output` | Startup, mode changes, hardware codecs, fallback and audio routing | Both |
 | `advanced` | HLS recovery, two players, slot limits, quick tuning, audio and fallback | Both |
 | `series` | Episode order, autoplay, watched status, chapter skips and resume | Both |
@@ -109,6 +110,10 @@ npm run test:tv -- guide-refresh connected
 | `all` | Full regression including refresh, pairing, playback failure and restart checks | Both |
 
 Append `standalone` or `connected` to limit a run. The older `NUVORA_TV_SUITE=standalone` and `NUVORA_TV_SUITE=connected` settings still select that mode and run its regression checks if no feature is specified. Unset the variable to restore the default help screen. Each run uses a fresh test application.
+
+Run `npm run test:tv -- recording` on an authorized idle Android 10 or later TV. Use the temporary APK. In both libraries, a five-segment rolling HLS feed grows while paused. Rewind and resume must work with a single slot. The connected fixture rejects a second stream. Record a separate finite feed, play the local copy, then book a future XMLTV programme. The next process must restore the booking, complete it, open it through Recordings and decode the video. Check cleanup of the job, files, sessions and reservations.
+
+On phones and tablets, repeat with touch, including a manual date and time. On each device check an actual reboot, low free space, a provider outage, sleep and a long programme across multiple Android jobs. Verify timing and audio separately with authorized material. The automated test uses short synthetic H.264 video.
 
 Run `npm run test:tv -- advanced` on Android 10 or later. A synthetic HTTPS server drops requests until the player reports reconnection. A second channel with a one-stream limit must be refused. Two authorized channels should decode simultaneously. Switch sound and close just the second player, then reopen multiview and exit both. Check the server reports zero players. A failed secondary should leave one player active. Tune using the quick list and switch to another app with background audio enabled. Only audio should stay selected. Return to the same player and verify the video track. A separate 404 tests an explicitly selected backup. In connected mode the server then stops background playback and checks for zero slots in use.
 
