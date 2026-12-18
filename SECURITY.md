@@ -89,3 +89,11 @@ Use only authorized account files. Android contacts the provider directly and en
 Treat API keys, approval codes and download links as secrets. Android requests screen protection while linking. TorBox requires the API key in the HTTPS query when generating a link. Protect provider and debugging logs. Media requests use the resulting URL without provider authentication headers. The hosting service can see the device address and any credentials embedded in that URL.
 
 Connected playback sends Nuvora Server the media origin for capacity accounting. File paths and provider credentials stay off Nuvora Server. The provider checks access on each new resolution. Revoking a grant might leave an already issued link usable until it expires. Device resume positions use hashed identifiers in app-private storage. Removing the account clears those positions.
+
+## Media folders
+
+Grant read access to the smallest folder you need. Android grants belong to the installed app. Removing the last library reference releases the saved tree grant. Another library on this installation may still have its own entry for that folder. Leaving a library or signing out hides its index and saved accounts. Anyone with access to that library on this Android user can use them again.
+
+The index encrypts file names, paths, network credentials and tree URIs with keys protected by Android Keystore. Private storage also contains digests, folder relationships, item counts and resume positions. A disconnected or revoked source can still show previously indexed titles. Remove the folder to forget them. The file itself requires access at playback. An already open handle or buffered data may remain usable temporarily after a network permission change.
+
+Use a dedicated read-only account. SMB signing protects message integrity. It does not ensure confidentiality. Use a trusted network or VPN. WebDAV sends Basic credentials over HTTPS to the configured origin. Never enter passwords in folder addresses. Rotate credentials at the provider if exposed. Nuvora Server receives the WebDAV origin for connection accounting. Local, USB and SMB starts reserve a session slot without identifying the folder. The server never reads the files or receives folder credentials.

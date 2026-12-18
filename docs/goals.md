@@ -129,6 +129,8 @@ See [Android setup](../README.md#watch-debrid-cloud-files-on-android), [provider
 
 **Verify** revoked access, removed drives, disconnected shares, cancelled scans and recovery without duplicate records.
 
+See [Android setup](../README.md#watch-media-folders-on-android), [storage and network requirements](providers.md#android-media-folders) and [verification results](platforms.md#android-media-folder-checks).
+
 ## Goal 10 · Metadata and unified library
 
 - Integrate TMDB, TVDB, Fanart.tv and authorized IMDb metadata. Cache metadata and artwork.

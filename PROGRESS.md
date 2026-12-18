@@ -590,11 +590,21 @@ Both phases of `npm run test:tv -- debrid` passed on the Android 11 Shield. All 
 
 Live credentials and authorized playback still need verification for all four providers. Use the [provider checklist](docs/platforms.md#android-debrid-checks) on a personal test account, then check physical phones, tablets, remote buttons and audible playback.
 
+## Goal 9 · Local and network media
+
+Both Android libraries now support [Media folders](README.md#watch-media-folders-on-android) from device or USB storage, signed SMB shares and HTTPS WebDAV collections. Android keeps read grants, encrypted credentials and a private folder index. Users can scan, cancel, browse, play, resume, update sign-in and remove a folder. Resume positions stay on the device, scoped to the library, root, document ID or relative path and reported size. Connected local, USB and SMB playback needs the updated [server route](docs/api.md). WebDAV uses the existing origin reservation. No migration is required.
+
+Passed 71 repository tests, 54 server tests on disposable PostgreSQL 18.7 and the Android debug build. Lint reported zero errors and five existing version warnings. The Gradle run passed 240 tests including real Samba and WsgiDAV reads. The four HTTPS contracts passed separately. The unrelated Xtream benchmark, AllDebrid demo and six media server checks were skipped. Inspected simulated phone, tablet and TV screens. Verified atomic replacement, duplicate suppression, database reopening, isolation, removal, grant loss during playback, rejected credentials, malformed responses, unsafe links and ranged reads.
+
+Both phases of `npm run test:tv -- folders` passed on the Android 11 Shield with the optional Samba fixture. The isolated APK played synthetic H.264 MP4 files through a private document provider, signed Samba 4.22.10 and a loopback WebDAV fixture. Injected D-pad and media keys verified pause, reauthorization, seeking, resuming after rescan and focus restoration. The tests cancelled an in-flight scan, simulated drive removal, revoked and restored the persistent read grant, dropped the WebDAV connection inside a subfolder, retried and updated credentials without duplicate roots. The host verified slot cleanup. Removed the test APK, reverse forwards and disposable services. The regular Shield installation was unchanged.
+
+The [hardware checklist](docs/platforms.md#android-media-folder-checks) still needs a physical USB drive, the system picker, touch hardware, a physical remote, audible playback and a NAS over the LAN. Network and file support is limited to the [documented subset](docs/providers.md#android-media-folders).
+
 ## Resume here
 
-The next development task falls under [Goal 9 · Local and network media](docs/goals.md#goal-9--local-and-network-media). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
+The next development task falls under [Goal 10 · Metadata and unified library](docs/goals.md#goal-10--metadata-and-unified-library). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Begin Goal 9 with Android local and USB folder selection, persisted access, rescanning, stable file identity and revoked access. Continue with SMB and WebDAV. Keep live debrid checks separate until authorized accounts are available.
+1. Begin Goal 10 with canonical media identifiers and source links. Test matching and manual correction for remakes, ambiguous titles and multiple versions, preserving each source and resume point. Keep live debrid checks separate until authorized accounts are available.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

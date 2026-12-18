@@ -139,3 +139,20 @@ Each library supports 12 personal installations plus up to 12 required origins. 
 For manifests, resource requests and subtitle downloads, Android uses five-second connection and read timeouts and checks elapsed time between reads. It limits each origin to 60 such requests per minute on the device. A failed addon may delay results until timeout. Back cancels the pending selection. A failed manifest update leaves the last working installation intact. Check the last successful request and retry with **Check for updates**.
 
 Redirects, query-based manifest credentials, embedded user info, custom proxy headers, legacy transports, torrent playback, archive extraction, executable extensions, file-hash-only subtitle searches and player or library event reporting are outside this subset. Configure private links on the publisher’s site. Keep credentials out of display names and Dashboard rules. See [the security guide](../SECURITY.md#nuvora-addons).
+
+## Android media folders
+
+Android treats each selected tree or network folder as an independent read-only source. A scan includes subfolders and indexes the following extensions, ignoring case.
+
+- Video containers include MP4, M4V, MOV, MKV, WebM, AVI, TS and M2TS.
+- Audio containers include M4A, MP3, AAC, FLAC, WAV, OGG and Opus.
+
+These extensions determine visibility. The device and Media3 must support the actual streams for playback. No server transcoding, playlist expansion or sidecar import runs during scans. The [device results](platforms.md#android-media-folder-checks) list tested formats.
+
+**Device and USB** use [Android document trees](https://developer.android.com/training/data-storage/shared/documents-files). The system must support folder selection and persistable read access. Android can restrict roots and protected directories. Some providers supply non-seekable streams. Seek and resume require a readable stream at the requested offset. Re-select a folder after permission loss. A different volume or document ID can create a new source.
+
+**SMB** uses [SMBJ](https://github.com/hierynomus/smbj) with SMB2 or SMB3, signing required, NTLM credentials and port 445 by default. Specify a share and optional subfolder. DFS, guest access, SMB1 and Kerberos-only shares are outside this adapter. The scanner skips reparse points. Set up a read-only account on a private network.
+
+**WebDAV** requires a direct HTTPS URL with platform-trusted TLS, anonymous access or HTTP Basic authentication and [Depth 1 PROPFIND](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.1). Each collection must return a UTF-8 207 response with its own entry, direct children, successful resource types and ideally file lengths. The client accepts absolute paths or same-origin HTTPS links. Redirects, embedded credentials, query strings, path traversal, DTDs and responses over 8 MiB fail the scan. Reads use GET. Seeking needs byte ranges with a matching 206 response.
+
+Each scan accepts up to one million entries, 8,192 characters per document ID or relative path and 1,024 per name. Cancellation takes effect between operations. A blocked provider read can delay the next scan. A completed scan replaces the previous listing. Matching document IDs or network paths and reported file sizes keep resume points. Moving, renaming or resizing a file can change its identity. Replacing a file with another of the same size at the same path can retain its position. Select **Play from beginning** to start over. Overlapping roots keep independent positions.

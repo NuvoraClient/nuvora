@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Android Media folders for device storage, USB, signed SMB and HTTPS WebDAV. Both libraries support cancellable scans, browsing, playback and on-device resume after rescans. Update Nuvora Server for local, USB and SMB playback in connected mode. No migration is needed.
+
 - Added Android debrid accounts for Real-Debrid, AllDebrid, Premiumize and TorBox. Both libraries support account checks, subscription details, cloud browsing by priority, HTTPS playback and device resume. Connected playback uses existing server reservations. Production account checks remain open.
 
 - Added Nuvora Addons on Android with encrypted HTTPS installations, priority, catalog filtering, metadata, episode and stream selection, subtitles and local resume. Nuvora Dashboard manages required, allowed and blocked hosts. Connected mode requires Nuvora Server migration 29.

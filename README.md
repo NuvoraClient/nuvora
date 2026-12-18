@@ -22,6 +22,20 @@ Choose **Open local library → Import M3U → Choose file** while signed out. S
 
 No server account is required. Search by title or group, open a card to favorite it, or use **History** to find previously played titles. Choose **On device** to change the theme, import more titles, clear history and resume points, or exit. Reopening the local library restores your data. Quick imports go into **Imported files**.
 
+### Watch media folders on Android
+
+From **Home**, open **On device** or your account name, then **Media folders**. Choose a folder you have permission to read. In connected mode update Nuvora Server first. The Dashboard playback limit applies to these files too.
+
+- **Device or USB folder** opens the Android folder picker. Select a folder and grant access. If the root of a drive is unavailable, try a subfolder. Android must expose the drive through a document provider.
+- **SMB share** accepts a folder address such as `smb://nas.example/Films/Family` and a username and password. You can use `DOMAIN\user`. Connect only on a trusted network to a server that supports signing.
+- **WebDAV** accepts a direct HTTPS collection such as `https://files.example/dav/Films/`. Enter your username and password or leave both blank for public access. Choose **Connect and scan**.
+
+Select **Browse files**, then a folder or file. Choose **Play now**, **Resume** or **Play from beginning**. Back returns to the selected file. The index and resume points stay on this device, separately for each library.
+
+Use **Scan again** after changing the files. Back or Cancel stops a scan. If the drive or share disconnects, reconnect it and retry. A failed scan leaves the previous list available. If Android revokes access, select the same folder again. Use **Update sign-in** for a changed password. **Remove** forgets this folder and its resume points in the current library and leaves the original files intact.
+
+See [supported files and connection limits](docs/providers.md#android-media-folders) and [shared-device precautions](SECURITY.md#media-folders).
+
 ### Watch debrid cloud files on Android
 
 From **Home**, open **On device** or your account name, then **Debrid accounts → Link account**. Use only your own accounts and files you have permission to play.

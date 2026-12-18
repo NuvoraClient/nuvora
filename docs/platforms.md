@@ -89,6 +89,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `folders` | Read grant recovery, cancelled scans, playback, WebDAV disconnect, optional Samba and resume | Both |
 | `debrid` | Link four accounts, play cloud files, pause, reauthorize, resume and browse in priority order | Both |
 | `servers` | Jellyfin, Plex and Emby library access, direct MP4, HLS, resume and revocation with fixtures | Both |
 | `recording` | Live pause, rewind, instant capture, guide scheduling, restart and recorded playback | Both |
@@ -257,3 +258,18 @@ On an idle, authorized Shield with the [hardware setup](#android-tv-hardware-tes
 | TorBox | Fixture plan, combined download list, torrent, Usenet and web download file and link requests | Live account and media links |
 
 For live verification, use a small authorized file in each personal cloud. Compare the plan and expiration, play and resume in both libraries, check a removed file, then revoke access and retry. Never include API keys, private titles or links in the verification record. Physical phone, tablet and remote input and audible output need separate checks.
+
+## Android media folder checks
+
+Run the standard Gradle tests for document grant handling, drive removal, transaction rollback, scope isolation, paging, WebDAV validation and simulated phone, tablet and TV screens. The two optional network tests use disposable loopback servers only. Never use personal account details or a production share.
+
+- For Samba, set `NUVORA_SAMBA_FIXTURE` to the forwarded loopback TCP port. Serve a read-only signed share named `Films` with username `viewer`, password `fixture9` and one synthetic video at `series/clip.mp4`. Use a seekable 45-second H.264 MP4 for the TV test.
+- For WebDAV, serve a read-only collection at `https://127.0.0.1:19443/` with the same test login, Basic authentication and a synthetic file at `Season 1/Été & snow.mp4`. Set `NUVORA_DAV_FIXTURE_CERT` to the public PEM certificate valid for the loopback IP. Only the test client uses that trust anchor.
+
+With both fixtures available, run `./gradlew :app:testDebugUnitTest --rerun --tests '*FolderTest'` in `apps/android`. Samba 4.22.10 and WsgiDAV 4.4.1 passed credential rejection, directory reads and seeking to the final 192 bytes.
+
+From the repository root, run `npm run test:tv -- folders` on an [idle test TV](#android-tv-hardware-test). The isolated APK includes a private document provider with a simulated mount state. It takes an actual persistent read grant from a synthetic picker result. The host supplies an HTTPS WebDAV fixture. Set the optional Samba port above to exercise a real file server as well. The regular APK includes neither the test provider nor the fixture certificate.
+
+On the Android 11 Shield, verify H.264 frames, a seek to 12 seconds, pause, connected reauthorization, rescan, resume, return focus and zero remaining reservations. The document test cancels a held scan, disconnects the test drive and revokes and restores its grant. The WebDAV test drops the connection inside a subfolder. Check that the old index survives and a retry or credential update does not create duplicates.
+
+For physical verification, use a small authorized folder on internal storage and a removable USB drive. Try cancellation in the system picker, restart the device, unplug during scanning, reconnect, revoke access and reselect the same folder. Repeat on a physical phone and tablet. Test a NAS over the LAN, physical remote operation, audible playback, longer scans and other formats separately.
