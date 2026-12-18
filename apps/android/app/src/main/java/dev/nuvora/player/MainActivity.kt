@@ -436,6 +436,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         // Do not restore an issued code on return or accept a late response.
+        playback?.cancelCountdown()
         model.hideCode()
         model.dismissReview()
         super.onPause()

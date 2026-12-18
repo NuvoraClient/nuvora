@@ -263,6 +263,9 @@ internal class Xtream(address: String, private val username: String, private val
         val radioOnly = choice.kind == Catalog.RADIO
         val live = choice.kind == Catalog.LIVE || radioOnly
         val series = choice.kind == Catalog.SEASON
+        // Keep different subscriptions on a shared provider origin independent.
+        val seriesId = if (series) java.security.MessageDigest.getInstance("SHA-256")
+            .digest("$user/${choice.id}".toByteArray()).joinToString("") { "%02x".format(it) } else ""
         val path = if (live) "live" else if (series) "series" else "movie"
         val action = when {
             live -> "get_live_streams&category_id="
@@ -299,7 +302,12 @@ internal class Xtream(address: String, private val username: String, private val
                     val days = item["tv_archive_duration"]?.toIntOrNull()
                     val archive = if (live && !radio && item["tv_archive"] == "1" && days in 1..365 && zone != null)
                         " catchup=\"xc\" catchup-days=\"$days\" nuvora-zone=\"$zone\"" else ""
-                    val tags = if (radio) " radio=\"true\"" else if (live) logoTag(item["stream_icon"]) + archive else ""
+                    val tags = when {
+                        radio -> " radio=\"true\""
+                        live -> logoTag(item["stream_icon"]) + archive
+                        series && episode != null -> " series-id=\"$seriesId\" season=\"${choice.season}\" episode=\"$episode\""
+                        else -> ""
+                    }
                     val meta = "#EXTINF:$duration tvg-id=\"$provider\" group-title=\"$group\"$tags,$name"
                     yield("$meta\n$origin/$path/$user/$secret/$id.$ext\n".toByteArray())
                 }

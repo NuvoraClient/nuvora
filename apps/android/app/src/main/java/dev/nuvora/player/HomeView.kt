@@ -29,7 +29,8 @@ internal fun Design.category(title: Title): String {
         "radio" -> 4
         else -> 0
     }
-    return context.resources.getStringArray(R.array.categories)[index]
+    val category = context.resources.getStringArray(R.array.categories)[index]
+    return if (title.canResume && title.watched) context.getString(R.string.watched_category, category) else category
 }
 
 private fun Design.tile(item: Title, click: () -> Unit): View {
@@ -41,7 +42,8 @@ private fun Design.tile(item: Title, click: () -> Unit): View {
     }
     val tint = context.getColor(swatches[item.id % swatches.size])
     val white = context.getColor(R.color.text)
-    val caption = if (item.canResume && item.seconds > 0) DateUtils.formatElapsedTime(item.seconds.toLong())
+    val caption = if (item.canResume && item.watched) context.getString(R.string.watched)
+        else if (item.canResume && item.seconds > 0) DateUtils.formatElapsedTime(item.seconds.toLong())
         else item.duration?.let { DateUtils.formatElapsedTime(it.toLong()) } ?: item.group.ifBlank { category(item) }
     return column().apply {
         isFocusable = true

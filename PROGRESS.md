@@ -506,11 +506,21 @@ The tests used synthetic H.264 and silent AAC, injected keys and simulated touch
 
 Migration 26 adds per-membership episode order and shared watched status. The server verifies the reviewed episode and adjacency under the playback lock. The 65 repository tests and 49 checks on disposable PostgreSQL 18.7 passed, including disabled sources, order changes, the final episode and revision conflicts between two sessions.
 
+## Goal 2 · TV series and continuous playback
+
+Android now offers [episode navigation and autoplay](README.md#watch-episodes-on-android) in both libraries. Standalone SQLite upgrades to schema 15. Update Nuvora Server to migration 26. Refresh older Xtream season imports or reimport [tagged playlists](docs/providers.md#episode-order). The player uses available episode numbers across enabled seasons and skips only recognized chapter ranges. Autoplay defaults to ten seconds per library or server account on the device. Movies and episodes support manual watched status and completion on playback end.
+
+Passed 65 repository tests, 49 PostgreSQL checks, the Chrome workflow, 186 Android JVM tests, the separate HTTPS contract and the small Xtream benchmark. The debug APK built with zero lint errors and five existing version warnings. Inspected phone, tablet and TV renders. Tested missing and invalid markers, post-credit scenes, cancellation, reset, account isolation and stale selections. The HTTPS fixture used two sessions and synthetic Xtream seasons 2 and 10. A newer position on the next episode survived the switch. The second session read the updated checkpoint. A restart from the wrong playlist and a restart against an outdated revision were rejected separately. A fresh restart cleared progress.
+
+Both phases of `npm run test:tv -- series` passed on the Android 11 Shield using synthetic H.264 MP4 and silent AAC. Injected D-pad input reached the skip buttons from Tracks. Both modes cancelled a countdown, switched manually in both directions, resumed the next episode after countdown expiry, ended the final episode without advancing, and verified completion, manual reset, restart and autoplay off. The connected fixture enforced a single playback slot. Verified removal of the temporary APK and reverse forwarding. The regular installation was unchanged.
+
+Physical phone, tablet and remote input, two physical playback devices, production providers and other chapter formats remain unverified. For follow-up checks use the [device checklist](docs/platforms.md#android-tv-hardware-test).
+
 ## Resume here
 
-The next development task falls under [Goal 2 · TV series and continuous playback](docs/goals.md#goal-2--tv-series-and-continuous-playback). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
+The next development task falls under [Goal 3 · Advanced live TV](docs/goals.md#goal-3--advanced-live-tv). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Start Goal 2 by connecting episode navigation to imported series and season identifiers in standalone and connected libraries. Check the last episode and stale title selections before implementing autoplay.
+1. Start Goal 3 with picture-in-picture for live playback on supported Android devices. Check activity transitions, exit, reservation renewal and revocation before extending to multiview.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

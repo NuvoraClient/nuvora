@@ -61,7 +61,7 @@ data class ImportSummary(val processed: Int, val skipped: Int)
 data class Title(val id: Int, val title: String, val group: String, val kind: String,
                  val seconds: Double, val favorite: Boolean, val duration: Int? = null,
                  val revision: Int? = null, val guide: List<Programme> = emptyList(),
-                 val channelPosition: Int = id, val logo: Bitmap? = null) {
+                 val channelPosition: Int = id, val logo: Bitmap? = null, val watched: Boolean = false) {
     val canResume get() = kind == "vod" || kind == "episode"
     val canRestart get() = canResume && seconds > 0 && revision != null
 }
@@ -77,10 +77,13 @@ data class Shelves(val ongoing: List<Title>, val favorites: List<Title>, val rec
 }
 data class Filter(val kind: String = "", val query: String = "", val after: Int = 0,
                   val playlist: Int? = null)
-data class Position(val seconds: Double, val revision: Int)
-class Stream(val url: String, val position: Position, val playbackId: Int? = null)
+data class Position(val seconds: Double, val revision: Int, val watched: Boolean = false)
+data class Episode(val id: Int, val playlist: Int, val title: String, val season: Int, val episode: Int)
+data class Episodes(val playlist: Int, val previous: Episode?, val next: Episode?)
+data class EpisodeStep(val id: Int, val playlist: Int, val next: Boolean)
+class Stream(val url: String, val position: Position, val playbackId: Int? = null, val episodes: Episodes? = null)
 
-private fun JSONObject.position() = Position(getDouble("seconds"), getInt("revision"))
+private fun JSONObject.position() = Position(getDouble("seconds"), getInt("revision"), optBoolean("watched"))
 private fun JSONObject.member() = Member(
     getString("username"), getString("theme"), !isNull("lockedTheme"), getBoolean("canImport"),
     if (isNull("defaultTheme")) null else getString("defaultTheme"),
@@ -227,6 +230,7 @@ interface LibrarySource {
     fun guideGroups(request: GuideRequest, after: String?): GuidePage<String>
     fun searchGuide(request: GuideRequest, query: String, after: ProgrammeCursor?): GuidePage<ProgrammeHit>
     fun replay(id: Int, request: Replay): Stream
+    fun episode(item: Title, playlist: Int?, from: EpisodeStep? = null): Stream
     fun stream(id: Int, resolve: (String, String) -> String = { _, _ -> throw PortalUnavailable() }): Stream
     fun favorite(id: Int, enabled: Boolean)
     fun save(id: Int, position: Position): Position
@@ -410,7 +414,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
                             show.getString("title"), show.getString("description"), show.optBoolean("hasArtwork"),
                             show.optInt("archiveDays"))
                     }
-                }.orEmpty(), row.optInt("channelPosition", row.getInt("id")), images[row.getInt("id")])
+                }.orEmpty(), row.optInt("channelPosition", row.getInt("id")), images[row.getInt("id")], row.optBoolean("watched"))
         }
     }
 
@@ -680,6 +684,26 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         }
     }
 
+    override fun episode(item: Title, playlist: Int?, from: EpisodeStep?): Stream {
+        val data = JSONObject().put("title", item.title)
+        if (playlist != null) data.put("playlist", playlist)
+        if (from != null) data.put("from", JSONObject().put("id", from.id).put("playlist", from.playlist)
+            .put("direction", if (from.next) "next" else "previous"))
+        val json = call("media/${item.id}/episode-playback", "POST", data)
+        val slot = json.getInt("playbackId")
+        try {
+            val nav = json.getJSONObject("navigation")
+            fun neighbor(key: String) = nav.optJSONObject(key)?.run {
+                Episode(getInt("id"), getInt("playlist"), getString("title"), getInt("season"), getInt("episode"))
+            }
+            return Stream(playbackUrl(json.getString("url")), json.position(), slot,
+                Episodes(nav.getInt("playlist"), neighbor("previous"), neighbor("next")))
+        } catch (e: Exception) {
+            runCatching { releasePlayback(slot) }
+            throw e
+        }
+    }
+
     override fun stream(id: Int, resolve: (String, String) -> String): Stream {
         val json = call("media/$id/playback", "POST")
         val playbackId = json.getInt("playbackId")
@@ -709,5 +733,5 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
 
     override fun save(id: Int, position: Position): Position =
         call("media/$id/progress", "PUT", JSONObject()
-            .put("seconds", position.seconds).put("revision", position.revision)).position()
+            .put("seconds", position.seconds).put("watched", position.watched).put("revision", position.revision)).position()
 }

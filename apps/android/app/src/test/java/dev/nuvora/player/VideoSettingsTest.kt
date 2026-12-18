@@ -100,6 +100,20 @@ class VideoSettingsTest {
         assertEquals(4, chapterPoints(chapterTracks(), 0, C.TIME_UNSET).size)
     }
 
+    @Test fun skipRangesRequireNamedChaptersAndDoNotSkipPostCreditScenes() {
+        assertTrue(skips(emptyList(), 9000).isEmpty())
+        assertTrue(skips(listOf(ChapterPoint(0, "Opening scene"), ChapterPoint(8000, "Intro")), 9000).isEmpty())
+        assertTrue(skips(listOf(ChapterPoint(0, "Intro", 9000)), 9000).isEmpty())
+        assertTrue(skips(listOf(ChapterPoint(5000, "Credits")), C.TIME_UNSET).isEmpty())
+        assertTrue(skips(listOf(ChapterPoint(3000, "Intro", 2000), ChapterPoint(4000, "Credits", 10000)), 9000).isEmpty())
+        val markers = listOf(ChapterPoint(50, "INTRO"), ChapterPoint(3000, "Story"),
+            ChapterPoint(6000, "Closing credits", 7500), ChapterPoint(8000, "Epilogue"))
+        assertEquals(listOf(Skip(R.string.skip_intro, 50, 3000), Skip(R.string.skip_credits, 6000, 7500)),
+            skips(markers, 9000))
+        assertEquals(listOf(Skip(R.string.skip_credits, 8000, 9000)),
+            skips(listOf(ChapterPoint(8000, "End credits")), 9000))
+    }
+
     @Test fun chapterSelectionRechecksCommandAvailabilityAndMetadata() {
         val engine = playbackEngine(context, null, TrackDefaults())
         try {

@@ -15,6 +15,16 @@ class ProgressTest {
         assertEquals(listOf(Position(8.5, 2), Position(0.0, 3)), sent)
     }
 
+    @Test fun shortEpisodesCanFinishAndRestartBeforeTheFirstTimedCheckpoint() {
+        val sent = mutableListOf<Position>()
+        val writer = ProgressWriter(Position(0.0, 0)) { sent.add(it); it.copy(revision = it.revision + 1) }
+        writer.record(0.0, watched = true)
+        writer.record(0.0, watched = true)
+        writer.record(0.0)
+        writer.record(1.0)
+        assertEquals(listOf(Position(0.0, 0, true), Position(0.0, 1), Position(1.0, 2)), sent)
+    }
+
     @Test fun conflictOrLostResponseStopsSubsequentWrites() {
         var attempts = 0
         val writer = ProgressWriter(Position(0.0, 0)) { attempts++; throw ServerError(409) }

@@ -11,7 +11,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.extractor.metadata.Chapter
 
-internal data class ChapterPoint(val position: Long, val title: String)
+internal data class ChapterPoint(val position: Long, val title: String, val end: Long? = null)
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun chapterPoints(tracks: Tracks, periodStart: Long, duration: Long): List<ChapterPoint> {
@@ -25,7 +25,8 @@ internal fun chapterPoints(tracks: Tracks, periodStart: Long, duration: Long): L
                 val time = chapter.startTimeMs + periodStart
                 if (time < 0 || duration != C.TIME_UNSET && time >= duration) continue
                 val title = chapter.title?.value?.take(160)?.trim().orEmpty()
-                if (points[time]?.title.isNullOrEmpty()) points[time] = ChapterPoint(time, title)
+                val end = chapter.endTimeMs.takeUnless { it == C.TIME_UNSET }?.plus(periodStart)
+                if (points[time]?.title.isNullOrEmpty()) points[time] = ChapterPoint(time, title, end)
             }
         }
     }

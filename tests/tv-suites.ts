@@ -1,4 +1,5 @@
 export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
+  series         Episode order, countdown, watched status and intro and credit skips
   controls       Picture, delays, chapters, playback statistics, restart and reset
   seek           Save jump intervals, restart, seek and resume movies and episodes
   speed          Movie and episode speed, pause, reauthorization and reset
@@ -48,6 +49,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
         ...(local ? ["local-track-defaults", "local-tracks"] : []),
         ...(connected ? ["connected-track-defaults", "connected-tracks"] : []),
       ];
+    case "series":
     case "speed":
     case "catalog":
     case "radio":
@@ -69,6 +71,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "local-catalog",
               "local-controls",
               "local-controls-restore",
+              "local-series",
               "local-speed",
               "local-seek-defaults",
               "local-seek",
@@ -85,6 +88,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "connected-catalog",
               "connected-controls",
               "connected-controls-restore",
+              "connected-series",
               "connected-speed",
               "connected-seek-defaults",
               "connected-seek",

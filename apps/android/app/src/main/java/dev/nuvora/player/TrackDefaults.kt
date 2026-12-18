@@ -12,13 +12,15 @@ import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionParameters
 import java.util.Locale
 
+private val autoplaySeconds = listOf(0, 5, 10, 15)
 private val seekSeconds = listOf(5, 10, 15, 20, 30, 60)
 
 // Empty means leave the player's system-aware default alone. Other values are
 // ISO language codes, except for the two explicit subtitle modes.
 internal data class TrackDefaults(
     val audio: String = "", val subtitles: String = "", val appearance: SubtitleAppearance = SubtitleAppearance(),
-    val rewindSeconds: Int = 5, val forwardSeconds: Int = 15, val video: VideoSettings = VideoSettings()
+    val rewindSeconds: Int = 5, val forwardSeconds: Int = 15, val video: VideoSettings = VideoSettings(),
+    val autoplay: Int = 10
 ) {
     companion object {
         const val FORCED = "forced"
@@ -75,7 +77,8 @@ internal class TrackPreferences(context: Context) {
         )
         return TrackDefaults(audio?.takeIf { it in languageCodes }.orEmpty(), text?.takeIf {
             it == TrackDefaults.FORCED || it == TrackDefaults.OFF || it in languageCodes
-        }.orEmpty(), appearance, interval("rewind", defaults.rewindSeconds), interval("forward", defaults.forwardSeconds), video)
+        }.orEmpty(), appearance, interval("rewind", defaults.rewindSeconds), interval("forward", defaults.forwardSeconds), video,
+            prefs.getInt("autoplay:$scope", defaults.autoplay).takeIf { it in autoplaySeconds } ?: defaults.autoplay)
     }
 
     fun save(scope: String, defaults: TrackDefaults) = prefs.edit {
@@ -83,6 +86,7 @@ internal class TrackPreferences(context: Context) {
         putString("text:$scope", defaults.subtitles.ifEmpty { null })
         putString("size:$scope", defaults.appearance.size.takeUnless { it == SubtitleSize.AUTO }?.name)
         putString("style:$scope", defaults.appearance.style.takeUnless { it == SubtitleStyle.AUTO }?.name)
+        putInt("autoplay:$scope", defaults.autoplay)
         putInt("rewind:$scope", defaults.rewindSeconds)
         putInt("forward:$scope", defaults.forwardSeconds)
         putInt("audioDelay:$scope", defaults.video.audioMs)
@@ -197,6 +201,10 @@ internal fun trackDefaultsDialog(
                 stack(rewind)
                 stack(forward)
             }
+            val countdowns = autoplaySeconds.associateWith {
+                if (it == 0) context.getString(R.string.auto_off) else intervals.getValue(it)
+            }
+            stack(picker(R.string.episode_autoplay, countdowns, draft.autoplay) { draft = draft.copy(autoplay = it) })
             stack(actions, 16)
         }
         dialog = present(AlertDialog.Builder(context).setView(content))

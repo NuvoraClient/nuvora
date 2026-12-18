@@ -22,6 +22,8 @@ internal class PlaybackOptions(
     private val info: PlaybackInfo,
     private val video: VideoView?,
     private val timing: VideoTiming,
+    private val episodes: Episodes? = null,
+    private val switchEpisode: (Boolean) -> Unit = {},
     private val save: (VideoSettings) -> Unit
 ) : ComponentDialog(design.context), Player.Listener {
     private val body = design.column()
@@ -154,6 +156,19 @@ internal class PlaybackOptions(
         rows.stack(jump, 0)
         val stats = button(context.getString(R.string.stats_title)) { statistics() }
         rows.stack(stats, 6)
+        fun episode(item: Episode, next: Boolean) {
+            val label = context.getString(if (next) R.string.episode_next else R.string.episode_previous)
+            val number = context.getString(R.string.episode_number, item.season, item.episode)
+            rows.stack(button("$label · $number\n" + item.title) {
+                dismiss()
+                switchEpisode(next)
+            }.apply {
+                maxLines = 3
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, 6)
+        }
+        episodes?.next?.let { episode(it, true) }
+        episodes?.previous?.let { episode(it, false) }
         rows.stack(text(context.getString(R.string.player_options_help), 14))
         adjust(R.string.audio_delay, VideoSettings.audioRange, { it.audioMs }) { old, ms -> old.copy(audioMs = ms) }
         adjust(R.string.subtitle_delay, VideoSettings.subtitleRange, { it.subtitleMs }) { old, ms -> old.copy(subtitleMs = ms) }

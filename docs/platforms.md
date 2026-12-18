@@ -5,7 +5,7 @@
 | Browser | Chrome on Linux decoded synthetic WebM and segmented H.264 HLS, with 375 and 1280 pixel views | Safari, Firefox, real live streams, mobile devices, advanced codec and subtitle matrix |
 | Desktop | Linux CLI played generated WebM headlessly via mpv | Windowed UX, installers, Windows and macOS |
 | Android | Debug APK, lint, Robolectric phone, tablet and TV layouts, HTTPS server test | Phone, tablet, Google TV, other Android TV and Fire TV devices |
-| NVIDIA SHIELD Android TV | Android 11, ADB D-pad, pairing, Keystore, H.264 HLS and MP4 video, silent AAC HLS decoding, MP4 audio switching and timed text, language defaults, styled SRT and WebVTT files, forced Matroska subtitles, MP4 chapter seeking, picture settings, timed frame and caption offsets, playback statistics, pause, resume and activity transitions | Physical remote, system file picker, audible output, panel geometry and live-edge streams |
+| NVIDIA SHIELD Android TV | Android 11, ADB D-pad, pairing, Keystore, H.264 HLS and MP4 video, silent AAC HLS decoding, MP4 audio switching and timed text, language defaults, styled SRT and WebVTT files, forced Matroska subtitles, MP4 chapter seeking, intro and credit skips, episode navigation, autoplay and watched status, picture settings, timed frame and caption offsets, playback statistics, pause, resume and activity transitions | Physical remote, system file picker, audible output, panel geometry and live-edge streams |
 | Apple | SwiftUI and AVPlayer sources plus XcodeGen targets | Xcode builds, signing, iPhone, iPad and Apple TV tests |
 | Server | Linux x86_64 API tests on PGlite and PostgreSQL 18.7 | ARM64, power-loss recovery and representative NAS load |
 
@@ -63,6 +63,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `series` | Episode order, autoplay, watched status, chapter skips and resume | Both |
 | `controls` | Timing, picture, chapter jumps, diagnostics, restart and reset | Both |
 | `seek` | Save rewind and fast-forward intervals, restart, seek while paused, resume, check both bounds and reset | Both |
 | `speed` | Measure movie and episode playback speed, cancel, pause, reauthorize, return from background and reset | Both |
@@ -80,6 +81,10 @@ npm run test:tv -- guide-refresh connected
 | `all` | Full regression including refresh, pairing, playback failure and restart checks | Both |
 
 Append `standalone` or `connected` to limit a run. The older `NUVORA_TV_SUITE=standalone` and `NUVORA_TV_SUITE=connected` settings still select that mode and run its regression checks if no feature is specified. Unset the variable to restore the default help screen. Each run uses a fresh test application.
+
+Run `npm run test:tv -- series` on Android 10 or later. Two synthetic episodes arrive in reverse order. The first includes intro, story and end-credit chapters. The second has no chapters. Check both skip buttons, Cancel focus, manual navigation across seasons, countdown expiry, resume and the final episode. Verify both watched flags, manual reset, restart from a saved point and autoplay off.
+
+On a physical phone, tablet and TV, verify touch and remote focus with large text. Try Back and switching apps during the countdown. Check a provider series with missing episodes, a video with a scene after the credits and another with no usable markers. Use a second signed-in device to change the next episode's position and to replace the playlist during countdown. Check that the player honors the new position or reports a changed selection.
 
 Use `npm run test:tv -- controls` on Android 10 or later for playback options. Each mode uses a synthetic H.264 movie with silent AAC, one timed text cue per second and two MP4 chapters. The test pauses, uses the D-pad to jump to 18 seconds and sets +300 ms audio delay, +1,000 ms subtitle delay, 4∶3, crop and 110% zoom. It compares queued video timestamps with the player clock and checks the corresponding caption after resume. It also checks codec, frame, buffer and transfer readings and Back focus. A second process checks stored settings, opens an episode without chapters, exercises negative delays while playing and resets the picture and delays. The test reads the surface scale. It cannot certify the final image on a panel, audio output latency or lip sync.
 

@@ -876,6 +876,7 @@ private class TitleAdapter(
         }
         (row.getChildAt(1) as TextView).text = listOfNotNull(
             categoriesText.getOrNull(categories.indexOf(item.kind)),
+            if (item.canResume && item.watched) design.context.getString(R.string.watched) else null,
             item.group.takeIf { it.isNotBlank() },
             if (item.canResume && item.seconds > 0) DateUtils.formatElapsedTime(item.seconds.toLong()) else null
         ).joinToString("  ·  ")

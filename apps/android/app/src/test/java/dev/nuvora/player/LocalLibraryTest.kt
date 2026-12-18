@@ -33,6 +33,9 @@ import org.robolectric.annotation.Config
 
 // Rebuild the old table because the test engine predates DROP COLUMN.
 internal fun removeArtwork(db: SQLiteDatabase) {
+    db.execSQL("DROP INDEX episode_sequence")
+    db.execSQL("DROP TRIGGER delete_completion")
+    db.execSQL("DROP TABLE completed")
     rebuildItems(db, keepLogo = true)
     db.execSQL("DROP TRIGGER IF EXISTS delete_programme_artwork")
     db.execSQL("DROP TABLE programme_artwork")
@@ -128,6 +131,54 @@ class LocalLibraryTest {
         repeat(count) {
             appendLine("#EXTINF:30,Movie $it")
             appendLine("https://media.invalid/movie/$it")
+        }
+    }
+
+    @Test fun episodeOrderSurvivesRestartAndRechecksMembershipAndWatchedState() {
+        fun episode(season: Int, number: Int, show: String = "7", host: String = "media") =
+            """#EXTINF:60 series-id="$show" season="$season" episode="$number",Part $number
+                |https://$host.invalid/series/$show/$season/$number.mp4""".trimMargin()
+        val first = listOf(episode(2, 10), episode(2, 3), episode(2, 5, "8"),
+            episode(2, 4, host = "other"), episode(2, -1)).joinToString("\n")
+        val ten = library().use { local ->
+            local.importPlaylist(first.byteInputStream(), {}, {})
+            local.publish(PlaylistTarget("Final"), episode(10, 1).byteInputStream(), {}, {})
+            val items = local.library(Filter("episode")).items
+            assertNull(local.episode(items[4], null).episodes!!.next)
+            val item = items.first()
+            val order = local.episode(item, null).episodes!!
+            assertEquals(items[1].id, order.previous!!.id)
+            assertEquals(10, order.next!!.season)
+            assertEquals(1, order.next.episode)
+            assertEquals(412, assertThrows(ServerError::class.java) {
+                local.episode(item.copy(title = "Stale"), null)
+            }.status)
+            local.save(item.id, Position(3.0, 0))
+            local.save(item.id, Position(0.0, 1, true))
+            item
+        }
+        library().use { local ->
+            val list = local.library(Filter("episode")).items
+            val order = local.episode(list.first(), null).episodes!!
+            val step = EpisodeStep(ten.id, order.playlist, true)
+            val last = list.last()
+            assertTrue(list.first().watched)
+            assertTrue(local.home().ongoing.isEmpty())
+            assertEquals(Position(0.0, 2, true), local.stream(ten.id).position)
+            assertThrows(IllegalStateException::class.java) { local.save(ten.id, Position(7.0, 1)) }
+            assertNull(local.episode(last, order.next!!.playlist, step).episodes!!.next)
+            local.save(ten.id, Position(0.0, 2))
+            assertFalse(local.library(Filter()).items.first().watched)
+            local.importPlaylist(episode(3, 1).byteInputStream(), {}, {})
+            assertEquals(412, assertThrows(ServerError::class.java) {
+                local.episode(last, order.next.playlist, step)
+            }.status)
+            val row = local.playlists().single { it.name == "Final" }
+            local.changePlaylist(row, row.name, false)
+            assertThrows(ServerError::class.java) { local.episode(last, row.id) }
+            local.save(ten.id, Position(0.0, 3, true))
+            local.clearHistory()
+            assertEquals(Position(0.0, 5), local.stream(ten.id).position)
         }
     }
 
@@ -417,7 +468,7 @@ class LocalLibraryTest {
         val moved = listOf(original.last(), original.first(), original[1])
         library().use { local ->
             assertEquals(original, local.playlists())
-            assertEquals(14, local.readableDatabase.version)
+            assertEquals(15, local.readableDatabase.version)
             local.reorderPlaylists(original.map { it.id }, moved.map { it.id })
         }
         library().use { local ->

@@ -290,6 +290,7 @@ class ScreensTest {
             val details = dialog.window!!.decorView as ViewGroup
             assertTrue(details.button("Remove favorite").isEnabled)
             assertTrue(details.button("Play from beginning").isEnabled)
+            assertTrue(details.button("Mark watched").isEnabled)
             assertTrue(details.descendants.filterIsInstance<TextView>().any { it.text == "11:12 of 1:30:00" })
             if (tv) assertTrue(details.button("Resume at 11:12").hasFocus())
             capture(details, if (tv) "details-tv" else "details-phone")
@@ -1361,6 +1362,59 @@ class ScreensTest {
     }
 
     @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun phoneAutoplay() = checkAutoplay("phone")
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvAutoplay() = checkAutoplay("tv")
+
+    @Test @Config(qualifiers="w1024dp-h768dp-land")
+    fun tabletAutoplay() = checkAutoplay("tablet")
+
+    private fun checkAutoplay(layout: String) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val design = Design(activity)
+            val loop = shadowOf(Looper.getMainLooper())
+            val next = Episode(3, 5, "The Crossing", 2, 1)
+            var starts = 0
+            fun show(): EpisodeCountdown {
+                val dialog = EpisodeCountdown(design, next, 10) { starts++ }
+                dialog.show()
+                loop.idle()
+                return dialog
+            }
+            val dialog = show()
+            val panel = dialog.window!!.decorView as ViewGroup
+            if (design.tv) assertTrue(panel.button("Cancel").hasFocus())
+            capture(panel, "autoplay-$layout")
+            loop.idleFor(java.time.Duration.ofSeconds(2))
+            assertTrue(panel.descendants.filterIsInstance<TextView>().any { it.text == "Next episode in 8 s" })
+            panel.button("Cancel").performClick()
+            loop.idleFor(java.time.Duration.ofSeconds(12))
+            assertEquals(0, starts)
+            val now = show()
+            (now.window!!.decorView as ViewGroup).button("Play now").performClick()
+            loop.idleFor(java.time.Duration.ofSeconds(12))
+            assertEquals(1, starts)
+            val back = show()
+            back.onBackPressedDispatcher.onBackPressed()
+            loop.idleFor(java.time.Duration.ofSeconds(12))
+            assertFalse(back.isShowing)
+            assertEquals(1, starts)
+
+            val model = LibraryModel(activity.application)
+            for (kind in listOf("vod", "episode", "live", "radio")) {
+                val title = Title(12, "Shore", "", kind, 0.0, false, revision = 1, watched = true)
+                val details = titleDetails(design, title, model, {})
+                activity.setContentView(details)
+                loop.idle()
+                assertEquals(title.canResume, details.descendants.filterIsInstance<Button>().any { it.text == "Mark unwatched" })
+                assertEquals(title.canResume, design.category(title).endsWith("Watched"))
+            }
+        }
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
     fun phonePlaybackDefaults() = checkDefaults(false)
 
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
@@ -1416,7 +1470,10 @@ class ScreensTest {
             panel().button("Fast forward · 15 seconds").performClick()
             choose("30 seconds")
             if (tv) assertTrue(panel().button("Fast forward · 30 seconds").hasFocus())
-            val expected = TrackDefaults("de", "en", appearance, rewindSeconds = 10, forwardSeconds = 30)
+            panel().button("Autoplay next episode · 10 seconds").performClick()
+            choose("Off")
+            if (tv) assertTrue(panel().button("Autoplay next episode · Off").hasFocus())
+            val expected = TrackDefaults("de", "en", appearance, rewindSeconds = 10, forwardSeconds = 30, autoplay = 0)
             val preview = panel().descendants.filterIsInstance<androidx.media3.ui.SubtitleView>().single()
             assertTrue(preview.isShown)
             assertTrue(preview.contentDescription.contains(activity.getString(R.string.caption_sample)))
@@ -1452,6 +1509,7 @@ class ScreensTest {
             assertTrue(panel().button("Subtitle style · Automatic").isShown)
             assertTrue(panel().button("Rewind · 5 seconds").isShown)
             assertTrue(panel().button("Fast forward · 15 seconds").isShown)
+            assertTrue(panel().button("Autoplay next episode · 10 seconds").isShown)
             assertEquals(expected, stored.read(scope))
             panel().button("Save").performClick()
             main.idle()

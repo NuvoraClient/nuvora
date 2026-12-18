@@ -141,6 +141,7 @@ class TvSmoke : Instrumentation() {
                 val restore = phase.endsWith("-restore")
                 videos(origin, "Playback options", { controls(restore) }, "chapters.mp4")
             }
+            "series" -> series(origin)
             "speed" -> videos(origin, "Playback speed", ::speed)
             "seek-defaults" -> editDefaults(reset = false, seek = true)
             "seek" -> {
@@ -313,6 +314,107 @@ class TvSmoke : Instrumentation() {
         await("returned to $name playlist") { source() != null }
         ui { model.changePlaylist(requireNotNull(source()), null, false) }
         await("$name playlist removed") { model.screen.value is Screen.Playlists && source() == null }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun series(origin: String) {
+        val file = """#EXTINF:45 series-id="test" season="2" episode="1",Finale
+            |$origin/series/episode.mp4
+            |#EXTINF:45 series-id="test" season="1" episode="9",Pilot
+            |$origin/series/first.mp4""".trimMargin()
+        fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == "Series" }
+        fun pilot() = (model.screen.value as? Screen.Library)?.page?.items?.singleOrNull { it.title == "Pilot" }
+        fun playing() = model.screen.value as? Screen.Playing
+        fun panel() = android.view.inspector.WindowInspector.getGlobalWindowViews()
+            .filterIsInstance<ViewGroup>().singleOrNull { it.hasWindowFocus() && it !== root }
+        fun press(label: Int) {
+            await(activity.getString(label)) {
+                root.descendants.filterIsInstance<Button>().any { it.isShown && it.text == activity.getString(label) }
+            }
+            ui { check(root.descendants.filterIsInstance<Button>().single {
+                it.contentDescription == activity.getString(R.string.track_menu)
+            }.requestFocus()) }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            select(label)
+        }
+        fun go(direction: Int) {
+            ui { check(root.descendants.filterIsInstance<Button>().single {
+                it.contentDescription == activity.getString(R.string.player_options)
+            }.requestFocus()) }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("episode navigation") { panel() != null }
+            ui { check(panel()!!.descendants.filterIsInstance<Button>().single {
+                it.text.startsWith(activity.getString(direction))
+            }.requestFocus()) }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+        }
+        ui { model.publishPlaylist(PlaylistTarget("Series"), file = { file.byteInputStream() }) }
+        await("series imported") { source()?.entries == 2 }
+        ui { model.openPlaylist(requireNotNull(source())) }
+        await("pilot available") { pilot() != null }
+        ui { model.play(requireNotNull(pilot())) }
+        frames("pilot video")
+        press(R.string.skip_intro)
+        await("intro skipped") { engine!!.currentPosition in 10000L..15000L }
+        ui { engine!!.seekTo(39000) }
+        press(R.string.skip_credits)
+        await("countdown focuses cancel") {
+            (panel()?.findFocus() as? Button)?.text == activity.getString(android.R.string.cancel)
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("cancelled on the finished episode") {
+            activity.hasWindowFocus() && engine?.playbackState == Player.STATE_ENDED
+        }
+        go(R.string.episode_next)
+        await("finale without skip markers or a successor") {
+            playing()?.title?.title == "Finale" && engine?.isPlaying == true && playing()?.stream?.episodes?.next == null &&
+                root.descendants.filterIsInstance<Button>().none { it.isShown && it.text == "Skip intro" }
+        }
+        ui { engine!!.seekTo(14000) }
+        await("finale positioned") { engine!!.isPlaying && engine!!.currentPosition >= 14000L }
+        go(R.string.episode_previous)
+        await("replaying pilot") { playing()?.title?.title == "Pilot" && engine?.isPlaying == true }
+        ui { engine!!.seekTo(43000) }
+        await("second countdown") { panel()?.descendants?.filterIsInstance<Button>()?.any { it.text == "Play now" } == true }
+        await("autoplay resumed finale") {
+            playing()?.title?.title == "Finale" && engine?.isPlaying == true && engine!!.currentPosition in 14000L..22000L
+        }
+        ui { engine!!.seekTo(44200) }
+        await("final episode ends without countdown") {
+            engine?.playbackState == Player.STATE_ENDED && activity.hasWindowFocus() && panel() == null
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("both episodes watched") {
+            (model.screen.value as? Screen.Library)?.page?.items?.let { it.size == 2 && it.all { item ->
+                item.watched && item.seconds == 0.0
+            } } == true
+        }
+        ui { model.toggleWatched(requireNotNull(pilot())) }
+        await("manual unwatched") { pilot()?.watched == false }
+        val scope = model.scope((model.screen.value as Screen.Library).member)
+        model.trackPreferences.save(scope, TrackDefaults(autoplay = 0))
+        ui { model.play(requireNotNull(pilot())) }
+        frames("autoplay disabled")
+        ui { engine!!.seekTo(15000) }
+        await("episode ready to checkpoint") { engine!!.isPlaying && engine!!.currentPosition >= 15000L }
+        key(KeyEvent.KEYCODE_BACK)
+        await("resume point saved") { (pilot()?.seconds ?: 0.0) >= 15.0 }
+        ui { model.play(requireNotNull(pilot()), restart = true) }
+        frames("episode restarted")
+        ui {
+            check(engine!!.currentPosition < 5000)
+            engine!!.seekTo(44000)
+        }
+        await("ended with a successor available") { engine?.playbackState == Player.STATE_ENDED }
+        SystemClock.sleep(500)
+        ui { check(panel() == null && activity.hasWindowFocus() && playing()?.stream?.episodes?.next != null) }
+        key(KeyEvent.KEYCODE_BACK)
+        await("watched without advancing") { pilot()?.watched == true }
+        model.trackPreferences.save(scope, TrackDefaults())
+        key(KeyEvent.KEYCODE_BACK)
+        await("back to series") { source() != null }
+        ui { model.changePlaylist(requireNotNull(source()), null, false) }
+        await("series removed") { model.screen.value is Screen.Playlists && source() == null }
     }
 
     private fun playVideo(kind: String) {
@@ -1979,6 +2081,7 @@ class TvSmoke : Instrumentation() {
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
                 "local-controls", "connected-controls", "local-controls-restore", "connected-controls-restore",
                 "local-seek-defaults", "connected-seek-defaults", "local-seek", "connected-seek",
+                "local-series", "connected-series",
                 "local-speed", "connected-speed", "local-track-defaults", "connected-track-defaults",
                 "local-tracks", "connected-tracks", "local-radio", "connected-radio",
                 "local-catchup", "connected-catchup",

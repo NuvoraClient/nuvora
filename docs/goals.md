@@ -66,6 +66,8 @@ See the [Android controls](../README.md#adjust-picture-and-timing-on-android), [
 
 **Verify** the last episode, missing markers, cancelled autoplay, intentional restarts and progress after switching devices.
 
+See [episode playback](../README.md#watch-episodes-on-android), [supported identifiers and markers](providers.md#episode-order) and the [verification record](../PROGRESS.md#goal-2--tv-series-and-continuous-playback).
+
 ## Goal 3 · Advanced live TV
 
 - Add picture-in-picture, multiview, a quick channel list and background audio where supported.

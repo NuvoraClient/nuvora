@@ -114,6 +114,21 @@ Open a listing in **TV guide** to see its picture alongside the programme detail
 
 Refresh or reimport your XMLTV guide once to pick up [programme icons](docs/providers.md#xmltv-programme-artwork). Connected libraries need Nuvora Server migration 24. Older servers continue to receive text listings. Android contacts the image host directly when you open details, so use trusted feeds.
 
+### Watch episodes on Android
+
+Update Nuvora Server to migration 26 before using connected episode playback. Standalone libraries upgrade automatically. Refresh older Xtream seasons or reimport playlists with [episode identifiers](docs/providers.md#episode-order). The player follows season and episode numbers across enabled playlists from the same series. If some episodes are missing, it offers the next imported number.
+
+- Open **⋯** during playback to see **Next episode** or **Previous episode** with the number and title. Only available neighbors appear. If the order changes while the player is open, reload the library. Back returns to the original browsing view.
+- When an episode ends, choose **Play now** to continue immediately or **Cancel** or Back to stay on the finished episode. The countdown starts at 10 seconds by default. The last episode and titles without ordering data have no countdown.
+- In **Home → On device** or your account menu, choose **Playback defaults → Autoplay next episode**. Choose **Off**, **5**, **10** or **15 seconds** and save. This preference stays on this device for that library or server account. Reset restores 10 seconds. Manual navigation also works with autoplay off.
+- Select **Skip intro** or **Skip credits** when the button appears on a seekable movie or episode. The player uses [named chapters](docs/providers.md#playback-markers) and preserves separately marked scenes after the credits. A video without recognized markers plays normally.
+
+### Manage watched status and resume
+
+Open movie or episode details and select **Mark watched** or **Mark unwatched**. Both clear the saved position. Finishing the video also marks it watched. Playing a watched title starts a new viewing once playback actually begins. With a saved position, select **Resume** or **Play from beginning**. Switching episodes saves each position separately. The next episode resumes from its own position.
+
+Connected devices use the latest accepted position when opening an episode. A conflicting restart or save asks you to reload. Standalone history and watched status stay on this device. **Clear history** resets both along with resume points.
+
 ### Set rewind and fast-forward intervals on Android
 
 From **Home**, select **On device** or your account name, then **Playback defaults**. Choose **Rewind** and **Fast forward** separately. Each accepts 5, 10, 15, 20, 30 or 60 seconds. Select **Save** to apply the intervals to the next movie or episode. **Reset → Save** restores 5 seconds back and 15 seconds forward along with the other playback defaults.

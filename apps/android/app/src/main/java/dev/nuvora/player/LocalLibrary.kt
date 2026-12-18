@@ -25,7 +25,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 14), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 15), LibrarySource {
     init { setWriteAheadLoggingEnabled(true) }
     override val origin: String? = null
 
@@ -60,6 +60,7 @@ internal class LocalLibrary(
         createLiveHistory(db)
         createArtwork(db)
         createArchives(db)
+        createSeries(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -76,6 +77,18 @@ internal class LocalLibrary(
         if (oldVersion < 12) createLiveHistory(db)
         if (oldVersion < 13) createArtwork(db)
         if (oldVersion < 14) createArchives(db)
+        if (oldVersion < 15) createSeries(db)
+    }
+
+    private fun createSeries(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE playlist_items ADD COLUMN series TEXT")
+        db.execSQL("ALTER TABLE playlist_items ADD COLUMN ordinal INTEGER")
+        db.execSQL("CREATE INDEX episode_sequence ON playlist_items(series,ordinal,media) WHERE series IS NOT NULL")
+        // The existing watched column is visit order, independent of completion.
+        db.execSQL("CREATE TABLE completed(media INTEGER PRIMARY KEY)")
+        db.execSQL("""CREATE TRIGGER delete_completion AFTER DELETE ON media BEGIN
+            DELETE FROM completed WHERE media=old.id;
+        END""")
     }
 
     private fun createArchives(db: SQLiteDatabase) {
@@ -289,9 +302,11 @@ internal class LocalLibrary(
                     val logo = item.logo?.let {
                         Envelope.encrypt(secret, it.toByteArray(), "logo:$playlist:$hash".toByteArray())
                     }
-                    execSQL("INSERT OR REPLACE INTO playlist_items VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    execSQL("INSERT OR REPLACE INTO playlist_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                         arrayOf<Any?>(playlist, id, item.title, item.kind, item.group, item.provider,
-                            item.duration, logo, item.archiveDays, item.archiveZone))
+                            item.duration, logo, item.archiveDays, item.archiveZone,
+                            item.series?.let { Base64.encodeToString(digest.digest(it.toByteArray()), Base64.NO_WRAP) },
+                            item.ordinal))
                 }
                 if (lastId != previous) execSQL("UPDATE media_sequence SET last_id=?", arrayOf(lastId))
                 checkActive()
@@ -694,7 +709,7 @@ internal class LocalLibrary(
         var cursor = 0
         val slot = if (order == CHANNEL_POSITION) CHANNEL_POSITION else "id"
         val logo = "CASE WHEN kind='live' THEN (SELECT pixels FROM channel_logos WHERE media=id) END"
-        val sql = "SELECT $FIELDS,$slot,$logo FROM ${mediaSource(scoped, liveHistory)} WHERE visible=1 AND ${shownChannels()} AND $where ORDER BY $order LIMIT ${limit + 1}"
+        val sql = "SELECT $FIELDS,$slot,$logo,id IN (SELECT media FROM completed) FROM ${mediaSource(scoped, liveHistory)} WHERE visible=1 AND ${shownChannels()} AND $where ORDER BY $order LIMIT ${limit + 1}"
         readableDatabase.rawQuery(sql, args).use { rows ->
             while (rows.moveToNext()) {
                 if (items.size == limit) return Page(items, cursor)
@@ -702,7 +717,7 @@ internal class LocalLibrary(
                     rows.getDouble(4), rows.getInt(5) == 1, if (rows.isNull(6)) null else rows.getInt(6),
                     rows.getInt(7), if (rows.getString(3) == "live")
                         guide(rows.getInt(0), if (scoped) args.first() else null, now, window) else emptyList(),
-                    rows.getInt(9), if (rows.isNull(10)) null else logoBitmap(rows.getBlob(10))))
+                    rows.getInt(9), if (rows.isNull(10)) null else logoBitmap(rows.getBlob(10)), rows.getInt(11) == 1))
                 cursor = if (order == "watched DESC") rows.getInt(8) else rows.getInt(9)
             }
         }
@@ -942,12 +957,51 @@ internal class LocalLibrary(
         return query(clauses.joinToString(" AND "), order, 50, args.toTypedArray(), filter.playlist != null, liveHistory = liveHistory)
     }
 
+    private data class Anchor(val playlist: Int, val title: String, val series: String?, val ordinal: Int)
+
+    private fun SQLiteDatabase.anchor(id: Int, playlist: Int?): Anchor {
+        val scope = if (playlist == null) "" else "AND p.id=?"
+        val sql = """SELECT i.kind,i.playlist,i.title,i.series,i.ordinal FROM playlist_items i
+            JOIN playlists p ON p.id=i.playlist WHERE i.media=? AND p.enabled=1 $scope
+            ORDER BY p.quick DESC,p.id LIMIT 1"""
+        return rawQuery(sql, listOfNotNull(id.toString(), playlist?.toString()).toTypedArray()).use {
+            if (!it.moveToFirst() || it.getString(0) != "episode") throw ServerError(412)
+            Anchor(it.getInt(1), it.getString(2), it.getString(3), it.getInt(4))
+        }
+    }
+
+    private fun SQLiteDatabase.adjacent(anchor: Anchor, id: Int, next: Boolean): Episode? {
+        val series = anchor.series ?: return null
+        val order = if (next) "ASC" else "DESC"
+        val compare = if (next) ">" else "<"
+        val sql = """SELECT i.media,i.playlist,i.title,i.ordinal FROM playlist_items i
+            JOIN playlists p ON p.id=i.playlist WHERE i.series=? AND i.ordinal $compare ?
+            AND i.media<>? AND i.kind='episode' AND p.enabled=1
+            ORDER BY i.ordinal $order,i.media,p.quick DESC,p.id LIMIT 1"""
+        return rawQuery(sql, arrayOf(series, anchor.ordinal.toString(), id.toString())).use {
+            if (!it.moveToFirst()) null else
+                Episode(it.getInt(0), it.getInt(1), it.getString(2), it.getInt(3) / 100000, it.getInt(3) % 100000)
+        }
+    }
+
+    override fun episode(item: Title, playlist: Int?, from: EpisodeStep?): Stream = writableDatabase.transaction {
+        val current = anchor(item.id, playlist)
+        if (current.title != item.title) throw ServerError(412)
+        if (from != null) {
+            val target = adjacent(anchor(from.id, from.playlist), from.id, from.next)
+            if (target?.id != item.id || target.playlist != current.playlist) throw ServerError(412)
+        }
+        val stream = stream(item.id)
+        Stream(stream.url, stream.position, episodes = Episodes(current.playlist,
+            adjacent(current, item.id, false), adjacent(current, item.id, true)))
+    }
+
     override fun stream(id: Int, resolve: (String, String) -> String): Stream {
-        val sql = "SELECT address,fingerprint,seconds,revision FROM media WHERE id=? AND visible=1"
+        val sql = "SELECT address,fingerprint,seconds,revision,id IN (SELECT media FROM completed) FROM media WHERE id=? AND visible=1"
         val (address, position) = readableDatabase.rawQuery(sql, arrayOf(id.toString())).use {
             check(it.moveToFirst())
             val bytes = Envelope.decrypt(key, it.getBlob(0), it.getString(1).toByteArray())
-            String(bytes, Charsets.UTF_8) to Position(it.getDouble(2), it.getInt(3))
+            String(bytes, Charsets.UTF_8) to Position(it.getDouble(2), it.getInt(3), it.getInt(4) == 1)
         }
         if (!portalReference.matches(address)) return Stream(playbackUrl(address), position)
         val handle = readableDatabase.rawQuery("""SELECT p.handle FROM playlists p JOIN playlist_items i
@@ -967,7 +1021,8 @@ internal class LocalLibrary(
         writableDatabase.transaction {
             execSQL("DELETE FROM live_history")
             execSQL("""UPDATE media SET watched=0,seconds=0,revision=revision+1
-                WHERE watched>0 OR seconds>0""")
+                WHERE watched>0 OR seconds>0 OR id IN (SELECT media FROM completed)""")
+            execSQL("DELETE FROM completed")
         }
     }
 
@@ -995,9 +1050,17 @@ internal class LocalLibrary(
             put("seconds", next.seconds)
             put("revision", next.revision)
         }
-        val updated = writableDatabase.update("media", changes,
-            "id=? AND revision=? AND kind IN ('vod','episode')", arrayOf(id.toString(), position.revision.toString()))
-        check(updated == 1)
+        require(!next.watched || next.seconds == 0.0)
+        writableDatabase.transaction {
+            val updated = update("media", changes,
+                """id=? AND revision=? AND visible=1 AND EXISTS(
+                    SELECT 1 FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+                    WHERE i.media=media.id AND i.kind IN ('vod','episode') AND p.enabled=1)""",
+                arrayOf(id.toString(), position.revision.toString()))
+            check(updated == 1)
+            if (next.watched) execSQL("INSERT OR IGNORE INTO completed VALUES(?)", arrayOf(id))
+            else delete("completed", "media=?", arrayOf(id.toString()))
+        }
         return next
     }
 }

@@ -142,6 +142,14 @@ Migration 12 adds a nullable runtime for movies and episodes. M3U imports take w
 
 Android compares the progress revision shown in title details with the one returned by the playback reservation. A mismatch releases the slot and requests a refresh. **Play from beginning** starts at zero locally. The first playing event submits zero using the reserved revision. A failed prepare preserves the resume point, and concurrent writes remain subject to the server revision check.
 
+## Episode selection and completion
+
+Server migration 26 and Android SQLite schema 15 store indexed episode coordinates per playlist membership. An origin and series identifier determine the series key. The server also includes the owner in the digest. SQLite packs the bounded coordinates into `season * 100000 + episode`. Each start reads at most one neighboring record in each direction across enabled memberships. Ties use media ID, quick imports and playlist ID. A separate episode start request checks the selected title, source and, during a switch, adjacency under the account lock or SQLite transaction. Starting a neighbor uses its latest progress. The previous reservation is released first.
+
+Completion and position change atomically under one media revision. SQLite stores completed IDs separately from the existing visit order. The server uses a boolean on the shared media row. Marking watched or unwatched clears the resume point. The first successful playback after a restart or rewatch clears the old state. A [Media3 end event](https://developer.android.com/media/media3/exoplayer/listening-to-player-events) following actual playback records completion even before the first timed checkpoint.
+
+Android keeps the countdown in the current player's window, with a monotonic deadline and the device's accessibility timeout. Dismissal, replay and activity pause cancel it. A stopped activity returns to browsing after completion. Chapter skips use the same timeline as chapter navigation and recheck the active range and seek command on selection. No provider lookup or timing estimates run during playback.
+
 ## Standalone Android library
 
 Choose the local source explicitly on the welcome screen. The shared library interface exposes browsing, theme, import and playback. Only Connect handles server sessions, devices and player reservations. Picker results belong to the originating source. Exiting resets navigation and closes SQLite after queued IO. No account data is copied between modes.

@@ -50,7 +50,7 @@ class ChannelLogoTest {
             db.writableDatabase.version = 10
         }
         library().use { db ->
-            assertEquals(14, db.readableDatabase.version)
+            assertEquals(15, db.readableDatabase.version)
             val row = db.playlists().single()
             assertNull(db.channelLogo(1, null).provider)
             db.publish(PlaylistTarget(row.name, row), station(link), {}, {})

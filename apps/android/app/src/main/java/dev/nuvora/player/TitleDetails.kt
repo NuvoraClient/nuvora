@@ -117,6 +117,13 @@ internal fun titleDetails(
                 chooseSubtitle(item)
             })
         }
+        if (item.canResume && item.revision != null) {
+            val label = if (item.watched) R.string.mark_unwatched else R.string.mark_watched
+            stack(button(context.getString(label)) {
+                close()
+                model.toggleWatched(item)
+            })
+        }
         if (editGuide) stack(button(context.getString(R.string.edit_channel_guide)) {
             close()
             model.editChannelGuide(item)

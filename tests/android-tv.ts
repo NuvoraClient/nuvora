@@ -248,6 +248,7 @@ try {
         phase.endsWith("-tracks") ||
         phase.endsWith("-speed") ||
         phase.endsWith("-seek") ||
+        phase.endsWith("-series") ||
         phase.includes("-controls"),
     )
   ) {
@@ -303,30 +304,20 @@ try {
       "+faststart",
       join(web, "tracks.mp4"),
     ]);
-    if (phases.some((phase) => phase.includes("-controls"))) {
-      const chapters = join(dir, "chapters.txt");
-      await writeFile(
-        chapters,
-        `;FFMETADATA1
-[CHAPTER]
-TIMEBASE=1/1000
-START=0
-END=18000
-title=Opening
-[CHAPTER]
-TIMEBASE=1/1000
-START=18000
-END=45000
-title=Second act
-`,
+    async function chapterVideo(name: string, markers: [number, number, string][]) {
+      const file = join(dir, `${name}.txt`);
+      const metadata = markers.map(
+        ([start, end, title]) =>
+          `[CHAPTER]\nTIMEBASE=1/1000\nSTART=${start}\nEND=${end}\ntitle=${title}\n`,
       );
+      await writeFile(file, `;FFMETADATA1\n${metadata.join("")}`);
       execFileSync("ffmpeg", [
         "-loglevel",
         "error",
         "-i",
         join(web, "tracks.mp4"),
         "-i",
-        chapters,
+        file,
         "-map",
         "0",
         "-map_chapters",
@@ -335,7 +326,20 @@ title=Second act
         "copy",
         "-movflags",
         "+faststart",
-        join(web, "chapters.mp4"),
+        join(web, `${name}.mp4`),
+      ]);
+    }
+    if (phases.some((phase) => phase.includes("-controls"))) {
+      await chapterVideo("chapters", [
+        [0, 18000, "Opening"],
+        [18000, 45000, "Second act"],
+      ]);
+    }
+    if (phases.some((phase) => phase.endsWith("-series"))) {
+      await chapterVideo("episode", [
+        [0, 10000, "Intro"],
+        [10000, 38000, "Story"],
+        [38000, 45000, "End credits"],
       ]);
     }
     // Matroska preserves both subtitle dispositions. The normal track is the
@@ -461,6 +465,7 @@ title=Second act
         }
         return;
       }
+      if (req.url === "/series/first.mp4") req.url = "/episode.mp4";
       if (req.url === "/series/episode.mp4") req.url = "/tracks.mp4";
       if (req.url === "/movie/test%20user/sample%2Bpass%26key/42.mp4") req.url = "/movie.mp4";
       if (req.url?.startsWith("/api/")) apiRequests++;

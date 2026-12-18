@@ -103,6 +103,7 @@ sealed interface Screen {
                   var tracks: TrackSelectionParameters? = null) : Screen {
         internal var subtitle: ExternalSubtitle? = null
         internal var speed = 1f
+        internal var finished = false
     }
 }
 
@@ -112,10 +113,12 @@ class ProgressWriter(initial: Position, private val send: (Position) -> Position
     private var saved = initial
     private var stopped = false
 
-    fun record(seconds: Double) {
-        if (stopped || !seconds.isFinite() || seconds < 0 || seconds == saved.seconds) return
+    fun record(seconds: Double, watched: Boolean = false) {
+        if (stopped || !seconds.isFinite() || seconds < 0) return
+        val change = saved.copy(seconds = seconds, watched = watched)
+        if (change == saved) return
         try {
-            saved = send(saved.copy(seconds = seconds))
+            saved = send(change)
         } catch (e: Exception) {
             stopped = true
             throw e
@@ -1405,6 +1408,12 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun favorite(item: Title) = update { it.favorite(item.id, !item.favorite) }
+    fun toggleWatched(item: Title) {
+        val revision = item.revision ?: return
+        if (!item.canResume) return
+        update { it.save(item.id, Position(0.0, revision, !item.watched)) }
+    }
+
     fun theme(value: String?, device: Boolean) = update { it.setTheme(value, device) }
 
     private fun update(change: (LibrarySource) -> Unit) {
@@ -1664,7 +1673,8 @@ class LibraryModel @JvmOverloads constructor(
     // Cancellation can arrive after the server granted a slot but before dispatch
     // back to Main. Finish releasing that slot before another start can run.
     private suspend fun openStream(api: LibrarySource, item: Title,
-                                   scope: GuideRequest?, replay: Replay?): Pair<Stream, Title>? = opening.withLock {
+                                   scope: GuideRequest?, replay: Replay?,
+                                   playlist: Int?, from: EpisodeStep?): Pair<Stream, Title>? = opening.withLock {
         var acquired: Stream? = null
         try {
             withContext(io) {
@@ -1677,6 +1687,12 @@ class LibraryModel @JvmOverloads constructor(
                     val stream = api.replay(selected.id, replay)
                     acquired = stream
                     return@withContext stream to selected.copy(kind = "replay", title = replay.show.title)
+                }
+                if (selected.kind == "episode") {
+                    val stream = api.episode(selected, playlist, from)
+                    acquired = stream
+                    return@withContext stream to selected.copy(seconds = stream.position.seconds,
+                        revision = stream.position.revision, watched = stream.position.watched)
                 }
                 api.stream(selected.id) { handle, reference ->
                     val storage = links(api, api.me())
@@ -1730,12 +1746,22 @@ class LibraryModel @JvmOverloads constructor(
         start(playing.title ?: return, false, playing.replay, resume = playing)
     }
 
+    internal fun switchEpisode(playing: Screen.Playing, next: Boolean) {
+        if (state.value !== playing || playing.title?.kind != "episode") return
+        val order = playing.stream.episodes ?: return
+        val target = (if (next) order.next else order.previous) ?: return
+        val item = Title(target.id, target.title, "", "episode", 0.0, false)
+        start(item, false, episodePlaylist = target.playlist, from = EpisodeStep(playing.title.id, order.playlist, next))
+    }
+
     fun play(item: Title, restart: Boolean = false) {
         if (item.kind != "replay") start(item, restart)
     }
 
     private fun start(item: Title, restart: Boolean, replay: Replay? = null,
-                      resume: Screen.Playing? = null, document: (() -> InputStream?)? = null) {
+                      resume: Screen.Playing? = null, document: (() -> InputStream?)? = null,
+                      episodePlaylist: Int? = resume?.stream?.episodes?.playlist ?: scopedList?.id,
+                      from: EpisodeStep? = null) {
         if (restart && !item.canRestart) return
         val api = source ?: return
         cancelChannelLookup()
@@ -1757,9 +1783,11 @@ class LibraryModel @JvmOverloads constructor(
             val scope = if (item.kind == "live" || replay != null)
                 position?.request?.copy(start = System.currentTimeMillis() / 1000) else null
             val opened = try {
-                openStream(api, item, scope, replay)
+                openStream(api, item, scope, replay, episodePlaylist, from)
             } catch (e: ServerError) {
                 when {
+                    item.kind == "episode" && (e.status == 412 || e.status == 404) ->
+                        return@runAction Screen.Problem(R.string.episode_changed)
                     scope != null && e.status == 404 -> null
                     e.status == 409 && pending is Screen.Tuning ->
                         return@runAction pending.copy(error = R.string.playback_limit)
@@ -1810,11 +1838,11 @@ class LibraryModel @JvmOverloads constructor(
         }
     }
 
-    fun checkpoint(milliseconds: Long) {
+    fun checkpoint(milliseconds: Long, watched: Boolean = false) {
         val writer = progress ?: return
         viewModelScope.launch {
             try {
-                withContext(io) { writer.record(milliseconds / 1000.0) }
+                withContext(io) { writer.record(milliseconds / 1000.0, watched) }
             } catch (e: Exception) {
                 if (progress === writer) handle(e)
             }
@@ -1824,7 +1852,7 @@ class LibraryModel @JvmOverloads constructor(
     fun resume() {
         if (picker != null || subtitlePicker != null) return
         when (val visible = state.value) {
-            is Screen.Playing -> reopen(visible)
+            is Screen.Playing -> if (visible.finished) reload() else reopen(visible)
             is Screen.Library, is Screen.Home, is Screen.Timeline -> reload()
             is Screen.Devices -> devices()
             is Screen.Playlists -> playlists()

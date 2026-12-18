@@ -17,6 +17,7 @@ test("TV checks require an explicit selection and reject invalid combinations", 
 });
 
 test("focused TV checks skip unrelated setup, playback and restart phases", () => {
+  assert.deepEqual(tvPhases(["series"]), ["local-series", "connected-series"]);
   assert.deepEqual(tvPhases(["controls"]), [
     "local-controls",
     "local-controls-restore",
@@ -69,6 +70,7 @@ test("explicit regression runs preserve playback checkpoint dependencies in each
     "local-catalog",
     "local-controls",
     "local-controls-restore",
+    "local-series",
     "local-speed",
     "local-seek-defaults",
     "local-seek",
@@ -83,6 +85,7 @@ test("explicit regression runs preserve playback checkpoint dependencies in each
     "connected-catalog",
     "connected-controls",
     "connected-controls-restore",
+    "connected-series",
     "connected-speed",
     "connected-seek-defaults",
     "connected-seek",

@@ -27,6 +27,12 @@ https://media.example/series/71.mp4
 
 Use a stable series ID of 1–128 ASCII letters, digits, dots, underscores or hyphens. Season accepts 1–4 decimal digits and episode accepts 1–5. Zero is allowed. Ordering is numeric across enabled playlists with the same stream origin and series ID. A duplicate number counts as one slot. Missing or malformed identifiers leave the entry playable without inferring order from its name.
 
+Android generates the three attributes for Xtream seasons from the subscription username and series ID (hashed together), the selected season and the provider’s `episode_num`. Refresh existing imports to add them. A changed stream URL still creates a separate media record.
+
+## Playback markers
+
+The Android player reads visible Media3 chapters. It recognizes the English chapter titles `Intro`, `Opening credits`, `Opening titles`, `Credits`, `End credits` and `Closing credits`, ignoring letter case. Use the chapter end or a following chapter start to delimit each section. Final credits may end at the known media duration. An intro never skips to the end of the video. Ambiguous names, hidden markers and unusable ranges do not generate buttons.
+
 ## Xtream radio
 
 The Android adapter recognizes [`stream_type: radio_streams` in `get_live_streams`](https://github.com/Dispatcharr/Dispatcharr/releases). It also accepts `stream_type` set to `radio` or an explicit `is_radio` or `radio` flag set to `1` or `true`. Channel and group names alone never establish the type. The Radio browser needs an unfiltered live catalog and matching numeric category IDs in `get_live_categories`. Missing markers or unmatched categories can leave it empty.

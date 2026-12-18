@@ -25,7 +25,7 @@ internal fun playbackEngine(context: Context, title: Title?, defaults: TrackDefa
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class Playback(
-    design: Design,
+    private val design: Design,
     private val state: Screen.Playing,
     private val model: LibraryModel,
     private val status: (Int?) -> Unit,
@@ -40,15 +40,31 @@ internal class Playback(
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
         RadioView(design, state.title, engine) { model.reopen(state) }
     } else VideoView(design.context, !design.tv && state.title?.canResume == true).also { it.player = engine }
+    private val skip = if (view is VideoView && state.title?.canResume == true)
+        ChapterSkip(design, engine, view) else null
+    private var countdown: EpisodeCountdown? = null
+    fun cancelCountdown() {
+        countdown?.dismiss()
+        countdown = null
+    }
+
+    private fun switchEpisode(next: Boolean) {
+        if (model.screen.value !== state) return
+        // Queue the old position and release before opening under a one-player limit.
+        save()
+        model.switchEpisode(state, next)
+    }
+
     private val options = lazy {
-        PlaybackOptions(design, engine, info, view as? VideoView, timing) { model.saveVideoSettings(state, it) }
+        PlaybackOptions(design, engine, info, view as? VideoView, timing,
+            state.stream.episodes, ::switchEpisode) { model.saveVideoSettings(state, it) }
     }
     fun showOptions() = options.value.show()
     val speed = PlaybackSpeed.forTitle(design, engine, state)
     private val tracks = lazy { TrackDialog(design, engine) }
     fun showTracks() = tracks.value.show()
 
-    private var pendingRestart = state.restart
+    private var pendingRestart = state.restart || state.title?.canResume == true && state.stream.position.watched
     private var ready = false
     private var recorded = false
     private var ended = false
@@ -116,7 +132,7 @@ internal class Playback(
     }
 
     private fun save() {
-        if (!ready || pendingRestart || ended || reservation?.closed == true) return
+        if (!ready || pendingRestart || ended || reservation?.closed == true || model.screen.value !== state) return
         if (state.replay != null) state.replayPosition = engine.currentPosition
         else if (state.title == null) model.localPosition = engine.currentPosition
         else if (state.title.canResume) model.checkpoint(engine.currentPosition)
@@ -151,6 +167,8 @@ internal class Playback(
                 model.checkpoint(0)
             }
             ended = false
+            state.finished = false
+            cancelCountdown()
             view.postDelayed(ticker, 5000)
         } else if (engine.playbackState != Player.STATE_ENDED) save()
     }
@@ -166,16 +184,28 @@ internal class Playback(
             Player.STATE_BUFFERING -> status(R.string.loading)
             Player.STATE_READY -> { ready = true; status(null) }
             Player.STATE_ENDED -> {
+                if (ended || model.screen.value !== state) return
                 ended = true
                 if (!recorded) model.liveFailed(state)
-                if (pendingRestart) return
+                if (!recorded || pendingRestart) return
                 if (state.title == null) model.localPosition = 0
-                else if (state.title.canResume) model.checkpoint(0)
+                else if (state.title.canResume) {
+                    state.finished = true
+                    model.checkpoint(0, watched = true)
+                    val target = state.stream.episodes?.next
+                    if (target != null && defaults.autoplay > 0 && view.hasWindowFocus()) {
+                        countdown = EpisodeCountdown(design, target, defaults.autoplay) {
+                            if (ended && engine.playbackState == Player.STATE_ENDED) switchEpisode(true)
+                        }.also { it.show() }
+                    }
+                }
             }
         }
     }
 
     fun release() {
+        cancelCountdown()
+        skip?.release()
         if (options.isInitialized()) options.value.dismiss()
         engine.removeAnalyticsListener(info)
         speed?.release()

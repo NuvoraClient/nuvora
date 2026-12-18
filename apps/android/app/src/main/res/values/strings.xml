@@ -195,7 +195,7 @@
     <string name="local_device">On device</string>
     <string name="exit_local">Exit library</string>
     <string name="clear_history">Clear history</string>
-    <string name="clear_history_prompt">Clear watch history and resume points on this device? Your local titles and favorites will stay.</string>
+    <string name="clear_history_prompt">Clear watch history, watched status and resume points on this device? Your local titles and favorites will stay.</string>
     <string name="live_history">Recent channels</string>
     <string name="live_history_empty">No recent channels to show. Play a live channel to see it here.</string>
     <string name="clear_live_history">Clear live history</string>
@@ -489,4 +489,17 @@
     <string name="replay">Replay programme</string>
     <string name="replay_label">Replay · %1$s</string>
     <string name="replay_unavailable">Replay unavailable. Check the programme or try again later.</string>
+    <string name="watched">Watched</string>
+    <string name="watched_category">%1$s · Watched</string>
+    <string name="mark_watched">Mark watched</string>
+    <string name="mark_unwatched">Mark unwatched</string>
+    <string name="episode_autoplay">Autoplay next episode</string>
+    <string name="episode_changed">The episode or its order changed. Reload the library and choose again.</string>
+    <string name="episode_previous">Previous episode</string>
+    <string name="episode_next">Next episode</string>
+    <string name="episode_number">S%1$d · E%2$d</string>
+    <string name="episode_countdown">Next episode in %1$d s</string>
+    <string name="play_now">Play now</string>
+    <string name="skip_intro">Skip intro</string>
+    <string name="skip_credits">Skip credits</string>
 </resources>

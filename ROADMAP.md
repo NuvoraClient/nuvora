@@ -66,3 +66,5 @@ Android playback defaults now include independent rewind and fast-forward interv
 [Goal 1](docs/goals.md#goal-1--advanced-playback-controls) now includes double-tap seeking for movies and episodes, independent audio and subtitle timing, aspect ratio, crop, zoom, chapter jumps and playback diagnostics. The focused Shield suites exercise both modes with synthetic media. Physical phone and tablet input, final display geometry, audible sync and broader format coverage remain open. Other Phase 7 goals remain separate.
 
 [Goal 2](docs/goals.md#goal-2--tv-series-and-continuous-playback) spans Phases 3, 6 and 7. Server migration 26 supports ordered episode playback and revision-checked watched status.
+
+Android now navigates imported episodes, resumes across seasons and offers cancellable autoplay in both libraries. Movies and episodes support watched status, restart and intro and credit skips from named chapters. The focused Shield suite and two-session HTTPS checks passed. Physical touch devices, real provider identifiers and broader chapter formats need verification. Rich series pages remain in Goal 11.
