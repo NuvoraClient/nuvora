@@ -21,7 +21,7 @@ export async function episodes(
   async function anchor(media: number, playlist?: number) {
     const [item] = await q<Anchor>(
       `SELECT i.playlist,i.series,i.season,i.episode,i.title,i.kind
-       FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+       FROM active_items i JOIN playlists p ON p.id=i.playlist
        WHERE i.media=$1 AND p.owner=$2 AND p.enabled AND ($3::integer IS NULL OR p.id=$3)
        ORDER BY p.quick DESC,p.id LIMIT 1`,
       [media, owner, playlist ?? null],
@@ -34,7 +34,7 @@ export async function episodes(
     if (!item.series) return null;
     const order = next ? "ASC" : "DESC";
     const [target] = await q<{ id: number; playlist: number; title: string }>(
-      `SELECT i.media AS id,i.playlist,i.title,i.season,i.episode FROM playlist_items i
+      `SELECT i.media AS id,i.playlist,i.title,i.season,i.episode FROM active_items i
        JOIN playlists p ON p.id=i.playlist
        WHERE i.series=$1 AND (i.season,i.episode) ${next ? ">" : "<"} ($2,$3)
        AND i.media<>$4 AND p.owner=$5 AND p.enabled AND i.kind='episode'

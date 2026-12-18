@@ -105,6 +105,27 @@ export async function* parsePlaylist(
     const logo = link ? directAddress(link) : undefined;
     const artwork =
       logo?.protocol === "https:" && !logo.hash && logo.port !== "0" ? { logo: logo.href } : {};
+    const key = info?.attributes.get("nuvora-category");
+    const identity = key && /^[0-9]{1,18}$/.test(key) ? { categoryId: key } : {};
+    if (
+      !portal &&
+      /^nuvora-show:[0-9]{1,18}$/.test(line) &&
+      info?.title &&
+      !invalid &&
+      !category.includes("\0")
+    ) {
+      yield {
+        url: line,
+        showRef: line.slice(12),
+        title: info.title.slice(0, 512).toWellFormed(),
+        group: category.slice(0, 256).toWellFormed(),
+        providerId: "",
+        kind: "episode",
+        ...identity,
+        ...artwork,
+      };
+      continue;
+    }
     if (portal) {
       const providerId = info?.attributes.get("tvg-id");
       if (
@@ -118,6 +139,7 @@ export async function* parsePlaylist(
         throw new PlaylistError("Invalid portal channel");
       yield {
         title: info.title.slice(0, 512).toWellFormed(),
+        ...identity,
         group: category.slice(0, 256).toWellFormed(),
         kind: "live",
         providerId: providerId.slice(0, 256).toWellFormed(),
@@ -153,10 +175,12 @@ export async function* parsePlaylist(
         ? { duration }
         : {}),
       title: (info?.title || url.hostname).slice(0, 512).toWellFormed(),
+      ...identity,
       group: category.slice(0, 256).toWellFormed(),
       kind,
       providerId: info?.attributes.get("tvg-id")?.slice(0, 256).toWellFormed() ?? "",
-      ...(kind === "live" ? { ...artwork, ...archive(url, info?.attributes) } : {}),
+      ...artwork,
+      ...(kind === "live" ? { ...archive(url, info?.attributes) } : {}),
       ...(/^[1-9]\d{0,5}$/.test(connections) ? { connections: Number(connections) } : {}),
       ...(kind === "live" &&
       url.protocol === "https:" &&

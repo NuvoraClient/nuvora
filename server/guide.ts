@@ -155,7 +155,7 @@ export async function guideSettings(
   const [settings] = await db.query(
     `
     SELECT p.revision,i.provider,s.channel,coalesce(s.minutes,0) AS minutes
-    FROM playlists p JOIN playlist_items i ON i.playlist=p.id
+    FROM playlists p JOIN active_items i ON i.playlist=p.id
     LEFT JOIN guide_settings s ON s.playlist=i.playlist AND s.media=i.media
     WHERE p.id=$1 AND p.owner=$2 AND p.enabled AND i.media=$3 AND i.kind='live'`,
     [target.id, owner, target.media],
@@ -188,7 +188,7 @@ export async function saveGuideSettings(
     const [updated] = await q(
       `UPDATE playlists p SET revision=revision+1
       WHERE p.id=$1 AND p.owner=$2 AND p.enabled AND p.revision=$3 AND EXISTS(
-      SELECT 1 FROM playlist_items i WHERE i.playlist=p.id AND i.media=$4 AND i.kind='live')
+      SELECT 1 FROM active_items i WHERE i.playlist=p.id AND i.media=$4 AND i.kind='live')
       RETURNING revision`,
       [target.id, owner, edit.revision, target.media],
     );
@@ -213,7 +213,7 @@ function artworkTag(owner: number, playlist: number, start: number, channel: str
 function programmeSource(playlist?: number) {
   return `WITH source AS (
       SELECT p.id AS playlist,i.archive_days,i.archive_zone,coalesce(x.channel,i.provider) AS channel,coalesce(x.minutes,0)*60 AS delta
-      FROM media m JOIN playlist_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
+      FROM media m JOIN active_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
       LEFT JOIN guide_settings x ON x.media=i.media AND x.playlist=i.playlist
       WHERE m.owner=$1 AND p.owner=m.owner AND m.visible AND p.enabled AND m.id=$2 AND i.kind='live'
         AND ${playlist ? "p.id=$4" : "m.kind='live'"} AND ${shownChannels(playlist ? "i." : "m.", "m.")}
@@ -321,7 +321,7 @@ export async function attachGuide(
     WITH channels AS (
       SELECT DISTINCT ON(i.media) i.media,i.playlist,i.archive_days,coalesce(s.channel,i.provider) AS provider,
         coalesce(s.minutes,0)*60 AS delta,$4::bigint-coalesce(s.minutes,0)*60 AS instant
-      FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+      FROM active_items i JOIN playlists p ON p.id=i.playlist
       LEFT JOIN guide_settings s ON s.playlist=i.playlist AND s.media=i.media
       WHERE p.owner=$1 AND p.enabled AND i.media=ANY($2::int[]) AND i.kind='live'
         AND ($3::int IS NULL OR p.id=$3)
@@ -349,7 +349,7 @@ export async function guideGroups(
   const scoped = scope.playlist !== undefined;
   const category = scoped ? "i.category" : "m.category";
   const source = scoped
-    ? `media m JOIN playlist_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
+    ? `media m JOIN active_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
        AND p.owner=m.owner AND p.enabled AND p.id=$${values.push(scope.playlist)}`
     : "media m";
   const after =
@@ -396,7 +396,7 @@ export async function searchGuide(
     WITH channels AS (
       SELECT DISTINCT ON (m.id) m.id,${channelTitle(scoped ? "i." : "m.", "m.")} AS channel,i.playlist,
         coalesce(s.channel,i.provider) AS provider,coalesce(s.minutes,0)*60 AS delta
-      FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+      FROM active_items i JOIN playlists p ON p.id=i.playlist
       JOIN media m ON m.id=i.media AND m.owner=p.owner
       LEFT JOIN guide_settings s ON s.playlist=i.playlist AND s.media=i.media
       WHERE p.owner=$1 AND p.enabled AND m.visible AND i.kind='live'

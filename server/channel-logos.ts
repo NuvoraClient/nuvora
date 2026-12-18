@@ -8,7 +8,7 @@ import { Failure } from "./failure.ts";
 async function readLogo(q: Query, owner: number, id: number, playlist?: number) {
   const [row] = await q<{ revision: number; pixels: string | null; logo: string | null }>(
     `SELECT coalesce(l.revision,0) AS revision,l.pixels,i.logo
-     FROM media m JOIN playlist_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
+     FROM media m JOIN active_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
      LEFT JOIN channel_logos l ON l.media=m.id
      WHERE m.owner=$1 AND p.owner=m.owner AND m.visible AND p.enabled AND m.id=$2
        AND i.kind='live' AND ${playlist ? "p.id=$3" : "m.kind='live'"}
@@ -25,6 +25,28 @@ export function registerChannelLogos(
   current: (req: FastifyRequest) => Promise<Account>,
   open: (value: string) => string,
 ) {
+  app.post(
+    "/api/media-artwork",
+    { schema: { body: contract.schema(contract.logoPage) } },
+    async (req) => {
+      const account = await current(req);
+      const { ids, playlist } = contract.logoPage.parse(req.body);
+      const rows = await db.query<{ id: number; logo: string }>(
+        `SELECT DISTINCT ON (m.id) m.id,i.logo
+      FROM media m JOIN active_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
+      WHERE m.owner=$1 AND p.owner=m.owner AND m.visible AND p.enabled AND m.id=ANY($2::int[])
+        AND i.logo IS NOT NULL AND ${playlist ? "p.id=$3" : "m.kind=i.kind"}
+      ORDER BY m.id,p.quick DESC,p.id`,
+        playlist ? [account.id, ids, playlist] : [account.id, ids],
+      );
+      return {
+        items: rows.flatMap(({ id, logo }) => {
+          const value = open(logo);
+          return value.startsWith("logo:") ? [{ id, url: value.slice(5) }] : [];
+        }),
+      };
+    },
+  );
   const path = "/api/media/:id/logo";
   const params = contract.schema(contract.id);
   app.get(
@@ -88,7 +110,7 @@ export function registerChannelLogos(
         `SELECT m.id,l.revision,l.pixels FROM media m JOIN channel_logos l ON l.media=m.id
      WHERE m.owner=$1 AND m.visible AND m.id=ANY($2::int[]) AND l.pixels IS NOT NULL AND ${
        playlist
-         ? `EXISTS(SELECT 1 FROM playlist_items i JOIN playlists p ON p.id=i.playlist WHERE p.owner=m.owner
+         ? `EXISTS(SELECT 1 FROM active_items i JOIN playlists p ON p.id=i.playlist WHERE p.owner=m.owner
         AND p.enabled AND p.id=$3 AND i.media=m.id AND i.kind='live')`
          : "m.kind='live'"
      }`,

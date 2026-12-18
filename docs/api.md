@@ -116,7 +116,16 @@ With the Android prerequisites in [platforms.md](platforms.md), npm dependencies
 
 Migration 13 groups previous media under **Imported files**. The existing `POST /playlist` continues to append there. Changing that group’s settings or replacing its contents converts it to a regular named list. The next quick import then creates a fresh group. Reordering alone preserves the quick import group.
 
-These routes require the current member's import permission. The server never fetches a supplied playlist URL.
+Migration 30 adds playlist content selection and visibility. Read-only clients can use these account-scoped requests.
+
+- `GET /guide/playlists` lists enabled playlists containing visible live channels.
+- `GET /playlists/{id}/shows?kind=episode&q=&offset=0` lists up to 50 enabled shows with provider references and optional poster URLs. Playback links are created separately.
+- `POST /media-artwork` takes up to 50 media IDs in `ids` and an optional `playlist`. The client downloads the returned image links directly. Keep URLs out of logs. Manual channel images take precedence.
+
+These management routes require the current member's import permission. The server never fetches a supplied playlist URL.
+
+- Supply the same `parts` mask on the staging query and publish body. Channels use 1, movies 2, series 4 and radio 8. The default 15 includes all four. List rows also report `quick`. A revision-checked replacement with `append: true` accepts episode rows only and preserves the existing source handle.
+- `GET /playlists/{id}/groups?kind=live&q=&offset=0` lists up to 50 groups with selection state and revision. Other kinds are `vod`, `episode` and `radio`. Send `kind`, `revision`, `enabled` and an optional group `code` to `PUT /playlists/{id}/groups`. Omit the code to apply All. Use the returned revision on the next change. HTTP 409 requires reloading the selection.
 
 - `GET /playlists` returns the member's lists with `id`, `name`, `enabled`, `revision`, `entries`, `radioOnly` and an opaque content `handle`. Refresh rotates the handle. `radioOnly` is true when every entry is a station. Treat an absent flag from an older server as false. Browse stations with `GET /library?kind=radio` and use the standard playback reservation. Skip live start reporting and progress updates.
 - Stream an M3U as `text/plain` to `POST /playlist-uploads` for `processed`, `skipped` and a private, single-use `upload` token. Publish only after successfully reading the entire source. Uploads expire after 30 minutes. The next upload removes expired staging data.

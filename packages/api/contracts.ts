@@ -151,8 +151,25 @@ export const channelGroupRevision = z.strictObject({ revision: id.shape.id });
 export const renameChannelGroup = channelGroupRevision.extend({ name: z.string() });
 export const channelGroupMember = id.extend({ media: id.shape.id });
 export const setChannelGroupMember = channelGroupRevision.extend({ member: z.boolean() });
+export const section = z.enum(["live", "vod", "episode", "radio"]);
+export const playlistParts = z.int().min(1).max(15);
+export const sectionQuery = z.strictObject({
+  kind: section,
+  offset: z.int().min(0).optional(),
+  q: z.string().max(256).optional(),
+});
+export const sectionChange = z.strictObject({
+  kind: section,
+  revision: id.shape.id,
+  code: z.string().min(2).max(258).optional(),
+  enabled: z.boolean(),
+});
 const upload = z.string().regex(/^[a-f0-9]{64}$/);
-export const createPlaylist = z.strictObject({ name: group.shape.name, upload });
+export const createPlaylist = z.strictObject({
+  name: group.shape.name,
+  upload,
+  parts: playlistParts.optional(),
+});
 const playlistIds = z.array(id.shape.id).min(1).max(10_000);
 export const playlistOrder = z.strictObject({ expected: playlistIds, order: playlistIds });
 export const playlistRevision = z.strictObject({ revision: id.shape.id });
@@ -168,7 +185,11 @@ export const guideEdit = playlistRevision.extend({
 });
 export const changePlaylist = z.union([
   playlistRevision.extend({ name: group.shape.name, enabled: z.boolean() }),
-  playlistRevision.extend({ upload }),
+  playlistRevision.extend({
+    upload,
+    parts: playlistParts.optional(),
+    append: z.boolean().optional(),
+  }),
 ]);
 export const membership = z.strictObject({ groupId: id.shape.id.nullable() });
 

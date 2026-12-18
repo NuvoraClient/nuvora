@@ -4,6 +4,8 @@ export interface Source {
   title: string;
   kind: MediaKind;
   group: string;
+  categoryId?: string;
+  showRef?: string;
   providerId: string;
   duration?: number | null;
   logo?: string;

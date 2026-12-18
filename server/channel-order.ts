@@ -30,7 +30,7 @@ export function registerChannelOrder(
         const args = [owner, source.id, source.position, target.id, target.position];
         const rows = await q(
           `SELECT m.id FROM media m
-         ${playlist ? "JOIN playlist_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist" : ""}
+         ${playlist ? "JOIN active_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist" : ""}
          WHERE m.owner=$1 AND m.visible AND ${labels}kind='live' AND ${shownChannels(labels, "m.")}
          ${playlist ? "AND p.owner=m.owner AND p.enabled AND p.id=$6" : ""}
          AND ((m.id=$2 AND coalesce(m.channel_position,m.id)=$3)

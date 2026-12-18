@@ -29,7 +29,7 @@ test("preserves UTF-8 across chunks, quoted commas, metadata and partial success
   );
   assert.equal(stats.skipped, 3);
 });
-test("retains direct HTTPS logos only for live channels and ignores malformed artwork", async () => {
+test("retains direct HTTPS logos for live channels and movies and ignores malformed artwork", async () => {
   const links = [
     "https://images.invalid/a.png?x=1,2",
     "file:///tmp/icon",
@@ -47,7 +47,7 @@ test("retains direct HTTPS logos only for live channels and ignores malformed ar
   const items = await Array.fromAsync(parsePlaylist(Readable.from([Buffer.from(input)])));
   assert.deepEqual(
     items.map((item) => item.logo),
-    [links[0], undefined, undefined, undefined, undefined, undefined],
+    [links[0], undefined, undefined, undefined, undefined, links[5]],
   );
 });
 

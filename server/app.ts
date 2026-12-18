@@ -444,7 +444,7 @@ export async function createApp(
       return rows.map(auditEntry);
     },
   );
-  registerPlaylists(app, db, current, addresses.seal);
+  registerPlaylists(app, db, current, addresses.seal, addresses.open);
   registerChannelGroups(app, db, current);
   registerChannelLabels(app, db, current);
   registerChannelLogos(app, db, current, addresses.open);
@@ -477,7 +477,7 @@ export async function createApp(
       const items = await db.query(
         `SELECT m.id,m.title,m.kind,m.provider,pick.name,pick.series,pick.season,pick.episode
          FROM media m JOIN LATERAL (
-           SELECT p.name,i.series,i.season,i.episode FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+           SELECT p.name,i.series,i.season,i.episode FROM active_items i JOIN playlists p ON p.id=i.playlist
            WHERE i.media=m.id AND p.enabled AND p.owner=m.owner ORDER BY p.quick DESC,p.id LIMIT 1
          ) pick ON true
          WHERE m.owner=$1 AND m.id>$2 AND m.visible AND m.kind IN ('vod','episode')
@@ -587,7 +587,7 @@ export async function createApp(
         : `(
         SELECT m.id,m.owner,m.visible,m.seconds,m.revision,m.favorite,m.completed,
                i.title,i.kind,i.category,i.provider,i.duration,m.channel_name,m.channel_number,m.channel_position,m.live_watched
-        FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+        FROM active_items i JOIN playlists p ON p.id=i.playlist
         JOIN media m ON m.id=i.media AND m.owner=p.owner
         WHERE p.enabled AND p.owner=$1 AND p.id=$${values.push(playlist)}
       ) scoped`;
@@ -668,7 +668,7 @@ export async function createApp(
       const [saved] = await db.query(
         `UPDATE media SET seconds=$1,completed=$5,revision=revision+1,progress_updated=statement_timestamp()
         WHERE id=$2 AND owner=$3 AND visible AND revision=$4 AND EXISTS(
-          SELECT 1 FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+          SELECT 1 FROM active_items i JOIN playlists p ON p.id=i.playlist
           WHERE i.media=$2 AND p.owner=$3 AND p.enabled AND i.kind IN ('vod','episode'))
         RETURNING seconds,revision,completed AS watched`,
         [seconds, itemId(req), user.id, revision, watched],

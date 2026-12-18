@@ -321,7 +321,7 @@ export function registerPlayback(
       let source: { url: string } | { portal: string; handle: string } = { url: address };
       if (portalReference.test(address)) {
         const [membership] = await q<{ handle: string }>(
-          `SELECT p.handle FROM playlists p JOIN playlist_items i ON i.playlist=p.id
+          `SELECT p.handle FROM playlists p JOIN active_items i ON i.playlist=p.id
           WHERE p.owner=$1 AND p.enabled AND i.media=$2 AND i.kind='live' ORDER BY p.id LIMIT 1`,
           [user.id, itemId(req)],
         );
@@ -351,7 +351,7 @@ export function registerPlayback(
         `SELECT p.media,p.reported FROM playbacks p JOIN sessions s ON s.id=p.device
          WHERE p.id=$1 AND s.digest=$2 AND s.account=$3 AND p.expires>statement_timestamp()
          AND s.expires>statement_timestamp() AND s.access_expires>statement_timestamp()
-         AND EXISTS (SELECT 1 FROM playlist_items i JOIN playlists l ON l.id=i.playlist
+         AND EXISTS (SELECT 1 FROM active_items i JOIN playlists l ON l.id=i.playlist
            WHERE i.media=p.media AND i.kind='live' AND l.owner=$3 AND l.enabled)
          FOR UPDATE OF p`,
         [itemId(req), session(req), id],

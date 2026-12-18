@@ -45,7 +45,7 @@ export function registerHiddenChannels(
         const source = playlist ? "i." : "m.";
         const [channel] = await q<{ title: string; category: string }>(
           `SELECT ${channelTitle(source, "m.")} AS title, ${source}category
-         FROM media m ${playlist ? "JOIN playlist_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist" : ""}
+         FROM media m ${playlist ? "JOIN active_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist" : ""}
          WHERE m.id=$2 AND m.owner=$1 AND m.visible AND ${source}kind='live'
            ${playlist ? "AND p.owner=m.owner AND p.enabled AND p.id=$3" : ""}`,
           playlist ? [owner, media, playlist] : [owner, media],

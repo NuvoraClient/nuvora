@@ -22,6 +22,7 @@ export async function ingest(
   seal: (url: string) => string,
   upload?: string,
   portal = false,
+  parts = 15,
 ) {
   const stats = { skipped: 0, processed: 0 };
   const batch = new Map<string, Omit<Source, "url"> & { address: string; fingerprint: string }>();
@@ -30,10 +31,10 @@ export async function ingest(
     const data = JSON.stringify([...batch.values()]);
     if (upload) {
       await db.query(
-        `INSERT INTO playlist_stage(upload,fingerprint,address,metadata)
-         SELECT $1,x->>'fingerprint',x->>'address',x - 'address' - 'fingerprint'
+        `INSERT INTO playlist_stage(upload,fingerprint,address,metadata,bucket)
+         SELECT $1,x->>'fingerprint',x->>'address',x - 'address' - 'fingerprint',(x->>'kind')||':'||coalesce('i:'||(x->>'categoryId'),'n:'||(x->>'group'))
          FROM jsonb_array_elements($2::jsonb) x
-         ON CONFLICT(upload,fingerprint) DO UPDATE SET metadata=excluded.metadata`,
+         ON CONFLICT(upload,fingerprint,bucket) DO UPDATE SET metadata=excluded.metadata`,
         [upload, data],
       );
     } else {
@@ -65,14 +66,21 @@ export async function ingest(
     batch.clear();
   }
   for await (const { url, logo, ...item } of parsePlaylist(stream, stats, portal)) {
+    if (item.showRef && !upload) throw new PlaylistError("Use a named playlist");
+    if (!(parts & { live: 1, vod: 2, episode: 4, radio: 8 }[item.kind])) continue;
     const fingerprint = digest(`${owner}|${url}`);
-    batch.set(fingerprint, {
-      ...item,
-      ...(item.series ? { series: digest(`${String(owner)}|${item.series}`) } : {}),
-      fingerprint,
-      address: seal(url),
-      ...(logo ? { logo: seal(`logo:${logo}`) } : {}),
-    });
+    batch.set(
+      upload
+        ? JSON.stringify([fingerprint, item.kind, item.categoryId ?? item.group])
+        : fingerprint,
+      {
+        ...item,
+        ...(item.series ? { series: digest(`${String(owner)}|${item.series}`) } : {}),
+        fingerprint,
+        address: seal(url),
+        ...(logo ? { logo: seal(`logo:${logo}`) } : {}),
+      },
+    );
     if (batch.size === 250) await flush();
   }
   await flush();

@@ -73,6 +73,62 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   const client = await auth(credentials);
   const second = await auth(credentials);
   await t.test(
+    "whole playlist switches groups, keeps shared streams and defaults new groups off",
+    async () => {
+      const stage = async (groups: string[]) =>
+        (
+          await api(
+            "POST",
+            "playlist-uploads?parts=5",
+            200,
+            owner,
+            groups
+              .map(
+                (g, i) => `#EXTINF:-1 group-title="${g}",Station
+https://station.invalid/live/${i < 2 ? 1 : i}.ts
+`,
+              )
+              .join("") +
+              `#EXTINF:-1 group-title="Drama",Show
+nuvora-show:12
+#EXTINF:42,Movie
+https://station.invalid/movie/2.mp4
+`,
+          )
+        ).json().upload;
+      const { id } = (
+        await api("POST", "playlists", 200, owner, {
+          name: "Channels",
+          parts: 5,
+          upload: await stage(["A", "B"]),
+        })
+      ).json();
+      const path = `playlists/${id}`;
+      const list = async () =>
+        (await api("GET", `library?playlist=${id}`, 200, owner)).json().items.length;
+      const toggle = async (revision: number, enabled: boolean, code?: string) =>
+        api("PUT", `${path}/groups`, 200, owner, { kind: "live", revision, enabled, code });
+      assert.equal(
+        (await api("GET", `${path}/shows?kind=episode`, 200, owner)).json().items[0].ref,
+        "12",
+      );
+      assert.equal(
+        (await api("GET", `${path}/groups?kind=live`, 200, owner)).json().items.length,
+        2,
+      );
+      await api("GET", `${path}/groups?kind=live`, 404, client);
+      await toggle(1, false, "n:A");
+      assert.equal(await list(), 1);
+      await toggle(2, false, "n:B");
+      assert.equal(await list(), 0);
+      await api("PUT", path, 200, owner, { revision: 3, upload: await stage(["A", "B", "C"]) });
+      assert.equal(await list(), 0);
+      await toggle(4, true);
+      assert.equal(await list(), 2);
+      await api("DELETE", path, 200, owner, { revision: 5 });
+    },
+  );
+  await t.test(
     "overview counts signed-in accounts separately from unexpired sessions",
     async () => {
       await api("GET", "overview", 401);

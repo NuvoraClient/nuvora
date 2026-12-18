@@ -19,7 +19,7 @@ async function readLabel(q: Query, owner: number, media: number, playlist?: numb
   }>(
     `SELECT ${playlist ? "i" : "m"}.title AS original,m.channel_name AS name,
        m.channel_number AS number,m.channel_version AS revision
-       FROM media m ${playlist ? "JOIN playlist_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist" : ""}
+       FROM media m ${playlist ? "JOIN active_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist" : ""}
        WHERE m.owner=$1 AND m.id=$2 AND m.visible AND ${
          playlist ? "i.kind='live' AND p.owner=m.owner AND p.enabled AND p.id=$3" : "m.kind='live'"
        }`,

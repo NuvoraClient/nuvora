@@ -30,7 +30,7 @@ async function setMember(q: Query, owner: number, id: number, media: number, mem
   const [available] = await q(
     `SELECT 1 FROM media m WHERE m.owner=$1 AND m.id=$2
       AND (NOT $3::boolean OR (m.visible AND EXISTS(
-        SELECT 1 FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+        SELECT 1 FROM active_items i JOIN playlists p ON p.id=i.playlist
         WHERE i.media=m.id AND i.kind='live' AND p.owner=m.owner AND p.enabled)))`,
     [owner, media, member],
   );
