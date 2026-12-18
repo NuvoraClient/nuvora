@@ -8,7 +8,9 @@ internal data class ServerLibrary(val id: String, val name: String, val shows: B
 internal data class ServerCut(val id: String, val size: Long, val height: Int, val formats: String)
 internal data class ServerVideo(val id: String, val name: String, val episode: Boolean, val ms: Long,
                                 val duration: Long, val watched: Boolean, val match: String? = null,
-                                val cuts: List<ServerCut> = emptyList(), val selectedCut: String? = null) {
+                                val cuts: List<ServerCut> = emptyList(), val selectedCut: String? = null,
+                                val show: String? = null, val series: String? = null, val season: Int? = null,
+                                val number: Int? = null, val year: Int? = null) {
     // External ids are never used as local library keys.
     fun title() = Title(0, name, "", if (episode) "episode" else "vod", ms / 1000.0, false,
         (duration / 1000).toInt().takeIf { it > 0 }, watched = watched)
@@ -58,7 +60,12 @@ internal class MediaServer(val account: ServerAccount) {
         val duration = if (plex) item.optLong("duration") else item.optLong("RunTimeTicks") / 10000
         val watched = if (plex) item.optInt("viewCount") > 0 else data?.optBoolean("Played") == true
         return ServerVideo(id, name.take(300), type == "episode", offset.coerceIn(0, 31536000000L),
-            duration.coerceIn(0, 31536000000L), watched, match(item, series.ifBlank { name }, type == "episode"), cuts(item))
+            duration.coerceIn(0, 31536000000L), watched, match(item, series.ifBlank { name }, type == "episode"), cuts(item),
+            show = series.take(300).ifBlank { null },
+            series = (item.opt(if (plex) "grandparentRatingKey" else "SeriesId") as? String) ?: series.ifBlank { null },
+            season = item.optInt(if (plex) "parentIndex" else "ParentIndexNumber", -1).takeIf { it >= 0 },
+            number = item.optInt(if (plex) "index" else "IndexNumber", -1).takeIf { it >= 0 },
+            year = item.optInt(if (plex) "year" else "ProductionYear").takeIf { it in 1880..2099 })
     }
 
     private fun cuts(item: JSONObject): List<ServerCut> {

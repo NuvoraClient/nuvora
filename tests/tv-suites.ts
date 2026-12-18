@@ -1,5 +1,5 @@
 export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
-  unified        Version matching, playback, corrections and refresh
+  unified        Version matching, playback, Discover seasons, watchlist and Back focus
   folders        WebDAV and optional Samba playback and rescan
   debrid         Cloud accounts, source resolution, playback and resume
   addons         Addon installation, partial failure, subtitle playback and resume

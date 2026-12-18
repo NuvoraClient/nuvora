@@ -59,6 +59,15 @@ class UnifiedTest {
             assertTrue(page.all { it.count == 2 })
             assertEquals(page.last().version.id, index.page(UNIFIED_PAGE).first().version.id)
             assertEquals(1, index.page(n / 2 - 1).size)
+            val before = System.nanoTime()
+            val found = index.browse(Criteria((n/2-1).toString(),VideoKind.MOVIE),0)
+            assertEquals(1,found.size)
+            val search = System.nanoTime()
+            assertEquals(UNIFIED_PAGE+1,index.browse(Criteria(kind=VideoKind.MOVIE),0).size)
+            val movies = System.nanoTime()
+            index.discover.set(found.single(),WATCHLIST,true)
+            assertEquals(UNIFIED_PAGE+1,index.browse(Criteria(),0,recommend=true).size)
+            println("Discover search ${(search-before)/1000000.0} ms, movies ${(movies-search)/1000000.0} ms, suggestions ${(System.nanoTime()-movies)/1000000.0} ms")
             println("Unified library $n versions, scan ${(indexed-start)/1000000} ms, first page ${(read-indexed)/1000000.0} ms")
         }
     }
@@ -214,7 +223,7 @@ class UnifiedTest {
                     assertTrue(req.body!!.getString("query").contains("tt1234567"))
                     JSONObject("""{"data":{"title":{"id":"tt1234567","titleText":{"text":"Echo"},"titleType":{"id":"movie"},"ratingsSummary":{"aggregateRating":8.4}}}}""")
                 }
-                "/3/tv/42/season/1/episode/3?language=en-US" ->
+                "/3/tv/42/season/1/episode/3?append_to_response=credits,videos&language=en-US" ->
                     JSONObject("""{"season_number":1,"episode_number":3,"name":"Night"}""")
                 else -> JSONObject("""{"total_pages":1,"results":[{"title":"Echo","release_date":"2024"},{"title":"Echo","release_date":"2024"}]}""")
             }
@@ -240,7 +249,7 @@ class UnifiedTest {
                 when (req.path) {
                     "/3/search/movie?primary_release_year=2024&query=echo&language=de-DE" ->
                         JSONObject("""{"total_pages":1,"results":[{"id":42,"title":"Echo","release_date":"2024-01-01"}]}""")
-                    "/3/movie/42?language=de-DE" ->
+                    "/3/movie/42?append_to_response=credits,videos&language=de-DE" ->
                         JSONObject("""{"id":42,"title":"Echo","overview":"Snow","poster_path":"/a.jpg"}""")
                     else -> error("unexpected path")
                 }

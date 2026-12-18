@@ -8,14 +8,16 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 
-internal class CachedDetails(val title: String, val description: String, val credit: String, val artwork: Bitmap?)
+internal class CachedDetails(val title: String, val description: String, val credit: String, val artwork: Bitmap?,
+                             val fields: JSONObject = JSONObject())
 
 internal data class UnifiedBrowser(
     val member: Member, val scope: String, val page: List<Edition> = emptyList(), val offset: Int = 0,
     val focus: String? = null, val versions: List<Version> = emptyList(), val start: Int = 0,
     val links: AddonBrowser? = null, val linkPage: Int = 0, val selected: String? = null,
     val editing: Version? = null, val settings: Boolean = false, val configured: Set<String> = emptySet(),
-    val small: Boolean = false, val details: CachedDetails? = null, val notice: Int? = null
+    val small: Boolean = false, val details: CachedDetails? = null, val notice: Int? = null,
+    val discovery: DiscoveryPage? = null
 ) {
     fun back() = when {
         links != null -> copy(links = null, linkPage = 0)
@@ -37,14 +39,18 @@ internal fun UnifiedStore.Index.list(view: UnifiedBrowser, offset: Int = view.of
 internal fun UnifiedStore.Index.open(view: UnifiedBrowser, row: Version, start: Int = 0): UnifiedBrowser {
     val versions = versions(row.group, start, view.small)
     require(versions.isNotEmpty())
-    val details = cached(row.group)?.let { data ->
-        val image = (data.opt("art") as? String)?.let {
+    return view.copy(versions = versions, focus = row.group, selected = null, editing = null, start = start,
+        details = details(row.group), notice = null)
+}
+
+internal fun UnifiedStore.Index.details(work: String): CachedDetails? =
+    cached(work)?.let { data ->
+        val image = (data.remove("art") as? String)?.let {
             readImage(Base64.decode(it, Base64.NO_WRAP).inputStream(), 512)
         }
-        CachedDetails(data.getString("title"), data.getString("description"), data.getString("credit"), image)
+        CachedDetails(data.optString("title"), data.optString("description"), data.optString("credit"), image, data)
     }
-    return view.copy(versions = versions, focus = row.group, selected = null, editing = null, start = start, details = details, notice = null)
-}
+
 
 internal fun UnifiedStore.Index.updateSettings(changes: Map<String, String>, clear: Boolean) {
     val data = if (clear) JSONObject() else settings()
@@ -64,7 +70,7 @@ internal fun UnifiedStore.Index.updateSettings(changes: Map<String, String>, cle
     configure(data)
 }
 
-private object MetadataLimit {
+internal object MetadataLimit {
     private val last = mutableMapOf<String, Long>()
     @Synchronized fun check(scope: String) {
         val now = android.os.SystemClock.elapsedRealtime()
@@ -74,14 +80,17 @@ private object MetadataLimit {
 }
 
 internal suspend fun UnifiedStore.Index.lookup(view: UnifiedBrowser,
-    fetch: (MetadataRequest) -> JSONObject = {
-        providerJson(ServerTransport(it.origin, it.headers).request(it.path, it.body)) as JSONObject
-    }, image: suspend (String) -> Bitmap = ::downloadArtwork): UnifiedBrowser {
-    val row = view.versions.first()
+    fetch: (MetadataRequest) -> JSONObject = ::requestMetadata,
+    image: suspend (String) -> Bitmap = ::downloadArtwork): UnifiedBrowser {
+    val card = view.discovery?.title ?: view.versions.first().card()
     val context = currentCoroutineContext()
     MetadataLimit.check(scope)
-    val result = MetadataProviders(settings()) { context.ensureActive(); fetch(it) }.lookup(row.match, row.episode)
-    val data = JSONObject().put("title", result.title).put("description", result.description).put("credit", result.credit)
+    val providers = MetadataProviders(settings()) { context.ensureActive(); fetch(it) }
+    val result = when (card.kind) {
+        VideoKind.SHOW, VideoKind.SEASON -> providers.series(card.match,card.season)
+        else -> providers.lookup(card.match,card.kind == VideoKind.EPISODE)
+    }
+    val data = result.fields.put("title", result.title).put("description", result.description).put("credit", result.credit)
     for (url in result.images) {
         try {
             val art = image(url)
@@ -94,14 +103,14 @@ internal suspend fun UnifiedStore.Index.lookup(view: UnifiedBrowser,
     }
     val missing = result.images.isNotEmpty() && !data.has("art")
     if (missing || result.partial) {
-        val previous = cached(row.group)
+        val previous = cached(card.id)
         if (!data.has("art")) previous?.opt("art")?.let { data.put("art", it) }
         if (result.title.isBlank() && previous != null) {
-            for (field in listOf("title", "description", "credit")) data.put(field, previous.getString(field))
+            for (field in previous.keys()) if (field != "art") data.put(field, previous.get(field))
         }
         require(result.title.isNotBlank() || data.has("art"))
     }
     context.ensureActive()
-    cache(row.group, data)
-    return open(view, row, view.start).copy(notice = if (missing || result.partial) R.string.metadata_partial else null)
+    cache(card.id, data)
+    return view.copy(details = details(card.id), notice = if (missing || result.partial) R.string.metadata_partial else null)
 }

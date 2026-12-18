@@ -6,10 +6,11 @@ import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 
 internal fun playlistVersion(id: Int, title: String, playlist: String, kind: String, provider: String,
-                            season: Int?, number: Int?): Version {
+                            season: Int?, number: Int?, series: String? = null): Version {
     val episode = kind == "episode"
     return Version(Origin.PLAYLIST, "playlist", id.toString(), title, playlist, episode,
-        MediaMatch.identify(title, episode, provider, season, number))
+        MediaMatch.identify(title, episode, provider, season, number),
+        JSONObject().put("series", series).put("season", season).put("number", number))
 }
 
 internal fun CloudSelection.version(scope: String): Version {
@@ -115,7 +116,9 @@ internal class UnifiedSources(private val folders: FolderStore, private val serv
                         val label = "${account.system.label} · ${account.label} · ${library.name}"
                         for (cut in video.cuts.ifEmpty { listOf(null) }) {
                             val info = JSONObject().put("library", library.id).put("video", video.id)
-                                .put("cut", cut?.id).put("size", cut?.size).put("height", cut?.height)
+                                .put("show", video.show).put("season", video.season).put("number", video.number)
+                                .put("series", video.series?.let { positionDigest(owner, it) })
+                                .put("year", video.year).put("cut", cut?.id).put("size", cut?.size).put("height", cut?.height)
                             val summary = listOfNotNull(label, cut?.height?.takeIf { it > 0 }?.let { "${it}p" },
                                 cut?.formats?.takeIf { it.isNotBlank() }).joinToString(" · ")
                             add(Version(Origin.SERVER, owner, positionDigest(video.id, cut?.id.orEmpty()),

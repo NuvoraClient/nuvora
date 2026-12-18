@@ -41,6 +41,58 @@ import org.robolectric.shadows.ShadowAlertDialog
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTest {
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneDiscover() = checkDiscover("phone")
+    @Test @Config(qualifiers="w320dp-h640dp-port") fun largeDiscover() = checkDiscover("large")
+    @Test @Config(qualifiers="w1024dp-h768dp-land") fun tabletDiscover() = checkDiscover("tablet")
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvDiscover() = checkDiscover("tv")
+
+    private fun checkDiscover(name: String) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val context = if (name == "large") {
+                val config = android.content.res.Configuration(activity.resources.configuration).apply { fontScale = 1.8f }
+                android.view.ContextThemeWrapper(activity,android.R.style.Theme_Material).apply { applyOverrideConfiguration(config) }
+            } else activity
+            val design = Design(context)
+            val model = LibraryModel(activity.application)
+            val browser = UnifiedBrowser(member,"local",configured=setOf("tmdb"))
+            fun render(view: UnifiedBrowser, file: String): ViewGroup {
+                val tree = unifiedView(design,Screen.Unified(view),model) as ViewGroup
+                activity.setContentView(tree)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertTrue(tree.descendants.filterIsInstance<android.widget.ScrollView>().single().height > design.dp(128))
+                for (button in tree.descendants.filterIsInstance<Button>()) {
+                    assertTrue(button.height >= design.dp(48))
+                    assertTrue(button.width <= tree.width)
+                }
+                capture(tree,"$file-$name")
+                return tree
+            }
+            val row = playlistVersion(1,"Harbour (2024) 1080p","Cinema","vod","tmdb:34",null,null)
+            val show = Card(VideoKind.SHOW,"tmdb:43","The northern lights",2022)
+            val season = show.copy(kind=VideoKind.SEASON,season=2)
+            val page = DiscoveryPage(items=listOf(row.card(),show))
+            val main = render(browser.copy(discovery=page),"discover")
+            if (design.tv) assertTrue(main.button("Advanced search").hasFocus())
+            val search = render(browser.copy(discovery=DiscoveryPage(Section.SEARCH)),"filters")
+            assertTrue(search.button("Type · Any").performClick())
+            assertTrue(search.button("Type · Movie").isEnabled)
+            val details = DiscoveryPage(Section.DETAILS,title=show,items=listOf(season.copy(season=1),season),focus=season.id)
+            val tree = render(browser.copy(discovery=details),"show")
+            if (design.tv) assertTrue(tree.button("Season 2").hasFocus())
+            val missing = render(browser.copy(discovery=details.copy(title=row.card(),items=emptyList())),"missing")
+            assertTrue(missing.descendants.filterIsInstance<TextView>().any { it.text.startsWith("No version") })
+            assertFalse(missing.descendants.filterIsInstance<Button>().any { it.text.startsWith("Play") })
+            val data = org.json.JSONObject("""{"cast":"Leo, Rosa","crew":"Isabel (Director)","genres":"Drama · Mystery",
+                "runtime":122,"date":"2024-01-03","rating":8.4,"trailer":"abcd-ef_123"}""")
+            val film = render(browser.copy(discovery=DiscoveryPage(Section.DETAILS,title=row.card()),versions=listOf(row),
+                details=CachedDetails("Harbour","A fishing village prepares for winter.","TMDB",null,data)),"film")
+            assertTrue(film.descendants.filterIsInstance<TextView>().any { it.text=="Leo, Rosa" })
+            assertTrue(film.button("Watch trailer on YouTube").performClick())
+            assertEquals("https://www.youtube.com/watch?v=abcd-ef_123",shadowOf(activity).nextStartedActivity.dataString)
+        }
+    }
+
     @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneUnified() = checkUnified("phone")
     @Test @Config(qualifiers="w1024dp-h768dp-land") fun tabletUnified() = checkUnified("tablet")
     @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvUnified() = checkUnified("tv")

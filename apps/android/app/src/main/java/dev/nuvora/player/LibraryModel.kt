@@ -1146,6 +1146,65 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
+    internal fun openDiscover() {
+        val home = state.value as? Screen.Home ?: return
+        val view = UnifiedBrowser(home.member, recordingScope() ?: return, discovery = DiscoveryPage())
+        unifiedRequest(view) { _, policy, _ ->
+            unifiedSources.reconcile(this, policy)
+            discover(view, DiscoveryPage())
+        }
+    }
+
+    internal fun explore(next: DiscoveryPage, focus: String, scroll: Int) {
+        val view = unifiedView() ?: return
+        val current = view.discovery ?: return
+        val parent = current.copy(focus=focus,scroll=scroll,
+            filter=if (current.section == Section.SEARCH) next.filter else current.filter)
+        val request = view.copy(discovery=parent)
+        unifiedRequest(request, if (next.chart != null) R.string.chart_error else R.string.unified_failed) { _, _, _ ->
+            discover(request,next.copy(parent=parent))
+        }
+    }
+
+    internal fun discoverPage(step: Int) {
+        val view = unifiedView() ?: return
+        val current = view.discovery ?: return
+        val offset = current.offset + step * UNIFIED_PAGE
+        if (offset >= 0) unifiedRequest(view) { _, _, _ ->
+            discover(view,current.copy(offset=offset,focus=null,scroll=0))
+        }
+    }
+
+    internal fun savePick(id: String, scroll: Int) {
+        val view = unifiedView() ?: return
+        val page = view.discovery ?: return
+        val card = page.title ?: return
+        unifiedRequest(view) { _, _, _ ->
+            discover.set(card,id,id !in page.saved)
+            view.copy(discovery=page.copy(saved=discover.membership(card),focus=id,scroll=scroll),notice=null,selected=null)
+        }
+    }
+
+    internal fun saveCollection(name: String, rename: Boolean = false) {
+        val view = unifiedView() ?: return
+        val page = view.discovery ?: return
+        unifiedRequest(view,R.string.collection_invalid) { _, _, _ ->
+            val id = discover.name(name, if (rename) requireNotNull(page.list).id else null,
+                if (page.section == Section.ORGANIZE) requireNotNull(page.title) else null)
+            discover(view,page.copy(focus=id,list=if (rename) CollectionName(id,name.trim()) else page.list))
+        }
+    }
+
+    internal fun deleteCollection() {
+        val view = unifiedView() ?: return
+        val page = view.discovery ?: return
+        val list = page.list ?: return
+        unifiedRequest(view) { _, _, _ ->
+            discover.deleteList(list.id)
+            discover(view,requireNotNull(page.parent))
+        }
+    }
+
     internal fun addVersion() {
         val (view, version) = when (val current = state.value) {
             is Screen.Debrid -> with(current.browser) {
@@ -1164,7 +1223,13 @@ class LibraryModel @JvmOverloads internal constructor(
     internal fun unifiedBack() {
         val current = state.value as? Screen.Unified ?: return
         action?.cancel()
-        val back = if (current.loading) current.browser else current.browser.back()
+        val view = current.browser
+        if (!current.loading && view.discovery != null && !view.settings && view.links == null && view.editing == null) {
+            val parent = view.discovery.parent
+            if (parent == null) home() else unifiedRequest(view) { _, _, _ -> discover(view,parent) }
+            return
+        }
+        val back = if (current.loading) current.browser else view.back()
         if (back == null) home() else state.value = Screen.Unified(back)
     }
 
@@ -1194,7 +1259,8 @@ class LibraryModel @JvmOverloads internal constructor(
         unifiedRequest(view) { api, policy, report ->
             unifiedSources.reconcile(this, policy)
             val ok = unifiedSources.refresh(this, api, report)
-            list(view, 0).copy(notice = if (ok) R.string.unified_updated else R.string.unified_partial)
+            val refreshed = if (view.discovery == null) list(view, 0) else discover(view, DiscoveryPage())
+            refreshed.copy(notice = if (ok) R.string.unified_updated else R.string.unified_partial)
         }
     }
 
@@ -1225,7 +1291,8 @@ class LibraryModel @JvmOverloads internal constructor(
         val row = view.editing ?: return
         unifiedRequest(view, R.string.unified_invalid) { _, _, _ ->
             val changed = correct(row, input)
-            open(list(view), changed)
+            val page = view.discovery
+            if (page == null) open(list(view), changed) else discover(view,page.copy(title=changed.card(),focus=null))
         }
     }
 
@@ -1233,7 +1300,10 @@ class LibraryModel @JvmOverloads internal constructor(
         val view = unifiedView() ?: return
         val row = view.editing ?: return
         if (row.source !in setOf(Origin.ADDON, Origin.CLOUD)) return
-        unifiedRequest(view) { _, _, _ -> remove(row); list(view) }
+        unifiedRequest(view) { _, _, _ ->
+            remove(row)
+            if (view.discovery == null) list(view) else discover(view,view.discovery)
+        }
     }
 
     internal fun metadataSettings() {
@@ -1244,7 +1314,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val view = unifiedView()?.takeIf { it.settings } ?: return
         unifiedRequest(view, R.string.metadata_invalid) { _, _, _ ->
             updateSettings(values, clear)
-            list(view)
+            if (view.discovery == null) list(view) else discover(view, DiscoveryPage())
         }
     }
 
@@ -1259,11 +1329,14 @@ class LibraryModel @JvmOverloads internal constructor(
 
     internal fun fetchMetadata() {
         val view = unifiedView() ?: return
-        unifiedRequest(view, R.string.metadata_failed) { _, _, _ -> lookup(view) }
+        unifiedRequest(view, R.string.metadata_failed) { _, _, _ ->
+            lookup(view.copy(discovery = view.discovery?.copy(focus = null, scroll = 0), selected = null))
+        }
     }
 
-    internal fun playVersion(row: Version? = null) {
-        val view = unifiedView() ?: return
+    internal fun playVersion(row: Version? = null, scroll: Int = 0) {
+        val current = unifiedView() ?: return
+        val view = current.copy(discovery = current.discovery?.copy(focus = null, scroll = scroll))
         if (row != null && row !in view.versions) return
         val api = source ?: return
         if (view.scope != recordingScope()) return
@@ -1292,7 +1365,7 @@ class LibraryModel @JvmOverloads internal constructor(
             } catch (e: Exception) {
                 ensureActive()
                 if (e is SessionStorageError || e is ServerError && e.status == 401) handle(e)
-                else state.value = Screen.Unified(view.copy(notice = R.string.version_unavailable))
+                else state.value = Screen.Unified(view.copy(notice = R.string.version_unavailable, selected = row?.id))
             }
         }
     }

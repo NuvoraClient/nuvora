@@ -227,6 +227,11 @@ internal fun homeView(
         }
     }
     content.stack(hero(state,main,favorite),if (side) 0 else 16)
+    content.stack(button(context.getString(R.string.discover), click = model::openDiscover).apply {
+        remember("discover")
+        setCompoundDrawablesRelative(icon(R.drawable.ic_discover, accent, 24), null, null, null)
+        compoundDrawablePadding = dp(10)
+    }, 14)
     if (feature == null) content.stack(button(context.getString(R.string.media_servers)) {
         model.mediaServers()
     }.apply {

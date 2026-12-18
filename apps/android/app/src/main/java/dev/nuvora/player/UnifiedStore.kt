@@ -27,7 +27,7 @@ internal class Version(val source: Origin, val owner: String, val ref: String, v
 
 internal data class Edition(val version: Version, val count: Int)
 internal class UnifiedStore(context: Context, private val master: () -> SecretKey) :
-    SQLiteOpenHelper(context, "unified.db", null, 1) {
+    SQLiteOpenHelper(context, "unified.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE keys(scope TEXT PRIMARY KEY, key BLOB)")
         db.execSQL("CREATE TABLE versions(scope TEXT, id TEXT, source TEXT, owner TEXT, work TEXT, quality INTEGER, data BLOB, PRIMARY KEY(scope,id))")
@@ -38,8 +38,15 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
         db.execSQL("CREATE TABLE corrections(scope TEXT,id TEXT,work TEXT,data BLOB, PRIMARY KEY(scope,id))")
         db.execSQL("CREATE TABLE cache(scope TEXT,work TEXT,data BLOB, PRIMARY KEY(scope,work))")
         db.execSQL("CREATE TABLE settings(scope TEXT PRIMARY KEY,data BLOB)")
+        createDiscovery(db)
+        db.execSQL("CREATE TABLE pending_catalog(scope TEXT PRIMARY KEY)")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = error("Unknown unified schema")
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        require(oldVersion == 1 && newVersion == 2)
+        createDiscovery(db)
+        db.execSQL("CREATE TABLE pending_catalog(scope TEXT PRIMARY KEY)")
+        db.execSQL("INSERT INTO pending_catalog SELECT scope FROM keys")
+    }
 
     fun library(scope: String): Index {
         val db = writableDatabase
@@ -51,12 +58,28 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
                 }
             }
         }
-        return Index(db, scope, key)
+        return Index(db, scope, key).apply { migrate() }
     }
 
     class Index(private val db: SQLiteDatabase, val scope: String, private val key: SecretKey) {
         private fun seal(bytes: ByteArray, binding: String) = Envelope.encrypt(key, bytes, binding.toByteArray())
         private fun read(bytes: ByteArray, binding: String) = String(Envelope.decrypt(key, bytes, binding.toByteArray()))
+
+        val discover = DiscoverIndex(db, scope, key)
+
+        fun migrate() = db.transaction {
+            if (delete("pending_catalog","scope=?",arrayOf(scope)) == 0) return@transaction
+            rawQuery("""SELECT v.id,v.data,c.data,v.work FROM versions v LEFT JOIN corrections c
+                ON c.scope=v.scope AND c.id=v.id WHERE v.scope=?""", arrayOf(scope)).use {
+                while (it.moveToNext()) discover.record(it.version())
+            }
+            rawQuery("SELECT work FROM cache WHERE scope=?",arrayOf(scope)).use {
+                while (it.moveToNext()) {
+                    val work = it.getString(0)
+                    cached(work)?.let { value -> discover.details(work,value) }
+                }
+            }
+        }
 
         // The entire replacement runs on one worker thread. Failure or cancellation restores the old versions.
         fun replace(source: Origin, owner: String, scan: ((Version) -> Unit) -> Unit) = db.transaction {
@@ -73,9 +96,14 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
         }
 
         fun save(row: Version) {
+            if (db.inTransaction()) insert(row) else db.transaction { insert(row) }
+        }
+
+        private fun insert(row: Version) {
             db.execSQL("""INSERT OR REPLACE INTO versions VALUES(?,?,?,?,coalesce(
                 (SELECT work FROM corrections WHERE scope=? AND id=?),?),?,?)""",
                 arrayOf(scope, row.id, row.source.name, row.owner, scope, row.id, row.group, row.quality, seal(row.encode(), row.id)))
+            discover.record(if (row.episode) saved(row) else row)
         }
 
         fun saved(row: Version): Version = db.rawQuery("""SELECT v.id,v.data,c.data,v.work
@@ -98,6 +126,7 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
             execSQL("UPDATE versions SET work=? WHERE scope=? AND id=? AND work=?",
                 arrayOf(changed.group, scope, row.id, row.group))
             require(android.database.DatabaseUtils.longForQuery(this, "SELECT changes()", null) == 1L)
+            discover.record(changed)
             changed
         }
 
@@ -136,6 +165,25 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
             }
         }
 
+        fun browse(criteria: Criteria, offset: Int, parent: Card? = null, recommend: Boolean = false): List<Card> {
+            if (criteria == Criteria() && parent == null && !recommend) return page(offset).map { it.version.card() }
+            return discover.results(criteria,offset,parent,recommend).map { id ->
+                val row = db.rawQuery("""SELECT v.id,v.data,c.data,v.work FROM versions v LEFT JOIN corrections c
+                    ON c.scope=v.scope AND c.id=v.id WHERE v.scope=? AND v.rowid=?""",arrayOf(scope,id)).use {
+                    check(it.moveToFirst())
+                    it.version()
+                }
+                when {
+                    criteria.kind == VideoKind.SHOW -> with(requireNotNull(row.point())) {
+                        Card(VideoKind.SHOW,match,title,Discovery.year(title))
+                    }
+                    parent?.kind == VideoKind.SHOW -> parent.copy(kind=VideoKind.SEASON,
+                        season=requireNotNull(row.point()).season,description="")
+                    else -> row.card()
+                }
+            }
+        }
+
         fun settings() = db.rawQuery("SELECT data FROM settings WHERE scope=?", arrayOf(scope)).use {
             if (it.moveToFirst()) JSONObject(read(it.getBlob(0), "settings")) else JSONObject()
         }
@@ -154,6 +202,7 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
             val bytes = value.toString().toByteArray()
             require(bytes.size <= 512 * 1024)
             execSQL("INSERT OR REPLACE INTO cache VALUES(?,?,?)", arrayOf(scope, work, seal(bytes, "meta:$work")))
+            discover.details(work,value)
             execSQL("DELETE FROM cache WHERE rowid IN (SELECT rowid FROM cache WHERE scope=? ORDER BY rowid DESC LIMIT -1 OFFSET 100)",
                 arrayOf(scope))
         }

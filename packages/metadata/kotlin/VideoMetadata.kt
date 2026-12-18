@@ -7,15 +7,15 @@ import org.json.JSONObject
 internal class MetadataRequest(val origin: String, val path: String, val headers: Map<String, String>,
                                val body: JSONObject? = null)
 internal class VideoMetadata(val title: String, val description: String, val credit: String,
-                             val images: List<String>, val partial: Boolean = false)
+                             val images: List<String>, val partial: Boolean = false,
+                             val fields: JSONObject = JSONObject())
 
 internal class MetadataProviders(private val config: JSONObject, private val fetch: (MetadataRequest) -> JSONObject) {
     private val language = config.optString("language", "en-US")
     private fun token(key: String) = config.getString(key).also { require(it.isNotBlank()) }
     private fun bearer(secret: String) = mapOf("Authorization" to "Bearer $secret")
 
-    private fun JSONObject.text(key: String) = (opt(key) as? String)?.replace(Regex("[\\p{Cc}\\p{Cf}]"), " ")
-        ?.trim()?.take(2048).orEmpty()
+    private fun JSONObject.text(key: String) = clean(key)
     private fun image(url: String, host: String) = url.takeIf {
         it.length <= 2048 && it.startsWith("https://$host/") && URI(it).rawAuthority == host
     }
@@ -55,6 +55,20 @@ internal class MetadataProviders(private val config: JSONObject, private val fet
         return null
     }
 
+    fun chart(chart: Chart): List<ChartTitle> = tmdb(chart.path).chartTitles(chart)
+
+    fun series(key: String, season: Int?): VideoMetadata {
+        val parts = key.split(':')
+        val id = if (key.startsWith("name:")) search(parts, true)[1].toInt()
+            else requireNotNull(MediaMatch.external(key, false)).also { require(it.startsWith("tmdb:")) }.substringAfter(':').toInt()
+        val path = if (season == null) "tv/$id" else "tv/$id/season/$season"
+        val row = tmdb("$path?append_to_response=credits,videos")
+        if (season == null) require(row.getInt("id") == id) else require(row.getInt("season_number") == season)
+        val poster = row.text("poster_path").takeIf { it.matches(Regex("/[a-zA-Z0-9._-]+")) }
+        return VideoMetadata(row.text("name"), row.text("overview"), "TMDB",
+            listOfNotNull(poster?.let { "https://image.tmdb.org/t/p/w500$it" }), fields = row.richFields())
+    }
+
     fun lookup(key: String, episode: Boolean): VideoMetadata {
         require(language.matches(Regex("[a-z]{2}(-[A-Z]{2})?")))
         if (key.startsWith("tt")) {
@@ -82,6 +96,7 @@ internal class MetadataProviders(private val config: JSONObject, private val fet
         var overview = ""
         var credit = ""
         var partial = false
+        var fields = JSONObject()
         if (parts.first() == "tvdb") {
             val origin = "https://api4.thetvdb.com"
             val login = JSONObject().put("apikey", token("tvdb")).put("pin", config.opt("pin"))
@@ -98,9 +113,11 @@ internal class MetadataProviders(private val config: JSONObject, private val fet
             if (!episode) fanId = id
             if (config.has("tmdb")) try {
                 val path = if (episode) "tv/$id/season/${parts[2]}/episode/${parts[3]}" else "movie/$id"
-                val row = tmdb(path)
+                val row = tmdb("$path?append_to_response=credits,videos")
                 if (episode) require(row.getInt("season_number") == parts[2].toInt() &&
-                    row.getInt("episode_number") == parts[3].toInt()) else require(row.getInt("id") == id)
+                    row.getInt("episode_number") == parts[3].toInt() &&
+                    (!row.has("show_id") || row.getInt("show_id") == id)) else require(row.getInt("id") == id)
+                fields = row.richFields()
                 title = row.text(if (episode) "name" else "title")
                 overview = row.text("overview")
                 credit = "TMDB"
@@ -116,6 +133,6 @@ internal class MetadataProviders(private val config: JSONObject, private val fet
         } catch (_: Exception) { partial = true; null } else null
         require(title.isNotBlank() || poster != null)
         if (poster != null) credit = listOf(credit, "Fanart.tv").filter { it.isNotBlank() }.joinToString(" · ")
-        return VideoMetadata(title, overview, credit, listOfNotNull(poster, artwork), partial)
+        return VideoMetadata(title, overview, credit, listOfNotNull(poster, artwork), partial, fields)
     }
 }

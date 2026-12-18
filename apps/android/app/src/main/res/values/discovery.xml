@@ -1,0 +1,69 @@
+<resources>
+    <string name="discover">Discover</string>
+    <string name="discover_library">In your library</string>
+    <string name="discover_browse">Browse all videos</string>
+    <string name="discover_shows">TV shows</string>
+    <string name="discover_episodes">Episodes</string>
+    <string name="discover_seasons">Seasons</string>
+    <string name="discover_season">Season %1$d</string>
+    <string name="discover_episode">S%1$d · E%2$d</string>
+    <string name="discover_specials">Specials</string>
+    <string name="discover_search">Advanced search</string>
+    <string name="discover_query">Search words</string>
+    <string name="discover_search_help">Match up to 12 whole words in a title, source, genre or person’s name. Genres and credits come from saved metadata.</string>
+    <string name="discover_invalid">Enter up to 12 words and a year from 1880 to 2099, or leave these fields blank.</string>
+    <string name="discover_year">Year (optional)</string>
+    <string name="discover_year_value">%1$d</string>
+    <string name="discover_kind">Type</string>
+    <string name="discover_source">Source</string>
+    <string name="discover_quality">Minimum resolution</string>
+    <string name="discover_any">Any</string>
+    <string name="discover_sort">Sort</string>
+    <string name="discover_newest">Newest year first</string>
+    <string name="discover_order">Library order</string>
+    <string name="discover_results">Search results</string>
+    <string name="discover_empty">No matching titles. Try fewer filters or refresh the library.</string>
+    <string name="discover_suggestions">Recommended for you</string>
+    <string name="discover_signals">Based on shows, release years and metadata shared with your watchlist and collections.</string>
+    <string name="discover_no_suggestions">No matches yet. Save a title or look up metadata to find related videos.</string>
+    <string name="discover_charts">On TMDB</string>
+    <string name="discover_setup">Set up a TMDB read access token in Metadata providers for trending and popular titles.</string>
+    <string name="discover_online">Charts include titles outside your library. Only your own versions can play.</string>
+    <string name="chart_error">Could not load this chart. Check your TMDB token and connection, then try again.</string>
+    <string name="chart_empty">No titles in this chart.</string>
+    <string name="discover_unavailable">No version in this library. Refresh Discover after adding a source or correcting a match.</string>
+    <string name="discover_no_seasons">No matching seasons in this library.</string>
+    <string name="discover_no_episodes">No matching episodes in this library.</string>
+    <string name="discover_cast">Cast</string>
+    <string name="discover_crew">Crew</string>
+    <string name="discover_trailer">Watch trailer on YouTube</string>
+    <string name="discover_no_trailer">No app could open this trailer.</string>
+    <string name="discover_runtime">%1$d min</string>
+    <string name="discover_watch">Watchlist</string>
+    <string name="discover_save">Add to watchlist</string>
+    <string name="discover_unsave">Remove from watchlist</string>
+    <string name="discover_collections">Collections</string>
+    <string name="discover_organize">Add to collection</string>
+    <string name="discover_in_list">Remove from %1$s</string>
+    <string name="discover_add_list">Add to %1$s</string>
+    <string name="discover_new">Create collection</string>
+    <string name="discover_create">Create and add title</string>
+    <string name="discover_name">Collection name</string>
+    <string name="discover_rename">Rename collection</string>
+    <string name="discover_delete">Delete collection</string>
+    <string name="discover_confirm">Delete “%1$s”? Your videos and other lists will stay in place.</string>
+    <string name="collection_invalid">Use a unique name of up to 60 characters. You can have up to 50 collections.</string>
+    <string name="discover_no_lists">Create a collection here or from any title in Discover.</string>
+    <string name="discover_no_picks">No titles yet. Open a title in Discover to save it here.</string>
+    <string-array name="discover_kinds">
+        <item>Movie</item><item>TV show</item><item>Season</item><item>Episode</item>
+    </string-array>
+    <string-array name="discover_charts">
+        <item>Trending movies this week</item><item>Trending shows this week</item>
+        <item>Popular movies</item><item>Popular shows</item>
+    </string-array>
+    <string-array name="discover_sources">
+        <item>Playlist</item><item>Media folder</item><item>Media server</item>
+        <item>Debrid</item><item>Addon</item>
+    </string-array>
+</resources>

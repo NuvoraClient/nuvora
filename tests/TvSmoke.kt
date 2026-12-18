@@ -1095,12 +1095,16 @@ class TvSmoke : Instrumentation() {
             |#EXTINF:45,Harbour (2024) 1080p
             |$origin/tracks.mp4
             |#EXTINF:45,Harbour (1961)
-            |$origin/old.mp4""".trimMargin()
+            |$origin/old.mp4
+            |#EXTINF:45 series-id="reef" season="1" episode="1",Reef S01E01
+            |$origin/series/first.mp4
+            |#EXTINF:45 series-id="reef" season="2" episode="3",Reef S02E03
+            |$origin/series/episode.mp4""".trimMargin()
         fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == "Editions" }
         fun view() = (model.screen.value as? Screen.Unified)?.takeUnless { it.loading }?.browser
         fun focused(label: String) = (activity.currentFocus as? Button)?.text?.startsWith(label) == true
         ui { model.publishPlaylist(PlaylistTarget("Editions"), file = { file.byteInputStream() }) }
-        await("versions imported") { source()?.entries == 3 }
+        await("versions imported") { source()?.entries == 5 }
         ui { model.home() }
         await("home") { model.screen.value is Screen.Home }
         ui { model.openUnified() }
@@ -1148,6 +1152,52 @@ class TvSmoke : Instrumentation() {
         check(ui { engine!!.currentPosition } >= 11000L)
         key(KeyEvent.KEYCODE_BACK)
         await("final versions") { view() != null }
+        key(KeyEvent.KEYCODE_BACK)
+        await("unified list") { view()?.versions?.isEmpty() == true }
+        key(KeyEvent.KEYCODE_BACK)
+        await("home before Discover") { model.screen.value is Screen.Home }
+        fun focusOn(label: String) {
+            await("focus $label") {
+                root.descendants.filterIsInstance<Button>().firstOrNull { it.text == label }?.requestFocus() == true
+            }
+        }
+        focusOn("Discover")
+        select(R.string.discover)
+        await("Discover") { focused("Advanced search") }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        select(R.string.discover_shows)
+        await("series in Discover") { focused("Reef") }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("show with two seasons") { view()?.discovery?.items?.map { it.season } == listOf(1,2) }
+        focusOn("Season 1")
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        await("season two") { focused("Season 2") }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("season episodes") { view()?.discovery?.items?.singleOrNull()?.number == 3 }
+        focusOn("S2 · E3\nReef S02E03")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        select(R.string.unified_auto)
+        frames("Discover episode playback")
+        key(KeyEvent.KEYCODE_BACK)
+        await("episode actions restored") { focused("Play automatically") }
+        focusOn("Add to watchlist")
+        select(R.string.discover_save)
+        await("watchlist saved") { focused("Remove from watchlist") }
+        for (target in listOf("S2 · E3","Season 2","Reef","TV shows")) {
+            key(KeyEvent.KEYCODE_BACK)
+            await("restored $target") { focused(target) }
+        }
+        focusOn("Watchlist")
+        select(R.string.discover_watch)
+        await("saved episode") { focused("S2 · E3") }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("watchlist details") { focused("Play automatically") }
+        focusOn("Remove from watchlist")
+        select(R.string.discover_unsave)
+        await("removed from watchlist") { focused("Add to watchlist") }
+        key(KeyEvent.KEYCODE_BACK)
+        await("empty watchlist") { view()?.discovery?.items?.isEmpty() == true }
         ui { model.playlists() }
         await("editions playlist") { source() != null }
         ui { model.changePlaylist(requireNotNull(source()),null,false) }

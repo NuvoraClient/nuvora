@@ -679,7 +679,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             last = id
             playlistVersion(id, row.getString("title"), row.getString("name"), row.getString("kind"),
                 row.optString("provider"), row.optInt("season",-1).takeIf { it >= 0 },
-                row.optInt("episode",-1).takeIf { it >= 0 })
+                row.optInt("episode",-1).takeIf { it >= 0 }, row.opt("series") as? String)
         }
     }
 

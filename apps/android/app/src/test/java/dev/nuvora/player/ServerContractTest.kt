@@ -47,6 +47,16 @@ class ServerContractTest {
                 }
                 providerJson(ServerTransport(origin,request.headers).request(path,request.body)) as org.json.JSONObject
             }
+            for (chart in Chart.entries) {
+                val title = providers.chart(chart).single()
+                assertEquals(if (chart.shows) "Snowfall" else "Winter", title.title)
+                assertEquals("tmdb:77",title.match)
+            }
+            for (item in listOf(providers.series("tmdb:77",null),providers.series("tmdb:77",1),
+                providers.lookup("tmdb:77:1:3",true))) {
+                assertEquals("abcd-123_45",item.fields.getString("trailer"))
+                assertEquals("Leo (Director)",item.fields.getString("crew"))
+            }
             val film = providers.lookup("tmdb:77",false)
             assertEquals("Winter",film.title)
             assertEquals("https://image.tmdb.org/t/p/w500/snow.jpg",film.images.single())
