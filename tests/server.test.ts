@@ -1762,6 +1762,30 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
     },
   );
   await t.test(
+    "personal media servers share the account limit and expose no library item",
+    async () => {
+      const path = "media-server/playback";
+      const payload = { origin: "https://movie.invalid" };
+      await api("POST", path, 401, undefined, payload);
+      for (const origin of [
+        "http://movie.invalid",
+        "https://name@movie.invalid",
+        "https://movie.invalid/token",
+      ]) {
+        await api("POST", path, 400, client, { origin });
+      }
+      const slot = (await api("POST", path, 201, client, payload)).json();
+      assert.deepEqual(Object.keys(slot), ["playbackId"]);
+      await api("POST", start, 409, second);
+      await api("POST", path, 409, second, payload);
+      const lease = `playback/${slot.playbackId}`;
+      await api("POST", `${lease}/started`, 404, client);
+      await api("PUT", lease, 404, second);
+      await api("PUT", lease, 204, client);
+      await api("DELETE", lease, 204, client);
+    },
+  );
+  await t.test(
     "unlimited players survive a lower limit until they release or sign out",
     async () => {
       await api("PUT", limitPath, 200, owner, { playbackLimit: null });

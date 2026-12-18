@@ -170,6 +170,26 @@ export function registerPlayback(
     );
   }
 
+  // The device authenticates to its own media server. No library item or
+  // credential is stored here. Share capacity with every other playback.
+  app.post(
+    "/api/media-server/playback",
+    { schema: { body: contract.schema(contract.mediaServer) } },
+    async (req, reply) => {
+      const { id } = await current(req);
+      const { origin } = contract.mediaServer.parse(req.body);
+      const url = URL.parse(origin);
+      if (!url || url.protocol !== "https:" || url.origin !== origin || url.port === "0")
+        throw new Failure(400, "Expected an HTTPS origin");
+      const slot = await db.transaction(async (q) => {
+        const { account, device } = await lockPlayer(q, id, session(req));
+        await checkCapacity(q, id, account.playback_limit);
+        return reserve(q, id, device.id, null, digest(JSON.stringify([id, origin])), null, false);
+      });
+      return reply.code(201).send({ playbackId: slot.id });
+    },
+  );
+
   async function start(
     req: FastifyRequest,
     reply: FastifyReply,
@@ -179,17 +199,7 @@ export function registerPlayback(
   ) {
     const user = await current(req);
     const result = await db.transaction(async (q) => {
-      // Count in a fresh statement after competing starts and policy edits commit.
-      const [account] = await q<{ playback_limit: number | null }>(
-        "SELECT playback_limit FROM accounts WHERE id=$1 AND NOT disabled FOR UPDATE",
-        [user.id],
-      );
-      const [device] = await q<{ id: number }>(
-        `SELECT id FROM sessions WHERE account=$1 AND digest=$2
-         AND expires>statement_timestamp() AND access_expires>statement_timestamp() FOR SHARE`,
-        [user.id, session(req)],
-      );
-      if (!account || !device) throw new Failure(401, "Sign in to continue");
+      const { account, device } = await lockPlayer(q, user.id, session(req));
       const [media] = await q<{
         address: string;
         seconds: number;
@@ -208,16 +218,7 @@ export function registerPlayback(
       if (purpose && !media.allowed) throw new Failure(403, "Recording is unavailable");
       const navigation = episode ? await episodes(q, user.id, itemId(req), episode) : undefined;
       const zone = replay ? await replayZone(q, user.id, itemId(req), replay) : undefined;
-      await q("DELETE FROM playbacks WHERE expires<=statement_timestamp()");
-      if (account.playback_limit !== null) {
-        const [count] = await q<{ total: number }>(
-          `SELECT count(*)::int AS total FROM playbacks p JOIN sessions s ON p.device=s.id
-           WHERE s.account=$1 AND s.expires>statement_timestamp() AND p.expires>statement_timestamp()`,
-          [user.id],
-        );
-        if (!count || count.total >= account.playback_limit)
-          throw new Failure(409, "Playback limit reached. Pause another player and try again.");
-      }
+      await checkCapacity(q, user.id, account.playback_limit);
       // A local recording consumes an account slot but opens no provider connection.
       if (purpose === "recording-playback") {
         const [slot] = await q<{ id: number }>(
@@ -235,21 +236,15 @@ export function registerPlayback(
         JSON.stringify([user.id, portal ? "portal" : new URL(address).origin]),
       );
       const connections = portal ? 1 : media.connections;
-      const [usage] = await q<{ total: number; cap: number | null }>(
-        `SELECT count(*)::int AS total, min(p.connections) AS cap
-         FROM playbacks p JOIN sessions s ON p.device=s.id
-         WHERE s.account=$1 AND s.expires>statement_timestamp() AND p.expires>statement_timestamp()
-         AND p.provider_key=$2`,
-        [user.id, provider],
+      const lease = await reserve(
+        q,
+        user.id,
+        device.id,
+        replay ? null : itemId(req),
+        provider,
+        connections,
+        !!purpose,
       );
-      if (!usage || usage.total >= Math.min(connections ?? Infinity, usage.cap ?? Infinity))
-        throw new Failure(409, "Provider connection limit reached");
-      const [lease] = await q<{ id: number }>(
-        `INSERT INTO playbacks(device,expires,media,provider_key,connections,capture)
-         VALUES($1,${deadline},$2,$3,$4,$5) RETURNING id`,
-        [device.id, replay ? null : itemId(req), provider, connections, !!purpose],
-      );
-      if (!lease) throw Error("Missing playback reservation");
       if (zone) return { playbackId: lease.id, liveUrl: address, zone };
       let source: { url: string } | { portal: string; handle: string } = { url: address };
       if (portalReference.test(address)) {
@@ -336,4 +331,59 @@ export function registerPlayback(
     );
     return reply.code(204).send();
   });
+}
+
+async function lockPlayer(q: Query, owner: number, access: string) {
+  // Count in a fresh statement after competing starts and policy edits commit.
+  const [account] = await q<{ playback_limit: number | null }>(
+    "SELECT playback_limit FROM accounts WHERE id=$1 AND NOT disabled FOR UPDATE",
+    [owner],
+  );
+  const [device] = await q<{ id: number }>(
+    `SELECT id FROM sessions WHERE account=$1 AND digest=$2
+         AND expires>statement_timestamp() AND access_expires>statement_timestamp() FOR SHARE`,
+    [owner, access],
+  );
+  if (!account || !device) throw new Failure(401, "Sign in to continue");
+  return { account, device };
+}
+
+async function checkCapacity(q: Query, owner: number, limit: number | null) {
+  await q("DELETE FROM playbacks WHERE expires<=statement_timestamp()");
+  if (limit !== null) {
+    const [count] = await q<{ total: number }>(
+      `SELECT count(*)::int AS total FROM playbacks p JOIN sessions s ON p.device=s.id
+           WHERE s.account=$1 AND s.expires>statement_timestamp() AND p.expires>statement_timestamp()`,
+      [owner],
+    );
+    if (!count || count.total >= limit)
+      throw new Failure(409, "Playback limit reached. Pause another player and try again.");
+  }
+}
+
+async function reserve(
+  q: Query,
+  owner: number,
+  device: number,
+  media: number | null,
+  provider: string,
+  connections: number | null,
+  capture: boolean,
+) {
+  const [usage] = await q<{ total: number; cap: number | null }>(
+    `SELECT count(*)::int AS total, min(p.connections) AS cap
+         FROM playbacks p JOIN sessions s ON p.device=s.id
+         WHERE s.account=$1 AND s.expires>statement_timestamp() AND p.expires>statement_timestamp()
+         AND p.provider_key=$2`,
+    [owner, provider],
+  );
+  if (!usage || usage.total >= Math.min(connections ?? Infinity, usage.cap ?? Infinity))
+    throw new Failure(409, "Provider connection limit reached");
+  const [lease] = await q<{ id: number }>(
+    `INSERT INTO playbacks(device,expires,media,provider_key,connections,capture)
+         VALUES($1,${deadline},$2,$3,$4,$5) RETURNING id`,
+    [device, media, provider, connections, capture],
+  );
+  if (!lease) throw Error("Missing playback reservation");
+  return lease;
 }

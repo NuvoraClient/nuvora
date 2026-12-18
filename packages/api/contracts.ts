@@ -36,6 +36,7 @@ export const episodeStart = z.strictObject({
 });
 export const audit = z.strictObject({ before: id.shape.id.optional() });
 export const limit = z.strictObject({ deviceLimit: id.shape.id.nullable() });
+export const mediaServer = z.strictObject({ origin: z.string().max(512) });
 export const playbackLimit = z.strictObject({ playbackLimit: id.shape.id.nullable() });
 export const signOutOthers = z.strictObject({ review: z.string().regex(/^[a-f0-9]{64}$/) });
 export const playbackActivity = z.strictObject({
