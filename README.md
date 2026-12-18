@@ -18,13 +18,15 @@ See [Android session goals](docs/goals.md) for 14 numbered goals, copyable `/goa
 
 ### Standalone Android
 
-Choose **Open local library → Import M3U → Choose file** while signed out. Select an authorized UTF-8 M3U or M3U8 channel list up to 512 MiB. Media entries need absolute HTTPS URLs. To play an HLS stream directly, use **Play a direct link**.
-
-No server account is required. Search by title or group, open a card to favorite it, or use **History** to find previously played titles. Choose **On device** to change the theme, import more titles, clear history and resume points, or exit. Reopening the local library restores your data. Quick imports go into **Imported files**.
+Choose **Open local library** while signed out. You can browse movies and series immediately. To add your own sources, open **Settings → Playlists**. Use **Settings → Import M3U** for the older quick import into **Imported files**. Select an authorized UTF-8 M3U or M3U8 channel list up to 512 MiB with absolute HTTPS media URLs. To open an HLS stream directly, use **Play a direct link**.
 
 ### Discover on Android
 
-Open **Home → Discover → Refresh** in either library to index your [video sources](#choose-a-version-on-android). The first refresh can take time. Cancel stops the scan and keeps the previous results for the interrupted source. Update Nuvora Server for show grouping across tagged playlists. Existing installs upgrade the private index on first use. Refresh to include new series information.
+**Home**, **Movies**, **Series** and **Search** use [Cinemeta](docs/providers.md#android-discovery) by default. TV focus updates the Home backdrop. On a phone, tap a poster to open its details. Use **In library** to browse the local index and imported shows. Browse the online catalog by genre or year and sort the current page. **+ List** saves a title on this device. **Library → Browse all media** opens the original library, including unmatched titles and radio.
+
+Select **Watch** or an episode to check versions in your library, enabled streaming addons and linked cloud libraries. Choose a result to start playback. A partial lookup offers **Retry**. If no version matches, check the year or provider ID in **Settings → Unified library**. Catalog listings and artwork do not grant playback rights.
+
+**Library → My list and collections** opens Discover. The first index refresh may take time. **Refresh** here rescans sources manually.
 
 - **Movies** and **TV shows** open your catalog. Choose a show, a season or Specials, then an episode. **Browse all videos** also includes episodes without enough information to group. Choose automatic playback or a specific version. Back returns to the same selection.
 - **Advanced search** combines up to 12 whole words with type, source, year, minimum resolution and sort order. Tap a filter or press Select to cycle through its options. Words can match the title, source label or cached title, credits and genres. Year and resolution use the indexed source information. Unknown values do not pass an explicit filter. The details page shows all matching versions, including alternatives outside the filters.
@@ -35,7 +37,7 @@ For weekly trending and popular movies and shows, configure a [TMDB read access 
 
 ### Choose a version on Android
 
-From **Home**, open **On device** or your account name, then **Unified library → Refresh**. Connected accounts need the current Nuvora Server. Refresh reads your enabled movie and episode playlists, scanned media folders and available media server libraries. For cloud files and addon videos, open the individual selection and choose **Add to unified library**. Refresh again after changing a playlist, folder scan or server library.
+From **Home**, open **Settings**, then **Unified library → Refresh**. Connected accounts need the current Nuvora Server. Refresh reads your enabled movie and episode playlists, scanned media folders and available media server libraries. For cloud files and addon videos, open the individual selection and choose **Add to unified library**. Refresh again after changing a playlist, folder scan or server library.
 
 - Open a title to compare versions. **Play automatically** prefers the highest known resolution. Select the resolution preference to switch to lower quality, or choose **Play** beside a specific source. If playback fails, choose another version. Each source keeps its own resume rules.
 - Choose **Correct match** on a version to assign a provider ID or group copies with the same label, such as `custom:holiday`. **Keep separate** splits one version out. **Reset** on this screen restores automatic matching. **Remove this link** unpins an addon or cloud selection without deleting the original.
@@ -45,7 +47,7 @@ Matches, corrections, provider settings and cached details stay on this device, 
 
 ### Watch media folders on Android
 
-From **Home**, open **On device** or your account name, then **Media folders**. Choose a folder you have permission to read. In connected mode update Nuvora Server first. The Dashboard playback limit applies to these files too.
+From **Home**, open **Settings**, then **Media folders**. Choose a folder you have permission to read. In connected mode update Nuvora Server first. The Dashboard playback limit applies to these files too.
 
 - **Device or USB folder** opens the Android folder picker. Select a folder and grant access. If the root of a drive is unavailable, try a subfolder. Android must expose the drive through a document provider.
 - **SMB share** accepts a folder address such as `smb://nas.example/Films/Family` and a username and password. You can use `DOMAIN\user`. Connect only on a trusted network to a server that supports signing.
@@ -59,7 +61,7 @@ See [supported files and connection limits](docs/providers.md#android-media-fold
 
 ### Watch debrid cloud files on Android
 
-From **Home**, open **On device** or your account name, then **Debrid accounts → Link account**. Use only your own accounts and files you have permission to play.
+From **Home**, open **Settings**, then **Debrid accounts → Link account**. Use only your own accounts and files you have permission to play.
 
 - For **Real-Debrid**, visit [real-debrid.com/device](https://real-debrid.com/device) on another device. Enter the displayed code, approve access and choose **Check approval** on Android. If the code expires, go back and start again.
 - For **AllDebrid**, **Premiumize** and **TorBox**, enter your personal API key from the provider’s account settings. Android masks the key and checks the account before saving it. Keep the key private.
@@ -72,7 +74,7 @@ Each library can link up to 12 accounts. Connected playback uses the same server
 
 ### Use Nuvora Addons on Android
 
-From **Home**, open **On device** or your account name, then **Nuvora Addons**. Connected libraries require Nuvora Server migration 29.
+From **Home**, open **Settings**, then **Nuvora Addons**. Connected libraries require Nuvora Server migration 29.
 
 1. Choose **Add from URL** and enter a trusted HTTPS link ending in `/manifest.json`. If the addon requires configuration, configure it with its publisher first. Treat the resulting link as a password.
 2. Select **Review addon**, check the host, version and capabilities, then **Install**. Open an addon with a catalog and choose a collection. Fill in any required fields marked with an asterisk. Resource-only addons contribute to compatible titles in other catalogs.
@@ -83,7 +85,7 @@ In **Nuvora Dashboard → Addons**, administrators can require addons, allow or 
 
 ### Watch a media server on Android
 
-From **Home**, open the account menu (or **On device**) and choose **Media servers**. An empty Home also has a shortcut. Use a personal account that can access the movies or shows you want to watch.
+From **Home**, open **Settings** and choose **Media servers**. Use a personal account that can access the movies or shows you want to watch.
 
 - **Jellyfin or Emby** — Enter the HTTPS origin, username and password. **Find nearby servers** offers local suggestions. Check the hostname and port before signing in. Replace the suggestion with your trusted HTTPS address if needed.
 - **Plex** — Choose **Link with Plex**, enter the displayed code at [plex.tv/link](https://plex.tv/link) and then choose **Check for Plex servers**. Select a trusted secure connection. For manual sign-in, supply the HTTPS origin, a connection name and your own server access token.
@@ -94,7 +96,9 @@ Select a saved connection to browse again or remove it from this device. Removin
 
 ### Manage playlists on Android
 
-From Home open **Playlists**. Choose **Add file** or **Add URL**, enter a display name and select an authorized file or direct HTTPS playlist URL. Links that redirect require the final address. Android saves the refresh URL encrypted on this device. Connected imports upload the playlist contents, including media links, to the displayed server. Members need import permission.
+From Home open **Settings → Playlists**. Choose **Add file** or **Add URL**, enter a display name and select an authorized file or direct HTTPS playlist URL. Links that redirect require the final address. Android saves the refresh URL encrypted on this device. Connected imports upload the playlist contents, including media links, to the displayed server. Members need import permission.
+
+Choose **Channels**, **Movies**, **Series** and **Radio** before import. Unchecked types are skipped. A single named playlist holds all included groups. Open **Manage groups** and switch content type to choose which groups appear. Turning off a group hides those entries immediately, including from the guide. Turn it back on without refreshing. A stream shared with another enabled group remains accessible. **All groups** includes new groups after refresh. A custom selection keeps new groups off until you enable them.
 
 Select a playlist to rename it, disable or enable it, refresh a saved URL, replace its contents from a file or URL, or remove it. On another device use **Replace from URL** to supply the address again. Unsupported entries are skipped, so a replacement keeps only the accepted entries. Matching media URLs share favorites and progress. Removing a title from its final playlist deletes that data. Use **Disable** to hide titles temporarily.
 
@@ -112,7 +116,7 @@ New playlists appear first. Reordering includes disabled playlists and **Importe
 
 ### Schedule playlist and guide updates
 
-In **Playlists**, select an enabled source and choose **Automatic playlist refresh** or **Automatic guide refresh**. Each has its own setting on this device. Choose **Off** (the default) or every **6**, **12** or **24 hours**. The first update becomes due after that interval. Android checks roughly hourly while online and may delay background work. Reopen the menu to see the last outcome and next due time.
+In **Playlists**, select an enabled source and choose **Automatic playlist refresh** or **Automatic guide refresh**. Each has its own setting on this device. Choose **Off** or every **6**, **12** or **24 hours**. The first update becomes due after that interval. Android checks roughly hourly while online and may delay background work. Reopen the menu to see the last outcome and next due time.
 
 - Playlist scheduling requires a saved HTTPS M3U link. Guide scheduling requires an HTTPS XMLTV import on this device, including for channels from other providers. Files, Xtream and portal catalogs still refresh manually.
 - Disabling a playlist pauses both schedules. Replacing it from a new file or URL clears both schedules and the saved guide link. Reimport a guide to change its link. Changes on another device can invalidate schedules, so review them after editing elsewhere. Signing out clears connected schedules and saved guide links.
@@ -121,16 +125,16 @@ In **Playlists**, select an enabled source and choose **Automatic playlist refre
 ### Xtream Codes on Android
 
 1. Open **Playlists → Xtream Codes**. Enter the provider’s HTTPS origin (for example, `https://media.example:8443`), username and password. Choose **Test connection**. Omit paths and query strings.
-2. Choose a live TV, radio or movie category. For **TV series**, choose a category, series and season. Review the destination, name the playlist and choose **Import**.
-3. On the importing device, open the saved playlist and choose **Refresh** to update that selection or **Browse provider** to add another one. Testing alone does not save credentials.
+2. Name the playlist, check the desired content types and select **Import playlist**. Series import saves show titles first. Open **Series → In library** on the importing device to load a show’s seasons and episodes. Opening a matching catalog series or checking an episode also triggers this lookup. The episodes stay cached until playlist replacement.
+3. Choose **Manage groups** on the saved playlist. Use **Import complete playlist / edit content** to change the imported types or expand an old category import. **Refresh** keeps the saved scope. **Browse individual categories** is still available for legacy imports.
 
 **Connected imports send playback links containing your provider username and password to Nuvora Server.** Only use a trusted server and devices. Choose the local library to keep the import on this device.
 
 ### Radio on Android
 
-Choose **Radio** after testing an Xtream connection. Select a category to import just its stations. **Live TV** imports the whole category, including any marked radio stations. The Radio list can take longer to open because Android checks the [provider’s live catalog](docs/providers.md#xtream-radio) for station flags. Refresh an older Xtream playlist to pick up those flags.
+For a legacy category import choose **Browse individual categories → Radio** after testing an Xtream connection. Select a category to import just its stations. **Live TV** imports the whole category, including any marked radio stations. The Radio list can take longer to open because Android checks the [provider’s live catalog](docs/providers.md#xtream-radio) for station flags. Refresh an older Xtream playlist to pick up those flags.
 
-In **Library**, filter by **Radio**, search for a station and choose **Listen**. Use **Pause** or the remote’s play/pause button. If a stream stops, choose **Try again**. Back returns to the list. Stations support favorites. They stay out of the TV guide, Recent channels and Continue watching.
+In **Library → Browse all media**, filter by **Radio**, search for a station and choose **Listen**. Use **Pause** or the remote’s play/pause button. If a stream stops, choose **Try again**. Back returns to the list. Stations support favorites. They stay out of the TV guide, Recent channels and Continue watching.
 
 Choose [Background audio](#advanced-live-tv-on-android) to keep listening while using other apps. In connected mode a pause releases the playback slot. Listening again opens a new stream and may jump to the live broadcast.
 
@@ -138,13 +142,13 @@ Choose [Background audio](#advanced-live-tv-on-android) to keep listening while 
 
 1. Confirm that your provider authorizes this Android device and third-party playback. Open **Playlists → Stalker / MAG**.
 2. Enter the full HTTPS endpoint ending in `/portal.php` or `/server/load.php` and the MAC address registered for this device. Choose **Test connection**.
-3. Choose a live category, review the destination and select **Import**. Open **Browse titles** to play. Use **Refresh** to update channels or **Browse provider** to add another category.
+3. Name the playlist, review the destination and select **Import playlist** for the live catalog. Open **Browse titles** to play. Use **Refresh** to update channels or **Browse provider** to add another category.
 
 Only the importing device can resolve these channels. In connected mode update Nuvora Server first. It receives channel metadata and references. Android retains the encrypted portal registration. See [portal compatibility](docs/providers.md#stalker--mag-live-tv) for requirements and limits.
 
 ### Add a TV guide
 
-Open **Playlists**, select a playlist with live channels and choose **Import TV guide**. Choose a UTF-8 XMLTV file (plain or gzip) or enter a direct HTTPS link. Connected libraries require server migration 14 and import permission.
+New named M3U imports check the first HTTPS guide link in the `url-tvg` or `x-tvg-url` header. Whole Xtream imports with channels try the provider’s XMLTV endpoint. A successful automatic guide import schedules updates every 12 hours. No public guide service is queried. To override the feed, open **Settings → Playlists**, select a playlist with live channels and choose **Import TV guide**. Choose a UTF-8 XMLTV file (plain or gzip) or enter a direct HTTPS link. Connected libraries require server migration 14 and import permission.
 
 Open **Browse titles → Live TV** to see what’s on now and next. Select a channel for programme times and descriptions. By default, the XMLTV `channel` must match the playlist’s channel ID or a manual assignment exactly. Without a match, the existing schedule stays intact.
 
@@ -158,13 +162,15 @@ When the correct ID is missing, import again with **Keep unmatched IDs** enabled
 
 ### Browse and search the schedule
 
-Choose **TV guide** on Home for all enabled live channels, or open it from a playlist for just that source. On phones use the grid icon beside Search. Connected mode needs a server build with `GET /api/guide`. Browse with the D-pad or swipe across the schedule. Tap a listing to select it, then tap again or press OK for details. **Watch live** always tunes the live channel, including when you select an earlier or later listing. Back restores your selection.
+Choose **Live TV** to open the guide. Open **All groups** to switch playlists or groups in the sidebar. Press Right or Back to dismiss it. OK or a tap on a current programme tunes fullscreen. Use Info or a long press for channel settings, logo corrections and recording actions. Earlier and later programmes open their details. Back from playback restores your selection.
+
+Playback fits the whole picture by default. Use **⋯ → Crop to fill** to fill the screen. Tap or press OK to reveal controls. Live channels show a live indicator and available programme information. Press Left with the controls hidden for the mini guide. Time shift retains seeking. **⋯ → Playback statistics** identifies the stream format separately from display and decoder capabilities.
 
 While you browse, Android checks the open guide for published changes every ten seconds. It keeps your channel, time and filters as listings change. If the channel leaves this view, a notice explains the change and you can choose another station. Playback continues through updates. **Back** loads the latest schedule. A temporary connection failure leaves the last page visible while Android retries.
 
 Choose a date to move up to a week in either direction, **Now** to return to the current time, or the heart to filter favorites. A rose line marks the current time. Times use the device time zone. Channels without listings are still playable.
 
-Use **All groups** to pick a channel group. Choose the active group and then **All groups** to clear the filter. **Ungrouped** includes channels without a group label. Open **Search** and enter words from a programme title. For example, `eve new` finds “Evening News”. Search covers the imported schedule across dates and respects the selected playlist, group and favorites. Choose a result to focus that channel at the start of the programme. On TV, press Up from the first channel to reach the guide controls.
+Use **All groups** to pick a channel group. Choose **All channels** to clear the filter. **Ungrouped** includes channels without a group label. Open **Search** and enter words from a programme title. For example, `eve new` finds “Evening News”. Search covers the imported schedule across dates and respects the selected playlist, group and favorites. Choose a result to focus that channel at the start of the programme. On TV, press Up from the first channel to reach the guide controls.
 
 Search and group selection require Nuvora Server migration 15 in connected mode. Standalone Android upgrades its own database automatically. Both upgrades index existing schedules and may take extra time on the first launch.
 
@@ -190,7 +196,7 @@ Update Nuvora Server to migration 26 before using connected episode playback. St
 
 - Open **⋯** during playback to see **Next episode** or **Previous episode** with the number and title. Only available neighbors appear. If the order changes while the player is open, reload the library. Back returns to the original browsing view.
 - When an episode ends, choose **Play now** to continue immediately or **Cancel** or Back to stay on the finished episode. The countdown starts at 10 seconds by default. The last episode and titles without ordering data have no countdown.
-- In **Home → On device** or your account menu, choose **Playback defaults → Autoplay next episode**. Choose **Off**, **5**, **10** or **15 seconds** and save. This preference stays on this device for that library or server account. Reset restores 10 seconds. Manual navigation also works with autoplay off.
+- In **Home → Settings**, choose **Playback defaults → Autoplay next episode**. Choose **Off**, **5**, **10** or **15 seconds** and save. This preference stays on this device for that library or server account. Reset restores 10 seconds. Manual navigation also works with autoplay off.
 - Select **Skip intro** or **Skip credits** when the button appears on a seekable movie or episode. The player uses [named chapters](docs/providers.md#playback-markers) and preserves separately marked scenes after the credits. A video without recognized markers plays normally.
 
 ### Manage watched status and resume
@@ -201,7 +207,7 @@ Connected devices use the latest accepted position when opening an episode. A co
 
 ### Set rewind and fast-forward intervals on Android
 
-From **Home**, select **On device** or your account name, then **Playback defaults**. Choose **Rewind** and **Fast forward** separately. Each accepts 5, 10, 15, 20, 30 or 60 seconds. Select **Save** to apply the intervals to the next movie or episode. **Reset → Save** restores 5 seconds back and 15 seconds forward along with the other playback defaults.
+From **Home**, select **Settings**, then **Playback defaults**. Choose **Rewind** and **Fast forward** separately. Each accepts 5, 10, 15, 20, 30 or 60 seconds. Select **Save** to apply the intervals to the next movie or episode. **Reset → Save** restores 5 seconds back and 15 seconds forward along with the other playback defaults.
 
 Tap the video or use the TV remote to show the player controls. The arrows beside Play show how many seconds each press skips. You can also use remote rewind and fast-forward keys when Android forwards them. If you seek while paused, press Play to continue from the new position. Connected playback needs a fresh reservation on resume.
 
@@ -226,7 +232,7 @@ Open **⋯ → Chapters** and select a chapter by title or time. The list highli
 
 ### Match the display and choose decoders on Android
 
-From **Home**, open **On device** or your account menu, then **Playback defaults**. Scroll to **Video and audio output**. Select **Save** for the next play. Settings stay on this device for the current library or server account. Direct links use local defaults. **Reset → Save** restores all playback defaults.
+From **Home**, open **Settings**, then **Playback defaults**. Scroll to **Video and audio output**. Select **Save** for the next play. Settings stay on this device for the current library or server account. Direct links use local defaults. **Reset → Save** restores all playback defaults.
 
 - **Display matching** starts on **Seamless only**. Nuvora lets Android match the video frame rate without a disruptive switch. Choose **Refresh rate** to also request a compatible refresh rate at your current resolution. **Refresh rate and resolution** prefers the source dimensions when available. These two options can briefly blank the screen while the display switches. Use **Off** to stop requesting changes.
 - **Video decoder** follows the platform order by default. Try **Prefer hardware** or **Prefer software** if playback is unreliable. Nuvora can try another available decoder when initialization fails. If the device has no compatible video track, choose another version of the title.
@@ -250,7 +256,7 @@ The speed stays with the open video through pause, resume and app switches while
 
 ### Choose audio and subtitles on Android
 
-From **Home**, select **On device** or your account name, then **Playback defaults**. Choose an audio language and a subtitle option. Select **Save** to use them on the next video. **Back** discards the draft. **Reset → Save** returns audio, subtitles and appearance to **Automatic** and restores the default seek intervals.
+From **Home**, select **Settings**, then **Playback defaults**. Choose an audio language and a subtitle option. Select **Save** to use them on the next video. **Back** discards the draft. **Reset → Save** returns audio, subtitles and appearance to **Automatic** and restores the default seek intervals.
 
 - **Automatic** uses the player’s normal selection, including Android caption preferences where available.
 - Choose a subtitle language to request captions in that language. If it’s missing, you may still see forced translations for the audio language. Missing preferred audio falls back to an available track.
@@ -294,7 +300,7 @@ While watching live TV, select **⋯** for these actions.
 
 Multiview needs two available decoders and two authorized connections. Each player takes a separate account slot, including during buffering. For two channels on the same origin, both must declare capacity for at least two streams. Only one portal channel can be open. A denied second start leaves the original playing. Picture-in-picture and background listening use one player.
 
-From **Home → On device** or the account menu, choose **Playback defaults → Live buffer**. **Quick start** targets up to 8 seconds of media and **Steady** up to 45 seconds. **Automatic** uses Media3 defaults. Save for the next channel or radio station. The buffer depends on the network and available live segments. It does not provide timeshift.
+From **Home → Settings**, choose **Playback defaults → Live buffer**. **Quick start** targets up to 8 seconds of media and **Steady** up to 45 seconds. **Automatic** uses Media3 defaults. Save for the next channel or radio station. The buffer depends on the network and available live segments. It does not provide timeshift.
 
 After Media3’s own recovery, the live player retries I/O failures after one and three seconds. If the primary still fails, Nuvora releases its slot before trying the saved backup. A failed secondary channel leaves the primary available. A lost server authorization stops playback. Reopen the channel when the server is available again.
 
@@ -305,7 +311,7 @@ Use an [authorized HLS channel](docs/providers.md#recording-permission). Both re
 - While watching, select **⋯ → Start timeshift**. The player reopens the channel and builds a temporary buffer. Pause, rewind, seek forward or choose **Go to live edge**. The oldest segments expire as the buffer fills. A paused channel keeps its connection. Changing channels, closing playback or stopping the player discards the buffer.
 - Choose **⋯ → Record now**, select a duration from 15 minutes to 3 hours and confirm. Nuvora closes live playback to free its slot. Capture starts with the latest available segments. Earlier timeshift video stays out of the recording.
 - Use **⋯ → Schedule a recording** to pick a date, local time and duration. In **TV guide**, open a current or future listing and choose **Record programme**. Confirm the title and end time. With no listing, choose **Schedule a recording** to set the time yourself.
-- Open **Home → On device** or your account menu, then **Recordings**. Choose **Refresh** for current status. Select a row to cancel a booking, stop a capture, play saved video or delete it. Stopping keeps complete segments. Interrupted recordings may still play. Deletion frees space on this device.
+- Open **Home → Settings**, then **Recordings**. Choose **Refresh** for current status. Select a row to cancel a booking, stop a capture, play saved video or delete it. Stopping keeps complete segments. Interrupted recordings may still play. Deletion frees space on this device.
 - In **Recordings → Storage limits**, press each setting to cycle through the choices and select **OK**. The default timeshift limit is 256 MiB (64–1,024 MiB) with at most 720 segments. The separate recording budget starts at 2,048 MiB (512–16,384 MiB). Settings follow the current library or account on this device. Stop recording before changing limits. Delete saved video before reducing the budget below current usage.
 
 One recorder serves this device. Overlaps are rejected, including across libraries. Up to 64 bookings and saved entries fit on the device. A guide recording can run up to 24 hours. Capture stops at the limit or when less than 64 MiB would remain free. Nuvora keeps existing recordings until you delete them.
@@ -382,7 +388,7 @@ Standalone logos stay on this device. Connected logos follow your account and re
 
 ### Move live channels
 
-In **TV guide**, select a channel and choose **Move channel**. Tap another channel or highlight it with the D-pad and press OK. An earlier row places your channel before it. A later row places it after it. Check the preview and choose **Save order**. Back or Cancel discards the move.
+In **TV guide**, long-press a channel and choose **Move channel**. Tap another channel or highlight it with the D-pad and press OK. An earlier row places your channel before it. A later row places it after it. Check the preview and choose **Save order**. Back or Cancel discards the move.
 
 Use **First page** to bring a channel near the top of a long list. Filters narrow the available destinations. The saved order applies across playlists in the guide and Live TV. Refresh keeps the position while the stream stays in your library. If another device moves either channel, reopen the guide and review the new order.
 
@@ -390,7 +396,7 @@ Standalone order stays on this device. Update Nuvora Server to migration 21 befo
 
 ### Hide or restore channels and groups
 
-In **TV guide**, select a channel and choose **Hide…**. Choose **Hide this channel** to hide the same stream across playlists or select its provider group to hide all live channels with that exact group name. **Ungrouped** matches the empty category. A playlist’s own guide uses that playlist’s categories. The combined guide uses the library’s preferred source.
+In **TV guide**, long-press a channel and choose **Hide…**. Choose **Hide this channel** to hide the same stream across playlists or select its provider group to hide all live channels with that exact group name. **Ungrouped** matches the empty category. A playlist’s own guide uses that playlist’s categories. The combined guide uses the library’s preferred source.
 
 Open **All groups** (or the active filter) and choose **Hidden**. Select a row to restore it. An empty guide also offers **Hidden channels and groups** directly. Channel and group choices are independent. If both apply, restore both.
 
@@ -406,7 +412,7 @@ The alert shows the scheduled time. Opening it checks the current guide before s
 
 ### Connected Android
 
-Update the server before connecting the Android client. After sign-in, Home shows recent imports, favorites and saved playback. On TV, press Left from Play to reach the sidebar. On a phone, use the bottom tabs. Select the account name to change appearance, import an authorized playlist or sign out. Back from the first Library page returns to Home.
+Update the server before connecting the Android client. After sign-in, Home shows recent imports, favorites and saved playback. On TV, press Left from Play to reach the sidebar. On a phone, use the bottom tabs. Select **Settings** to change appearance, import an authorized playlist or sign out. Back from the first Library page returns to Home.
 
 Open a movie or episode card to resume, restart or change its favorite status. Connected playlist management requires server migration 13. Migration 12 added runtime support. Reimport older playlists to populate runtimes where the M3U includes a duration. Matching URLs keep their saved progress.
 

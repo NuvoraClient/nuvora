@@ -2,6 +2,8 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
+The Android redesign before Goal 12 spans phases 3–7. Verify the empty-library catalog, on-demand playback, reversible lineup selection and fullscreen live guide in both library modes. See [verification status](PROGRESS.md#android-catalog-and-live-tv).
+
 | Phase                     | Acceptance gate                                                                                                                                                              |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1 · Foundation (active)   | Build and test the shared core, database migrations, API contract, design tokens, client shells and real playback on supported targets. Reproduce checks in CI.              |

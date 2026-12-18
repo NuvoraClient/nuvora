@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added catalog browsing on Android phones, tablets and TV with key-free Cinemeta, Series, watchlists, automatic indexing, on-demand source selection and a Settings menu. TMDB remains optional.
+- Added whole-playlist imports with content choices, reversible group visibility and lazy Xtream episodes. Update Nuvora Server for migration 30. Standalone Android upgrades to schema 18 and the device index to schema 3.
+- Live TV opens the guide with a playlist sidebar and automatic artwork. Supported imports can discover XMLTV. Current programmes tune fullscreen. Playback controls hide over the picture and statistics identify Dolby Vision when signalled.
+
 - Added Android Discover in both library modes with show and season navigation, movie and episode details, cast, crew, artwork and external trailer links. Added TMDB charts, local recommendations, advanced search, watchlists and named collections. The device upgrades its unified index to version 2. Update Nuvora Server for playlist series identifiers and refresh Discover. No server migration is needed.
 
 - Added Android Unified library with movie and episode matching, version selection, manual corrections and encrypted on-demand metadata and artwork caching. Refresh combines playlists, folders and media servers. Cloud and addon videos can be linked individually. Connected refresh requires the updated Nuvora Server without a migration. Live metadata verification remains open.

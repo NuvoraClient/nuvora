@@ -60,13 +60,13 @@ Nuvora cannot count other applications, unrelated accounts, aliases of a provide
 
 ## Live channel artwork
 
-The Android importers recognize `tvg-logo` on live M3U entries, `stream_icon` on live Xtream entries and `logo` on portal channels. Use direct, absolute HTTPS image URLs without embedded user information or fragments. Relative paths and images requiring provider cookies, custom headers or redirects are unsupported. A missing image leaves the channel usable. See [channel logos](../README.md#set-a-channel-logo).
+The Android importers recognize `tvg-logo` on M3U entries, `stream_icon` and `cover` on Xtream entries and `logo` on portal channels. Use direct, absolute HTTPS image URLs without embedded user information or fragments. Relative paths and images requiring provider cookies, custom headers or redirects are unsupported. A missing image leaves the channel usable. See [channel logos](../README.md#set-a-channel-logo).
 
 ## XMLTV programme artwork
 
 Inside a `<programme>` element, supply a direct child such as `<icon src="https://images.example.org/episode.jpg"/>`. Android keeps the first supported absolute HTTPS link up to 2,048 characters. Escape ampersands as `&amp;` in XML. A channel-level icon has no effect on a programme.
 
-The client accepts PNG, JPEG and WebP files up to 2 MiB and 4,096 pixels on each side. Redirects, fragments, embedded user information and provider authentication headers are unsupported. Android contacts the host when details open, revealing the device address and any token already in the link. Nuvora session cookies stay on the account connection. Treat image URLs as private.
+The client accepts PNG, JPEG and WebP files up to 2 MiB and 4,096 pixels on each side. Redirects, fragments, embedded user information and provider authentication headers are unsupported. Android contacts the host when you focus a programme on a wide guide or open details, revealing the device address and any token already in the link. Nuvora session cookies stay on the account connection. Treat image URLs as private.
 
 ## Episode order
 
@@ -179,6 +179,11 @@ Lookups run on request with at least two seconds between starts in each library.
 Jellyfin, Emby and Plex versions use the file IDs returned with each library item. The chooser shows available size, height, codecs, range, audio language, bitrate and subtitle languages when reported. Items without file IDs use default provider playback. Files under a single provider item share its provider resume position. The existing single-part Plex restriction applies. Manual addon selection lists current stream choices. Automatic playback uses the first resolved link for that addon video.
 
 ## Android discovery
+
+The default Android catalog reads [Cinemeta](https://v3-cinemeta.strem.io/manifest.json) directly. Catalog filters, typed searches and title IDs go to Cinemeta. Images load from MetaHub and TMDB. Device addresses are visible to these providers. The app allows only the expected catalog CDN redirect and the episode image redirect to the TMDB image host. A managed addon policy can restrict access. Responses are cached by library for three hours and artwork for one day, subject to size limits and eviction.
+
+Watch checks for exact provider IDs or normalized title and year, with season and episode coordinates for series. It sends the video ID to compatible enabled streaming addons and reads the linked, enabled cloud libraries. Each cloud search stops after 100 pages and marks an incomplete lookup. Provider accounts and playback links remain under their existing authorization rules. A title without a year or matching ID may need a manual correction. Use the individual source browsers for ambiguous titles.
+
 
 [Discover](../README.md#discover-on-android) uses the same account and provider configuration as Unified library. Opening a chart reads the first page of TMDB’s [weekly movies](https://developer.themoviedb.org/reference/trending-movies), [weekly TV](https://developer.themoviedb.org/reference/trending-tv), [popular movies](https://developer.themoviedb.org/reference/movie-popular-list) or [popular TV](https://developer.themoviedb.org/reference/tv-series-popular-list). Up to 20 distinct entries remain in memory during navigation. Returning from a title reuses that chart. Reopen the chart to refresh it.
 

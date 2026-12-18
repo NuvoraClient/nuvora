@@ -622,6 +622,16 @@ Both modes passed `npm run test:tv -- unified` on the Android 11 Shield. Synthet
 
 The four TMDB charts and extended metadata requests passed synthetic HTTPS tests. No authorized live TMDB token, physical phone or tablet was available. External trailer playback, live credits and artwork, physical input and audible output still need [verification](docs/platforms.md#android-discovery-checks).
 
+## Android catalog and live TV
+
+The pre-Goal 12 redesign covers standalone and connected Android. Home, Movies, Series and Search browse Cinemeta with no metadata key. Watch checks indexed versions, enabled streaming addons and linked cloud libraries. Settings groups account controls, playback, playlists and other sources. Playlist import now separates content selection from reversible group visibility. A custom selection excludes new groups on refresh. Xtream saves show records first and expands episodes by show. Update Nuvora Server for migration 30. Standalone Android and the device index upgrade to schemas 18 and 3.
+
+The guide opens before playback. The playlist and group sidebar, automatic artwork, XMLTV discovery, long-press actions and one-press tuning share the existing guide and playback permissions. Fullscreen video keeps source proportions by default. Broadcast controls hide, and playback statistics distinguish signalled formats from device capabilities.
+
+Repository checks passed all 73 tests. The Android debug build and JVM suite passed with 268 tests run and 15 fixture-dependent cases skipped in the normal run. Lint reported zero errors and five version warnings. The separate loopback Android HTTPS suite exercised whole Xtream publication, poster retrieval, lazy episode append, reversible selection and earlier provider and policy cases. Public Cinemeta probes confirmed genre, paging, year, search, metadata and poster responses. Rendered Android tests cover the empty-library series flow on phone, tablet and TV and verify that an episode has height and accepts focus. The isolated TV guide refresh suite loaded synthetic catalog artwork, focused a series poster and an episode, checked the unavailable message and restored Home in both modes. It decoded synthetic live video in both libraries. It checked automatic guide changes, fullscreen bounds, hidden controls, remote reveal, restored focus and stale playback refusal.
+
+Live account credentials, full-size provider throughput, physical phones and tablets, supported Dolby Vision media and production addon and cloud results remain unverified. Catalog sorting is per page. Cloud discovery stops after 100 pages per account and reports partial results. A duplicate stream can belong to multiple groups and shows one enabled label at a time.
+
 ## Resume here
 
 [Goal 11](docs/goals.md#goal-11--discovery-and-interface) has implementation and fixture coverage with live verification outstanding. [Goal 12 · Synchronization and backups](docs/goals.md#goal-12--synchronization-and-backups) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.
