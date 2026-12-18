@@ -111,6 +111,8 @@ See [Android setup](../README.md#watch-a-media-server-on-android), [provider lim
 
 **Verify** malformed manifests, unreachable resources, unsafe redirects, timeouts and continued use of other addons after a failure.
 
+See [Android setup](../README.md#use-nuvora-addons-on-android), [protocol coverage](providers.md#android-addon-compatibility) and the [verification record](../PROGRESS.md#goal-7--stremio-compatible-addons).
+
 ## Goal 8 · Debrid integrations
 
 - Integrate Real-Debrid, AllDebrid, Premiumize and TorBox through supported APIs.

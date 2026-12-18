@@ -29,6 +29,7 @@ sealed interface Screen {
     data class Importing(val committed: Int = 0, val named: Boolean = false, val guide: Boolean = false) : Screen
     data class Imported(val result: ImportSummary) : Screen
     data class Problem(val message: Int) : Screen
+    class Addons internal constructor(internal val browser: AddonBrowser, val loading: Boolean = false) : Screen
     class Servers internal constructor(internal val browser: ServerBrowser, val loading: Boolean = false) : Screen
     data class Home(val member: Member, val shelves: Shelves, val origin: String?) : Screen
     data class Library(
@@ -135,7 +136,8 @@ class LibraryModel @JvmOverloads constructor(
     application: Application,
     private val store: SessionStore = SessionStore(application),
     private val localKey: () -> SecretKey = ::libraryKey,
-    private val playlistKey: () -> SecretKey = ::playlistKey
+    private val playlistKey: () -> SecretKey = ::playlistKey,
+    addonKey: () -> SecretKey = { keystoreKey("nuvora.addons.v1") }
 ) : AndroidViewModel(application) {
     internal val recordings = Recordings(application)
     private val refresh = RefreshStore(application, playlistKey)
@@ -209,6 +211,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     private fun reset() {
+        returnToAddon = null
         returnToServer = null
         cancelChannelLookup()
         channels = LiveChannels()
@@ -241,6 +244,7 @@ class LibraryModel @JvmOverloads constructor(
     private suspend fun handle(error: Exception) {
         if (error is CancellationException) throw error
         activeStream?.let(::releasePlayback)
+        returnToAddon = null
         returnToServer = null
         progress = null
         if (error is SessionStorageError || (error is ServerError && error.status == 401)) {
@@ -340,7 +344,10 @@ class LibraryModel @JvmOverloads constructor(
 
     fun clearHistory() {
         val library = source as? LocalLibrary ?: return
-        if (state.value is Screen.Home) update { library.clearHistory() }
+        if (state.value is Screen.Home) update {
+            library.clearHistory()
+            addonStore.clearPositions("local")
+        }
     }
 
     fun clearLiveHistory(reviewed: Screen.Library) {
@@ -446,6 +453,7 @@ class LibraryModel @JvmOverloads constructor(
         if (source == null) source = LocalLibrary(getApplication(), localKey)
         val api = source ?: return
         activeStream?.let(::releasePlayback)
+        returnToAddon = null
         returnToServer = null
         progress = null
         runAction {
@@ -1087,6 +1095,105 @@ class LibraryModel @JvmOverloads constructor(
         reload()
     }
 
+    private val addonStore = AddonStore(application, addonKey)
+    private val addonIo = Dispatchers.IO.limitedParallelism(1)
+    private var returnToAddon: AddonBrowser? = null
+    internal val addons = AddonActions(addonStore,
+        { (state.value as? Screen.Addons)?.takeUnless { it.loading }?.browser },
+        { state.value = Screen.Addons(it) }) { back, request ->
+        val api = client
+        runAction(Screen.Addons(back, loading = true)) {
+            val policy = withContext(io) { api?.addonPolicy() ?: AddonPolicy() }
+            val result = try {
+                withContext(addonIo) { request(policy) }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                back.copy(notice = (e as? AddonFailure)?.messageId ?: R.string.addon_invalid)
+            }
+            if (api != null && withContext(io) { api.addonPolicy() } != result.policy)
+                Screen.Addons(back.root().copy(rows = emptyList(), notice = R.string.addon_changed))
+            else Screen.Addons(result)
+        }
+    }
+
+    internal fun openAddons() {
+        val home = state.value as? Screen.Home ?: return
+        addons.open(AddonBrowser(home.member, recordingScope() ?: return))
+    }
+
+    internal fun addonBack() {
+        val visible = state.value as? Screen.Addons ?: return
+        action?.cancel()
+        if (visible.loading) state.value = Screen.Addons(visible.browser)
+        else visible.browser.back()?.let { state.value = Screen.Addons(it) } ?: home()
+    }
+
+    internal fun playAddon(link: AddonLink, restart: Boolean = false, resume: Screen.Playing? = null) {
+        val view = if (resume != null && state.value === resume) returnToAddon
+            else (state.value as? Screen.Addons)?.takeUnless { it.loading }?.browser
+        val video = view?.video ?: return
+        val item = view.item ?: return
+        if (link !in view.streams || link.source !in view.active || view.scope != recordingScope()) return
+        val back = view.copy(focus = view.streams.indexOf(link), notice = null)
+        returnToAddon = back
+        activeStream?.let(::releasePlayback)
+        val api = client
+        progress = null
+        runAction(Screen.OpeningPlayback) {
+            var slot: Int? = null
+            try {
+                opening.withLock {
+                    try {
+                        if (api != null && withContext(io) { api.addonPolicy() } != view.policy)
+                            throw AddonFailure(R.string.addon_changed)
+                        val text = resume?.subtitle ?: view.caption?.let { caption ->
+                            withContext(addonIo) {
+                                ExternalSubtitle.read(AddonTransport().bytes(caption.url).inputStream())
+                            }
+                        }
+                        val key = view.key(addonStore)
+                        val ms = withContext(io) {
+                            if (api != null) slot = api.reserveAddon(view, link)
+                            if (restart || item.type == "tv") 0L else addonStore.position(key)
+                        }
+                        val position = Position(ms / 1000.0, 0)
+                        val stream = Stream(link.url, position, slot).also { it.addon = link }
+                        if (api == null) LocalStreams.acquire(stream)
+                        activeStream = stream
+                        val kind = when (item.type) {
+                            "tv" -> "tv"
+                            "series" -> "episode"
+                            else -> "vod"
+                        }
+                        val title = Title(0, video.name, link.source.name, kind, position.seconds, false)
+                        if (title.canResume) progress = ProgressWriter(if (restart) Position(-1.0, 0) else position) {
+                            addonStore.record(key, it)
+                        }
+                        Screen.Playing(stream, title, restart, tracks = resume?.tracks).also {
+                            it.subtitle = text
+                            it.speed = resume?.speed ?: 1f
+                        }
+                    } catch (e: Exception) {
+                        val id = slot
+                        if (api != null && id != null) withContext(NonCancellable + io) {
+                            runCatching { api.releasePlayback(id) }
+                        }
+                        throw e
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException || e is SessionStorageError || e is ServerError && e.status == 401) throw e
+                returnToAddon = null
+                Screen.Addons(back.copy(notice = when {
+                    e is ServerError && e.status == 409 -> R.string.playback_limit
+                    e is ServerError && e.status == 403 -> R.string.addon_changed
+                    e is AddonFailure -> e.messageId
+                    else -> R.string.addon_failed
+                }))
+            }
+        }
+    }
+
     private val serverIo = Dispatchers.IO.limitedParallelism(1)
     private var returnToServer: ServerBrowser? = null
     internal val servers = ServerBrowserActions(ServerAccounts(application), serverIo,
@@ -1197,6 +1304,17 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun reload() {
+        returnToAddon?.let { back ->
+            action?.cancel()
+            activeStream?.let(::releasePlayback)
+            returnToAddon = null
+            progress = null
+            runAction(Screen.Addons(back, loading = true)) {
+                val ms = withContext(io) { addonStore.position(back.key(addonStore)) }
+                Screen.Addons(back.copy(progress = ms))
+            }
+            return
+        }
         returnToServer?.let { back ->
             activeStream?.let(::releasePlayback)
             returnToServer = null
@@ -1972,6 +2090,10 @@ class LibraryModel @JvmOverloads constructor(
 
     fun reopen(playing: Screen.Playing) {
         if (state.value !== playing) return
+        playing.stream.addon?.let {
+            playAddon(it, resume = playing)
+            return
+        }
         playing.stream.external?.let {
             playServer(it.video, it.transcode, resume = playing)
             return
@@ -2097,7 +2219,7 @@ class LibraryModel @JvmOverloads constructor(
     }
 
     fun markPlayed(playing: Screen.Playing) {
-        if (playing.stream.external != null || playing.replay != null || playing.recording != null) return
+        if (playing.stream.addon != null || playing.stream.external != null || playing.replay != null || playing.recording != null) return
         val title = playing.title ?: return
         if (state.value !== playing) return
         if (title.kind == "live") {
@@ -2209,6 +2331,20 @@ class LibraryModel @JvmOverloads constructor(
             }
         }
         val api = client ?: return
+        if (visible is Screen.Addons) {
+            if (visible.loading) return
+            checking = true
+            viewModelScope.launch {
+                try {
+                    val policy = withContext(io) { api.addonPolicy() }
+                    if (state.value === visible && policy != visible.browser.policy)
+                        addons.open(visible.browser.root().copy(rows = emptyList()))
+                } catch (e: Exception) {
+                    if (state.value === visible) handle(e)
+                } finally { checking = false }
+            }
+            return
+        }
         if (visible !is Screen.Servers && visible !is Screen.LogoEditor && visible !is Screen.ChannelMove && visible !is Screen.Hidden &&
             visible !is Screen.ChannelEditor && visible !is Screen.ChannelGroups && visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
             visible !is Screen.PlaylistOrder && visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return

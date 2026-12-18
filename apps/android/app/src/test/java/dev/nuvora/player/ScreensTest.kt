@@ -41,6 +41,44 @@ import org.robolectric.shadows.ShadowAlertDialog
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTest {
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneAddons() = checkAddons("phone")
+    @Test @Config(qualifiers="w1024dp-h768dp-land") fun tabletAddons() = checkAddons("tablet")
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvAddons() = checkAddons("tv")
+
+    private fun checkAddons(name: String) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val ui = Design(activity)
+            val screens = Screens(activity, model) {}
+            fun render(browser: AddonBrowser): ViewGroup {
+                val tree = screens.addons(Screen.Addons(browser), ui) as ViewGroup
+                activity.setContentView(tree)
+                shadowOf(Looper.getMainLooper()).idle()
+                return tree
+            }
+            val source = sampleAddon()
+            val browser = AddonBrowser(member, "local", rows = listOf(Installation(source),
+                Installation(sampleAddon("Festival", "https://festival.invalid/manifest.json"), false)))
+            val form = render(browser.copy(form = true))
+            val field = form.descendants.filterIsInstance<EditText>().single()
+            assertFalse(field.isSaveEnabled)
+            assertTrue(field.transformationMethod is android.text.method.PasswordTransformationMethod)
+            val menu = render(browser)
+            capture(menu, "addons-$name")
+            val manage = render(browser.copy(source = source))
+            capture(manage, "addon-settings-$name")
+            val rows = List(63) { AddonItem("tt$it", "movie", "Film $it", null, null, emptyList()) }
+            val catalog = render(browser.copy(source = source, catalog = source.catalogs.single(),
+                page = AddonPage(rows, rows.size), focus = 25))
+            assertTrue(catalog.descendants.filterIsInstance<Button>().count() < 30)
+            if (ui.tv) assertTrue(catalog.button("Film 25").hasFocus())
+            catalog.button("Next").performClick()
+            assertNotNull(catalog.button("Film 40"))
+        }
+    }
+
+
     @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneServers() = checkServers("phone")
     @Test @Config(qualifiers="w1024dp-h768dp-land") fun tabletServers() = checkServers("tablet")
     @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvServers() = checkServers("tv")

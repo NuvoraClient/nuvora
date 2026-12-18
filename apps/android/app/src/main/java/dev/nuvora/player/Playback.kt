@@ -156,12 +156,13 @@ internal class Playback(
     private fun prepare(item: MediaItem, start: Long) {
         val subtitle = state.subtitle
         val remote = state.stream.external
-        if (remote != null) {
-            val data = androidx.media3.datasource.DataSource.Factory { ServerDataSource(remote.server.transport) }
+        val transport = remote?.server?.transport ?: state.stream.addon?.let { ServerTransport(it.origin, emptyMap()) }
+        if (transport != null) {
+            val data = androidx.media3.datasource.DataSource.Factory { ServerDataSource(transport) }
             val factory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(data)
-            val video = if (remote.transcode) item.buildUpon().setMimeType(
+            val video = if (remote?.transcode == true) item.buildUpon().setMimeType(
                 androidx.media3.common.MimeTypes.APPLICATION_M3U8).build() else item
-            engine.setMediaSource(factory.createMediaSource(video), start)
+            engine.setMediaSource(subtitle?.merge(view.context, video, factory) ?: factory.createMediaSource(video), start)
         } else if (subtitle != null) engine.setMediaSource(subtitle.merge(view.context, item), start)
         else if (start > 0) engine.setMediaItem(item, start) else engine.setMediaItem(item)
     }

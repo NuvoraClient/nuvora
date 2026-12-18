@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
+import { addonFixture } from "./addon-fixture.ts";
+import { sdkFixture } from "./addon-sdk.ts";
 import { androidTLS } from "./android-tls.ts";
 import { mediaServerFixture } from "./media-server-fixture.ts";
 import { portalFixture } from "./portal-fixture.ts";
@@ -67,9 +69,30 @@ try {
   let legacyGuide = false;
   let legacyArtwork = false;
   const personal = mediaServerFixture();
+  const sdk = process.argv.includes("--sdk") ? sdkFixture() : null;
   const server = createServer(
     { key: await readFile(key), cert: await readFile(cert) },
     (req, res) => {
+      if (req.url === "/manifest.json") req.url = "/addon/required/manifest.json";
+      if (req.url === "/fixture/addons-required" || req.url === "/fixture/addons-reset") {
+        const required = req.url.endsWith("-required");
+        void app
+          .inject({
+            url: "/api/addons",
+            method: "PUT",
+            headers: { cookie: admin, "x-nuvora": "1" },
+            payload: {
+              revision: required ? 1 : 2,
+              personal: !required,
+              rules: required ? [{ origin: `https://${req.headers.host}`, mode: "required" }] : [],
+            },
+          })
+          .then((result) => res.writeHead(result.statusCode === 200 ? 204 : 500).end())
+          .catch(() => res.writeHead(500).end());
+        return;
+      }
+      if (sdk?.(req, res)) return;
+      if (addonFixture(req, res)) return;
       if (personal(req, res)) return;
       if (benchmark && catalogFixture(req, res, channels)) return;
       if (portalFixture(req, res) || xtreamFixture(req, res)) return;
@@ -229,6 +252,7 @@ try {
         env: {
           ...process.env,
           NUVORA_CATALOG_SIZE: benchmark ? String(channels) : "",
+          NUVORA_ADDON_SDK: sdk ? "1" : "",
           NUVORA_FIXTURE_ORIGIN: `https://127.0.0.1:${address.port}`,
           NUVORA_FIXTURE_CERT: cert,
           NUVORA_FIXTURE_CODE: code,

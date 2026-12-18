@@ -178,11 +178,12 @@ class TvSmoke : Instrumentation() {
         }
         if (phase == "connected-lifecycle") return playbackLifecycle(origin)
 
-        if (!phase.endsWith("-servers") && phase != "connected-devices" && !phase.endsWith("-defaults")) {
+        if (!phase.endsWith("-addons") && !phase.endsWith("-servers") && phase != "connected-devices" && !phase.endsWith("-defaults")) {
             ui { model.playlists() }
             await("sources ready") { model.screen.value is Screen.Playlists }
         }
         when (phase.substringAfter('-')) {
+            "addons" -> addons(origin)
             "servers" -> servers(origin)
             "devices" -> signOutOthers(origin)
             "track-defaults" -> {
@@ -226,6 +227,68 @@ class TvSmoke : Instrumentation() {
         ui { if (connected) model.disconnect() else model.exitLocal() }
         await("left test library") { model.screen.value is Screen.Welcome }
     }
+
+    private fun addons(origin: String) {
+        fun view() = (model.screen.value as? Screen.Addons)?.takeUnless { it.loading }?.browser
+        fun focused(label: String) = (activity.currentFocus as? Button)?.text?.startsWith(label) == true
+        ui { model.openAddons() }
+        await("empty addon library") { view()?.rows?.isEmpty() == true }
+        for (name in listOf("offline", "cinema")) {
+            ui {
+                model.addons.form()
+                model.addons.review("$origin/addon/$name/manifest.json")
+            }
+            await("review $name") { view()?.preview != null && focused("Install") }
+            select(R.string.addon_install)
+            await("installed $name") { view()?.source?.id == "test.$name" }
+            key(KeyEvent.KEYCODE_BACK)
+            await("saved $name") { view()?.source == null }
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("closed addon manager") { model.screen.value is Screen.Home }
+        ui { model.openAddons() }
+        await("encrypted addon order") { view()?.rows?.size == 2 && focused("1   Unavailable") }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("catalog focus") { focused("Short films") }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("catalog title") { focused("Aurora") }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("metadata fallback") { view()?.item?.description == "A winter night." && focused("Find sources") }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("stream fallback") { view()?.issues == listOf("Unavailable") && focused("HD") }
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        await("subtitle chooser") { focused("Addon subtitles") }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("subtitle options") { !activity.hasWindowFocus() }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("English selected") { view()?.caption?.name == "English" && focused("HD") }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        frames("addon MP4")
+        await("addon subtitle cue") { engine?.currentCues?.cues?.any { it.text.toString() == "Aurora captions" } == true }
+        ui { engine!!.seekTo(12000) }
+        await("addon seek") { engine?.let { it.isPlaying && it.currentPosition >= 12000 } == true }
+        val first = ui { engine }
+        mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        await("addon paused") { engine?.playWhenReady == false }
+        mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+        await("addon reauthorized") {
+            engine?.let { it.isPlaying && it.currentPosition >= 12000 && (model.standalone || it !== first) } == true
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("addon focus and checkpoint") { (view()?.progress ?: 0) >= 12000 && focused("HD") }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("resume menu") { !activity.hasWindowFocus() }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        frames("resumed addon MP4")
+        check(ui { engine!!.currentPosition >= 12000 })
+        key(KeyEvent.KEYCODE_BACK)
+        await("return to sources") { focused("HD") }
+        repeat(5) { key(KeyEvent.KEYCODE_BACK) }
+        await("back to Home") { model.screen.value is Screen.Home }
+    }
+
 
     private fun servers(origin: String) {
         fun view() = (model.screen.value as? Screen.Servers)?.takeUnless { it.loading }?.browser
@@ -2624,7 +2687,7 @@ class TvSmoke : Instrumentation() {
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
                 "local-controls", "connected-controls", "local-controls-restore", "connected-controls-restore",
                 "local-seek-defaults", "connected-seek-defaults", "local-seek", "connected-seek",
-                "local-servers", "connected-servers",
+                "local-servers", "connected-servers", "local-addons", "connected-addons",
                 "local-output", "connected-output",
                 "local-recording", "connected-recording", "local-recording-restore", "connected-recording-restore",
                 "local-advanced", "connected-advanced",

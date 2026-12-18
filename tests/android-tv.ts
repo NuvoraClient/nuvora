@@ -11,6 +11,7 @@ import { gzipSync } from "node:zlib";
 import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
+import { addonFixture } from "./addon-fixture.ts";
 import { androidTLS } from "./android-tls.ts";
 import { mediaServerFixture } from "./media-server-fixture.ts";
 import { portalFixture } from "./portal-fixture.ts";
@@ -503,6 +504,7 @@ try {
   const server = createServer(
     { cert: await readFile(cert), key: await readFile(key) },
     (req, res) => {
+      if (addonFixture(req, res)) return;
       if (personal(req, res)) return;
       if (req.url?.startsWith("/rolling/")) {
         assert.ok(!req.headers.cookie && !req.headers.authorization && !req.headers["x-nuvora"]);

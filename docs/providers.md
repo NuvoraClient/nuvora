@@ -107,4 +107,20 @@ The example reports one accepted item, one duplicate and one rejected item. Each
 
 This subset follows the Stremio SDK [manifest](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/manifest.md) and [metadata](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/meta.md) formats. Resource checks consider type and identifier prefixes. Keep provider IDs scoped to the source. Never combine unrelated titles solely by name.
 
-Remote installation, provider authentication, live resource requests, access policies and compatibility with specific third-party addons still need implementation and testing. Before enabling network access, validate destinations and redirects, isolate responses, cap request time and response size, and test provider failure independently.
+## Android addon compatibility
+
+Follow the [installation guide](../README.md#use-nuvora-addons-on-android). The Android client implements the HTTPS transport in the [Stremio protocol](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md). The [official SDK check](platforms.md#android-addon-checks) uses local synthetic media identifiers.
+
+| Resource | Android behavior |
+| --- | --- |
+| [Manifest](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/manifest.md) | Direct HTTPS URL ending in `/manifest.json`. A configured path is supported. Use a dotted ID, name, three-part version, types, resources and catalogs. Include an empty catalog array for resource-only addons. Long resource declarations have their own types and optional prefixes. Short names inherit manifest restrictions. |
+| Catalog | The catalog array can declare a feed without a separate catalog resource. Android sends declared extras as encoded path arguments, with one value per field. Search, required fields, option lists and `skip` are supported. Skips count raw entries, including duplicates and rejected records. |
+| [Metadata](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/meta.md) | Exact type and ID, title, description, release information and video list. Episode selection uses the video ID. TV uses the channel ID. The catalog preview remains available when metadata fails. |
+| [Stream](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/stream.md) | Direct HTTPS URLs from matching handlers or metadata videos. Use canonical lowercase hosts. HLS variants, keys and segments must share the selected stream origin. Playback support depends on Media3 and the device. |
+| [Subtitles](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/subtitles.md) | Video-ID lookup and embedded stream lists with ID, language, URL and optional label. Choose one HTTPS UTF-8 WebVTT or SRT file. Android validates timing and size before playback. |
+
+Each library supports 12 personal installations plus up to 12 required origins. Manifest responses are limited to 128 KiB. Resource JSON and subtitle files are limited to 1 MiB each. JSON permits at most 24 nesting levels and 60,000 values. A catalog page can contain up to 10,000 rows. The screen builds 20 choices at a time. Each handler contributes at most 100 distinct direct links. The subtitle menu holds up to 500 choices.
+
+For manifests, resource requests and subtitle downloads, Android uses five-second connection and read timeouts and checks elapsed time between reads. It limits each origin to 60 such requests per minute on the device. A failed addon may delay results until timeout. Back cancels the pending selection. A failed manifest update leaves the last working installation intact. Check the last successful request and retry with **Check for updates**.
+
+Redirects, query-based manifest credentials, embedded user info, custom proxy headers, legacy transports, torrent playback, archive extraction, executable extensions, file-hash-only subtitle searches and player or library event reporting are outside this subset. Configure private links on the publisher’s site. Keep credentials out of display names and Dashboard rules. See [the security guide](../SECURITY.md#nuvora-addons).

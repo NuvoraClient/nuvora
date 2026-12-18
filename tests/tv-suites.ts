@@ -1,4 +1,5 @@
 export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
+  addons         Addon installation, partial failure, subtitle playback and resume
   servers        Personal Jellyfin, Plex and Emby playback and revocation
   output         Startup, display modes, video decoders and audio output
   recording      Rolling HLS, pause, rewind, recording and local replay
@@ -58,6 +59,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
         ...(local ? ["local-recording", "local-recording-restore"] : []),
         ...(connected ? ["connected-recording", "connected-recording-restore"] : []),
       ];
+    case "addons":
     case "servers":
     case "output":
     case "advanced":
@@ -84,6 +86,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "local-controls",
               "local-controls-restore",
               "local-servers",
+              "local-addons",
               "local-output",
               "local-recording",
               "local-recording-restore",
@@ -106,6 +109,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "connected-controls",
               "connected-controls-restore",
               "connected-servers",
+              "connected-addons",
               "connected-output",
               "connected-recording",
               "connected-recording-restore",

@@ -219,3 +219,19 @@ For real-server contract tests, use **disposable instances only**. The tests cha
 | Emby 4.10.3.0 | User sign-in, library, direct MP4, HLS transcoding, progress, logout during playback | Verify LAN broadcast from Android and restricted users on a deployed server |
 
 The real-server Shield runs used a temporary variant of the focused harness with the isolated servers behind loopback TLS and temporary ADB reverse ports. Both modes decoded direct and transcoded video and resumed after seeking. The regular suite above remains self-contained. For a manual run, repeat on each server with a user who sees only one of two libraries. Withdraw that share while browsing and while playing. Verify the player closes and the title cannot reopen. Check a multi-page show library, an unavailable transcoder, relaunch after saving a connection and removal from a second device profile. Physical phones, tablets, remote buttons, audible output and WAN behavior remain unverified.
+
+## Android addon checks
+
+Run `npm run test:android` for the HTTPS contracts. The addon tests exercise failed and oversized manifests, unsafe redirects, timeout, configuration identity, required and blocked hosts, filtering, pagination, series IDs, unavailable handlers, fallback, captions and resume. To check a synthetic addon served by the official SDK, install the test dependency in a temporary directory outside the repository.
+
+```sh
+sdk_dir=$(mktemp -d)
+npm install --prefix "$sdk_dir" --ignore-scripts --no-audit --no-fund stremio-addon-sdk@1.6.10
+NODE_PATH="$sdk_dir/node_modules" npm run test:android -- --sdk
+```
+
+The SDK run passed the manifest, a catalog with an encoded search and skip, metadata, stream and subtitle lookups. The SDK served local test handlers with synthetic IDs. No public catalog, account or media service was used. The Android JVM suite separately checks encrypted persistence, library isolation, priority, disabling, removal and phone, tablet and TV layouts.
+
+On an idle, authorized Shield with the [hardware setup](#android-tv-hardware-test), run `npm run test:tv -- addons`. The focused test submits fixture addresses through the model and uses injected D-pad input to install both addons. One returns HTTP 503 for resource requests. Both standalone and connected runs on the Android 11 Shield restored the saved order, opened the working catalog, loaded metadata, selected an English WebVTT track, rendered synthetic H.264 MP4 and delivered the expected cue. Pause, seek, connected reauthorization under a one-slot limit, resume from the source list and Back focus passed. The test removes its own app and forwarding rule.
+
+For manual checks enter a configured URL with a physical remote and on touch devices. Verify masked entry, large text, process restart, an authorized publisher update, unavailable subtitles and a changed Dashboard policy during playback. Production addon variants, physical phones, tablets, remote buttons and audible playback remain unverified.

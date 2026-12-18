@@ -568,11 +568,23 @@ On the Android 11 Shield, `npm run test:tv -- servers` passed standalone and con
 
 Follow up with a claimed Plex account, deployed share changes, LAN discovery from Android, multi-page show libraries on hardware, physical phones and tablets, remote buttons and audible output. See [provider constraints](docs/providers.md#android-media-servers).
 
+## Goal 7 · Stremio-compatible addons
+
+[Android addon management](README.md#use-nuvora-addons-on-android) now works in standalone and connected libraries. Review direct or configured HTTPS manifests, change configuration, update, reorder, disable and remove personal installations. Browse catalogs, search and filter, select a video and stream, load subtitles and resume on this device. The client preserves working results when other handlers fail. Nuvora Server migration 29 adds [audited host policy and addon reservations](docs/api.md#nuvora-addons). Dashboard rules apply to connected accounts only.
+
+Passed 70 repository tests, 53 server checks on disposable PostgreSQL and the Chrome workflow, including editing and reopening the Dashboard rules. Android built the debug APK, passed 226 regular JVM tests and reported zero lint errors and five existing version warnings. Of ten opt-in tests, three HTTPS contracts and the small Xtream benchmark ran separately. The six unrelated real media server tests were skipped. Inspected phone, tablet, TV and Dashboard renders.
+
+The [SDK test](docs/platforms.md#android-addon-checks) used Stremio addon SDK 1.6.10 on loopback with synthetic handlers. Verified all four resource types, including catalog registration from the catalogs array and search with an encoded ampersand. Separate HTTPS fixtures checked malformed and oversized responses, timeout, HTTP 503, rejected redirects, required addon reconciliation, configuration changes and episode requests. The offline inspector still reported one accepted item, one duplicate and one rejection for the repository fixtures.
+
+Both phases of `npm run test:tv -- addons` passed on the Android 11 Shield. With the higher-priority addon unavailable, both modes decoded a generated H.264 MP4 through the second addon and received its WebVTT cue. Verified injected D-pad navigation, pause, connected reauthorization, resume after a seek, focus restoration and reservation cleanup. The disposable package and reverse port were removed. The regular installation was unchanged.
+
+Production publishers, physical phones, tablets, remote buttons and audible playback remain unverified. Follow the [compatibility guide](docs/providers.md#android-addon-compatibility) for the supported HTTPS subset.
+
 ## Resume here
 
-The next development task falls under [Goal 7 · Stremio-compatible addons](docs/goals.md#goal-7--stremio-compatible-addons). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
+The next development task falls under [Goal 8 · Debrid integrations](docs/goals.md#goal-8--debrid-integrations). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
-1. Extend offline manifest inspection to validate HTTPS manifests and persist addon installations per library. Test malformed manifests, unsafe redirects, timeouts and continued access to other addons before connecting catalogs and streams.
+1. Check the documented APIs for Real-Debrid, AllDebrid, Premiumize and TorBox. Begin with scoped account linking, encrypted storage, status and expiry, using disposable HTTPS fixtures for denial, rate limits and account isolation. Track live credentials separately.
 2. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

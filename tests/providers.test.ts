@@ -46,3 +46,15 @@ test("invalid metadata cannot poison valid neighbors in an import batch", async 
     ["radio", "live", "episode"],
   );
 });
+
+test("long resource declarations have independent prefixes and SDK catalogs can be implicit", () => {
+  const mixed = manifest.parse({
+    ...addon,
+    idPrefixes: ["tt"],
+    resources: ["stream", { name: "meta", types: ["movie"] }],
+  });
+  assert.equal(supports(mixed, "meta", "movie", "custom:1"), true);
+  assert.equal(supports(mixed, "stream", "movie", "custom:1"), false);
+  assert.equal(supports(mixed, "catalog", "movie", "featured"), true);
+  assert.equal(manifest.safeParse({ ...addon, resources: [], catalogs: [] }).success, false);
+});

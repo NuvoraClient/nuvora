@@ -10,28 +10,39 @@ const label = z
 const labels = z.array(label).max(128);
 const resource = z.union([
   label,
-  z.object({ name: label, types: labels.optional(), idPrefixes: labels.optional() }),
+  z.object({ name: label, types: labels.min(1), idPrefixes: labels.optional() }),
 ]);
-export const manifest = z.object({
-  id: label.refine((s) => /^[\w-]+(?:\.[\w-]+)+$/.test(s)),
-  name: label,
-  version: z
-    .string()
-    .max(80)
-    .regex(/^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/),
-  types: labels,
-  resources: z.array(resource).max(128),
-  idPrefixes: labels.optional(),
-  catalogs: z.array(z.object({ id: label, type: label, name: label.optional() })).max(500),
-});
+export const manifest = z
+  .object({
+    id: label.refine((s) => /^[\w-]+(?:\.[\w-]+)+$/.test(s)),
+    name: label,
+    version: z
+      .string()
+      .max(80)
+      .regex(/^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/),
+    types: labels.min(1),
+    resources: z.array(resource).max(128),
+    idPrefixes: labels.optional(),
+    catalogs: z.array(z.object({ id: label, type: label, name: label.optional() })).max(500),
+  })
+  .refine((value) => value.resources.length > 0 || value.catalogs.length > 0);
 export type Manifest = z.infer<typeof manifest>;
 
 export function supports(addon: Manifest, resourceName: string, type: string, id: string) {
-  if (resourceName === "catalog") return addon.catalogs.some((c) => c.type === type && c.id === id);
+  if (resourceName === "catalog") {
+    const declarations = addon.resources.filter(
+      (r) => (typeof r === "string" ? r : r.name) === "catalog",
+    );
+    const allowed = declarations.length
+      ? declarations.some((r) => (typeof r === "string" ? addon.types : r.types).includes(type))
+      : addon.types.includes(type);
+    return allowed && addon.catalogs.some((c) => c.type === type && c.id === id);
+  }
   return addon.resources.some((entry) => {
-    const r = typeof entry === "string" ? { name: entry } : entry;
-    if (r.name !== resourceName || !(r.types ?? addon.types).includes(type)) return false;
-    const prefixes = r.idPrefixes ?? addon.idPrefixes;
+    const r = typeof entry === "string" ? { name: entry, types: addon.types } : entry;
+    if (r.name !== resourceName || !r.types.includes(type)) return false;
+
+    const prefixes = typeof entry === "string" ? addon.idPrefixes : entry.idPrefixes;
     return !prefixes || prefixes.some((prefix) => id.startsWith(prefix));
   });
 }

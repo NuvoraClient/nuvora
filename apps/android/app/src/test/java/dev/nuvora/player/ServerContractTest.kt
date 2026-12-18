@@ -32,6 +32,96 @@ import org.junit.Test
 @Config(sdk = [34])
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class ServerContractTest {
+    @Test fun addonFailureLeavesOtherCatalogsAndPlaybackAvailable() {
+        val origin = System.getenv("NUVORA_FIXTURE_ORIGIN").orEmpty()
+        assumeTrue(origin.isNotEmpty())
+        withFixtureCertificate {
+            val app = RuntimeEnvironment.getApplication()
+            val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+            val model = LibraryModel(app, SessionStore(app, key), localKey = { key }, addonKey = { key })
+            await<Screen.Welcome>(model)
+            model.openLocal()
+            await<Screen.Home>(model)
+            model.openAddons()
+            fun browser() = await<Screen.Addons>(model) { !it.loading }.browser
+            fun address(name: String) = "$origin/addon/$name/manifest.json"
+            assertTrue(browser().rows.isEmpty())
+            model.addons.form()
+            for ((name, message) in listOf("malformed" to R.string.addon_invalid,
+                "oversize" to R.string.addon_invalid, "redirect" to R.string.addon_redirect)) {
+                model.addons.review(address(name))
+                assertEquals(message, browser().notice)
+                assertTrue(browser().rows.isEmpty())
+            }
+            kotlinx.coroutines.runBlocking {
+                val timeout = runCatching { AddonTransport(200).manifest(address("slow")) }.exceptionOrNull()
+                assertEquals(R.string.addon_timeout, (timeout as AddonFailure).messageId)
+                val transport = AddonTransport()
+                if (System.getenv("NUVORA_ADDON_SDK") == "1") {
+                    val sdk = transport.manifest("$origin/sdk/manifest.json")
+                    val rows = transport.catalog(sdk, sdk.catalogs.single(), mapOf("search" to "light & sky"), 20)
+                    val meta = transport.details(sdk, rows.rows.single())
+                    assertEquals("SDK response", meta.description)
+                    assertEquals("https://cdn.invalid/movie.mp4",
+                        transport.links(sdk, meta.type, meta.id, "stream").single().url)
+                    assertEquals("eng", transport.links(sdk, meta.type, meta.id, "subtitles").single().name)
+                    println("Official SDK resources passed")
+                }
+                val addon = transport.manifest(address("cinema"))
+                val catalog = addon.catalogs.last()
+                assertTrue(runCatching { transport.catalog(addon, catalog, emptyMap(), 0) }.isFailure)
+                val page = transport.catalog(addon, catalog, mapOf("search" to "light & sky"), 0)
+                assertEquals("Aurora", page.rows.single().name)
+                val show = transport.details(addon, AddonItem("test:8", "series", "Mountains", null, null, emptyList()))
+                assertEquals("S2 E1 · Summit", show.videos.single().name)
+                val links = transport.links(addon, show.type, show.videos.single().id, "stream")
+                assertEquals("$origin/movie.mp4", links.single().url)
+            }
+            for (name in listOf("offline", "cinema")) {
+                model.addons.review(address(name))
+                assertEquals("test.$name", browser().preview?.id)
+                model.addons.install()
+                assertEquals("test.$name", browser().source?.id)
+                model.addonBack()
+            }
+            model.addons.manage(browser().rows.last().addon)
+            model.addons.form()
+            model.addons.review(address("changed"))
+            assertEquals(R.string.addon_invalid, browser().notice)
+            model.addons.review(address("configured"))
+            assertEquals("test.cinema", browser().preview?.id)
+            model.addons.install()
+            assertEquals(address("configured"), browser().rows.last().addon.address)
+            model.addons.edit(AddonActions.Edit.UPDATE)
+            assertEquals(R.string.addon_updated, browser().notice)
+            model.addons.choose(browser().source!!.catalogs.first())
+            assertEquals(4, browser().page!!.count)
+            model.addons.browse(browser(), step = 1)
+            assertTrue(browser().page!!.rows.isEmpty())
+            model.addons.browse(browser(), step = -1)
+            model.addons.details(browser().page!!.rows.single())
+            assertEquals("A winter night.", browser().item!!.description)
+            assertEquals(listOf("Unavailable"), browser().issues)
+            model.addons.resolve(AddonVideo("test:7", "Aurora"))
+            assertEquals(listOf("Unavailable"), browser().issues)
+            model.addons.select(browser().captions.single())
+            model.playAddon(browser().streams.single())
+            val playing = await<Screen.Playing>(model)
+            assertNotNull(playing.subtitle)
+            model.checkpoint(12345)
+            model.reload()
+            assertEquals(12345L, browser().progress)
+            assertEquals("English", browser().caption!!.name)
+            model.playAddon(browser().streams.single())
+            assertEquals(12.345, await<Screen.Playing>(model).stream.position.seconds, 0.001)
+            model.reload()
+            browser()
+            model.exitLocal()
+            await<Screen.Welcome>(model)
+        }
+    }
+
+
     @Test fun personalServersKeepProviderSessionsSeparate() {
         val origin = System.getenv("NUVORA_FIXTURE_ORIGIN").orEmpty()
         assumeTrue(origin.isNotEmpty())
@@ -904,7 +994,7 @@ class ServerContractTest {
             val app = RuntimeEnvironment.getApplication()
             val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
             val store = SessionStore(app, key)
-            val model = LibraryModel(app, store, playlistKey = { key })
+            val model = LibraryModel(app, store, playlistKey = { key }, addonKey = { key })
             await<Screen.Welcome>(model)
             val standaloneTracks = TrackDefaults("fr", TrackDefaults.OFF,
                 SubtitleAppearance(SubtitleSize.NORMAL, SubtitleStyle.OUTLINE), rewindSeconds = 20, forwardSeconds = 60,
@@ -939,6 +1029,24 @@ class ServerContractTest {
             model.confirmPair(await<Screen.ConfirmPair>(model))
             val pairedHome = await<Screen.Home>(model)
             assertNull(pairedHome.shelves.featured)
+            fixture("addons-required")
+            model.openAddons()
+            fun addons() = await<Screen.Addons>(model) { !it.loading }.browser
+            val required = addons().rows.single()
+            assertTrue(required.managed)
+            assertEquals("test.required", required.addon.id)
+            model.addons.manage(required.addon)
+            model.addons.edit(AddonActions.Edit.REMOVE)
+            assertEquals(required, addons().rows.single())
+            model.addonBack()
+            model.addons.form()
+            model.addons.review("https://blocked.invalid/manifest.json")
+            assertEquals(R.string.addon_blocked, addons().notice)
+            fixture("addons-reset")
+            model.verifySession()
+            await<Screen.Addons>(model) { !it.loading && it.browser.policy.personal && it.browser.rows.isEmpty() }
+            model.addonBack()
+            await<Screen.Home>(model)
             assertEquals(TrackDefaults(), model.trackDefaults())
             model.trackPreferences.save(model.scope(pairedHome.member), accountTracks)
             assertEquals(accountTracks, model.trackDefaults())

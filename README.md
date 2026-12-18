@@ -22,6 +22,17 @@ Choose **Open local library → Import M3U → Choose file** while signed out. S
 
 No server account is required. Search by title or group, open a card to favorite it, or use **History** to find previously played titles. Choose **On device** to change the theme, import more titles, clear history and resume points, or exit. Reopening the local library restores your data. Quick imports go into **Imported files**.
 
+### Use Nuvora Addons on Android
+
+From **Home**, open **On device** or your account name, then **Nuvora Addons**. Connected libraries require Nuvora Server migration 29.
+
+1. Choose **Add from URL** and enter a trusted HTTPS link ending in `/manifest.json`. If the addon requires configuration, configure it with its publisher first. Treat the resulting link as a password.
+2. Select **Review addon**, check the host, version and capabilities, then **Install**. Open an addon with a catalog and choose a collection. Fill in any required fields marked with an asterisk. Resource-only addons contribute to compatible titles in other catalogs.
+3. Choose a title, then an episode or **Find sources**. Review the provider and media host. If offered, choose **Addon subtitles** before selecting a stream. Choose **Player defaults** to use the normal track settings. If a link expires, go back and refresh the source list.
+4. To change priority, open an addon and choose **Move up** or **Move down**. Earlier enabled addons supply metadata and stream choices first. Use **Check for updates** to refresh the manifest or **Change configuration URL** for the same addon and host. You can disable or remove personal installations. **Clear addon progress** clears this library’s addon resume positions on this device.
+
+In **Nuvora Dashboard → Addons**, administrators can require addons, allow or block hosts, restrict unlisted hosts and move required addons up. Enter the public origin only, such as `https://addons.example.org`. Required hosts must serve `/manifest.json`. Saving stops connected addon playback on the next authorization check. See [provider requirements](docs/providers.md#android-addon-compatibility) and [privacy](SECURITY.md#nuvora-addons).
+
 ### Watch a media server on Android
 
 From **Home**, open the account menu (or **On device**) and choose **Media servers**. An empty Home also has a shortcut. Use a personal account that can access the movies or shows you want to watch.

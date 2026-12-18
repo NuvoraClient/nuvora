@@ -675,6 +675,8 @@ internal class Screens(
         recordings(design).record(item, show, playlist, playing, manual)
     }
 
+    fun addons(state: Screen.Addons, design: Design) = addonView(design, state, model) { present() }
+
     fun servers(state: Screen.Servers, design: Design) = serverView(design, state, model) { present() }
 
     fun home(state: Screen.Home, design: Design) =
@@ -685,6 +687,7 @@ internal class Screens(
                 add(R.string.track_defaults)
                 add(R.string.recordings)
                 add(R.string.media_servers)
+                add(R.string.addons)
                 add(R.string.import_m3u)
                 if (state.origin == null) {
                     if (state.shelves.history.isNotEmpty()) add(R.string.clear_history)
@@ -695,6 +698,7 @@ internal class Screens(
                 .setItems(options.map(::string).toTypedArray()) { _, choice ->
                     when (options[choice]) {
                         R.string.appearance -> chooseTheme(member, member.deviceTheme != null)
+                        R.string.addons -> model.openAddons()
                         R.string.media_servers -> model.mediaServers()
                         R.string.recordings -> recordings(design).list()
                         R.string.track_defaults -> {
