@@ -136,6 +136,7 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
                 "${link.name} · ${link.source.name}\n${link.origin}"
             }) { stream(view.streams[it]) }
             action(label(R.string.refresh)) { actions.resolve(video) }
+            if (item?.type in listOf("movie","series")) action(label(R.string.unified_add)) { model.addVersion() }
         }
         item != null -> {
             item.year?.let { note(it, true) }

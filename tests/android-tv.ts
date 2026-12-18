@@ -55,6 +55,8 @@ async function build(cert: string) {
   ])
     await cp(join("apps/android", file), join(dir, file), { recursive: true });
   const main = join(dir, "app/src/main");
+  for (const source of ["core/kotlin", "packages/metadata/kotlin"])
+    await cp(source, join(main, "java/dev/nuvora/player"), { recursive: true });
   const manifest = join(main, "AndroidManifest.xml");
   await writeFile(
     manifest,
@@ -290,6 +292,7 @@ try {
   if (
     phases.some(
       (phase) =>
+        phase.endsWith("-unified") ||
         phase.endsWith("-tracks") ||
         phase.endsWith("-speed") ||
         phase.endsWith("-seek") ||
@@ -645,6 +648,7 @@ try {
         }
         return;
       }
+      if (req.url === "/archive.mp4") req.url = "/tracks.mp4";
       if (req.url === "/series/first.mp4") req.url = "/episode.mp4";
       if (req.url === "/series/episode.mp4") req.url = "/tracks.mp4";
       if (req.url === "/movie/test%20user/sample%2Bpass%26key/42.mp4") req.url = "/movie.mp4";

@@ -32,6 +32,34 @@ import org.junit.Test
 @Config(sdk = [34])
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class ServerContractTest {
+    @Test fun licensedMetadataAndArtworkUseSeparateHttpsAuthorities() {
+        val origin = System.getenv("NUVORA_FIXTURE_ORIGIN").orEmpty()
+        assumeTrue(origin.isNotEmpty())
+        withFixtureCertificate {
+            val settings = org.json.JSONObject("""{"tmdb":"movie-test","tvdb":"tv-test","fanart":"fan-test",
+                "imdbOrigin":"$origin","imdb":"imdb-test"}""")
+            val providers = MetadataProviders(settings) { request ->
+                val path = when (request.origin) {
+                    "https://api.themoviedb.org","https://api4.thetvdb.com","https://webservice.fanart.tv" ->
+                        "/metadata" + request.path
+                    origin -> request.path
+                    else -> error("Invalid metadata authority")
+                }
+                providerJson(ServerTransport(origin,request.headers).request(path,request.body)) as org.json.JSONObject
+            }
+            val film = providers.lookup("tmdb:77",false)
+            assertEquals("Winter",film.title)
+            assertEquals("https://image.tmdb.org/t/p/w500/snow.jpg",film.images.single())
+            val episode = providers.lookup("tvdb:42",true)
+            assertEquals("Spring",episode.title)
+            assertEquals("https://assets.fanart.tv/spring.jpg",episode.images.single())
+            assertEquals("Sunlight",providers.lookup("tt1234567",false).title)
+            settings.remove("fanart")
+            assertThrows(MediaUnavailable::class.java) { providers.lookup("tmdb:78",false) }
+        }
+    }
+
+
     @Test fun cloudProvidersVerifyIdentityRotateAndResolveOnlyAvailableFiles() {
         val origin = System.getenv("NUVORA_FIXTURE_ORIGIN").orEmpty()
         assumeTrue(origin.isNotEmpty())
@@ -39,7 +67,7 @@ class ServerContractTest {
             val app = RuntimeEnvironment.getApplication()
             val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
             val model = LibraryModel(app, SessionStore(app, key), localKey = { key },
-                cloudKey = { key }, cloudEndpoint = { origin })
+                cloudKey = { key }, metadataKey = { key }, cloudEndpoint = { origin })
             await<Screen.Welcome>(model)
             model.openLocal()
             await<Screen.Home>(model)
@@ -138,7 +166,7 @@ class ServerContractTest {
         withFixtureCertificate {
             val app = RuntimeEnvironment.getApplication()
             val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
-            val model = LibraryModel(app, SessionStore(app, key), localKey = { key }, addonKey = { key })
+            val model = LibraryModel(app, SessionStore(app, key), localKey = { key }, addonKey = { key }, metadataKey = { key })
             await<Screen.Welcome>(model)
             model.openLocal()
             await<Screen.Home>(model)
@@ -216,6 +244,13 @@ class ServerContractTest {
             assertEquals(12.345, await<Screen.Playing>(model).stream.position.seconds, 0.001)
             model.reload()
             browser()
+            model.addVersion()
+            val unified = await<Screen.Unified>(model) { !it.loading }
+            assertEquals(Origin.ADDON, unified.browser.versions.single().source)
+            model.playVersion()
+            assertEquals(12.345, await<Screen.Playing>(model).stream.position.seconds, 0.001)
+            model.reload()
+            await<Screen.Unified>(model)
             model.exitLocal()
             await<Screen.Welcome>(model)
         }
@@ -227,6 +262,15 @@ class ServerContractTest {
         assumeTrue(origin.isNotEmpty())
         withFixtureCertificate {
             fixture("media-reset")
+            val context = RuntimeEnvironment.getApplication()
+            val key = KeyGenerator.getInstance("AES").generateKey()
+            val accounts = ServerAccounts(context) { key }
+            val folders = FolderStore(context) { key }
+            val sources = UnifiedSources(folders, accounts, DebridStore(context) { key }, AddonStore(context))
+            val local = LocalLibrary(context) { key }
+            val store = UnifiedStore(context) { key }
+            val index = store.library("local")
+            val browser = UnifiedBrowser(local.me(),"local")
             val pin = PlexPin.create(origin)
             assertEquals("LINK", pin.code)
             assertTrue(pin.servers().isEmpty())
@@ -243,6 +287,23 @@ class ServerContractTest {
                 assertEquals("Cinema", library.name)
                 val video = provider.page(library, 0).videos.single()
                 assertEquals(0L, video.ms)
+                assertEquals("tt1234567",video.match)
+                accounts.save("local",listOf(account))
+                kotlinx.coroutines.runBlocking {
+                    assertTrue(sources.refresh(index,local) {})
+                    val group = index.page(0).single()
+                    assertEquals(2,group.count)
+                    val version = index.versions(group.version.group,0,false).first()
+                    assertEquals(1080,version.quality)
+                    assertTrue(version.label.contains("3000 kb/s · CC eng"))
+                    val choice = sources.resolve(browser,version,local,AddonPolicy()) as ChoiceOfVersion.Server
+                    assertEquals(video.id,choice.video.id)
+                    assertEquals("alternative",choice.video.selectedCut)
+                    val selected = provider.resolve(library,video.id,false,choice.video.selectedCut)
+                    assertTrue(selected.url.contains(if (type == MediaSystem.PLEX) "/parts/8/" else "MediaSourceId=alternative"))
+                    selected.close()
+                    assertThrows(MediaUnavailable::class.java) { provider.resolve(library,video.id,false,"missing") }
+                }
                 assertThrows(MediaDenied::class.java) {
                     provider.resolve(library.copy(id = "another"), video.id, false)
                 }
@@ -259,10 +320,17 @@ class ServerContractTest {
                 assertTrue(provider.transport.request(hls.url.removePrefix(origin)).startsWith("#EXTM3U"))
                 hls.close()
                 fixture("revoke-media/$type")
+                kotlinx.coroutines.runBlocking {
+                    assertFalse(sources.refresh(index,local) {})
+                    assertTrue(index.page(0).isEmpty())
+                }
                 assertThrows(MediaDenied::class.java) { provider.libraries() }
                 assertThrows(MediaDenied::class.java) { provider.resolve(library, video.id, true) }
                 assertThrows(MediaDenied::class.java) { provider.checkAccess(library, video.id) }
             }
+            store.close()
+            folders.close()
+            local.close()
         }
     }
 
@@ -1095,7 +1163,7 @@ class ServerContractTest {
             val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
             val store = SessionStore(app, key)
             val model = LibraryModel(app, store, playlistKey = { key }, addonKey = { key },
-                cloudKey = { key }, cloudEndpoint = { origin })
+                cloudKey = { key }, metadataKey = { key }, cloudEndpoint = { origin })
             await<Screen.Welcome>(model)
             val standaloneTracks = TrackDefaults("fr", TrackDefaults.OFF,
                 SubtitleAppearance(SubtitleSize.NORMAL, SubtitleStyle.OUTLINE), rewindSeconds = 20, forwardSeconds = 60,
@@ -1154,7 +1222,16 @@ class ServerContractTest {
             model.reload()
             assertEquals(6200L, cloud().progress)
             assertEquals(0L, cloudStore.positions.position(profile.positionKey("local", file)))
-            repeat(5) { model.debridBack() }
+            model.addVersion()
+            val pinned = await<Screen.Unified>(model) { !it.loading }
+            assertEquals(Origin.CLOUD, pinned.browser.versions.single().source)
+            model.playVersion()
+            val cloudResume = await<Screen.Playing>(model)
+            assertNotNull(cloudResume.stream.playbackId)
+            assertEquals(6.2, cloudResume.stream.position.seconds, 0.001)
+            model.reload()
+            await<Screen.Unified>(model)
+            repeat(2) { model.unifiedBack() }
             await<Screen.Home>(model)
             fixture("addons-required")
             model.openAddons()

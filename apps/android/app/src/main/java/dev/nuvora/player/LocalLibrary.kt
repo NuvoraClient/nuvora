@@ -934,6 +934,22 @@ internal class LocalLibrary(
         }
     }
 
+    fun versions(after: Int): List<Version> = readableDatabase.rawQuery("""
+        SELECT m.id,m.title,p.name,m.kind,m.provider,i.ordinal FROM media m
+        JOIN playlist_items i ON i.media=m.id AND i.playlist=(SELECT x.playlist FROM playlist_items x
+            JOIN playlists a ON a.id=x.playlist WHERE x.media=m.id AND a.enabled=1 ORDER BY a.quick DESC,a.id LIMIT 1)
+        JOIN playlists p ON p.id=i.playlist
+        WHERE m.id>? AND m.visible=1 AND m.kind IN ('vod','episode') ORDER BY m.id LIMIT 200""",
+        arrayOf(after.toString())).use { rows ->
+        buildList {
+            while (rows.moveToNext()) {
+                val n = if (rows.isNull(5)) null else rows.getInt(5)
+                add(playlistVersion(rows.getInt(0),rows.getString(1),rows.getString(2),rows.getString(3),
+                    rows.getString(4),n?.div(100000),n?.rem(100000)))
+            }
+        }
+    }
+
     override fun library(filter: Filter): Page {
         require(filter.query.length <= 120 && filter.after >= 0)
         val args = mutableListOf<String>()

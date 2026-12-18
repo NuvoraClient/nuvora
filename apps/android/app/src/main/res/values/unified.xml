@@ -1,0 +1,47 @@
+<resources>
+    <string name="unified">Unified library</string>
+    <string name="unified_add">Add to unified library</string>
+    <string name="unified_remove">Remove this link</string>
+    <string name="unified_help">Refresh to combine movies and episodes from playlists, scanned folders and media servers. Add cloud files and addon videos from their source pages.</string>
+    <string name="unified_empty">No titles yet</string>
+    <string name="unified_updated">Library refreshed</string>
+    <string name="unified_partial">Some sources could not refresh. Check access and the Nuvora Server version, then try again.</string>
+    <string name="unified_failed">Could not read the library. Check storage and connections, then refresh.</string>
+    <string name="unified_invalid">Check the identifier format and try again.</string>
+    <plurals name="unified_versions">
+        <item quantity="one">%1$d version</item>
+        <item quantity="other">%1$d versions</item>
+    </plurals>
+    <string name="version_unavailable">This version is unavailable. Try another or refresh the library.</string>
+    <string name="unified_edit">Correct match</string>
+    <string name="unified_key">Match identifier</string>
+    <string name="unified_match">Matched by %1$s</string>
+    <string name="unified_separate">Keep separate</string>
+    <string name="unified_hint">Use the same identifier on versions you want to group. Enter an IMDb title ID, a TVDB ID such as tvdb:42, or your own label such as custom:holiday. Reset restores automatic matching.</string>
+    <string name="unified_episode">For a TMDB episode, enter the series ID, season and episode as tmdb:42:1:3. IMDb and TVDB use individual episode IDs.</string>
+    <string name="unified_movie">For a TMDB movie, enter the movie ID as tmdb:42.</string>
+    <string name="unified_auto">Play automatically</string>
+    <string name="unified_high">Prefer higher resolution</string>
+    <string name="unified_low">Prefer lower resolution</string>
+    <string name="unified_auto_help">Automatic playback uses the first version in your preferred order. Choose a version below to override it.</string>
+    <string name="unified_play">Play · %1$s</string>
+    <string name="unified_count">Indexing videos… %1$d</string>
+    <string name="metadata_settings">Metadata providers</string>
+    <string name="metadata_saved">Configured</string>
+    <string name="metadata_help">Use only authorized credentials. Lookups send a matching ID or title and year to the selected service. Blank fields keep saved values. Enter a dash to clear one. Saving clears cached descriptions and images.</string>
+    <string name="metadata_imdb_hint">IMDb requires a licensed HTTPS gateway serving /graphql. Enter the origin and token together.</string>
+    <string name="metadata_tmdb">TMDB read access token</string>
+    <string name="metadata_tvdb">TheTVDB API key</string>
+    <string name="metadata_pin">TheTVDB subscriber PIN (optional)</string>
+    <string name="metadata_fanart">Fanart.tv API key</string>
+    <string name="metadata_imdb">IMDb gateway bearer token</string>
+    <string name="metadata_origin">IMDb gateway HTTPS origin</string>
+    <string name="metadata_language">Language and region (en-US)</string>
+    <string name="metadata_credit">This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
+    <string name="metadata_lookup">Look up metadata</string>
+    <string name="metadata_refresh">Refresh metadata</string>
+    <string name="metadata_failed">No unique result. Check the match, provider settings and connection, then try again.</string>
+    <string name="metadata_partial">Some details or images could not load. Try refreshing metadata.</string>
+    <string name="metadata_invalid">Check the language, credentials and HTTPS origin.</string>
+    <string name="metadata_needed">Use Correct match to assign a provider ID for metadata.</string>
+</resources>

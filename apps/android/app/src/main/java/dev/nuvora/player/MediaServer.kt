@@ -5,8 +5,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class ServerLibrary(val id: String, val name: String, val shows: Boolean = false)
+internal data class ServerCut(val id: String, val size: Long, val height: Int, val formats: String)
 internal data class ServerVideo(val id: String, val name: String, val episode: Boolean, val ms: Long,
-                                val duration: Long, val watched: Boolean) {
+                                val duration: Long, val watched: Boolean, val match: String? = null,
+                                val cuts: List<ServerCut> = emptyList(), val selectedCut: String? = null) {
     // External ids are never used as local library keys.
     fun title() = Title(0, name, "", if (episode) "episode" else "vod", ms / 1000.0, false,
         (duration / 1000).toInt().takeIf { it > 0 }, watched = watched)
@@ -56,17 +58,63 @@ internal class MediaServer(val account: ServerAccount) {
         val duration = if (plex) item.optLong("duration") else item.optLong("RunTimeTicks") / 10000
         val watched = if (plex) item.optInt("viewCount") > 0 else data?.optBoolean("Played") == true
         return ServerVideo(id, name.take(300), type == "episode", offset.coerceIn(0, 31536000000L),
-            duration.coerceIn(0, 31536000000L), watched)
+            duration.coerceIn(0, 31536000000L), watched, match(item, series.ifBlank { name }, type == "episode"), cuts(item))
     }
 
-    fun page(library: ServerLibrary, page: Int): ServerPage {
+    private fun cuts(item: JSONObject): List<ServerCut> {
+        val sources = item.optJSONArray(if (plex) "Media" else "MediaSources") ?: return emptyList()
+        return sources.objects().mapNotNull { source ->
+            val id = source.optString(if (plex) "id" else "Id", "")
+            if (!id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) return@mapNotNull null
+            val part = source.optJSONArray("Part")?.optJSONObject(0)
+            val streams = (if (plex) part?.optJSONArray("Stream") else source.optJSONArray("MediaStreams"))
+                ?.objects().orEmpty()
+            fun track(type: String, code: Int) = streams.firstOrNull {
+                if (plex) it.optInt("streamType") == code else it.optString("Type") == type
+            }
+            val video = track("Video", 1)
+            val audio = track("Audio", 2)
+            val height = if (plex) source.optInt("height") else video?.optInt("Height") ?: 0
+            val size = if (plex) part?.optLong("size") ?: 0 else source.optLong("Size")
+            val tags = if (plex) listOf(source.optString("videoCodec"), source.optString("audioCodec"),
+                audio?.optString("languageCode")) else listOf(video?.optString("Codec"), video?.optString("VideoRangeType"),
+                audio?.optString("Codec"), audio?.optString("Language"))
+            val bitrate = if (plex) source.optLong("bitrate") else source.optLong("Bitrate") / 1000
+            val subtitles = streams.filter {
+                if (plex) it.optInt("streamType") == 3 else it.optString("Type") == "Subtitle"
+            }.map { it.optString(if (plex) "languageCode" else "Language") }
+                .filter { it.matches(Regex("[a-zA-Z-]{2,12}")) }.distinct().take(6)
+            val formats = tags.filterNotNull().filter { it.matches(Regex("[a-zA-Z0-9._-]{1,24}")) }
+                .joinToString(" · ") { it.uppercase() }
+            val info = listOfNotNull(formats.takeIf { it.isNotEmpty() },
+                bitrate.takeIf { it > 0 }?.let { "$it kb/s" },
+                subtitles.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "CC ")).joinToString(" · ")
+            ServerCut(id, size, height.takeIf { it in 1..16384 } ?: 0, info)
+        }.distinctBy { it.id }
+    }
+
+    private fun match(item: JSONObject, name: String, episode: Boolean): String? {
+        val providers = item.optJSONObject("ProviderIds")
+        val ids = if (plex) item.optJSONArray("Guid")?.objects().orEmpty().map {
+            it.optString("id").replace("://", ":")
+        } else listOf(providers?.optString("Imdb").orEmpty(), "tmdb:"+providers?.optString("Tmdb"),
+            "tvdb:"+providers?.optString("Tvdb"))
+        val key = ids.firstNotNullOfOrNull { MediaMatch.external(it, episode) }.orEmpty()
+        val year = if (episode) "" else item.optString(if (plex) "year" else "ProductionYear", "")
+        return MediaMatch.identify("$name $year", episode, key,
+            item.optInt(if (plex) "parentIndex" else "ParentIndexNumber", -1).takeIf { it >= 0 },
+            item.optInt(if (plex) "index" else "IndexNumber", -1).takeIf { it >= 0 })
+    }
+
+    fun page(library: ServerLibrary, page: Int, versions: Boolean = false): ServerPage {
         require(page in 0..1000000)
         val start = page * SERVER_PAGE
         val key = mediaId(library.id)
+        val fields = if (versions) "ProviderIds,MediaSources" else "ProviderIds"
         val response = if (plex) container("/library/sections/$key/all?type=${if (library.shows) 4 else 1}" +
             "&X-Plex-Container-Start=$start&X-Plex-Container-Size=$SERVER_PAGE")
         else transport.json("$items?UserId=$user&ParentId=$key&Recursive=true&IncludeItemTypes=Movie,Episode" +
-            "&EnableUserData=true&EnableImages=false&SortBy=SortName&SortOrder=Ascending&StartIndex=$start&Limit=$SERVER_PAGE")
+            "&Fields=$fields&EnableUserData=true&EnableImages=false&SortBy=SortName&SortOrder=Ascending&StartIndex=$start&Limit=$SERVER_PAGE")
         val rows = if (plex) response.optJSONArray("Metadata") ?: JSONArray() else response.getJSONArray("Items")
         require(rows.length() <= SERVER_PAGE)
         val count = response.optInt(if (plex) "totalSize" else "TotalRecordCount", -1)
@@ -87,20 +135,24 @@ internal class MediaServer(val account: ServerAccount) {
         return item
     }
 
-    fun resolve(library: ServerLibrary, id: String, transcode: Boolean): ServerPlayback {
+    fun current(library: ServerLibrary, id: String) = requireNotNull(video(checkAccess(library, id)))
+
+    fun resolve(library: ServerLibrary, id: String, transcode: Boolean, cut: String? = null): ServerPlayback {
         val item = checkAccess(library, id)
-        val current = requireNotNull(video(item))
+        val current = requireNotNull(video(item)).copy(selectedCut = cut)
         if (plex) {
+            val index = if (cut == null) 0 else item.getJSONArray("Media").objects()
+                .indexOfFirst { it.optString("id") == cut }.also { if (it < 0) throw MediaUnavailable() }
             val session = deviceId()
             val path = if (transcode) {
                 val query = "?path=%2Flibrary%2Fmetadata%2F$id" +
-                    "&mediaIndex=0&partIndex=0&directPlay=0&directStream=0&protocol=hls&location=lan" +
+                    "&mediaIndex=$index&partIndex=0&directPlay=0&directStream=0&protocol=hls&location=lan" +
                     "&videoQuality=100&maxVideoBitrate=8000&videoResolution=1920x1080&session=$session"
                 val decision = container("/video/:/transcode/universal/decision$query")
                 if (decision.optInt("generalDecisionCode") >= 2000) throw MediaDenied()
                 "/video/:/transcode/universal/start.m3u8$query"
             } else {
-                val parts = item.getJSONArray("Media").getJSONObject(0).getJSONArray("Part")
+                val parts = item.getJSONArray("Media").getJSONObject(index).getJSONArray("Part")
                 if (parts.length() != 1) throw MediaUnavailable()
                 parts.getJSONObject(0).getString("key").also { require(it.startsWith("/library/parts/")) }
             }
@@ -118,10 +170,12 @@ internal class MediaServer(val account: ServerAccount) {
             .put("EnableDirectPlay", !transcode).put("EnableDirectStream", !transcode)
             .put("EnableTranscoding", transcode).put("AllowVideoStreamCopy", !transcode)
             .put("AllowAudioStreamCopy", !transcode)
+        if (cut != null) request.put("MediaSourceId",mediaId(cut))
         val info = transport.json("$prefix/Items/$id/PlaybackInfo?UserId=$user", request)
         val session = mediaId(info.getString("PlaySessionId"))
         val source = info.getJSONArray("MediaSources").objects().firstOrNull {
-            if (transcode) it.optBoolean("SupportsTranscoding") && !it.isNull("TranscodingUrl")
+            if (cut != null && it.optString("Id") != cut) false
+            else if (transcode) it.optBoolean("SupportsTranscoding") && !it.isNull("TranscodingUrl")
             else it.optBoolean("SupportsDirectPlay") || it.optBoolean("SupportsDirectStream")
         } ?: throw MediaUnavailable()
         val sourceId = mediaId(source.getString("Id"))

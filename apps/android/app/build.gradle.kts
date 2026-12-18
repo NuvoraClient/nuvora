@@ -4,6 +4,7 @@ plugins {
 
 android {
     namespace = "dev.nuvora.player"
+    sourceSets.getByName("main").kotlin.srcDirs("../../../core/kotlin", "../../../packages/metadata/kotlin")
     compileSdk = 36
     testOptions.unitTests.isIncludeAndroidResources = true
     defaultConfig {

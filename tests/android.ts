@@ -13,6 +13,7 @@ import { sdkFixture } from "./addon-sdk.ts";
 import { androidTLS } from "./android-tls.ts";
 import { debridFixture } from "./debrid-fixture.ts";
 import { mediaServerFixture } from "./media-server-fixture.ts";
+import { metadataFixture } from "./metadata-fixture.ts";
 import { portalFixture } from "./portal-fixture.ts";
 import { catalogFixture } from "./xtream-benchmark.ts";
 import { xtreamFixture } from "./xtream-fixture.ts";
@@ -92,6 +93,7 @@ try {
           .catch(() => res.writeHead(500).end());
         return;
       }
+      if (metadataFixture(req, res)) return;
       if (sdk?.(req, res)) return;
       if (addonFixture(req, res)) return;
       if (debridFixture(req, res)) return;

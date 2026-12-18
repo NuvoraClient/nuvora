@@ -29,6 +29,9 @@ sealed interface Screen {
     data class Importing(val committed: Int = 0, val named: Boolean = false, val guide: Boolean = false) : Screen
     data class Imported(val result: ImportSummary) : Screen
     data class Problem(val message: Int) : Screen
+    class Unified internal constructor(internal val browser: UnifiedBrowser, val loading: Boolean = false, internal val opening: Boolean = false) : Screen {
+        internal val scanned = MutableStateFlow<Int?>(null)
+    }
     class Folders internal constructor(internal val browser: FolderBrowser, val loading: Boolean = false,
                                        count: Int? = null) : Screen {
         internal val scanned = MutableStateFlow(count)
@@ -145,6 +148,7 @@ class LibraryModel @JvmOverloads internal constructor(
     addonKey: () -> SecretKey = { keystoreKey("nuvora.addons.v1") },
     cloudKey: () -> SecretKey = { keystoreKey("nuvora.debrid.v1") },
     folderKey: () -> SecretKey = { keystoreKey("nuvora.folders.v1") },
+    metadataKey: () -> SecretKey = { keystoreKey("nuvora.unified.v1") },
     cloudEndpoint: (DebridService) -> String = { it.origin }
 ) : AndroidViewModel(application) {
     internal val recordings = Recordings(application)
@@ -219,6 +223,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     private fun reset() {
+        returnToUnified = null
         returnToFolder = null
         returnToCloud = null
         returnToAddon = null
@@ -297,6 +302,10 @@ class LibraryModel @JvmOverloads internal constructor(
             state.value is Screen.Importing -> R.string.import_failed
             else -> R.string.unavailable
         }
+        leaveVersion()?.let {
+            state.value = Screen.Unified(it.copy(notice = message))
+            return
+        }
         val tuning = state.value as? Screen.Tuning
         state.value = when {
             source == null -> Screen.Welcome(message)
@@ -310,7 +319,16 @@ class LibraryModel @JvmOverloads internal constructor(
         state.value = pending
         action = viewModelScope.launch {
             try {
-                state.value = block()
+                val next = block()
+                val back = if (next is Screen.Playing) null else leaveVersion()
+                state.value = if (back == null) next else Screen.Unified(back.copy(notice = when (next) {
+                    is Screen.Problem -> next.message
+                    is Screen.Servers -> next.browser.notice
+                    is Screen.Addons -> next.browser.notice
+                    is Screen.Debrid -> next.browser.notice
+                    is Screen.Folders -> next.browser.notice
+                    else -> R.string.version_unavailable
+                }))
             } catch (e: Exception) {
                 ensureActive()
                 handle(e)
@@ -386,6 +404,7 @@ class LibraryModel @JvmOverloads internal constructor(
     override fun onCleared() {
         activeStream?.let(::releasePlayback)
         closeLocal()
+        io.dispatch(EmptyCoroutineContext) { catalog.close() }
         folderIo.dispatch(EmptyCoroutineContext) { folderStore.close() }
         super.onCleared()
     }
@@ -1112,6 +1131,190 @@ class LibraryModel @JvmOverloads internal constructor(
         reload()
     }
 
+    private val catalog = UnifiedStore(application, metadataKey)
+    private val serverAccounts = ServerAccounts(application)
+    private val unifiedSources by lazy { UnifiedSources(folderStore, serverAccounts, cloudStore, addonStore) }
+    private var returnToUnified: UnifiedBrowser? = null
+    private fun unifiedView() = (state.value as? Screen.Unified)?.takeUnless { it.loading }?.browser
+
+    internal fun openUnified() {
+        val home = state.value as? Screen.Home ?: return
+        val view = UnifiedBrowser(home.member, recordingScope() ?: return)
+        unifiedRequest(view) { _, policy, _ ->
+            unifiedSources.reconcile(this, policy)
+            list(view)
+        }
+    }
+
+    internal fun addVersion() {
+        val (view, version) = when (val current = state.value) {
+            is Screen.Debrid -> with(current.browser) {
+                UnifiedBrowser(member, scope) to (selection ?: return).version(scope)
+            }
+            is Screen.Addons -> with(current.browser) { UnifiedBrowser(member, scope) to version() }
+            else -> return
+        }
+        unifiedRequest(view) { _, policy, _ ->
+            save(version)
+            unifiedSources.reconcile(this, policy)
+            open(list(view), saved(version))
+        }
+    }
+
+    internal fun unifiedBack() {
+        val current = state.value as? Screen.Unified ?: return
+        action?.cancel()
+        val back = if (current.loading) current.browser else current.browser.back()
+        if (back == null) home() else state.value = Screen.Unified(back)
+    }
+
+    private fun unifiedRequest(view: UnifiedBrowser, failure: Int = R.string.unified_failed,
+        task: suspend UnifiedStore.Index.(LibrarySource, AddonPolicy, (Int) -> Unit) -> UnifiedBrowser) {
+        val api = source ?: return
+        if (view.scope != recordingScope()) return
+        val pending = Screen.Unified(view, true)
+        runAction(pending) {
+            val result = try {
+                withContext(io) {
+                    val policy = (api as? Connect)?.addonPolicy() ?: AddonPolicy()
+                    catalog.library(view.scope).task(api, policy) { pending.scanned.value = it }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (e is SessionStorageError || e is ServerError && e.status == 401) throw e
+                view.copy(notice = (e as? AddonFailure)?.messageId ?: failure)
+            }
+            if (api is Connect) withContext(io) { api.me() }
+            Screen.Unified(result)
+        }
+    }
+
+    internal fun refreshUnified() {
+        val view = unifiedView() ?: return
+        unifiedRequest(view) { api, policy, report ->
+            unifiedSources.reconcile(this, policy)
+            val ok = unifiedSources.refresh(this, api, report)
+            list(view, 0).copy(notice = if (ok) R.string.unified_updated else R.string.unified_partial)
+        }
+    }
+
+    internal fun unifiedPage(step: Int) {
+        val view = unifiedView() ?: return
+        if (view.links != null) {
+            state.value = Screen.Unified(view.copy(linkPage = view.linkPage + step * UNIFIED_PAGE))
+            return
+        }
+        unifiedRequest(view) { _, _, _ ->
+            if (view.versions.isEmpty()) list(view, view.offset + step * UNIFIED_PAGE)
+            else open(view, view.versions.first(), view.start + step * UNIFIED_PAGE)
+        }
+    }
+
+    internal fun versions(edition: Edition) {
+        val view = unifiedView() ?: return
+        if (edition in view.page) unifiedRequest(view) { _, _, _ -> open(view, edition.version) }
+    }
+
+    internal fun editVersion(row: Version) {
+        val view = unifiedView() ?: return
+        if (row in view.versions) state.value = Screen.Unified(view.copy(editing = row, notice = null))
+    }
+
+    internal fun correctVersion(input: String) {
+        val view = unifiedView() ?: return
+        val row = view.editing ?: return
+        unifiedRequest(view, R.string.unified_invalid) { _, _, _ ->
+            val changed = correct(row, input)
+            open(list(view), changed)
+        }
+    }
+
+    internal fun removeVersion() {
+        val view = unifiedView() ?: return
+        val row = view.editing ?: return
+        if (row.source !in setOf(Origin.ADDON, Origin.CLOUD)) return
+        unifiedRequest(view) { _, _, _ -> remove(row); list(view) }
+    }
+
+    internal fun metadataSettings() {
+        unifiedView()?.let { state.value = Screen.Unified(it.copy(settings = true, notice = null)) }
+    }
+
+    internal fun saveMetadata(values: Map<String, String>, clear: Boolean = false) {
+        val view = unifiedView()?.takeIf { it.settings } ?: return
+        unifiedRequest(view, R.string.metadata_invalid) { _, _, _ ->
+            updateSettings(values, clear)
+            list(view)
+        }
+    }
+
+    internal fun toggleQuality() {
+        val view = unifiedView() ?: return
+        unifiedRequest(view) { _, _, _ ->
+            preferSmall(!view.small)
+            val next = view.copy(small = !view.small)
+            if (view.versions.isEmpty()) next else open(next, view.versions.first())
+        }
+    }
+
+    internal fun fetchMetadata() {
+        val view = unifiedView() ?: return
+        unifiedRequest(view, R.string.metadata_failed) { _, _, _ -> lookup(view) }
+    }
+
+    internal fun playVersion(row: Version? = null) {
+        val view = unifiedView() ?: return
+        if (row != null && row !in view.versions) return
+        val api = source ?: return
+        if (view.scope != recordingScope()) return
+        action?.cancel()
+        state.value = Screen.Unified(view, loading = true, opening = true)
+        action = viewModelScope.launch {
+            try {
+                val choice = withContext(io) {
+                    val policy = (api as? Connect)?.addonPolicy() ?: AddonPolicy()
+                    val chosen = row ?: catalog.library(view.scope).versions(view.versions.first().group, 0, view.small).first()
+                    unifiedSources.resolve(view, chosen, api, policy)
+                }
+                ensureActive()
+                if (choice is ChoiceOfVersion.Addon && row != null && choice.view.streams.size > 1) {
+                    state.value = Screen.Unified(view.copy(links = choice.view, selected = row.id, notice = null))
+                    return@launch
+                }
+                returnToUnified = view.copy(notice = null, selected = row?.id)
+                when (choice) {
+                    is ChoiceOfVersion.Playlist -> play(choice.item)
+                    is ChoiceOfVersion.Folder -> playFile(unified = choice.view)
+                    is ChoiceOfVersion.Cloud -> playCloud(unified = choice.view)
+                    is ChoiceOfVersion.Server -> playServer(choice.video, false, unified = choice.view)
+                    is ChoiceOfVersion.Addon -> playAddon(choice.view.streams.first(), unified = choice.view)
+                }
+            } catch (e: Exception) {
+                ensureActive()
+                if (e is SessionStorageError || e is ServerError && e.status == 401) handle(e)
+                else state.value = Screen.Unified(view.copy(notice = R.string.version_unavailable))
+            }
+        }
+    }
+
+    internal fun playUnifiedLink(link: AddonLink) {
+        val view = unifiedView() ?: return
+        val links = view.links ?: return
+        if (link !in links.streams || links.scope != recordingScope()) return
+        returnToUnified = view.back()
+        playAddon(link, unified = links)
+    }
+
+    private fun leaveVersion(): UnifiedBrowser? {
+        val back = returnToUnified ?: return null
+        returnToUnified = null
+        returnToServer = null
+        returnToFolder = null
+        returnToCloud = null
+        returnToAddon = null
+        return back
+    }
+
     private val folderStore = FolderStore(application, folderKey)
     private val folderIo = Dispatchers.IO.limitedParallelism(1)
     private var returnToFolder: FolderBrowser? = null
@@ -1157,8 +1360,8 @@ class LibraryModel @JvmOverloads internal constructor(
         else visible.browser.back()?.let { state.value = Screen.Folders(it) } ?: home()
     }
 
-    internal fun playFile(restart: Boolean = false, resume: Screen.Playing? = null) {
-        val view = if (resume != null && state.value === resume) returnToFolder else folderView()
+    internal fun playFile(restart: Boolean = false, resume: Screen.Playing? = null, unified: FolderBrowser? = null) {
+        val view = unified ?: if (resume != null && state.value === resume) returnToFolder else folderView()
         val folder = view?.root ?: return
         val file = view.file ?: return
         if (view.scope != recordingScope() || file.directory || view.page?.items?.contains(file) != true) return
@@ -1256,8 +1459,8 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
-    internal fun playCloud(restart: Boolean = false, resume: Screen.Playing? = null) {
-        val view = if (resume != null && state.value === resume) returnToCloud else cloudView()
+    internal fun playCloud(restart: Boolean = false, resume: Screen.Playing? = null, unified: DebridBrowser? = null) {
+        val view = unified ?: if (resume != null && state.value === resume) returnToCloud else cloudView()
         val selection = view?.selection ?: return
         val (profile, file) = selection
         if (view.scope != recordingScope() || !view.contains(profile, file)) return
@@ -1340,8 +1543,8 @@ class LibraryModel @JvmOverloads internal constructor(
         else visible.browser.back()?.let { state.value = Screen.Addons(it) } ?: home()
     }
 
-    internal fun playAddon(link: AddonLink, restart: Boolean = false, resume: Screen.Playing? = null) {
-        val view = if (resume != null && state.value === resume) returnToAddon
+    internal fun playAddon(link: AddonLink, restart: Boolean = false, resume: Screen.Playing? = null, unified: AddonBrowser? = null) {
+        val view = unified ?: if (resume != null && state.value === resume) returnToAddon
             else (state.value as? Screen.Addons)?.takeUnless { it.loading }?.browser
         val video = view?.video ?: return
         val item = view.item ?: return
@@ -1408,7 +1611,7 @@ class LibraryModel @JvmOverloads internal constructor(
 
     private val serverIo = Dispatchers.IO.limitedParallelism(1)
     private var returnToServer: ServerBrowser? = null
-    internal val servers = ServerBrowserActions(ServerAccounts(application), serverIo,
+    internal val servers = ServerBrowserActions(serverAccounts, serverIo,
         { (state.value as? Screen.Servers)?.browser },
         { state.value = Screen.Servers(it) }) { back, request ->
         val api = source ?: return@ServerBrowserActions
@@ -1433,8 +1636,8 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     internal fun playServer(video: ServerVideo, transcode: Boolean, restart: Boolean = false,
-                            resume: Screen.Playing? = null) {
-        val view = if (resume != null && state.value === resume) returnToServer
+                            resume: Screen.Playing? = null, unified: ServerBrowser? = null) {
+        val view = unified ?: if (resume != null && state.value === resume) returnToServer
             else (state.value as? Screen.Servers)?.browser
         val account = view?.account ?: return
         val library = view.library ?: return
@@ -1451,7 +1654,7 @@ class LibraryModel @JvmOverloads internal constructor(
                 opening.withLock {
                     try {
                         val remote = withContext(serverIo) {
-                            account.api.resolve(library, video.id, transcode).also { opened = it }
+                            account.api.resolve(library, video.id, transcode, video.selectedCut).also { opened = it }
                         }
                         if (api != null) withContext(io) { slot = api.reserveServer(account.origin) }
                         val old = resume?.stream?.external
@@ -1511,11 +1714,22 @@ class LibraryModel @JvmOverloads internal constructor(
         val view = returnToServer ?: return
         releasePlayback(stream)
         returnToServer = null
+        leaveVersion()?.let {
+            state.value = Screen.Unified(it.copy(notice = R.string.version_unavailable))
+            return
+        }
         state.value = Screen.Servers(if (error is MediaDenied) view.denied()
             else view.copy(notice = R.string.media_failed))
     }
 
     fun reload() {
+        leaveVersion()?.let { back ->
+            action?.cancel()
+            activeStream?.let(::releasePlayback)
+            progress = null
+            state.value = Screen.Unified(back)
+            return
+        }
         returnToFolder?.let { back ->
             action?.cancel()
             activeStream?.let(::releasePlayback)
@@ -2042,6 +2256,7 @@ class LibraryModel @JvmOverloads internal constructor(
         activeStream?.let(::releasePlayback)
         // Cancel only pending starts. openStream releases a slot granted before cancellation.
         when (val visible = state.value) {
+            is Screen.Unified -> if (visible.opening) unifiedBack()
             Screen.OpeningPlayback -> reload()
             is Screen.Tuning -> if (visible.error == null) reload()
             else -> Unit
@@ -2593,7 +2808,7 @@ class LibraryModel @JvmOverloads internal constructor(
             }
             return
         }
-        if (visible !is Screen.Folders && visible !is Screen.Debrid && visible !is Screen.Servers && visible !is Screen.LogoEditor && visible !is Screen.ChannelMove && visible !is Screen.Hidden &&
+        if (visible !is Screen.Unified && visible !is Screen.Folders && visible !is Screen.Debrid && visible !is Screen.Servers && visible !is Screen.LogoEditor && visible !is Screen.ChannelMove && visible !is Screen.Hidden &&
             visible !is Screen.ChannelEditor && visible !is Screen.ChannelGroups && visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
             visible !is Screen.PlaylistOrder && visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream

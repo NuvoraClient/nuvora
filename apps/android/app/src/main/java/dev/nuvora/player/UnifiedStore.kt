@@ -1,0 +1,161 @@
+package dev.nuvora.player
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import androidx.core.database.sqlite.transaction
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.SecretKeySpec
+import org.json.JSONObject
+
+internal const val UNIFIED_PAGE = 24
+internal enum class Origin { PLAYLIST, FOLDER, SERVER, CLOUD, ADDON }
+
+// Only stable provider references enter this index. The original source still owns progress and playback.
+internal class Version(val source: Origin, val owner: String, val ref: String, val title: String,
+    val label: String, val episode: Boolean, val automatic: String?, val extra: JSONObject = JSONObject(),
+    val correction: String? = null) {
+    val id = positionDigest(source.name, owner, ref, episode.toString())
+    val match = (correction ?: automatic)?.takeUnless { it == "separate" } ?: "single:$id"
+    val group = positionDigest(episode.toString(), match)
+    val quality = extra.optInt("height").takeIf { it > 0 } ?: MediaMatch.quality(title)
+    fun encode() = JSONObject().put("source", source.name).put("owner", owner).put("ref", ref)
+        .put("title", title).put("label", label).put("episode", episode).put("automatic", automatic)
+        .put("extra", extra).toString().toByteArray()
+}
+
+internal data class Edition(val version: Version, val count: Int)
+internal class UnifiedStore(context: Context, private val master: () -> SecretKey) :
+    SQLiteOpenHelper(context, "unified.db", null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE keys(scope TEXT PRIMARY KEY, key BLOB)")
+        db.execSQL("CREATE TABLE versions(scope TEXT, id TEXT, source TEXT, owner TEXT, work TEXT, quality INTEGER, data BLOB, PRIMARY KEY(scope,id))")
+        db.execSQL("CREATE INDEX works ON versions(scope,work,quality DESC,id)")
+        db.execSQL("CREATE INDEX listing ON versions(scope)")
+        db.execSQL("CREATE INDEX membership ON versions(scope,work)")
+        db.execSQL("CREATE INDEX origins ON versions(scope,source,owner)")
+        db.execSQL("CREATE TABLE corrections(scope TEXT,id TEXT,work TEXT,data BLOB, PRIMARY KEY(scope,id))")
+        db.execSQL("CREATE TABLE cache(scope TEXT,work TEXT,data BLOB, PRIMARY KEY(scope,work))")
+        db.execSQL("CREATE TABLE settings(scope TEXT PRIMARY KEY,data BLOB)")
+    }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = error("Unknown unified schema")
+
+    fun library(scope: String): Index {
+        val db = writableDatabase
+        val key = db.transaction {
+            rawQuery("SELECT key FROM keys WHERE scope=?", arrayOf(scope)).use {
+                if (it.moveToFirst()) SecretKeySpec(Envelope.decrypt(master(), it.getBlob(0), scope.toByteArray()), "AES")
+                else KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also { key ->
+                    execSQL("INSERT INTO keys VALUES(?,?)", arrayOf(scope, Envelope.encrypt(master(), key.encoded, scope.toByteArray())))
+                }
+            }
+        }
+        return Index(db, scope, key)
+    }
+
+    class Index(private val db: SQLiteDatabase, val scope: String, private val key: SecretKey) {
+        private fun seal(bytes: ByteArray, binding: String) = Envelope.encrypt(key, bytes, binding.toByteArray())
+        private fun read(bytes: ByteArray, binding: String) = String(Envelope.decrypt(key, bytes, binding.toByteArray()))
+
+        // The entire replacement runs on one worker thread. Failure or cancellation restores the old versions.
+        fun replace(source: Origin, owner: String, scan: ((Version) -> Unit) -> Unit) = db.transaction {
+            delete("versions", "scope=? AND source=? AND owner=?", arrayOf(scope, source.name, owner))
+            scan { require(it.source == source && it.owner == owner); save(it) }
+        }
+
+        fun retain(source: Origin, owners: Set<String>) = db.transaction {
+            val stale = rawQuery("SELECT DISTINCT owner FROM versions WHERE scope=? AND source=?",
+                arrayOf(scope, source.name)).use { rows ->
+                buildList { while (rows.moveToNext()) if (rows.getString(0) !in owners) add(rows.getString(0)) }
+            }
+            stale.forEach { delete("versions", "scope=? AND source=? AND owner=?", arrayOf(scope, source.name, it)) }
+        }
+
+        fun save(row: Version) {
+            db.execSQL("""INSERT OR REPLACE INTO versions VALUES(?,?,?,?,coalesce(
+                (SELECT work FROM corrections WHERE scope=? AND id=?),?),?,?)""",
+                arrayOf(scope, row.id, row.source.name, row.owner, scope, row.id, row.group, row.quality, seal(row.encode(), row.id)))
+        }
+
+        fun saved(row: Version): Version = db.rawQuery("""SELECT v.id,v.data,c.data,v.work
+            FROM versions v LEFT JOIN corrections c ON c.scope=v.scope AND c.id=v.id
+            WHERE v.scope=? AND v.id=?""", arrayOf(scope, row.id)).use { rows ->
+            require(rows.moveToFirst())
+            rows.version()
+        }
+
+        fun remove(row: Version) {
+            db.delete("versions", "scope=? AND id=?", arrayOf(scope, row.id))
+        }
+
+        fun correct(row: Version, input: String): Version = db.transaction {
+            val value = MediaMatch.correction(input, row.episode)
+            val changed = decode(row.encode(), value)
+            if (value == null) delete("corrections", "scope=? AND id=?", arrayOf(scope, row.id))
+            else execSQL("INSERT OR REPLACE INTO corrections VALUES(?,?,?,?)",
+                arrayOf(scope, row.id, changed.group, seal(value.toByteArray(), "edit:"+row.id)))
+            execSQL("UPDATE versions SET work=? WHERE scope=? AND id=? AND work=?",
+                arrayOf(changed.group, scope, row.id, row.group))
+            require(android.database.DatabaseUtils.longForQuery(this, "SELECT changes()", null) == 1L)
+            changed
+        }
+
+        private fun decode(bytes: ByteArray, correction: String?) = with(JSONObject(String(bytes))) {
+            Version(Origin.valueOf(getString("source")), getString("owner"), getString("ref"), getString("title"),
+                getString("label"), getBoolean("episode"), opt("automatic") as? String, getJSONObject("extra"), correction)
+        }
+
+        private fun android.database.Cursor.version(): Version {
+            val id = getString(0)
+            val edit = if (isNull(2)) null else read(getBlob(2), "edit:$id")
+            return decode(Envelope.decrypt(key, getBlob(1), id.toByteArray()), edit).also {
+                require(it.id == id && it.group == getString(3))
+            }
+        }
+
+        // Find the first occurrence of each work with an indexed probe. Stop as soon as the
+        // page fills instead of grouping and sorting every source on every Back or page action.
+        fun page(offset: Int): List<Edition> = db.rawQuery("""SELECT v.id,v.data,c.data,v.work,
+            (SELECT count(*) FROM versions n WHERE n.scope=v.scope AND n.work=v.work)
+            FROM versions v INDEXED BY listing LEFT JOIN corrections c ON c.scope=v.scope AND c.id=v.id
+            WHERE v.scope=? AND NOT EXISTS(SELECT 1 FROM versions prior
+                WHERE prior.scope=v.scope AND prior.work=v.work AND prior.rowid<v.rowid)
+            ORDER BY v.rowid LIMIT ? OFFSET ?""",
+            arrayOf(scope, (UNIFIED_PAGE+1).toString(), offset.toString())).use { rows ->
+            buildList { while (rows.moveToNext()) add(Edition(rows.version(), rows.getInt(4))) }
+        }
+
+        fun versions(work: String, offset: Int, preferSmall: Boolean): List<Version> {
+            val direction = if (preferSmall) "ASC" else "DESC"
+            return db.rawQuery("""SELECT v.id,v.data,c.data,v.work FROM versions v LEFT JOIN corrections c
+                ON c.scope=v.scope AND c.id=v.id WHERE v.scope=? AND v.work=?
+                ORDER BY v.quality=0,v.quality $direction,v.id LIMIT ? OFFSET ?""",
+                arrayOf(scope, work, (UNIFIED_PAGE+1).toString(), offset.toString())).use { rows ->
+                buildList { while (rows.moveToNext()) add(rows.version()) }
+            }
+        }
+
+        fun settings() = db.rawQuery("SELECT data FROM settings WHERE scope=?", arrayOf(scope)).use {
+            if (it.moveToFirst()) JSONObject(read(it.getBlob(0), "settings")) else JSONObject()
+        }
+        fun preferSmall(value: Boolean) {
+            val data = settings().put("small", value)
+            db.execSQL("INSERT OR REPLACE INTO settings VALUES(?,?)", arrayOf(scope, seal(data.toString().toByteArray(), "settings")))
+        }
+        fun configure(data: JSONObject) = db.transaction {
+            execSQL("INSERT OR REPLACE INTO settings VALUES(?,?)", arrayOf(scope, seal(data.toString().toByteArray(), "settings")))
+            delete("cache", "scope=?", arrayOf(scope))
+        }
+        fun cached(work: String): JSONObject? = db.rawQuery("SELECT data FROM cache WHERE scope=? AND work=?",
+            arrayOf(scope, work)).use { if (it.moveToFirst()) JSONObject(read(it.getBlob(0), "meta:$work")) else null }
+
+        fun cache(work: String, value: JSONObject) = db.transaction {
+            val bytes = value.toString().toByteArray()
+            require(bytes.size <= 512 * 1024)
+            execSQL("INSERT OR REPLACE INTO cache VALUES(?,?,?)", arrayOf(scope, work, seal(bytes, "meta:$work")))
+            execSQL("DELETE FROM cache WHERE rowid IN (SELECT rowid FROM cache WHERE scope=? ORDER BY rowid DESC LIMIT -1 OFFSET 100)",
+                arrayOf(scope))
+        }
+    }
+}

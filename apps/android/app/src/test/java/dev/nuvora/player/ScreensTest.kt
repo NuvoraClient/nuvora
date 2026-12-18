@@ -41,6 +41,41 @@ import org.robolectric.shadows.ShadowAlertDialog
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTest {
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneUnified() = checkUnified("phone")
+    @Test @Config(qualifiers="w1024dp-h768dp-land") fun tabletUnified() = checkUnified("tablet")
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvUnified() = checkUnified("tv")
+
+    private fun checkUnified(name: String) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val ui = Design(activity)
+            val model = LibraryModel(activity.application)
+            fun render(browser: UnifiedBrowser): ViewGroup {
+                val tree = unifiedView(ui, Screen.Unified(browser),model) as ViewGroup
+                activity.setContentView(tree)
+                shadowOf(Looper.getMainLooper()).idle()
+                return tree
+            }
+            val a = playlistVersion(1,"Harbour (2024) 1080p","Cinema","vod","tmdb:34",null,null)
+            val b = playlistVersion(2,"Harbour (2024) 720p","Archive","vod","tmdb:34",null,null)
+            val c = playlistVersion(3,"Harbour (1961)","Archive","vod","tmdb:45",null,null)
+            val browser = UnifiedBrowser(member,"local",listOf(Edition(a,2),Edition(c,1)),focus = c.group)
+            val list = render(browser)
+            if (ui.tv) assertTrue(list.button("Harbour (1961)\n1 version").hasFocus())
+            capture(list,"unified-$name")
+            val details = render(browser.copy(versions = listOf(a,b),
+                details = CachedDetails("Harbour","A fishing village prepares for winter.","TMDB",null)))
+            if (ui.tv) assertTrue(details.button("Play automatically").hasFocus())
+            capture(details,"versions-$name")
+            val form = render(browser.copy(settings = true))
+            val field = form.descendants.filterIsInstance<EditText>().first()
+            assertFalse(field.isSaveEnabled)
+            assertTrue(field.transformationMethod is android.text.method.PasswordTransformationMethod)
+            capture(form,"metadata-$name")
+        }
+    }
+
+
     @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneFolders() = checkFolders("phone")
     @Test @Config(qualifiers="w1024dp-h768dp-land") fun tabletFolders() = checkFolders("tablet")
     @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvFolders() = checkFolders("tv")

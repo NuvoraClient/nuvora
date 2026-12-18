@@ -88,15 +88,41 @@ export function mediaServerFixture() {
           type: "movie",
           ratingKey: "7",
           title: "Test film",
+          Guid: [{ id: "imdb://tt1234567" }],
           librarySectionID: 3,
           duration: 45000,
           viewOffset: ms,
-          Media: [{ Part: [{ key: "/library/parts/7/movie.mp4" }] }],
+          Media: [
+            { id: "version", height: 720, Part: [{ key: "/library/parts/7/movie.mp4" }] },
+            {
+              id: "alternative",
+              height: 1080,
+              bitrate: 3000,
+              Part: [
+                {
+                  key: "/library/parts/8/movie.mp4",
+                  Stream: [{ streamType: 3, languageCode: "eng" }],
+                },
+              ],
+            },
+          ],
         }
       : {
           Type: "Movie",
           Id: "7",
           Name: "Test film",
+          ProviderIds: { Imdb: "tt1234567" },
+          MediaSources: [
+            { Id: "version", MediaStreams: [{ Type: "Video", Height: 720 }] },
+            {
+              Id: "alternative",
+              Bitrate: 3000000,
+              MediaStreams: [
+                { Type: "Video", Height: 1080 },
+                { Type: "Subtitle", Language: "eng" },
+              ],
+            },
+          ],
           RunTimeTicks: 450000000,
           UserData: { PlaybackPositionTicks: ms * 10000 },
         };
@@ -119,7 +145,7 @@ export function mediaServerFixture() {
           PlaySessionId: "test-session",
           MediaSources: [
             {
-              Id: "version",
+              Id: settings.MediaSourceId === "alternative" ? "alternative" : "version",
               SupportsDirectPlay: settings.EnableDirectPlay,
               SupportsTranscoding: settings.EnableTranscoding,
               TranscodingUrl: `${base}/Videos/7/master.m3u8?api_key=remove`,

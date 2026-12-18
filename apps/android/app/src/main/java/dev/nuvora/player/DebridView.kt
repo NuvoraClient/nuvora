@@ -75,6 +75,7 @@ internal fun debridView(design: Design, state: Screen.Debrid, model: LibraryMode
                 }
                 action(label(R.string.restart)) { model.playCloud(restart = true) }
             } else action(label(R.string.play_now), true) { model.playCloud() }
+            action(label(R.string.unified_add)) { model.addVersion() }
         }
         dir != null -> {
             files(dir.profile, dir.page.items)

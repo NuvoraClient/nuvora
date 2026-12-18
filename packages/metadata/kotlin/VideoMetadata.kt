@@ -1,0 +1,121 @@
+package dev.nuvora.player
+
+import java.net.URI
+import java.net.URLEncoder
+import org.json.JSONObject
+
+internal class MetadataRequest(val origin: String, val path: String, val headers: Map<String, String>,
+                               val body: JSONObject? = null)
+internal class VideoMetadata(val title: String, val description: String, val credit: String,
+                             val images: List<String>, val partial: Boolean = false)
+
+internal class MetadataProviders(private val config: JSONObject, private val fetch: (MetadataRequest) -> JSONObject) {
+    private val language = config.optString("language", "en-US")
+    private fun token(key: String) = config.getString(key).also { require(it.isNotBlank()) }
+    private fun bearer(secret: String) = mapOf("Authorization" to "Bearer $secret")
+
+    private fun JSONObject.text(key: String) = (opt(key) as? String)?.replace(Regex("[\\p{Cc}\\p{Cf}]"), " ")
+        ?.trim()?.take(2048).orEmpty()
+    private fun image(url: String, host: String) = url.takeIf {
+        it.length <= 2048 && it.startsWith("https://$host/") && URI(it).rawAuthority == host
+    }
+    private fun tmdb(path: String) = fetch(MetadataRequest("https://api.themoviedb.org",
+        "/3/$path" + (if ('?' in path) "&" else "?") + "language=$language", bearer(token("tmdb"))))
+
+    // Never choose a top-ranked search hit in an ambiguous result set.
+    private fun search(parts: List<String>, episode: Boolean): List<String> {
+        val path = if (episode) "tv" else "movie"
+        val year = if (episode) "first_air_date_year" else "primary_release_year"
+        val result = tmdb("search/$path?$year=${parts[2]}&query=${URLEncoder.encode(parts[1],"UTF-8")}")
+        require(result.getInt("total_pages") == 1)
+        val rows = result.getJSONArray("results")
+        val item = (0 until rows.length()).map { rows.getJSONObject(it) }.single {
+            val name = it.text(if (episode) "name" else "title")
+            val date = it.text(if (episode) "first_air_date" else "release_date")
+            date.take(4) == parts[2] && MediaMatch.identify("$name (${parts[2]})", false) == "name:${parts[1]}:${parts[2]}"
+        }
+        return listOf("tmdb", item.getInt("id").also { require(it > 0) }.toString()) + parts.drop(3)
+    }
+
+    private fun fanart(id: Int, series: Boolean): String? {
+        require(id > 0)
+        val path = if (series) "tv" else "movies"
+        val data = fetch(MetadataRequest("https://webservice.fanart.tv", "/v3.2/$path/$id",
+            mapOf("api-key" to token("fanart"))))
+        val fields = if (series) listOf("tvposter", "showbackground") else listOf("movieposter", "moviebackground")
+        for (field in fields) {
+            val list = data.optJSONArray(field) ?: continue
+            val urls = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+                .sortedByDescending { it.text("lang") == language.take(2) }
+            for (row in urls) {
+                val url = row.text("url").replace("http://assets.fanart.tv/", "https://assets.fanart.tv/")
+                image(url, "assets.fanart.tv")?.let { return it }
+            }
+        }
+        return null
+    }
+
+    fun lookup(key: String, episode: Boolean): VideoMetadata {
+        require(language.matches(Regex("[a-z]{2}(-[A-Z]{2})?")))
+        if (key.startsWith("tt")) {
+            require(MediaMatch.external(key, episode) == key)
+            val origin = token("imdbOrigin")
+            val body = JSONObject().put("query", """query { title(id: "$key") {
+                id titleText { text } titleType { id } releaseYear { year } ratingsSummary { aggregateRating }
+            } }""")
+            val row = fetch(MetadataRequest(origin, "/graphql", bearer(token("imdb")), body))
+                .getJSONObject("data").getJSONObject("title")
+            require(row.getString("id") == key)
+            val type = row.getJSONObject("titleType").getString("id")
+            require(if (episode) type == "tvEpisode" else type in listOf("movie", "tvMovie", "short", "video"))
+            val rating = row.optJSONObject("ratingsSummary")?.optDouble("aggregateRating")?.takeIf { it in 0.0..10.0 }
+            val year = row.optJSONObject("releaseYear")?.optInt("year")?.takeIf { it in 1880..2100 }
+            return VideoMetadata(row.getJSONObject("titleText").text("text").also { require(it.isNotBlank()) },
+                listOfNotNull(year, rating?.let { "$it / 10" }).joinToString(" · "), "IMDb", emptyList())
+        }
+        val parts = if (key.startsWith("name:")) search(key.split(':'), episode)
+            else requireNotNull(MediaMatch.external(key, episode)).split(':')
+        val id = parts[1].toInt()
+        var artwork: String? = null
+        var fanId: Int? = null
+        var title = ""
+        var overview = ""
+        var credit = ""
+        var partial = false
+        if (parts.first() == "tvdb") {
+            val origin = "https://api4.thetvdb.com"
+            val login = JSONObject().put("apikey", token("tvdb")).put("pin", config.opt("pin"))
+            val access = fetch(MetadataRequest(origin, "/v4/login", emptyMap(), login)).getJSONObject("data").getString("token")
+            val path = if (episode) "episodes" else "movies"
+            val row = fetch(MetadataRequest(origin, "/v4/$path/$id/extended", bearer(access))).getJSONObject("data")
+            require(row.getInt("id") == id)
+            title = row.text("name")
+            overview = row.text("overview")
+            credit = "TheTVDB.com"
+            artwork = image(row.text("image"), "artworks.thetvdb.com")
+            if (episode) fanId = row.optInt("seriesId").takeIf { it > 0 }
+        } else {
+            if (!episode) fanId = id
+            if (config.has("tmdb")) try {
+                val path = if (episode) "tv/$id/season/${parts[2]}/episode/${parts[3]}" else "movie/$id"
+                val row = tmdb(path)
+                if (episode) require(row.getInt("season_number") == parts[2].toInt() &&
+                    row.getInt("episode_number") == parts[3].toInt()) else require(row.getInt("id") == id)
+                title = row.text(if (episode) "name" else "title")
+                overview = row.text("overview")
+                credit = "TMDB"
+                val file = row.text(if (episode) "still_path" else "poster_path")
+                if (file.matches(Regex("/[a-zA-Z0-9._-]+"))) artwork = "https://image.tmdb.org/t/p/w500$file"
+            } catch (e: Exception) {
+                if (fanId == null || !config.has("fanart")) throw e
+                partial = true
+            }
+        }
+        val poster = if (fanId != null && config.has("fanart")) try {
+            fanart(fanId, episode)
+        } catch (_: Exception) { partial = true; null } else null
+        require(title.isNotBlank() || poster != null)
+        if (poster != null) credit = listOf(credit, "Fanart.tv").filter { it.isNotBlank() }.joinToString(" · ")
+        return VideoMetadata(title, overview, credit, listOfNotNull(poster, artwork), partial)
+    }
+}

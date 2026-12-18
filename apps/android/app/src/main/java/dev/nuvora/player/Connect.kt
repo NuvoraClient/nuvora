@@ -668,6 +668,21 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         return Page(items, next, previous)
     }
 
+    internal fun versions(after: Int): List<Version> {
+        val rows = call("library/versions?after=$after").getJSONArray("items")
+        require(rows.length() <= 200)
+        var last = after
+        return List(rows.length()) { i ->
+            val row = rows.getJSONObject(i)
+            val id = row.getInt("id")
+            require(id > last && row.getString("kind") in setOf("vod","episode"))
+            last = id
+            playlistVersion(id, row.getString("title"), row.getString("name"), row.getString("kind"),
+                row.optString("provider"), row.optInt("season",-1).takeIf { it >= 0 },
+                row.optInt("episode",-1).takeIf { it >= 0 })
+        }
+    }
+
     override fun library(filter: Filter): Page {
         require(filter.query.length <= 120 && filter.after >= 0)
         val query = URLEncoder.encode(filter.query, "UTF-8")

@@ -1,4 +1,5 @@
 export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
+  unified        Version matching, playback, corrections and refresh
   folders        WebDAV and optional Samba playback and rescan
   debrid         Cloud accounts, source resolution, playback and resume
   addons         Addon installation, partial failure, subtitle playback and resume
@@ -61,6 +62,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
         ...(local ? ["local-recording", "local-recording-restore"] : []),
         ...(connected ? ["connected-recording", "connected-recording-restore"] : []),
       ];
+    case "unified":
     case "folders":
     case "debrid":
     case "addons":
@@ -91,6 +93,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "local-controls-restore",
               "local-servers",
               "local-addons",
+              "local-unified",
               "local-folders",
               "local-debrid",
               "local-output",
@@ -116,6 +119,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
               "connected-controls-restore",
               "connected-servers",
               "connected-addons",
+              "connected-unified",
               "connected-folders",
               "connected-debrid",
               "connected-output",

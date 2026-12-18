@@ -185,6 +185,7 @@ class TvSmoke : Instrumentation() {
             await("sources ready") { model.screen.value is Screen.Playlists }
         }
         when (phase.substringAfter('-')) {
+            "unified" -> unified(origin)
             "folders" -> folders(origin)
             "debrid" -> debrid()
             "addons" -> addons(origin)
@@ -1086,6 +1087,71 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_BACK)
         key(KeyEvent.KEYCODE_BACK)
         return text
+    }
+
+    private fun unified(origin: String) {
+        val file = """#EXTINF:45,Harbour (2024) 720p
+            |$origin/archive.mp4
+            |#EXTINF:45,Harbour (2024) 1080p
+            |$origin/tracks.mp4
+            |#EXTINF:45,Harbour (1961)
+            |$origin/old.mp4""".trimMargin()
+        fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == "Editions" }
+        fun view() = (model.screen.value as? Screen.Unified)?.takeUnless { it.loading }?.browser
+        fun focused(label: String) = (activity.currentFocus as? Button)?.text?.startsWith(label) == true
+        ui { model.publishPlaylist(PlaylistTarget("Editions"), file = { file.byteInputStream() }) }
+        await("versions imported") { source()?.entries == 3 }
+        ui { model.home() }
+        await("home") { model.screen.value is Screen.Home }
+        ui { model.openUnified() }
+        select(R.string.refresh)
+        await("two versions and one remake") {
+            val rows = view()?.page?.filter { it.version.title.startsWith("Harbour") }
+            rows?.map { it.count } == listOf(2,1)
+        }
+        ui { check(root.descendants.filterIsInstance<Button>().single {
+            it.text.startsWith("Harbour (2024)")
+        }.requestFocus()) }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        select(R.string.unified_auto)
+        frames("preferred video")
+        ui {
+            check((model.screen.value as Screen.Playing).stream.url.endsWith("/tracks.mp4"))
+            engine!!.seekTo(12000L)
+        }
+        await("advanced") { engine!!.currentPosition >= 12000L }
+        key(KeyEvent.KEYCODE_BACK)
+        await("versions restored") { focused("Play automatically") }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("manual version") { focused("Play · Editions") }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        frames("manual video")
+        ui { check((model.screen.value as Screen.Playing).stream.url.endsWith("/archive.mp4")) }
+        key(KeyEvent.KEYCODE_BACK)
+        await("back to choices") { focused("Play · Editions") }
+        ui { model.editVersion(view()!!.versions.last()) }
+        await("correction field") { activity.currentFocus is EditText }
+        enter("tmdb:123")
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        select(R.string.guide_save)
+        await("split versions") { view()?.versions?.singleOrNull()?.correction == "tmdb:123" }
+        key(KeyEvent.KEYCODE_BACK)
+        await("focus after correction") { focused("Harbour (2024) 720p") }
+        ui { model.refreshUnified() }
+        await("retained match") { view()?.page?.any { it.version.correction == "tmdb:123" } == true }
+        ui { model.versions(view()!!.page.single { it.version.title.endsWith("1080p") }) }
+        select(R.string.unified_auto)
+        frames("resumed video")
+        check(ui { engine!!.currentPosition } >= 11000L)
+        key(KeyEvent.KEYCODE_BACK)
+        await("final versions") { view() != null }
+        ui { model.playlists() }
+        await("editions playlist") { source() != null }
+        ui { model.changePlaylist(requireNotNull(source()),null,false) }
+        await("versions removed") { model.screen.value is Screen.Playlists && source() == null }
     }
 
     private fun videos(origin: String, name: String, test: () -> Unit, movie: String = "tracks.mp4") {
@@ -2867,6 +2933,7 @@ class TvSmoke : Instrumentation() {
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
                 "local-controls", "connected-controls", "local-controls-restore", "connected-controls-restore",
                 "local-seek-defaults", "connected-seek-defaults", "local-seek", "connected-seek",
+                "local-unified", "connected-unified",
                 "local-folders", "connected-folders",
                 "local-debrid", "connected-debrid",
                 "local-servers", "connected-servers", "local-addons", "connected-addons",

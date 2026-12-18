@@ -695,6 +695,7 @@ internal class Screens(
                 add(R.string.addons)
                 add(R.string.debrid)
                 add(R.string.folders)
+                add(R.string.unified)
                 add(R.string.import_m3u)
                 if (state.origin == null) {
                     if (state.shelves.history.isNotEmpty()) add(R.string.clear_history)
@@ -706,6 +707,7 @@ internal class Screens(
                     when (options[choice]) {
                         R.string.appearance -> chooseTheme(member, member.deviceTheme != null)
                         R.string.folders -> model.openFolders()
+                        R.string.unified -> model.openUnified()
                         R.string.debrid -> model.openDebrid()
                         R.string.addons -> model.openAddons()
                         R.string.media_servers -> model.mediaServers()

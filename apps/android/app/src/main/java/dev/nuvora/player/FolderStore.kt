@@ -30,7 +30,8 @@ internal interface FolderReader : Closeable {
     override fun close() {}
 }
 
-private val extensions = setOf("mp4", "m4v", "mov", "mkv", "webm", "avi", "ts", "m2ts", "m4a",
+private val videoExtensions = setOf("mp4", "m4v", "mov", "mkv", "webm", "avi", "ts", "m2ts")
+private val extensions = videoExtensions + setOf("m4a",
     "mp3", "aac", "flac", "wav", "ogg", "opus")
 
 // Only hashed keys, sizes of the collections and ordering are needed outside the encrypted records.
@@ -140,6 +141,26 @@ internal class FolderStore(context: Context, private val master: () -> SecretKey
     private fun decodeItem(key: SecretKey, id: String, bytes: ByteArray, directory: Boolean): FolderItem {
         val data = JSONObject(String(Envelope.decrypt(key, bytes, id.toByteArray())))
         return FolderItem(data.getString("path"), data.getString("name"), directory, data.getLong("size"))
+    }
+
+    fun videos(scope: String, root: MediaFolder, emit: (FolderItem) -> Unit) {
+        val key = indexKey(record(scope, root))
+        readableDatabase.rawQuery("SELECT id,item FROM entries WHERE root=? AND directory=0",
+            arrayOf(root.id)).use { cursor ->
+            while (cursor.moveToNext()) {
+                val file = decodeItem(key, cursor.getString(0), cursor.getBlob(1), false)
+                if (file.name.substringAfterLast('.').lowercase() in videoExtensions) emit(file)
+            }
+        }
+    }
+
+    fun video(scope: String, root: MediaFolder, id: String): FolderItem {
+        val key = indexKey(record(scope, root))
+        return readableDatabase.rawQuery("SELECT item FROM entries WHERE root=? AND id=? AND directory=0",
+            arrayOf(root.id,id)).use { cursor ->
+            require(cursor.moveToFirst())
+            decodeItem(key, id, cursor.getBlob(0), false)
+        }
     }
 
     fun page(scope: String, root: MediaFolder, parent: String, offset: Int): FolderPage {
