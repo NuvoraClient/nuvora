@@ -475,9 +475,9 @@ export async function createApp(
       const { after } = contract.catalogCursor.parse(req.query);
       // One playable version per address. Resolve the same membership as episode playback.
       const items = await db.query(
-        `SELECT m.id,m.title,m.kind,m.provider,pick.name,pick.season,pick.episode
+        `SELECT m.id,m.title,m.kind,m.provider,pick.name,pick.series,pick.season,pick.episode
          FROM media m JOIN LATERAL (
-           SELECT p.name,i.season,i.episode FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+           SELECT p.name,i.series,i.season,i.episode FROM playlist_items i JOIN playlists p ON p.id=i.playlist
            WHERE i.media=m.id AND p.enabled AND p.owner=m.owner ORDER BY p.quick DESC,p.id LIMIT 1
          ) pick ON true
          WHERE m.owner=$1 AND m.id>$2 AND m.visible AND m.kind IN ('vod','episode')

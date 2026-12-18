@@ -229,6 +229,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
         kind: "vod",
         provider: "",
         name: "Imported files",
+        series: null,
         season: null,
         episode: null,
       },
@@ -390,6 +391,20 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       const library = async () =>
         (await api("GET", `library?playlist=${a}`, 200, second)).json().items;
       const [ten, two] = await library();
+      const versions = (
+        await api("GET", `library/versions?after=${ten.id - 1}`, 200, second)
+      ).json().items;
+      assert.equal(versions.length, 5);
+      assert.ok(versions[0].series);
+      assert.equal(versions[0].series, versions[1].series);
+      assert.equal(versions[0].series, versions[4].series);
+      assert.notEqual(versions[0].series, versions[2].series);
+      assert.notEqual(versions[0].series, versions[3].series);
+      assert.ok(!JSON.stringify(versions).includes("media.invalid"));
+      assert.deepEqual(
+        (await api("GET", `library/versions?after=${ten.id - 1}`, 200, owner)).json().items,
+        [],
+      );
       const path = `media/${ten.id}`;
       const start = { title: ten.title, playlist: a };
       await api("POST", `${path}/episode-playback`, 404, owner, start);

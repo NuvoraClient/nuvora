@@ -17,7 +17,7 @@ Errors carry an `error` string. Expect 401 on expiry, 403 on policy denial, 422 
 
 ## Video versions
 
-Authenticated Android clients call `GET /api/library/versions?after=0` to refresh playlist matches. Pass the last returned media ID as `after` until a page contains fewer than 200 rows. The cursor is a required nonnegative integer. The `items` array is ordered by ascending ID and includes `id`, `title`, `kind`, `provider`, playlist `name`, `season` and `episode`. Coordinates can be null.
+Authenticated Android clients call `GET /api/library/versions?after=0` to refresh playlist matches. Pass the last returned media ID as `after` until a page contains fewer than 200 rows. The cursor is a required nonnegative integer. The `items` array is ordered by ascending ID and includes `id`, `title`, `kind`, `provider`, playlist `name`, `series`, `season` and `episode`. The last three fields can be null. The opaque series digest groups tagged episodes across playlists for the same account, provider origin and series identifier. It carries no playback authority.
 
 Only visible movies (`vod`) and episodes owned by the session account with an enabled playlist membership qualify. A shared media row appears once, using the quick import or earliest enabled playlist. The endpoint returns no playback address or reservation. Selecting a version still uses the normal playback authorization flow. Deploy the updated server for connected refresh. No schema migration is required.
 
