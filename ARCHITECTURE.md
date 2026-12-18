@@ -389,3 +389,13 @@ The Android app and isolated TV test package compile the Kotlin matcher in `core
 Refresh replaces the playlist set, each scanned folder and each media server account in separate SQLite transactions on a worker. Cancellation or a transient error rolls back the current set. Explicit media access denial clears the denied set. Opening the library reconciles removed folder roots, accounts and addon policy. Cloud files and addon videos enter individually on request. The index pages 24 works or versions at a time. An indexed first-row check selects one representative per work.
 
 Selection resolves the original item through its adapter again. The existing library or provider owns playback, progress, capacity and permission checks. The index stores neither playback grants nor resolved URLs. Metadata lookup runs independently on a selected work. The server exposes only the account’s playlist versions. There is no cross-device synchronization of matches or provider settings.
+
+## Android discovery
+
+Discover uses the same authorized versions and metadata cache as Unified library. Android upgrades `unified.db` to schema 2. The first open of each scope builds search and series indexes from its encrypted rows in a transaction. The original source tables and progress records are unchanged. Connected refresh includes the existing account-scoped series digest from the enabled playlist membership. No server migration or Dashboard grant is needed.
+
+Nuvora Core separates show grouping from movie and episode matching. Shows have their own browsing keys, seasons add a number, and playable works retain the existing match keys. Search intersects per-library HMAC word indexes for versions and cached details. It groups filtered versions into works before paging. The client decrypts only page results. Refresh, manual edits and cache eviction update the indexes in the same transactions.
+
+A watchlist and up to 50 named collections per scope retain encrypted title references after source removal. Only a fresh source check can start a player. Recommendations use the latest 50 saves. Android takes up to 60 eligible versions per distinct series or year and kind, plus matches among at most 100 cached records. Episodes of a saved show rank first, then matches on cached words, then same-year alternatives. Already saved works are excluded.
+
+The browser keeps the query, page, focused control, touch scroll offset and chart results during the visit. Back reads current memberships and sources from SQLite. Chart navigation reuses its in-memory results. Local browsing never starts a metadata download. Only a user action can hand a trailer to Android.

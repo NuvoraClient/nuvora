@@ -612,12 +612,23 @@ Both phases of `npm run test:tv -- unified` passed on the Android 11 Shield. Inj
 
 The four metadata integrations passed synthetic HTTPS contracts. No live credentials or licensed IMDb gateway were available. Live provider responses, attribution and cache permissions for deployment, physical touch devices, physical remote operation and audible playback still need [verification](docs/platforms.md#android-unified-library-checks).
 
+## Goal 11 · Discovery and interface
+
+Both libraries now offer [Discover](README.md#discover-on-android) from Home. Android upgrades its private unified index to schema 2. Update Nuvora Server and refresh to include the scoped series digest for tagged playlists. No server migration or Dashboard change is required. Movie, show, season and episode pages support available artwork, synopsis, credits and external trailer links. The existing playback adapters recheck sources. Local watchlists and named collections persist independently of source availability and remain separate per library. Recommendations use these selections on the device.
+
+The debug APK built and lint reported zero errors and five existing version warnings. Passed 72 repository tests, 55 tests on disposable PostgreSQL, 261 regular Android JVM tests and five separate HTTPS contracts. The other ten opt-in tests cover unrelated Xtream, debrid, network folders and live media servers. Reviewed simulated phone, tablet and TV layouts including 180% text at 320 dp. The [100,000-version test](docs/performance.md#discover-queries) exposed an expensive recommendation query. Replacing per-row scoring with bounded candidate reads fixed it.
+
+Both modes passed `npm run test:tv -- unified` on the Android 11 Shield. Synthetic video and injected keys covered automatic and manual version playback, progress after refresh, a second season, episode playback, watchlist edits and return focus. Verified removal of the temporary package and reverse port. The regular installation was unchanged.
+
+The four TMDB charts and extended metadata requests passed synthetic HTTPS tests. No authorized live TMDB token, physical phone or tablet was available. External trailer playback, live credits and artwork, physical input and audible output still need [verification](docs/platforms.md#android-discovery-checks).
+
 ## Resume here
 
-[Goal 10](docs/goals.md#goal-10--metadata-and-unified-library) remains open for live verification. [Goal 11 · Discovery and interface](docs/goals.md#goal-11--discovery-and-interface) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.
+[Goal 11](docs/goals.md#goal-11--discovery-and-interface) has implementation and fixture coverage with live verification outstanding. [Goal 12 · Synchronization and backups](docs/goals.md#goal-12--synchronization-and-backups) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
 1. With authorized credentials, follow the [metadata checklist](docs/platforms.md#android-unified-library-checks) for one movie, a remake and one episode. Verify the licensed IMDb gateway separately. Keep live debrid checks separate.
-2. Begin Goal 11 with movie, show, season and episode details that support missing and partial metadata, preserve version selection and restore focus.
-3. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+2. With authorized TMDB access, follow the [Discover checklist](docs/platforms.md#android-discovery-checks). Keep this separate from synchronization development.
+3. Begin Goal 12 by testing offline settings edits and stale writes between two connected Android clients. Preserve administrator locks and keep local and managed data separate.
+4. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

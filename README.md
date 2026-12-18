@@ -22,6 +22,17 @@ Choose **Open local library → Import M3U → Choose file** while signed out. S
 
 No server account is required. Search by title or group, open a card to favorite it, or use **History** to find previously played titles. Choose **On device** to change the theme, import more titles, clear history and resume points, or exit. Reopening the local library restores your data. Quick imports go into **Imported files**.
 
+### Discover on Android
+
+Open **Home → Discover → Refresh** in either library to index your [video sources](#choose-a-version-on-android). The first refresh can take time. Cancel stops the scan and keeps the previous results for the interrupted source. Update Nuvora Server for show grouping across tagged playlists. Existing installs upgrade the private index on first use. Refresh to include new series information.
+
+- **Movies** and **TV shows** open your catalog. Choose a show, a season or Specials, then an episode. **Browse all videos** also includes episodes without enough information to group. Choose automatic playback or a specific version. Back returns to the same selection.
+- **Advanced search** combines up to 12 whole words with type, source, year, minimum resolution and sort order. Tap a filter or press Select to cycle through its options. Words can match the title, source label or cached title, credits and genres. Year and resolution use the indexed source information. Unknown values do not pass an explicit filter. The details page shows all matching versions, including alternatives outside the filters.
+- On a title, choose **Add to watchlist** or **Add to collection**. You can create, rename and delete collections from **Collections**. Deleting a collection keeps your videos. A saved title without a playable version stays on the list. Add the source back and refresh to restore the same match.
+- **Recommended for you** finds other episodes of saved shows and related titles based on shared metadata or release year. Save some titles first. Lists and suggestions stay on this device, separately for the standalone library and each connected account.
+
+For weekly trending and popular movies and shows, configure a [TMDB read access token](docs/providers.md#android-discovery) under **Metadata providers**. Open a chart to fetch it. You can save a chart entry even without a matching source. Open **Look up metadata** on a matched movie, show, season or episode for available artwork, synopsis, credits and trailers. **Watch trailer on YouTube** opens an external app or browser. No token is required to browse and play your own indexed media.
+
 ### Choose a version on Android
 
 From **Home**, open **On device** or your account name, then **Unified library → Refresh**. Connected accounts need the current Nuvora Server. Refresh reads your enabled movie and episode playlists, scanned media folders and available media server libraries. For cloud files and addon videos, open the individual selection and choose **Add to unified library**. Refresh again after changing a playlist, folder scan or server library.

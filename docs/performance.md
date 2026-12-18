@@ -103,3 +103,9 @@ An earlier run with the reduced threshold measured repeat medians of 472 ms stan
 ## Android unified library paging
 
 With `NUVORA_LOCAL_BENCH=1`, run `./gradlew :app:testDebugUnitTest --rerun --tests '*UnifiedTest.pageAcrossVersionsWithoutMaterializingTheLibrary'` from `apps/android`. The test writes 100,000 synthetic playlist versions in 50,000 matched pairs, checks counts, page boundaries and the last record. One host run with Robolectric API 34 took 1,850 ms for encrypted indexing and 4.53 ms to read the first 24 works plus one lookahead. These measurements exclude network requests, UI rendering and hardware Keystore latency. Large collections still need timing on physical Android hardware.
+
+### Discover queries
+
+The same 100,000-version test now builds the discovery indexes and checks search, the Movies view and recommendations. On the host with Robolectric API 34, one run took 7,976 ms to index, 6.08 ms for the first unified page, 3.16 ms for a selective word search and 5.43 ms for the first Movies page. Saving a title and reading suggestions together took 7.53 ms. The earlier indexing measurement above predates the additional word and series indexes.
+
+An initial recommendation query repeatedly scored the whole catalog. The run was stopped after more than a minute. The replacement bounds candidates per saved signal and uses indexed lookups. This workload used a single year and two copies per title. Broad searches, large show lists, many saved titles and real flash storage still need device measurements.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Android Discover in both library modes with show and season navigation, movie and episode details, cast, crew, artwork and external trailer links. Added TMDB charts, local recommendations, advanced search, watchlists and named collections. The device upgrades its unified index to version 2. Update Nuvora Server for playlist series identifiers and refresh Discover. No server migration is needed.
+
 - Added Android Unified library with movie and episode matching, version selection, manual corrections and encrypted on-demand metadata and artwork caching. Refresh combines playlists, folders and media servers. Cloud and addon videos can be linked individually. Connected refresh requires the updated Nuvora Server without a migration. Live metadata verification remains open.
 
 - Added Android Media folders for device storage, USB, signed SMB and HTTPS WebDAV. Both libraries support cancellable scans, browsing, playback and on-device resume after rescans. Update Nuvora Server for local, USB and SMB playback in connected mode. No migration is needed.

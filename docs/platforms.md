@@ -89,7 +89,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
-| `unified` | Match versions, choose a source, play, correct, refresh and resume | Both |
+| `unified` | Match versions, play, correct, refresh, resume, navigate Discover and manage the watchlist | Both |
 | `folders` | Read grant recovery, cancelled scans, playback, WebDAV disconnect, optional Samba and resume | Both |
 | `debrid` | Link four accounts, play cloud files, pause, reauthorize, resume and browse in priority order | Both |
 | `servers` | Jellyfin, Plex and Emby library access, direct MP4, HLS, resume and revocation with fixtures | Both |
@@ -282,3 +282,13 @@ Run `npm run test:android` for the HTTPS contracts. The fixtures cover metadata 
 Run `npm run test:tv -- unified` on an authorized idle Shield. Both libraries passed with synthetic MP4s on Android 11. The isolated test used injected keys to compare two quality labels and a remake, play the preferred and alternate files, restore focus, correct a match, refresh and resume the original file. Resolution labels test selection independently of the encoded clip size.
 
 Live verification still requires credentials for [the four metadata services](providers.md#android-video-metadata). In each library, use a known movie, an episode and a same-name remake. Verify each licensed response against the expected ID and provider credits. Try an alternate locale, fetch artwork, reopen the title without another provider lookup and reset credentials. Check quota denial and expired access with a test account. On physical phones and tablets, check touch, large text and rotation. On TV repeat with a physical remote and verify audible playback.
+
+## Android discovery checks
+
+Run the Android JVM suite and `npm run test:android` with the [Android toolchain](#android). Robolectric covers a 375 dp phone, a 320 dp phone at 180% text, a landscape tablet and a TV. The phone workflow searches 30 synthetic titles, opens page two, creates a collection, removes the playlist during review and verifies the error, original result, search text and unavailable saved title. Storage tests cover the version 1 upgrade, multiple scopes, indexed terms, paging, recommendations, rematches, collection edits and reopening.
+
+The loopback HTTPS fixture exercises all four [TMDB charts](providers.md#android-discovery) and the movie, show, season and episode request paths. Tests include missing credits, invalid IDs, safe trailer selection and an Android intent for a synthetic YouTube ID. No live YouTube request is part of the test.
+
+Run `npm run test:tv -- unified` on an authorized idle Shield. Both libraries passed on Android 11 with the isolated package and synthetic H.264 MP4. The test focuses selected controls programmatically and injects D-pad input to open Discover, select a second season and play an episode. It adds that episode to the watchlist, checks Back focus through the episode, season, series and Discover, reopens the saved title and removes it. The connected case enforces a single playback slot.
+
+For live verification, configure an authorized TMDB read access token in a test library. Open each chart, save a title without a local match, and verify the unavailable state. Match an authorized local version by ID and refresh. Check artwork, cast, crew, trailer handoff and return focus for a movie, a series, a season and an episode with known metadata. Repeat with partial data, a failed image, an expired token and a device without a YouTube handler. On physical phones and tablets, check the keyboard, rotation, touch scroll restoration and enlarged type. Repeat on TV with a physical remote.

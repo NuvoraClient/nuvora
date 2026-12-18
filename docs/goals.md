@@ -147,6 +147,8 @@ See [version selection](../README.md#choose-a-version-on-android), [provider set
 
 **Verify** empty and partial metadata, unavailable sources, navigation back to the same selection, large text and touch and TV layouts.
 
+See [Discover on Android](../README.md#discover-on-android), [provider coverage](providers.md#android-discovery) and [verification results](platforms.md#android-discovery-checks).
+
 ## Goal 12 · Synchronization and backups
 
 - Extend real-time synchronization to settings, providers and layouts. Support offline changes, queued retries, conflict resolution and reconnection.
