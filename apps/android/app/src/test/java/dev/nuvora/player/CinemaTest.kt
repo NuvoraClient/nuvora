@@ -1,0 +1,147 @@
+package dev.nuvora.player
+
+import android.app.Activity
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.TextView
+import androidx.core.view.descendants
+import java.io.File
+import javax.crypto.KeyGenerator
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowAlertDialog
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class CinemaTest {
+    private val app:Application=RuntimeEnvironment.getApplication()
+    private val key=KeyGenerator.getInstance("AES").generateKey()
+    private val model=LibraryModel(app,SessionStore(app,key),localKey={key},playlistKey={key},metadataKey={key},
+        folderKey={key},cloudKey={key},addonKey={key})
+    private val series="""{"id":"tt1234567","type":"series","name":"Westward","releaseInfo":"2019–2024",
+        "imdbRating":"8.6","moviedb_id":459,"description":"A little harbour on the Atlantic coast.",
+        "videos":[{"season":2,"episode":1,"title":"Home again","tvdb_id":78}]}"""
+    private fun waitFor(condition:()->Boolean) {
+        repeat(400) {
+            shadowOf(Looper.getMainLooper()).idleFor(40,java.util.concurrent.TimeUnit.MILLISECONDS)
+            if(condition()) return
+            Thread.sleep(10)
+        }
+        fail("UI did not reach expected state")
+    }
+    private fun home():Screen.Home {
+        waitFor { model.screen.value is Screen.Welcome }
+        model.openLocal()
+        waitFor { model.screen.value is Screen.Home }
+        return model.screen.value as Screen.Home
+    }
+
+    @Test fun codecUsesActiveFormatOnly() {
+        assertEquals("Dolby Vision",streamCodec("video/hevc","dvhe.05.06"))
+        assertEquals("Dolby Vision",streamCodec("video/dolby-vision",null))
+        assertEquals("HEVC (H.265)",streamCodec("video/hevc","hvc1.2.4"))
+        assertEquals("AV1",streamCodec(null,"av01.0.08M.08"))
+        assertNull(streamCodec(null,null))
+    }
+
+    @Test fun exactEpisodeAndAllowlistedArtwork() {
+        val film=requireNotNull(Cinemeta.parse(JSONObject(series)))
+        val ep=film.episodes.single()
+        assertEquals("tt1234567:2:1",ep.id)
+        assertEquals(setOf("tvdb:78","tmdb:459:2:1","name:westward:2019:2:1"),film.matches(ep))
+        assertEquals("",Cinemeta.art("https://images.metahub.space@elsewhere.invalid/file"))
+        assertTrue(Cinemeta.page(false,"One & Two").endsWith("search=One%20%26%20Two.json"))
+        assertThrows(IllegalArgumentException::class.java) {
+            Cinemeta.redirect(Cinemeta.page(false),"https://elsewhere.invalid/")
+        }
+    }
+
+    @Test fun watchChecksIndexedSourcesAndExcludesRemakesAndCorrections()=runBlocking {
+        LocalLibrary(app) { key }.use { library ->
+            library.publish(PlaylistTarget("Cinema"),"""
+                #EXTINF:90,Westward (2019)
+                https://example.invalid/a.mp4
+                #EXTINF:90,Westward (2024)
+                https://example.invalid/b.mp4
+            """.trimIndent().byteInputStream(),{}, {})
+            val cinema=model.cinema(home())
+            val film=Film("tt1234567","Westward",false,2019)
+            val result=cinema.watch(film,null)
+            assertFalse(result.partial)
+            assertTrue(result.choices.single().label.contains("2019"))
+            val version=cinema.index.page(0).single { it.version.title.endsWith("2019)") }.version
+            cinema.index.correct(version,"separate")
+            assertTrue(cinema.watch(film,null).choices.isEmpty())
+        }
+        model.exitLocal()
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun catalogPhone()=catalog("phone")
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun catalogTV()=catalog("tv")
+    @Test @Config(qualifiers="w1024dp-h768dp-land") fun catalogTablet()=catalog("tablet")
+
+    private fun catalog(layout:String) {
+        val year=java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        UnifiedStore(app){ key }.use {
+            val index=it.library("local")
+            fun put(url:String,data:String)=index.cacheFeed(positionDigest(url),data.toByteArray())
+            for(filter in listOf(year,null)) {
+                put(Cinemeta.page(true,year=filter),"""{"metas":[$series]}""")
+                put(Cinemeta.page(false,year=filter),"""{"metas":[]}""")
+            }
+            put(Cinemeta.details(requireNotNull(Cinemeta.parse(JSONObject(series)))), """{"meta":$series}""")
+        }
+        val state=home()
+        runBlocking { assertEquals("Westward",model.cinema(state).net.titles(true).single().title) }
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity=controller.get()
+            val root=Screens(activity,model) {}.home(state,Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            fun find(label:String)=root.descendants.filterIsInstance<TextView>().firstOrNull { it.text==label && it.isShown }
+            waitFor {
+                if(find("Couldn’t load · Retry")!=null || find("Catalog offline · Library and Live TV are still available")!=null) fail("Catalog failed")
+                find("Popular series")!=null && find("Episodes")!=null
+            }
+            shadowOf(Looper.getMainLooper()).idleFor(80,java.util.concurrent.TimeUnit.MILLISECONDS)
+            System.getenv("NUVORA_SCREENSHOTS")?.let { dir ->
+                val bitmap=Bitmap.createBitmap(root.width,root.height,Bitmap.Config.ARGB_8888)
+                val canvas=Canvas(bitmap)
+                canvas.drawColor(Design(root.context).background)
+                root.draw(canvas)
+                File(dir).mkdirs()
+                File(dir,"catalog-$layout.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
+            }
+            (find("Series") as Button).performClick()
+            waitFor { find("Popular")!=null && find("Westward")!=null }
+            root.descendants.first { it.contentDescription=="Westward" }.performClick()
+            waitFor { find("1   Home again")!=null }
+            val episode=root.descendants.single { it.contentDescription=="Episode 1 · Home again" }
+            shadowOf(Looper.getMainLooper()).idleFor(80,java.util.concurrent.TimeUnit.MILLISECONDS)
+            find("Episodes")!!.performClick()
+            assertTrue(episode.height>0)
+            assertTrue(episode.hasFocus())
+            episode.performClick()
+            val dialog=ShadowAlertDialog.getLatestAlertDialog()
+            waitFor { (dialog.window!!.decorView as ViewGroup).descendants.filterIsInstance<TextView>()
+                .any { it.text=="Unavailable in your sources" } }
+            dialog.dismiss()
+            assertTrue(model.cinemaBack!!.invoke())
+            assertEquals("Series",model.cinemaRoute.page)
+        }
+        model.exitLocal()
+    }
+}

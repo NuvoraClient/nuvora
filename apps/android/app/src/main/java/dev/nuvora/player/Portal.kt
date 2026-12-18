@@ -177,28 +177,36 @@ internal class Portal(address: String, mac: String,
 
     private fun <T> channels(category: Choice, check: () -> Unit,
                              use: (Sequence<Map<String, String>>) -> T): T {
-        require(token != null && category.kind == Catalog.LIVE && numeric.matches(category.id))
+        require(token != null && category.kind == Catalog.LIVE && (numeric.matches(category.id) || category.id=="all"))
         return request("type=itv&action=get_all_channels") { json ->
             use(json.payload(check).filter { row ->
-                row["tv_genre_id"] == category.id && !row.restricted()
+                (category.id=="all" || row["tv_genre_id"] == category.id) && !row.restricted()
             })
         }
     }
 
-    override fun <T> playlist(choice: Choice, check: () -> Unit, consume: (InputStream) -> T): T =
-        channels(choice, check) { rows ->
-            val category = label(choice.name).replace('"', '\'')
-            val entries = rows.map { row ->
+    override fun <T> playlist(choice: Choice, check: () -> Unit, consume: (InputStream) -> T): T {
+        val groups = if (choice.id=="all") request("type=itv&action=get_genres") { json ->
+            json.payload(check).filterNot { it.restricted() }.take(10001).associate {
+                it.getValue("id") to label(it.getValue("title"))
+            }.also { require(it.size<=10000) }
+        } else mapOf(choice.id to choice.name)
+        return channels(choice, check) { rows ->
+            val entries = rows.mapNotNull { row ->
+                val key = row["tv_genre_id"]?.takeIf(numeric::matches) ?: return@mapNotNull null
+                val category = groups[key]?.replace('"','\'') ?: return@mapNotNull null
                 val id = row["id"]?.takeIf(numeric::matches) ?: throw InvalidPlaylist()
                 val name = label(row["name"].orEmpty())
                 if (name.isEmpty() || row["cmd"].isNullOrBlank() || row.getValue("cmd").length > 2048)
                     throw InvalidPlaylist()
                 val guide = label(row["xmltv_id"].orEmpty()).replace('"', '\'').ifBlank { id }
-                val meta = "#EXTINF:-1 tvg-id=\"$guide\" group-title=\"$category\"${logoTag(row["logo"])},$name"
+                val meta = "#EXTINF:-1 nuvora-category=\"$key\" tvg-id=\"$guide\" group-title=\"$category\"${logoTag(row["logo"])},$name"
                 "$meta\nnuvora-portal:$scope:$id\n".toByteArray()
             }
             consume(PlaylistStream(entries.iterator()))
         }
+
+    }
 
     fun resolve(reference: String, category: Choice): String {
         val ref = portalReference.matchEntire(reference) ?: throw PortalUnavailable()

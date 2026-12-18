@@ -57,7 +57,7 @@ internal class Playback(
     private val defaults = model.trackDefaults()
     private val timing = VideoTiming(defaults.video)
     val engine = playbackEngine(design.context, state.title, defaults, timing)
-    private val info = PlaybackInfo()
+    private val info = PlaybackInfo(state.title?.kind in setOf("live","tv") && !state.timeshift)
     private val matching = (design.context as? Activity)?.takeIf {
         defaults.output.match == DisplayMatch.RATE || defaults.output.match == DisplayMatch.SOURCE
     }?.let { DisplayMatching(it, engine, defaults.output.match) }

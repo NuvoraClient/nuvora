@@ -104,8 +104,8 @@ try {
       if (
         req.url?.startsWith("/api/") &&
         req.url !== "/api/playlist" &&
-        req.url !== "/api/playlist-uploads" &&
-        req.url !== "/api/portal-uploads" &&
+        req.url.split("?")[0] !== "/api/playlist-uploads" &&
+        req.url.split("?")[0] !== "/api/portal-uploads" &&
         !req.url.includes("/guide?revision=") &&
         req.method !== "GET" &&
         req.headers["content-type"] !== "application/json"

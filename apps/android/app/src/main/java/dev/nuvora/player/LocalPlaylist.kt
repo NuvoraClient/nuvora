@@ -8,7 +8,7 @@ internal class LocalEntry(
     val url: String, val title: String, val group: String, val provider: String,
     val kind: String, val duration: Int?, val logo: String? = null,
     val archiveDays: Int? = null, val archiveZone: String? = null,
-    val series: String? = null, val ordinal: Int? = null, val connections: Int? = null, val recordable: Boolean = false
+    val series: String? = null, val ordinal: Int? = null, val connections: Int? = null, val recordable: Boolean = false, val code: String = "n:$group", val show: String? = null
 )
 
 internal class InvalidPlaylist : Exception()
@@ -42,6 +42,12 @@ private fun metadata(line: String): Metadata? {
 }
 
 private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
+    val id = info?.tags?.get("nuvora-category")?.takeIf { it.matches(Regex("[0-9]{1,18}")) }
+    if (line.startsWith("nuvora-show:") && info != null && id != null) {
+        val ref = line.removePrefix("nuvora-show:").takeIf { it.matches(Regex("[0-9]{1,18}")) } ?: return null
+        return LocalEntry(line, info.title.take(512), info.tags["group-title"].orEmpty().take(256), "", "episode", null,
+            logoLink(info.tags["tvg-logo"]), code="i:$id", show=ref)
+    }
     val url = try { playbackUrl(line) } catch (_: UnsupportedStream) { return null }
     val uri = URI(url)
     val path = uri.rawPath
@@ -71,9 +77,10 @@ private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
     }?.let { uri.host.lowercase() + ":" + (if (uri.port < 0) 443 else uri.port) + "/" + it }
     val ordinal = if (series != null) requireNotNull(season) * 100000 + requireNotNull(episode) else null
     return LocalEntry(url, title.take(512), category.take(256), provider.take(256), if (series != null) "episode" else kind, runtime,
-        if (kind == "live") logoLink(tags["tvg-logo"]) else null, days.takeIf { zone != null }, zone, series, ordinal,
+        logoLink(tags["tvg-logo"]), days.takeIf { zone != null }, zone, series, ordinal,
         tags["nuvora-connections"]?.takeIf { it.matches(connectionCount) }?.toInt(),
-        kind == "live" && path.endsWith(".m3u8") && tags["nuvora-record"] == "true")
+        kind == "live" && path.endsWith(".m3u8") && tags["nuvora-record"] == "true",
+        id?.let { "i:$it" } ?: "n:${category.take(256)}")
 }
 
 // Bound lines before decoding so even a file without newlines stays bounded.
@@ -106,7 +113,7 @@ internal fun parseLocalPlaylist(
                     if (!portalReference.matches(line) || info.title.isBlank() || category.isBlank() || channel.isBlank())
                         throw InvalidPlaylist()
                     LocalEntry(line, info.title.take(512), category.take(256), channel.take(256), "live", null,
-                        logoLink(info.tags["tvg-logo"]))
+                        logoLink(info.tags["tvg-logo"]), code=info.tags["nuvora-category"]?.let { "i:$it" } ?: "n:$category")
                 } else if (invalid) null else entry(line, pending, group)
                 pending = null
                 group = ""

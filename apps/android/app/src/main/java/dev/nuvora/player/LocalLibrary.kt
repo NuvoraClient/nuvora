@@ -25,7 +25,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 17), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 18), LibrarySource {
     init { setWriteAheadLoggingEnabled(true) }
     override val origin: String? = null
 
@@ -63,6 +63,7 @@ internal class LocalLibrary(
         createSeries(db)
         addConnections(db)
         addRecording(db)
+        db.createLineup()
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -82,6 +83,7 @@ internal class LocalLibrary(
         if (oldVersion < 15) createSeries(db)
         if (oldVersion < 16) addConnections(db)
         if (oldVersion < 17) addRecording(db)
+        if (oldVersion < 18) db.createLineup()
     }
 
     private fun addRecording(db: SQLiteDatabase) {
@@ -284,7 +286,7 @@ internal class LocalLibrary(
     }
 
     private fun ingest(input: InputStream, target: Int?, report: (Int) -> Unit, checkActive: () -> Unit,
-                       portal: Boolean = false): ImportSummary {
+                       portal: Boolean = false, parts: Int = 15, append: Boolean = false): ImportSummary {
         val db = writableDatabase
         val secret = key
         val digest = MessageDigest.getInstance("SHA-256")
@@ -298,6 +300,14 @@ internal class LocalLibrary(
                 var lastId = previous
                 for (item in batch) {
                     checkActive()
+                    if (item.show != null) {
+                        if (target == null || append) throw InvalidPlaylist()
+                        val poster = item.logo?.let { Envelope.encrypt(secret,it.toByteArray(),"show:$playlist:${item.show}".toByteArray()) }
+                        execSQL("INSERT OR REPLACE INTO playlist_shows VALUES(?,?,?,?,?,?)",
+                            arrayOf(playlist,item.show,item.title,item.code,item.group,poster))
+                        continue
+                    }
+                    if (append && item.kind != "episode") throw InvalidPlaylist()
                     val bytes = item.url.toByteArray()
                     val hash = Base64.encodeToString(digest.digest(bytes), Base64.NO_WRAP)
                     // A named import reconciles shared URLs once, after all batches.
@@ -327,7 +337,9 @@ internal class LocalLibrary(
                     val logo = item.logo?.let {
                         Envelope.encrypt(secret, it.toByteArray(), "logo:$playlist:$hash".toByteArray())
                     }
-                    execSQL("INSERT OR REPLACE INTO playlist_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    if (target != null) execSQL("INSERT OR REPLACE INTO lineup VALUES(?,?,?,?,?)",
+                        arrayOf<Any>(playlist,id,item.kind,item.code,item.group))
+                    execSQL("INSERT OR REPLACE INTO playlist_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
                         arrayOf<Any?>(playlist, id, item.title, item.kind, item.group, item.provider,
                             item.duration, logo, item.archiveDays, item.archiveZone,
                             item.series?.let { Base64.encodeToString(digest.digest(it.toByteArray()), Base64.NO_WRAP) },
@@ -341,23 +353,62 @@ internal class LocalLibrary(
             report(committed)
         }
         val result = parseLocalPlaylist(input, checkActive, portal = portal) {
-            batch.add(it)
+            if (parts.includes(it.kind)) batch.add(it)
             if (batch.size == 250) flush()
         }
         flush()
-        return result
+        if (committed == 0) throw InvalidPlaylist()
+        return ImportSummary(committed,result.skipped)
     }
 
     override fun playlists(): List<Playlist> = readableDatabase.rawQuery(
-        """SELECT p.id,p.name,p.enabled,p.revision,p.handle,count(i.media),min(i.kind='radio')
+        """SELECT p.id,p.name,p.enabled,p.revision,p.handle,count(i.media)+(SELECT count(*) FROM playlist_shows WHERE playlist=p.id),min(i.kind='radio'),p.parts,p.quick
            FROM playlists p
            LEFT JOIN playlist_items i ON i.playlist=p.id GROUP BY p.id ORDER BY $PLAYLIST_ORDER""", null
     ).use { rows ->
         buildList {
             while (rows.moveToNext()) add(Playlist(rows.getInt(0), rows.getString(1), rows.getInt(2) == 1,
-                rows.getInt(3), rows.getString(4), rows.getInt(5), radioOnly = rows.getInt(6) == 1))
+                rows.getInt(3), rows.getString(4), rows.getInt(5), radioOnly = rows.getInt(6) == 1, parts=rows.getInt(7),quick=rows.getInt(8)==1))
         }
     }
+
+    override fun guidePlaylists() = readableDatabase.rawQuery("""SELECT p.id,p.name FROM playlists p WHERE p.enabled=1
+        AND EXISTS(SELECT 1 FROM active_items WHERE playlist=p.id AND kind='live') ORDER BY $PLAYLIST_ORDER""",null).use {
+        buildList { while (it.moveToNext()) add(LiveList(it.getInt(0),it.getString(1))) }
+    }
+
+    override fun shows(id: Int,query: String,offset: Int) = readableDatabase.rawQuery("""
+        SELECT ref,title,code,category,poster FROM (SELECT *,'episode' AS kind FROM playlist_shows) g
+        WHERE playlist=? AND $selectedGroup AND instr(lower(title),lower(?))>0 ORDER BY title,ref LIMIT 50 OFFSET ?
+    """,arrayOf(id.toString(),query,offset.toString())).use {
+        buildList { while (it.moveToNext()) add(ProviderShow(id,it.getString(0),it.getString(1),it.getString(2),it.getString(3),
+            if(it.isNull(4)) null else String(Envelope.decrypt(key,it.getBlob(4),"show:$id:${it.getString(0)}".toByteArray())))) }
+    }
+
+    override fun sections(id: Int,kind: String,query: String,offset: Int): GroupChoices {
+        val db = readableDatabase
+        val args = arrayOf(id.toString(),kind)
+        val (revision,all) = db.rawQuery("""SELECT revision,NOT EXISTS(SELECT 1 FROM lineup_selection
+            WHERE playlist=?1 AND kind=?2 AND code='') FROM playlists WHERE id=?1""",args).use {
+            if (!it.moveToFirst()) throw ServerError(404)
+            it.getInt(0) to (it.getInt(1)==1)
+        }
+        val items = db.rawQuery("""SELECT code,min(category),count(*),$selectedGroup FROM ($groupUnion) g
+            WHERE instr(lower(category),lower(?3))>0 GROUP BY code ORDER BY min(category),code LIMIT 50 OFFSET ?4""",
+            args + arrayOf(query,offset.toString())).use {
+            buildList { while (it.moveToNext()) add(SourceGroup(it.getString(0),it.getString(1),it.getInt(2),it.getInt(3)==1)) }
+        }
+        return GroupChoices(revision,all,items)
+    }
+
+    override fun chooseGroup(id: Int,revision: Int,kind: String,code: String?,enabled: Boolean): Int =
+        writableDatabase.transaction {
+            val row = playlists().singleOrNull { it.id==id && it.revision==revision && !it.quick } ?: throw ServerError(409)
+            beginEdit(row)
+            changeSelection(id,kind,code,enabled)
+            reconcile()
+            revision+1
+        }
 
     override fun reorderPlaylists(expected: List<Int>, order: List<Int>) {
         if (expected.size !in 1..MAX_ORDER_SIZE || order.size != expected.size) throw ServerError(400)
@@ -397,10 +448,10 @@ internal class LocalLibrary(
 
     private fun SQLiteDatabase.reconcile() {
         // Choose one metadata row per URL, even when the last active source is hidden.
-        execSQL("""CREATE TEMP TABLE chosen AS SELECT i.*,p.enabled FROM affected a
+        execSQL("""CREATE TEMP TABLE chosen AS SELECT i.*,(p.enabled AND i.usable) AS enabled FROM affected a
             JOIN playlist_items i ON i.rowid=(SELECT x.rowid FROM playlist_items x
                 JOIN playlists s ON s.id=x.playlist WHERE x.media=a.media
-                ORDER BY s.enabled DESC,s.quick DESC,s.id LIMIT 1)
+                ORDER BY (s.enabled AND x.usable) DESC,s.quick DESC,s.id LIMIT 1)
             JOIN playlists p ON p.id=i.playlist""")
         execSQL("CREATE UNIQUE INDEX temp.by_media ON chosen(media)")
         execSQL("""DELETE FROM media WHERE id IN (SELECT media FROM affected)
@@ -436,20 +487,28 @@ internal class LocalLibrary(
     override fun publish(target: PlaylistTarget, input: InputStream, report: (Int) -> Unit,
                          checkActive: () -> Unit): Published = writableDatabase.transaction {
         val previous = target.previous
-        beginEdit(previous)
-        val handle = UUID.randomUUID().toString()
+        if (target.append) {
+            requireNotNull(previous)
+            if (playlists().none { it.id==previous.id && it.revision==previous.revision && it.enabled }) throw ServerError(409)
+            execSQL("CREATE TEMP TABLE affected(media INTEGER PRIMARY KEY)")
+        } else beginEdit(previous)
+        val handle = if (target.append) requireNotNull(previous).handle else UUID.randomUUID().toString()
         val id = if (previous == null) {
             insertOrThrow("playlists", null, ContentValues().apply {
                 put("name", target.name)
                 put("handle", handle)
             }).toInt()
-        } else {
+        } else if (target.append) previous.id else {
+            execSQL("DELETE FROM lineup WHERE playlist=?",arrayOf(previous.id))
+            execSQL("DELETE FROM playlist_shows WHERE playlist=?",arrayOf(previous.id))
             execSQL("DELETE FROM playlist_items WHERE playlist=?", arrayOf(previous.id))
             execSQL("UPDATE playlists SET handle=? WHERE id=?", arrayOf<Any>(handle, previous.id))
             previous.id
         }
         // Each batch joins this outer transaction. A late read or parse failure rolls back the replacement.
-        val result = ingest(input, id, report, checkActive, target.portal)
+        execSQL("UPDATE playlists SET parts=? WHERE id=?",arrayOf(target.parts,id))
+        val result = ingest(input, id, report, checkActive, target.portal,target.parts,target.append)
+        applyLineup(id)
         if (target.automatic && result.skipped != 0) throw InvalidPlaylist()
         execSQL("""DELETE FROM guide_settings WHERE playlist=? AND NOT EXISTS(
             SELECT 1 FROM playlist_items i WHERE i.playlist=guide_settings.playlist
@@ -504,7 +563,7 @@ internal class LocalLibrary(
         return """WITH source AS (
             SELECT m.address,m.fingerprint,i.archive_days,i.archive_zone,i.playlist,
                 coalesce(x.channel,i.provider) AS channel,coalesce(x.minutes,0)*60 AS delta
-            FROM media m JOIN playlist_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
+            FROM media m JOIN active_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
             LEFT JOIN guide_settings x ON x.media=i.media AND x.playlist=i.playlist
             WHERE m.id=? AND m.visible=1 AND p.enabled=1 AND i.kind='live' AND $scope
                 AND ${shownChannels(labels, "m.")} ORDER BY p.quick DESC,p.id LIMIT 1
@@ -542,7 +601,7 @@ internal class LocalLibrary(
     override fun guideSettings(playlist: Int, media: Int, query: String, after: String?): GuideSettings {
         val db = readableDatabase
         val sql = """SELECT p.revision,i.provider,s.channel,coalesce(s.minutes,0)
-            FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+            FROM active_items i JOIN playlists p ON p.id=i.playlist
             LEFT JOIN guide_settings s ON s.playlist=i.playlist AND s.media=i.media
             WHERE i.playlist=? AND i.media=? AND p.enabled=1 AND i.kind='live'"""
         val settings = db.rawQuery(sql, arrayOf(playlist.toString(), media.toString())).use {
@@ -562,7 +621,7 @@ internal class LocalLibrary(
             (channel.isNotBlank() && channel.length <= 256 && '\u0000' !in channel)))
         writableDatabase.transaction {
             val changed = update("playlists", ContentValues().apply { put("revision", revision + 1) },
-                """id=? AND revision=? AND enabled=1 AND EXISTS(SELECT 1 FROM playlist_items i
+                """id=? AND revision=? AND enabled=1 AND EXISTS(SELECT 1 FROM active_items i
                     WHERE i.playlist=playlists.id AND i.media=? AND i.kind='live')""",
                 arrayOf(playlist.toString(), revision.toString(), media.toString()))
             if (changed != 1) throw ServerError(409)
@@ -590,7 +649,7 @@ internal class LocalLibrary(
         }
         return readableDatabase.rawQuery("""WITH source AS (
             SELECT i.playlist,i.archive_days,coalesce(x.channel,i.provider) AS provider,coalesce(x.minutes,0)*60 AS delta
-            FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+            FROM active_items i JOIN playlists p ON p.id=i.playlist
             LEFT JOIN guide_settings x ON x.playlist=i.playlist AND x.media=i.media
             WHERE i.media=? AND p.enabled=1 AND i.kind='live' $scope ORDER BY p.quick DESC,p.id LIMIT 1
         ), schedule AS (
@@ -617,7 +676,7 @@ internal class LocalLibrary(
         val rows = if (liveHistory) "live_history h CROSS JOIN media m ON m.id=h.media" else "media m"
         val watched = if (liveHistory) "h.visit" else "m.watched"
         val source = if (scoped) "i" else "m"
-        val playlist = if (!scoped) "" else """JOIN playlist_items i ON i.media=m.id
+        val playlist = if (!scoped) "" else """JOIN active_items i ON i.media=m.id
             JOIN playlists p ON p.id=i.playlist AND p.enabled=1 AND p.id=?"""
         return """(SELECT m.id,m.channel_position,m.visible,m.seconds,m.revision,m.favorite,$watched AS watched,$source.title AS original,
             $source.kind,$source.category,$source.duration,${channelTitle(source)} AS title,
@@ -625,9 +684,27 @@ internal class LocalLibrary(
             FROM $rows $playlist LEFT JOIN channel_labels l ON l.media=m.id)"""
     }
 
+    override fun artwork(ids:List<Int>,playlist:Int?):Map<Int,String> {
+        require(ids.size in 1..50)
+        val sql="""SELECT m.id,i.logo,i.playlist,m.fingerprint FROM media m JOIN active_items i ON i.media=m.id
+            JOIN playlists p ON p.id=i.playlist WHERE m.visible=1 AND p.enabled=1 AND i.logo IS NOT NULL
+            AND m.id IN (${ids.joinToString { "?" }}) AND ${if(playlist==null) "m.kind=i.kind" else "p.id=?"}
+            ORDER BY p.quick DESC,p.id"""
+        return readableDatabase.rawQuery(sql,(ids+listOfNotNull(playlist)).map { it.toString() }.toTypedArray()).use { rows ->
+            buildMap {
+                while(rows.moveToNext()) {
+                    val id=rows.getInt(0)
+                    if(id in this) continue
+                    val binding="logo:${rows.getInt(2)}:${rows.getString(3)}".toByteArray()
+                    put(id,String(Envelope.decrypt(key,rows.getBlob(1),binding)))
+                }
+            }
+        }
+    }
+
     override fun channelLogo(media: Int, playlist: Int?): ChannelLogo {
         val sql = """SELECT coalesce(l.revision,0),l.pixels,i.logo,i.playlist,m.fingerprint
-            FROM media m JOIN playlist_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
+            FROM media m JOIN active_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
             LEFT JOIN channel_logos l ON l.media=m.id WHERE m.id=? AND m.visible=1 AND p.enabled=1
             AND i.kind='live' AND ${if (playlist == null) "m.kind='live'" else "p.id=?"}
             ORDER BY p.quick DESC,p.id LIMIT 1"""
@@ -809,7 +886,7 @@ internal class LocalLibrary(
     private fun SQLiteDatabase.editMembership(groupId: Int, media: Int, member: Boolean) {
         if (media <= 0) throw ServerError(400)
         // A shared URL can be VOD globally and live in another enabled playlist.
-        val eligible = if (!member) "" else """AND visible=1 AND EXISTS(SELECT 1 FROM playlist_items i
+        val eligible = if (!member) "" else """AND visible=1 AND EXISTS(SELECT 1 FROM active_items i
             JOIN playlists p ON p.id=i.playlist WHERE i.media=m.id AND i.kind='live' AND p.enabled=1)"""
         rawQuery("SELECT 1 FROM media m WHERE m.id=? $eligible", arrayOf(media.toString())).use {
             if (!it.moveToFirst()) throw ServerError(409)
@@ -905,7 +982,7 @@ internal class LocalLibrary(
         if (tokens.isEmpty()) return GuidePage()
         val labels = if (request.playlist == null) "m" else "i"
         val source = if (request.playlist != null) "i.playlist=?" else """m.kind='live' AND i.playlist=(
-            SELECT a.playlist FROM playlist_items a JOIN playlists b ON b.id=a.playlist
+            SELECT a.playlist FROM active_items a JOIN playlists b ON b.id=a.playlist
             WHERE a.media=m.id AND a.kind='live' AND b.enabled=1 ORDER BY b.quick DESC,b.id LIMIT 1)"""
         val favorites = if (request.favorites) "AND m.favorite=1" else ""
         val group = if (request.group == null) "" else "AND $labels.category=?"
@@ -916,8 +993,8 @@ internal class LocalLibrary(
         // Arithmetic expressions have no SQLite column affinity. Compare numeric cursor values explicitly.
         val sql = """SELECT m.id,${channelTitle(labels)},$start,g.ends+coalesce(s.minutes,0)*60,g.title FROM programme_search
             JOIN programmes g ON g.rowid=programme_search.docid
-            JOIN playlist_items i ON i.playlist=g.playlist AND i.media IN (
-                SELECT media FROM playlist_items WHERE playlist=g.playlist AND provider=g.channel AND kind='live'
+            JOIN active_items i ON i.playlist=g.playlist AND i.media IN (
+                SELECT media FROM active_items WHERE playlist=g.playlist AND provider=g.channel AND kind='live'
                 UNION ALL SELECT media FROM guide_settings WHERE playlist=g.playlist AND channel=g.channel)
             LEFT JOIN guide_settings s ON s.playlist=i.playlist AND s.media=i.media
             JOIN playlists p ON p.id=i.playlist JOIN media m ON m.id=i.media
@@ -936,7 +1013,7 @@ internal class LocalLibrary(
 
     fun versions(after: Int): List<Version> = readableDatabase.rawQuery("""
         SELECT m.id,m.title,p.name,m.kind,m.provider,i.ordinal,i.series FROM media m
-        JOIN playlist_items i ON i.media=m.id AND i.playlist=(SELECT x.playlist FROM playlist_items x
+        JOIN active_items i ON i.media=m.id AND i.playlist=(SELECT x.playlist FROM active_items x
             JOIN playlists a ON a.id=x.playlist WHERE x.media=m.id AND a.enabled=1 ORDER BY a.quick DESC,a.id LIMIT 1)
         JOIN playlists p ON p.id=i.playlist
         WHERE m.id>? AND m.visible=1 AND m.kind IN ('vod','episode') ORDER BY m.id LIMIT 200""",
@@ -1002,7 +1079,7 @@ internal class LocalLibrary(
 
     private fun SQLiteDatabase.anchor(id: Int, playlist: Int?): Anchor {
         val scope = if (playlist == null) "" else "AND p.id=?"
-        val sql = """SELECT i.kind,i.playlist,i.title,i.series,i.ordinal FROM playlist_items i
+        val sql = """SELECT i.kind,i.playlist,i.title,i.series,i.ordinal FROM active_items i
             JOIN playlists p ON p.id=i.playlist WHERE i.media=? AND p.enabled=1 $scope
             ORDER BY p.quick DESC,p.id LIMIT 1"""
         return rawQuery(sql, listOfNotNull(id.toString(), playlist?.toString()).toTypedArray()).use {
@@ -1015,7 +1092,7 @@ internal class LocalLibrary(
         val series = anchor.series ?: return null
         val order = if (next) "ASC" else "DESC"
         val compare = if (next) ">" else "<"
-        val sql = """SELECT i.media,i.playlist,i.title,i.ordinal FROM playlist_items i
+        val sql = """SELECT i.media,i.playlist,i.title,i.ordinal FROM active_items i
             JOIN playlists p ON p.id=i.playlist WHERE i.series=? AND i.ordinal $compare ?
             AND i.media<>? AND i.kind='episode' AND p.enabled=1
             ORDER BY i.ordinal $order,i.media,p.quick DESC,p.id LIMIT 1"""
@@ -1050,7 +1127,7 @@ internal class LocalLibrary(
                 arrayOf(id.toString())).use { it.moveToFirst(); it.getInt(0).takeIf { n -> n > 0 } }
             return Stream(playbackUrl(address), position, connections = cap, recordable = canCapture(id))
         }
-        val handle = readableDatabase.rawQuery("""SELECT p.handle FROM playlists p JOIN playlist_items i
+        val handle = readableDatabase.rawQuery("""SELECT p.handle FROM playlists p JOIN active_items i
             ON i.playlist=p.id WHERE p.enabled=1 AND i.kind='live' AND i.media=? ORDER BY p.id LIMIT 1""",
             arrayOf(id.toString())).use {
             if (!it.moveToFirst()) throw PortalUnavailable()
@@ -1100,7 +1177,7 @@ internal class LocalLibrary(
         writableDatabase.transaction {
             val updated = update("media", changes,
                 """id=? AND revision=? AND visible=1 AND EXISTS(
-                    SELECT 1 FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+                    SELECT 1 FROM active_items i JOIN playlists p ON p.id=i.playlist
                     WHERE i.media=media.id AND i.kind IN ('vod','episode') AND p.enabled=1)""",
                 arrayOf(id.toString(), position.revision.toString()))
             check(updated == 1)

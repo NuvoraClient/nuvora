@@ -17,7 +17,7 @@ internal data class UnifiedBrowser(
     val links: AddonBrowser? = null, val linkPage: Int = 0, val selected: String? = null,
     val editing: Version? = null, val settings: Boolean = false, val configured: Set<String> = emptySet(),
     val small: Boolean = false, val details: CachedDetails? = null, val notice: Int? = null,
-    val discovery: DiscoveryPage? = null
+    val discovery: DiscoveryPage? = null, val fromCatalog:Boolean=false
 ) {
     fun back() = when {
         links != null -> copy(links = null, linkPage = 0)

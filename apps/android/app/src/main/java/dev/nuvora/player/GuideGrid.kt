@@ -38,6 +38,9 @@ internal class GuideGrid(
     private val load: (GuidePosition) -> Unit, private val open: (Title, Long) -> Unit,
     private val selected: (Title, Programme?) -> Unit
 ) : View(design.context) {
+    var sidebar:(()->Unit)?=null
+    var details:((Title,Long)->Unit)?=null
+    val logos=mutableMapOf<Int,android.graphics.Bitmap>()
     private val pos = state.position
     private val page = state.page
     private val items = page.items
@@ -84,6 +87,7 @@ internal class GuideGrid(
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(hold)
         removeCallbacks(tick)
         super.onDetachedFromWindow()
     }
@@ -149,7 +153,9 @@ internal class GuideGrid(
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = when (keyCode) {
-        KeyEvent.KEYCODE_DPAD_LEFT -> step(false)
+        KeyEvent.KEYCODE_INFO -> { details?.invoke(item,pos.time); true }
+        KeyEvent.KEYCODE_DPAD_LEFT -> if(sidebar!=null && pos.time<=System.currentTimeMillis()/1000 &&
+            pos.time>=pos.left && pos.time<pos.left+TICK && item.guide.none { it.stop<=pos.time }) { sidebar?.invoke(); true } else step(false)
         KeyEvent.KEYCODE_DPAD_RIGHT -> step(true)
         KeyEvent.KEYCODE_DPAD_UP -> move(pos.row - 1, pos.time)
         KeyEvent.KEYCODE_DPAD_DOWN -> move(pos.row + 1, pos.time)
@@ -157,6 +163,11 @@ internal class GuideGrid(
         KeyEvent.KEYCODE_PAGE_DOWN -> move(if (pos.row == items.lastIndex) items.size
             else min(items.lastIndex, pos.row + visibleRows), pos.time)
         else -> super.onKeyDown(keyCode, event)
+    }
+
+    override fun performLongClick():Boolean {
+        details?.invoke(item,pos.time) ?: return super.performLongClick()
+        return true
     }
 
     override fun performClick(): Boolean {
@@ -167,13 +178,28 @@ internal class GuideGrid(
 
     private var startX = 0f
     private var startY = 0f
+    private var held=false
+    private val hold=Runnable {
+        val row=pos.first+(startY.toInt()-ruler)/rowHeight
+        if(startY>=ruler && row in items.indices && details!=null) {
+            val time=if(startX<channelWidth) pos.time else pos.left+((startX-channelWidth)*span/(width-channelWidth)).toLong()
+            move(row,time)
+            held=performLongClick()
+        }
+    }
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 startX = event.x
                 startY = event.y
+                held=false
+                postDelayed(hold,android.view.ViewConfiguration.getLongPressTimeout().toLong())
             }
+            MotionEvent.ACTION_MOVE -> if(max(abs(event.x-startX),abs(event.y-startY))>design.dp(12)) removeCallbacks(hold)
+            MotionEvent.ACTION_CANCEL -> removeCallbacks(hold)
             MotionEvent.ACTION_UP -> {
+                removeCallbacks(hold)
+                if(held) return true
                 val dx = startX - event.x
                 val dy = startY - event.y
                 if (max(abs(dx), abs(dy)) > design.dp(12)) {
@@ -198,7 +224,7 @@ internal class GuideGrid(
                     if (row in items.indices) {
                         val same = row == pos.row && item.programmeAt(time) == item.programmeAt(pos.time)
                         move(row, time)
-                        if ((same || event.x < channelWidth) && pos.row == row && pos.time == time) performClick()
+                        if ((same || details!=null || event.x < channelWidth) && pos.row == row && pos.time == time) performClick()
                     }
                 }
             }
@@ -237,7 +263,7 @@ internal class GuideGrid(
             val channel = items[index]
             val name = if (channel.favorite) "♥  " + channel.title else channel.title
             val offset = if (channel.group.isEmpty()) 0 else design.dp(10)
-            val indent = channel.logo?.let { image ->
+            val indent = (channel.logo ?: logos[channel.id])?.let { image ->
                 val h = design.dp(if (design.wide) 28 else 20).toFloat()
                 logoBounds.set(pad, center - h / 2, pad + h * 1.5f, center + h / 2)
                 canvas.drawBitmap(image, null, logoBounds, logoPaint)

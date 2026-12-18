@@ -71,7 +71,7 @@ internal class PlaybackOptions(
             setLayout(minOf(design.dp(448), context.resources.displayMetrics.widthPixels - design.dp(24)), WRAP)
             if (design.wide) {
                 setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
-                setDimAmount(.2f)
+                setDimAmount(.45f)
             }
         }
         if (video == null) statistics() else menu()
@@ -291,7 +291,10 @@ internal class PlaybackOptions(
                 R.string.stats_frames, R.string.stats_audio, R.string.stats_sound, R.string.stats_buffer,
                 R.string.stats_transfer, R.string.stats_estimate, R.string.stats_start, R.string.video_decoder,
                 R.string.audio_output, R.string.display_output, R.string.display_hdr, R.string.decoder_hdr)) {
-            fields[key] = text("", 15, true).also { rows.stack(it, 4) }
+            fields[key] = text("", 16, true).apply {
+                background=control()
+                setPadding(dp(14),dp(10),dp(14),dp(10))
+            }.also { rows.stack(it, 6) }
         }
         stats()
         if (info.profiles == null) lifecycleScope.launch {
@@ -308,8 +311,12 @@ internal class PlaybackOptions(
             val value = readings[key]
             field.visibility = if (value == null) View.GONE else View.VISIBLE
             if (value != null) {
-                val label = context.getString(R.string.track_preference, context.getString(key), value)
-                if (field.text != label) field.text = label
+                val name=context.getString(key)
+                val label=name+"\n"+value
+                if(field.text.toString()!=label) field.text=android.text.SpannableString(label).apply {
+                    setSpan(android.text.style.ForegroundColorSpan(design.accent),0,name.length,0)
+                    setSpan(android.text.style.RelativeSizeSpan(.85f),0,name.length,0)
+                }
             }
         }
     }

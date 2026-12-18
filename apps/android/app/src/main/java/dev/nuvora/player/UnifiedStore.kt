@@ -27,8 +27,14 @@ internal class Version(val source: Origin, val owner: String, val ref: String, v
 
 internal data class Edition(val version: Version, val count: Int)
 internal class UnifiedStore(context: Context, private val master: () -> SecretKey) :
-    SQLiteOpenHelper(context, "unified.db", null, 2) {
+    SQLiteOpenHelper(context, "unified.db", null, 3) {
+    private fun feeds(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS feeds(scope TEXT,id TEXT,stamp INTEGER,data BLOB,PRIMARY KEY(scope,id))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS feeds_age ON feeds(scope,stamp)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS expansions(scope TEXT,id TEXT,PRIMARY KEY(scope,id))")
+    }
     override fun onCreate(db: SQLiteDatabase) {
+        feeds(db)
         db.execSQL("CREATE TABLE keys(scope TEXT PRIMARY KEY, key BLOB)")
         db.execSQL("CREATE TABLE versions(scope TEXT, id TEXT, source TEXT, owner TEXT, work TEXT, quality INTEGER, data BLOB, PRIMARY KEY(scope,id))")
         db.execSQL("CREATE INDEX works ON versions(scope,work,quality DESC,id)")
@@ -42,7 +48,8 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
         db.execSQL("CREATE TABLE pending_catalog(scope TEXT PRIMARY KEY)")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion == 1 && newVersion == 2)
+        feeds(db)
+        if (oldVersion>=2) return
         createDiscovery(db)
         db.execSQL("CREATE TABLE pending_catalog(scope TEXT PRIMARY KEY)")
         db.execSQL("INSERT INTO pending_catalog SELECT scope FROM keys")
@@ -117,6 +124,9 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
             db.delete("versions", "scope=? AND id=?", arrayOf(scope, row.id))
         }
 
+        fun corrected(row:Version):String = db.rawQuery("SELECT data FROM corrections WHERE scope=? AND id=?",
+            arrayOf(scope,row.id)).use { if(it.moveToFirst()) read(it.getBlob(0),"edit:"+row.id) else row.match }
+
         fun correct(row: Version, input: String): Version = db.transaction {
             val value = MediaMatch.correction(input, row.episode)
             val changed = decode(row.encode(), value)
@@ -181,6 +191,37 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
                         season=requireNotNull(row.point()).season,description="")
                     else -> row.card()
                 }
+            }
+        }
+
+        fun feed(id:String):Pair<Long,ByteArray>? = db.rawQuery("SELECT stamp,data FROM feeds WHERE scope=? AND id=?",
+            arrayOf(scope,id)).use { if (!it.moveToFirst()) null else it.getLong(0) to
+                Envelope.decrypt(key,it.getBlob(1),"feed:$id".toByteArray()) }
+
+        fun cacheFeed(id:String, data:ByteArray) {
+            if(data.size>1024*1024) return
+            val bytes=seal(data,"feed:$id")
+            db.transaction {
+                execSQL("INSERT OR REPLACE INTO feeds VALUES(?,?,?,?)",arrayOf(scope,id,System.currentTimeMillis(),bytes))
+                execSQL("DELETE FROM feeds WHERE rowid IN (SELECT rowid FROM feeds WHERE scope=? ORDER BY stamp DESC LIMIT -1 OFFSET 160)",arrayOf(scope))
+            }
+        }
+        fun expanded(id:String) = db.rawQuery("SELECT 1 FROM expansions WHERE scope=? AND id=?",
+            arrayOf(scope,id)).use { it.moveToFirst() }
+
+        fun rememberShow(id:String) {
+            db.execSQL("INSERT OR IGNORE INTO expansions VALUES(?,?)",arrayOf(scope,id))
+        }
+
+        fun nextEpisode(media:Int):Card? {
+            val id=positionDigest(Origin.PLAYLIST.name,"playlist",media.toString(),"true")
+            return db.rawQuery("""SELECT v.id,v.data,c.data,v.work FROM catalog a
+                JOIN catalog b ON b.scope=a.scope AND b.series=a.series
+                JOIN versions v ON v.scope=b.scope AND v.id=b.id
+                LEFT JOIN corrections c ON c.scope=v.scope AND c.id=v.id
+                WHERE a.scope=? AND a.id=? AND (b.season>a.season OR b.season=a.season AND b.number>a.number)
+                ORDER BY b.season,b.number LIMIT 1""",arrayOf(scope,id)).use {
+                if(it.moveToFirst()) it.version().card() else null
             }
         }
 

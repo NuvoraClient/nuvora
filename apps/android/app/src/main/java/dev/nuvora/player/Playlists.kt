@@ -21,11 +21,12 @@ internal fun libraryScope(origin: String?, member: Member): String {
 data class Playlist(val id: Int, val name: String, val enabled: Boolean, val revision: Int,
                     val handle: String, val entries: Int, val linked: Boolean = false, val xtream: Boolean = false,
                     val portal: Boolean = false, val refresh: RefreshStatus = RefreshStatus(),
-                    val guideRefresh: RefreshStatus? = null, val radioOnly: Boolean = false) {
+                    val guideRefresh: RefreshStatus? = null, val radioOnly: Boolean = false, val parts: Int = 15, val quick: Boolean = false) {
     val remotePlaylist get() = linked && !xtream && !portal
 }
 data class PlaylistTarget(val name: String, val previous: Playlist? = null, val guide: Boolean = false,
-                          val portal: Boolean = false, val keepUnmatched: Boolean = false, val automatic: Boolean = false)
+                          val portal: Boolean = false, val keepUnmatched: Boolean = false, val automatic: Boolean = false,
+                          val parts: Int = previous?.parts ?: 15, val append: Boolean = false)
 data class Published(val handle: String, val result: ImportSummary)
 
 internal const val MAX_ORDER_SIZE = 10_000
@@ -128,4 +129,16 @@ internal fun <T> providerRequest(value: String, configure: HttpsURLConnection.()
     } finally {
         connection.disconnect()
     }
+}
+
+internal fun InputStream.readNBytesCompat(max: Int): ByteArray {
+    val bytes=ByteArray(max)
+    var used=0
+    while(used<max) {
+        val n=read(bytes,used,max-used)
+        if(n<=0) break
+        used+=n
+        if ((used-n until used).any { bytes[it]==10.toByte() }) break
+    }
+    return bytes.copyOf(used)
 }

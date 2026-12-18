@@ -72,6 +72,33 @@ internal fun providerView(
             current.kind == Catalog.SERIES && current.id.isNotEmpty() -> R.string.browse_series
             else -> R.string.browse_categories
         }
+        if (state.previous==null && state.page==0 && (state.portal || state.parent==null)) {
+            val name=input(R.string.playlist_name,limit=48).apply { setText(if (state.portal) "My portal" else "My IPTV") }
+            val parts=ContentPicker(design,if (state.portal) 1 else 15)
+            val summary=column().apply {
+                setPadding(dp(18),dp(10),dp(18),dp(12))
+                stack(name,0)
+                if (!state.portal) stack(parts.body)
+                stack(text(when {
+                    state.lists.origin==null -> context.getString(R.string.provider_local)
+                    state.portal -> context.getString(R.string.portal_shared,state.lists.origin)
+                    else -> context.getString(R.string.provider_shared,state.lists.origin)
+                },14))
+                stack(button("Import playlist",true) {
+                    val label=name.text.toString().trim()
+                    if (!playlistName.matches(label)) name.error=context.getString(R.string.invalid_name)
+                    else if (parts.mask!=0) model.importProvider(label,parts.mask)
+                })
+            }
+            flex(scroll(summary))
+            stack(button("Browse individual categories") {
+                removeViewAt(1)
+                removeViewAt(1)
+                flex(list)
+                list.requestFocus()
+            })
+            return@apply
+        }
         stack(text(context.getString(subtitle), 14).apply {
             setTextColor(accent)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE

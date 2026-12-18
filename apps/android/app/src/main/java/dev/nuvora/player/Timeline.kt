@@ -1,6 +1,9 @@
 package dev.nuvora.player
 
 import android.content.Context
+import androidx.core.view.doOnDetach
+import androidx.core.view.doOnAttach
+import kotlinx.coroutines.*
 import android.text.TextUtils
 import android.text.format.DateFormat
 import android.text.format.DateUtils
@@ -107,7 +110,8 @@ internal fun timelineView(
         contentDescription = context.getString(R.string.find_programme)
     }
     val group = button(pos.filterLabel(context) ?: context.getString(R.string.all_groups),
-        click = model::chooseGuideGroup).apply {
+        click = {}).apply {
+        setOnClickListener { livePicker(this,model,state) }
         if (pos.group != null || pos.custom != null) setTextColor(accent)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
@@ -167,10 +171,33 @@ internal fun timelineView(
                 if (target.isInTouchMode) target.requestFocusFromTouch() else target.requestFocus()
             }
         } else {
-            stack(heading, if (compact) 4 else 12)
-            stack(info, 2)
-            if (!compact) stack(description, 3)
-            val grid = GuideGrid(design, state, model::moveGuide, open) { item, show ->
+            val scope=MainScope()
+            val poster=android.widget.ImageView(context).apply {
+                scaleType=android.widget.ImageView.ScaleType.CENTER_CROP
+                visibility=View.GONE
+            }
+            var artwork:Job?=null
+            stack(row().apply {
+                flex(column().apply {
+                    stack(heading,0)
+                    stack(info,2)
+                    if(!compact) stack(description,3)
+                })
+                if(!compact && wide) addView(poster,dp(132),dp(74))
+            }, if(compact) 4 else 12)
+            val grid = GuideGrid(design, state, model::moveGuide, { item,time ->
+                val listing=item.programmeAt(time)
+                if(listing==null || listing==item.programmeAt(System.currentTimeMillis()/1000)) model.play(item)
+                else open(item,time)
+            }) { item, show ->
+                artwork?.cancel()
+                poster.visibility=View.GONE
+                if(!compact && wide && show?.hasArtwork==true) artwork=scope.launch {
+                    delay(200)
+                    val bitmap=model.programmeArtwork(item,show) ?: return@launch
+                    poster.setImageBitmap(bitmap)
+                    poster.visibility=View.VISIBLE
+                }
                 day.text = date.format(Date(pos.time * 1000))
                 heading.text = show?.guideLabel(context) ?: item.title
                 val range = show?.let { programmeRange(context, it) }
@@ -178,6 +205,20 @@ internal fun timelineView(
                         context.getString(R.string.guide_missing)
                 info.text = listOf(item.title, range).joinToString("   ·   ")
                 description.text = show?.description?.ifBlank { item.group } ?: item.group
+            }
+            grid.isLongClickable=true
+            grid.details=open
+            grid.sidebar={ livePicker(grid,model,state) }
+            grid.doOnAttach {
+                grid.doOnDetach { scope.cancel() }
+                scope.launch {
+                    for((id,url) in model.artwork(state,state.page.items,pos.playlist)) launch {
+                        val image=runCatching { downloadArtwork(url,160) }.getOrNull() ?: return@launch
+                        ensureActive()
+                        grid.logos[id]=image
+                        grid.invalidate()
+                    }
+                }
             }
             grid.id = View.generateViewId()
             grid.nextFocusUpId = day.id

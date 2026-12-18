@@ -77,6 +77,17 @@ export function xtreamFixture(req: IncomingMessage, res: ServerResponse) {
           : [],
       );
     case "get_vod_streams":
+      if (!category)
+        return send([
+          {
+            name: "Westward",
+            year: 2019,
+            stream_id: "443",
+            category_id: 1,
+            container_extension: "mp4",
+            stream_icon: "https://images.invalid/westward.png",
+          },
+        ]);
       if (category === "2")
         return send([
           { stream_id: "1", name: "Incomplete", container_extension: "mp4" },
@@ -97,6 +108,16 @@ export function xtreamFixture(req: IncomingMessage, res: ServerResponse) {
           : [],
       );
     case "get_series":
+      if (!category)
+        return send([
+          {
+            series_id: 18,
+            name: "On the coast",
+            year: 2021,
+            category_id: 6,
+            cover: "https://images.invalid/coast.jpg",
+          },
+        ]);
       return send(
         category === "6" ? [{ series_id: 18, name: "On the coast", category_id: 6 }] : [],
       );

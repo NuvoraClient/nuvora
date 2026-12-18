@@ -542,8 +542,8 @@
     <string name="audio_output">Audio output</string>
     <string name="display_output">Display mode</string>
     <string name="display_format">%1$d × %2$d · %3$.3f Hz</string>
-    <string name="display_hdr">Display HDR</string>
-    <string name="decoder_hdr">HDR decoder profiles</string>
+    <string name="display_hdr">Display HDR capabilities</string>
+    <string name="decoder_hdr">Device HDR decoder profiles</string>
     <string name="hdr_none">None reported</string>
     <string name="stats_start">Player startup</string>
     <string name="stats_start_ms">%1$d ms</string>
@@ -672,4 +672,13 @@
     <string name="folder_invalid">Check the folder address and sign-in details. Use a direct address without a query or embedded credentials.</string>
     <string name="folder_cancelled">Cancelled. Refresh the folder list to check saved scans.</string>
     <string name="folder_no_picker">This device has no folder picker. Use a network share or install a compatible system file manager.</string>
+    <string name="manage_sections">Manage groups</string>
+    <string name="edit_parts">Import complete playlist / edit content</string>
+    <string name="series">Series</string>
+    <string name="settings">Settings</string>
+    <string name="save_short">+ List</string>
+    <string name="saved_short">✓ Saved</string>
+    <string name="loading_episodes">Loading episodes…</string>
+    <string name="no_titles">No titles found</string>
+    <string name="import_content">Content  ·  %1$s</string>
 </resources>

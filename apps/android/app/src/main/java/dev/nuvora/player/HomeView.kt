@@ -12,6 +12,11 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.view.ViewTreeObserver
+import androidx.core.view.doOnAttach
+import androidx.core.view.doOnDetach
+import androidx.core.graphics.drawable.toDrawable
+import kotlinx.coroutines.*
 
 private val swatches = intArrayOf(R.color.tile_cobalt, R.color.tile_ember, R.color.tile_sea,
     R.color.tile_orchid, R.color.violet, R.color.tile_forest)
@@ -33,7 +38,7 @@ internal fun Design.category(title: Title): String {
     return if (title.canResume && title.watched) context.getString(R.string.watched_category, category) else category
 }
 
-private fun Design.tile(item: Title, click: () -> Unit): View {
+private fun Design.tile(item: Title, click: () -> Unit): LinearLayout {
     val symbol = when (item.kind) {
         "live" -> R.drawable.ic_live
         "radio" -> R.drawable.ic_radio
@@ -123,13 +128,18 @@ private fun Design.hero(state: Screen.Home, main: Button, favorite: Button?): Vi
 
 internal fun homeView(
     design: Design, state: Screen.Home, model: LibraryModel, actions: (Title) -> Unit,
-    importPlaylist: () -> Unit, account: () -> Unit
+    account: () -> Unit
 ): View = with(design) {
     val shelves = state.shelves
     val feature = shelves.featured
     val content = column()
-    val scroll = scroll(content).apply { isVerticalScrollBarEnabled = false }
+    val scroll = scroll(content).apply {
+        // A fill-viewport remeasure lets a MATCH_PARENT backdrop consume the space for episode rows.
+        isFillViewport=false
+        isVerticalScrollBarEnabled=false
+    }
     val targets = mutableMapOf<String, View>()
+    val tiles=mutableMapOf<Int,MutableList<LinearLayout>>()
     val side = wide
     val inset = dp(if (tv) 24 else 16)
     val intent = model.homeFocus
@@ -142,9 +152,8 @@ internal fun homeView(
     }
     fun nav(label: Int, symbol: Int, compact: Boolean = false, go: () -> Unit) =
         button(context.getString(label), click = go).apply {
-            val current = label == R.string.home
-            val color = if (current) accent else textColor
-            background = control(if (current) surface else Color.TRANSPARENT)
+            val color = textColor
+            background = control(Color.TRANSPARENT)
             setTextColor(color)
             val glyph = icon(symbol, color, if (compact) 22 else 20)
             setCompoundDrawablesRelative(if (compact) null else glyph, if (compact) glyph else null, null, null)
@@ -156,20 +165,22 @@ internal fun homeView(
             remember("nav-$label")
         }
     val rail = if (side) column() else row()
+    val destinations=mutableMapOf<String,Button>()
     fun destination(label: Int, symbol: Int, go: () -> Unit): Button {
         val tab = nav(label,symbol,!side,go)
+        destinations[context.getString(label)]=tab
         if (side) rail.stack(tab, 3) else rail.flex(tab)
         return tab
     }
-    val profile = button(state.member.name, click = account).apply {
-        linesAtMost(1)
-        maxWidth = dp(155)
-        contentDescription = context.getString(R.string.account_menu, state.member.name)
-        setCompoundDrawablesRelative(icon(R.drawable.ic_account,accent),null,null,null)
-        compoundDrawablePadding = dp(8)
-        remember("account")
+    val catalog=column()
+    val dashboard=column()
+    val pages=column()
+    val pinned=column()
+    val pane=CinemaPane(design,model,state,pages,dashboard,catalog,pinned,scroll)
+    val search = nav(R.string.search,R.drawable.ic_search) { pane.go("Search") }
+    val settings = nav(R.string.settings,R.drawable.ic_account,go=account).apply {
+        contentDescription=context.getString(R.string.account_menu,state.member.name)
     }
-    val search = nav(R.string.search,R.drawable.ic_search) { model.search("", "", true) }
     if (side) {
         rail.stack(brand(),0)
         rail.stack(search,12)
@@ -178,29 +189,23 @@ internal fun homeView(
         search.contentDescription = context.getString(R.string.search)
         content.stack(row().apply {
             flex(brand())
-            addView(nav(R.string.tv_guide, R.drawable.ic_guide) { model.openGuide() }.apply {
-                text = ""
-                contentDescription = context.getString(R.string.tv_guide)
-            })
             addView(search)
-            addView(profile)
+            addView(settings)
         },0)
     }
-    val home = destination(R.string.home,R.drawable.ic_home) { model.home() }
-    destination(R.string.library,R.drawable.ic_library) { model.search("","") }
-    if (side) {
-        destination(R.string.movies,R.drawable.ic_movie) { model.search("vod","") }
-        destination(R.string.live_tv,R.drawable.ic_live) { model.search("live","") }
-        destination(R.string.tv_guide,R.drawable.ic_guide) { model.openGuide() }
-    }
-    destination(R.string.favorites,R.drawable.ic_heart) { model.search("favorites","") }
-    if (state.origin == null) destination(R.string.history, R.drawable.ic_history) { model.search("history","") }
-    else destination(R.string.devices,R.drawable.ic_devices,model::devices)
-    if (state.member.canImport) destination(R.string.playlists, R.drawable.ic_playlists, model::playlists)
-    if (side) rail.stack(profile,12)
+    val home = destination(R.string.home,R.drawable.ic_home) { pane.go("Home") }
+    destination(R.string.movies,R.drawable.ic_movie) { pane.go("Movies") }
+    destination(R.string.series,R.drawable.ic_episode) { pane.go("Series") }
+    destination(R.string.live_tv,R.drawable.ic_live) { model.openGuide() }
+    destination(R.string.library,R.drawable.ic_library) { pane.go("Library") }
+    if (side) rail.stack(settings,12)
+    content.stack(pages,0)
+    pages.stack(dashboard,0)
+    dashboard.stack(catalog,0)
+    val body=dashboard
 
     val label = when {
-        feature == null -> context.getString(if (state.member.canImport) R.string.import_m3u else R.string.refresh)
+        feature == null -> context.getString(if (state.member.canImport) R.string.playlists else R.string.refresh)
         feature.canResume && feature.seconds > 0 -> context.getString(R.string.resume,
             DateUtils.formatElapsedTime(feature.seconds.toLong()))
         else -> context.getString(R.string.play)
@@ -208,7 +213,7 @@ internal fun homeView(
     val main = button(label,true) {
         when {
             feature != null -> model.play(feature)
-            state.member.canImport -> importPlaylist()
+            state.member.canImport -> model.playlists()
             else -> model.home()
         }
     }.apply {
@@ -226,23 +231,11 @@ internal fun homeView(
             setPadding(dp(13),0,dp(13),0)
         }
     }
-    content.stack(hero(state,main,favorite),if (side) 0 else 16)
-    content.stack(button(context.getString(R.string.discover), click = model::openDiscover).apply {
-        remember("discover")
-        setCompoundDrawablesRelative(icon(R.drawable.ic_discover, accent, 24), null, null, null)
-        compoundDrawablePadding = dp(10)
-    }, 14)
-    if (feature == null) content.stack(button(context.getString(R.string.media_servers)) {
-        model.mediaServers()
-    }.apply {
-        remember("media-servers")
-        setCompoundDrawablesRelative(icon(R.drawable.ic_library, accent), null, null, null)
-        compoundDrawablePadding = dp(10)
-    }, 16)
+    body.stack(hero(state,main,favorite),if (side) 0 else 16)
     fun shelf(title: Int, kind: String, items: List<Title>) {
         if (items.isEmpty()) return
         val section = context.getString(title)
-        content.stack(row().apply {
+        body.stack(row().apply {
             flex(text(section,18,true))
             addView(button(context.getString(R.string.more_titles)) { model.search(kind,"") }.apply {
                 remember("all-$title")
@@ -255,11 +248,12 @@ internal fun homeView(
         val strip = row()
         items.forEachIndexed { index, item ->
             val card = tile(item) { actions(item) }
+            tiles.getOrPut(item.id) { mutableListOf() }.add(card)
             card.remember("$title-${item.id}")
             strip.addView(card, LinearLayout.LayoutParams(dp(if (wide) 204 else 159),
                 dp(if (tv) 139 else 128)).apply { if (index > 0) marginStart = dp(12) })
         }
-        content.stack(HorizontalScrollView(context).apply {
+        body.stack(HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             addView(strip, WRAP, WRAP)
         },2)
@@ -280,11 +274,66 @@ internal fun homeView(
             target.requestRectangleOnScreen(Rect(0,0,target.width,target.height),true)
         }
     }
+    destinations["Search"]=search
+    pane.onDestination={ page ->
+        for((name,tab) in destinations) {
+            val color=if(name==page) accent else textColor
+            tab.background=control(if(name==page) surface else Color.TRANSPARENT)
+            tab.setTextColor(color)
+            tab.compoundDrawablesRelative.forEach { it?.setTint(color) }
+        }
+    }
+    pane.onDestination(model.cinemaRoute.page)
+    scroll.doOnAttach {
+        val scope=MainScope()
+        scroll.doOnDetach { scope.cancel() }
+        val items=(shelves.ongoing+shelves.liveHistory+shelves.favorites+shelves.recent+shelves.history).distinctBy { it.id }
+        scope.launch {
+            for ((id,url) in model.artwork(state,items,null)) launch {
+                val bitmap=runCatching { downloadArtwork(url,320) }.getOrNull() ?: return@launch
+                ensureActive()
+                val isChannel=items.firstOrNull { it.id==id }?.kind=="live"
+                for(card in tiles[id].orEmpty()) {
+                    val icon=card.getChildAt(0) as TextView
+                    val height=dp(if(isChannel) 32 else 40)
+                    val width=(height*bitmap.width/bitmap.height).coerceIn(1,dp(72))
+                    val image=bitmap.toDrawable(context.resources).apply { setBounds(0,0,width,height) }
+                    icon.setCompoundDrawablesRelative(image,null,icon.compoundDrawablesRelative[2],null)
+                }
+            }
+        }
+    }
+    pane.attach()
     if (side) row().apply {
         setPadding(inset,inset,inset,0)
         rail.setPadding(0,0,0,inset)
-        addView(design.scroll(rail).apply { isVerticalScrollBarEnabled = false },LinearLayout.LayoutParams(dp(166),MATCH))
-        addView(scroll,LinearLayout.LayoutParams(0,MATCH,1f).apply { marginStart = inset })
+        val sidebar=design.scroll(rail).apply { isVerticalScrollBarEnabled = false }
+        addView(sidebar,LinearLayout.LayoutParams(dp(166),MATCH))
+        if(tv) {
+            fun resize() {
+                val expanded=rail.hasFocus()
+                val size=dp(if(expanded) 166 else 60)
+                if(sidebar.layoutParams.width==size) return
+                sidebar.layoutParams=sidebar.layoutParams.apply { width=size }
+                for(i in 0 until rail.childCount) {
+                    val label=rail.getChildAt(i) as TextView
+                    label.setSingleLine()
+                    label.ellipsize=TruncateAt.END
+                    label.setTextColor(if(expanded) textColor else Color.TRANSPARENT)
+                    if(label is Button) label.setPadding(dp(if(expanded) 12 else 18),dp(7),dp(12),dp(7))
+                }
+            }
+            val focus=ViewTreeObserver.OnGlobalFocusChangeListener { _,_ -> resize() }
+            sidebar.doOnAttach {
+                sidebar.viewTreeObserver.addOnGlobalFocusChangeListener(focus)
+                sidebar.doOnDetach { sidebar.viewTreeObserver.removeOnGlobalFocusChangeListener(focus) }
+                sidebar.post { resize() }
+            }
+        }
+        addView(column().apply {
+            stack(pinned,0)
+            flex(scroll)
+        },LinearLayout.LayoutParams(0,MATCH,1f).apply { marginStart = inset })
     } else column().apply {
         setPadding(inset,dp(10),inset,dp(6))
         flex(scroll)

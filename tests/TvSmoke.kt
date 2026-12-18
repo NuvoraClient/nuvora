@@ -139,7 +139,7 @@ class TvSmoke : Instrumentation() {
             val home = model.screen.value as Screen.Home
             await("Home menu ready") {
                 root.descendants.filterIsInstance<Button>().singleOrNull {
-                    it.contentDescription == activity.getString(R.string.account_menu, home.member.name)
+                    it.text == activity.getString(R.string.settings)
                 }?.requestFocus() == true
             }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -177,6 +177,44 @@ class TvSmoke : Instrumentation() {
         else {
             ui { model.openLocal() }
             await("local library ready") { model.screen.value is Screen.Home && model.standalone }
+        }
+        if (phase.endsWith("-guide-refresh")) {
+            await("empty library loads the public catalog layout and artwork") {
+                root.descendants.filterIsInstance<TextView>().any { it.text=="Popular series" && it.isShown } &&
+                    root.descendants.filterIsInstance<android.widget.ImageView>().count { it.isShown && it.drawable is android.graphics.drawable.BitmapDrawable }>=2
+            }
+            await("Series destination") {
+                root.descendants.filterIsInstance<Button>().singleOrNull { it.text=="Series" }?.requestFocus()==true
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("series poster") {
+                model.cinemaRoute.page=="Series" && root.descendants.firstOrNull {
+                    it.isShown && it.isClickable && it.contentDescription=="Westward"
+                }?.requestFocus()==true
+            }
+            await("poster focus") { activity.currentFocus?.contentDescription=="Westward" }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("series details") { model.cinemaRoute.film?.id=="tt1234567" }
+            await("season and episode") {
+                val texts=root.descendants.filterIsInstance<TextView>()
+                if(texts.any { it.text.contains("Retry") }) error("Metadata request failed")
+                texts.any { it.text.contains("Home again") }
+            }
+            await("episode shortcut") {
+                root.descendants.filterIsInstance<Button>().firstOrNull { it.text=="Episodes" }?.requestFocus()==true
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("episode row focus") {
+                activity.currentFocus?.contentDescription=="Episode 1 · Home again"
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("missing episode has an explicit unavailable state") {
+                android.view.inspector.WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>()
+                    .any { panel -> panel.hasWindowFocus() && panel.descendants.filterIsInstance<TextView>()
+                        .any { it.text=="Unavailable in your sources" } }
+            }
+            repeat(3) { key(KeyEvent.KEYCODE_BACK) }
+            await("Back restores Home") { model.cinemaRoute.page=="Home" && model.cinemaRoute.film==null }
         }
         if (phase == "connected-lifecycle") return playbackLifecycle(origin)
 
@@ -584,7 +622,7 @@ class TvSmoke : Instrumentation() {
         val home = model.screen.value as Screen.Home
         ui {
             root.descendants.filterIsInstance<Button>().single {
-                it.contentDescription == activity.getString(R.string.account_menu, home.member.name)
+                it.text == activity.getString(R.string.settings)
             }.requestFocus()
         }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -1161,8 +1199,10 @@ class TvSmoke : Instrumentation() {
                 root.descendants.filterIsInstance<Button>().firstOrNull { it.text == label }?.requestFocus() == true
             }
         }
-        focusOn("Discover")
-        select(R.string.discover)
+        focusOn("Library")
+        select(R.string.library)
+        focusOn("My list and collections")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("Discover") { focused("Advanced search") }
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -1938,7 +1978,7 @@ class TvSmoke : Instrumentation() {
             activity.currentFocus?.contentDescription.toString().contains(title)
         fun details(title: String, expectPicture: Boolean) {
             await("guide focused on $title") { selected(title) }
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            key(KeyEvent.KEYCODE_INFO)
             await("$title keeps Watch live focused with expected artwork state") {
                 val panel = android.view.inspector.WindowInspector.getGlobalWindowViews()
                     .filterIsInstance<ViewGroup>().firstOrNull { it.hasWindowFocus() && it !== root } ?: return@await false
@@ -2024,9 +2064,16 @@ class TvSmoke : Instrumentation() {
         }
         results.appendLine("Updated listings visible after ${SystemClock.elapsedRealtime() - published} ms")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("refreshed channel details") { !activity.hasWindowFocus() }
+        frames("one press tunes the refreshed channel")
+        await("fullscreen live video without the seek controller") {
+            val view=root.descendants.filterIsInstance<PlayerView>().singleOrNull() ?: return@await false
+            !view.useController && view.width==root.width && view.height==root.height &&
+                root.descendants.filterIsInstance<Button>().none { it.text=="Tracks" && it.isShown }
+        }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        frames("refreshed channel plays")
+        await("remote reveals live controls") {
+            root.descendants.filterIsInstance<Button>().any { it.text=="Pause" && it.isShown }
+        }
         val player = ui { requireNotNull(engine) }
         val before = ui { player.currentPosition }
         publish("Final", source())
@@ -2036,7 +2083,7 @@ class TvSmoke : Instrumentation() {
         }
         key(KeyEvent.KEYCODE_BACK)
         await("Back restores selection with latest listings") { retained() && focused("Final 13,") && focused("Sport") }
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        key(KeyEvent.KEYCODE_INFO)
         await("details open before channel is hidden") { !activity.hasWindowFocus() }
         writer.hideChannel(channel, row.id)
         key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -2066,7 +2113,7 @@ class TvSmoke : Instrumentation() {
         await("three channel guide") {
             (model.screen.value as? Screen.Timeline)?.page?.items?.size == 3 && activity.currentFocus is GuideGrid
         }
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        key(KeyEvent.KEYCODE_INFO)
         await("channel menu for logo") { !activity.hasWindowFocus() }
         repeat(7) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -2078,7 +2125,7 @@ class TvSmoke : Instrumentation() {
         fun savedLogo() = (model.screen.value as? Screen.Timeline)?.page?.items
             ?.singleOrNull { it.title == "Station 1" }?.logo?.height == 64
         await("saved channel logo and guide focus") { savedLogo() && activity.currentFocus is GuideGrid }
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        key(KeyEvent.KEYCODE_INFO)
         await("channel menu for ordering") { !activity.hasWindowFocus() }
         repeat(6) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -2175,8 +2222,6 @@ class TvSmoke : Instrumentation() {
             check(root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)))
             check(root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)))
         }
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("station details") { !activity.hasWindowFocus() }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         playing(2)
         val original = ui { requireNotNull(engine) }
@@ -2315,7 +2360,7 @@ class TvSmoke : Instrumentation() {
         await("local home") { model.standalone && model.screen.value is Screen.Home }
         if (!restore) {
             await("empty local library") {
-                (activity.currentFocus as? Button)?.text == activity.getString(R.string.import_m3u)
+                (activity.currentFocus as? Button)?.text == activity.getString(R.string.playlists)
             }
             val origin = "https://127.0.0.1:${args.getString("port")}"
             val file = "#EXTM3U\n#EXTINF:45,Local film\n$origin/movie.mp4"
@@ -2475,7 +2520,7 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_DPAD_LEFT)
         await("guide moves back") { selected("Evening news") }
         val originalStart = (model.screen.value as Screen.Timeline).page.items.single().guide.first().start
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        key(KeyEvent.KEYCODE_INFO)
         await("channel details for mapping") { !activity.hasWindowFocus() }
         repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -2498,7 +2543,11 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_DPAD_UP)
         repeat(3) { key(KeyEvent.KEYCODE_DPAD_RIGHT) }
         select(R.string.all_groups)
-        await("channel group picker") { activity.currentFocus is ListView }
+        await("channel group picker") {
+            android.view.inspector.WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>()
+                .firstOrNull { it.hasWindowFocus() && it!==root }?.descendants?.filterIsInstance<Button>()
+                ?.firstOrNull { it.text=="News" }?.requestFocus()==true
+        }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("group-scoped timeline") {
             selected("Regional news") && (model.screen.value as Screen.Timeline).position.group == "News"
@@ -2519,7 +2568,7 @@ class TvSmoke : Instrumentation() {
             selected("Weather") && (model.screen.value as Screen.Timeline).position.group == "News"
         }
         val selectedTime = (model.screen.value as Screen.Timeline).position.time
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        key(KeyEvent.KEYCODE_INFO)
         await("guide channel actions") { !activity.hasWindowFocus() }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         frames("portal guide channel playback")
@@ -2543,7 +2592,7 @@ class TvSmoke : Instrumentation() {
     private fun editChannel(steps: Int) {
         val original = model.screen.value as Screen.Timeline
         val channel = original.page.items.single()
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        key(KeyEvent.KEYCODE_INFO)
         await("channel menu for name and number") { !activity.hasWindowFocus() }
         repeat(steps) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -2566,7 +2615,7 @@ class TvSmoke : Instrumentation() {
     private fun hideAndRestore(steps: Int, wholeGroup: Boolean) {
         val original = model.screen.value as Screen.Timeline
         val channel = original.page.items.single()
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        key(KeyEvent.KEYCODE_INFO)
         await("channel menu for hiding") { !activity.hasWindowFocus() }
         repeat(steps) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -2601,7 +2650,7 @@ class TvSmoke : Instrumentation() {
     private fun customGroups(steps: Int) {
         val original = model.screen.value as Screen.Timeline
         val channel = original.page.items.single()
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        key(KeyEvent.KEYCODE_INFO)
         await("channel menu for personal groups") { !activity.hasWindowFocus() }
         repeat(steps) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         key(KeyEvent.KEYCODE_DPAD_CENTER)

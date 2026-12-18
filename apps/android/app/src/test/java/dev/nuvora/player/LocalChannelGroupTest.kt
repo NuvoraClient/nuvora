@@ -27,9 +27,10 @@ class LocalChannelGroupTest {
         val playlist = library().use { db ->
             db.publish(PlaylistTarget("Stations"), data.byteInputStream(), {}, {})
             db.importGuide(db.playlists().single(), fixtureGuide("one", now).inputStream(), {}, {})
+            val saved=db.playlists().single()
             removeChannelOrder(db.writableDatabase)
             db.writableDatabase.version = 9
-            db.playlists().single()
+            saved
         }
         val scope = global.copy(playlist = playlist.id)
         library().use { db ->
@@ -91,7 +92,7 @@ class LocalChannelGroupTest {
             id
         }
         library().use { db ->
-            assertEquals(17, db.readableDatabase.version)
+            assertEquals(18, db.readableDatabase.version)
             assertTrue(db.hiddenEntries().items.isEmpty())
             rejected(409) { db.hideChannel(media, group = "Obsolete") }
             db.hideChannel(media)
@@ -190,12 +191,13 @@ class LocalChannelGroupTest {
             db.reorderPlaylists(ids, ids.reversed())
             db.importGuide(db.playlists().first(), fixtureGuide("one", now).inputStream(), {}, {})
             db.favorite(db.timeline(GuideRequest(now)).items.single().id, true)
+            val saved=db.playlists()
             removeChannelGroups(db.writableDatabase)
             db.writableDatabase.version = 6
-            db.playlists()
+            saved
         }
         val media = library().use { db ->
-            assertEquals(17, db.readableDatabase.version)
+            assertEquals(18, db.readableDatabase.version)
             assertEquals(original, db.playlists())
             assertTrue(db.channelGroups().isEmpty())
             val item = db.timeline(GuideRequest(now, favorites = true)).items.single()

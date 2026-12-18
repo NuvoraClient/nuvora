@@ -33,6 +33,9 @@ import org.robolectric.annotation.Config
 
 // Rebuild the old table because the test engine predates DROP COLUMN.
 internal fun removeArtwork(db: SQLiteDatabase) {
+    db.execSQL("DROP VIEW IF EXISTS active_items")
+    db.execSQL("DROP TRIGGER IF EXISTS delete_lineup")
+    for (table in listOf("lineup","lineup_selection","playlist_shows")) db.execSQL("DROP TABLE IF EXISTS $table")
     db.execSQL("DROP INDEX episode_sequence")
     db.execSQL("DROP TRIGGER delete_completion")
     db.execSQL("DROP TABLE completed")
@@ -122,6 +125,32 @@ internal fun legacyPlaylists(db: SQLiteDatabase) {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class LocalLibraryTest {
+    @Test fun wholePlaylistSelectsGroupsAndCachesShowsSeparately() {
+        library().use { db ->
+            fun load(groups: List<String>) {
+                val rows=groups.mapIndexed { i,g -> "#EXTINF:-1 group-title=\"$g\",Station\nhttps://media.invalid/live/${i.coerceAtLeast(1)}" }
+                val data=rows.joinToString("\n")+"\n#EXTINF:-1 nuvora-category=\"12\" group-title=\"Drama\",Show\nnuvora-show:10\n#EXTINF:42,Movie\n$url"
+                db.publish(PlaylistTarget("TV",db.playlists().firstOrNull(),parts=5),data.byteInputStream(),{},{})
+            }
+            load(listOf("A","B"))
+            val row=db.playlists().single()
+            assertEquals(2,db.sections(row.id,"live","",0).items.size)
+            assertEquals("10",db.shows(row.id,"Show",0).single().ref)
+            val item=db.library(Filter()).items.single()
+            db.favorite(item.id,true)
+            var revision=db.chooseGroup(row.id,row.revision,"live","n:A",false)
+            assertTrue(db.library(Filter()).items.single().favorite)
+            db.chooseGroup(row.id,revision,"live","n:B",false)
+            assertTrue(db.library(Filter()).items.isEmpty())
+            load(listOf("A","B","C"))
+            assertTrue(db.library(Filter()).items.isEmpty())
+            revision=db.playlists().single().revision
+            db.chooseGroup(row.id,revision,"live",null,true)
+            assertEquals(2,db.library(Filter()).items.size)
+            assertTrue(db.library(Filter()).items.first { it.id==item.id }.favorite)
+        }
+    }
+
     private val app get() = RuntimeEnvironment.getApplication()
     private val secret = KeyGenerator.getInstance("AES").generateKey()
     private fun library() = LocalLibrary(app) { secret }
@@ -468,7 +497,7 @@ class LocalLibraryTest {
         val moved = listOf(original.last(), original.first(), original[1])
         library().use { local ->
             assertEquals(original, local.playlists())
-            assertEquals(17, local.readableDatabase.version)
+            assertEquals(18, local.readableDatabase.version)
             local.reorderPlaylists(original.map { it.id }, moved.map { it.id })
         }
         library().use { local ->
@@ -1026,7 +1055,11 @@ class LocalLibraryTest {
             await<Screen.Welcome>(model)
             click("Open local library")
             await<Screen.Home>(model)
-            click("Import M3U")
+            click("Settings")
+            val menu=ShadowAlertDialog.getLatestAlertDialog().listView
+            val index=(0 until menu.count).single { menu.adapter.getItem(it)=="Import M3U" }
+            menu.performItemClick(menu.getChildAt(index),index,index.toLong())
+            idle()
             respond(DialogInterface.BUTTON_POSITIVE)
             val request = shadowOf(activity).nextStartedActivityForResult.intent
             assertEquals(Intent.ACTION_OPEN_DOCUMENT, request.action)
@@ -1059,7 +1092,7 @@ class LocalLibraryTest {
             model.home()
             assertTrue(await<Screen.Home>(model).shelves.history.single().favorite)
             fun clear(button: Int) {
-                click("On device")
+                click("Settings")
                 val list = ShadowAlertDialog.getLatestAlertDialog().listView
                 val index = (0 until list.count).single { list.adapter.getItem(it) == "Clear history" }
                 list.performItemClick(list.getChildAt(index), index, index.toLong())
@@ -1091,7 +1124,7 @@ class LocalLibraryTest {
             fun idle() = shadowOf(Looper.getMainLooper()).idleFor(80, java.util.concurrent.TimeUnit.MILLISECONDS)
             fun grid() = root.descendants.filterIsInstance<GuideGrid>().single()
             fun edit() {
-                grid().performClick()
+                assertTrue(grid().performLongClick())
                 idle()
                 val details = ShadowAlertDialog.getLatestAlertDialog().window!!.decorView as ViewGroup
                 details.descendants.filterIsInstance<Button>().single { it.text == "Edit channel" }.performClick()
@@ -1509,7 +1542,7 @@ class LocalLibraryTest {
             assertSame(playing, model.screen.value)
             activity.onPictureInPictureModeChanged(false, activity.resources.configuration)
             controller.resume()
-            assertTrue(view.useController)
+            assertFalse(view.useController)
             assertTrue(header.isShown)
             assertSame(engine, view.player)
             controller.pause().stop()

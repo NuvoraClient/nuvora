@@ -22,6 +22,10 @@ import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.doOnDetach
+import androidx.core.view.doOnAttach
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -271,7 +275,8 @@ class MainActivity : ComponentActivity() {
         root.setOnApplyWindowInsetsListener { view, insets ->
             val bars = WindowInsetsCompat.toWindowInsetsCompat(insets, view)
                 .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            if (immersive) view.setPadding(0,0,0,0)
+            else view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
         setContentView(root)
@@ -300,7 +305,7 @@ class MainActivity : ComponentActivity() {
                 is Screen.Pairing, is Screen.Issuing -> model.hideCode()
                 is Screen.ConfirmPair, Screen.CheckingCode -> model.dismissReview()
                 is Screen.Importing -> model.cancelImport()
-                is Screen.Home -> if (model.standalone) model.exitLocal() else finish()
+                is Screen.Home -> if (model.cinemaBack?.invoke()!=true) { if (model.standalone) model.exitLocal() else finish() }
                 is Screen.Unified -> model.unifiedBack()
                 is Screen.Folders -> model.folderBack()
                 is Screen.Debrid -> model.debridBack()
@@ -366,6 +371,7 @@ class MainActivity : ComponentActivity() {
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
         handleChannelKey(event) || super.onKeyUp(keyCode, event)
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun handleChannelKey(event: KeyEvent): Boolean {
         if (isInPictureInPictureMode) return false
         val video = playback
@@ -385,6 +391,12 @@ class MainActivity : ComponentActivity() {
         }
         if (channelPad?.handle(event) == true) return true
         val guide = miniGuide
+        if (guide!=null && event.keyCode==KeyEvent.KEYCODE_DPAD_LEFT && !guide.isVisible &&
+            info?.isVisible!=true && (video?.view?.hasFocus()==true || currentFocus===broadcastTap) &&
+            (video?.view as? PlayerView)?.isControllerFullyVisible!=true) {
+            if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0) guide.show()
+            return true
+        }
         if (guide != null && event.keyCode == KeyEvent.KEYCODE_GUIDE) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 channelPad?.hide()
@@ -432,7 +444,16 @@ class MainActivity : ComponentActivity() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    private var broadcastTap:View?=null
+    private var immersive=false
     private fun render(state: Screen) {
+        broadcastTap=null
+        immersive=state is Screen.Playing && state.title?.kind!="radio"
+        WindowCompat.getInsetsController(window,root).apply {
+            systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (immersive) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
+        }
+        root.requestApplyInsets()
         release()
         screens.dismissDialog()
         root.removeAllViews()
@@ -509,6 +530,7 @@ class MainActivity : ComponentActivity() {
         })
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun player(state: Screen.Playing, design: Design): View = with(design) {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val status = text(getString(R.string.loading)).apply {
@@ -540,17 +562,94 @@ class MainActivity : ComponentActivity() {
                 if (wide) 0 else MATCH, if (wide) MATCH else 0, weight))
         }
         dock(viewport, if (wide) 1.4f else .65f)
-        val player = column().apply {
-            addView(header)
-            flex(area)
-            addView(status)
+        val broadcast=state.title?.kind in setOf("live","tv") && !state.timeshift
+        val player = FrameLayout(context).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            addView(area,MATCH,MATCH)
+            addView(status,FrameLayout.LayoutParams(WRAP,WRAP,Gravity.CENTER))
+            header.setBackgroundColor(design.background)
+            header.setPadding(dp(12),dp(8),dp(12),dp(8))
+            addView(header,FrameLayout.LayoutParams(MATCH,WRAP,Gravity.TOP))
             video.view.requestFocus()
+        }
+        var showBroadcast:()->Unit={}
+        if (broadcast) {
+            video.view.useController=false
+            val station=requireNotNull(state.title)
+            val label=text("●  LIVE   ·   "+station.title,16,true).apply {
+                setTextColor(accent)
+                maxLines=2
+            }
+            val pause=button("Pause") {
+                if(video.engine.playWhenReady) video.engine.pause() else video.engine.play()
+            }
+            val strip=row().apply { addView(pause); flex(label,gap=12) }
+            header.stack(strip,6)
+            val hide=Runnable {
+                header.isVisible=false
+                if(!isInPictureInPictureMode && player.hasFocus()) broadcastTap?.requestFocus()
+            }
+            fun reveal() {
+                header.removeCallbacks(hide)
+                header.isVisible=true
+                header.postDelayed(hide,4200)
+            }
+            val tap=View(context).apply {
+                isFocusable=true
+                contentDescription=station.title
+                setOnClickListener {
+                    if(header.isVisible && !tv) hide.run() else {
+                        reveal()
+                        if(tv) pause.requestFocus()
+                    }
+                }
+            }
+            broadcastTap=tap
+            showBroadcast={ reveal(); tap.requestFocus() }
+            viewport.addView(tap,MATCH,MATCH)
+            val update=lifecycleScope.launch {
+                while(true) {
+                    val guide=model.channelInfo(state) ?: station
+                    repeat(30) {
+                        val now=System.currentTimeMillis()/1000
+                        val current=guide.programmeAt(now)
+                        val next=guide.guide.firstOrNull { it.start>now }
+                        val playing=video.engine.playWhenReady
+                        pause.text=if(playing) "Pause" else "Play"
+                        val badge=when {
+                            !playing -> "Paused"
+                            video.engine.currentLiveOffset>30000L -> "Delayed"
+                            else -> "●  LIVE"
+                        }
+                        label.text=listOfNotNull(badge,current?.title ?: station.title,
+                            next?.let { "Next  "+it.title }).joinToString("   ·   ")
+                        delay(1000)
+                    }
+                }
+            }
+            player.doOnAttach { player.doOnDetach { header.removeCallbacks(hide); update.cancel() } }
+            val focus=android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _,_ ->
+                if(header.hasFocus() && !isInPictureInPictureMode) reveal()
+            }
+            player.doOnAttach {
+                player.viewTreeObserver.addOnGlobalFocusChangeListener(focus)
+                player.doOnDetach { player.viewTreeObserver.removeOnGlobalFocusChangeListener(focus) }
+            }
+            tap.post { tap.requestFocus() }
+            reveal()
+        } else {
+            if(state.timeshift) header.stack(text("Time shift",14,true))
+            video.view.controllerShowTimeoutMs=3200
+            video.view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener {
+                header.isVisible=it==View.VISIBLE
+            })
+            header.isVisible=video.view.isControllerFullyVisible
         }
         if (state.title?.kind != "live") return@with player
         pipChrome = { pip ->
             header.isVisible = !pip
-            video.view.useController = !pip
-            if (!pip) video.view.requestFocus()
+            video.view.useController = !pip && !broadcast
+            if (!pip) { if(broadcast) showBroadcast() else video.view.requestFocus() }
         }
         if (isInPictureInPictureMode) pipChrome?.invoke(true)
         fun picker(purpose: Int) {
@@ -618,9 +717,10 @@ class MainActivity : ComponentActivity() {
                 val blocked = if (docked) viewport else player
                 blocked.descendantFocusability = if (open) ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     else ViewGroup.FOCUS_AFTER_DESCENDANTS
-                video.view.useController = !open
+                video.view.useController = !open && !broadcast
                 if (!open) {
-                    if (previous?.requestFocus() != true) video.view.requestFocus()
+                    if(broadcast) showBroadcast()
+                    if (previous?.requestFocus()!=true && !broadcast) video.view.requestFocus()
                     previous = null
                 }
             }
@@ -640,8 +740,10 @@ class MainActivity : ComponentActivity() {
             miniGuide = guide
             channelPad = pad
             channelInfo = info
-            dock(guide, 1f)
-            dock(pad, 1f)
+            for(view in listOf(guide,pad)) {
+                view.setBackgroundColor(design.background)
+                addView(view,FrameLayout.LayoutParams(if(wide) dp(370) else MATCH,MATCH,Gravity.START))
+            }
             addView(info, MATCH, MATCH)
         }
     }

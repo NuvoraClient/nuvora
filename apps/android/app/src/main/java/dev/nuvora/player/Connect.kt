@@ -209,6 +209,10 @@ interface LibrarySource {
     fun programmeArtwork(media: Int, playlist: Int?, show: Programme): String?
     fun guideSettings(playlist: Int, media: Int, query: String = "", after: String? = null): GuideSettings
     fun saveGuideSettings(playlist: Int, media: Int, revision: Int, channel: String?, minutes: Int)
+    fun guidePlaylists(): List<LiveList> = playlists().filter { it.enabled && !it.radioOnly }.map { LiveList(it.id,it.name) }
+    fun sections(id: Int, kind: String, query: String, offset: Int): GroupChoices = throw UnsupportedOperationException()
+    fun chooseGroup(id: Int, revision: Int, kind: String, code: String?, enabled: Boolean): Int = throw UnsupportedOperationException()
+    fun shows(id: Int, query: String, offset: Int): List<ProviderShow> = emptyList()
     fun playlists(): List<Playlist>
     fun reorderPlaylists(expected: List<Int>, order: List<Int>)
     fun changePlaylist(previous: Playlist, name: String?, enabled: Boolean)
@@ -225,6 +229,7 @@ interface LibrarySource {
     fun hiddenEntries(before: Int? = null): GuidePage<HiddenEntry>
     fun hideChannel(media: Int, playlist: Int? = null, group: String? = null)
     fun restoreHidden(id: Int)
+    fun artwork(ids:List<Int>, playlist:Int?):Map<Int,String> = emptyMap()
     fun channelLogo(media: Int, playlist: Int?): ChannelLogo
     fun saveLogo(media: Int, playlist: Int?, logo: ChannelLogo)
     fun channelLabel(media: Int, playlist: Int?): ChannelLabel
@@ -472,13 +477,37 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             .put("channel", channel ?: JSONObject.NULL).put("minutes", minutes))
     }
 
+    override fun guidePlaylists(): List<LiveList> {
+        val rows = call("guide/playlists").getJSONArray("items")
+        return List(rows.length()) { rows.getJSONObject(it).run { LiveList(getInt("id"),getString("name")) } }
+    }
+
+    override fun sections(id: Int, kind: String, query: String, offset: Int): GroupChoices {
+        val data = call("playlists/$id/groups?kind=$kind&q=${encoded(query)}&offset=$offset")
+        val rows = data.getJSONArray("items")
+        return GroupChoices(data.getInt("revision"),data.getBoolean("all"),List(rows.length()) {
+            rows.getJSONObject(it).run { SourceGroup(getString("code"), getString("name"), getInt("entries"),getBoolean("enabled")) }
+        })
+    }
+
+    override fun chooseGroup(id: Int, revision: Int, kind: String, code: String?, enabled: Boolean): Int =
+        call("playlists/$id/groups","PUT",JSONObject().put("revision",revision).put("kind",kind)
+            .put("code",code).put("enabled",enabled)).getInt("revision")
+
+    override fun shows(id: Int, query: String, offset: Int): List<ProviderShow> {
+        val rows = call("playlists/$id/shows?kind=episode&q=${encoded(query)}&offset=$offset").getJSONArray("items")
+        return List(rows.length()) { rows.getJSONObject(it).run {
+            ProviderShow(id,getString("ref"),getString("title"),getString("code"),getString("category"),logoLink(optString("poster")))
+        } }
+    }
+
     override fun playlists(): List<Playlist> {
         val rows = JSONArray(exchange("playlists").body)
         return List(rows.length()) { index ->
             val item = rows.getJSONObject(index)
             Playlist(item.getInt("id"), item.getString("name"), item.getBoolean("enabled"),
                 item.getInt("revision"), item.getString("handle"), item.getInt("entries"),
-                radioOnly = item.optBoolean("radioOnly"))
+                radioOnly = item.optBoolean("radioOnly"),parts=item.optInt("parts",15),quick=item.optBoolean("quick"))
         }
     }
 
@@ -497,12 +526,14 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     override fun publish(target: PlaylistTarget, input: InputStream, report: (Int) -> Unit,
                          checkActive: () -> Unit): Published {
         val path = if (target.portal) "portal-uploads" else "playlist-uploads"
-        val staged = request(origin, path, "POST", null, session) { output ->
+        val staged = request(origin, if(target.parts==15) path else "$path?parts=${target.parts}", "POST", null, session) { output ->
             copyPlaylist(input, output, checkActive = checkActive)
         }.json
         checkActive()
         if (target.automatic && staged.getInt("skipped") != 0) throw InvalidPlaylist()
         val body = JSONObject().put("upload", staged.getString("upload"))
+        if (target.parts != 15 || target.previous?.parts?.let { it != 15 } == true) body.put("parts",target.parts)
+        if (target.append) body.put("append",true)
         val previous = target.previous
         val row = if (previous == null) call("playlists", "POST", body.put("name", target.name))
             else call("playlists/${previous.id}", "PUT", body.put("revision", previous.revision))
@@ -544,6 +575,17 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
 
     override fun restoreHidden(id: Int) {
         call("guide/hidden/$id", "DELETE")
+    }
+
+    override fun artwork(ids:List<Int>,playlist:Int?):Map<Int,String> {
+        val rows=call("media-artwork","POST",JSONObject().put("ids",JSONArray(ids)).put("playlist",playlist))
+            .getJSONArray("items")
+        return buildMap {
+            for(i in 0 until rows.length()) with(rows.getJSONObject(i)) {
+                val id=getInt("id")
+                if(id in ids) logoLink(getString("url"))?.let { put(id,it) }
+            }
+        }
     }
 
     override fun channelLogo(media: Int, playlist: Int?): ChannelLogo {

@@ -16,6 +16,23 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.extractor.metadata.Chapter
 
+internal fun streamCodec(mime:String?,codecs:String?):String? {
+    val tag=codecs?.substringBefore('.')?.lowercase()
+    return when {
+        mime=="video/dolby-vision" || tag in setOf("dvhe","dvh1","dvav","dva1","dav1") -> "Dolby Vision"
+        mime=="video/hevc" || tag in setOf("hvc1","hev1") -> "HEVC (H.265)"
+        mime=="video/avc" || tag in setOf("avc1","avc3") -> "AVC (H.264)"
+        mime=="video/av01" || tag=="av01" -> "AV1"
+        mime=="video/x-vnd.on2.vp9" || tag=="vp09" -> "VP9"
+        mime=="audio/eac3-joc" -> "Dolby Digital Plus (Atmos)"
+        mime=="audio/eac3" -> "Dolby Digital Plus"
+        mime=="audio/ac3" -> "Dolby Digital"
+        mime=="audio/true-hd" -> "Dolby TrueHD"
+        mime=="audio/mp4a-latm" -> "AAC"
+        else -> null
+    }
+}
+
 internal data class ChapterPoint(val position: Long, val title: String, val end: Long? = null)
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -58,7 +75,7 @@ internal fun Player.jumpTo(point: ChapterPoint): Boolean {
 
 // No URLs, metadata dumps, session IDs or exception messages in diagnostics.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal class PlaybackInfo : AnalyticsListener {
+internal class PlaybackInfo(private val broadcast:Boolean=false) : AnalyticsListener {
     private val began = SystemClock.elapsedRealtime()
     private var startupMs: Long? = null
     private var decoder: String? = null
@@ -106,6 +123,7 @@ internal class PlaybackInfo : AnalyticsListener {
         fun rate(value: Double?) = value?.let { getString(R.string.stats_mbps, it) } ?: missing
         fun codec(format: Format?): String {
             if (format == null) return missing
+            streamCodec(format.sampleMimeType,format.codecs)?.let { return it }
             val name = format.sampleMimeType?.substringAfter('/')?.takeIf { it.matches(codecName) }
             val description = format.codecs?.takeIf { it.matches(codecName) }
             return listOfNotNull(name, description).distinct().joinToString(" · ").ifEmpty { missing }
@@ -118,7 +136,10 @@ internal class PlaybackInfo : AnalyticsListener {
             player.isPlaying -> R.string.stats_playing
             else -> R.string.auto_paused
         }
-        val video = player.videoFormat
+        val video = player.videoFormat ?: player.currentTracks.groups.firstNotNullOfOrNull { group ->
+            if(group.type!=C.TRACK_TYPE_VIDEO) null else (0 until group.length)
+                .firstOrNull { group.isTrackSelected(it) }?.let { group.getTrackFormat(it) }
+        }
         // Passthrough may bypass the decoder and leave audioFormat unset.
         val audio = player.audioFormat ?: player.currentTracks.groups.firstNotNullOfOrNull { group ->
             if (group.type != C.TRACK_TYPE_AUDIO) null
@@ -128,7 +149,7 @@ internal class PlaybackInfo : AnalyticsListener {
         counters?.ensureUpdated()
         val time = DateUtils.formatElapsedTime(player.currentPosition.coerceAtLeast(0) / 1000)
         buildList {
-            add(R.string.stats_playback to getString(R.string.stats_progress,
+            add(R.string.stats_playback to if(broadcast) "Live · "+getString(state) else getString(R.string.stats_progress,
                 getString(state), time, player.playbackParameters.speed))
             add(R.string.stats_video to codec(video))
             if (video != null && video.width > 0 && video.height > 0) {

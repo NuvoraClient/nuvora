@@ -576,7 +576,8 @@ class ScreensTest {
             activity.setContentView(available)
             main.idle()
             capture(available, if (tv) "empty-tv" else "empty-phone")
-            available.button("Import M3U").performClick()
+            assertTrue(available.button("Playlists").isEnabled)
+            available.button("Settings").performClick()
             assertTrue(ShadowAlertDialog.getLatestAlertDialog().isShowing)
             screens.dismissDialog()
         }
@@ -639,6 +640,8 @@ class ScreensTest {
             val screen = Screen.Provider(lists, Choice(Catalog.LIVE, "Stalker / MAG"), categories, portal = true)
             val view = screens.provider(screen, Design(activity)) as ViewGroup
             activity.setContentView(view)
+            idle()
+            view.button("Browse individual categories").performClick()
             idle()
             val list = view.descendants.filterIsInstance<ListView>().single()
             list.performItemClick(list.getChildAt(0), 0, 0)
@@ -1450,7 +1453,7 @@ class ScreensTest {
                 menu.button("Playback statistics").performClick()
                 capture(root(), "stats-$layout")
                 assertTrue(root().descendants.filterIsInstance<TextView>().any {
-                    it.text == "Estimated bandwidth · Unavailable"
+                    it.text.toString() == "Estimated bandwidth\nUnavailable"
                 })
                 dialog.onBackPressedDispatcher.onBackPressed()
                 if (design.tv) assertTrue(root().button("Playback statistics").hasFocus())
@@ -1714,7 +1717,7 @@ class ScreensTest {
                 main.idle()
             }
             fun open() {
-                root.button(member.name).performClick()
+                root.button("Settings").performClick()
                 choose("Playback defaults")
             }
             open()

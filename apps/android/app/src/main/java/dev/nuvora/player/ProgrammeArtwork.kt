@@ -19,14 +19,15 @@ internal fun artworkLink(value: String?) = logoLink(value)?.takeIf { it.length <
 // Keep slow hosts off the library queue and bound work left behind by rapid dialog changes.
 private val artworkIO = Dispatchers.IO.limitedParallelism(2)
 
-internal suspend fun downloadArtwork(url: String): Bitmap = withContext(artworkIO) {
+internal suspend fun downloadArtwork(url: String): Bitmap = downloadArtwork(url,768)
+internal suspend fun downloadArtwork(url: String,side:Int): Bitmap = withContext(artworkIO) {
     val deadline = SystemClock.elapsedRealtime() + 12000
     providerRequest(url, {
         connectTimeout = 5000
         readTimeout = 5000
         setRequestProperty("Accept", "image/jpeg, image/png, image/webp")
     }) { stream ->
-        readImage(stream, 768) {
+        readImage(stream, side) {
             ensureActive()
             check(SystemClock.elapsedRealtime() < deadline)
         }

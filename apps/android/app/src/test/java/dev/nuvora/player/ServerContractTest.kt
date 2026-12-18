@@ -877,7 +877,38 @@ class ServerContractTest {
         assertTrue(await<Screen.Playlists>(model).rows.isEmpty())
     }
 
+    private fun checkWholePlaylist(api:LibrarySource, origin:String) {
+        val provider=Xtream(origin,"test user","sample+pass&key")
+        provider.test()
+        val target=PlaylistTarget("Coastal",parts=6)
+        provider.playlist(Choice(Catalog.LIVE,target.name,"all",target.parts),{}) {
+            api.publish(target,it,{}, {})
+        }
+        val row=api.playlists().single()
+        assertEquals(6,row.parts)
+        assertEquals(2,row.entries)
+        val movie=api.library(Filter("vod",playlist=row.id)).items.single()
+        assertEquals("https://images.invalid/westward.png",api.artwork(listOf(movie.id),row.id)[movie.id])
+        assertTrue(api.library(Filter("episode",playlist=row.id)).items.isEmpty())
+        val show=api.shows(row.id,"coast",0).single()
+        assertEquals("https://images.invalid/coast.jpg",show.poster)
+        assertEquals("On the coast (2021)",show.title)
+        provider.episodes(show,{}) { input ->
+            api.publish(PlaylistTarget(row.name,row,append=true),input,{}, {})
+        }
+        val episodes=api.library(Filter("episode",playlist=row.id)).items
+        assertEquals(2,episodes.size)
+        assertEquals(row.handle,api.playlists().single().handle)
+        val revision=api.chooseGroup(row.id,row.revision,"episode",show.code,false)
+        assertTrue(api.shows(row.id,"",0).isEmpty())
+        assertTrue(api.library(Filter("episode",playlist=row.id)).items.isEmpty())
+        val restored=api.chooseGroup(row.id,revision,"episode",null,true)
+        assertEquals(episodes,api.library(Filter("episode",playlist=row.id)).items)
+        api.changePlaylist(row.copy(revision=restored),null,false)
+    }
+
     private fun checkXtream(model: LibraryModel, origin: String, store: SessionStore) {
+        checkWholePlaylist(Connect(requireNotNull(store.restore())), origin)
         model.testProvider(Xtream(origin, "wrong", "wrong"))
         assertEquals(R.string.provider_denied, await<Screen.Playlists>(model).notice)
         model.testProvider(Xtream(origin, "expired", "wrong"))

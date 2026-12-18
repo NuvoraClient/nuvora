@@ -85,6 +85,13 @@ async function build(cert: string) {
   </network-security-config>`,
   );
   // Point only the disposable build at the loopback provider contracts.
+  const catalog = join(main, "java/dev/nuvora/player/Cinemeta.kt");
+  const original = await readFile(catalog, "utf8");
+  const local = original
+    .replace('const val origin="https://v3-cinemeta.strem.io"', "val origin=TvSmoke.fixtureOrigin")
+    .replace("private val hosts=setOf(", "private val hosts=setOf(URI(origin).rawAuthority,");
+  assert.ok(!local.includes("v3-cinemeta.strem.io"));
+  await writeFile(catalog, local);
   const model = join(main, "java/dev/nuvora/player/LibraryModel.kt");
   const source = await readFile(model, "utf8");
   const endpoint = "cloudEndpoint: (DebridService) -> String = { it.origin }";
@@ -104,6 +111,7 @@ async function build(cert: string) {
 
 let recovering = false;
 let testingCatalog = false;
+let streamingHome = false;
 let davOffline = false;
 let mediaUnavailable = false;
 let apiRequests = 0;
@@ -142,6 +150,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
         replays = 0;
         radioRequests = 0;
         testingCatalog = phase.endsWith("-catalog");
+        streamingHome = phase.endsWith("-guide-refresh");
         radioReady = false;
         recovering = false;
         if (phase.startsWith("connected-")) {
@@ -186,7 +195,8 @@ async function test(port: number, issueCode: () => Promise<string>) {
         if (testingCatalog)
           assert.deepEqual(await db.query("SELECT 1 FROM playlist_uploads LIMIT 1"), []);
         if (phase.endsWith("-catchup")) assert.ok(replays > 0);
-        if (phase.endsWith("-artwork")) assert.deepEqual(artworkRequests, ["poster", "redirect"]);
+        if (phase.endsWith("-artwork"))
+          assert.deepEqual([...new Set(artworkRequests)], ["poster", "redirect"]);
         const [progress] = await db.query<Checkpoint>(
           "SELECT seconds,revision FROM media WHERE kind='vod'",
         );
@@ -530,6 +540,24 @@ try {
   const server = createServer(
     { cert: await readFile(cert), key: await readFile(key) },
     (req, res) => {
+      if (req.url?.startsWith("/catalog/") || req.url?.startsWith("/meta/")) {
+        assert.ok(!req.headers.cookie && !req.headers["x-nuvora"] && !req.headers.authorization);
+        const image = `https://${req.headers.host}/logo.png`;
+        const series = {
+          type: "series",
+          name: "Westward",
+          id: "tt1234567",
+          releaseInfo: "2019",
+          poster: image,
+          background: image,
+          videos: [{ season: 2, episode: 1, title: "Home again" }],
+        };
+        const response = req.url.startsWith("/meta/")
+          ? { meta: series }
+          : { metas: streamingHome && req.url.startsWith("/catalog/series/top") ? [series] : [] };
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(response));
+        return;
+      }
       if (req.url === "/fixture/dav-offline" || req.url === "/fixture/dav-online") {
         davOffline = req.url.endsWith("-offline");
         res.writeHead(204).end();

@@ -39,7 +39,7 @@ private fun JsonReader.record(stationsOnly: Boolean = false): Map<String, String
                     result[nested] = nextString()
                 else skipValue()
             }
-            name == "stream_icon" && peek() == JsonToken.STRING ->
+            name in listOf("stream_icon","cover","movie_image") && peek() == JsonToken.STRING ->
                 logoLink(nextString())?.let { result[name] = it }
             (name == "tv_archive" || name == "radio" || name == "is_radio") && peek() == JsonToken.BOOLEAN ->
                 result[name] = if (nextBoolean()) "1" else "0"
@@ -54,7 +54,7 @@ private fun JsonReader.record(stationsOnly: Boolean = false): Map<String, String
 private val stationKeys = setOf("category_id", "stream_id", "stream_type", "radio", "is_radio")
 private val keys = stationKeys + setOf("category_name", "series_id", "name", "id",
     "episode_num", "title", "container_extension", "duration_secs", "epg_channel_id",
-    "tv_archive", "tv_archive_duration")
+    "tv_archive", "tv_archive_duration", "year","tmdb","tmdb_id")
 
 private fun String?.enabled() = this == "1" || equals("true", ignoreCase = true)
 
@@ -262,7 +262,91 @@ internal class Xtream(address: String, private val username: String, private val
         }
     }
 
+    val guideUrl get() = "$origin/xmltv.php?username=$user&password=$secret"
+
+    private fun categories(type: String, check: () -> Unit) =
+        request("&action=get_${type}_categories") { json ->
+            val names = mutableMapOf<String,String>()
+            for (record in json.records(check)) {
+                val key = record["category_id"] ?: continue
+                if (number.matches(key)) names[key] = label(record["category_name"].orEmpty()).replace('"','\'')
+                if (names.size > 10000) throw PlaylistTooLarge()
+            }
+            if (json.peek()!=JsonToken.END_DOCUMENT) throw InvalidPlaylist()
+            names
+        }
+
+    private fun writeCatalog(output: java.io.OutputStream, parts: Int, check: () -> Unit) {
+        for (type in listOf("live","vod","series")) {
+            if (type=="live" && parts and 9==0 || type=="vod" && parts and 2==0 || type=="series" && parts and 4==0) continue
+            val groups = categories(type,check)
+            val action = if (type=="series") "get_series" else "get_${type}_streams"
+            request("&action=$action") { json ->
+                for (item in json.records(check)) {
+                    val radio = type=="live" && item.isStation()
+                    if (type=="live" && !parts.includes(if (radio) "radio" else "live")) continue
+                    val key = item["category_id"]?.takeIf(number::matches) ?: "0"
+                    val group = groups[key].orEmpty().ifBlank { "Other" }
+                    val id = item[if (type=="series") "series_id" else "stream_id"]?.takeIf(number::matches) ?: throw InvalidPlaylist()
+                    val tmdb = (item["tmdb_id"] ?: item["tmdb"])?.takeIf(number::matches)
+                    val provider = when {
+                        type=="live" -> label(item["epg_channel_id"].orEmpty()).replace('"','\'').ifBlank { id }
+                        tmdb!=null -> "tmdb:$tmdb"
+                        else -> id
+                    }
+                    val name = label(item["name"].orEmpty()).ifBlank { "$type $id" }
+                    val year = item["year"]?.toIntOrNull()?.takeIf { it in 1880..2099 && !name.contains(it.toString()) }
+                    val title = if (type!="live" && year!=null) "$name ($year)" else name
+                    val tags = buildString {
+                        append(logoTag(item["stream_icon"] ?: item["cover"]))
+                        if (radio) append(" radio=\"true\"")
+                        connections?.let { append(" nuvora-connections=\"$it\"") }
+                        val days = item["tv_archive_duration"]?.toIntOrNull()
+                        if (type=="live" && !radio && item["tv_archive"]=="1" && days in 1..365 && zone!=null)
+                            append(" catchup=\"xc\" catchup-days=\"$days\" nuvora-zone=\"$zone\"")
+                    }
+                    val path = when (type) {
+                        "series" -> "nuvora-show:$id"
+                        "live" -> "$origin/live/$user/$secret/$id.$liveFormat"
+                        else -> {
+                            val ext = item["container_extension"]?.takeIf(extension::matches) ?: throw InvalidPlaylist()
+                            "$origin/movie/$user/$secret/$id.$ext"
+                        }
+                    }
+                    output.write("#EXTINF:-1 tvg-id=\"$provider\" nuvora-category=\"$key\" group-title=\"$group\"$tags,$title\n$path\n".toByteArray())
+                }
+                if (json.peek()!=JsonToken.END_DOCUMENT) throw InvalidPlaylist()
+            }
+        }
+    }
+
+    fun <T> episodes(show: ProviderShow, check: () -> Unit, consume: (InputStream) -> T): T {
+        require(number.matches(show.ref))
+        val series = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("$user/${show.ref}".toByteArray()).joinToString("") { "%02x".format(it) }
+        return request("&action=get_series_info&series_id=${show.ref}") { json ->
+            val entries = sequence {
+                for (season in json.seasons(check)) while(json.hasNext()) {
+                    check()
+                    val item = json.record()
+                    val episode = item["episode_num"]?.toIntOrNull()?.takeIf { it in 0..99999 } ?: continue
+                    val ext = item["container_extension"]?.takeIf(extension::matches) ?: throw InvalidPlaylist()
+                    val id = item["id"]?.takeIf(number::matches) ?: throw InvalidPlaylist()
+                    val key = show.code.removePrefix("i:")
+                    require(number.matches(key))
+                    val title = "${label(show.title)} S${season}E$episode ${label(item["title"].orEmpty())}"
+                    val group = label(show.category).replace('"','\'')
+                    val meta = "#EXTINF:-1 nuvora-category=\"$key\" series-id=\"$series\" season=\"$season\" episode=\"$episode\" group-title=\"$group\",$title"
+                    yield("$meta\n$origin/series/$user/$secret/$id.$ext\n".toByteArray())
+                }
+                if (json.peek()!=JsonToken.END_DOCUMENT) throw InvalidPlaylist()
+            }
+            consume(PlaylistStream(entries.iterator()))
+        }
+    }
+
     override fun <T> playlist(choice: Choice, check: () -> Unit, consume: (InputStream) -> T): T {
+        if (choice.id=="all") return pipeCatalog({ writeCatalog(it,choice.season,check) },consume)
         require(choice.importable && number.matches(choice.id))
         val radioOnly = choice.kind == Catalog.RADIO
         val live = choice.kind == Catalog.LIVE || radioOnly
@@ -335,4 +419,25 @@ internal class Xtream(address: String, private val username: String, private val
                     obj.getInt("season"))
         }
     }
+}
+
+// A bounded pipe lets a single atomic upload consume successive provider responses.
+// EOF is successful only after the writer finished every catalog.
+private fun <T> pipeCatalog(write: (java.io.OutputStream) -> Unit, consume: (InputStream) -> T): T {
+    val input = java.io.PipedInputStream(65536)
+    val output = java.io.PipedOutputStream(input)
+    val failure = java.util.concurrent.atomic.AtomicReference<Exception>()
+    val worker = kotlin.concurrent.thread(isDaemon=true,name="Nuvora playlist") {
+        try { write(output) } catch(e: Exception) { failure.set(e) }
+        finally { output.close() }
+    }
+    val stream = object : java.io.FilterInputStream(input) {
+        private fun checked(n: Int): Int {
+            if (n<0) failure.get()?.let { throw it }
+            return n
+        }
+        override fun read() = checked(super.read())
+        override fun read(b: ByteArray, off: Int, len: Int) = checked(super.read(b,off,len))
+    }
+    return try { stream.use(consume) } finally { worker.interrupt() }
 }

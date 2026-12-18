@@ -6,6 +6,11 @@ import android.graphics.Color
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.descendants
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import androidx.core.view.doOnAttach
+import androidx.core.view.doOnDetach
 import android.text.InputType
 import android.text.format.DateUtils
 import android.view.Gravity
@@ -290,6 +295,8 @@ internal class Screens(
             { providerLogin() }, { portalLogin() }, { model.editPlaylistOrder() }) { row ->
             val options = buildList {
                 if (row.linked) add(R.string.refresh)
+                if (!row.quick) add(R.string.manage_sections)
+                if (row.linked) add(R.string.edit_parts)
                 if (!row.radioOnly && row.guideRefresh != null) add(R.string.refresh_guide)
                 if (row.enabled) {
                     add(R.string.browse_titles)
@@ -309,6 +316,18 @@ internal class Screens(
             AlertDialog.Builder(context).setTitle(row.name)
                 .setItems(options.map(::string).toTypedArray()) { _, position ->
                     when (options[position]) {
+                        R.string.manage_sections -> groupEditor(design,row,model) { present() }
+                        R.string.edit_parts -> {
+                            val parts=ContentPicker(design,if(row.portal) 1 else row.parts)
+                            AlertDialog.Builder(context).setTitle("Import complete playlist")
+                                .setView(design.scroll(design.column().apply {
+                                    setPadding(design.dp(20),0,design.dp(20),0)
+                                    if (!row.portal) addView(parts.body)
+                                    addView(design.text("Refresh this source with all groups in the selected sections. Unchecked sections will be removed.",14))
+                                })).setPositiveButton(R.string.refresh) { _,_ ->
+                                    if (parts.mask!=0) model.changeParts(row,parts.mask)
+                                }.setNegativeButton(android.R.string.cancel,null).present()
+                        }
                         R.string.browse_titles -> model.openPlaylist(row)
                         R.string.tv_guide -> model.openGuide(row)
                         R.string.browse_provider -> model.testProvider(saved = row)
@@ -515,6 +534,7 @@ internal class Screens(
         val rename = remote == null
         val name = input(R.string.playlist_name, limit = 48).apply { setText(row?.name.orEmpty()) }
         val link = input(R.string.playlist_link, SECRET, 8192)
+        val parts = ContentPicker(ui,row?.parts ?: 15)
         val body = column().apply {
             setPadding(dp(20), dp(12), dp(20), dp(6))
             if (rename || row == null) stack(name, 0)
@@ -523,6 +543,7 @@ internal class Screens(
                 stack(text(string(R.string.url_notice), 14))
             }
             if (!rename) {
+                stack(parts.body)
                 if (row != null) stack(text(context.getString(R.string.replace_prompt, row.name), 14))
                 stack(text(destination(state), 14))
             }
@@ -549,7 +570,7 @@ internal class Screens(
                 } else null
             link.text.clear()
             dialog.dismiss()
-            val target = PlaylistTarget(label, row)
+            val target = PlaylistTarget(label, row,parts=parts.mask)
             when {
                 row != null && rename -> model.changePlaylist(row, label, row.enabled)
                 value != null -> model.publishPlaylist(target, value)
@@ -685,29 +706,75 @@ internal class Screens(
     fun servers(state: Screen.Servers, design: Design) = serverView(design, state, model) { present() }
 
     fun home(state: Screen.Home, design: Design) =
-        homeView(design, state, model, { titleActions(it, design) }, { importPlaylist(state.member, state.origin) }) {
+        homeView(design, state, model, { titleActions(it, design) }) {
             val member = state.member
             val options = buildList {
                 add(R.string.appearance)
                 add(R.string.track_defaults)
                 add(R.string.recordings)
+                if (state.member.canImport) add(R.string.playlists)
+                if (member.canImport) add(R.string.import_m3u)
                 add(R.string.media_servers)
                 add(R.string.addons)
                 add(R.string.debrid)
                 add(R.string.folders)
                 add(R.string.unified)
-                add(R.string.import_m3u)
+                add(R.string.metadata_settings)
+                if(state.origin!=null) add(R.string.devices)
                 if (state.origin == null) {
                     if (state.shelves.history.isNotEmpty()) add(R.string.clear_history)
                     add(R.string.exit_local)
                 } else add(R.string.logout)
             }
-            AlertDialog.Builder(context).setTitle(member.name)
-                .setItems(options.map(::string).toTypedArray()) { _, choice ->
+            val sections=mapOf(
+                R.string.appearance to "Interface and playback",
+                R.string.playlists to "Live TV and playlists",
+                R.string.media_servers to "Video sources",
+                R.string.unified to "Library and discovery",
+                R.string.devices to "Account",
+                R.string.clear_history to "On this device",
+                R.string.exit_local to "On this device"
+            )
+            val menu=object:BaseAdapter() {
+                override fun getCount()=options.size
+                override fun getItem(position:Int)=string(options[position])
+                override fun getItemId(position:Int)=options[position].toLong()
+                override fun getView(position:Int,convertView:View?,parent:ViewGroup):View=with(design) {
+                    val key=options[position]
+                    column().apply {
+                        setPadding(dp(20),0,dp(18),0)
+                        sections[key]?.takeUnless { position>0 && sections[options[position-1]]==it }?.let {
+                            stack(text(it,12,true).apply { setTextColor(accent) },6)
+                        }
+                        val label=text(getItem(position),16,true).apply {
+                            minHeight=dp(48)
+                            gravity=Gravity.CENTER_VERTICAL
+                            compoundDrawablePadding=dp(12)
+                            val glyph=when(key) {
+                                R.string.playlists,R.string.import_m3u -> R.drawable.ic_playlists
+                                R.string.devices -> R.drawable.ic_devices
+                                R.string.recordings -> R.drawable.ic_history
+                                R.string.track_defaults -> R.drawable.ic_play
+                                R.string.appearance -> R.drawable.ic_home
+                                R.string.exit_local,R.string.logout -> R.drawable.ic_account
+                                R.string.metadata_settings -> R.drawable.ic_discover
+                                else -> R.drawable.ic_library
+                            }
+                            setCompoundDrawablesRelative(icon(glyph,accent),null,null,null)
+                        }
+                        stack(label,0)
+                    }
+                }
+            }
+            AlertDialog.Builder(context).setTitle("Settings · "+member.name)
+                .setAdapter(menu) { _, choice ->
                     when (options[choice]) {
+                        R.string.playlists -> model.playlists()
+                        R.string.devices -> model.devices()
                         R.string.appearance -> chooseTheme(member, member.deviceTheme != null)
                         R.string.folders -> model.openFolders()
                         R.string.unified -> model.openUnified()
+                        R.string.metadata_settings -> model.metadataMenu()
                         R.string.debrid -> model.openDebrid()
                         R.string.addons -> model.openAddons()
                         R.string.media_servers -> model.mediaServers()
@@ -724,7 +791,16 @@ internal class Screens(
                         R.string.exit_local -> model.exitLocal()
                         R.string.logout -> confirmLogout()
                     }
-                }.setNegativeButton(android.R.string.cancel, null).present()
+                }.setNegativeButton(android.R.string.cancel, null).present().also { panel ->
+                    panel.listView.setBackgroundColor(design.background)
+                    panel.listView.dividerHeight=0
+                    panel.listView.selector=design.control(Color.TRANSPARENT)
+                    panel.listView.setDrawSelectorOnTop(true)
+                    if(design.wide) panel.window?.apply {
+                        setGravity(Gravity.START)
+                        setLayout(design.dp(378),MATCH)
+                    }
+                }
         }
 
     private fun confirmClearHistory() {
@@ -822,6 +898,18 @@ internal class Screens(
             cacheColorHint = Color.TRANSPARENT
             val titles = TitleAdapter(design, page.items, labels)
             adapter = titles
+            doOnAttach {
+                val scope=MainScope()
+                doOnDetach { scope.cancel() }
+                scope.launch {
+                    for ((id,url) in model.artwork(state,page.items,filter.playlist)) launch {
+                        runCatching { downloadArtwork(url,160) }.getOrNull()?.let { image ->
+                            titles.images[id]=image
+                            titles.notifyDataSetChanged()
+                        }
+                    }
+                }
+            }
             setOnItemClickListener { _, _, index, _ ->
                 model.selection = index
                 model.topRow = firstVisiblePosition
@@ -885,6 +973,7 @@ private class TitleAdapter(
     var items: List<Title>,
     private val categoriesText: Array<String>
 ) : BaseAdapter() {
+    val images=mutableMapOf<Int,android.graphics.Bitmap>()
     override fun getCount() = items.size
     override fun getItem(position: Int) = items[position]
     override fun getItemId(position: Int) = items[position].id.toLong()
@@ -903,7 +992,13 @@ private class TitleAdapter(
         (row.getChildAt(0) as TextView).apply {
             text = if (item.favorite) "★  ${item.title}" else item.title
             compoundDrawablePadding = design.dp(8)
-            setCompoundDrawablesRelative(item.logo?.let { design.logoDrawable(it, 20) }, null, null, null)
+            val image=item.logo ?: images[item.id]
+            val drawable=image?.toDrawable(context.resources)?.apply {
+                val width=design.dp(if(item.canResume) 34 else 42)
+                val height=(width.toFloat()*image.height/image.width).toInt().coerceIn(1,design.dp(56))
+                setBounds(0,0,width,height)
+            }
+            setCompoundDrawablesRelative(drawable,null,null,null)
         }
         (row.getChildAt(1) as TextView).text = listOfNotNull(
             categoriesText.getOrNull(categories.indexOf(item.kind)),
