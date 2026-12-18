@@ -516,6 +516,10 @@ Both phases of `npm run test:tv -- series` passed on the Android 11 Shield using
 
 Physical phone, tablet and remote input, two physical playback devices, production providers and other chapter formats remain unverified. For follow-up checks use the [device checklist](docs/platforms.md#android-tv-hardware-test).
 
+## Goal 3 · Provider connection limits
+
+Server migration 27 checks imported connection limits across active reservations under the existing account lock. All 66 repository tests and 50 checks against disposable PostgreSQL 18.7 passed. The new test covers two sessions, another origin, replacement and release.
+
 ## Resume here
 
 The next development task falls under [Goal 3 · Advanced live TV](docs/goals.md#goal-3--advanced-live-tv). The [goal index](docs/goals.md) includes commands for starting or resuming any of the 14 goals.

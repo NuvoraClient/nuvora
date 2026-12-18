@@ -203,4 +203,7 @@ ALTER TABLE guide_stage ADD COLUMN artwork text;`,
   `ALTER TABLE media ADD COLUMN completed boolean NOT NULL DEFAULT false;
     ALTER TABLE playlist_items ADD COLUMN series text, ADD COLUMN season integer, ADD COLUMN episode integer;
     CREATE INDEX episode_sequence ON playlist_items(series,season,episode,media) WHERE series IS NOT NULL;`,
+  `ALTER TABLE playlist_items ADD COLUMN connections integer CHECK(connections BETWEEN 1 AND 999999);
+    ALTER TABLE playbacks ADD COLUMN provider_key text, ADD COLUMN connections integer;
+    CREATE INDEX playback_provider ON playbacks(provider_key);`,
 ];

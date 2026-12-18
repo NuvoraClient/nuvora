@@ -278,6 +278,34 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
       ]);
     },
   );
+  await t.test("provider capacity spans sessions and survives a playlist replacement", async () => {
+    const data =
+      '#EXTINF:-1 nuvora-connections="1",A\nhttps://pair.invalid/a\n#EXTINF:-1,B\nhttps://pair.invalid/b\nhttps://other.invalid/c';
+    const stage = async (text: string) =>
+      (await api("POST", "playlist-uploads", 200, client, text)).json().upload;
+    const id = (
+      await api("POST", "playlists", 200, client, { name: "Provider", upload: await stage(data) })
+    ).json().id;
+    const [a, b, c] = (await api("GET", `library?playlist=${id}`, 200, client)).json().items;
+    const play = (item: { id: number }, cookie: string, expected = 201) =>
+      api("POST", `media/${item.id}/playback`, expected, cookie);
+    const first = (await play(a, client)).json();
+    assert.equal(first.connections, 1);
+    await api("PUT", `playlists/${id}`, 200, client, {
+      revision: 1,
+      upload: await stage(data.replace('"1"', '"2"')),
+    });
+    assert.doesNotMatch((await play(b, second, 409)).body, /pair.invalid/);
+    const other = (await play(c, second)).json();
+    await api("DELETE", `playback/${other.playbackId}`, 204, second);
+    await api("DELETE", `playback/${first.playbackId}`, 204, client);
+    const one = (await play(b, second)).json();
+    const two = (await play(a, client)).json();
+    await play(b, second, 409);
+    await api("DELETE", `playback/${one.playbackId}`, 204, second);
+    await api("DELETE", `playback/${two.playbackId}`, 204, client);
+    await api("DELETE", `playlists/${id}`, 200, client, { revision: 2 });
+  });
   await t.test(
     "episode handoffs recheck order and watched state shares progress revisions across devices",
     async () => {

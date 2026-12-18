@@ -10,6 +10,7 @@ export interface Source {
   series?: string;
   season?: number;
   episode?: number;
+  connections?: number;
   archiveDays?: number;
   archiveZone?: string;
   url: string;

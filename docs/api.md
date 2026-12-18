@@ -25,6 +25,8 @@ To switch, release the existing reservation and send the neighbor's title and pl
 
 ## Connected playback
 
+Migration 27 adds an optional positive `connections` field to successful playback starts. Each player needs its own reservation. The server checks both the member limit and the [provider limit](providers.md#provider-connections) before granting a slot. Either limit can cause HTTP 409. Stop the affected start and leave existing players alone. A denied renewal must stop playback.
+
 - `POST /media/{id}/playback` with no body reserves one slot and returns 201 with `playbackId`, private `url`, `seconds` and `revision`. For a portal channel the response replaces `url` with an opaque `portal` reference and current playlist `handle`. Resolve the channel on its registered Android device and release the slot if resolution fails. Only the importing account can start playback. A full account returns 409. Each player needs a separate start, including tabs sharing the same session.
 - After live playback first starts, send `POST /playback/{playbackId}/started` without a body. The server derives the channel from the active reservation. A successful report or repeat returns 204. A missing, foreign, expired or non-live reservation returns 404. Reserving or renewing a slot never records a visit.
 - Read `GET /library?kind=liveHistory` for up to 50 distinct visible channels, newest first. Pass the returned `next` as `after` for older visits. Search and playlist filters apply. The Home `liveHistory` row uses the same order with a ten-channel limit.

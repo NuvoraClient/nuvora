@@ -138,6 +138,7 @@ export async function* parsePlaylist(
       invalid = false;
       continue;
     }
+    const connections = info?.attributes.get("nuvora-connections") ?? "";
     const classified = classify(
       url.pathname,
       info?.attributes.get("radio") === "true",
@@ -156,6 +157,7 @@ export async function* parsePlaylist(
       kind,
       providerId: info?.attributes.get("tvg-id")?.slice(0, 256).toWellFormed() ?? "",
       ...(kind === "live" ? { ...artwork, ...archive(url, info?.attributes) } : {}),
+      ...(/^[1-9]\d{0,5}$/.test(connections) ? { connections: Number(connections) } : {}),
       ...order,
       url: url.href,
     };

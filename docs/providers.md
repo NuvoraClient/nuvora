@@ -6,6 +6,14 @@ The M3U adapter reads a UTF-8 byte stream and yields individual source records. 
 
 Only import authorized lists. Direct playback may expose tokens to the device and local process list. Do not include real addresses in diagnostics. Provider URL changes currently create a new library entry.
 
+## Provider connections
+
+Set `nuvora-connections="2"` on each authorized extended M3U `#EXTINF` entry for a two-stream subscription. Supply the actual positive decimal limit (up to six digits). Missing, zero and malformed values give no declared capacity. The limit cannot raise an administrator’s playback limit.
+
+Nuvora Server groups direct streams by URL origin within an account. It uses the smallest declared limit among enabled copies of the requested stream and existing active reservations on that origin. Playback, including replay, counts across sessions. A reservation keeps its limit through a playlist replacement. Portal references share one slot per account. Different subscriptions at a shared origin can therefore be restricted together.
+
+Nuvora cannot count other applications, unrelated accounts, aliases of a provider host or independent standalone installations. The provider remains authoritative. Never declare a higher limit than the subscription permits.
+
 ## Live channel artwork
 
 The Android importers recognize `tvg-logo` on live M3U entries, `stream_icon` on live Xtream entries and `logo` on portal channels. Use direct, absolute HTTPS image URLs without embedded user information or fragments. Relative paths and images requiring provider cookies, custom headers or redirects are unsupported. A missing image leaves the channel usable. See [channel logos](../README.md#set-a-channel-logo).

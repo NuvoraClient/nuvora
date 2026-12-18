@@ -173,8 +173,12 @@ export function registerPlayback(
         seconds: number;
         revision: number;
         completed: boolean;
+        connections: number | null;
       }>(
-        "SELECT address,seconds,revision,completed FROM media WHERE id=$1 AND owner=$2 AND visible",
+        `SELECT address,seconds,revision,completed,
+         (SELECT min(i.connections) FROM playlist_items i JOIN playlists l ON l.id=i.playlist
+          WHERE i.media=m.id AND l.enabled) AS connections
+         FROM media m WHERE id=$1 AND owner=$2 AND visible`,
         [itemId(req), user.id],
       );
       if (!media) throw new Failure(404, "Media not found");
@@ -190,12 +194,29 @@ export function registerPlayback(
         if (!count || count.total >= account.playback_limit)
           throw new Failure(409, "Playback limit reached. Pause another player and try again.");
       }
+      // Count all sessions and media types, including replay. Keep the scope on
+      // the reservation even if its playlist is refreshed during playback.
+      const address = open(media.address);
+      const portal = portalReference.test(address);
+      const provider = digest(
+        JSON.stringify([user.id, portal ? "portal" : new URL(address).origin]),
+      );
+      const connections = portal ? 1 : media.connections;
+      const [usage] = await q<{ total: number; cap: number | null }>(
+        `SELECT count(*)::int AS total, min(p.connections) AS cap
+         FROM playbacks p JOIN sessions s ON p.device=s.id
+         WHERE s.account=$1 AND s.expires>statement_timestamp() AND p.expires>statement_timestamp()
+         AND p.provider_key=$2`,
+        [user.id, provider],
+      );
+      if (!usage || usage.total >= Math.min(connections ?? Infinity, usage.cap ?? Infinity))
+        throw new Failure(409, "Provider connection limit reached");
       const [lease] = await q<{ id: number }>(
-        `INSERT INTO playbacks(device,expires,media) VALUES($1,${deadline},$2) RETURNING id`,
-        [device.id, replay ? null : itemId(req)],
+        `INSERT INTO playbacks(device,expires,media,provider_key,connections)
+         VALUES($1,${deadline},$2,$3,$4) RETURNING id`,
+        [device.id, replay ? null : itemId(req), provider, connections],
       );
       if (!lease) throw Error("Missing playback reservation");
-      const address = open(media.address);
       if (zone) return { playbackId: lease.id, liveUrl: address, zone };
       let source: { url: string } | { portal: string; handle: string } = { url: address };
       if (portalReference.test(address)) {
@@ -210,6 +231,7 @@ export function registerPlayback(
       return {
         playbackId: lease.id,
         ...source,
+        ...(connections ? { connections } : {}),
         seconds: media.seconds,
         revision: media.revision,
         watched: media.completed,
