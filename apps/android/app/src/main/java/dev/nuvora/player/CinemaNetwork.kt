@@ -13,7 +13,24 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val p
         private val bitmaps=object: LruCache<String,Bitmap>(16*1024*1024) {
             override fun sizeOf(key:String,value:Bitmap)=value.byteCount
         }
-        fun clear()=bitmaps.evictAll()
+        private data class Cached<T>(val value:T, val expires:Long)
+        private val pages=LruCache<String,Cached<CatalogPage>>(24)
+        private val details=LruCache<String,Cached<Film>>(32)
+        fun clear() {
+            pages.evictAll()
+            details.evictAll()
+            bitmaps.evictAll()
+        }
+        private suspend fun <T> cached(cache:LruCache<String,Cached<T>>, key:String, fetch:suspend ()->T):T {
+            val now=android.os.SystemClock.elapsedRealtime()
+            cache.get(key)?.takeIf { it.expires>now }?.let { return it.value }
+            return withContext(workers) {
+                val value=fetch()
+                ensureActive()
+                cache.put(key,Cached(value,now+15*60*1000L))
+                value
+            }
+        }
     }
     private fun permitted(address:String) {
         require(policy.permits(Cinemeta.origin) && policy.rules[addonOrigin(address)]!="blocked")
@@ -66,22 +83,34 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val p
     data class CatalogPage(val films:List<Film>,val more:Boolean)
 
     suspend fun page(series:Boolean,query:String="",genre:String="",year:Int?=null,offset:Int=0):CatalogPage {
-        val rows=json(Cinemeta.page(series,query,genre,year,offset)).getJSONArray("metas")
-        val films=(0 until minOf(rows.length(),50)).mapNotNull { rows.optJSONObject(it)?.let(Cinemeta::parse) }
-            .filter { it.series==series }.distinctBy { it.id }
-        return CatalogPage(films,rows.length()>=50)
+        val url=Cinemeta.page(series,query,genre,year,offset)
+        permitted(url)
+        return cached(pages,index.scope+url) {
+            val rows=json(url).getJSONArray("metas")
+            val films=(0 until minOf(rows.length(),50)).mapNotNull { rows.optJSONObject(it)?.let(Cinemeta::parse) }
+                .filter { it.series==series }.distinctBy { it.id }
+            CatalogPage(films,rows.length()>=50)
+        }
     }
     suspend fun titles(series:Boolean,year:Int?=null)=page(series,year=year).films
 
-    suspend fun details(item:Film)=requireNotNull(Cinemeta.parse(json(Cinemeta.details(item)).getJSONObject("meta")))
-        .also { require(it.id==item.id && it.type==item.type) }
+    suspend fun details(item:Film):Film {
+        val url=Cinemeta.details(item)
+        permitted(url)
+        return cached(details,index.scope+url) {
+            requireNotNull(Cinemeta.parse(json(url).getJSONObject("meta")))
+                .also { require(it.id==item.id && it.type==item.type) }
+        }
+    }
 
-    suspend fun image(address:String,side:Int):Bitmap?=withContext(workers) {
-        if (Cinemeta.art(address).isBlank()) return@withContext null
+    suspend fun image(address:String,side:Int):Bitmap? {
+        if (Cinemeta.art(address).isBlank()) return null
         permitted(address)
         val key=positionDigest(index.scope,address,side.toString())
-        bitmaps.get(key) ?: readImage(bytes(address,true,2*1024*1024).inputStream(),side) {
-            ensureActive()
-        }.also { bitmaps.put(key,it) }
+        return bitmaps.get(key) ?: withContext(workers) {
+            bitmaps.get(key) ?: readImage(bytes(address,true,2*1024*1024).inputStream(),side) {
+                ensureActive()
+            }.also { bitmaps.put(key,it) }
+        }
     }
 }

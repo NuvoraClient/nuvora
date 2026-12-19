@@ -283,10 +283,11 @@ internal class Playback(
             model.serverReport(state, event, engine.currentPosition, engine.duration)
         } else if (state.replay != null) state.replayPosition = engine.currentPosition
         else if (state.title == null) model.localPosition = engine.currentPosition
-        else if (state.title.canResume) model.checkpoint(engine.currentPosition)
+        else if (state.title.canResume) model.checkpoint(engine.currentPosition, duration = engine.duration)
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        watchBuffer()
         if (!playWhenReady) {
             reconnecting = false
             view.removeCallbacks(reconnect)
@@ -304,7 +305,7 @@ internal class Playback(
             reservation?.closed == true && model.screen.value === state) {
             val remote = state.stream.external
             if (remote != null) remote.position = newPosition.positionMs
-            else model.checkpoint(newPosition.positionMs)
+            else model.checkpoint(newPosition.positionMs, duration = engine.duration)
         }
     }
 

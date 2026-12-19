@@ -104,7 +104,8 @@ internal class Addon(val address: String, val raw: JSONObject) {
 internal class AddonItem(val id: String, val type: String, val name: String,
     val description: String?, val year: String?, val videos: List<AddonVideo>)
 internal class AddonVideo(val id: String, val name: String, val inline: List<AddonLink> = emptyList())
-internal class AddonLink(val source: Addon, val url: String, val name: String, val captions: List<AddonLink>) {
+internal class AddonLink(val source: Addon, val url: String, val name: String, val captions: List<AddonLink>,
+                         val detail: String? = null) {
     val origin = addonOrigin(url)
 }
 internal class AddonPage(val rows: List<AddonItem>, val count: Int)
@@ -127,7 +128,11 @@ private fun JSONObject.links(source: Addon, captions: Boolean): List<AddonLink> 
             require(link.optJSONObject("behaviorHints")?.has("proxyHeaders") != true)
             link.optional("name") ?: link.optional("title") ?: link.optional("description") ?: source.name
         }
-        AddonLink(source, url, name, if (captions) emptyList() else runCatching { link.links(source, true).take(32) }.getOrDefault(emptyList()))
+        val description = if (captions) null else listOfNotNull(link.optional("title",512),
+            link.optional("description",512), link.optJSONObject("behaviorHints")?.optional("filename"))
+            .firstOrNull { it != name && !it.contains("://") && !it.contains("?") }
+        AddonLink(source, url, name, if (captions) emptyList() else
+            runCatching { link.links(source, true).take(32) }.getOrDefault(emptyList()), description)
     }.distinctBy { it.url }.take(100)
 }
 

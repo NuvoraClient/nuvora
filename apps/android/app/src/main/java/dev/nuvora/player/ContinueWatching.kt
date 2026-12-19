@@ -13,7 +13,8 @@ internal data class CatalogPlay(val film:Film,val episode:Installment?) {
 }
 
 // The underlying source remains authoritative for playback, permission and seek position.
-internal data class ContinueItem(val play:CatalogPlay,val seconds:Long,val media:Int=0) {
+internal data class ContinueItem(val play:CatalogPlay,val seconds:Long,val media:Int=0,val duration:Long=0) {
+    val fraction get()=if(duration>0) (seconds.toFloat()/duration).coerceIn(0f,1f) else null
     val elapsed get()=DateUtils.formatElapsedTime(seconds)
     val action get()=play.episode?.let { "Resume S${it.season}E${it.number} · $elapsed" } ?: "Resume · $elapsed"
     fun encode():ByteArray {
@@ -22,7 +23,7 @@ internal data class ContinueItem(val play:CatalogPlay,val seconds:Long,val media
         return JSONObject().put("id",film.id).put("title",film.title).put("year",film.year).put("tmdb",film.tmdb)
             .put("poster",film.poster).put("art",film.background).put("description",film.description)
             .put("video",ep?.id).put("season",ep?.season).put("episode",ep?.number).put("name",ep?.title)
-            .put("image",ep?.image).put("tvdb",ep?.tvdb).put("seconds",seconds).put("media",media)
+            .put("image",ep?.image).put("tvdb",ep?.tvdb).put("seconds",seconds).put("media",media).put("duration",duration)
             .toString().toByteArray()
     }
     companion object {
@@ -32,7 +33,7 @@ internal data class ContinueItem(val play:CatalogPlay,val seconds:Long,val media
                 getString("name"),optString("image"),"","",number("tvdb")) else null
             val film=Film(getString("id"),getString("title"),episode!=null,number("year"),number("tmdb"),
                 optString("poster"),optString("art"),optString("description"))
-            ContinueItem(CatalogPlay(film,episode),getLong("seconds"),optInt("media"))
+            ContinueItem(CatalogPlay(film,episode),getLong("seconds"),optInt("media"),optLong("duration"))
         }
     }
 }

@@ -30,6 +30,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     private var jobs=MainScope()
     private lateinit var cinema:Cinema
     private var spotlight:Job?=null
+    private var refreshList:(()->Unit)?=null
     private var resume=emptyList<ContinueItem>()
     private val route get()=model.cinemaRoute
     private val year=java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
@@ -81,6 +82,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         if(!::cinema.isInitialized) return
         jobs.cancel()
         jobs=MainScope()
+        refreshList=null
         episodesTarget=null
         gridBox.removeAllViews()
         gridBox.isVisible=false
@@ -194,7 +196,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             }
         }
         if(tv && !detail) primary.nextFocusLeftId=homeId
-        val save=button("+ List") {
+        val save=button(context.getString(R.string.save_short)) {
             val card=current.card()
             load(box) {
                 val enabled=withContext(Dispatchers.IO) {
@@ -203,6 +205,9 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                     store.set(card,WATCHLIST,value)
                     value
                 }
+                refreshList?.invoke()
+                android.widget.Toast.makeText(context,if(enabled) "Saved to My list on Home" else "Removed from My list",
+                    android.widget.Toast.LENGTH_SHORT).show()
                 if(current.card()==card) (primary.parent as LinearLayout).getChildAt(1).let {
                     (it as Button).setText(if(enabled) R.string.saved_short else R.string.save_short)
                 }
@@ -219,8 +224,6 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             stack(row().apply {
                 addView(primary)
                 addView(save,LinearLayout.LayoutParams(WRAP,WRAP).apply { marginStart=dp(8) })
-                if(!detail) addView(button("Info") { show(route.copy(film=current)) },
-                    LinearLayout.LayoutParams(WRAP,WRAP).apply { marginStart=dp(8) })
             },9)
         }
         box.stack(FrameLayout(context).apply {
@@ -335,6 +338,16 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 setImageDrawable(icon(if(legacy?.kind=="episode") R.drawable.ic_episode else R.drawable.ic_movie,secondary))
                 scaleType=ImageView.ScaleType.CENTER
             }
+            val fill=View(context).apply { setBackgroundColor(accent) }
+            val meter=FrameLayout(context).apply {
+                setBackgroundColor(0x55ffffff)
+                addView(fill,0,MATCH)
+            }
+            fun progress(fraction:Float?) {
+                meter.isVisible=fraction!=null
+                if(fraction!=null) fill.layoutParams=FrameLayout.LayoutParams((width*fraction.coerceIn(0f,1f)).toInt(),MATCH)
+            }
+            progress(legacy?.duration?.takeIf { it>0 }?.let { legacy.seconds.toFloat()/it })
             val label=text(legacy?.title.orEmpty(),14,true)
             val sub=text(legacy?.let { android.text.format.DateUtils.formatElapsedTime(it.seconds.toLong()) }.orEmpty(),12)
             val tile=column().apply {
@@ -343,6 +356,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 foreground=control(Color.TRANSPARENT)
                 clipToOutline=true
                 addView(art,MATCH,width*9/16)
+                addView(meter,MATCH,dp(4))
                 for(caption in listOf(label,sub)) stack(caption.apply {
                     maxLines=1
                     ellipsize=TextUtils.TruncateAt.END
@@ -356,7 +370,9 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 val key="resume-"+film.id
                 label.text=film.title
                 sub.text=listOfNotNull(episode?.let { "S${it.season}E${it.number} · ${it.title}" },value.elapsed).joinToString("   ·   ")
-                tile.contentDescription=value.play.label+" · "+value.elapsed
+                progress(value.fraction)
+                tile.contentDescription=value.play.label+" · "+value.elapsed+
+                    (value.fraction?.let { " · ${(it*100).toInt()}% watched" } ?: "")
                 tile.setOnClickListener { show(route.copy(film=film,focus=key,season=episode?.season)) }
                 tile.setOnFocusChangeListener { _,focused ->
                     if(focused) { model.cinemaRoute=route.copy(focus=key); select(film) }
@@ -409,19 +425,27 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 box.stack(button("Catalog unavailable · Retry") { go("Home") })
             }
         }
-        load(slots[0]) {
-            suspend fun saved(offset:Int):CinemaNetwork.CatalogPage {
-                val cards=withContext(Dispatchers.IO) { cinema.index.discover.picks(WATCHLIST,offset) }
-                val list=cards.take(12).filter { it.match.matches(Regex("tt[0-9]{7,10}")) &&
-                    it.kind in setOf(VideoKind.MOVIE,VideoKind.SHOW) }.map {
-                    val seed=Film(it.match,it.title,it.kind==VideoKind.SHOW,it.year)
-                    runCatching { cinema.net.details(seed) }.getOrDefault(seed)
+        var listing:Job?=null
+        fun reload() {
+            listing?.cancel()
+            listing=load(slots[0]) {
+                suspend fun saved(offset:Int):CinemaNetwork.CatalogPage {
+                    val cards=withContext(Dispatchers.IO) { cinema.index.discover.picks(WATCHLIST,offset) }
+                    val list=cards.take(12).filter { it.match.matches(Regex("tt[0-9]{7,10}")) &&
+                        it.kind in setOf(VideoKind.MOVIE,VideoKind.SHOW) }.map {
+                        val seed=Film(it.match,it.title,it.kind==VideoKind.SHOW,it.year)
+                        runCatching { cinema.net.details(seed) }.getOrDefault(seed)
+                    }
+                    currentCoroutineContext().ensureActive()
+                    return CinemaNetwork.CatalogPage(list,cards.size>12)
                 }
-                currentCoroutineContext().ensureActive()
-                return CinemaNetwork.CatalogPage(list,cards.size>12)
+                val page=saved(0)
+                slots[0].removeAllViews()
+                shelf(0,"My list",page,12,::saved)
             }
-            shelf(0,"My list",saved(0),12,::saved)
         }
+        refreshList=::reload
+        reload()
     }
 
     private fun choices(title:String,options:List<String>,pick:(String)->Unit) {
@@ -645,81 +669,23 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     }
 
     private fun watch(film:Film,ep:Installment?):Unit=with(d) {
-        val list=column()
-        val message=text("Checking sources…",16,true)
-        val options=column()
-        val checks=column()
-        val groups=mutableMapOf<Origin,LinearLayout>()
-        val waiting=skeleton(lines=true)
-        list.setPadding(dp(22),dp(16),dp(22),dp(8))
-        list.stack(text(ep?.title ?: film.title,21,true).apply { maxLines=2; ellipsize=TextUtils.TruncateAt.END },0)
-        list.stack(message.apply { setTextColor(accent) },2)
-        list.stack(options,0)
-        list.stack(checks,4)
-        checks.stack(waiting)
-        val dialog=AlertDialog.Builder(context).setView(scroll(list))
-            .setNegativeButton(android.R.string.cancel,null).show()
-        dialog.window?.apply {
-            setBackgroundDrawable(GradientDrawable().apply {
-                setColor(d.background)
-                cornerRadius=dp(18).toFloat()
-            })
-            setLayout(minOf(dp(540),context.resources.displayMetrics.widthPixels-dp(32)),WRAP)
-        }
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(accent)
-        val labels=linkedMapOf<WatchStep,TextView>()
-        val pending=mutableSetOf<WatchStep>()
-        var shown=0
-        var finished=false
-        fun finish(partial:Boolean) {
-            if(finished) return
-            finished=true
-            checks.removeView(waiting)
-            for(step in pending) labels[step]?.text=context.getString(R.string.source_status,step.label,context.getString(R.string.source_expired))
-            message.text=when {
-                partial -> "Some sources couldn’t be checked"
-                shown==0 -> "Unavailable in your sources"
-                else -> context.getString(R.string.watch_select)
-            }
-            if(partial) list.stack(button("Retry") { dialog.dismiss(); watch(film,ep) })
-        }
+        val picker=SourcePicker(d,ep?.title ?: film.title) { watch(film,ep) }
+        val dialog=picker.dialog
         // Keep the UI deadline independent from blocking provider sockets.
         val job=jobs.launch {
             val request=launch(Dispatchers.IO) {
                 val result=try {
                     cinema.watch(film,ep,status={ step,state ->
-                        withContext(Dispatchers.Main) {
-                            checks.removeView(waiting)
-                            val label=labels.getOrPut(step) { text("",14).also { checks.stack(it,2) } }
-                            label.text=context.getString(R.string.source_status,step.label,state)
-                            val busy=state=="Checking…"
-                            if(busy) pending.add(step) else pending.remove(step)
-                            label.setTextColor(if(busy) textColor else secondary)
-                        }
+                        withContext(Dispatchers.Main) { picker.status(step,state) }
                     }) { choices ->
-                        withContext(Dispatchers.Main) {
-                            for (choice in choices.drop(shown)) {
-                                val first=shown++==0
-                                val group=groups.getOrPut(choice.source) {
-                                    column().also {
-                                        it.stack(text(choice.source.display,14,true).apply { setTextColor(accent) },2)
-                                        options.stack(it,6)
-                                    }
-                                }
-                                group.stack(button(choice.label,first) { dialog.dismiss(); choice.play() }.apply {
-                                    gravity=Gravity.CENTER_VERTICAL or Gravity.START
-                                    if(first && tv) post { requestFocus() }
-                                })
-                            }
-                            message.setText(R.string.watch_select)
-                        }
+                        withContext(Dispatchers.Main) { picker.show(choices) }
                     }
                 } catch (_:Exception) { ensureActive(); WatchResult(emptyList(),true) }
-                withContext(Dispatchers.Main) { finish(result.partial) }
+                withContext(Dispatchers.Main) { picker.finish(result.partial) }
             }
             if(withTimeoutOrNull(15000) { request.join(); true }==null) {
                 request.cancel()
-                finish(true)
+                picker.finish(true)
             }
         }
         dialog.setOnDismissListener { job.cancel() }

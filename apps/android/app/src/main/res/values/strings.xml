@@ -656,12 +656,11 @@
     <string name="edit_parts">Import complete playlist / edit content</string>
     <string name="series">Series</string>
     <string name="settings">Settings</string>
-    <string name="save_short">+ List</string>
-    <string name="saved_short">✓ Saved</string>
+    <string name="save_short">+ My list</string>
+    <string name="saved_short">✓ My list</string>
     <string name="no_titles">No titles found</string>
     <string name="import_content">Content  ·  %1$s</string>
     <string name="source_status">%1$s   ·   %2$s</string>
-    <string name="watch_select">Choose where to watch</string>
     <string name="source_expired">Timed out</string>
     <string name="no_matching_groups">No matching groups</string>
     <string name="search_unavailable">Search unavailable. Try again.</string>

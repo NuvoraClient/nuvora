@@ -144,7 +144,7 @@ class CinemaTest {
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun continueCardOpensSeriesOnSavedSeason() {
         val film=requireNotNull(Cinemeta.parse(JSONObject(series)))
-        val point=ContinueItem(CatalogPlay(film,film.episodes.single()),65)
+        val point=ContinueItem(CatalogPlay(film,film.episodes.single()),65,duration=130)
         UnifiedStore(app){ key }.use {
             val index=it.library("local")
             index.progress(point)
@@ -158,7 +158,7 @@ class CinemaTest {
             val activity=controller.get()
             val root=Screens(activity,model) {}.home(state,Design(activity)) as ViewGroup
             activity.setContentView(root)
-            fun card()=root.descendants.firstOrNull { it.contentDescription==point.play.label+" · 01:05" }
+            fun card()=root.descendants.firstOrNull { it.contentDescription==point.play.label+" · 01:05 · 50% watched" }
             waitFor { card()!=null }
             card()!!.performClick()
             waitFor { root.descendants.filterIsInstance<TextView>().any { it.text=="Resume · 01:05" } }
@@ -166,6 +166,62 @@ class CinemaTest {
             assertTrue(root.descendants.filterIsInstance<Button>().any { it.text==point.action })
         }
         model.exitLocal()
+    }
+
+    @Test fun parsedCatalogSurvivesNavigationButStillChecksScopeAndPolicy() = runBlocking {
+        UnifiedStore(app){ key }.use { store ->
+            val url = positionDigest(Cinemeta.page(true))
+            val local = store.library("local")
+            local.cacheFeed(url, """{"metas":[$series]}""".toByteArray())
+            val first = CinemaNetwork(local, AddonPolicy()).page(true)
+            assertEquals("Westward", first.films.single().title)
+            val another = CinemaNetwork(local, AddonPolicy())
+            assertSame(first, another.page(true))
+            val blocked = CinemaNetwork(local, AddonPolicy(personal = false))
+            assertTrue(runCatching { blocked.page(true) }.isFailure)
+            val account = store.library("other")
+            account.cacheFeed(url, """{"metas":[]}""".toByteArray())
+            assertTrue(CinemaNetwork(account, AddonPolicy()).page(true).films.isEmpty())
+            CinemaNetwork.clear()
+            assertNotSame(first, another.page(true))
+        }
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun addonTabsKeepIndependentResultsWhileOtherChecksFinish() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val picker = SourcePicker(Design(controller.get()), "Westward · S2E1") {}
+            val root = picker.dialog.window!!.decorView as ViewGroup
+            val tabs = listOf("Cinema", "Screen", "Archive").map { WatchTab(Origin.ADDON, it, it) }
+            val steps = tabs.map { WatchStep("Addon · ${it.name}", it) }
+            fun find(value: String) = root.descendants.filterIsInstance<TextView>().single { it.text == value }
+            steps.forEach { picker.status(it, "Checking…") }
+            var played = -1
+            val choices = tabs.take(2).mapIndexed { i, tab ->
+                WatchOption("HD $i\nEnglish · 1080p", Origin.ADDON, tab) { played = i }
+            }
+            picker.show(choices.take(1))
+            find("Screen").performClick()
+            assertFalse(find("HD 0").isShown)
+            picker.show(choices)
+            steps.forEach { picker.status(it, "Done") }
+            picker.finish(false)
+            assertTrue(find("HD 1").isShown)
+            find("Archive").performClick()
+            assertTrue(find("No matching sources").isShown)
+            find("All").performClick()
+            assertTrue(find("HD 0").isShown && find("HD 1").isShown)
+            shadowOf(Looper.getMainLooper()).idle()
+            System.getenv("NUVORA_SCREENSHOTS")?.let { dir ->
+                val bitmap=Bitmap.createBitmap(root.width,root.height,Bitmap.Config.ARGB_8888)
+                root.draw(Canvas(bitmap))
+                File(dir).mkdirs()
+                File(dir,"source-tv.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
+            }
+            (find("HD 1").parent as ViewGroup).performClick()
+            assertEquals(1, played)
+            assertFalse(picker.dialog.isShowing)
+        }
     }
 
     @Test fun exactEpisodeAndAllowlistedArtwork() {

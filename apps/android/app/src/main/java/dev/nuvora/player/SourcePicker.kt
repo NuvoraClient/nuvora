@@ -1,0 +1,166 @@
+package dev.nuvora.player
+
+import android.app.AlertDialog
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.widget.Button
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.view.isVisible
+
+// Tabs and result views stay mounted as the other providers finish. This keeps
+// D-pad focus on the same row, even when two addons return the same URL.
+internal class SourcePicker(private val d: Design, title: String, retry: () -> Unit) {
+    private class Section(val box: LinearLayout, val heading: TextView, var count: Int = 0)
+    private val tabs = d.row()
+    private val options = d.column()
+    private val checks = d.column()
+    private val results = d.scroll(d.column().apply { addView(options); addView(checks) })
+    private val message = d.text("Checking sources…", 14)
+    private val sections = linkedMapOf<WatchTab, Section>()
+    private val buttons = linkedMapOf<WatchTab?, Button>()
+    private val labels = linkedMapOf<WatchStep, TextView>()
+    private val pending = mutableSetOf<WatchStep>()
+    private var selected: WatchTab? = null
+    private var shown = 0
+    private var done = false
+    private var partial = false
+    val dialog: AlertDialog
+
+    init {
+        with(d) {
+            addTab(null)
+            val layout = column().apply {
+                setPadding(dp(18), dp(12), dp(18), dp(12))
+                stack(row().apply {
+                    flex(text(title, 20, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                    addView(button("Refresh") { close(); retry() })
+                    addView(button("Close") { close() }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
+                }, 0)
+                stack(HorizontalScrollView(context).apply {
+                    isHorizontalScrollBarEnabled = false
+                    addView(tabs, WRAP, WRAP)
+                }, 8)
+                stack(message.apply { setTextColor(accent) }, 2)
+                flex(results)
+            }
+            dialog = AlertDialog.Builder(context).setView(layout).show()
+            dialog.window?.apply {
+                setBackgroundDrawable(GradientDrawable().apply {
+                    setColor(d.background)
+                    cornerRadius = dp(18).toFloat()
+                })
+                val metrics = context.resources.displayMetrics
+                setLayout(minOf(dp(760), metrics.widthPixels - dp(24)), minOf(dp(650), metrics.heightPixels - dp(40)))
+            }
+            if (tv) buttons.getValue(null).requestFocus()
+        }
+    }
+
+    private fun close() = dialog.dismiss()
+
+    private fun addTab(tab: WatchTab?) = with(d) {
+        val button = button(tab?.name ?: "All", tab == selected) {
+            selected = tab
+            for ((key, control) in buttons) {
+                val active = key == tab
+                control.background = control(if (active) context.getColor(R.color.violet) else surface)
+                control.setTextColor(if (active) context.getColor(R.color.text) else textColor)
+            }
+            update()
+            results.scrollTo(0, 0)
+        }.apply {
+            maxWidth = dp(232)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        buttons[tab] = button
+        tabs.addView(button, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(7) })
+    }
+
+    private fun section(tab: WatchTab) = sections.getOrPut(tab) {
+        with(d) {
+            addTab(tab)
+            val heading = text("", 15, true)
+            val box = column()
+            box.stack(heading, 0)
+            options.stack(box, 3)
+            Section(box, heading)
+        }
+    }
+
+    private fun update() {
+        for ((key, section) in sections) {
+            section.box.isVisible = section.count > 0 && (selected == null || selected == key)
+            val prefix = if (key.origin == Origin.ADDON) "Addon   /   " else ""
+            section.heading.text = d.context.getString(R.string.source_status, prefix + key.name, section.count.toString())
+        }
+        for ((step, label) in labels) {
+            label.isVisible = (selected == null || step.tab == selected) &&
+                (step in pending || step.tab?.let { sections[it]?.count } == 0 || step in failed)
+        }
+        val count = selected?.let { sections[it]?.count } ?: shown
+        val busy = !done && (selected == null || pending.any { it.tab == selected || it.tab == null })
+        message.text = when {
+            count > 0 -> "$count " + (if (count == 1) "source" else "sources") + if (busy) "    ·    Checking…" else ""
+            busy -> "Checking sources…"
+            partial && (selected == null || failed.any { it.tab == selected }) -> "Some sources couldn’t be checked"
+            selected != null -> "No matching sources"
+            else -> "Unavailable in your sources"
+        }
+    }
+
+    private val failed = mutableSetOf<WatchStep>()
+
+    fun status(step: WatchStep, state: String) = with(d) {
+        if (done) return@with
+        step.tab?.let(::section)
+        val label = labels.getOrPut(step) { text("", 14).also { checks.stack(it, 2) } }
+        if (state == "Checking…") pending.add(step) else pending.remove(step)
+        if (state == "Incomplete") failed.add(step)
+        val result = if (state == "Done" && step.tab?.let { sections[it]?.count } == 0) "No matches" else state
+        label.text = context.getString(R.string.source_status, step.label, result)
+        update()
+    }
+
+    fun show(choices: List<WatchOption>) = with(d) {
+        if (done) return@with
+        for (i in shown until choices.size) {
+            val choice = choices[i]
+            val group = section(choice.tab)
+            val lines = choice.label.split('\n', limit = 2)
+            val card = column().apply {
+                background = control()
+                isFocusable = true
+                setPadding(dp(16), dp(6), dp(16), dp(6))
+                stack(text(lines.first(), 16, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 0)
+                lines.getOrNull(1)?.let {
+                    stack(text(it, 14).apply {
+                        setPadding(0, 0, 0, dp(5))
+                        maxLines = 3
+                        ellipsize = TextUtils.TruncateAt.END
+                    }, 0)
+                }
+                setOnClickListener { close(); choice.play() }
+            }
+            group.count++
+            group.box.stack(card, 5)
+            shown++
+        }
+        update()
+    }
+
+    fun finish(incomplete: Boolean) {
+        if (done) return
+        done = true
+        partial = incomplete
+        for (step in pending) {
+            labels[step]?.text = d.context.getString(R.string.source_status, step.label,
+                d.context.getString(R.string.source_expired))
+            failed.add(step)
+        }
+        pending.clear()
+        update()
+    }
+}
