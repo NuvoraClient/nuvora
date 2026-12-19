@@ -267,3 +267,5 @@ These rules govern addon origins. The media origin is used for capacity accounti
 ## Synchronization
 
 Check syncVersion 1 on GET /me. GET /sync/snapshot returns epoch, cursor, locks, records and more. Page GET /sync/changes?epoch=UUID&after=CURSOR until more is false. Use POST /sync/push with epoch and up to 50 edits containing id (UUID), name, base revision, value and optional seed. Handle ok, stale and locked results separately. HTTP 409 requires a fresh snapshot. Authenticated WebSocket /sync/events sends a sync hint. Forward Upgrade and Connection through the proxy. POST /sync/lease claims or finishes a playlist or guide refresh. Dashboard uses GET /sync/devices and GET or PUT /users/{id}/sync. All paths use the /api prefix.
+
+Administrator routes include GET and POST /backups, GET /backups/{name}, PUT /backups/schedule and POST /backups/preview and /backups/restore. Supply the encrypted file and passphrase for preview. Confirm with the same file, session-bound review digest, selected sections and replace flag. See [backup operations](backups.md).

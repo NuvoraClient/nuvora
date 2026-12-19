@@ -12,6 +12,9 @@ import {
 } from "../packages/api/contracts.ts";
 
 const actions = new Map([
+  ["backup_restore", "Restored a backup"],
+  ["backup_created", "Created a backup"],
+  ["backup_schedule", "Changed automatic backups"],
   ["sync_policy", "Changed synchronized settings policy"],
   ["created", "Created account"],
   ["addon_policy", "Changed Nuvora Addons policy"],

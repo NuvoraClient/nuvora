@@ -507,3 +507,5 @@ With at least two regular accounts, use **Templates → Copy from member** to co
 Upgrade Nuvora Server through migration 32. In Settings open **Synchronization** to see last contact and pending edits or choose **Sync now**. Settings → Layout reorders Home shelves or the four navigation destinations. Continue Watching stays above the shelves. Settings and Search remain reachable. In Dashboard open **Synchronization** to review signed-in devices and lock playback choices per member. Offline mode has its own layout and settings.
 
 On connected Android installations, the last accepted edit wins for each ordinary preference. Decoder, display, storage and channel format choices remain local. Managed playback still needs authorization. When the server is unreachable, the last signed-in Home and cached policies support preference edits. Pending changes resume on reconnect.
+
+Use Dashboard → Backups to create, schedule, preview or restore [portable configuration archives](docs/backups.md).

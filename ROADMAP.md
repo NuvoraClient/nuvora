@@ -92,3 +92,5 @@ Android now navigates imported episodes, resumes across seasons and offers cance
 ## Goal 12 · Synchronization
 
 The first Phase 8 slice covers account changes, playback policy, layout order, catalog activity and durable Android retries. Track remaining provider, backup and hardware work in PROGRESS.md.
+
+Dashboard backup creation, scheduling, preview, permission checks and transactional recovery now have disposable database coverage. Android Offline mode has a separate recovery path.

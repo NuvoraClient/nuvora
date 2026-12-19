@@ -11,6 +11,7 @@ import { PlaylistError } from "../packages/iptv/m3u.ts";
 import { accountPage } from "./accounts.ts";
 import { accountFields, registerAppearance } from "./appearance.ts";
 import { type AuditRow, auditEntry } from "./audit.ts";
+import { registerBackups } from "./backups.ts";
 import { channelGroupFilter, registerChannelGroups } from "./channel-groups.ts";
 import { channelTitle, registerChannelLabels } from "./channel-labels.ts";
 import { registerChannelLogos } from "./channel-logos.ts";
@@ -120,6 +121,7 @@ export async function createApp(
   }
   const overview = overviewReader(db, options.home);
   registerSync(app, db, current, options.origin);
+  registerBackups(app, db, current, options.key, options.home);
   app.get("/api/overview", async (req) => {
     await current(req, true);
     return overview();

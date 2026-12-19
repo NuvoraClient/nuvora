@@ -8,6 +8,7 @@ import { Devices } from "../web/devices.tsx";
 import { AccountDirectory } from "./account-directory.tsx";
 import { Addons } from "./addons.tsx";
 import { AuditLog } from "./audit-log.tsx";
+import { Backups } from "./backups.tsx";
 import { DeviceLimit } from "./device-limit.tsx";
 import { Groups } from "./groups.tsx";
 import { Overview } from "./overview.tsx";
@@ -79,6 +80,7 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
         <div className="template-actions">
           <Overview />
           <Synchronization />
+          <Backups />
           <Addons />
           <Templates saved={refreshAccounts} />
           <AuditLog />

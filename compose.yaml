@@ -19,6 +19,8 @@ services:
     build:
       context: .
       dockerfile: infrastructure/Dockerfile
+    volumes:
+      - backups:/data/backups
     depends_on:
       db:
         condition: service_healthy
@@ -32,3 +34,4 @@ services:
       NUVORA_MEDIA_KEY: ${NUVORA_MEDIA_KEY:?Set a stable encryption key}
 volumes:
   database:
+  backups:

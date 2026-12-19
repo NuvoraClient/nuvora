@@ -706,6 +706,8 @@ Passed 75 repository tests, 298 regular Android JVM tests and five HTTPS tests. 
 
 Server migration 32 adds account change cursors, idempotent writes, deletion markers, policy and scheduled refresh leases. Android unified schema 6 stores pending operations alongside encrypted catalog data. Two Android clients with separate SQLite files connected over fixture HTTPS, queued independent edits and reopened one database before reconciling. Verified arrival order, retention of distinct edits and watchlist transfer. Repository checks passed 76 tests. Android debug build, lint (five version warnings), 298 regular JVM cases and six HTTPS tests passed. Sixteen conditional tests skipped in the regular run. Hardware and backup qualification remain separate.
 
+Dashboard backup milestone passed the repository suite (77 tests) and Chrome end-to-end checks. A disposable embedded server verified incorrect passphrase handling, restricted routes, source restoration, daily scheduling and rollback on a missing target. Production PostgreSQL restore, large libraries and cross-host deployment need separate verification.
+
 ## Resume here
 
 [Goal 11](docs/goals.md#goal-11--discovery-and-interface) has implementation and fixture coverage with live verification outstanding. [Goal 12 · Synchronization and backups](docs/goals.md#goal-12--synchronization-and-backups) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.

@@ -13,7 +13,7 @@ RUN npm run build && npm prune --omit=dev --ignore-scripts
 FROM docker.io/library/node:24-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production NUVORA_HOME=/data NUVORA_HOST=0.0.0.0 NUVORA_PORT=8787
-RUN mkdir /data && chown node:node /data
+RUN mkdir -p /data/backups && chown -R node:node /data
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/dist dist

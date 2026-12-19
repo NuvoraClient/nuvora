@@ -95,6 +95,19 @@ try {
   await auditButton.click();
   await log.getByText("No administrative changes yet.").waitFor();
   await log.getByLabel("Close audit log").click();
+  await admin.getByRole("button", { name: "Synchronization", exact: true }).click();
+  const sync = admin.getByRole("dialog", { name: "Synchronization" });
+  await sync.getByText("Waiting for first sync").first().waitFor();
+  await sync.getByLabel("Close synchronization").click();
+  await admin.getByRole("button", { name: "Backups", exact: true }).click();
+  const backups = admin.getByRole("dialog", { name: "Backups" });
+  await backups.getByText("No backups yet").waitFor();
+  await backups.getByLabel("Archive passphrase", { exact: false }).fill(token());
+  assert.equal(
+    await backups.getByRole("button", { name: "Create and download" }).isEnabled(),
+    true,
+  );
+  await backups.getByLabel("Close backups").click();
   const addons = admin.getByRole("dialog", { name: "Nuvora Addons" });
   const openAddons = admin.getByRole("button", { name: "Addons", exact: true });
   await openAddons.click();
