@@ -260,10 +260,6 @@ footer {
   color: var(--muted);
   font-size: 0.85rem;
 }
-.admin {
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  margin-top: 48px;
-}
 .user {
   border-bottom: 1px solid var(--edge);
   padding: 18px 0;
@@ -747,52 +743,4 @@ form select,
   .metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .dashboard-heading .template-actions > button {
-    padding-inline: 6px;
-  }
-  .overview {
-    padding: 16px;
-  }
-}
-@media (max-width: 460px) {
-  .dashboard-heading .template-actions {
-    width: 100%;
-    justify-content: space-between;
-  }
-  .dashboard-heading .template-actions > button svg {
-    display: none;
-  }
-}
-
-.family fieldset {
-  border: 0;
-  min-width: 0;
-  padding: 0;
-}
-.family label,
-.family .template-actions {
-  margin-block: 10px;
-}
-.family .template-actions {
-  gap: 12px;
-}
-.family .template-actions strong {
-  min-width: 110px;
-}
-.family-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
-  gap: 0 16px;
-}
-.family pre,
-.family p {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.family form {
-  border-top: 1px solid var(--edge);
-  padding-block: 10px;
-}
-.family [role="status"] {
-  color: var(--highlight);
 }

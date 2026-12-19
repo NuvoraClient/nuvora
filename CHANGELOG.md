@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reorganized the Dashboard into searchable Users, Profiles and Connections pages. Added profile access and settings tabs, provider-specific forms, routing guidance and a warning before removing assignments.
+
 - Added shared and Offline profiles, optional PINs, profile settings and grants, Dashboard support tools and searchable Android Settings categories.
 - Added encrypted server-managed connections, explicit credential exposure controls, scheduled provider indexing and playback relay support. See [family setup](docs/family.md) for adapter coverage.
 

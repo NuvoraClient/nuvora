@@ -332,7 +332,7 @@ export function Templates(props: Props) {
           modal.current?.showModal();
         }}
       >
-        <Layers /> Templates
+        <Layers /> Theme templates
       </button>
       <dialog
         className="templates"

@@ -1,7 +1,9 @@
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { type AccountPage, accountsPerPage, type User } from "../../core/accounts.ts";
 import { api, message } from "../../packages/api/client.ts";
+import { Directory, DirectorySearch } from "./directory.tsx";
+import type { Profile } from "./family-fields.ts";
 
 const initial = { q: "", status: "all", sort: "newest", page: 1 };
 export function AccountDirectory({
@@ -11,8 +13,21 @@ export function AccountDirectory({
 }: {
   version: number;
   busy: boolean;
-  children: (member: User) => ReactNode;
+  children: (member: User, profiles: Profile[] | undefined, profileError: string) => ReactNode;
 }) {
+  const [grants, setGrants] = useState<{ version: number; profiles?: Profile[]; error?: string }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    api<Profile[]>("admin/profiles", "GET", undefined, controller.signal)
+      .then((profiles) => {
+        if (!controller.signal.aborted) setGrants({ version, profiles });
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setGrants({ version, error: message(e) });
+      });
+    return () => controller.abort();
+  }, [version]);
+  const profileError = grants?.version === version ? (grants.error ?? "") : "";
   const [query, setQuery] = useState(initial);
   const [result, setResult] = useState<AccountPage & { version: number }>();
   const [error, setError] = useState("");
@@ -49,17 +64,7 @@ export function AccountDirectory({
   return (
     <>
       <div className="account-filters">
-        <label className="search">
-          <Search />
-          <input
-            type="search"
-            aria-label="Search accounts"
-            placeholder="Search accounts"
-            maxLength={48}
-            value={q}
-            onChange={(e) => change({ q: e.target.value })}
-          />
-        </label>
+        <DirectorySearch name="Search accounts" query={q} change={(q) => change({ q })} />
         <select
           aria-label="Filter accounts"
           value={status}
@@ -82,6 +87,7 @@ export function AccountDirectory({
           <option value="reverse">Name Z–A</option>
         </select>
       </div>
+      {profileError && <p role="alert">Could not load profile access. {profileError}</p>}
       {loading && !result && <p role="status">Loading accounts…</p>}
       {error && (
         <p role="alert">
@@ -128,7 +134,13 @@ export function AccountDirectory({
               </div>
             )}
           </div>
-          <div aria-busy={loading}>{result.items.map(children)}</div>
+          {result.items.length > 0 && (
+            <div aria-busy={loading}>
+              <Directory name="User" access="Profile access" status="Status">
+                {result.items.map((user) => children(user, grants?.profiles, profileError))}
+              </Directory>
+            </div>
+          )}
         </>
       )}
     </>

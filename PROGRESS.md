@@ -804,6 +804,12 @@ Android debug build and lint succeeded with five warnings and zero errors. JVM r
 
 Scope still open under section 29 includes complete parity for managed debrid providers and media-server features, fully device-direct IPTV indexing, managed artwork, provider-specific redirects, local-only Android sources and file-backed settings. Managed refresh uses each profile's own index. Verify memory, performance and connection limits with large authorized lists. Check remapping of saved stream preferences across server restores. Native device integrations are separate and have no automatic credential migration. The old Dashboard account controls remain shortcuts for the primary profile. Use Profiles for the full grant matrix.
 
+## 2026-12-19 · Dashboard navigation and family support
+
+Separated Users, Profiles and Connections into searchable directories with focused editors. Desktop navigation groups customization and server tools. Narrow screens expose them in the menu beside Connections. Profile settings group choices by category and display saved, default and effective values. Connection forms adapt to providers, explain private addresses and routing, and warn before removing assignments. No server API or Android changes.
+
+Node 24 passed npm run check with 80 tests. The Chrome workflow passed with disposable accounts and media, including account and device support, mobile server tools, PIN setup, grants, profile settings, provider switching, saved credential preservation in the edit form and cancelling profile removal from a connection. Inspected dark, light and OLED layouts with phone and desktop viewports. No physical mobile browser, production deployment or real provider credentials were tested for this change.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Finish the family integration and coverage checks above before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.

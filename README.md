@@ -456,15 +456,17 @@ Run `npm run build` then `npm start` from the repository root. The default local
 
 For the deployment database integration test, set `NUVORA_TEST_DATABASE_URL` to an **empty disposable PostgreSQL database** and run `node tests/server.test.ts` once. The suite creates a schema and test accounts.
 
-Open the local address and create the administrator. Choose **Dashboard** to add a user. Sign in as that user, select **Import playlist** and choose an authorized M3U file. Select a channel or movie. The server stores VOD progress every five seconds and on pause. Sign in through another browser profile and select **Continue watching** to resume. The selected profile owns its imports.
+Open the local address and create the administrator. Choose **Dashboard → Users → Add user** to create a login. Sign in as that user, select **Import playlist** and choose an authorized M3U file. Select a channel or movie. The server stores VOD progress every five seconds and on pause. Sign in through another browser profile and select **Continue watching** to resume. The selected profile owns its imports.
+
+The Dashboard opens on **Users**. Select a row to see its profile grants, personal profile controls and account actions. Open **Profiles** to set PINs, grant access and manage profile settings. Open **Connections** to share a provider. On narrow screens the menu beside **Connections** opens the customization and server tools.
 
 Open **Dashboard → Overview** to check server resources, accounts, signed-in devices and library counts. Choose **Refresh** for a new reading. Devices include idle sessions. CPU and memory describe the server process. Local disk space refers to the filesystem holding `NUVORA_HOME`. A separate PostgreSQL server may use different storage.
 
-In **Dashboard → Accounts**, search by part of a username. Filter by enabled or disabled accounts, blocked playlist imports or locked themes. Sort by creation order or username and use the arrows to see ten accounts at a time. **Templates** searches all regular accounts independently of these filters.
+In **Dashboard → Users**, search by part of a username. Filter by enabled or disabled accounts, blocked playlist imports or locked themes. Sort by creation order or username and use the arrows to see ten accounts at a time. **Theme templates** searches all regular accounts independently of these filters.
 
 Open **Dashboard → Audit log** to review administrative changes, newest first. Each row shows the action, the actor and target, and the time in your browser’s time zone. Choose **Show older changes** for earlier events.
 
-To replace a regular user’s password, open **Dashboard → Accounts → Reset password**. Confirm your administrator password and enter the new user password twice. The user must sign in again on each device. Their library, settings and playback progress remain available. For a lost administrator password use [local owner recovery](docs/deployment.md#recover-the-owner-password).
+To replace a regular user’s password, open **Dashboard → Users → select a user → Reset password**. Confirm your administrator password and enter the new user password twice. The user must sign in again on each device. Their library, settings and playback progress remain available. For a lost administrator password use [local owner recovery](docs/deployment.md#recover-the-owner-password).
 
 Run `npm run e2e` after building with Chrome and FFmpeg (libvpx and libx264) installed. The test starts an isolated server, generates HLS and WebM fixtures and checks setup, filtering, playback, progress and an enforced import policy. Set `NUVORA_SCREENSHOTS` to an output directory for UI captures. Streams must be accessible from the client. HLS providers may need CORS and HTTPS.
 
@@ -478,7 +480,7 @@ On connected Android, open **Devices → Sign out other devices**. Review the na
 
 In **Devices**, choose **Rename** in the browser or select a device and choose **Rename device** on Android. Enter a name such as `Living room TV` and choose **Save name**. Save an empty field to clear it. Names last for one sign-in and are visible to the administrator. Check the device number and sign-in time before stopping playback or signing a device out.
 
-Administrators can open **Dashboard → Accounts → Devices** next to a member. Match the device number and sign-in time before choosing **Revoke**. This signs out that session and invalidates its unused pairing code. Other sessions remain connected. The member can still sign in again if capacity is available.
+Administrators can open **Dashboard → Users → select a user → Devices**. Match the device number and sign-in time before choosing **Revoke**. This signs out that session and invalidates its unused pairing code. Other sessions remain connected. The member can still sign in again if capacity is available.
 
 In the same dialog, enter a positive **Device limit** and choose **Save limit**. Leave it blank for unlimited sessions. Each unexpired sign-in uses one slot. Lowering a limit leaves existing sessions active. To free a slot, sign out or revoke a session. A blocked pairing code can be retried before its two-minute expiry.
 
@@ -502,17 +504,17 @@ Use [offline addon inspection](docs/providers.md) for manifest and catalog fixtu
 
 Open **Appearance** in the browser or **Settings → Appearance** on Android. Choose Dark, Light, OLED or inheritance for the active profile.
 
-Choose the default under **Dashboard → Server default theme**. Use **Groups** to create, edit or remove appearance groups and **Appearance group** to assign each member to at most one group. Removing a group preserves personal choices.
+Choose the default under **Dashboard → Server theme**. Use **Groups** to create, edit or remove appearance groups and **Appearance group** to assign each member to at most one group. Removing a group preserves personal choices.
 
 **Theme policy** locks a theme across all devices. **User choice** releases the lock and restores saved choices. **Reset theme choices** removes the lock and saved choices after confirmation. The member keeps their group.
 
 ### Apply a theme to multiple members
 
-In **Dashboard → Templates**, choose **New template**. Pick **Account preference** to set a personal theme or return to inheritance. Pick **Administrator lock** to enforce a theme or release a lock.
+In **Dashboard → Theme templates**, choose **New template**. Pick **Account preference** to set a personal theme or return to inheritance. Pick **Administrator lock** to enforce a theme or release a lock.
 
 Choose **Apply**, search for members and select up to 100. **Select shown** adds the visible matches. Selections persist across searches. Review the full list and confirm. Each application is a one-time change. Editing or deleting a template leaves previous changes in place.
 
-With at least two regular accounts, use **Templates → Copy from member** to copy a saved account preference once. If the source inherits its theme, recipients follow their own group or server default. Locks, device choices, permissions and group assignments stay with their original accounts.
+With at least two regular accounts, use **Theme templates → Copy from member** to copy a saved account preference once. If the source inherits its theme, recipients follow their own group or server default. Locks, device choices, permissions and group assignments stay with their original accounts.
 
 ## Customize Android
 

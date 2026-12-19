@@ -134,6 +134,7 @@ try {
   assert.equal(await addons.getByRole("combobox").inputValue(), "blocked");
   await capture(admin, "addons");
   await addons.getByLabel("Close addons").click();
+  await admin.getByRole("button", { name: "Add user" }).click();
   await account(admin, "viewer", "Create user");
   const permission = admin.getByLabel("Allow playlist imports");
   await permission.waitFor();
@@ -359,8 +360,10 @@ try {
   const defaultSaved = admin.waitForResponse(
     (r) => r.url().endsWith("/defaults/appearance") && r.ok(),
   );
+  await admin.getByRole("button", { name: "Server theme" }).click();
   await admin.getByLabel("Server default theme").selectOption("oled");
   await defaultSaved;
+  await admin.keyboard.press("Escape");
   await admin.locator('html[data-theme="oled"]').waitFor();
   await second.reload();
   await second.locator('html[data-theme="light"]').waitFor();
@@ -400,7 +403,7 @@ try {
   await first.reload();
   await first.locator('html[data-theme="oled"]').waitFor();
   await permission.click();
-  await admin.locator("input[type=checkbox]:not(:checked)").waitFor();
+  await admin.locator("input[type=checkbox]:not(:checked)").and(permission).waitFor();
   await second.reload();
   await second.getByText(/Imports managed/).waitFor();
   assert.equal(await second.getByLabel("Playlist file").count(), 0);
@@ -496,6 +499,7 @@ try {
       }),
     { times: 1 },
   );
+  await admin.getByRole("button", { name: "More tools" }).click();
   await auditButton.click();
   await log.getByRole("button", { name: "Retry" }).click();
   await log.getByText(/Revoked device #/).waitFor();
@@ -591,12 +595,13 @@ try {
   assert.equal(attempts, 1);
   await target.close();
 
+  await admin.getByRole("button", { name: "Add user" }).click();
   await admin.getByLabel("Username", { exact: true }).fill("guest");
   await admin.getByLabel("Password", { exact: true }).fill(password);
   await admin.getByRole("button", { name: "Create user" }).click();
-  await admin.getByText("guest", { exact: true }).waitFor();
+  await admin.getByRole("button", { name: "Manage guest" }).waitFor();
   const templates = admin.getByRole("dialog", { name: "Appearance templates" });
-  const manage = admin.getByRole("button", { name: "Templates", exact: true });
+  const manage = admin.getByRole("button", { name: "Theme templates", exact: true });
   await admin.route(
     "**/api/appearance-templates",
     (route) =>
@@ -730,6 +735,7 @@ try {
   await filter.selectOption("disabled");
   await admin.getByText("1 account", { exact: true }).waitFor();
   assert.equal(await names.first().innerText(), "team_11");
+  await admin.getByRole("button", { name: "Manage team_11" }).click();
   await admin.getByRole("button", { name: "Enable", exact: true }).click();
   await admin.getByText("No matching accounts.").waitFor();
   await filter.selectOption("restricted");
@@ -775,6 +781,7 @@ try {
   await overview.getByLabel("Close overview").click();
   await capture(admin, "directory");
   await admin.getByRole("button", { name: "Profiles", exact: true }).click();
+  await admin.getByRole("button", { name: "Add profile" }).click();
   const family = admin.getByRole("dialog", { name: "Profiles", exact: true });
   await family.locator("input[name=name]").fill("Kids");
   await family.locator("input[name=pin]").fill("0432");
@@ -785,10 +792,12 @@ try {
   const ownerGrant = family
     .locator("form")
     .filter({ has: admin.getByText("owner", { exact: true }) });
+  assert.ok(await ownerGrant.getByLabel("Manage sources").isDisabled());
   await ownerGrant.getByLabel("Watch", { exact: true }).check();
+  assert.ok(await ownerGrant.getByLabel("Manage sources").isEnabled());
   await ownerGrant.getByRole("button", { name: "Apply", exact: true }).click();
   await family.getByText("Access updated").waitFor();
-  await family.getByRole("button", { name: "Review settings" }).click();
+  await family.getByRole("button", { name: "Settings", exact: true }).click();
   await family.getByRole("button", { name: "Apply setting" }).waitFor();
   await family.getByLabel("Setting", { exact: true }).selectOption("decoder");
   await family.locator("#policy-value").selectOption({ label: "AUTO" });
@@ -797,13 +806,47 @@ try {
   await family.getByRole("button", { name: "Close", exact: true }).click();
   await admin.getByRole("button", { name: "Connections", exact: true }).click();
   const services = admin.getByRole("dialog", { name: "Connections" });
-  await services.getByText("Add a connection", { exact: true }).waitFor({ state: "attached" });
+  await admin.getByRole("button", { name: "Add connection" }).click();
+  const provider = services.getByLabel("Provider");
+  await provider.selectOption("webdav");
+  assert.ok(await services.getByLabel("Routing").isDisabled());
+  await provider.selectOption("jellyfin");
+  await services.getByLabel("Media user ID").waitFor();
+  await services.getByLabel("Routing").selectOption("api");
+  await services.getByLabel(/I allow playback/).waitFor();
+  await provider.selectOption("m3u");
+  assert.equal(await services.getByLabel("Routing").inputValue(), "full");
+  assert.equal(await services.getByLabel(/I allow playback/).count(), 0);
+  await services.getByLabel("XMLTV guide URL (optional)").waitFor();
   await capture(admin, "connections");
+  await admin.setViewportSize({ width: 375, height: 720 });
+  await capture(admin, "connection-mobile");
+  assert.ok(await services.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await services.getByLabel("Kids", { exact: true }).check();
   await services.locator("input[name=label]").fill("Family guide");
   await services.locator("input[name=url]").fill("https://example.invalid/fixture");
   await services.getByRole("button", { name: "Save connection" }).click();
   await services.getByText("Connection saved").waitFor();
   await services.getByRole("button", { name: "Close", exact: true }).click();
+  await admin.getByLabel("Search connections").fill("missing");
+  await admin.getByText("No matches. Try another name.").waitFor();
+  await admin.getByLabel("Search connections").fill("guide");
+  await admin.getByRole("button", { name: "Manage Family guide" }).click();
+  await services.getByRole("button", { name: "Edit connection" }).click();
+  assert.equal(await services.locator("input[name=url]").count(), 0);
+  assert.ok(await services.getByLabel("Kids", { exact: true }).isChecked());
+  await services.getByLabel("Kids", { exact: true }).uncheck();
+  admin.once("dialog", (d) => d.dismiss());
+  await services.getByRole("button", { name: "Save connection" }).click();
+  await services.getByRole("button", { name: "Cancel" }).click();
+  await services.getByText("Kids", { exact: true }).waitFor();
+  await admin.keyboard.press("Escape");
+  await admin.getByRole("button", { name: "Profiles", exact: true }).click();
+  await admin.getByLabel("Search profiles").fill("kids");
+  await admin.getByRole("button", { name: "Manage Kids" }).click();
+  await family.getByLabel("Replace PIN").waitFor();
+  await admin.keyboard.press("Escape");
+  await admin.setViewportSize({ width: 1280, height: 800 });
   await admin.reload();
   await admin.getByRole("button", { name: "Kids" }).click();
   await admin.locator("input[name=pin]").fill("0432");

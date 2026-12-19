@@ -10,6 +10,7 @@ import { Credentials } from "./credentials.tsx";
 import { Devices, PairLogin } from "./devices.tsx";
 import { Library } from "./library.tsx";
 import "../../packages/design-system/style.css";
+import "../../packages/design-system/dashboard.css";
 
 type Status = { setupRequired: boolean; codeRequired: boolean };
 function Brand() {

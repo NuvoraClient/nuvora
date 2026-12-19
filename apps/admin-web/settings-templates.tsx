@@ -1,9 +1,10 @@
+import { SlidersHorizontal } from "lucide-react";
 import { useRef, useState } from "react";
-
 import { sections } from "../../core/customization.ts";
 import type { AppearanceGroup } from "../../core/settings.ts";
 import { portable } from "../../core/sync.ts";
 import { api, message } from "../../packages/api/client.ts";
+import { settingName as label } from "./family-fields.ts";
 
 type Values = Record<string, unknown>;
 type Item = { id: number; revision: number; name: string; settings: Values };
@@ -15,7 +16,6 @@ const actions = {
   default: "Set inherited defaults",
   inherit: "Clear inherited defaults",
 };
-const label = (key: string) => key.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
 function options(key: string) {
   const schema = portable[key as keyof typeof portable].toJSONSchema();
   if (schema.type === "boolean") return [true, false];
@@ -89,9 +89,9 @@ export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
           });
         }}
       >
-        Settings templates
+        <SlidersHorizontal /> Settings templates
       </button>
-      <dialog ref={dialog} className="overview" aria-label="Settings templates">
+      <dialog ref={dialog} className="overview settings-templates" aria-label="Settings templates">
         <div className="bar">
           <h2>Settings templates</h2>
           <button type="button" onClick={() => dialog.current?.close()}>
@@ -126,7 +126,7 @@ export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
                 if (id) void run(async () => setValues(await api<Values>(path + "/member/" + id)));
               }}
             >
-              <option value="">Choose member</option>
+              <option value="">Choose profile</option>
               {members.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.username}
@@ -172,7 +172,7 @@ export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
                         ))}
                       </select>
                     ) : complex ? (
-                      <small>{value ? JSON.stringify(value) : "Copy from a member"}</small>
+                      <small>{value ? JSON.stringify(value) : "Copy from a profile"}</small>
                     ) : (
                       <input
                         aria-label={label(key)}
@@ -199,6 +199,7 @@ export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
           <div className="bar">
             <button
               type="button"
+              className="primary"
               disabled={!dirty || !title.trim() || !Object.keys(values).length}
               onClick={() =>
                 run(async () => {
@@ -245,7 +246,7 @@ export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
           </div>
           {item && !dirty && (
             <>
-              <h3>Apply once</h3>
+              <h3>Apply to profiles</h3>
               <select
                 aria-label="Change"
                 value={action}
@@ -319,6 +320,7 @@ export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
               ))}
               <button
                 type="button"
+                className="primary"
                 disabled={!shared && (!selected.length || selected.length > 100)}
                 onClick={() => {
                   if (confirm(actions[action] + " for " + targets + "?"))
