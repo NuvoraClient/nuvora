@@ -54,7 +54,9 @@ Android saves the encrypted account and selection after import, using the same a
 
 ### Stalker / MAG registration
 
-Use only provider-authorized registrations for the current Android device. The device saves the endpoint, MAC, category and random source scope with AES-GCM after import. Only Android contacts the provider with the MAC and bearer. Connected imports share titles, groups, guide IDs and scoped channel references. Treat channel metadata as readable by the server.
+Use a registration the operator explicitly authorizes for Nuvora Server when adding a Stalker connection through the Dashboard. The server encrypts the endpoint and registered MAC with the media key. Only the configured portal API receives registration cookies and session bearers. Playback devices receive a temporary relay URL. The administrator can reveal the registration with password confirmation. Encrypted backups include it only when reusable credentials are selected.
+
+For device imports, use only provider-authorized registrations for the current Android device. The device saves the endpoint, MAC, category and random source scope with AES-GCM after import. For these imports only Android contacts the provider with the MAC and bearer. Connected imports share titles, groups, guide IDs and scoped channel references. Treat channel metadata as readable by the server.
 
 Portal sessions, commands and resolved playback URLs are transient. Playback links can still include secrets visible to the player and media host. Keep provider requests, responses, cookies and resolved links out of logs and screenshots. Signing out leaves the encrypted registration available when the same account returns.
 

@@ -147,6 +147,10 @@ Choose **Browse titles** on a radio playlist and select **Listen**. Use **Pause*
 
 Choose [Background audio](#advanced-live-tv-on-android) to keep listening while using other apps. In connected mode a pause releases the playback slot. Listening again opens a new stream and may jump to the live broadcast.
 
+### Share Stalker Portal live TV
+
+Open **Dashboard → Connections → Add connection → Stalker Portal (MAG)**. Enter the complete portal endpoint, a MAC address registered for Nuvora Server and an optional XMLTV guide URL. Assign profiles, save, then use **Test connection** and **Refresh now**. The server handles playback through Full proxy, with one active stream per connection. See [provider requirements](docs/providers.md#stalker--mag-live-tv).
+
 ### Stalker / MAG live TV on Android
 
 1. Confirm that your provider authorizes this Android device and third-party playback. Open **Playlists → Stalker / MAG**.

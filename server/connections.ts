@@ -1,10 +1,19 @@
+import { Readable } from "node:stream";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { type Connection, connection, endpoint } from "../core/connections.ts";
+import {
+  type Connection,
+  connection,
+  endpoint,
+  endpointProblem,
+  isIndexed,
+  proxyOnly,
+} from "../core/connections.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { xmltv } from "../packages/iptv/xmltv.ts";
-import { feed, feedUrl, libraryFeed } from "../packages/providers/feeds.ts";
-import { providerAddress, upstream } from "../packages/providers/transport.ts";
+import { feed, feedUrl, libraryFeed, testFeed } from "../packages/providers/feeds.ts";
+import { portalSession } from "../packages/providers/stalker.ts";
+import { providerAddress } from "../packages/providers/transport.ts";
 import { Failure } from "./failure.ts";
 import { publishGuide } from "./guide.ts";
 import { ingest } from "./library.ts";
@@ -27,7 +36,10 @@ export function decrypt(secret: string, open: Vault["open"]) {
   return endpoint.parse(JSON.parse(open(secret)));
 }
 async function load(q: Query, id: number, open: Vault["open"]) {
-  const [row] = await q<Stored>(list + ",c.secret FROM connections c WHERE c.id=$1", [id]);
+  const [row] = await q<Stored & { identity: string }>(
+    list + ",c.identity,c.secret FROM connections c WHERE c.id=$1",
+    [id],
+  );
   if (!row) throw unavailable();
   return { ...row, endpoint: decrypt(row.secret, open) };
 }
@@ -45,6 +57,7 @@ export async function refreshConnection(db: Database, box: Vault, id: number, fo
     const service = await load(db.query, id, box.open);
     const url = feedUrl(service, true);
     if (!service.profiles.length) throw new Failure(409, "Assign a profile first");
+    let channels: Buffer[] | undefined;
     for (const owner of service.profiles) {
       const row = async () =>
         (
@@ -58,7 +71,20 @@ export async function refreshConnection(db: Database, box: Vault, id: number, fo
         const upload = token();
         await db.query("INSERT INTO playlist_uploads(owner,token) VALUES($1,$2)", [owner, upload]);
         try {
-          await ingest(db, owner, libraryFeed(service), box.seal, upload, false, 15, id);
+          if (service.kind === "stalker" && !channels) {
+            const session = await portalSession(service, AbortSignal.timeout(60000));
+            channels = await session.playlist(service.identity);
+          }
+          await ingest(
+            db,
+            owner,
+            channels ? Readable.from(channels) : libraryFeed(service),
+            box.seal,
+            upload,
+            !!channels,
+            15,
+            id,
+          );
           await change(
             db,
             owner,
@@ -134,8 +160,8 @@ export function registerConnections(
             (!user.canImport || v.lan || v.expose || v.profiles.length || v.mode !== "full")
           )
             throw new Failure(403, "Profile-only connections require full proxy");
-          if (v.kind === "webdav" && v.mode !== "full")
-            throw new Failure(400, "Authenticated WebDAV requires Full proxy");
+          if (proxyOnly(v.kind) && v.mode !== "full")
+            throw new Failure(400, "This provider requires Full proxy");
           if (v.mode !== "full" && !v.expose)
             throw new Failure(400, "Approve direct credential exposure first");
           const id = edit ? idOf(req.params) : null;
@@ -151,6 +177,8 @@ export function registerConnections(
               throw new Failure(409, "Reload connection before editing");
             const data = v.endpoint ?? (old ? decrypt(old.secret, box.open) : undefined);
             if (!data) throw new Failure(400, "Enter a provider address");
+            const problem = endpointProblem(v.kind, data, v.mode);
+            if (problem) throw new Failure(400, problem);
             try {
               providerAddress(data.url, { ...v, endpoint: data });
               if (data.guide) providerAddress(data.guide, { ...v, endpoint: data });
@@ -164,12 +192,12 @@ export function registerConnections(
               v.kind,
               box.seal(JSON.stringify(data)),
               v.mode,
-              v.expose,
+              v.mode !== "full" && v.expose,
               v.lan,
-              v.capacity,
+              v.kind === "stalker" ? 1 : v.kind === "metadata" ? null : v.capacity,
               owner,
-              v.hours,
-              v.guideHours,
+              isIndexed(v.kind) ? v.hours : 0,
+              data.guide || v.kind === "xtream" ? v.guideHours : 0,
             ];
             const [saved] = await q<{ id: number; revision: number }>(
               id
@@ -213,11 +241,17 @@ export function registerConnections(
         throw unavailable();
       const service = await load(db.query, id, box.open);
       try {
-        const res = await upstream(service, feedUrl(service) as string);
-        res.destroy();
+        const signal = AbortSignal.timeout(20000);
+        if (service.kind === "stalker") await portalSession(service, signal);
+        else await testFeed(service, signal);
         return { reachable: true };
       } catch {
-        throw new Failure(502, "Provider did not respond successfully");
+        throw new Failure(
+          502,
+          service.kind === "stalker"
+            ? "Portal verification failed. Check the endpoint, server registration and provider access."
+            : "Provider check failed. Check the address, credentials and server network access.",
+        );
       }
     });
   }
@@ -291,7 +325,7 @@ export function registerConnections(
   async function schedule() {
     const rows = await db.query<{
       id: number;
-    }>(`SELECT id FROM connections WHERE kind IN ('m3u','xtream','jellyfin','emby','plex','webdav','debrid')
+    }>(`SELECT id FROM connections WHERE kind IN ('m3u','xtream','stalker','jellyfin','emby','plex','webdav','debrid')
  AND EXISTS(SELECT 1 FROM profile_connections WHERE connection=connections.id)
  AND (lease IS NULL OR lease<now()) AND ((hours>0 AND (refreshed IS NULL OR refreshed+hours*interval '1 hour'<=now()))
  OR (guide_hours>0 AND (guided IS NULL OR guided+guide_hours*interval '1 hour'<=now()))) ORDER BY id`);

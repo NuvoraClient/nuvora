@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, pbkdf2, randomBytes } from "node:cryp
 import { promisify } from "node:util";
 import { z } from "zod";
 import { validOrigin } from "../core/addons.ts";
-import { connection, endpoint } from "../core/connections.ts";
+import { connection, endpoint, endpointProblem } from "../core/connections.ts";
 import { themes } from "../core/settings.ts";
 import { portable, settingsTemplate, validRecord } from "../core/sync.ts";
 import { addonPolicy } from "../packages/api/contracts.ts";
@@ -153,6 +153,13 @@ function validate(data: unknown) {
     if (!result.secrets && member.connections?.length) throw Error();
     for (const service of member.connections ?? []) {
       if (service.mode !== "full" && !service.expose) throw Error();
+      if (
+        service.kind === "stalker" &&
+        (service.mode !== "full" ||
+          service.capacity !== 1 ||
+          endpointProblem("stalker", service.endpoint, service.mode))
+      )
+        throw Error();
     }
     if (result.username && member.username !== result.username) throw Error();
     if (result.sections.includes("library") && Object.keys(tables).some((t) => !member.tables[t]))

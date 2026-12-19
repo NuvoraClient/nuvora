@@ -10,6 +10,7 @@ export type Endpoint = {
   username?: string;
   password?: string;
   guide?: string;
+  mac?: string;
 };
 export type Provider = { kind: string; lan: boolean; endpoint: Endpoint };
 export function permittedAddress(address: string, local: boolean) {
@@ -34,7 +35,7 @@ export function authorization(url: URL, provider: Provider): Record<string, stri
     return {
       Authorization: "Basic " + Buffer.from(username + ":" + (password ?? "")).toString("base64"),
     };
-  if (!key) return {};
+  if (!key || provider.kind === "stalker") return {};
   if (provider.kind === "plex") return { "X-Plex-Token": key };
   if (["jellyfin", "emby"].includes(provider.kind)) return { "X-Emby-Token": key };
   if (provider.kind === "m3u" || provider.kind === "xtream") return {};
@@ -46,6 +47,7 @@ export async function upstream(
   range?: string,
   signal?: AbortSignal,
   method: "GET" | "PROPFIND" = "GET",
+  portal?: { mac: string; token?: string },
 ): Promise<IncomingMessage> {
   const { url, local } = providerAddress(value, provider);
   const host = url.hostname.replace(/^\[|\]$/g, "");
@@ -56,6 +58,18 @@ export async function upstream(
   if (url.protocol === "http:" && addresses.some((a) => permittedAddress(a.address, false)))
     throw Error("Public HTTP is disabled");
   const headers = authorization(url, provider);
+  // A portal login is never attached to a guide or media request, even on the same host.
+  if (portal) {
+    const target = new URL(provider.endpoint.url);
+    if (
+      provider.kind !== "stalker" ||
+      url.origin !== target.origin ||
+      url.pathname !== target.pathname
+    )
+      throw Error("Invalid portal request");
+    headers.Cookie = "mac=" + portal.mac;
+    if (portal.token) headers.Authorization = "Bearer " + portal.token;
+  }
   if (range && /^bytes=\d{0,18}-\d{0,18}$/.test(range)) headers.Range = range;
   return new Promise((resolve, reject) => {
     const send = url.protocol === "https:" ? https : http;

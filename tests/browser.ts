@@ -757,15 +757,90 @@ try {
   await admin.getByRole("button", { name: "Add connection" }).click();
   const provider = services.getByLabel("Provider");
   await provider.selectOption("webdav");
-  assert.ok(await services.getByLabel("Routing").isDisabled());
+  assert.equal(await services.getByLabel("Routing").count(), 0);
+  assert.equal(await services.locator("[name=key]").count(), 0);
+  await services.getByLabel("WebDAV directory URL", { exact: true }).waitFor();
+  await provider.selectOption("xtream");
+  await services.getByLabel("Username", { exact: true }).fill("portal-user");
+  assert.equal(await services.locator("[name=password]").getAttribute("required"), "");
+  await services.getByLabel("XMLTV guide override (optional)", { exact: true }).waitFor();
+  await provider.selectOption("plex");
+  await services.getByLabel("Plex token", { exact: true }).waitFor();
+  assert.equal(await services.locator("[name=username]").count(), 0);
+  await provider.selectOption("emby");
+  await services.getByLabel("Emby media user ID", { exact: true }).waitFor();
+  await services.getByLabel("Emby access token", { exact: true }).waitFor();
+  await provider.selectOption("metadata");
+  await services.getByLabel("TMDB API read access token", { exact: true }).waitFor();
+  assert.equal(
+    await services.locator("input[name=url]").inputValue(),
+    "https://api.themoviedb.org",
+  );
+  assert.equal(await services.locator("[name=capacity], [name=hours], [name=guide]").count(), 0);
+  await provider.selectOption("debrid");
+  await services.getByLabel("Real-Debrid API token", { exact: true }).fill("test");
+  await services.getByLabel("Downloads service").selectOption("custom");
+  assert.equal(
+    await services.getByLabel("Feed bearer token (optional)", { exact: true }).inputValue(),
+    "",
+  );
+  await services.getByLabel("Downloads feed URL", { exact: true }).waitFor();
+  await provider.selectOption("addon");
+  await services.getByLabel("Manifest URL", { exact: true }).waitFor();
+  await services.getByText("Routing and network", { exact: false }).click();
+  await services.getByLabel("Routing").selectOption("direct");
+  assert.equal(await services.locator("[name=key]").count(), 0);
+  await provider.selectOption("stalker");
+  assert.equal(
+    await services.locator("[name=username],[name=password],[name=key],[name=capacity]").count(),
+    0,
+  );
+  await services.getByLabel("Connection name", { exact: true }).fill("Portal test");
+  await services.getByLabel("Portal URL", { exact: true }).fill("https://tv.invalid/c/");
+  await services.getByLabel("Registered MAC address", { exact: true }).fill("02:00:00:00:01:02");
+  const mac = services.getByLabel("Registered MAC address", { exact: true });
+  assert.equal(await mac.getAttribute("type"), "password");
+  await services.getByRole("button", { name: "Show Registered MAC address" }).click();
+  assert.equal(await mac.getAttribute("type"), "text");
+  await services.getByRole("button", { name: "Hide Registered MAC address" }).click();
+  await services.getByRole("button", { name: "Save connection" }).click();
+  await services.getByText("Use the full portal URL", { exact: false }).waitFor();
+  await services.getByLabel("Portal URL", { exact: true }).fill("https://tv.invalid/portal.php");
+  await services
+    .getByLabel("XMLTV guide URL (optional)", { exact: true })
+    .fill("https://tv.invalid/guide.xml");
+  await services.getByRole("button", { name: "Save connection" }).click();
+  await services.getByText("Connection saved").waitFor();
+  await services.getByText("Reveal stored credentials").click();
+  await services.getByLabel("Confirm administrator password").fill(password);
+  await services.getByRole("button", { name: "Reveal for 30 seconds" }).click();
+  await services.getByText("02:00:00:00:01:02", { exact: true }).waitFor();
+  await services.getByText("Reveal stored credentials").click();
+  await services.getByText("02:00:00:00:01:02", { exact: true }).waitFor({ state: "detached" });
+  await services.getByRole("button", { name: "Edit connection" }).click();
+  assert.equal(await services.locator("[name=mac]").count(), 0);
+  await services.getByLabel("Replace address and credentials", { exact: true }).check();
+  assert.equal(
+    await services.getByLabel("Registered MAC address", { exact: true }).inputValue(),
+    "",
+  );
+  await services.getByRole("button", { name: "Close", exact: true }).click();
+  await admin.getByRole("button", { name: "Add connection" }).click();
+  await provider.selectOption("stalker");
+  await capture(admin, "portal");
+  await admin.setViewportSize({ width: 375, height: 720 });
+  await capture(admin, "portal-mobile");
+  assert.ok(await services.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await admin.setViewportSize({ width: 1280, height: 800 });
   await provider.selectOption("jellyfin");
-  await services.getByLabel("Media user ID").waitFor();
+  await services.getByLabel("Jellyfin media user ID", { exact: true }).waitFor();
+  await services.getByText("Routing and network", { exact: false }).click();
   await services.getByLabel("Routing").selectOption("api");
   await services.getByLabel(/I allow playback/).waitFor();
   await provider.selectOption("m3u");
   assert.equal(await services.getByLabel("Routing").inputValue(), "full");
   assert.equal(await services.getByLabel(/I allow playback/).count(), 0);
-  await services.getByLabel("XMLTV guide URL (optional)").waitFor();
+  await services.getByLabel("XMLTV guide URL (optional)", { exact: true }).waitFor();
   await capture(admin, "connections");
   await admin.setViewportSize({ width: 375, height: 720 });
   await capture(admin, "connection-mobile");

@@ -1,18 +1,20 @@
 import { useState } from "react";
-import { type Connection, kinds, routing } from "../../core/connections.ts";
+import {
+  type Connection,
+  endpointProblem,
+  isIndexed,
+  isPlaylist,
+  proxyOnly,
+  routing,
+} from "../../core/connections.ts";
 import { api } from "../../packages/api/client.ts";
 import { type Profile, type Run, single } from "./family-fields.ts";
-export const providers = {
-  m3u: "M3U playlist",
-  xtream: "Xtream Codes",
-  jellyfin: "Jellyfin",
-  emby: "Emby",
-  plex: "Plex",
-  webdav: "WebDAV",
-  addon: "Streaming addon",
-  debrid: "Debrid",
-  metadata: "TMDB",
-};
+import {
+  ProviderFields,
+  providerGroups,
+  providers,
+  StoredCredentials,
+} from "./provider-fields.tsx";
 export const routes = { direct: "Direct", api: "API proxy", full: "Full proxy" };
 export function ConnectionEditor({
   profiles,
@@ -30,28 +32,23 @@ export function ConnectionEditor({
   const [kind, setKind] = useState<Connection["kind"]>(service?.kind ?? "m3u");
   const [edit, setEdit] = useState(!service);
   const [replace, setReplace] = useState(!service);
-  const playlist = kind === "m3u" || kind === "xtream";
-  const media = kind === "jellyfin" || kind === "emby";
-  const indexed = kind !== "addon" && kind !== "metadata";
-  const addresses = {
-    m3u: "Playlist URL",
-    xtream: "Server URL",
-    jellyfin: "Server URL",
-    emby: "Server URL",
-    plex: "Server URL",
-    webdav: "Directory URL",
-    addon: "Manifest URL",
-    debrid: "Downloads feed or API URL",
-    metadata: "TMDB API URL",
-  };
+  const playlist = isPlaylist(kind);
+  const indexed = isIndexed(kind);
+  const [guide, setGuide] = useState(false);
+  const clientBrowsing = ["addon", "plex", "jellyfin", "emby"].includes(kind);
   const hints = {
-    full: "Nuvora handles browsing and streams video through the server. Provider credentials stay on the server.",
+    full: "Nuvora handles browsing and video. Credentials stay on the server.",
     api: "Nuvora handles browsing. Devices play video directly and must be able to reach the provider. Video links can contain passwords.",
     direct:
       "Devices connect directly for playback and supported browsing. This can share tokens and private links. Nuvora still refreshes indexed sources.",
   };
-  const [mode, setMode] = useState(service?.mode ?? "full");
-  const [secret, reveal] = useState<string>();
+  const [mode, setMode] = useState<Connection["mode"]>(
+    proxyOnly(kind) ? "full" : (service?.mode ?? "full"),
+  );
+  const [secret, reveal] = useState<Connection["endpoint"]>();
+  const [custom, setCustom] = useState(false);
+  const [lan, setLan] = useState(service?.lan ?? false);
+  const preset = replace && !custom && (kind === "metadata" || kind === "debrid");
   const path = "admin/connections" + (service ? "/" + service.id : "");
   return (
     <>
@@ -64,6 +61,24 @@ export function ConnectionEditor({
               data = new FormData(form);
             run(async () => {
               const url = single(data, "url");
+              const endpoint = replace
+                ? {
+                    url,
+                    username: single(data, "username") || undefined,
+                    password: String(data.get("password") ?? "") || undefined,
+                    key: single(data, "key") || undefined,
+                    guide: single(data, "guide") || undefined,
+                    mac: single(data, "mac").toUpperCase() || undefined,
+                  }
+                : undefined;
+              if (endpoint) {
+                const problem = endpointProblem(kind, endpoint, mode);
+                if (problem) {
+                  report(problem);
+                  form.closest("dialog")?.scrollTo(0, 0);
+                  return;
+                }
+              }
               const assigned = data.getAll("profile").map(Number);
               if (
                 service &&
@@ -77,7 +92,7 @@ export function ConnectionEditor({
               const row = await api<{ id: number }>(path, service ? "PUT" : "POST", {
                 revision: service?.revision,
                 label: single(data, "label"),
-                kind: service?.kind ?? single(data, "kind"),
+                kind,
                 mode,
                 lan: data.has("lan"),
                 expose: mode !== "full" && data.has("expose"),
@@ -86,15 +101,7 @@ export function ConnectionEditor({
                   : (service?.capacity ?? null),
                 hours: Number(data.get("hours") ?? service?.hours ?? 0),
                 guideHours: Number(data.get("guideHours") ?? service?.guideHours ?? 0),
-                endpoint: url
-                  ? {
-                      url,
-                      username: single(data, "user") || undefined,
-                      password: String(data.get("password") ?? "") || undefined,
-                      key: single(data, "key") || undefined,
-                      guide: single(data, "guide") || undefined,
-                    }
-                  : undefined,
+                endpoint,
                 profiles: assigned,
               });
               form.reset();
@@ -106,10 +113,6 @@ export function ConnectionEditor({
         >
           <div className="family-grid">
             <label>
-              Connection name
-              <input name="label" required defaultValue={service?.label} maxLength={64} />
-            </label>
-            <label>
               Provider
               <select
                 name="kind"
@@ -117,165 +120,65 @@ export function ConnectionEditor({
                 value={kind}
                 onChange={(e) => {
                   setKind(e.target.value as Connection["kind"]);
+                  setCustom(false);
+                  setLan(false);
                   setMode("full");
+                  setGuide(false);
+                  report("");
                 }}
               >
-                {kinds.map((k) => (
-                  <option key={k} value={k}>
-                    {providers[k]}
-                  </option>
+                {Object.entries(providerGroups).map(([group, items]) => (
+                  <optgroup key={group} label={group}>
+                    {items.map((k) => (
+                      <option key={k} value={k}>
+                        {providers[k]}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </label>
+            <label>
+              Connection name
+              <input
+                name="label"
+                required
+                defaultValue={service?.label}
+                maxLength={64}
+                placeholder={providers[kind]}
+              />
+            </label>
           </div>
-          {kind === "addon" && (
-            <p>
-              Use the full manifest URL, including any configuration. Assign it to profiles below.
-              Server-wide host rules live in Addon policy.
-            </p>
-          )}
           {service && (
             <label>
               <input
                 type="checkbox"
                 checked={replace}
-                onChange={(e) => setReplace(e.target.checked)}
+                onChange={(e) => {
+                  setReplace(e.target.checked);
+                  setLan(service.lan);
+                  setCustom(false);
+                  setGuide(false);
+                }}
               />
               Replace address and credentials
             </label>
           )}
           {replace && (
-            <div key={kind} className="family-grid">
-              {service && (
-                <small className="wide">
-                  Enter all credentials again. These fields replace the saved connection details.
-                </small>
-              )}
-              <label>
-                {addresses[kind]}
-                <input
-                  name="url"
-                  required
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder={kind === "addon" ? "https://…/manifest.json" : "https://"}
-                />
-              </label>
-              {(kind === "xtream" || kind === "webdav" || media) && (
-                <label>
-                  {media ? "Media user ID" : "Username"}
-                  <input name="user" required={kind === "xtream"} />
-                </label>
-              )}
-              {(kind === "xtream" || kind === "webdav") && (
-                <label>
-                  Password
-                  <input
-                    type="password"
-                    required={kind === "xtream"}
-                    name="password"
-                    autoComplete="new-password"
-                  />
-                </label>
-              )}
-              {!playlist && (
-                <label>
-                  {kind === "plex" ? "Plex token" : "API key or token"}
-                  <input type="password" name="key" autoComplete="new-password" />
-                </label>
-              )}
-              {playlist && (
-                <label>
-                  XMLTV guide URL (optional)
-                  <input type="password" name="guide" autoComplete="new-password" />
-                </label>
-              )}
-            </div>
-          )}
-          <div className="route-options">
-            <label>
-              Routing
-              <select
-                value={mode}
-                disabled={kind === "webdav"}
-                onChange={(e) => setMode(e.target.value as Connection["mode"])}
-              >
-                {routing.map((v) => (
-                  <option key={v} value={v}>
-                    {routes[v]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p>
-              {kind === "webdav" ? "WebDAV requires Full proxy. " : null}
-              {hints[mode]}
-            </p>
-            {mode !== "full" && (
-              <label className="exposure" key={mode}>
-                <input
-                  name="expose"
-                  type="checkbox"
-                  required
-                  defaultChecked={service?.mode === mode && service.expose}
-                />
-                I allow playback devices to receive reusable credentials.
-              </label>
-            )}
-            <label>
-              <input key={kind} name="lan" type="checkbox" defaultChecked={service?.lan} />
-              Allow private addresses on the server’s LAN
-            </label>
-            <p>
-              Enable this if the address resolves to a private IP, even with HTTPS. Nuvora uses the
-              server’s network. This also allows unencrypted local HTTP.
-            </p>
-          </div>
-          {indexed && (
-            <details>
-              <summary>Refresh schedule</summary>
-              <p>Enter 1–24 hours between updates or 0 to turn off automatic updates.</p>
-              <div className="family-grid">
-                <label>
-                  {playlist ? "Playlist" : "Library"} refresh (hours)
-                  <input
-                    name="hours"
-                    type="number"
-                    min={0}
-                    max={24}
-                    defaultValue={service?.hours ?? 24}
-                  />
-                </label>
-                {playlist && (
-                  <label>
-                    Guide refresh (hours)
-                    <input
-                      name="guideHours"
-                      type="number"
-                      min={0}
-                      max={24}
-                      defaultValue={service?.guideHours ?? 24}
-                    />
-                  </label>
-                )}
-              </div>
-            </details>
-          )}
-          {kind !== "metadata" && (
-            <label>
-              Stream limit
-              <input
-                type="number"
-                min={1}
-                max={999}
-                name="capacity"
-                defaultValue={service?.capacity ?? ""}
-                placeholder="Unlimited"
+            <>
+              {service && <small>Enter all details again to replace the saved credentials.</small>}
+              <ProviderFields
+                key={kind}
+                kind={kind}
+                mode={mode}
+                onGuide={setGuide}
+                custom={custom}
+                setCustom={setCustom}
               />
-            </label>
+            </>
           )}
           {!service?.owner && (
-            <div>
+            <div className="connection-profiles">
               <h3>Assign to profiles</h3>
               <div className="template-actions">
                 {profiles.map((p) => (
@@ -289,10 +192,142 @@ export function ConnectionEditor({
                     {p.name}
                   </label>
                 ))}
+                {!profiles.length && <small>Create a profile to give someone access.</small>}
               </div>
             </div>
           )}
-          <div className="template-actions">
+          {(!preset || !proxyOnly(kind)) && (
+            <details
+              key={"network-" + kind}
+              className="network-settings"
+              open={!!service?.lan || service?.expose}
+            >
+              <summary>
+                {proxyOnly(kind) ? "Network" : "Routing and network"}{" "}
+                <small>
+                  {kind === "metadata" ? "Server only" : routes[mode]}
+                  {kind === "stalker" ? " · 1 stream" : ""}
+                  {lan && !preset ? " · LAN allowed" : ""}
+                </small>
+              </summary>
+              <div className="route-options">
+                {proxyOnly(kind) ? (
+                  <p>
+                    {kind === "metadata"
+                      ? "TMDB requests go through Nuvora Server."
+                      : kind === "stalker"
+                        ? "Full proxy only. One stream at a time across assigned profiles."
+                        : "WebDAV uses Full proxy to keep folder credentials on the server."}
+                  </p>
+                ) : (
+                  <>
+                    <label>
+                      Routing
+                      <select
+                        value={mode}
+                        onChange={(e) => setMode(e.target.value as Connection["mode"])}
+                      >
+                        {routing
+                          .filter(
+                            (v) => v !== "direct" || clientBrowsing || service?.mode === "direct",
+                          )
+                          .map((v) => (
+                            <option key={v} value={v}>
+                              {routes[v]}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <p>{mode === "direct" && !clientBrowsing ? hints.api : hints[mode]}</p>
+                    {mode !== "full" && (
+                      <label className="exposure" key={mode}>
+                        <input
+                          name="expose"
+                          type="checkbox"
+                          required
+                          defaultChecked={service?.mode === mode && service.expose}
+                        />
+                        I allow playback devices to receive reusable credentials.
+                      </label>
+                    )}
+                  </>
+                )}
+                {!preset && (
+                  <>
+                    <label>
+                      <input
+                        name="lan"
+                        type="checkbox"
+                        checked={lan}
+                        onChange={(e) => setLan(e.target.checked)}
+                      />
+                      Allow private addresses on the server’s LAN
+                    </label>
+                    <p>
+                      Needed for private IPs even with HTTPS. Also allows unencrypted local HTTP.
+                    </p>
+                  </>
+                )}
+              </div>
+            </details>
+          )}
+          {kind !== "metadata" && (
+            <details key={"limits-" + kind}>
+              <summary>
+                {kind === "stalker"
+                  ? "Refresh schedule"
+                  : indexed
+                    ? "Refresh schedule and stream limit"
+                    : "Stream limit"}
+              </summary>
+              {indexed && (
+                <p>Enter 1–24 hours between updates or 0 to turn off automatic updates.</p>
+              )}
+              <div className="family-grid">
+                {indexed && (
+                  <label>
+                    {playlist ? "Channel list" : kind === "debrid" ? "Downloads" : "Library"}{" "}
+                    refresh (hours)
+                    <input
+                      name="hours"
+                      type="number"
+                      min={0}
+                      max={24}
+                      defaultValue={service?.hours ?? 24}
+                    />
+                  </label>
+                )}
+                {playlist && (kind === "xtream" || guide || !replace) && (
+                  <label>
+                    Guide refresh (hours)
+                    <input
+                      name="guideHours"
+                      type="number"
+                      min={0}
+                      max={24}
+                      defaultValue={
+                        service && (!replace || service.guideHours) ? service.guideHours : 24
+                      }
+                    />
+                  </label>
+                )}
+                {kind !== "stalker" && (
+                  <label>
+                    Stream limit
+                    <input
+                      type="number"
+                      min={1}
+                      max={999}
+                      name="capacity"
+                      defaultValue={service?.capacity ?? ""}
+                      placeholder="Unlimited"
+                    />
+                  </label>
+                )}
+              </div>
+            </details>
+          )}
+          <div className="template-actions connection-save">
             <button type="submit" className="primary">
               Save connection
             </button>
@@ -301,7 +336,10 @@ export function ConnectionEditor({
                 type="button"
                 onClick={() => {
                   setReplace(false);
-                  setMode(service.mode);
+                  setCustom(false);
+                  setGuide(false);
+                  setLan(service.lan);
+                  setMode(proxyOnly(kind) ? "full" : service.mode);
                   setEdit(false);
                   report("");
                 }}
@@ -315,7 +353,8 @@ export function ConnectionEditor({
         service && (
           <>
             <p>
-              {providers[service.kind]} · {routes[mode]}
+              {providers[service.kind]} · {kind === "metadata" ? "Server only" : routes[mode]}
+              {kind === "stalker" ? " · 1 stream" : ""}
               {service.lan ? " · LAN allowed" : ""}
             </p>
             <h3>{service.owner ? "Profile-only connection" : "Assigned profiles"}</h3>
@@ -351,7 +390,9 @@ export function ConnectionEditor({
                   run(async () => {
                     await api(path + "/test", "POST");
                     report(
-                      "The provider responded. Playback and guide data still need to be checked.",
+                      kind === "stalker"
+                        ? "Portal registration verified."
+                        : providers[kind] + " responded successfully.",
                     );
                   })
                 }
@@ -365,7 +406,7 @@ export function ConnectionEditor({
                     run(async () => {
                       await api(path + "/refresh", "POST");
                       await saved(service.id);
-                      report("Library refreshed");
+                      report(playlist ? "Channel list refreshed" : "Library refreshed");
                     })
                   }
                 >
@@ -386,9 +427,9 @@ export function ConnectionEditor({
                   e.currentTarget.reset();
                   run(async () => {
                     reveal(
-                      JSON.stringify(
-                        await api(path + "/reveal", "POST", { password: data.get("confirm") }),
-                      ),
+                      await api<NonNullable<Connection["endpoint"]>>(path + "/reveal", "POST", {
+                        password: data.get("confirm"),
+                      }),
                     );
                     setTimeout(() => reveal(undefined), 30000);
                   });
@@ -399,7 +440,7 @@ export function ConnectionEditor({
                   <input name="confirm" required type="password" autoComplete="current-password" />
                 </label>
                 <button type="submit">Reveal for 30 seconds</button>
-                {secret && <pre>{secret}</pre>}
+                {secret && <StoredCredentials kind={kind} endpoint={secret} />}
               </form>
             </details>
             <button

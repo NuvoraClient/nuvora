@@ -4,6 +4,7 @@ import type { Account, Source } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { portalReference } from "../packages/iptv/m3u.ts";
+import { portalSession } from "../packages/providers/stalker.ts";
 import { decrypt } from "./connections.ts";
 import { episodes } from "./episodes.ts";
 import { Failure } from "./failure.ts";
@@ -366,12 +367,13 @@ export function registerPlayback(
         mode: string;
         capacity: number | null;
         kind: string;
+        identity: string;
         secret: string;
         lan: boolean;
         expose: boolean;
         enabled: boolean;
       }>(
-        `SELECT c.id,c.mode,c.capacity,c.kind,c.secret,c.lan,c.expose,coalesce(x.enabled,false) AS enabled FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+        `SELECT c.id,c.mode,c.capacity,c.kind,c.identity,c.secret,c.lan,c.expose,coalesce(x.enabled,false) AS enabled FROM playlist_items i JOIN playlists p ON p.id=i.playlist
         JOIN connections c ON c.id=p.connection LEFT JOIN profile_connections x ON x.profile=p.owner AND x.connection=c.id
         WHERE i.media=$1 AND p.owner=$2 ORDER BY p.id LIMIT 1 FOR UPDATE OF c`,
         [itemId(req), user.id],
@@ -392,6 +394,25 @@ export function registerPlayback(
       );
       if (service) {
         await q("UPDATE playbacks SET connection=$1 WHERE id=$2", [service.id, lease.id]);
+        if (service.kind === "stalker") {
+          if (!portal || service.mode !== "full")
+            throw new Failure(422, "Unsupported portal source");
+          return {
+            playbackId: lease.id,
+            registration: {
+              provider: {
+                kind: service.kind,
+                lan: service.lan,
+                endpoint: decrypt(service.secret, open),
+              },
+              identity: service.identity,
+              address,
+            },
+            seconds: media.seconds,
+            revision: media.revision,
+            watched: media.completed,
+          };
+        }
         if (service.mode === "full") {
           if (portal)
             throw new Failure(422, "This playback type is unavailable through this connection");
@@ -493,6 +514,27 @@ export function registerPlayback(
         navigation,
       };
     });
+    // Reserve capacity first, then contact the portal without holding database locks.
+    if ("registration" in result && result.registration) {
+      const { registration, playbackId, seconds, revision, watched } = result;
+      const { provider, identity, address } = registration;
+      try {
+        const session = await portalSession(provider, AbortSignal.timeout(30000));
+        const target = await session.resolve(address, identity);
+        const live = await db.query("SELECT 1 FROM playbacks WHERE id=$1 AND expires>now()", [
+          playbackId,
+        ]);
+        if (!live.length) throw new Failure(409, "Playback authorization expired");
+        const url = relay(playbackId, provider, target);
+        return reply
+          .code(201)
+          .send({ playbackId, url, seconds, revision, watched, connections: 1 });
+      } catch (error) {
+        await db.query("DELETE FROM playbacks WHERE id=$1", [playbackId]);
+        if (error instanceof Failure) throw error;
+        throw new Failure(502, "The portal could not open this channel");
+      }
+    }
     return reply.code(201).send(result);
   }
 

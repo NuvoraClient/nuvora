@@ -33,6 +33,59 @@ export async function* feed(provider: Provider, url: string) {
     response.destroy();
   }
 }
+function downloads({ endpoint }: Provider) {
+  const address = new URL(endpoint.url);
+  if (address.hostname === "api.real-debrid.com" && address.pathname === "/")
+    address.pathname = "/rest/1.0/downloads";
+  return address;
+}
+
+function libraryPage({ endpoint, kind }: Provider, start: number, limit: number) {
+  const user = encodeURIComponent(endpoint.username ?? "");
+  const page = new URL(kind === "emby" ? "/emby/Users/" + user + "/Items" : "/Items", endpoint.url);
+  page.search = new URLSearchParams({
+    UserId: endpoint.username ?? "",
+    Recursive: "true",
+    IncludeItemTypes: "Movie,Episode",
+    StartIndex: String(start),
+    Limit: String(limit),
+  }).toString();
+  return page;
+}
+
+// Probe the same resource and authentication used for browsing. A successful
+// response from a provider's public landing page says nothing about API access.
+export async function testFeed(provider: Provider, signal: AbortSignal) {
+  const { kind, endpoint } = provider;
+  let target = endpoint.url;
+  switch (kind) {
+    case "jellyfin":
+    case "emby":
+      target = libraryPage(provider, 0, 1).href;
+      break;
+    case "plex":
+      target = new URL("/library/sections", target).href;
+      break;
+    case "metadata":
+      target = new URL("/3/configuration", target).href;
+      break;
+    case "debrid":
+      target = downloads(provider).href;
+      break;
+    case "xtream":
+      target = feedUrl(provider) as string;
+      break;
+  }
+  const res = await upstream(
+    provider,
+    target,
+    undefined,
+    signal,
+    kind === "webdav" ? "PROPFIND" : "GET",
+  );
+  res.destroy();
+}
+
 function entry(
   title: string,
   url: string,
@@ -73,7 +126,7 @@ const item = z.object({
   ParentIndexNumber: z.number().optional(),
 });
 export async function* libraryFeed(provider: Provider) {
-  const { url, username } = provider.endpoint;
+  const { url } = provider.endpoint;
   if (provider.kind === "m3u" || provider.kind === "xtream") {
     yield* feed(provider, feedUrl(provider) as string);
     return;
@@ -117,9 +170,7 @@ export async function* libraryFeed(provider: Provider) {
   if (provider.kind === "debrid") {
     // Accept a provider's authorized downloads feed, never arbitrary client links.
     const list = z.array(z.object({ filename: z.string(), download: z.string().url() })).max(10000);
-    const address = new URL(url);
-    if (address.hostname === "api.real-debrid.com" && address.pathname === "/")
-      address.pathname = "/rest/1.0/downloads";
+    const address = downloads(provider);
     const rows = list.parse(
       JSON.parse((await bounded(await upstream(provider, address.href))).toString()),
     );
@@ -164,16 +215,8 @@ export async function* libraryFeed(provider: Provider) {
   if (provider.kind !== "jellyfin" && provider.kind !== "emby") throw Error("No library feed");
   const emby = provider.kind === "emby";
   const prefix = emby ? "/emby" : "";
-  const user = encodeURIComponent(username ?? "");
   for (let start = 0; start < 1000000; start += 100) {
-    const page = new URL(emby ? "/emby/Users/" + user + "/Items" : "/Items", url);
-    page.search = new URLSearchParams({
-      UserId: username ?? "",
-      Recursive: "true",
-      IncludeItemTypes: "Movie,Episode",
-      StartIndex: String(start),
-      Limit: "100",
-    }).toString();
+    const page = libraryPage(provider, start, 100);
     const data = z
       .object({ Items: z.array(item).max(100), TotalRecordCount: z.number().optional() })
       .parse(JSON.parse((await bounded(await upstream(provider, page.href))).toString()));

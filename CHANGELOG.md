@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Dashboard Connections now groups providers and shows their own address, credential, network and schedule controls. Connection tests use provider-specific resources.
+- Added server-managed Stalker Portal (MAG) live TV with registration checks, profile assignments, optional XMLTV and fresh playback links through Full proxy. Android device imports remain separate.
+
 - Moved profile controls into Profiles and made Synchronization a device status view. Migration 36 preserves existing recording permissions on each profile grant. The Users page manages sign-ins and devices.
 - Removed appearance groups and theme templates from the Dashboard. Added a visible Delete action for each settings template and renamed Addons to Addon policy.
 - Gave Backups and Audit log dedicated pages. Added restore from saved files, schedule summaries, dated searchable events and a web preview notice.

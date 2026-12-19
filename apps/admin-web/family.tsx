@@ -1,10 +1,10 @@
-import { Cable, LockKeyhole, LockKeyholeOpen } from "lucide-react";
+import { LockKeyhole, LockKeyholeOpen } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Connection } from "../../core/connections.ts";
 import type { Account } from "../../core/media.ts";
 
 import { api, message } from "../../packages/api/client.ts";
-import { ConnectionEditor, providers, routes } from "./connection-editor.tsx";
+import { ConnectionEditor, routes } from "./connection-editor.tsx";
 import {
   Avatar,
   Directory,
@@ -15,6 +15,7 @@ import {
 } from "./directory.tsx";
 import { type Profile, type Run, single } from "./family-fields.ts";
 import { Policy } from "./profile-settings.tsx";
+import { ProviderIcon, providers } from "./provider-fields.tsx";
 
 const label = (v: string) => v.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
 export function Family({ services }: { services: boolean }) {
@@ -80,11 +81,11 @@ export function Family({ services }: { services: boolean }) {
             detail={providers[c.kind] + (c.lastError ? " · Refresh failed" : "")}
             avatar={
               <span className="dash-avatar">
-                <Cable />
+                <ProviderIcon kind={c.kind} />
               </span>
             }
             access={names(profiles.filter((p) => c.profiles.includes(p.id)).map((p) => p.name))}
-            status={routes[c.mode]}
+            status={c.kind === "metadata" ? "Server only" : routes[c.mode]}
             onClick={() => start(c.id)}
           />
         ))

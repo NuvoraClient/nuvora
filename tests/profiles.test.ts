@@ -11,6 +11,7 @@ import { dash, hls } from "../packages/providers/manifests.ts";
 import { permittedAddress } from "../packages/providers/transport.ts";
 import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
+import { portalFixture } from "./portal-fixture.ts";
 
 test("profiles separate authentication, shared libraries, permissions and administrator policies", async (t) => {
   const db = await connect();
@@ -186,7 +187,42 @@ test("profiles separate authentication, shared libraries, permissions and admini
     { skip: !local },
     async (t) => {
       if (!local) return;
+      const leases: string[] = [];
       const server = createServer((req, res) => {
+        if (portalFixture(req, res, true)) return;
+        if (
+          req.url === "/dav/" &&
+          req.method === "PROPFIND" &&
+          req.headers.depth === "1" &&
+          req.headers.authorization ===
+            "Basic " + Buffer.from("viewer:" + secret).toString("base64")
+        )
+          return res.writeHead(207).end();
+        if (req.url === "/library/sections" && req.headers["x-plex-token"] === secret)
+          return res.end("<MediaContainer/>");
+        if (
+          req.url?.startsWith("/emby/Users/viewer/Items?") &&
+          req.headers["x-emby-token"] === secret
+        )
+          return res.end('{"Items":[]}');
+        if (
+          (req.url === "/3/configuration" ||
+            req.url === "/downloads" ||
+            req.url === "/manifest.json") &&
+          req.headers.authorization === "Bearer " + secret
+        )
+          return res.end("{}");
+        if (req.url?.startsWith("/get.php?username=viewer&password=" + secret + "&"))
+          return res.end("#EXTM3U");
+        if (req.url?.startsWith("/live.m3u8?lease=") || req.url === "/portal-guide") {
+          if (req.headers.cookie || req.headers.authorization) return res.writeHead(403).end();
+          if (req.url === "/portal-guide")
+            return res.end(
+              '<tv><programme channel="demo" start="20261220210000 +0000" stop="20261220220000 +0000"><title>Fixtures</title></programme></tv>',
+            );
+          leases.push(req.url);
+          return res.end("#EXTM3U\n#EXTINF:5,\nsecret.ts\n");
+        }
         if (req.url === "/stream/movie/tt1234567.json")
           res.end(
             JSON.stringify({
@@ -243,6 +279,47 @@ test("profiles separate authentication, shared libraries, permissions and admini
       const addr = server.address();
       assert.ok(addr && typeof addr !== "string");
       const root = "http://" + local.address + ":" + addr.port;
+      await t.test(
+        "provider checks use the configured credentials and the correct API resource",
+        async () => {
+          for (const [kind, endpoint] of [
+            ["webdav", { url: root + "/dav/", username: "viewer", password: secret }],
+            ["xtream", { url: root, username: "viewer", password: secret }],
+            ["plex", { url: root, key: secret }],
+            ["emby", { url: root, key: secret, username: "viewer" }],
+            ["metadata", { url: root, key: secret }],
+            ["addon", { url: root + "/manifest.json", key: secret }],
+            ["debrid", { url: root + "/downloads", key: secret }],
+            ["m3u", { url: root + "/list" }],
+          ] as const) {
+            const { id } = await call(admin, "admin/connections", {
+              label: "Test " + kind,
+              kind,
+              endpoint,
+              lan: true,
+            });
+            const path = "admin/connections/" + id;
+            await call(admin, path + "/test", {});
+            await call(admin, path + "?revision=1", undefined, 200, "DELETE");
+          }
+          for (const [kind, endpoint] of [
+            ["xtream", { url: root, username: "viewer" }],
+            ["webdav", { url: root, password: secret }],
+            ["addon", { url: root }],
+            ["plex", { url: root }],
+            ["jellyfin", { url: root, key: secret }],
+            ["emby", { url: root, username: "viewer" }],
+            ["metadata", { url: root }],
+            ["debrid", { url: "https://api.real-debrid.com" }],
+          ] as const)
+            await call(
+              admin,
+              "admin/connections",
+              { label: "Invalid", kind, endpoint, lan: true },
+              400,
+            );
+        },
+      );
       const jelly = await call(admin, "admin/connections", {
         label: "Family media",
         kind: "jellyfin",
@@ -250,6 +327,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
         profiles: [id],
         endpoint: { url: root, key: secret, username: "viewer" },
       });
+      await call(admin, "admin/connections/" + jelly.id + "/test", {});
       await call(admin, "admin/connections/" + jelly.id + "/refresh", {});
       const episode = (await call(alice.cookie, "library?kind=episode")).items[0];
       assert.ok(episode.title.includes("Pilot"));
@@ -301,6 +379,90 @@ test("profiles separate authentication, shared libraries, permissions and admini
       assert.equal((await app.inject({ url: new URL(addonPlay.url).pathname })).statusCode, 200);
       await call(admin, "admin/connections/" + addon.id + "?revision=1", undefined, 200, "DELETE");
       await call(alice.cookie, "connections/playback", selected, 404);
+      await t.test(
+        "Stalker verifies the registration, shares the catalog and opens only fresh permitted channels",
+        async () => {
+          const owner = (await call(admin, "me")).id;
+          const config = {
+            label: "Portal live",
+            kind: "stalker",
+            lan: true,
+            profiles: [id, owner],
+            endpoint: {
+              url: root + "/fixture/portal.php",
+              mac: "02:00:00:00:01:02",
+              guide: root + "/portal-guide",
+            },
+            hours: 0,
+            guideHours: 0,
+          };
+          const base = "admin/connections";
+          for (const endpoint of [
+            { ...config.endpoint, url: root + "/c/" },
+            { ...config.endpoint, mac: "" },
+            { ...config.endpoint, mac: "01:00:00:00:01:02" },
+            { ...config.endpoint, mac: "00:00:00:00:00:00" },
+          ])
+            await call(admin, base, { ...config, endpoint }, 400);
+          await call(admin, base, { ...config, mode: "api", expose: true }, 400);
+          const portal = await call(admin, base, config);
+          const path = base + "/" + portal.id;
+          const read = async (cookie: string) =>
+            (await call(cookie, "library?kind=live")).items as { id: number; title: string }[];
+          const assigned = await call(alice.cookie, "connections");
+          assert.ok(!JSON.stringify(assigned).includes(config.endpoint.mac));
+          assert.ok(
+            !JSON.stringify(await db.query("SELECT * FROM connections")).includes(
+              config.endpoint.mac,
+            ),
+          );
+          await call(alice.cookie, "connections/" + portal.id + "/direct", {}, 404);
+          await call(alice.cookie, path + "/refresh", {}, 403);
+          await call(admin, path + "/test", {});
+          await call(admin, path + "/refresh", {});
+          const list = await read(alice.cookie);
+          assert.deepEqual(list.map((r) => r.title).sort(), ["Bad link", "Portal News"]);
+          assert.equal((await db.query("SELECT 1 FROM programmes WHERE channel='demo'")).length, 2);
+          const news = list.find((r) => r.title === "Portal News");
+          const other = (await read(admin)).find((r) => r.title === "Portal News");
+          const bad = list.find((r) => r.title === "Bad link");
+          assert.ok(news && other && bad);
+          const play = (cookie: string, channel: number, status = 201) =>
+            call(cookie, "media/" + channel + "/playback", {}, status);
+          await play(alice.cookie, bad.id, 502);
+          const first = await play(alice.cookie, news.id);
+          const publicData = JSON.stringify(first);
+          assert.ok(
+            !publicData.includes("lease=") &&
+              !publicData.includes(config.endpoint.mac) &&
+              !publicData.includes("synthetic-") &&
+              !publicData.includes("nuvora-portal"),
+          );
+          await play(admin, other.id, 409);
+          const url = new URL(first.url).pathname;
+          assert.equal((await app.inject({ url })).statusCode, 200);
+          await call(alice.cookie, "playback/" + first.playbackId, undefined, 204, "DELETE");
+          assert.equal((await app.inject({ url })).statusCode, 404);
+          const second = await play(admin, other.id);
+          assert.equal((await app.inject({ url: new URL(second.url).pathname })).statusCode, 200);
+          assert.equal(new Set(leases).size, 2);
+          await call(admin, "playback/" + second.playbackId, undefined, 204, "DELETE");
+          await call(admin, path + "/refresh", {});
+          assert.deepEqual(await read(alice.cookie), list);
+          let revision = portal.revision;
+          for (const end of ["03", "04", "05", "06"]) {
+            const endpoint = { ...config.endpoint, mac: "02:00:00:00:01:" + end };
+            const saved = await call(admin, path, { ...config, endpoint, revision }, 200, "PUT");
+            revision = saved.revision;
+            if (end === "06") await call(admin, path + "/refresh", {}, 502);
+            else await call(admin, path + "/test", {}, 502);
+            await play(alice.cookie, news.id, 502);
+            assert.deepEqual(await read(alice.cookie), list);
+          }
+          await call(admin, path + "?revision=" + revision, undefined, 200, "DELETE");
+          assert.deepEqual(await read(alice.cookie), []);
+        },
+      );
       const service = await call(admin, "admin/connections", {
         label: "Sport",
         kind: "m3u",

@@ -818,6 +818,14 @@ Backups and Audit log have dedicated pages with schedule summaries, restore prev
 
 Node 24 passed npm run check with 81 tests, including a schema 35 upgrade using embedded PostgreSQL and profile recording checks. Chrome passed the browser workflow. Verified template deletion after reopening, encrypted backup creation, restore preview, scheduling, audit filters and desktop and phone layouts with synthetic data. No production deployment, external PostgreSQL upgrade, physical phone browser or live provider tests.
 
+## 2026-12-20 · Dashboard provider forms and managed Stalker live TV
+
+Dashboard Connections groups ten providers by purpose and adapts the credential fields, network settings, schedules and stream limits. Sensitive entries can be checked while typing. The administrator reveal action displays labeled values after password confirmation. Provider tests contact the relevant library, feed, manifest or registration endpoint.
+
+Managed Stalker Portal connections use a server-authorized MAC registration, Full proxy and a single playback slot per connection. Refresh reuses the portal catalog across assigned profiles, preserves group order and can publish a configured XMLTV guide. Playback requests a fresh link outside the reservation transaction and releases the slot on failure. Android device imports remain independent.
+
+Node 24 passed npm run check with 83 tests. Synthetic provider checks covered registration verification, denied and expired profiles, incomplete catalogs, guide matching, fresh relay links, capacity, revocation and encrypted backup recovery. Chrome exercised the provider forms, switching, save, credential replacement and password-confirmed reveal at desktop and phone widths. A real operator account, large catalogs, a physical phone browser, SHIELD playback and deployment remain unverified.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Finish the family integration and coverage checks above before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.

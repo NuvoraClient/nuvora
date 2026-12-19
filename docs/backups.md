@@ -30,6 +30,8 @@ Open **Settings → Backups and restore** while using Offline mode. Connected us
 
 ## Server migration details
 
+Managed Stalker Portal registrations are included only with encrypted private credentials and the providers or library section. Confirm that the provider permits the destination server to use the registration. Test the connection and refresh its channels after restoring. Registrations saved by the separate Android playlist importer stay on that device.
+
 All-profile settings include the server theme, legacy appearance groups and templates, addon policy and member settings. Groups and templates match by name. Create the corresponding group first for an individual profile restore. Login permissions and account limits stay unchanged. Include activity to replace playlists containing favorites or progress. A new sync epoch makes connected devices discard unsent edits and reload the restored state. Sync all devices before starting. Keep a separate database copy for full installation recovery.
 
 ## Customization

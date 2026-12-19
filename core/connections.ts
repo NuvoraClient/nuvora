@@ -2,6 +2,7 @@ import { z } from "zod";
 export const kinds = [
   "m3u",
   "xtream",
+  "stalker",
   "jellyfin",
   "emby",
   "plex",
@@ -15,6 +16,7 @@ const url = z.string().max(8192).url();
 export const endpoint = z.strictObject({
   url,
   guide: url.optional(),
+  mac: z.string().trim().toUpperCase().max(17).optional(),
   username: z.string().max(512).optional(),
   password: z.string().max(2048).optional(),
   key: z.string().max(4096).optional(),
@@ -45,3 +47,88 @@ export type Connection = z.infer<typeof connection> & {
   guided: string | null;
   lastError: string | null;
 };
+
+export type ProviderKind = Connection["kind"];
+export const tmdbOrigin = "https://api.themoviedb.org";
+export const debridOrigin = "https://api.real-debrid.com";
+export function isPlaylist(kind: ProviderKind) {
+  return kind === "m3u" || kind === "xtream" || kind === "stalker";
+}
+export function isIndexed(kind: ProviderKind) {
+  return kind !== "addon" && kind !== "metadata";
+}
+export function proxyOnly(kind: ProviderKind) {
+  return kind === "webdav" || kind === "stalker" || kind === "metadata";
+}
+
+export function endpointProblem(
+  kind: ProviderKind,
+  data: z.infer<typeof endpoint>,
+  mode: Connection["mode"],
+) {
+  const { url, username, password, key, mac, guide } = data;
+  const address = URL.parse(url);
+  if (
+    !address ||
+    !/^https?:$/.test(address.protocol) ||
+    address.username ||
+    address.password ||
+    address.hash
+  )
+    return "Enter an HTTP or HTTPS address without embedded login details or a fragment.";
+  if (guide && !isPlaylist(kind)) return "Only live TV providers support an XMLTV guide.";
+  if (mac !== undefined && kind !== "stalker") return "Only Stalker Portal uses a MAC address.";
+  if (key && /[^\x21-\x7e]/.test(key)) return "Enter the token without spaces or a Bearer prefix.";
+  const originOnly = address.pathname === "/" && !address.search;
+  switch (kind) {
+    case "stalker":
+      if (
+        !/^https?:\/\/[^/?#\\]+\/(?:[a-zA-Z0-9._~-]+\/)*(?:portal\.php|server\/load\.php)$/.test(
+          url,
+        ) ||
+        /\/\.{1,2}\//.test(url)
+      )
+        return "Use the full portal URL ending in /portal.php or /server/load.php.";
+      if (
+        !mac ||
+        !/^(?:[A-F0-9]{2}:){5}[A-F0-9]{2}$/.test(mac) ||
+        mac === "00:00:00:00:00:00" ||
+        Number.parseInt(mac.slice(0, 2), 16) & 1
+      )
+        return "Enter the registered MAC address as six pairs separated by colons.";
+      if (username || password || key)
+        return "Use only the portal URL and registered MAC address to sign in.";
+      break;
+    case "xtream":
+      if (!originOnly) return "Enter the Xtream server address and port without a path or query.";
+      if (!username?.trim() || !password) return "Enter the Xtream username and password.";
+      break;
+    case "jellyfin":
+    case "emby":
+    case "plex":
+      if (!originOnly) return "Enter the media server address and port without a path or query.";
+      if (address.protocol !== "https:" && mode !== "full")
+        return "Use Full proxy for a local HTTP media server.";
+      if (kind === "plex") {
+        if (!key) return "Enter the Plex access token.";
+      } else if (!username?.trim() || !key) return "Enter the media user ID and access token.";
+      break;
+    case "webdav":
+      if (!!username?.trim() !== !!password || username?.includes(":"))
+        return "Enter a WebDAV username and password, or leave both blank for guest access.";
+      break;
+    case "metadata":
+      if (!originOnly || !key) return "Enter the TMDB API origin and API read access token.";
+      break;
+    case "addon":
+      if (!address.pathname.endsWith("/manifest.json"))
+        return "Enter the configured addon URL ending in /manifest.json.";
+      if (mode === "direct" && (key || address.protocol !== "https:"))
+        return "Direct addons require an HTTPS manifest without a separate bearer token.";
+      break;
+    case "debrid":
+      if (address.hostname === "api.real-debrid.com" && !key)
+        return "Enter your Real-Debrid API token.";
+      break;
+  }
+}

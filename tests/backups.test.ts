@@ -112,6 +112,14 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
     profiles: [(await api(guest, "me")).profileId],
     endpoint,
   });
+  const registration = { url: "https://tv.invalid/server/load.php", mac: "02:00:00:00:01:02" };
+  const portal = await api(owner, "admin/connections", {
+    label: "Portal",
+    kind: "stalker",
+    endpoint: registration,
+    profiles: [(await api(guest, "me")).profileId],
+    hours: 0,
+  });
   const config = {
     password: token(),
     secrets: false,
@@ -127,6 +135,8 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   for (const forbidden of [
     endpoint.url,
     endpoint.key,
+    registration.mac,
+    registration.url,
     url,
     member.password,
     config.password,
@@ -161,10 +171,15 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   await db.query("UPDATE server_settings SET preferences='{}'");
   await db.query("DELETE FROM sync_records");
   await db.query("DELETE FROM media");
-  await db.query("DELETE FROM connections WHERE id=$1", [service.id]);
+  await db.query("DELETE FROM connections WHERE id IN ($1,$2)", [service.id, portal.id]);
   const result = await api(owner, "backups/restore", restore);
   const links = (await api(guest, "connections")).items;
-  assert.equal(links.length, 1);
+  assert.equal(links.length, 2);
+  assert.equal(links[1].kind, "stalker");
+  assert.deepEqual(
+    await api(owner, "admin/connections/" + links[1].id + "/reveal", { password: admin.password }),
+    registration,
+  );
   assert.deepEqual(
     await api(owner, "admin/connections/" + links[0].id + "/reveal", { password: admin.password }),
     endpoint,
