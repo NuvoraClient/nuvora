@@ -201,6 +201,9 @@ internal fun homeView(
         }
     }
     destinations["Search"]=search
+    pane.focusRail={
+        !rail.hasFocus() && destinations[model.cinemaRoute.page]?.requestFocus()==true
+    }
     pane.onDestination={ page ->
         for((name,tab) in destinations) {
             val color=if(name==page) accent else textColor
@@ -230,7 +233,16 @@ internal fun homeView(
         }
     }
     pane.attach()
-    if (side) row().apply {
+    if (side) object:LinearLayout(context) {
+        override fun focusSearch(focused:View?,direction:Int):View? {
+            val next=super.focusSearch(focused,direction)
+            if(direction==View.FOCUS_LEFT && next?.parent===rail && !rail.hasFocus())
+                return destinations[model.cinemaRoute.page] ?: next
+            return next
+        }
+    }.apply {
+        orientation=LinearLayout.HORIZONTAL
+        gravity=Gravity.CENTER_VERTICAL
         setPadding(inset,inset,inset,0)
         rail.setPadding(0,0,0,inset)
         val sidebar=design.scroll(rail).apply { isVerticalScrollBarEnabled = false }

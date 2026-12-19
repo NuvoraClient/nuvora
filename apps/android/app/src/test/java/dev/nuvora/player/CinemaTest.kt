@@ -34,7 +34,7 @@ class CinemaTest {
         folderKey={key},cloudKey={key},addonKey={key})
     private val series="""{"id":"tt1234567","type":"series","name":"Westward","releaseInfo":"2019–2024",
         "imdbRating":"8.6","moviedb_id":459,"description":"A little harbour on the Atlantic coast.",
-        "videos":[{"season":2,"episode":1,"title":"Home again","tvdb_id":78}]}"""
+        "videos":[{"season":0,"episode":1,"title":"Behind the scenes"},{"season":2,"episode":1,"title":"Home again","tvdb_id":78}]}"""
     private fun waitFor(condition:()->Boolean) {
         repeat(400) {
             shadowOf(Looper.getMainLooper()).idleFor(40,java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -85,7 +85,10 @@ class CinemaTest {
             """.trimIndent().byteInputStream(),{}, {})
             val cinema=model.cinema(home())
             val film=Film("tt1234567","Westward",false,2019)
-            val result=cinema.watch(film,null)
+            val progress=java.util.concurrent.ConcurrentHashMap<WatchStep,String>()
+            val result=cinema.watch(film,null,status={ source,status -> progress[source]=status })
+            assertEquals(setOf("Saved matches","Cinema · movies"),progress.keys.map { it.label }.toSet())
+            assertTrue(progress.values.all { it=="Done" })
             assertFalse(result.partial)
             assertTrue(result.choices.single().label.contains("2019"))
             val version=cinema.index.page(0).single { it.version.title.endsWith("2019)") }.version
@@ -178,9 +181,12 @@ class CinemaTest {
             val grid=root.descendants.filterIsInstance<android.widget.GridView>().single()
             grid.performItemClick(grid.getChildAt(0),0,0L)
             waitFor { find("1   Home again")!=null }
+            assertNull(find("Season 0"))
+            assertTrue(find("Season 2")!!.parent.parent is android.widget.HorizontalScrollView)
             val episode=root.descendants.single { it.contentDescription=="Episode 1 · Home again" }
             shadowOf(Looper.getMainLooper()).idleFor(80,java.util.concurrent.TimeUnit.MILLISECONDS)
             find("Episodes")!!.performClick()
+            assertTrue(episode.parent.parent is android.widget.HorizontalScrollView)
             assertTrue(episode.height>0)
             assertTrue(episode.hasFocus())
             episode.performClick()

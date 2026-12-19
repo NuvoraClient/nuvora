@@ -711,8 +711,10 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         return Page(items, next, previous)
     }
 
-    internal fun versions(after: Int): List<Version> {
-        val rows = call("library/versions?after=$after").getJSONArray("items")
+    internal fun versions(after: Int, filter: VersionFilter? = null): List<Version> {
+        val word = filter?.let { "&word=${encoded(it.word)}" }.orEmpty()
+        val ids = filter?.ids?.takeIf { it.isNotEmpty() }?.let { "&providers=${encoded(it.joinToString(","))}" }.orEmpty()
+        val rows = call("library/versions?after=$after$word$ids").getJSONArray("items")
         require(rows.length() <= 200)
         var last = after
         return List(rows.length()) { i ->

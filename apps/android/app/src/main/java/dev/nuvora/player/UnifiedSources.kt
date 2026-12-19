@@ -91,20 +91,27 @@ internal class UnifiedSources(private val folders: FolderStore, private val serv
                 for (row in rows) { add(row); last = row.ref.toInt() }
             } while (rows.size == 200)
         }
-        for (root in folders.roots(scope)) update(Origin.FOLDER, root.id) { add ->
+        for (scan in scans(scope) { context.ensureActive() }) update(scan.kind,scan.owner,scan.read)
+        return complete
+    }
+
+    class Scan(val kind:Origin,val owner:String,val label:String,val read:((Version)->Unit)->Unit)
+
+    fun scans(scope:String,checkActive:()->Unit) = sequence {
+        for (root in folders.roots(scope)) yield(Scan(Origin.FOLDER, root.id,root.label) { add ->
             folders.videos(scope, root) { file ->
                 val episode = MediaMatch.episode(file.name)
                 add(Version(Origin.FOLDER, root.id, positionDigest(file.path), file.name, root.label, episode,
                     MediaMatch.identify(file.name, episode), JSONObject().put("size", file.size)))
             }
-        }
-        for (account in servers.read(scope)) update(Origin.SERVER, account.identity()) { add ->
+        })
+        for (account in servers.read(scope)) yield(Scan(Origin.SERVER,account.identity(),account.label) { add ->
             val api = account.api
             for (library in api.libraries()) {
                 var page = 0
                 var previous: String? = null
                 do {
-                    context.ensureActive()
+                    checkActive()
                     val rows = api.page(library, page++, versions = true)
                     val first = rows.videos.firstOrNull()?.id
                     require(first == null || first != previous)
@@ -127,8 +134,7 @@ internal class UnifiedSources(private val folders: FolderStore, private val serv
                     }
                 } while (rows.more)
             }
-        }
-        return complete
+        })
     }
 
     suspend fun resolve(browser: UnifiedBrowser, version: Version, api: LibrarySource,

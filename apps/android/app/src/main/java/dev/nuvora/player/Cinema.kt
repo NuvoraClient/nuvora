@@ -14,6 +14,14 @@ internal fun Film.matches(episode: Installment?) = buildSet {
     if (year != null) MediaMatch.identify("$title ($year)",series,season=episode?.season,number=episode?.number)?.let(::add)
 }
 
+internal class VersionFilter(film:Film, matches:Set<String>) {
+    // A broad candidate query. MediaMatch still verifies the year, IDs and episode coordinates.
+    val word=Regex("""[A-Za-z0-9]+""").findAll(film.title).map { it.value }.maxByOrNull { it.length }
+        ?.take(120).orEmpty()
+    val ids=matches.filterNot { it.startsWith("name:") }.flatMap { if(it.startsWith("tt")) listOf(it,"imdb:$it") else listOf(it) }
+}
+
+internal class WatchStep(var label:String)
 internal class WatchOption(val label:String, val play:()->Unit)
 internal data class WatchResult(val choices:List<WatchOption>,val partial:Boolean)
 
@@ -26,15 +34,6 @@ internal class Cinema(
     val net=CinemaNetwork(index,policy)
     private val scope=index.scope
     private val lock=Mutex()
-    private var fresh=false
-    suspend fun update()=lock.withLock {
-        if (!fresh) {
-            sources.reconcile(index,policy)
-            fresh=sources.refresh(index,api) {}
-        }
-        fresh
-    }
-
     private fun playlists() = if (!member.canImport) emptyList() else links.list(api.playlists(),emptySet())
         .filter { it.enabled && it.xtream && it.parts.includes("episode") }
 
@@ -52,7 +51,6 @@ internal class Cinema(
         account.episodes(show,check) { input ->
             api.publish(PlaylistTarget(row.name,row,append=true),input,{},check)
         }
-        fresh=false
         index.rememberShow(key)
     }
 
@@ -75,89 +73,135 @@ internal class Cinema(
         complete
     }
 
-    // Keep source failures independent. Only resolve a cloud file or reserve a playback slot after selection.
+    // Each check publishes independently. A slow cloud account must never hold up a playable link.
     suspend fun watch(film:Film,episode:Installment?,
+        status:suspend (WatchStep,String)->Unit={_,_->},
         ready:suspend (List<WatchOption>)->Unit={}):WatchResult=supervisorScope {
         val matches=film.matches(episode)
         val video=episode?.id ?: film.id
-        val versions=linkedMapOf<String,Version>()
-        val options=mutableListOf<WatchOption>()
+        val options=linkedMapOf<String,WatchOption>()
+        val serial=Mutex()
         var partial=false
+        val tasks=mutableListOf<Job>()
+        suspend fun offer(key:String, option:WatchOption) = serial.withLock {
+            if(options.putIfAbsent(key,option)==null) ready(options.values.toList())
+        }
+        suspend fun version(row:Version) {
+            offer(row.id,WatchOption("${row.label}\n${row.title}") { model.watchVersion(row) })
+        }
+        suspend fun checkSource(label:String, action:suspend (WatchStep)->Boolean) {
+            val step=WatchStep(label)
+            status(step,"Checking…")
+            tasks+=launch(Dispatchers.IO) {
+                val complete=try { action(step) } catch(e:Exception) { ensureActive(); false }
+                if(!complete) serial.withLock { partial=true }
+                status(step,if(complete) "Done" else "Incomplete")
+            }
+        }
+
         val installed=runCatching { addons.read(scope) }.getOrElse { partial=true; emptyList() }
         val browser=AddonBrowser(member,scope,policy,installed)
-        val streams=browser.active.filter { it.supports("stream",film.type,video) }.map { addon ->
-            async { AddonTransport().links(addon,film.type,video,"stream") }
-        }
         val profiles=runCatching { clouds.profiles(scope) }.getOrElse { partial=true; emptyList() }
-        val files=profiles.filter { it.enabled }.map { profile ->
-            async {
-                val found=mutableListOf<Version>()
-                val cloud=clouds.api(scope,profile,transport)
-                val queue=ArrayDeque<String?>()
-                queue.add(null)
-                val visited=mutableSetOf<String>()
-                var pages=0
-                val complete=runCatching {
-                    while(queue.isNotEmpty()) {
-                        val folder=queue.removeFirst()
-                        var offset=0
-                        do {
-                            ensureActive()
-                            check(++pages<=100)
-                            val page=cloud.page(folder,offset)
-                            for (item in page.items) {
-                                if (item.folder) {
-                                    if(visited.add(item.id)) queue.add(item.id)
-                                } else {
-                                    val version=CloudSelection(profile,item).version(scope)
-                                    if (version.episode==film.series && version.match in matches) found.add(version)
-                                }
-                            }
-                            offset+=CLOUD_PAGE
-                        } while(page.more)
-                    }
-                }.isSuccess
-                ensureActive()
-                found to complete
-            }
-        }
-        try {
-            if(film.series && !expand(film)) partial=true
-            if(!update()) partial=true
+        val context=currentCoroutineContext()
+        val scans=runCatching { sources.scans(scope) { context.ensureActive() }.toList() }
+            .getOrElse { partial=true; emptyList() }
+        checkSource("Saved matches") {
+            sources.reconcile(index,policy)
             for(match in matches) {
-                val group=positionDigest(film.series.toString(),match)
                 var offset=0
                 do {
-                    val page=index.versions(group,offset,false)
-                    for(row in page) versions[row.id]=row
+                    currentCoroutineContext().ensureActive()
+                    val rows=index.versions(positionDigest(film.series.toString(),match),offset,false)
+                    for(row in rows.take(UNIFIED_PAGE)) {
+                        if(row.source==Origin.PLAYLIST) {
+                            val ref=row.ref.toInt()
+                            val kind=if(row.episode) "episode" else "vod"
+                            val item=api.library(Filter(kind,after=ref-1)).items.firstOrNull()
+                            if(item?.id!=ref || item.title!=row.title) continue
+                        }
+                        version(row)
+                    }
                     offset+=UNIFIED_PAGE
-                } while(page.size>UNIFIED_PAGE)
+                } while(rows.size>UNIFIED_PAGE)
             }
-        } catch (_:Exception) { ensureActive(); partial=true }
-        val offered=mutableSetOf<String>()
-        suspend fun offerVersions() {
-            for(row in versions.values.sortedByDescending { it.quality }) if(offered.add(row.id)) {
-                options.add(WatchOption("${row.label}\n${row.title}") { model.watchVersion(row) })
-            }
-            if(options.isNotEmpty()) ready(options.toList())
+            true
         }
-        offerVersions()
-        val seen=mutableSetOf<String>()
-        for (request in streams) try {
-            val rows=request.await()
-            for(link in rows) if(seen.add(link.url)) {
+        checkSource("Playlists") { step ->
+            val names=if(member.canImport) runCatching {
+                api.playlists().filter { it.enabled && it.parts.includes(if(film.series) "episode" else "vod") }
+                    .map { it.name }.distinct()
+            }.getOrDefault(emptyList()) else emptyList()
+            currentCoroutineContext().ensureActive()
+            if(names.isNotEmpty()) {
+                step.label=names.joinToString(", ",limit=6)+if(film.series) " · episodes" else " · movies"
+                status(step,"Checking…")
+            }
+            val complete=!film.series || expand(film)
+            val filter=VersionFilter(film,matches)
+            var last=0
+            do {
+                currentCoroutineContext().ensureActive()
+                val rows=when(api) {
+                    is Connect -> api.versions(last,filter)
+                    is LocalLibrary -> api.versions(last,filter)
+                    else -> error("Unknown library")
+                }
+                for(row in rows) {
+                    last=row.ref.toInt()
+                    if(row.episode==film.series && row.match in matches && index.corrected(row) in matches) {
+                        index.save(row)
+                        version(row)
+                    }
+                }
+            } while(rows.size==200)
+            complete
+        }
+        for(scan in scans) checkSource(scan.label) {
+            val found=mutableListOf<Version>()
+            scan.read { row ->
+                context.ensureActive()
+                if(row.episode==film.series && row.match in matches && index.corrected(row) in matches) found.add(row)
+            }
+            for(row in found.sortedByDescending { it.quality }) { index.save(row); version(row) }
+            true
+        }
+        for(addon in browser.active.filter { it.supports("stream",film.type,video) }) checkSource(addon.name) {
+            val rows=AddonTransport().links(addon,film.type,video,"stream")
+            for(link in rows) {
                 val view=browser.copy(source=link.source,item=AddonItem(film.id,film.type,film.title,null,null,emptyList()),
                     video=AddonVideo(video,episode?.title ?: film.title),streams=rows)
-                options.add(WatchOption("${link.source.name} · ${link.name}") { model.watchAddon(link,view) })
+                offer(link.url,WatchOption("${link.source.name} · ${link.name}") { model.watchAddon(link,view) })
             }
-            ready(options.toList())
-        } catch (_:Exception) { ensureActive(); partial=true }
-        for (file in files) try {
-            val (items,complete)=file.await()
-            if(!complete) partial=true
-            for (item in items) if(index.corrected(item) in matches) versions[item.id]=item
-        } catch (_:Exception) { ensureActive(); partial=true }
-        offerVersions()
-        WatchResult(options,partial)
+            true
+        }
+        for(profile in profiles.filter { it.enabled }) checkSource(profile.label) {
+            val cloud=clouds.api(scope,profile,transport)
+            val queue=ArrayDeque<String?>()
+            queue.add(null)
+            val visited=mutableSetOf<String>()
+            var pages=0
+            while(queue.isNotEmpty()) {
+                val folder=queue.removeFirst()
+                var offset=0
+                do {
+                    currentCoroutineContext().ensureActive()
+                    if(++pages>100) return@checkSource false
+                    val page=cloud.page(folder,offset)
+                    for(item in page.items) {
+                        if(item.folder) {
+                            if(visited.add(item.id)) queue.add(item.id)
+                        } else {
+                            val row=CloudSelection(profile,item).version(scope)
+                            if(row.episode==film.series && row.match in matches && index.corrected(row) in matches)
+                                version(row)
+                        }
+                    }
+                    offset+=CLOUD_PAGE
+                } while(page.more)
+            }
+            true
+        }
+        tasks.joinAll()
+        WatchResult(options.values.toList(),partial)
     }
 }

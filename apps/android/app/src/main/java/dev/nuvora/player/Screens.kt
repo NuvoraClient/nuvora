@@ -814,6 +814,8 @@ internal class Screens(
         }
         val searchBox = input(R.string.search_hint, limit = 120).apply {
             setText(filter.query)
+            setSelection(text.length)
+            searchOnPause { if (it != filter.query) model.search(filter.kind,it,focusField=true) }
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             setOnEditorActionListener { _, action, _ ->
                 if (action == EditorInfo.IME_ACTION_SEARCH) {

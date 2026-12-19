@@ -1038,18 +1038,31 @@ internal class LocalLibrary(
         }
     }
 
-    fun versions(after: Int): List<Version> = readableDatabase.rawQuery("""
-        SELECT m.id,m.title,p.name,m.kind,m.provider,i.ordinal,i.series FROM media m
-        JOIN active_items i ON i.media=m.id AND i.playlist=(SELECT x.playlist FROM active_items x
-            JOIN playlists a ON a.id=x.playlist WHERE x.media=m.id AND a.enabled=1 ORDER BY a.quick DESC,a.id LIMIT 1)
-        JOIN playlists p ON p.id=i.playlist
-        WHERE m.id>? AND m.visible=1 AND m.kind IN ('vod','episode') ORDER BY m.id LIMIT 200""",
-        arrayOf(after.toString())).use { rows ->
-        buildList {
-            while (rows.moveToNext()) {
-                val n = if (rows.isNull(5)) null else rows.getInt(5)
-                add(playlistVersion(rows.getInt(0),rows.getString(1),rows.getString(2),rows.getString(3),
-                    rows.getString(4),n?.div(100000),n?.rem(100000),rows.getString(6)))
+    fun versions(after: Int, filter: VersionFilter? = null): List<Version> {
+        val args = mutableListOf(after.toString())
+        val where = if (filter == null) "" else buildString {
+            append(" AND (instr(lower(m.title),lower(?))>0")
+            args.add(filter.word)
+            for (id in filter.ids) {
+                append(" OR lower(m.provider)=? OR instr(m.title,?)>0")
+                args.add(id)
+                args.add(id)
+            }
+            append(")")
+        }
+        return readableDatabase.rawQuery("""
+            SELECT m.id,m.title,p.name,m.kind,m.provider,i.ordinal,i.series FROM media m
+            JOIN active_items i ON i.media=m.id AND i.playlist=(SELECT x.playlist FROM active_items x
+                JOIN playlists a ON a.id=x.playlist WHERE x.media=m.id AND a.enabled=1 ORDER BY a.quick DESC,a.id LIMIT 1)
+            JOIN playlists p ON p.id=i.playlist
+            WHERE m.id>? AND m.visible=1 AND m.kind IN ('vod','episode') $where ORDER BY m.id LIMIT 200""",
+            args.toTypedArray()).use { rows ->
+            buildList {
+                while (rows.moveToNext()) {
+                    val n = if (rows.isNull(5)) null else rows.getInt(5)
+                    add(playlistVersion(rows.getInt(0),rows.getString(1),rows.getString(2),rows.getString(3),
+                        rows.getString(4),n?.div(100000),n?.rem(100000),rows.getString(6)))
+                }
             }
         }
     }

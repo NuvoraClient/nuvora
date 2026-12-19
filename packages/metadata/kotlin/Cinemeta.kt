@@ -72,7 +72,7 @@ internal object Cinemeta {
             val video=videos.optJSONObject(index) ?: return@mapNotNull null
             val s=video.optInt("season",-1)
             val e=video.optInt("episode",video.optInt("number",-1))
-            if(s !in 0..9999 || e !in 0..99999) return@mapNotNull null
+            if(s !in 1..9999 || e !in 0..99999) return@mapNotNull null
             Installment("$id:$s:$e",s,e,video.clean("title").ifBlank { video.clean("name") }.ifBlank { "Episode $e" },
                 art(video.clean("thumbnail")),video.clean("overview").ifBlank { video.clean("description") },
                 video.clean("released").take(10),video.optInt("tvdb_id").takeIf { it>0 })
