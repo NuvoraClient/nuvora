@@ -34,9 +34,9 @@ internal val Origin.display get()=when(this) {
 internal data class WatchResult(val choices:List<WatchOption>,val partial:Boolean)
 
 internal class Cinema(
-    private val model:LibraryModel, private val member:Member, private val api:LibrarySource,
+    private val model:LibraryModel, val member:Member, val api:LibrarySource,
     private val links:PlaylistLinks, val index:UnifiedStore.Index, private val sources:UnifiedSources,
-    private val policy:AddonPolicy, private val addons:AddonStore, private val clouds:DebridStore,
+    val policy:AddonPolicy, val addons:AddonStore, private val clouds:DebridStore,
     private val transport:DebridTransport
 ) {
     val net=CinemaNetwork(index,policy)

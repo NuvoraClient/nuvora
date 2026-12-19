@@ -19,26 +19,45 @@ import android.widget.TextView
 internal const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 internal const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
-internal class Design(val context: Context, theme: String = "dark") {
+internal class Design(val context: Context, theme: String = "dark", val options:org.json.JSONObject=org.json.JSONObject()) {
     private val config = context.resources.configuration
     val tv = config.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
     val wide = tv || (config.screenWidthDp >= 560 && config.screenWidthDp > config.screenHeightDp)
     val light = theme == "light"
-    val background = context.getColor(when (theme) {
+    fun color(key:String,fallback:Int):Int = options.optString(key).takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }
+        ?.let(android.graphics.Color::parseColor) ?: fallback
+    fun contrast(color:Int,on:Int):Int {
+        val surface=on or android.graphics.Color.BLACK
+        if(androidx.core.graphics.ColorUtils.calculateContrast(color,surface)>=4.5)return color
+        return if(androidx.core.graphics.ColorUtils.calculateLuminance(surface)>.179) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+    }
+    val background = color("canvas",context.getColor(when(theme) {
         "light" -> R.color.paper
         "oled" -> R.color.oled
         else -> R.color.midnight
-    })
-    val surface = context.getColor(if (light) R.color.light_surface else R.color.surface)
-    val textColor = context.getColor(if (light) R.color.midnight else R.color.text)
-    val secondary = context.getColor(if (light) R.color.light_secondary else R.color.secondary)
-    val accent = context.getColor(if (light) R.color.violet else R.color.highlight)
-    private val violet = context.getColor(R.color.violet)
-
-    fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
+    }))
+    val surface = androidx.core.graphics.ColorUtils.setAlphaComponent(color("panel",context.getColor(if(light) R.color.light_surface else R.color.surface)),
+        options.optInt("opacity",100).coerceIn(60,100)*255/100)
+    val textColor = contrast(color("ink",context.getColor(if(light) R.color.midnight else R.color.text)),background)
+    val secondary = contrast(context.getColor(if(light) R.color.light_secondary else R.color.secondary),background)
+    val accent = color("accent",context.getColor(if(light) R.color.violet else R.color.highlight))
+    private val violet = color("accent",context.getColor(R.color.violet))
+    val fontScale=options.optInt("fontScale",100).coerceIn(90,125)/100f
+    val font=Typeface.create(options.optString("font").takeUnless { it.isBlank() || it=="Default" },Typeface.NORMAL)
+    val gap=options.factor("spacing")
+    fun dp(value: Int) = (value * context.resources.displayMetrics.density * (options.optInt("uiScale",100).coerceIn(90,120)/100f)).toInt()
+    fun channelLabel(item:Title):String {
+        val name=options.optBoolean("channelNames",true)
+        val label=item.title.substringBefore(" · ").toIntOrNull()
+        val title=if(label==null)item.title else item.title.substringAfter(" · ")
+        if(!name)return (label ?: item.channelPosition).toString()
+        if(!options.has("channelNumbers"))return item.title
+        return if(options.optBoolean("channelNumbers"))"${label ?: item.channelPosition} · $title" else title
+    }
     fun text(value: String, size: Int = 16, bold: Boolean = false) = TextView(context).apply {
         text = value
-        textSize = (size * .91f + if (tv) 1.5f else 0f).coerceAtLeast(12f)
+        typeface=font
+        textSize = fontScale * (size * .91f + if (tv) 1.5f else 0f).coerceAtLeast(12f)
         setTextColor(if (bold) textColor else secondary)
         if (bold) setTypeface(typeface, Typeface.BOLD)
         setPadding(0, dp(6), 0, dp(6))
@@ -61,9 +80,9 @@ internal class Design(val context: Context, theme: String = "dark") {
         }
 
     private fun shape(fill: Int, focused: Boolean) = GradientDrawable().apply {
-        cornerRadius = dp(12).toFloat()
+        cornerRadius = dp(options.optInt("radius",12).coerceIn(0,20)).toFloat()
         setColor(fill)
-        if (focused) setStroke(dp(3), accent)
+        if (focused) setStroke(dp(3), contrast(color("focusColor",accent),if(fill==0) background else fill))
     }
     fun control(fill: Int = surface) = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), shape(fill, true))
@@ -75,12 +94,13 @@ internal class Design(val context: Context, theme: String = "dark") {
     fun button(label: String, primary: Boolean = false, click: () -> Unit) = Button(context).apply {
         text = label
         isAllCaps = false
-        textSize = if (tv) 15f else 14f
-        setTextColor(if (primary) context.getColor(R.color.text) else textColor)
+        typeface=font
+        textSize = fontScale * (if (tv) 15f else 14f)
+        setTextColor(if(primary) contrast(context.getColor(R.color.text),violet) else contrast(textColor,surface))
         background = control(if (primary) violet else surface)
         minWidth = 0
         minimumWidth = 0
-        minHeight = dp(48)
+        minHeight = maxOf(dp(48),(48*resources.displayMetrics.density).toInt())
         setPadding(dp(10), dp(4), dp(10), dp(4))
         setOnClickListener { click() }
     }
@@ -118,14 +138,14 @@ internal class Design(val context: Context, theme: String = "dark") {
     }
 
     fun LinearLayout.stack(child: View, gap: Int = 10) {
-        addView(child, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(gap) })
+        addView(child, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = (dp(gap)*this@Design.gap).toInt() })
     }
 
     fun LinearLayout.flex(child: View, weight: Float = 1f, gap: Int = 0) {
         val horizontal = orientation == LinearLayout.HORIZONTAL
         val params = if (horizontal) LinearLayout.LayoutParams(0, WRAP, weight)
             else LinearLayout.LayoutParams(MATCH, 0, weight)
-        if (horizontal) params.marginStart = dp(gap) else params.topMargin = dp(gap)
+        if (horizontal) params.marginStart = dp(gap) else params.topMargin = (dp(gap)*this@Design.gap).toInt()
         addView(child, params)
     }
 }

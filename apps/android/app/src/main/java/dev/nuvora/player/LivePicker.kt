@@ -14,8 +14,8 @@ import kotlinx.coroutines.*
 internal fun Design.livePicker(anchor:View,model:LibraryModel,state:Screen.Timeline) =
     livePicker(anchor,model,state.position,{ next,_ -> model.moveGuide(next) },true)
 
-private fun Design.livePicker(anchor:View,model:LibraryModel,position:GuidePosition,
-    picked:(GuidePosition,String?)->Unit, extras:Boolean=false) {
+internal fun Design.livePicker(anchor:View,model:LibraryModel,position:GuidePosition,
+    picked:(GuidePosition,String?)->Unit, extras:Boolean=false, cancelled:(()->Unit)?=null) {
     val scope=MainScope()
     var restoring = true
     val panel = object : Dialog(context) {
@@ -150,6 +150,7 @@ private fun Design.livePicker(anchor:View,model:LibraryModel,position:GuidePosit
         body.getChildAt(initial).requestFocus()
     }
     panel.setContentView(viewport)
+    panel.setOnCancelListener { cancelled?.invoke() }
     panel.setOnDismissListener { scope.cancel() }
     panel.setOnKeyListener { _,key,event ->
         if (event.action == KeyEvent.ACTION_DOWN) restoring = false

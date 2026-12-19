@@ -69,6 +69,20 @@ class TvSmoke : Instrumentation() {
         results.appendLine(label)
     }
 
+    // Compare steady software draw cost on identical fixtures. Excludes network and decoding.
+    private fun drawMicros(view:View):Long {
+        val bitmap=Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)
+        return try {
+            val canvas=Canvas(bitmap)
+            view.draw(canvas)
+            List(7) {
+                val before=System.nanoTime()
+                view.draw(canvas)
+                (System.nanoTime()-before)/1000
+            }.sorted()[3]
+        } finally { bitmap.recycle() }
+    }
+
     private fun key(code: Int) {
         check(targetContext.getSystemService(android.os.PowerManager::class.java).isInteractive) {
             "The TV is asleep. Stop sending D-pad events."
@@ -183,14 +197,43 @@ class TvSmoke : Instrumentation() {
             val home=model.screen.value as Screen.Home
             if(connected) {
                 await("Initial sync") { model.syncStatus.value.startsWith("Connected") }
-                ui { model.saveTracks(model.scope(home.member),model.trackDefaults().copy(forwardSeconds=30)) }
+                ui {
+                    model.customize(org.json.JSONObject().put("hero",false),listOf("hero"))
+                    model.saveTracks(model.scope(home.member),model.trackDefaults().copy(forwardSeconds=30))
+                }
                 SystemClock.sleep(1500)
                 val before=SystemClock.elapsedRealtime()
                 java.net.URL("$origin/fixture/synchronize").openStream().close()
-                await("Remote update applied") { model.trackDefaults().rewindSeconds==60 }
+                await("Remote update applied") { model.trackDefaults().rewindSeconds==60 && model.style.optString("side")=="Right" }
                 results.appendLine("Remote update ms "+(SystemClock.elapsedRealtime()-before))
                 ui { model.disconnect() }
             } else {
+                await("Default Home shelf") {
+                    root.descendants.filterIsInstance<TextView>().any { it.text=="Popular series" && it.isShown }
+                }
+                val baseline=ui { drawMicros(root) }
+                val rows=org.json.JSONArray().put(org.json.JSONObject().put("id","one").put("source","series").put("title","Fixture series"))
+                ui {
+                    model.customize(org.json.JSONObject().put("shelves",rows).put("hero",false).put("accent","#19AACF"),listOf("shelves","hero","accent"))
+                }
+                await("Custom shelf visible without hero") {
+                    root.descendants.filterIsInstance<TextView>().any { it.text=="Fixture series" } &&
+                        root.descendants.filterIsInstance<Button>().none { it.text=="Episodes" }
+                }
+                results.appendLine("Home median draw us, default $baseline, one row ${ui { drawMicros(root) }}")
+                ui {
+                    val config=model.custom.device("local")
+                    config.put("remote",org.json.JSONObject().put("Home",org.json.JSONObject().put(KeyEvent.KEYCODE_PROG_RED.toString(),"Series")))
+                    model.custom.saveDevice("local",config)
+                }
+                key(KeyEvent.KEYCODE_PROG_RED)
+                await("Mapped red button opens Series") { model.cinemaRoute.page=="Series" }
+                ui {
+                    val time=SystemClock.uptimeMillis()
+                    activity.dispatchKeyEvent(KeyEvent(time,time,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_BACK,0))
+                }
+                await("Long Back recovers default controls") { !model.custom.device("local").has("remote") }
+                ui { activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP,KeyEvent.KEYCODE_BACK)) }
                 val backups=OfflineBackups(targetContext)
                 val password=java.util.UUID.randomUUID().toString()
                 kotlinx.coroutines.runBlocking {
@@ -205,7 +248,9 @@ class TvSmoke : Instrumentation() {
                     LocalLibrary(targetContext).use { local ->
                         local.favorite(local.library(Filter(query="Archive fixture")).items.single().id,false)
                     }
+                    model.custom.restore(org.json.JSONObject(),true)
                     backups.restore(archive,password,backupParts.toSet(),true)
+                    check(model.style.getString("accent")=="#19AACF" && !model.style.getBoolean("hero"))
                     LocalLibrary(targetContext).use { local ->
                         val movie=local.library(Filter(query="Archive fixture")).items.single()
                         check(movie.favorite && local.stream(movie.id).url=="$origin/movie.mp4")
@@ -2437,7 +2482,15 @@ class TvSmoke : Instrumentation() {
         await("test playlist published") { fixture() != null }
         val playlist = requireNotNull(fixture())
         ui { model.openGuide(playlist) }
-        await("guide ready") { activity.currentFocus is GuideGrid }
+        await("guide ready") { activity.currentFocus is GuideGrid && requireNotNull(activity.currentFocus).width>0 }
+        ui {
+            val grid=activity.currentFocus as GuideGrid
+            val guide=model.screen.value as Screen.Timeline
+            val compact=GuideGrid(Design(activity,"dark",org.json.JSONObject().put("guideLayout","Compact")
+                .put("timeline",90).put("channelNumbers",true)),guide,{}, { _,_-> },{ _,_-> })
+            compact.layout(0,0,grid.width,grid.height)
+            results.appendLine("Guide median draw us, default ${drawMicros(grid)}, compact ${drawMicros(compact)}")
+        }
         val first = (model.screen.value as Screen.Timeline).page.items.first()
         db.writableDatabase.execSQL("""CREATE TRIGGER fail_visit BEFORE INSERT ON live_history
             WHEN new.media=${first.id} BEGIN SELECT RAISE(ABORT, 'fixture history failure'); END""")

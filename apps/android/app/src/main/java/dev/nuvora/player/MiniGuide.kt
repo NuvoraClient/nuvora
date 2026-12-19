@@ -163,12 +163,12 @@ internal class MiniChannelRow(
         with(design) {
             setPadding(dp(12), dp(8), dp(12), dp(8))
             addView(row().apply {
-                flex(text(item.title, 16, true).apply {
+                flex(text(channelLabel(item), 16, true).apply {
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     setPadding(0, 0, 0, dp(3))
                     compoundDrawablePadding = dp(8)
-                    setCompoundDrawablesRelative(item.logo?.let { logoDrawable(it, 20) }, null, null, null)
+                    setCompoundDrawablesRelative(item.logo?.takeIf { options.optBoolean("channelLogos",true) }?.let { logoDrawable(it, (20*options.factor("logoSize")).toInt()) }, null, null, null)
                 })
                 if (playing) addView(text(context.getString(R.string.mini_playing), 13, true).apply {
                     setTextColor(accent)

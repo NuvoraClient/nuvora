@@ -76,6 +76,58 @@ class MainActivity : ComponentActivity() {
         model.openReminder(action.removePrefix(Reminders.OPEN))
     }
 
+    private var backgroundScope:String?=null
+    private val backgroundPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val scope=backgroundScope
+        backgroundScope=null
+        if(uri!=null && scope!=null && scope==model.uiScope)lifecycleScope.launch {
+            val success=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    require(uri.scheme==ContentResolver.SCHEME_CONTENT)
+                    val bitmap=requireNotNull(contentResolver.openInputStream(uri)).use { readImage(it,1600) }
+                    val file=android.util.AtomicFile(backgroundFile(scope))
+                    val output=file.startWrite()
+                    try {
+                        check(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,output))
+                        file.finishWrite(output)
+                    }catch(error:Exception){ file.failWrite(output);throw error }
+                }.isSuccess
+            }
+            if(model.uiScope==scope) {
+                if(success)model.redrawHome() else Toast.makeText(this@MainActivity,"Choose a PNG, JPEG or WebP under 2 MB",Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    private fun backgroundFile(scope:String)=java.io.File(noBackupFilesDir,"wall-"+syncHash(scope))
+    internal fun chooseBackground(clear:Boolean) {
+        if(clear) {
+            android.util.AtomicFile(backgroundFile(model.uiScope)).delete()
+            model.redrawHome()
+        }else {
+            backgroundScope=model.uiScope
+            try { backgroundPicker.launch(arrayOf("image/jpeg","image/png","image/webp")) }
+            catch(_:ActivityNotFoundException){ Toast.makeText(this,"No file picker installed",Toast.LENGTH_SHORT).show() }
+        }
+    }
+    private fun backdrop(design:Design) {
+        val file=backgroundFile(model.uiScope)
+        if(!file.exists())return
+        val image=android.widget.ImageView(this).apply {
+            scaleType=android.widget.ImageView.ScaleType.CENTER_CROP
+            alpha=1f-design.options.optInt("dim",50).coerceIn(0,90)/100f
+            val radius=design.options.optInt("blur").coerceIn(0,32).toFloat()
+            if(Build.VERSION.SDK_INT>=31 && radius>0)setRenderEffect(android.graphics.RenderEffect.createBlurEffect(radius,radius,android.graphics.Shader.TileMode.CLAMP))
+        }
+        root.addView(image,MATCH,MATCH)
+        val job=lifecycleScope.launch {
+            val bitmap=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                android.graphics.BitmapFactory.decodeFile(file.path)
+            }
+            image.setImageBitmap(bitmap)
+        }
+        image.doOnDetach { job.cancel() }
+    }
+
     private val backupFolder=registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if(uri!=null && model.standalone) {
             val result=runCatching { OfflineBackups(this).directory(uri) }
@@ -285,7 +337,7 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun dispatchKeyEvent(event: KeyEvent) =
-                handleChannelKey(event) || (!tuning && super.dispatchKeyEvent(event))
+                mappedKey(event) || handleChannelKey(event) || (!tuning && super.dispatchKeyEvent(event))
         }
         root.setOnApplyWindowInsetsListener { view, insets ->
             val bars = WindowInsetsCompat.toWindowInsetsCompat(insets, view)
@@ -443,12 +495,100 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
+    private val remote by lazy { RemoteControl(root,model) }
+    private var episodeShortcut:(()->Unit)?=null
+    private var replayingKey=false
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    // Only physical remote keys reach this path. Gesture Back stays on the AndroidX dispatcher.
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    private fun mappedKey(event:KeyEvent):Boolean {
+        if(replayingKey || isInPictureInPictureMode || currentFocus is android.widget.EditText)
+            return false
+        val video=playback
+        val screen=when(val state=model.screen.value){
+            is Screen.Home -> "Home"
+            is Screen.Timeline -> if(currentFocus is GuideGrid)"TV guide" else null
+            is Screen.Playing -> when {
+                miniGuide?.isVisible==true || multi?.showing==true || channelInfo?.isVisible==true || channelPad?.isVisible==true -> null
+                state.title?.kind=="live" -> if(currentFocus===broadcastTap && broadcastTap!=null)"Live player" else null
+                (video?.view as? PlayerView)?.isControllerFullyVisible==false -> "Movie or episode"
+                else -> null
+            }
+            else -> null
+        }
+        val code=event.keyCode
+        if(remote.handle(event,screen,::remoteAction){
+            if(code==KeyEvent.KEYCODE_BACK)onBackPressedDispatcher.onBackPressed()
+            else {
+                replayingKey=true
+                try {
+                    root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,code))
+                    root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP,code))
+                } finally { replayingKey=false }
+            }
+        })return true
+        return false
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun remoteAction(name:String){
+        when(val state=model.screen.value){
+            is Screen.Home -> {
+                val key=when(name){"Live TV"->"live";"My list"->"list";else->name.lowercase()}
+                val target=root.findViewWithTag<View>("destination:$key")
+                if(target!=null)target.performClick() else when(key){
+                    "list"->model.openDiscover(Section.SAVED)
+                    "favorites"->model.search("favorites","")
+                    "recordings"->screens.showRecordings(Design(this,state.member.theme,model.style))
+                    "live"->model.enterLive()
+                    else->{ model.cinemaRoute=CinemaRoute(name);model.redrawHome() }
+                }
+            }
+            is Screen.Timeline -> {
+                val pos=state.position
+                val grid=currentFocus as? GuideGrid ?: return
+                when(name){
+                    "Groups"->grid.sidebar?.invoke()
+                    "Programme details"->grid.performLongClick()
+                    "Favorites"->model.moveGuide(pos.filter())
+                    else->model.moveGuide(pos.jump(when(name){
+                        "Next day"->pos.time+86400
+                        "Previous day"->pos.time-86400
+                        else->System.currentTimeMillis()/1000
+                    }))
+                }
+            }
+            is Screen.Playing -> playback?.let { video->
+                val engine=video.engine
+                when(name){
+                    "Channel up"->model.switchChannel(ChannelAction.UP)
+                    "Channel down"->model.switchChannel(ChannelAction.DOWN)
+                    "Last channel"->model.switchChannel(ChannelAction.LAST)
+                    "Mini guide"->miniGuide?.show()
+                    "Multiview"->video.liveActions()[R.string.multiview]?.invoke()
+                    "Playback options"->video.showOptions()
+                    "Stream type"->video.showFormats()
+                    "Tracks","Subtitles"->video.showTracks()
+                    "Play or pause"->if(engine.playWhenReady)engine.pause() else engine.play()
+                    "Rewind"->engine.seekBack()
+                    "Fast forward"->engine.seekForward()
+                    "Playback speed"->video.speed?.button?.performClick()
+                    "Episodes"->episodeShortcut?.invoke()
+                    "Next episode","Previous episode"->{video.save();model.switchEpisode(state,name=="Next episode")}
+                    else->Unit
+                }
+            }
+            else->Unit
+        }
+    }
+
     private fun leavePlayer() {
         release()
         model.reload()
     }
 
     private fun release() {
+        episodeShortcut=null
         dismissControls=null
         quick?.dismiss()
         quick = null
@@ -524,8 +664,9 @@ class MainActivity : ComponentActivity() {
             is Screen.Playlists -> state.member.theme
             is Screen.Provider -> state.lists.member.theme
             else -> "dark"
-        })
+        },model.style)
         root.setBackgroundColor(design.background)
+        if(state is Screen.Home || state is Screen.Timeline)backdrop(design)
         val content = when (state) {
             is Screen.Welcome -> screens.welcome(state.message)
             is Screen.ConfirmPair -> screens.confirmPair(state)
@@ -594,6 +735,7 @@ class MainActivity : ComponentActivity() {
             ({ design.episodePicker(video.view,state,model,video::save) {
                 watchFraction(video.engine.currentPosition.toDouble(),video.engine.duration,state.finished)
             } }) else null
+        episodeShortcut=episodeMenu
         val header = playerHeader(design, heading, state.title?.let(model::hasLast) == true,
             ::leavePlayer, model::switchChannel, { miniGuide?.show() }, { channelPad?.show() },
             video::showTracks, video.speed, video::showOptions,episodeMenu)
@@ -883,6 +1025,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        remote.cancel()
         // Do not restore an issued code on return or accept a late response.
         playback?.cancelCountdown()
         model.hideCode()

@@ -170,6 +170,22 @@ class LibraryModel @JvmOverloads internal constructor(
         return connected.accountScope?.let(trackPreferences::read) ?: TrackDefaults()
     }
 
+    internal val custom=Customization(application)
+    internal val uiScope get()=client?.accountScope ?: if(standalone)"local" else "guest"
+    internal val style get()=custom.effective(uiScope)
+    internal fun customize(values:org.json.JSONObject,keys:Collection<String>) {
+        val scope=uiScope
+        if(scope=="guest")return
+        custom.save(scope,values,keys) { key,value ->
+            if((client?.profile?.optInt("syncVersion") ?: 0)>=2)queuePreference(key,value)
+        }
+        redrawHome()
+    }
+    internal fun redrawHome() {
+        val screen=state.value as? Screen.Home ?: return
+        state.value=screen.copy(layout=screen.layout+1)
+    }
+    internal var startedScope:String?=null
     private val layouts=LayoutSettings(application)
     private val syncWake=kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     private val events=SyncEvents { syncNow() }
@@ -298,8 +314,13 @@ class LibraryModel @JvmOverloads internal constructor(
                                 }
                                 val metadata=index.settings()
                                 for(field in listOf("language","small"))if(metadata.has(field))journal.edit(field,metadata.get(field),true)
-                                for((field,value) in trackPreferences.raw(scope).portable()) journal.edit(field,value,true)
+                                for((field,value) in trackPreferences.raw(scope).portable())
+                                    if(value!=TrackDefaults().portable()[field])journal.edit(field,value,true)
                                 for(name in listOf("rows","tabs"))journal.edit(name,org.json.JSONArray(layouts.order(scope,name)),true)
+                            }
+                            if((api.profile?.optInt("syncVersion") ?: 0)>=2 && !journal.state().has("defaults")) {
+                                val saved=custom.account(scope)
+                                for(name in saved.keys())journal.edit(name,saved.get(name),true)
                             }
                             worker.withLock {
                                 runCatching { providerChanges(api,remote,index,false) }
@@ -312,10 +333,19 @@ class LibraryModel @JvmOverloads internal constructor(
                         if(client!==api)continue
                         val pending=withContext(io) {
                             val locks=journal.state().getJSONObject("locks")
-                            trackPreferences.policy(scope,locks)
+                            custom.sync(scope,journal,changes)
+                            val playbackLocks=locks.copyKeys(TrackDefaults().portable().keys.toList())
+                            for(key in playbackLocks.keys())if(playbackLocks.isNull(key))playbackLocks.put(key,
+                                journal.state().optJSONObject("defaults")?.opt(key) ?: TrackDefaults().portable()[key])
+                            trackPreferences.policy(scope,playbackLocks)
                             val defaults=if("reset" in changes)trackPreferences.raw(scope).copy().overlay { TrackDefaults().portable()[it] }
                                 else trackPreferences.raw(scope)
-                            trackPreferences.saveRaw(scope,defaults.overlay { journal.get(it) })
+                            val inherited=journal.state().optJSONObject("defaults")
+                            trackPreferences.saveRaw(scope,defaults.overlay { key ->
+                                val base=TrackDefaults().portable()[key]
+                                if(locks.has(key) && locks.isNull(key))journal.get(key) ?: base
+                                else journal.get(key) ?: inherited?.opt(key) ?: base.takeIf { key in changes || "defaults" in changes }
+                            })
                             for(name in listOf("rows","tabs")) {
                                 if("reset" in changes)layouts.reset(scope,name)
                                 layouts.apply(scope,name,(locks.opt(name) ?: journal.get(name)) as? org.json.JSONArray)
@@ -336,7 +366,7 @@ class LibraryModel @JvmOverloads internal constructor(
                         if(visible is Screen.Home && shelves!=null) {
                             withContext(io) { store.remember(api) }
                             if(state.value===visible) {
-                                val redraw=disconnected || changes.any { it=="tabs" || it=="rows" || it.startsWith("watch:") || it.startsWith("pick:") }
+                                val redraw=disconnected || changes.any { it in styleKeys || it=="locks" || it=="defaults" || it=="reset" ||  it=="tabs" || it=="rows" || it.startsWith("watch:") || it.startsWith("pick:") }
                                 state.value=visible.copy(member=remote,shelves=shelves,layout=visible.layout+if(redraw)1 else 0)
                             }
                         }
@@ -445,6 +475,7 @@ class LibraryModel @JvmOverloads internal constructor(
         provider = null
         scopedList = null
         timeline = null
+        startedScope=null
         source = null
         atHome = true
         checkedGuides.clear()
@@ -949,6 +980,36 @@ class LibraryModel @JvmOverloads internal constructor(
                 }
             } catch (e:CancellationException) { throw e }
             catch (_:Exception) { /* Guide access remains available during a provider outage. */ }
+        }
+    }
+
+    internal suspend fun channelsForEditor(pos:GuidePosition,after:Int):Page? {
+        val api=source ?: return null
+        return withContext(io) { runCatching { api.timeline(pos.request.copy(after=after,nowNext=true)) }.getOrNull() }
+    }
+
+    internal fun enterLive(request:GuidePosition?=null) {
+        val home=state.value as? Screen.Home ?: return
+        val api=source ?: return
+        val opts=style
+        val preset=opts.optJSONObject("startGroup")
+        val channel=if(request==null)when(opts.optString("liveStart")) {
+            "Selected channel" -> opts.optJSONObject("startChannel")
+            "Last channel" -> opts.optJSONObject("lastTuned")
+            else -> null
+        } else null
+        if(request==null && preset==null && channel==null)return openGuide()
+        val position=request ?: (channel ?: preset)?.guidePosition() ?: GuidePosition()
+        viewModelScope.launch {
+            val page=withContext(io) { runCatching { api.timeline(position.request) }.getOrNull() }
+            if(state.value!==home)return@launch
+            if(page==null || page.items.isEmpty())return@launch openGuide()
+            guideParent=null
+            timeline=position
+            val station=page.items.firstOrNull()
+            if(channel!=null && station!=null && station.id==position.anchor &&
+                channel.optString("identity")==syncHash(station.title))start(station,false)
+            else reload()
         }
     }
 
@@ -1591,7 +1652,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     private val catalog = UnifiedStore(application, metadataKey)
-    private val serverAccounts = ServerAccounts(application)
+    internal val serverAccounts = ServerAccounts(application)
     private val unifiedSources by lazy { UnifiedSources(folderStore, serverAccounts, cloudStore, addonStore) }
     private var returnToUnified: UnifiedBrowser? = null
     private fun unifiedView() = (state.value as? Screen.Unified)?.takeUnless { it.loading }?.browser
@@ -1646,6 +1707,28 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
+    internal fun openNext(film:Film,episode:Installment) {
+        requestedEpisode=episode
+        cinemaRoute=cinemaRoute.copy(film=film,season=episode.season)
+        redrawHome()
+    }
+    internal fun openShow(cinema:Cinema,show:ProviderShow) {
+        val home=state.value as? Screen.Home ?: return
+        viewModelScope.launch {
+            val result=runCatching { withContext(Dispatchers.IO) { cinema.open(show) } }
+            if(state.value!==home)return@launch
+            if(result.isSuccess)search("episode",show.title.take(100))
+            else Toast.makeText(getApplication(),R.string.media_failed,Toast.LENGTH_SHORT).show()
+        }
+    }
+    internal fun openAddonShelf(view:AddonBrowser,item:AddonItem?=null) {
+        if(state.value !is Screen.Home || recordingScope()!=view.scope)return
+        state.value=Screen.Addons(view)
+        if(item!=null)addons.details(item) else addons.choose(requireNotNull(view.catalog))
+    }
+    internal fun openServerShelf(view:ServerBrowser) {
+        if(state.value is Screen.Home && recordingScope()==view.scope)state.value=Screen.Servers(view)
+    }
     internal fun openDiscover(section:Section=Section.DISCOVER) {
         val home = state.value as? Screen.Home ?: return
         val view = UnifiedBrowser(home.member, recordingScope() ?: return, discovery = DiscoveryPage())
@@ -2970,7 +3053,7 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
-    internal fun hasLast(item: Title) = channels.lastFrom(item.id) != null
+    internal fun hasLast(item: Title) = channels.lastFrom(item.id) != null || style.optString("lastAction")=="History"
 
     internal val liveTitle: Title?
         get() = when (val visible = state.value) {
@@ -3046,17 +3129,28 @@ class LibraryModel @JvmOverloads internal constructor(
         val api = source ?: return
         val item = liveTitle ?: return
 
+        val prefs=style
         val last = command == ChannelAction.LAST
-        val anchor = if (last) channels.lastFrom(item.id) ?: return else item.id
+        val history=last && prefs.optString("lastAction")=="History"
+        val anchor=if(last && !history)channels.lastFrom(item.id) ?: return else item.id
         val scope = liveScope()
-        val steps = if (last) 0 else (channelSteps + command.step).coerceIn(1 - GUIDE_ROWS, GUIDE_ROWS - 1)
+        val steps = if (last) 0 else (channelSteps + command.step*(if(prefs.optBoolean("reverse"))-1 else 1)).coerceIn(1 - GUIDE_ROWS, GUIDE_ROWS - 1)
         cancelChannelLookup()
         if (!last && steps == 0) return
         channelSteps = steps
         lookupChannel = viewModelScope.launch {
             if (!last) delay(170)
             val target = try {
-                withContext(io) { scope.channelTarget(anchor, steps, api::timeline) }
+                withContext(io) {
+                    if(history)api.home().liveHistory.firstNotNullOfOrNull { candidate ->
+                        if(candidate.id==item.id)null else scope.channelTarget(candidate.id,0,api::timeline)
+                    } else scope.channelTarget(anchor,steps,api::timeline) ?: if(!last && prefs.optBoolean("wrap") &&
+                        scope.channelTarget(anchor,0,api::timeline)!=null) {
+                        val edge=scope.copy(anchor=null,after=0,nowNext=true,start=System.currentTimeMillis()/1000)
+                        if(steps>0)api.timeline(edge).items.firstOrNull()
+                        else api.timeline(edge.copy(after=Int.MAX_VALUE)).previous?.let { api.timeline(edge.copy(after=it)).items.lastOrNull() }
+                    } else null
+                }
             } catch (e: Exception) {
                 ensureActive()
                 if (liveTitle !== item) return@launch
@@ -3528,6 +3622,10 @@ class LibraryModel @JvmOverloads internal constructor(
         if (state.value !== playing) return
         if (title.kind == "live") {
             channels.started(title.id)
+            val last=liveScope()
+            val device=custom.device(uiScope)
+            val tuned=GuidePosition(playlist=last.playlist,group=last.group,favorites=last.favorites).encodeScope(title)
+            custom.saveDevice(uiScope,device.put("lastTuned",tuned))
             val guide = timeline
             if (guide != null && guide.channel != title.id)
                 timeline = guide.page(0).copy(anchor = title.id, channel = title.id)

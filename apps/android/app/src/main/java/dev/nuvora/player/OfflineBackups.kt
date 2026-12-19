@@ -120,6 +120,7 @@ internal class OfflineBackups(private val context:Context) {
             .put("parts",JSONArray(parts.toList())).put("secrets",secrets)
         if("Settings" in parts)data.put("theme",local.me().theme).put("tracks",JSONObject(settings.raw("local").portable()))
             .put("catalog",JSONObject(index.settings(),arrayOf("language","small")))
+            .put("customization",Customization(context).account("local"))
             .put("tabs",JSONArray(layouts.order("local","tabs"))).put("rows",JSONArray(layouts.order("local","rows")))
         if("Lists" in parts)data.put("lists",index.savedLists())
         if("Activity" in parts)data.put("episodes",index.savedEpisodes()).put("resume",JSONArray(index.continuing().map { item ->
@@ -189,6 +190,7 @@ internal class OfflineBackups(private val context:Context) {
             val theme=if("Settings" in parts)data.getString("theme").also {
                 require(it in listOf("dark","light","oled"))
                 data.getJSONObject("tracks")
+                if(data.has("customization"))validateCustomization(data.getJSONObject("customization"))
                 for(name in listOf("rows","tabs")) {
                     val order=data.getJSONArray(name)
                     val current=layouts.order("local",name)
@@ -227,6 +229,7 @@ internal class OfflineBackups(private val context:Context) {
             if("Settings" in parts) {
                 val track=data.getJSONObject("tracks")
                 settings.save("local",settings.raw("local").overlay { track.opt(it) })
+                Customization(context).restore(data.optJSONObject("customization") ?: JSONObject(),replace)
                 for(name in listOf("rows","tabs"))layouts.apply("local",name,data.getJSONArray(name))
             }
         }

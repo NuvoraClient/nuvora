@@ -1,6 +1,5 @@
 package dev.nuvora.player
 
-import android.app.AlertDialog
 import android.content.Context
 import androidx.core.content.edit
 import java.util.concurrent.TimeUnit
@@ -36,28 +35,6 @@ internal class LayoutSettings(context:Context) {
     fun apply(scope:String,name:String,array:JSONArray?) {
         if(array!=null)save(scope,name,List(array.length()){ array.getString(it) })
     }
-}
-
-internal fun layoutEditor(context:Context,model:LibraryModel,present:(AlertDialog.Builder)->AlertDialog) {
-    val sections=arrayOf("Home rows","Navigation tabs")
-    present(AlertDialog.Builder(context).setTitle("Layout").setItems(sections) { _,section ->
-        val name=if(section==0)"rows" else "tabs"
-        val labels=if(section==0)homeRows else navTabs
-        val order=model.order(name).toMutableList()
-        fun show(focus:Int) {
-            val options=order.map { labels.getValue(it) }.toTypedArray()
-            present(AlertDialog.Builder(context).setTitle(sections[section]).setItems(options) { _,from ->
-                present(AlertDialog.Builder(context).setTitle("Move "+options[from]+" to")
-                    .setItems(options.mapIndexed { i,title -> "${i+1} · $title" }.toTypedArray()) { _,to ->
-                        order.add(to,order.removeAt(from))
-                        show(to)
-                    }.setOnCancelListener { show(from) })
-            }.setNegativeButton("Cancel",null).setNeutralButton("Reset") { _,_ ->
-                order.clear(); order.addAll(labels.keys);show(0)
-            }.setPositiveButton("Save") { _,_ -> model.saveLayout(name,order) }).listView.setSelection(focus)
-        }
-        show(0)
-    }.setNegativeButton("Close",null))
 }
 
 internal class SyncEvents(private val wake:()->Unit) {

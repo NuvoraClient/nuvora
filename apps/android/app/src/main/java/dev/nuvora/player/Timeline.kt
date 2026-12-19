@@ -147,7 +147,8 @@ internal fun timelineView(
             addView(control, android.widget.LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
         }
     }
-    val compact = context.resources.configuration.screenHeightDp < 420
+    val infoMode=options.optString("guideInfo","Full")
+    val compact = context.resources.configuration.screenHeightDp < 420 || infoMode!="Full" || options.optString("guideLayout")=="Compact"
     fun line(size: Int, bold: Boolean) = text("", size, bold).apply {
         setSingleLine()
         ellipsize = TextUtils.TruncateAt.END
@@ -200,7 +201,7 @@ internal fun timelineView(
                 visibility=View.GONE
             }
             var artwork:Job?=null
-            stack(row().apply {
+            if(infoMode!="Off")stack(row().apply {
                 flex(column().apply {
                     stack(heading,0)
                     stack(info,2)
@@ -215,7 +216,7 @@ internal fun timelineView(
             }) { item, show ->
                 artwork?.cancel()
                 poster.visibility=View.GONE
-                if(!compact && wide && show?.hasArtwork==true) artwork=scope.launch {
+                if(options.optBoolean("previewArt",true) && !compact && wide && show?.hasArtwork==true) artwork=scope.launch {
                     delay(200)
                     val bitmap=model.programmeArtwork(item,show) ?: return@launch
                     poster.setImageBitmap(bitmap)
@@ -235,7 +236,7 @@ internal fun timelineView(
             grid.doOnAttach {
                 grid.doOnDetach { scope.cancel() }
                 scope.launch {
-                    for((id,url) in model.artwork(state,state.page.items,pos.playlist)) launch {
+                    if(options.optBoolean("channelLogos",true))for((id,url) in model.artwork(state,state.page.items,pos.playlist)) launch {
                         val image=runCatching { downloadArtwork(url,160) }.getOrNull() ?: return@launch
                         ensureActive()
                         grid.logos[id]=image

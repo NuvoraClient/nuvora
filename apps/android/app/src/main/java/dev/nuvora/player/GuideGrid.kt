@@ -46,8 +46,8 @@ internal class GuideGrid(
     private val items = page.items
     private val item get() = items[pos.row]
     private val schedules = items.map { it.slots(pos.start) }
-    private val span = if (design.wide) 4 * TICK else 2 * TICK
-    private val rowHeight = design.dp(if (design.tv) 50 else 49)
+    private val span = design.options.optInt("timeline").takeIf { it in listOf(30,60,90,120,180) }?.times(60L) ?: if (design.wide) 4 * TICK else 2 * TICK
+    private val rowHeight = design.dp(design.options.optInt("rowHeight").takeIf { it in 42..72 } ?: when(design.options.optString("guideLayout")) { "Compact" -> 42; "Spacious" -> 68; else -> if(design.tv)50 else 49 })
     private val ruler = design.dp(34)
     private val channelWidth get() = min(design.dp(if (design.wide) 188 else 112), width / 3)
     private val visibleRows get() = max(1, (height - ruler) / rowHeight)
@@ -58,9 +58,11 @@ internal class GuideGrid(
     private val brush = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val times = mutableMapOf<Long, String>()
-    private val active = context.getColor(R.color.violet)
-    private val marker = context.getColor(R.color.sky_rose)
-    private val white = context.getColor(R.color.text)
+    private val active = design.color("selectedColor",design.color("accent",context.getColor(R.color.violet)))
+    private val marker = design.color("nowColor",context.getColor(R.color.sky_rose))
+    private val white = design.contrast(context.getColor(R.color.text),active)
+    private val programme=design.color("programmeColor",design.surface)
+    private val opacity=design.options.optInt("guideOpacity",100).coerceIn(60,100)
     private val missing = context.getString(R.string.guide_missing)
     private var replayable = false
     private val tick = object : Runnable {
@@ -239,10 +241,10 @@ internal class GuideGrid(
         val margin = design.dp(if (design.wide) 10 else 6)
         if (right - left < margin * 3) return
         brush.color = color
-        brush.typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        brush.typeface = if (bold) Typeface.create(design.font,Typeface.BOLD) else design.font
         val sp = (if (small) 11 else 13) + if (design.tv) 1 else 0
         brush.textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
-            sp.toFloat(), resources.displayMetrics)
+            sp*design.fontScale, resources.displayMetrics)
         val text = TextUtils.ellipsize(value, brush, right - left - 2 * margin, TextUtils.TruncateAt.END)
         canvas.drawText(text.toString(), left + margin, center - (brush.ascent() + brush.descent()) / 2, brush)
     }
@@ -261,10 +263,10 @@ internal class GuideGrid(
             val top = (ruler + (index - pos.first) * rowHeight).toFloat()
             val center = top + rowHeight / 2
             val channel = items[index]
-            val name = if (channel.favorite) "♥  " + channel.title else channel.title
+            val name = (if(channel.favorite)"♥  " else "")+design.channelLabel(channel)
             val offset = if (channel.group.isEmpty()) 0 else design.dp(10)
-            val indent = (channel.logo ?: logos[channel.id])?.let { image ->
-                val h = design.dp(if (design.wide) 28 else 20).toFloat()
+            val indent = (channel.logo ?: logos[channel.id])?.takeIf { design.options.optBoolean("channelLogos",true) }?.let { image ->
+                val h = design.dp(if (design.wide) 28 else 20)*design.options.factor("logoSize")
                 logoBounds.set(pad, center - h / 2, pad + h * 1.5f, center + h / 2)
                 canvas.drawBitmap(image, null, logoBounds, logoPaint)
                 logoBounds.right
@@ -285,15 +287,16 @@ internal class GuideGrid(
                     }
                     return
                 }
-                brush.color = if (chosen) active else design.surface
+                brush.color = if (chosen) active else programme
+                brush.alpha=brush.alpha*opacity/100
                 if (show == null && !chosen) brush.alpha = 135
                 canvas.drawRoundRect(left, top + pad, right, top + rowHeight - pad, radius, radius, brush)
                 val color = when {
                     chosen -> white
-                    show == null -> design.secondary
-                    show.canReplay(now) -> design.accent
-                    stop <= now -> design.secondary
-                    else -> design.textColor
+                    show == null -> design.contrast(design.secondary,programme)
+                    show.canReplay(now) -> design.contrast(design.accent,programme)
+                    stop <= now -> design.contrast(design.secondary,programme)
+                    else -> design.contrast(design.textColor,programme)
                 }
                 val placeholder = if (channel.truncatedAt(start)) context.getString(R.string.more_listings) else missing
                 val title = if (show?.canReplay(now) == true) "▶  ${show.title}" else show?.title

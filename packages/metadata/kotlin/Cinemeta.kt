@@ -8,7 +8,7 @@ internal data class Film(
     val id:String, val title:String, val series:Boolean, val year:Int?=null, val tmdb:Int?=null,
     val poster:String="", val background:String="", val description:String="", val rating:String="",
     val runtime:String="", val genres:String="", val credits:String="", val trailer:String?=null,
-    val episodes:List<Installment> = emptyList()
+    val episodes:List<Installment> = emptyList(),val logo:String=""
 ) {
     val type get()=if(series) "series" else "movie"
 }
@@ -81,6 +81,6 @@ internal object Cinemeta {
         return Film(id,title,type=="series",Discovery.year(row.clean("releaseInfo").ifBlank { row.optString("year") }.take(4)),
             row.optInt("moviedb_id").takeIf { it>0 },art(row.clean("poster")),art(row.clean("background")),
             row.clean("description"),row.clean("imdbRating").take(5),row.clean("runtime").take(30),
-            strings("genres").ifBlank { strings("genre") },strings("cast"),trailer,episodes)
+            strings("genres").ifBlank { strings("genre") },strings("cast"),trailer,episodes,art(row.clean("logo")))
     }
 }

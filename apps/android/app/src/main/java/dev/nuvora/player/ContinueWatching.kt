@@ -19,11 +19,12 @@ internal fun Design.watchMeter(fraction: Float?) = View(context).apply {
     setBackgroundColor(0x55ffffff)
     foreground = ClipDrawable(accent.toDrawable(), Gravity.START, ClipDrawable.HORIZONTAL)
     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    if(!options.optBoolean("progressBars",true))tag="disabled-meter"
     showFraction(fraction)
 }
 
 internal fun View.showFraction(fraction: Float?) {
-    isVisible = fraction != null
+    isVisible = fraction != null && tag!="disabled-meter"
     foreground.level = fraction?.let { (it * 10000).toInt().coerceIn(1, 10000) } ?: 0
 }
 

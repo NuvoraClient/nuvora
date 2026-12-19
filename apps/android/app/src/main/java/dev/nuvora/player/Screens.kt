@@ -755,6 +755,8 @@ internal class Screens(
             AlertDialog.Builder(context).setView(content).present()
         }
 
+    fun showRecordings(design:Design)=recordings(design).list()
+
     private fun recordings(design: Design) = RecordingDialogs(design, model) { it.present() }
 
     fun record(design: Design, item: Title, show: Programme? = null, playlist: Int? = null,
@@ -772,13 +774,18 @@ internal class Screens(
     fun servers(state: Screen.Servers, design: Design) = serverView(design, state, model) { present() }
 
     fun home(state: Screen.Home, design: Design) =
-        homeView(design, state, model, { titleActions(it, design) }) {
+        homeView(design, state, model, { titleActions(it, design) }, { recordings(design).list() }) {
             val member = state.member
             val options = buildList {
                 add(R.string.appearance)
                 add(R.string.track_defaults)
                 add(R.string.recordings)
-                add(R.string.layout_order)
+                add(R.string.custom_style)
+                add(R.string.custom_background)
+                add(R.string.custom_home)
+                add(R.string.custom_nav)
+                add(R.string.custom_live)
+                add(R.string.custom_remote)
                 if(state.origin!=null)add(R.string.sync_settings)
                 if (state.member.canImport) add(R.string.playlists)
                 add(R.string.media_servers)
@@ -836,8 +843,16 @@ internal class Screens(
             }
             AlertDialog.Builder(context).setTitle("Settings · "+member.name)
                 .setAdapter(menu) { _, choice ->
+                    val editor=CustomizationEditor(design,model,state){ it.present() }
                     when (options[choice]) {
-                        R.string.layout_order -> layoutEditor(context,model) { it.present() }
+                        R.string.custom_style -> editor.appearance()
+                        R.string.custom_background -> editor.menu("Background · This device",listOf("Choose image","Remove image")) { index->
+                            (context as? MainActivity)?.chooseBackground(index==1)
+                        }
+                        R.string.custom_home -> editor.homeRows()
+                        R.string.custom_nav -> editor.navigation()
+                        R.string.custom_live -> editor.guide()
+                        R.string.custom_remote -> editor.remoteEditor()
                         R.string.sync_settings -> syncDialog()
                         R.string.playlists -> model.playlists()
                         R.string.devices -> model.devices()

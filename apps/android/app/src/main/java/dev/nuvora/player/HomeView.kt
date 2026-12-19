@@ -35,7 +35,7 @@ internal fun Design.category(title: Title): String {
         else -> 0
     }
     val category = context.resources.getStringArray(R.array.categories)[index]
-    return if (title.canResume && title.watched) context.getString(R.string.watched_category, category) else category
+    return if (title.canResume && title.watched && options.optBoolean("watched",true)) context.getString(R.string.watched_category, category) else category
 }
 
 private fun Design.tile(item: Title, click: () -> Unit): LinearLayout {
@@ -47,7 +47,7 @@ private fun Design.tile(item: Title, click: () -> Unit): LinearLayout {
     }
     val tint = context.getColor(swatches[item.id % swatches.size])
     val white = context.getColor(R.color.text)
-    val caption = if (item.canResume && item.watched) context.getString(R.string.watched)
+    val caption = if (item.canResume && item.watched && options.optBoolean("watched",true)) context.getString(R.string.watched)
         else if (item.canResume && item.seconds > 0) DateUtils.formatElapsedTime(item.seconds.toLong())
         else item.duration?.let { DateUtils.formatElapsedTime(it.toLong()) } ?: item.group.ifBlank { category(item) }
     return column().apply {
@@ -78,7 +78,7 @@ private fun Design.tile(item: Title, click: () -> Unit): LinearLayout {
 }
 
 internal fun homeView(
-    design: Design, state: Screen.Home, model: LibraryModel, actions: (Title) -> Unit,
+    design: Design, state: Screen.Home, model: LibraryModel, actions: (Title) -> Unit, recordings:()->Unit,
     account: () -> Unit
 ): View = with(design) {
     val shelves = state.shelves
@@ -91,6 +91,7 @@ internal fun homeView(
     val targets = mutableMapOf<String, View>()
     val tiles=mutableMapOf<Int,MutableList<LinearLayout>>()
     val side = wide
+    val right=options.optString("side")=="Right"
     val inset = dp(if (tv) 24 else 16)
     val intent = model.homeFocus
     val offset = model.homeOffset
@@ -119,7 +120,7 @@ internal fun homeView(
     fun destination(label: Int, symbol: Int, go: () -> Unit): Button {
         val tab = nav(label,symbol,!side,go)
         destinations[context.getString(label)]=tab
-        if (side) rail.stack(tab, 3) else rail.flex(tab)
+        if (side) rail.stack(tab, 3) else if(options.itemsFor("navigation").size>5)rail.addView(tab,dp(90),WRAP) else rail.flex(tab)
         return tab
     }
     val catalog=column()
@@ -148,14 +149,41 @@ internal fun homeView(
             addView(settings)
         },0)
     }
-    val home = model.order("tabs").associateWith { tab ->
-        when(tab) {
+    val destinationsById=mutableMapOf<String,Button>()
+    val entries=(options.optJSONArray("navigation") ?: model.defaultNavigation()).objectsList()
+    for(entry in entries.filterNot { it.optBoolean("hidden") }) {
+        val page=entry.optString("page")
+        val tab=when(page) {
             "home" -> destination(R.string.home,R.drawable.ic_home) { pane.go("Home") }
             "movies" -> destination(R.string.movies,R.drawable.ic_movie) { pane.go("Movies") }
             "series" -> destination(R.string.series,R.drawable.ic_episode) { pane.go("Series") }
-            else -> destination(R.string.live_tv,R.drawable.ic_live) { model.openGuide() }
+            "live" -> destination(R.string.live_tv,R.drawable.ic_live) { model.enterLive() }
+            "list" -> destination(R.string.save_short,R.drawable.ic_heart) { model.openDiscover(Section.SAVED) }
+            "favorites" -> destination(R.string.favorites,R.drawable.ic_heart) { model.search("favorites","") }
+            "recordings" -> destination(R.string.recordings,R.drawable.ic_history,recordings)
+            "group" -> destination(R.string.playlists,R.drawable.ic_playlists) { model.enterLive(entry.optJSONObject("scope")?.guidePosition()) }
+            "addon" -> destination(R.string.addons,R.drawable.ic_library) { pane.openCatalog(entry.optString("ref")) }
+            else -> continue
         }
-    }.getValue("home")
+        if(page=="group" || page=="addon")tab.remember("shortcut-"+entry.getString("id"))
+        tab.text=entry.optString("title",tab.text.toString())
+        tab.contentDescription=tab.text
+        tab.tag="destination:$page"
+        destinationsById[page]=tab
+    }
+    settings.tag="destination:settings"
+    search.tag="destination:search"
+    destinationsById["search"]=search
+    val home=destinationsById["home"] ?: destination(R.string.home,R.drawable.ic_home) { pane.go("Home") }
+    if(model.startedScope!=model.uiScope) {
+        model.startedScope=model.uiScope
+        if(model.cinemaRoute==CinemaRoute()) {
+            val start=options.optString("startup","home")
+            if(start!="home")scroll.post {
+                if(scroll.isAttachedToWindow && model.screen.value===state)destinationsById[start]?.performClick()
+            }
+        }
+    }
     pane.homeId=home.id
     if (side) rail.stack(settings,12)
     content.stack(pages,0)
@@ -189,9 +217,11 @@ internal fun homeView(
             addView(strip, WRAP, WRAP)
         },2)
     }
+    if(!options.has("shelves") && !options.has("heroRow")) {
     shelf(R.string.live_history,"liveHistory",shelves.liveHistory)
     shelf(R.string.favorites,"favorites",shelves.favorites)
     shelf(R.string.history,"history",shelves.history)
+    }
     content.setPadding(0,0,0,inset)
     scroll.setOnScrollChangeListener { _,_,y,_,_ -> model.homeOffset = y }
     scroll.post {
@@ -239,7 +269,7 @@ internal fun homeView(
     if (side) object:LinearLayout(context) {
         override fun focusSearch(focused:View?,direction:Int):View? {
             val next=super.focusSearch(focused,direction)
-            if(direction==View.FOCUS_LEFT && next?.parent===rail && !rail.hasFocus())
+            if(direction==(if(right)View.FOCUS_RIGHT else View.FOCUS_LEFT) && next?.parent===rail && !rail.hasFocus())
                 return destinations[model.cinemaRoute.page] ?: next
             return next
         }
@@ -249,10 +279,10 @@ internal fun homeView(
         setPadding(inset,inset,inset,0)
         rail.setPadding(0,0,0,inset)
         val sidebar=design.scroll(rail).apply { isVerticalScrollBarEnabled = false }
-        addView(sidebar,LinearLayout.LayoutParams(dp(166),MATCH))
+        if(!right)addView(sidebar,LinearLayout.LayoutParams(dp(166),MATCH))
         if(tv) {
             fun resize() {
-                val expanded=rail.hasFocus()
+                val expanded=rail.hasFocus() || !options.optBoolean("expand",true)
                 val size=dp(if(expanded) 166 else 60)
                 if(sidebar.layoutParams.width==size) return
                 sidebar.layoutParams=sidebar.layoutParams.apply { width=size }
@@ -274,10 +304,11 @@ internal fun homeView(
         addView(column().apply {
             stack(pinned,0)
             flex(area)
-        },LinearLayout.LayoutParams(0,MATCH,1f).apply { marginStart = inset })
+        },LinearLayout.LayoutParams(0,MATCH,1f).apply { if(right)marginEnd=inset else marginStart=inset })
+        if(right)addView(sidebar,LinearLayout.LayoutParams(dp(166),MATCH))
     } else column().apply {
         setPadding(inset,dp(10),inset,dp(6))
         flex(area)
-        stack(rail,4)
+        if(options.itemsFor("navigation").size>5)stack(HorizontalScrollView(context).apply { addView(rail,WRAP,WRAP) },4) else stack(rail,4)
     }
 }

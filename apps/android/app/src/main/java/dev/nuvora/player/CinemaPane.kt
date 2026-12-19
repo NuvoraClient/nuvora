@@ -69,8 +69,17 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         }
     }
 
+    fun openCatalog(ref:String) {
+        lifetime.launch {
+            val view=runCatching { model.cinema(home).sourcesFor("addon",model).singleOrNull { it.id==ref }?.addon }.getOrNull()
+            ensureActive()
+            if(view==null)Toast.makeText(d.context,"Addon catalog unavailable",Toast.LENGTH_SHORT).show()
+            else model.openAddonShelf(view)
+        }
+    }
     fun go(page:String) {
         keepRail=false
+        if(!::cinema.isInitialized){ model.cinemaRoute=CinemaRoute(page); return }
         show(CinemaRoute(page))
     }
 
@@ -143,18 +152,18 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             if(film.series) "Series" else "Movie",film.year).joinToString(" · ")
         artwork.scaleType=ImageView.ScaleType.CENTER
         artwork.setImageDrawable(icon(if(film.series) R.drawable.ic_episode else R.drawable.ic_movie,secondary,28))
-        val link=film.poster.ifBlank { "https://images.metahub.space/poster/small/${film.id}/img" }
+        val link=film.background.takeIf { options.optString("aspect")=="Landscape" && it.isNotBlank() } ?: film.poster.ifBlank { "https://images.metahub.space/poster/small/${film.id}/img" }
         image(artwork,link,480)
     }
 
-    private fun card(width:Int,search:Boolean=false) = with(d) {
+    private fun card(width:Int,search:Boolean=false,shape:String=d.options.optString("aspect","Poster")) = with(d) {
         column().apply {
             foreground=control(Color.TRANSPARENT)
             setPadding(dp(4),dp(4),dp(4),dp(4))
             addView(ImageView(context).apply {
                 background=control()
                 clipToOutline=true
-            },MATCH,width*3/2)
+            },MATCH,when(shape){"Landscape" -> width*9/16; "Square" -> width; else -> width*3/2})
             stack(text("",13,true).apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END },0)
             if(search) stack(text("",12).apply { maxLines=1; setPadding(0,0,0,0) },0)
         }
@@ -170,6 +179,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             setTextColor(paper)
             setPadding(0,dp(3),0,dp(3))
         }
+        val logo=ImageView(context).apply { scaleType=ImageView.ScaleType.FIT_START; isVisible=false }
         val heading=copy(if(wide) 32 else 26,if(tv && !detail) 1 else 2,true)
         val specs=copy(13,if(tv && !detail) 1 else 2,true).apply { setTextColor(context.getColor(R.color.highlight)) }
         val plot=copy(14,if(detail) 5 else 2)
@@ -195,7 +205,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 else -> watch(current,null)
             }
         }
-        if(tv && !detail) primary.nextFocusLeftId=homeId
+        if(tv && !detail && options.optString("side")!="Right") primary.nextFocusLeftId=homeId
         val save=button(context.getString(R.string.save_short)) {
             val card=current.card()
             load(box) {
@@ -219,6 +229,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             setPadding(inset,if(wide) inset else dp(106),inset,inset)
             gravity=Gravity.BOTTOM
             minimumHeight=dp(if(tv) 222 else if(wide) 268 else 330)
+            addView(logo,MATCH,dp(52))
             stack(heading,0)
             stack(specs,0)
             stack(plot,2)
@@ -245,7 +256,19 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         fun select(film:Film) {
             current=film
             heading.text=film.title
-            specs.text=listOfNotNull(film.year?.toString(),film.rating.takeIf { it.isNotBlank() }?.let { "★ $it" },
+            logo.isVisible=false
+            heading.isVisible=true
+            if(options.optBoolean("logos") && film.logo.isNotEmpty()) jobs.launch {
+                val bitmap=runCatching { cinema.net.image(film.logo,480) }.getOrNull()
+                ensureActive()
+                if(current==film && bitmap!=null){
+                    logo.contentDescription=film.title
+                    logo.setImageBitmap(bitmap)
+                    logo.isVisible=true
+                    heading.isVisible=false
+                }
+            }
+            specs.text=listOfNotNull(film.year?.toString(),film.rating.takeIf { it.isNotBlank() && options.optBoolean("ratings",true) }?.let { "★ $it" },
                 film.runtime,film.genres).filter(String::isNotBlank).joinToString("   ·   ")
             plot.text=film.description
             primary.text=progress()?.action ?: if(film.series) "Episodes" else "▶  Watch"
@@ -271,7 +294,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         if(initial.films.isEmpty()) return@with
         box.stack(text(title,18,true),14)
         val line=row()
-        val width=dp(if(tv) 112 else if(wide) 123 else 106)
+        val width=(dp(if(tv) 112 else if(wide) 123 else 106)*options.factor("posterSize")).toInt()
         val seen=mutableSetOf<String>()
         val viewport=HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled=false
@@ -394,9 +417,142 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         unmatched.forEach { add(null,it) }
     }
 
+    private fun customLanding(box:LinearLayout)=with(d) {
+        val rows=(options.optJSONArray("shelves") ?: model.defaultRows()).objectsList().filterNot { it.optBoolean("hidden") }
+        val featured=options.optString("heroRow").takeIf { id->rows.any { it.optString("id")==id } }
+        var update:((Film)->Unit)?=null
+        val bannerBox=column()
+        if(options.optBoolean("hero",true)) {
+            if(hero===catalog)catalog.addView(bannerBox,0) else hero.stack(bannerBox,0)
+        }
+        fun feature(film:Film) {
+            if(!options.optBoolean("hero",true))return
+            val change=update
+            if(change==null)update=banner(bannerBox,film,false) else change(film)
+        }
+        if(options.optBoolean("continueRow",true)) continueShelf(box,::feature)
+        if(rows.isEmpty() && box.isEmpty())box.stack(text("Add rows in Settings → Home screen"))
+        val listReloads=mutableListOf<()->Unit>()
+        refreshList={ listReloads.forEach { it() } }
+        for(row in rows) {
+            val id=row.getString("id")
+            val title=row.getString("title")
+            val slot=column()
+            box.stack(slot,0)
+            var running:Job?=null
+            fun start() {
+                running?.cancel()
+                slot.removeAllViews()
+                val feed=ShelfFeed(row,cinema,model,home)
+                val rail=d.row()
+                val viewport=HorizontalScrollView(context).apply {
+                    isHorizontalScrollBarEnabled=false
+                    addView(rail,WRAP,WRAP)
+                }
+                val shape=row.optString("style","Auto").takeUnless { it=="Auto" } ?: options.optString("aspect","Poster")
+                val width=if(row.has("count")) ((box.width.takeIf { it>0 } ?: context.resources.displayMetrics.widthPixels)/row.optInt("count",5).coerceIn(1,12)-dp(14)).coerceAtLeast(dp(76))
+                    else (dp(if(shape=="Landscape" || shape=="Compact")195 else 112)*row.factor("size")*options.factor("posterSize")).toInt()
+                val waiting=skeleton()
+                slot.stack(waiting)
+                fun loadPage(page:Int) {
+                    running=jobs.launch {
+                        val batch=try { feed.next() } catch(e:CancellationException){throw e}
+                            catch(_:Exception) {
+                                slot.removeView(waiting)
+                                slot.stack(button("$title · Source unavailable · Retry") { start() })
+                                return@launch
+                            }
+                        ensureActive()
+                        if(page==0) {
+                            slot.removeView(waiting)
+                            if(batch.tiles.isEmpty() && !batch.more) {
+                                if(rows.size==1)slot.stack(text("No matching titles in $title"))
+                                return@launch
+                            }
+                            slot.stack(text(title,18,true),14)
+                            slot.stack(viewport,0)
+                        }
+                        if(batch.tiles.isEmpty() && batch.more) {
+                            if(page<5)loadPage(page+1)
+                            else slot.stack(text("No matching titles in $title"))
+                            return@launch
+                        }
+                        if(update==null && (featured==null || id==featured))batch.tiles.firstNotNullOfOrNull { it.film }?.let(::feature)
+                        fun add(from:Int) {
+                            for(item in batch.tiles.drop(from).take(12)) {
+                                val film=item.film
+                                val station=item.station
+                                val tile=card(width,true,shape)
+                                val art=tile.getChildAt(0) as ImageView
+                                if(shape=="Compact")art.visibility=View.GONE
+                                (tile.getChildAt(1) as TextView).text=item.title
+                                val badge=if(options.optBoolean("quality",true))Regex("(?i)\\b(4K|2160p|1080p|720p|UHD)\\b").find(item.title)?.value else null
+                                (tile.getChildAt(2) as TextView).text=listOfNotNull(
+                                    "✓".takeIf { station?.watched==true && options.optBoolean("watched",true) },
+                                    badge,film?.rating?.takeIf { it.isNotBlank() && options.optBoolean("ratings",true) }?.let { "★ $it" },
+                                    film?.year?.toString(),item.detail.takeIf(String::isNotBlank)).joinToString(" · ")
+                                tile.contentDescription=item.title
+                                tile.isFocusable=true
+                                val target=route.copy(focus=item.id,shelf=id,offset=page)
+                                tile.setOnClickListener {
+                                    when {
+                                        item.choices.isNotEmpty() -> AlertDialog.Builder(context).setTitle(item.title)
+                                            .setItems(item.choices.map { it.detail }.toTypedArray()) { _,i ->
+                                                if(model.screen.value===home)item.choices[i].click?.invoke()
+                                            }.setNegativeButton("Cancel",null).show()
+                                        item.click!=null -> item.click.invoke()
+                                        film!=null -> show(target.copy(film=film))
+                                    }
+                                }
+                                tile.setOnFocusChangeListener { _,yes ->
+                                    if(yes) {
+                                        model.cinemaRoute=target
+                                        if(film!=null)feature(film)
+                                    }
+                                }
+                                rail.addView(tile,LinearLayout.LayoutParams(width+dp(8),WRAP).apply { marginEnd=dp(6) })
+                                if(!keepRail && tv && route.shelf==id && route.focus==item.id)tile.post { tile.requestFocus() }
+                                if(shape!="Compact")tile.whenVisible {
+                                    art.setImageDrawable(icon(if(station?.kind=="live") R.drawable.ic_live else R.drawable.ic_movie,secondary,28))
+                                    val link=item.art?.takeIf(String::isNotBlank) ?: film?.let {
+                                        (if(shape=="Landscape")it.background else "").ifBlank { it.poster }.ifBlank { "https://images.metahub.space/poster/small/${it.id}/img" }
+                                    }
+                                    if(link!=null && Cinemeta.art(link).isNotBlank())image(art,link,480)
+                                    else if(station!=null && station.id>0) jobs.launch {
+                                        val bitmap=runCatching {
+                                            station.logo ?: model.artwork(home,listOf(station),null)[station.id]?.let { downloadArtwork(it,320) }
+                                        }.getOrNull()
+                                        ensureActive()
+                                        if(bitmap!=null)art.setImageBitmap(bitmap)
+                                    }
+                                }
+                            }
+                            if(rail.isEmpty())return
+                            fun next(){
+                                if(from+12<batch.tiles.size)add(from+12)
+                                else if(batch.more)loadPage(page+1)
+                            }
+                            if(route.shelf==id && (page<route.offset || batch.tiles.drop(from+12).any { it.id==route.focus }))rail.post { next() }
+                            else rail.getChildAt((rail.childCount-3).coerceAtLeast(0)).whenVisible { next() }
+                        }
+                        add(0)
+                    }
+                }
+                loadPage(0)
+            }
+            if(row.optString("source")=="list")listReloads.add(::start)
+            slot.stack(skeleton(),0)
+            if(row===rows.firstOrNull() || id==featured || route.shelf==id)start() else slot.whenVisible { start() }
+        }
+    }
+
     private fun landing() = with(d) {
         val box=column()
         catalog.stack(box,0)
+        if(options.has("shelves") || options.has("heroRow")) {
+            customLanding(box)
+            return@with
+        }
         val slots=List(5) { column() }
         val fields=homeRows.keys.toList()
         model.order("rows").forEach { box.stack(slots[fields.indexOf(it)],0) }
@@ -408,14 +564,14 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             if(page.films.isEmpty()) return
             if(select==null) {
                 box.removeView(loading)
-                select=banner(hero,resume.firstOrNull()?.play?.film ?: page.films.first(),false)
+                select=if(options.optBoolean("hero",true)) banner(hero,resume.firstOrNull()?.play?.film ?: page.films.first(),false) else ({ _:Film -> })
                 if(hero==catalog) { catalog.removeView(box); catalog.stack(box,0) }
             }
             strip(slots[slot],title,page,select,step,more)
         }
         val progress=column()
         box.addView(progress,0)
-        continueShelf(progress) { select?.invoke(it) }
+        if(options.optBoolean("continueRow",true))continueShelf(progress) { select?.invoke(it) }
         var remaining=4
         for(i in 0..3) load(slots[i+1]) {
             suspend fun feed(offset:Int)=cinema.net.page(i%2==1,year=year.takeIf { i>=2 },offset=offset)
@@ -517,7 +673,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val films=mutableListOf<Film>()
         val offsets=mutableListOf<Int>()
         var offset=0
-        val width=dp(if(tv) 112 else if(wide) 122 else 96)
+        val width=(dp(if(tv) 112 else if(wide) 122 else 96)*options.factor("posterSize")/options.factor("density")).toInt()
         val grid=GridView(context).apply {
             columnWidth=width+dp(8)
             numColumns=GridView.AUTO_FIT

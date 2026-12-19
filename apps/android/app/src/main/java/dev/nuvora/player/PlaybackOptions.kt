@@ -220,6 +220,10 @@ internal class PlaybackOptions(
         })
     }
 
+    fun showFormats() {
+        show()
+        formats?.let { streamTypes(it) }
+    }
     private fun streamTypes(available: StreamFormats) = with(design) {
         val rows = column()
         var focus: View = close

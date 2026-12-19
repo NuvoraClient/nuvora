@@ -32,8 +32,10 @@ internal fun Design.skeleton(hero: Boolean = false, lines: Boolean = false) = co
         },12)
     }
     doOnAttach {
+        val percent=options.optInt("motion",100).coerceIn(0,150)
+        if(percent==0 || android.os.Build.VERSION.SDK_INT>=26 && !ValueAnimator.areAnimatorsEnabled())return@doOnAttach
         val pulse = ValueAnimator.ofFloat(.55f,1f).apply {
-            duration=780
+            duration=780L*percent/100
             repeatCount=ValueAnimator.INFINITE
             repeatMode=ValueAnimator.REVERSE
             addUpdateListener { alpha=it.animatedValue as Float }

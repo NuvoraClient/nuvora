@@ -85,6 +85,7 @@ internal class SyncJournal(private val db:SQLiteDatabase, private val scope:Stri
                         index.clearProgress()
                         changed.add("reset")
                     }
+                    if(page.optJSONObject("defaults")?.toString()!=state.optJSONObject("defaults")?.toString())changed.add("defaults")
                     val locks=page.getJSONObject("locks")
                     if(locks.toString()!=state.optJSONObject("locks")?.toString())changed.add("locks")
                     for(name in locks.keys())clear(name)

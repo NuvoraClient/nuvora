@@ -85,7 +85,7 @@ internal class SourcePicker(private val d: Design, title: String, retry: () -> U
             val heading = text("", 15, true)
             val box = column()
             box.stack(heading, 0)
-            options.stack(box, 3)
+            this@SourcePicker.options.stack(box, 3)
             Section(box, heading)
         }
     }

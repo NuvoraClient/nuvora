@@ -116,7 +116,7 @@ internal class QuickChannels(
         if (!append) {
             rows.removeAllViews()
             viewport.scrollTo(0, 0)
-            rows.stack(text(context.getString(if (purpose == R.string.multiview)
+            if(purpose!=R.string.start_channel)rows.stack(text(context.getString(if (purpose == R.string.multiview)
                 R.string.multiview_help else R.string.backup_help), 14), 0)
         }
         var target: View? = null
@@ -124,7 +124,7 @@ internal class QuickChannels(
             val playing = station.id == current
             val selected = purpose == R.string.backup_choose && station.id == backup
             val name = if (playing) context.getString(R.string.track_preference,
-                station.title, context.getString(R.string.mini_playing)) else station.title
+                channelLabel(station), context.getString(R.string.mini_playing)) else channelLabel(station)
             val row = button(name, selected) { choose(station, after) }.apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 isEnabled = !playing
@@ -132,7 +132,7 @@ internal class QuickChannels(
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
                 compoundDrawablePadding = dp(8)
-                setCompoundDrawablesRelative(station.logo?.let { logoDrawable(it, 22) }, null,
+                setCompoundDrawablesRelative(station.logo?.takeIf { options.optBoolean("channelLogos",true) }?.let { logoDrawable(it, (22*options.factor("logoSize")).toInt()) }, null,
                     if (selected) icon(R.drawable.ic_check, textColor) else null, null)
             }
             if (target == null && row.isEnabled) target = row

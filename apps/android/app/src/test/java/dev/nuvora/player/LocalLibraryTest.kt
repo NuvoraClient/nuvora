@@ -1540,6 +1540,82 @@ class LocalLibraryTest {
         }
     }
 
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun phoneHomeEditorAppliesCancelsAndResets() = checkHomeEditor()
+
+    @Test @Config(qualifiers="w1160dp-h768dp-land")
+    fun tabletHomeEditorAppliesCancelsAndResets() = checkHomeEditor()
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun televisionHomeEditorAppliesCancelsAndResets() = checkHomeEditor()
+
+    private fun checkHomeEditor() {
+        val model=LibraryModel(app,SessionStore(app,secret),{ secret },{ secret },metadataKey={secret})
+        await<Screen.Welcome>(model)
+        model.openLocal()
+        val home=await<Screen.Home>(model)
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            var dialog:android.app.AlertDialog?=null
+            fun open()=CustomizationEditor(Design(controller.get()),model,home) { builder ->
+                dialog?.dismiss()
+                builder.show().also { dialog=it }
+            }.homeRows()
+            fun click(label:String) {
+                val list=requireNotNull(dialog).listView
+                val index=(0 until list.count).single { list.getItemAtPosition(it).toString().startsWith(label) }
+                assertTrue(list.performItemClick(null,index,index.toLong()))
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            fun button(which:Int) {
+                requireNotNull(dialog).getButton(which).performClick()
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            open()
+            click("Featured backdrop")
+            button(DialogInterface.BUTTON_NEGATIVE)
+            assertFalse(model.style.has("hero"))
+            open()
+            click("Featured backdrop")
+            click("Add row")
+            click("History")
+            button(DialogInterface.BUTTON_POSITIVE)
+            assertFalse(model.style.getBoolean("hero"))
+            assertEquals("history",model.style.itemsFor("shelves").last().getString("source"))
+            assertEquals(model.defaultRows().length()+1,model.style.itemsFor("shelves").size)
+            open()
+            button(DialogInterface.BUTTON_NEUTRAL)
+            button(DialogInterface.BUTTON_POSITIVE)
+            assertFalse(model.style.has("hero"))
+            assertFalse(model.style.has("shelves"))
+        }
+        model.exitLocal()
+    }
+
+    @Test fun customPlaylistRowsMergeSharedMoviesAndRespectDisabledSources() {
+        val model=LibraryModel(app,SessionStore(app,secret),{ secret },{ secret },metadataKey={secret})
+        await<Screen.Welcome>(model)
+        library().use { writer ->
+            writer.publish(PlaylistTarget("First"),one.byteInputStream(),{}, {})
+            writer.publish(PlaylistTarget("Second"),(one+"\n#EXTINF:30,Another movie\nhttps://media.invalid/movie/2").byteInputStream(),{}, {})
+            model.openLocal()
+            val home=await<Screen.Home>(model)
+            runBlocking {
+                val cinema=model.cinema(home)
+                val sources=cinema.sourcesFor("vod",model)
+                val refs=sources.filter { it.name=="First" || it.name=="Second" }.map { it.id }
+                assertEquals(2,refs.size)
+                val row=org.json.JSONObject().put("source","vod").put("sort","Title")
+                    .put("refs",org.json.JSONArray(refs))
+                fun feed()=ShelfFeed(row,cinema,model,home)
+                assertFalse(row.toString().contains("synthetic-secret"))
+                assertEquals(listOf("Another movie","Northern Lights"),feed().next().tiles.map { it.title })
+                writer.changePlaylist(writer.playlists().single { it.name=="Second" },null,false)
+                assertEquals(listOf("Northern Lights"),feed().next().tiles.map { it.title })
+            }
+            model.exitLocal()
+        }
+    }
+
     @Test fun liveHistoryWriteFailureDoesNotReplacePlayingWithOfflineModeError() {
         val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
         await<Screen.Welcome>(model)
@@ -1641,7 +1717,7 @@ class LocalLibraryTest {
     }
 
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
-    fun backupPickerRemembersItsGroupWithoutChangingThePlayingChannel() {
+    fun backupPickerKeepsGroupWithoutRetuning() {
         val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
         library().use { writer ->
             writer.publish(PlaylistTarget("Main"), "https://media.invalid/live/1".byteInputStream(), {}, {})

@@ -151,7 +151,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
         replays = 0;
         radioRequests = 0;
         testingCatalog = phase.endsWith("-catalog");
-        streamingHome = phase.endsWith("-guide-refresh");
+        streamingHome = phase.endsWith("-guide-refresh") || phase.endsWith("-sync");
         radioReady = false;
         recovering = false;
         stallSegment = true;
@@ -942,11 +942,18 @@ try {
         snapshot.records.find((row: { name: string }) => row.name === "forward")?.value,
         30,
       );
+      assert.equal(
+        snapshot.records.find((row: { name: string }) => row.name === "hero")?.value,
+        false,
+      );
       await post(
         "sync/push",
         {
           epoch: snapshot.epoch,
-          edits: [{ name: "rewind", id: crypto.randomUUID(), base: 0, value: 60 }],
+          edits: [
+            { name: "rewind", id: crypto.randomUUID(), base: 0, value: 60 },
+            { name: "side", id: crypto.randomUUID(), base: 0, value: "Right" },
+          ],
         },
         viewer,
       );

@@ -87,6 +87,7 @@ internal class Playback(
             state.stream.episodes, ::switchEpisode, { liveActions() },
             formats.takeIf { broadcast && it.choices.isNotEmpty() }, { activeFormat }, ::changeFormat) { model.saveVideoSettings(state, it) }
     }
+    fun showFormats() = options.value.showFormats()
     fun showOptions() = options.value.show()
     fun summary()=info.summary(design.context, engine, matching?.measuredFps)
     val speed = PlaybackSpeed.forTitle(design, engine, state)?.apply {
