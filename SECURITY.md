@@ -84,7 +84,7 @@ Dashboard rules use public HTTPS origins, visible to every signed-in member. The
 
 ## Debrid accounts
 
-Use only authorized account files. Android contacts the provider directly and encrypts the account registry with a dedicated Keystore key. The server origin, username and account ID determine the connected library scope. The local library has its own scope. Anyone with access to the same library on the same Android user can use its linked accounts. Signing out hides connected accounts. Remove a connection before sharing the device. Revoke the grant or rotate the key at the provider if it was exposed.
+Use only authorized account files. Android contacts the provider directly and encrypts the account registry with a dedicated Keystore key. The Nuvora Server origin, username and Nuvora account ID determine the connected library scope. The Android app checks the debrid identity in memory and retains a one-way binding for account verification. It omits raw debrid IDs and usernames from account records and labels. The local library has its own scope. Anyone with access to the same library on the same Android user can use its linked accounts. Signing out hides connected accounts. Remove a connection before sharing the device. Revoke the grant or rotate the key at the provider if it was exposed.
 
 Treat API keys, approval codes and download links as secrets. Android requests screen protection while linking. TorBox requires the API key in the HTTPS query when generating a link. Protect provider and debugging logs. Media requests use the resulting URL without provider authentication headers. The hosting service can see the device address and any credentials embedded in that URL.
 

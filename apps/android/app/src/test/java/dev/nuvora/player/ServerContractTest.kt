@@ -1240,7 +1240,7 @@ class ServerContractTest {
             val pairedHome = await<Screen.Home>(model)
             assertNull(pairedHome.shelves.featured)
             val cloudStore = DebridStore(app) { key }
-            val personal = CloudProfile(DebridService.PREMIUMIZE, "local-only", "Local", "Premium", null)
+            val personal = CloudProfile(DebridService.PREMIUMIZE, "local-only", "Premium", null)
             cloudStore.link("local", personal, CloudToken("local-secret"))
             model.openDebrid()
             fun cloud() = await<Screen.Debrid>(model) { !it.loading }.browser

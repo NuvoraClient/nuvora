@@ -6,10 +6,10 @@ import java.util.TimeZone
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class CloudProfile(val service: DebridService, val id: String, val name: String,
+internal data class CloudProfile(val service: DebridService, val binding: String,
     val plan: String, val until: Long?, val enabled: Boolean = true) {
-    val label get() = "${service.label} · $name"
-    fun matches(other: CloudProfile) = service == other.service && id == other.id
+    val label get() = service.label
+    fun matches(other: CloudProfile) = service == other.service && binding == other.binding
 }
 
 internal data class CloudItem(val id: String, val name: String, val folder: Boolean = false,
@@ -51,7 +51,7 @@ internal class DebridApi(private val service: DebridService, private val token: 
 
     suspend fun profile(): CloudProfile = when (service) {
         DebridService.REAL -> json("/rest/1.0/user").run {
-            CloudProfile(service, id(), field("username"), field("type").replaceFirstChar { it.uppercase() }, date("expiration"))
+            CloudProfile(service, positionDigest(service.name, id()), field("type").replaceFirstChar { it.uppercase() }, date("expiration"))
         }
         DebridService.ALL -> json("/v4/user").getJSONObject("user").run {
             val plan = when {
@@ -59,16 +59,16 @@ internal class DebridApi(private val service: DebridService, private val token: 
                 getBoolean("isPremium") -> "Premium"
                 else -> "Free"
             }
-            CloudProfile(service, field("username"), field("username"), plan, getLong("premiumUntil").takeIf { it > 0 })
+            CloudProfile(service, positionDigest(service.name, field("username")), plan, getLong("premiumUntil").takeIf { it > 0 })
         }
         DebridService.PREMIUMIZE -> json("/api/account/info").run {
             val until = if (isNull("premium_until")) null else getLong("premium_until")
             val plan = if ((until ?: 0) > epochSeconds()) "Premium" else "Free"
-            CloudProfile(service, id("customer_id"), id("customer_id"), plan, until)
+            CloudProfile(service, positionDigest(service.name, id("customer_id")), plan, until)
         }
         DebridService.TORBOX -> json("/v1/api/user/me").run {
             val plan = listOf("Free", "Essential", "Pro", "Standard").getOrNull(getInt("plan")) ?: "Unknown"
-            CloudProfile(service, id(), id(), plan, date("premium_expires_at"))
+            CloudProfile(service, positionDigest(service.name, id()), plan, date("premium_expires_at"))
         }
     }
 

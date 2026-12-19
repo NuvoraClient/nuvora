@@ -92,6 +92,19 @@ class UnifiedTest {
         }
     }
 
+    @Test fun upgradeRemovesOldAccountLabelWithoutLosingTheLinkedFile() {
+        val file=Version(Origin.CLOUD,"account","file","Movie","Service · private",false,null)
+        store().use {
+            it.library("local").apply { save(file); correct(file,"tmdb:77") }
+            it.writableDatabase.version=3
+        }
+        store().use {
+            val row=it.library("local").saved(file)
+            assertEquals("Service",row.label)
+            assertEquals("tmdb:77",row.match)
+        }
+    }
+
     @Test fun addingACloudLinkAgainUsesItsExistingCorrection() {
         store().use {
             val index = it.library("local")

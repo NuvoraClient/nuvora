@@ -27,8 +27,9 @@ internal class Version(val source: Origin, val owner: String, val ref: String, v
 
 internal data class Edition(val version: Version, val count: Int)
 internal class UnifiedStore(context: Context, private val master: () -> SecretKey) :
-    SQLiteOpenHelper(context, "unified.db", null, 3) {
+    SQLiteOpenHelper(context, "unified.db", null, 4) {
     private fun feeds(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS continuing(scope TEXT,work TEXT,data BLOB,PRIMARY KEY(scope,work))")
         db.execSQL("CREATE TABLE IF NOT EXISTS feeds(scope TEXT,id TEXT,stamp INTEGER,data BLOB,PRIMARY KEY(scope,id))")
         db.execSQL("CREATE INDEX IF NOT EXISTS feeds_age ON feeds(scope,stamp)")
         db.execSQL("CREATE TABLE IF NOT EXISTS expansions(scope TEXT,id TEXT,PRIMARY KEY(scope,id))")
@@ -49,6 +50,16 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         feeds(db)
+        if (oldVersion < 4) {
+            // Previous versions included a provider username or customer number in the label.
+            db.rawQuery("SELECT scope,key FROM keys WHERE scope IN (SELECT scope FROM versions WHERE source='CLOUD')",null).use { keys ->
+                while (keys.moveToNext()) {
+                    val scope=keys.getString(0)
+                    val key=SecretKeySpec(Envelope.decrypt(master(),keys.getBlob(1),scope.toByteArray()),"AES")
+                    Index(db,scope,key).removeAccountLabels(oldVersion>=2)
+                }
+            }
+        }
         if (oldVersion>=2) return
         createDiscovery(db)
         db.execSQL("CREATE TABLE pending_catalog(scope TEXT PRIMARY KEY)")
@@ -73,6 +84,20 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
         private fun read(bytes: ByteArray, binding: String) = String(Envelope.decrypt(key, bytes, binding.toByteArray()))
 
         val discover = DiscoverIndex(db, scope, key)
+
+        fun removeAccountLabels(indexed:Boolean) {
+            db.rawQuery("SELECT id,data FROM versions WHERE scope=? AND source='CLOUD'",arrayOf(scope)).use { rows ->
+                while(rows.moveToNext()) {
+                    val id=rows.getString(0)
+                    val data=JSONObject(read(rows.getBlob(1),id))
+                    data.put("label",data.getString("label").substringBefore(" · "))
+                    val row=decode(data.toString().toByteArray(),null)
+                    require(row.id==id)
+                    db.execSQL("UPDATE versions SET data=? WHERE scope=? AND id=?",arrayOf(seal(row.encode(),id),scope,id))
+                    if(indexed) discover.record(saved(row))
+                }
+            }
+        }
 
         fun migrate() = db.transaction {
             if (delete("pending_catalog","scope=?",arrayOf(scope)) == 0) return@transaction
@@ -193,6 +218,22 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
                 }
             }
         }
+
+        fun progress(item:ContinueItem) {
+            val id=positionDigest(scope,item.play.film.id)
+            if(item.seconds<=0) db.delete("continuing","scope=? AND work=?",arrayOf(scope,id))
+            else db.execSQL("INSERT OR REPLACE INTO continuing VALUES(?,?,?)",
+                arrayOf(scope,id,seal(item.encode(),"continue:$id")))
+        }
+
+        fun continuing()=db.rawQuery("SELECT work,data FROM continuing WHERE scope=? ORDER BY rowid DESC LIMIT 50",
+            arrayOf(scope)).use { rows ->
+            buildList {
+                while(rows.moveToNext()) add(ContinueItem.decode(JSONObject(read(rows.getBlob(1),"continue:"+rows.getString(0)))))
+            }
+        }
+
+        fun clearProgress()=db.delete("continuing","scope=?",arrayOf(scope))
 
         fun feed(id:String):Pair<Long,ByteArray>? = db.rawQuery("SELECT stamp,data FROM feeds WHERE scope=? AND id=?",
             arrayOf(scope,id)).use { if (!it.moveToFirst()) null else it.getLong(0) to

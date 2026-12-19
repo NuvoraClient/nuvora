@@ -14,17 +14,24 @@ internal class DebridStore(context: Context, private val key: () -> SecretKey) {
     private val preferences = context.getSharedPreferences("debrid", Context.MODE_PRIVATE)
     val positions = DevicePositions(context, "debrid-positions")
 
-    private fun read(scope: String): List<CloudAccount> {
+    @Synchronized private fun read(scope: String): List<CloudAccount> {
         val data = preferences.getString(scope, null) ?: return emptyList()
         val rows = JSONArray(String(Envelope.decrypt(key(), Base64.decode(data, Base64.NO_WRAP), scope.toByteArray())))
-        return List(rows.length()) {
+        var legacy = false
+        val accounts = List(rows.length()) {
             val row = rows.getJSONObject(it)
             fun optional(field: String) = if (row.isNull(field)) null else row.getString(field)
-            CloudAccount(CloudProfile(DebridService.valueOf(row.getString("service")), row.getString("id"),
-                row.getString("name"), row.getString("plan"), row.optLong("until").takeIf { it > 0 },
+            val service = DebridService.valueOf(row.getString("service"))
+            val binding = optional("binding") ?: run {
+                legacy = true
+                positionDigest(service.name, row.getString("id"))
+            }
+            CloudAccount(CloudProfile(service, binding, row.getString("plan"), row.optLong("until").takeIf { it > 0 },
                 row.getBoolean("enabled")), CloudToken(row.getString("access"), optional("client"),
                 optional("secret"), optional("refresh"), row.getLong("expires")))
         }
+        if (legacy) save(scope, accounts)
+        return accounts
     }
 
     @android.annotation.SuppressLint("UseKtx")
@@ -34,12 +41,17 @@ internal class DebridStore(context: Context, private val key: () -> SecretKey) {
         for (record in records) {
             val p = record.profile
             val t = record.token
-            rows.put(JSONObject().put("service", p.service.name).put("id", p.id).put("name", p.name)
+            rows.put(JSONObject().put("service", p.service.name).put("binding", p.binding)
                 .put("plan", p.plan).put("until", p.until).put("enabled", p.enabled).put("access", t.access)
                 .put("client", t.client).put("secret", t.secret).put("refresh", t.refresh).put("expires", t.expires))
         }
         val encrypted = Envelope.encrypt(key(), rows.toString().toByteArray(), scope.toByteArray())
         check(preferences.edit().putString(scope, Base64.encodeToString(encrypted, Base64.NO_WRAP)).commit())
+    }
+
+    // Migrate inactive account scopes too. An unavailable key in one scope must not block others.
+    fun migrateProfiles() {
+        for (scope in preferences.all.keys) runCatching { read(scope) }
     }
 
     fun profiles(scope: String) = read(scope).map { it.profile }
@@ -87,6 +99,6 @@ internal class DebridStore(context: Context, private val key: () -> SecretKey) {
     }
 }
 
-internal fun CloudProfile.prefix(scope: String) = "$scope." + positionDigest(service.name, id)
+internal fun CloudProfile.prefix(scope: String) = "$scope." + binding
 internal fun CloudProfile.positionKey(scope: String, file: CloudItem) =
     prefix(scope) + "." + positionDigest(file.parent, file.id, file.name, file.size.toString())

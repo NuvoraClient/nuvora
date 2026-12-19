@@ -15,9 +15,24 @@ class DebridTest {
     private val app get() = RuntimeEnvironment.getApplication()
     private val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     private val store get() = DebridStore(app) { key }
-    private val first = CloudProfile(DebridService.ALL, "one", "Viewer", "Free", null)
-    private val second = first.copy(id = "two")
+    private val first = CloudProfile(DebridService.ALL, positionDigest(DebridService.ALL.name,"one"), "Free", null)
+    private val second = first.copy(binding = "two")
     private val file = CloudItem("7", "Film")
+
+    @Test fun oldProfilesLoseNamesAndIdsWhileKeepingTheirPlaybackBinding() {
+        val prefs=app.getSharedPreferences("debrid", Context.MODE_PRIVATE)
+        val old="""[{"service":"ALL","id":"one","name":"Private viewer","enabled":true,
+            "plan":"Free","expires":0,"access":"key"}]"""
+        val scope="other".toByteArray()
+        val sealed=Envelope.encrypt(key,old.toByteArray(),scope)
+        prefs.edit().putString("other",android.util.Base64.encodeToString(sealed,2)).commit()
+        store.migrateProfiles()
+        val data=android.util.Base64.decode(prefs.getString("other",null),2)
+        val record=org.json.JSONArray(String(Envelope.decrypt(key,data,scope))).getJSONObject(0)
+        assertFalse(record.has("id") || record.has("name"))
+        assertEquals(first,store.profiles("other").single())
+        assertEquals(first.service.label,first.label)
+    }
 
     @Test fun allDebridPublicDemo() {
         org.junit.Assume.assumeTrue(System.getenv("NUVORA_ALLDEBRID_DEMO") == "1")
@@ -44,7 +59,7 @@ class DebridTest {
         assertEquals(5500L, store.positions.position(position))
         assertEquals(0L, store.positions.position(second.positionKey("local", file)))
         assertEquals(0L, store.positions.position(first.positionKey("member", file)))
-        assertEquals(0L, store.positions.position(first.copy(service = DebridService.REAL).positionKey("local", file)))
+        assertEquals(0L, store.positions.position(first.copy(service = DebridService.REAL,binding = positionDigest(DebridService.REAL.name,"one")).positionKey("local", file)))
         assertEquals(0L, store.positions.position(first.positionKey("local", file.copy(parent = "folder"))))
     }
 
