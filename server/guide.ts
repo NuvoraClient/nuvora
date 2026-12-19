@@ -360,9 +360,10 @@ export async function guideGroups(
      ), ordered AS (
        SELECT name,row_number() OVER(ORDER BY priority,id DESC,position,first_id) AS ordinal FROM firsts
      )
-     SELECT name FROM ordered WHERE $3::text IS NULL OR ordinal>(SELECT ordinal FROM ordered WHERE name=$3)
+     SELECT name FROM ordered WHERE ($3::text IS NULL OR ordinal>(SELECT ordinal FROM ordered WHERE name=$3))
+       AND strpos(lower(name),lower($4))>0
      ORDER BY ordinal LIMIT 51`,
-    [owner, scope.playlist ?? null, scope.afterGroup ?? null],
+    [owner, scope.playlist ?? null, scope.afterGroup ?? null, scope.q ?? ""],
   );
   return { groups: rows.slice(0, 50).map((row) => row.name), more: rows.length > 50 };
 }

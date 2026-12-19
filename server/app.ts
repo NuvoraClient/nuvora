@@ -472,7 +472,7 @@ export async function createApp(
     { schema: { querystring: contract.schema(contract.catalogCursor) } },
     async (req) => {
       const owner = (await current(req)).id;
-      const { after } = contract.catalogCursor.parse(req.query);
+      const { after, word, providers } = contract.catalogCursor.parse(req.query);
       // One playable version per address. Resolve the same membership as episode playback.
       const items = await db.query(
         `SELECT m.id,m.title,m.kind,m.provider,pick.name,pick.series,pick.season,pick.episode
@@ -481,8 +481,11 @@ export async function createApp(
            WHERE i.media=m.id AND p.enabled AND p.owner=m.owner ORDER BY p.quick DESC,p.id LIMIT 1
          ) pick ON true
          WHERE m.owner=$1 AND m.id>$2 AND m.visible AND m.kind IN ('vod','episode')
+         AND ($3::text IS NULL OR strpos(lower(m.title),lower($3))>0 OR
+           lower(m.provider)=ANY(string_to_array($4,',')) OR
+           EXISTS(SELECT 1 FROM unnest(string_to_array($4,',')) AS tag WHERE strpos(m.title,tag)>0))
          ORDER BY m.id LIMIT 200`,
-        [owner, after],
+        [owner, after, word ?? null, providers ?? null],
       );
       return { items };
     },

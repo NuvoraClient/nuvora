@@ -133,6 +133,10 @@ https://station.invalid/movie/2.mp4
         ["Zulu", "Cinema", "Alpha"],
       );
       assert.deepEqual(
+        (await api("GET", `guide/groups?playlist=${id}&q=NE`, 200, owner)).json().groups,
+        ["Cinema"],
+      );
+      assert.deepEqual(
         (await api("GET", `guide/groups?playlist=${id}&afterGroup=Cinema`, 200, owner)).json()
           .groups,
         ["Alpha"],
@@ -296,6 +300,11 @@ https://station.invalid/movie/2.mp4
       (await api("GET", path + after, 200, cookie)).json().items;
     assert.deepEqual(await rows(0, owner), []);
     const items = await rows(0);
+    assert.deepEqual((await api("GET", path + "0&word=DEMO", 200, client)).json().items, items);
+    assert.deepEqual(
+      (await api("GET", path + "0&word=absent&providers=tt1234567", 200, client)).json().items,
+      [],
+    );
     assert.deepEqual(items, [
       {
         id: Number(media.split("/")[1]),

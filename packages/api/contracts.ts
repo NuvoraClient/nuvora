@@ -44,7 +44,15 @@ export const playbackActivity = z.strictObject({
   lastPlaybackId: id.shape.id,
 });
 export const memberDevice = id.extend({ device: id.shape.id });
-export const catalogCursor = z.strictObject({ after: z.int().nonnegative().max(2147483647) });
+export const catalogCursor = z.strictObject({
+  after: z.int().nonnegative().max(2147483647),
+  word: z.string().max(120).optional(),
+  providers: z
+    .string()
+    .max(160)
+    .regex(/^[a-z0-9:,]+$/)
+    .optional(),
+});
 export const filters = z.strictObject({
   playlist: id.shape.id.optional(),
   kind: z
@@ -68,6 +76,7 @@ const channelNumber = z.int().min(1).max(999999);
 export const guideNumber = guideScope.extend({ number: channelNumber });
 export const guideGroups = guideScope.omit({ group: true, customGroup: true }).extend({
   afterGroup: guideScope.shape.group,
+  q: z.string().max(120).optional(),
 });
 export const guideSearch = guideScope.extend({
   q: z.string().min(1).max(120),

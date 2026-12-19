@@ -158,6 +158,7 @@ export async function* parsePlaylist(
       !url ||
       category.includes("\0") ||
       info?.title.includes("\0") ||
+      info?.attributes.get("tvg-name")?.includes("\0") ||
       info?.attributes.get("tvg-id")?.includes("\0")
     ) {
       stats.skipped++;
@@ -182,7 +183,13 @@ export async function* parsePlaylist(
       ...identity,
       group: category.slice(0, 256).toWellFormed(),
       kind,
-      providerId: info?.attributes.get("tvg-id")?.slice(0, 256).toWellFormed() ?? "",
+      providerId: (
+        info?.attributes.get("tvg-id")?.trim() ||
+        (kind === "live" && info?.attributes.get("tvg-name")?.trim()) ||
+        ""
+      )
+        .slice(0, 256)
+        .toWellFormed(),
       ...artwork,
       ...(kind === "live" ? { ...archive(url, info?.attributes) } : {}),
       ...(/^[1-9]\d{0,5}$/.test(connections) ? { connections: Number(connections) } : {}),
