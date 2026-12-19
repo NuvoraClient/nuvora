@@ -20,8 +20,8 @@ internal fun hiddenView(design: Design, state: Screen.Hidden, model: LibraryMode
         selector = control(Color.TRANSPARENT)
         setDrawSelectorOnTop(true)
         adapter = object : BaseAdapter() {
-            override fun getCount() = entries.size
-            override fun getItem(position: Int) = entries[position]
+            override fun getCount() = state.page.items.size
+            override fun getItem(position: Int) = state.page.items[position]
             override fun getItemId(position: Int) = getItem(position).id.toLong()
             override fun getView(position: Int, recycled: View?, parent: ViewGroup): View {
                 val entry = getItem(position)
@@ -67,11 +67,11 @@ internal fun hiddenView(design: Design, state: Screen.Hidden, model: LibraryMode
             val label = if (state.loading) R.string.guide_lookup_loading else R.string.hidden_empty
             flex(text(context.getString(label)).apply { gravity = Gravity.CENTER })
         }
-        if (!state.loading && (state.cursors.isNotEmpty() || state.page.more)) stack(row().apply {
-            if (state.cursors.isNotEmpty()) addView(button(context.getString(R.string.previous)) { model.pageHidden(false) })
-            flex(text(context.getString(R.string.page, state.cursors.size + 1)).apply { gravity = Gravity.CENTER })
-            if (state.page.more) addView(button(context.getString(R.string.next)) { model.pageHidden(true) })
-        })
+        if (showList) list.loadOnScroll({ state.page.more }) {
+            val rows = state.page.items
+            val next = model.readMore(state) { it.hiddenEntries(rows.last().id) }
+            state.page = next.copy(items=rows+next.items)
+        }
         val target = if (showList) list else back
         target.post {
             if (tv) {

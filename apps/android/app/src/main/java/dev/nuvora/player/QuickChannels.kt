@@ -96,24 +96,24 @@ internal class QuickChannels(
         }
     }
 
-    private fun load(after: Int) {
+    private fun load(after: Int, append:Boolean=false) {
         task?.cancel()
-        message(R.string.guide_lookup_loading)
+        if (!append) message(R.string.guide_lookup_loading)
         task = scope.launch {
             val page = read(after) ?: return@launch message(R.string.channel_lookup_failed, after)
+            if (append && page.items.isEmpty()) return@launch
             if (page.items.isEmpty()) return@launch message(R.string.mini_empty, after)
-            display(page, after)
+            display(page, after, append)
         }
     }
 
-    private fun display(page: Page, after: Int) = with(design) {
-        rows.removeAllViews()
-        viewport.scrollTo(0, 0)
+    private fun display(page: Page, after: Int, append:Boolean) = with(design) {
         val quick = purpose == R.string.quick_channels
-        if (!quick) rows.stack(text(context.getString(if (purpose == R.string.multiview)
-            R.string.multiview_help else R.string.backup_help), 14), 0)
-        page.previous?.let { cursor ->
-            rows.stack(button(context.getString(R.string.previous)) { load(cursor) }, 4)
+        if (!append) {
+            rows.removeAllViews()
+            viewport.scrollTo(0, 0)
+            if (!quick) rows.stack(text(context.getString(if (purpose == R.string.multiview)
+                R.string.multiview_help else R.string.backup_help), 14), 0)
         }
         var target: View? = null
         for (station in page.items) {
@@ -134,9 +134,7 @@ internal class QuickChannels(
             if (target == null && row.isEnabled) target = row
             rows.stack(row, 4)
         }
-        page.next?.let { cursor ->
-            rows.stack(button(context.getString(R.string.next)) { load(cursor) }, 4)
-        }
-        focus(target ?: close)
+        page.next?.let { cursor -> rows.loadAtEnd { load(cursor,true) } }
+        if (!append) focus(target ?: close)
     }
 }

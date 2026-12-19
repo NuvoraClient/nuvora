@@ -1,5 +1,4 @@
 <resources>
-    <string name="address">Authorized HTTPS media URL</string>
     <string name="player">Nuvora Player</string>
     <string name="play">Play</string>
     <string name="invalid">Enter an HTTPS address without embedded credentials.</string>
@@ -155,7 +154,6 @@
     <string name="channel_current">Current</string>
     <string name="channel_move_before">Place %1$s before %2$s</string>
     <string name="channel_move_after">Place %1$s after %2$s</string>
-    <string name="channel_first_page">First page</string>
     <string name="channel_order_changed">Channels changed. Review the current order before moving again.</string>
     <string name="channel_order_saved">Channel order saved.</string>
     <string name="move_playlist">Move playlist</string>
@@ -175,7 +173,7 @@
     <string name="inactive_list">Disabled</string>
     <string name="saved_link">Saved URL</string>
     <string name="no_link">No saved URL</string>
-    <string name="no_playlists">Add an M3U file or a direct HTTPS playlist URL to start your library.</string>
+    <string name="no_playlists">Add an M3U file or a direct HTTPS playlist URL to get started.</string>
     <string name="playlist_stale">Playlists changed. Review the updated list and try again.</string>
     <string name="playlist_rename">Rename</string>
     <string name="playlist_enable">Enable</string>
@@ -192,9 +190,9 @@
     <string name="named_count">Entries read · %1$d</string>
     <string name="named_cancelled">Import stopped. Reload to check the latest playlist status.</string>
     <string name="source_failed">Could not complete the import. Check the file or direct HTTPS link, then reload to review your playlists.</string>
-    <string name="open_local">Open local library</string>
-    <string name="local_device">On device</string>
-    <string name="exit_local">Exit library</string>
+    <string name="open_local">Offline mode</string>
+    <string name="local_device">Offline mode</string>
+    <string name="exit_local">Exit offline mode</string>
     <string name="clear_history">Clear history</string>
     <string name="clear_history_prompt">Clear watch history, watched status and resume points on this device? Your local titles and favorites will stay.</string>
     <string name="live_history">Recent channels</string>
@@ -206,11 +204,8 @@
     <string name="local_notice">Choose an authorized M3U file up to 512 MiB. Titles and history stay on this device. Only HTTPS streams are supported. Playing a title contacts its provider.</string>
     <string name="no_local_picker">Install a document picker to choose a playlist on this device.</string>
     <string name="local_import_failed">Import interrupted. Check file access and available storage, then import again.</string>
-    <string name="local_error">Could not access the local library. Check device storage and try again.</string>
+    <string name="local_error">Could not start offline mode. Check device storage and try again.</string>
     <string name="committed">Entries saved · %1$d</string>
-    <string name="direct">Play a direct link</string>
-    <string name="standalone">Standalone playback</string>
-    <string name="access">Connect to a server</string>
     <string name="credentials_error">Check your login or generate a new pairing code.</string>
     <string name="storage_error">Secure storage is unavailable. Sign in again.</string>
     <string name="expired">This session expired or was revoked. Sign in again.</string>
@@ -282,17 +277,13 @@
     <string name="playback_limit">Playback limit reached. Pause another player, then reopen this title.</string>
     <string name="playback_expired">Playback stopped or expired. Reopen this title to continue.</string>
     <string name="device_limit">Device limit reached. Sign out on another device or ask your administrator.</string>
-    <string name="conflict">Progress changed on another device. Reload the library before resuming.</string>
-    <string name="retry">Reload library</string>
+    <string name="conflict">Progress changed on another device. Reload before resuming.</string>
+    <string name="retry">Reload</string>
     <string name="logout">Sign out</string>
     <string name="logout_prompt">Sign out of this server on this device?</string>
     <string name="working">Connecting…</string>
     <string name="home">Home</string>
     <string name="account_menu">Account settings for %1$s</string>
-    <string name="welcome_home">Your library starts here</string>
-    <string name="home_import">Import an M3U playlist or connect a media server.</string>
-    <string name="home_managed">Your administrator manages playlist imports.</string>
-    <string name="recent">Recently added</string>
     <string name="resume_row">Continue watching</string>
     <string name="favorites">Favorites</string>
     <string name="featured">Featured</string>
@@ -307,7 +298,7 @@
     <string name="movies">Movies</string>
     <string name="more_titles">See all</string>
     <string name="open_section">See all %1$s</string>
-    <string name="library">Library</string>
+    <string name="library">Media</string>
     <string name="search_hint">Search titles and groups</string>
     <string name="search">Search</string>
     <string name="empty">No titles here. Try a different filter or import a playlist.</string>
@@ -343,7 +334,7 @@
     <string name="reminder_limit">Remove a reminder first. This device can hold 100 reminders.</string>
     <string name="reminder_empty">Select a future programme in the guide to set a reminder.</string>
     <string name="reminder_blocked">Allow notifications for Nuvora in Android settings, then set the reminder again.</string>
-    <string name="reminder_unavailable">This reminder has expired or belongs to a different library.</string>
+    <string name="reminder_unavailable">This reminder has expired or belongs to another profile.</string>
     <string name="reminder_title">Programme reminder · %1$s</string>
     <string name="reminder_check">Open the TV guide to check the latest listing.</string>
     <string name="tv_guide">TV guide</string>
@@ -439,16 +430,13 @@
     <string name="import_m3u">Import M3U</string>
     <string name="import_notice">Choose an authorized M3U playlist up to 512 MiB. The entire file, including private links, will be sent to %1$s.</string>
     <string name="choose">Choose file</string>
-    <string name="uploading">Importing playlist… Completed batches stay in your library if you cancel.</string>
+    <string name="uploading">Importing playlist… Completed batches remain available if you cancel.</string>
     <string name="summary">Processed %1$d. Skipped %2$d.</string>
     <string name="import_failed">Import interrupted. Check file access and connectivity. You can import the same playlist again.</string>
-    <string name="import_cancelled">Import stopped. Completed batches may still appear in your library.</string>
+    <string name="import_cancelled">Import stopped. Completed batches may still be available.</string>
     <string name="invalid_playlist">Choose an M3U playlist with supported media links.</string>
     <string name="too_large">Playlist exceeds the 512 MiB limit.</string>
     <string name="no_picker">No document picker is available. Import the file in a browser.</string>
-    <string name="previous">Previous</string>
-    <string name="next">Next</string>
-    <string name="page">Page %1$d</string>
     <string name="favorite">Add favorite</string>
     <string name="unfavorite">Remove favorite</string>
     <string name="restart">Play from beginning</string>
@@ -481,7 +469,7 @@
     <string name="logo_empty">No logo</string>
     <string name="logo_help">PNG, JPEG or WebP up to 2 MB and 4096 × 4096 pixels.</string>
     <string name="logo_sync">Save shares the thumbnail across your account.</string>
-    <string name="logo_local">Save keeps the thumbnail in your local library.</string>
+    <string name="logo_local">Save keeps the thumbnail on this device.</string>
     <string name="logo_error">Couldn’t load this image. Check the file, size or direct HTTPS link.</string>
     <string name="logo_no_picker">No file picker available. Try an image URL.</string>
     <string name="logo_stale">Another device changed this logo. Review the latest image.</string>
@@ -495,7 +483,7 @@
     <string name="mark_watched">Mark watched</string>
     <string name="mark_unwatched">Mark unwatched</string>
     <string name="episode_autoplay">Autoplay next episode</string>
-    <string name="episode_changed">The episode or its order changed. Reload the library and choose again.</string>
+    <string name="episode_changed">The episode or its order changed. Reload and choose again.</string>
     <string name="episode_previous">Previous episode</string>
     <string name="episode_next">Next episode</string>
     <string name="episode_number">S%1$d · E%2$d</string>
@@ -600,7 +588,7 @@
     <string name="plex_check">Check for Plex servers</string>
     <string name="plex_empty">No secure servers found yet. Check the code or go back to start again.</string>
     <string name="media_denied">Media access is unavailable. Check your permissions or sign in again.</string>
-    <string name="media_empty">No accessible movies or episodes on this page.</string>
+    <string name="media_empty">No accessible movies or episodes here.</string>
     <string name="media_failed">Could not complete the media server request. Check the connection and playback permissions, then try again.</string>
     <string name="media_direct">Direct play</string>
     <string name="media_transcode">Transcode on server</string>
@@ -609,7 +597,7 @@
     <string name="addon_intro">Higher addons supply metadata and playback choices first. Enabled addons can receive title and episode IDs.</string>
     <string name="addon_enter">Add from URL</string>
     <string name="addon_url">HTTPS manifest URL</string>
-    <string name="addon_trust">Use a trusted, authorized addon. Enter its direct HTTPS link ending in /manifest.json. This device encrypts the link for this library.</string>
+    <string name="addon_trust">Use a trusted, authorized addon. Enter its direct HTTPS link ending in /manifest.json. This device encrypts the link for this profile.</string>
     <string name="addon_check">Review addon</string>
     <string name="addon_install">Install</string>
     <string name="addon_empty">No addons installed</string>
@@ -618,7 +606,7 @@
     <string name="addon_updated">Manifest verified and saved.</string>
     <string name="addon_up">Move up</string>
     <string name="addon_down">Move down</string>
-    <string name="addon_remove">Remove %1$s from this library on this device?</string>
+    <string name="addon_remove">Remove %1$s from this profile on this device?</string>
     <string name="addon_required">Required by administrator</string>
     <string name="addon_blocked">Blocked by administrator</string>
     <string name="addon_missing">Required addon unavailable · %1$s</string>
@@ -646,7 +634,7 @@
     <string name="addon_same">Use a configured manifest for %1$s on %2$s. Existing priority and resume positions will be kept.</string>
     <string name="addon_warning">Request failed</string>
     <string name="addon_clear">Clear addon progress</string>
-    <string name="addon_clear_prompt">Clear all addon resume positions for this library on this device?</string>
+    <string name="addon_clear_prompt">Clear all addon resume positions for this profile on this device?</string>
     <string name="addon_cleared">Addon progress cleared.</string>
     <string name="folders">Media folders</string>
     <string name="folder_intro">Scan a folder to browse and play your files. The index and resume points stay on this device.</string>
@@ -664,7 +652,7 @@
     <string name="folder_count">Media files · %1$d</string>
     <string name="folder_browse">Browse files</string>
     <string name="folder_empty">No supported media files here.</string>
-    <string name="folder_remove">Remove %1$s and its resume points from this library? Your files will stay in place.</string>
+    <string name="folder_remove">Remove %1$s and its resume points from this profile? Your files will stay in place.</string>
     <string name="folder_failed">Could not read the folder or file. Check the drive, network and credentials, then scan again.</string>
     <string name="folder_denied">Access denied. Choose the folder again or reconnect with valid credentials.</string>
     <string name="folder_restore">If access changes, go back and choose the same folder again to restore permission.</string>
@@ -678,7 +666,6 @@
     <string name="settings">Settings</string>
     <string name="save_short">+ List</string>
     <string name="saved_short">✓ Saved</string>
-    <string name="loading_episodes">Loading episodes…</string>
     <string name="no_titles">No titles found</string>
     <string name="import_content">Content  ·  %1$s</string>
 </resources>

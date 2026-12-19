@@ -64,6 +64,11 @@ class CinemaTest {
         assertEquals("tt1234567:2:1",ep.id)
         assertEquals(setOf("tvdb:78","tmdb:459:2:1","name:westward:2019:2:1"),film.matches(ep))
         assertEquals("",Cinemeta.art("https://images.metahub.space@elsewhere.invalid/file"))
+        val poster="https://images.metahub.space/poster/small/tt1234567/img"
+        val live=poster.replace("images.","live.")
+        assertEquals(live,Cinemeta.redirect(poster,live))
+        for (invalid in listOf(live+"?other",live.replace("live.","else."),live.replace("https:","http:")))
+            assertThrows(IllegalArgumentException::class.java) { Cinemeta.redirect(poster,invalid) }
         assertTrue(Cinemeta.page(false,"One & Two").endsWith("search=One%20%26%20Two.json"))
         assertThrows(IllegalArgumentException::class.java) {
             Cinemeta.redirect(Cinemeta.page(false),"https://elsewhere.invalid/")
@@ -86,6 +91,49 @@ class CinemaTest {
             val version=cinema.index.page(0).single { it.version.title.endsWith("2019)") }.version
             cinema.index.correct(version,"separate")
             assertTrue(cinema.watch(film,null).choices.isEmpty())
+        }
+        model.exitLocal()
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun moviesAppendWithoutReplacingTheGridAndRestoreTheSelectedFilm() {
+        val state=home()
+        val poster="https://images.metahub.space/poster/small/tt1234567/img"
+        UnifiedStore(app){ key }.use { store ->
+            val index=store.library("local")
+            fun put(url:String,data:String)=index.cacheFeed(positionDigest(url),data.toByteArray())
+            fun film(i:Int) = """{"id":"tt${1234567+i}","name":"Movie $i","type":"movie","poster":"$poster"}"""
+            put(Cinemeta.page(false),"""{"metas":[${(0..49).joinToString(","){ film(it) }}]}""")
+            put(Cinemeta.page(false,offset=50),"""{"metas":[${film(49)},${film(50)}]}""")
+            put(Cinemeta.details(Film("tt1234617","Movie 50",false)),"""{"meta":${film(50)}}""")
+            val image=Bitmap.createBitmap(60,90,Bitmap.Config.ARGB_8888)
+            val bytes=java.io.ByteArrayOutputStream()
+            image.compress(Bitmap.CompressFormat.PNG,100,bytes)
+            index.cacheFeed(positionDigest(poster),bytes.toByteArray())
+        }
+        model.cinemaRoute=CinemaRoute("Movies")
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity=controller.get()
+            val root=Screens(activity,model) {}.home(state,Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            fun grid()=root.descendants.filterIsInstance<android.widget.GridView>().firstOrNull()
+            waitFor { grid()?.count==50 && grid()!!.childCount>0 }
+            val list=requireNotNull(grid())
+            waitFor { list.descendants.filterIsInstance<android.widget.ImageView>().any {
+                it.drawable is android.graphics.drawable.BitmapDrawable
+            } }
+            assertTrue(root.descendants.filterIsInstance<Button>().none {
+                it.text in setOf("In library","Library","Next","Previous")
+            })
+            list.requestFocus()
+            list.setSelection(49)
+            waitFor { list.count==51 }
+            assertSame(list,grid())
+            assertEquals(49,list.selectedItemPosition)
+            list.performItemClick(list.getChildAt(50-list.firstVisiblePosition),50,50L)
+            waitFor { model.cinemaRoute.film?.title=="Movie 50" }
+            assertTrue(model.cinemaBack!!.invoke())
+            waitFor { grid()?.selectedItemPosition==50 }
         }
         model.exitLocal()
     }
@@ -127,7 +175,8 @@ class CinemaTest {
             }
             (find("Series") as Button).performClick()
             waitFor { find("Popular")!=null && find("Westward")!=null }
-            root.descendants.first { it.contentDescription=="Westward" }.performClick()
+            val grid=root.descendants.filterIsInstance<android.widget.GridView>().single()
+            grid.performItemClick(grid.getChildAt(0),0,0L)
             waitFor { find("1   Home again")!=null }
             val episode=root.descendants.single { it.contentDescription=="Episode 1 · Home again" }
             shadowOf(Looper.getMainLooper()).idleFor(80,java.util.concurrent.TimeUnit.MILLISECONDS)

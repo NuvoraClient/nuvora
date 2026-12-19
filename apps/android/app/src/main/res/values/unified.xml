@@ -1,18 +1,18 @@
 <resources>
-    <string name="unified">Unified library</string>
-    <string name="unified_add">Add to unified library</string>
+    <string name="unified">Playback sources</string>
+    <string name="unified_add">Link for playback</string>
     <string name="unified_remove">Remove this link</string>
     <string name="unified_help">Refresh to combine movies and episodes from playlists, scanned folders and media servers. Add cloud files and addon videos from their source pages.</string>
     <string name="unified_empty">No titles yet</string>
-    <string name="unified_updated">Library refreshed</string>
+    <string name="unified_updated">Sources refreshed</string>
     <string name="unified_partial">Some sources could not refresh. Check access and the Nuvora Server version, then try again.</string>
-    <string name="unified_failed">Could not read the library. Check storage and connections, then refresh.</string>
+    <string name="unified_failed">Could not read playback sources. Check storage and connections, then refresh.</string>
     <string name="unified_invalid">Check the identifier format and try again.</string>
     <plurals name="unified_versions">
         <item quantity="one">%1$d version</item>
         <item quantity="other">%1$d versions</item>
     </plurals>
-    <string name="version_unavailable">This version is unavailable. Try another or refresh the library.</string>
+    <string name="version_unavailable">This version is unavailable. Try another or refresh your sources.</string>
     <string name="unified_edit">Correct match</string>
     <string name="unified_key">Match identifier</string>
     <string name="unified_match">Matched by %1$s</string>

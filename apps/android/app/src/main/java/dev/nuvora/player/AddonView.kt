@@ -31,15 +31,14 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
         if (focus == null) focus = control
     }
 
-    // Only inflate one short batch, even for long episode lists and catalogs.
+    // Bind long episode lists in small batches as the viewer scrolls.
     fun choices(count: Int, symbol: Int, caption: (Int) -> String, choose: (Int) -> Unit) {
         if (count == 0) return
         val group = column()
         with(body) { stack(group, 0) }
         fun batch(selected: Int, initial: Boolean) {
-            group.removeAllViews()
-            val first = selected / 20 * 20
-            val end = minOf(first + 20, count)
+            val first = if (initial) 0 else selected
+            val end = minOf(selected + 20, count)
             for (index in first until end) {
                 val control = button(caption(index)) { choose(index) }.apply {
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -48,18 +47,9 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
                     setPadding(dp(16), dp(12), dp(16), dp(12))
                 }
                 with(group) { stack(control, 8) }
-                if (index == selected) {
-                    if (initial) focus = control
-                    else control.post { control.requestFocusFromTouch() }
-                }
+                if (initial && index == selected) focus = control
             }
-            if (count > 20) with(group) {
-                stack(row().apply {
-                    if (first > 0) flex(button(label(R.string.previous)) { batch(first - 20, false) })
-                    flex(text("${first + 1}–$end / $count", 14).apply { gravity = Gravity.CENTER })
-                    if (end < count) flex(button(label(R.string.next)) { batch(end, false) })
-                })
-            }
+            if (end < count) group.loadAtEnd { batch(end,false) }
         }
         batch(view.focus.coerceIn(0, count - 1), true)
     }
@@ -154,13 +144,20 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
         view.page != null -> {
             val rows = view.page.rows
             if (rows.isEmpty()) note(label(R.string.addon_none))
-            choices(rows.size, R.drawable.ic_movie, { i ->
-                listOfNotNull(rows[i].name, rows[i].year).joinToString(" · ")
-            }) { actions.details(rows[it]) }
-            if (view.offsets.size > 1) action(label(R.string.previous)) { actions.browse(view, step = -1) }
-            if (catalog?.pages == true && rows.isNotEmpty())
-                action(label(R.string.next)) { actions.browse(view, step = 1) }
-            action(label(R.string.refresh)) { actions.browse(view) }
+            action(label(R.string.refresh)) { actions.browse(state.browser) }
+            fun append(items:List<AddonItem>,start:Int) {
+                val end=minOf(items.size,20)
+                items.take(end).forEachIndexed { i,row ->
+                    action(listOfNotNull(row.name,row.year).joinToString(" · ")) { actions.details(row) }
+                    if (i+start==view.focus) focus=body.getChildAt(body.childCount-1)
+                }
+                if (end<items.size) {
+                    if (view.focus>=start+end) append(items.drop(end),start+end)
+                    else body.loadAtEnd { append(items.drop(end),start+end) }
+                } else if (catalog?.pages==true && items.isNotEmpty() && state.browser.page?.count!=0)
+                    loadMore(body) { append(model.moreAddon(state),start+items.size) }
+            }
+            append(rows,0)
         }
         catalog != null -> {
             val values = view.filters.toMutableMap()

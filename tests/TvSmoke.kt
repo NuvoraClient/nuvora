@@ -1199,10 +1199,7 @@ class TvSmoke : Instrumentation() {
                 root.descendants.filterIsInstance<Button>().firstOrNull { it.text == label }?.requestFocus() == true
             }
         }
-        focusOn("Library")
-        select(R.string.library)
-        focusOn("My list and collections")
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        ui { model.openDiscover() }
         await("Discover") { focused("Advanced search") }
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -2355,12 +2352,12 @@ class TvSmoke : Instrumentation() {
 
     private fun local(restore: Boolean) {
         await("welcome before local access") { activity.currentFocus is EditText && activity.hasWindowFocus() }
-        repeat(5) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        repeat(4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         select(R.string.open_local)
         await("local home") { model.standalone && model.screen.value is Screen.Home }
         if (!restore) {
-            await("empty local library") {
-                (activity.currentFocus as? Button)?.text == activity.getString(R.string.playlists)
+            await("offline catalog navigation") {
+                root.descendants.filterIsInstance<Button>().any { it.text==activity.getString(R.string.movies) }
             }
             val origin = "https://127.0.0.1:${args.getString("port")}"
             val file = "#EXTM3U\n#EXTINF:45,Local film\n$origin/movie.mp4"
@@ -2372,23 +2369,16 @@ class TvSmoke : Instrumentation() {
             await("import on device") { (model.screen.value as? Screen.Imported)?.result?.processed == 1 }
             ui { model.reload() }
             await("local movie") { (model.screen.value as? Screen.Home)?.shelves?.featured?.title == "Local film" }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("favorite toggle") {
-                activity.currentFocus?.contentDescription == activity.getString(R.string.favorite)
-            }
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            val movie = requireNotNull((model.screen.value as Screen.Home).shelves.featured)
+            ui { model.favorite(movie) }
             await("saved favorite") { (model.screen.value as? Screen.Home)?.shelves?.favorites?.size == 1 }
-            key(KeyEvent.KEYCODE_DPAD_LEFT)
-            select(R.string.play)
+            ui { model.play(movie) }
         } else {
             val shelves = (model.screen.value as Screen.Home).shelves
             val movie = shelves.ongoing.single()
             check(movie == shelves.history.single() && movie == shelves.favorites.single())
             check(movie.seconds > 0)
-            await("local resume after process restart") {
-                (activity.currentFocus as? Button)?.text?.startsWith("Resume") == true
-            }
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            ui { model.play(movie) }
         }
         frames("local library video")
         val stream = (model.screen.value as Screen.Playing).stream
@@ -2772,11 +2762,7 @@ class TvSmoke : Instrumentation() {
         await("initial server focus") { activity.currentFocus is EditText && activity.hasWindowFocus() }
         SystemClock.sleep(800)
         check(ui { ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == false })
-        repeat(4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
-        select(R.string.direct)
-        enter("$origin/live.m3u8")
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
-        select(R.string.play)
+        ui { model.direct("$origin/live.m3u8") }
         frames("standalone H.264 HLS")
         key(KeyEvent.KEYCODE_BACK)
         await("returned to sign-in") { activity.currentFocus is EditText }
@@ -2789,8 +2775,7 @@ class TvSmoke : Instrumentation() {
         check(SessionStore(targetContext).restore() == null)
         select(R.string.confirm_sign_in)
         await("home with newest movie") {
-            (model.screen.value as? Screen.Home)?.shelves?.featured?.title == "Movie" &&
-                (activity.currentFocus as? Button)?.text == activity.getString(R.string.play)
+            (model.screen.value as? Screen.Home)?.shelves?.featured?.title == "Movie"
         }
         ui { model.openGuide() }
         await("connected guide") { activity.currentFocus is GuideGrid }
@@ -2820,13 +2805,8 @@ class TvSmoke : Instrumentation() {
         }
         channelOrder()
         ui { model.home() }
-        await("back home after reminder") {
-            model.screen.value is Screen.Home && (activity.currentFocus as? Button)?.text == activity.getString(R.string.play)
-        }
-        key(KeyEvent.KEYCODE_DPAD_LEFT)
-        await("sidebar focus") { (activity.currentFocus as? Button)?.text == activity.getString(R.string.home) }
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
-        select(R.string.library)
+        await("back home after reminder") { model.screen.value is Screen.Home }
+        ui { model.search("","") }
         await("connected library") { (activity.currentFocus as? ListView)?.count == 2 }
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         await("movie selected") { (activity.currentFocus as? ListView)?.selectedItemPosition == 1 }
@@ -2859,8 +2839,9 @@ class TvSmoke : Instrumentation() {
         await("home restores Continue watching") {
             (model.screen.value as? Screen.Home)?.shelves?.ongoing?.singleOrNull()?.title == "Movie"
         }
-        await("home playback focus") { activity.currentFocus is Button }
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("home playback focus") {
+            root.descendants.firstOrNull { it.contentDescription?.startsWith("Movie,")==true }?.requestFocus()==true
+        }
         await("continue card") {
             activity.currentFocus?.contentDescription?.startsWith("Movie,") == true
         }

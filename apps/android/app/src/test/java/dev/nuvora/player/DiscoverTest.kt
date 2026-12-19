@@ -178,7 +178,7 @@ class DiscoverTest {
             folderKey={key},cloudKey={key},addonKey={key})
         fun await(done: (Screen) -> Boolean) {
             repeat(500) {
-                shadowOf(Looper.getMainLooper()).idle()
+                shadowOf(Looper.getMainLooper()).idleFor(40,java.util.concurrent.TimeUnit.MILLISECONDS)
                 if (done(model.screen.value)) return
                 Thread.sleep(10)
             }
@@ -213,7 +213,12 @@ class DiscoverTest {
                 form.descendants.filterIsInstance<EditText>().first().setText("Harbour")
                 form.click("Type · Any")
                 form.click("Search")
-                render().click("Next")
+                val results = render()
+                val scroll = results.descendants.filterIsInstance<android.widget.ScrollView>().single()
+                shadowOf(Looper.getMainLooper()).idleFor(100,java.util.concurrent.TimeUnit.MILLISECONDS)
+                scroll.scrollTo(0,scroll.getChildAt(0).height)
+                await { it is Screen.Unified && it.browser.discovery?.offset==24 }
+                assertEquals(30,current().discovery!!.items.size)
                 val page = current().discovery!!
                 assertEquals(24,page.offset)
                 val selected = page.items.last()

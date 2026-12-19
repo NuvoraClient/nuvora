@@ -1053,7 +1053,7 @@ class LocalLibraryTest {
                 idle()
             }
             await<Screen.Welcome>(model)
-            click("Open local library")
+            click("Offline mode")
             await<Screen.Home>(model)
             click("Settings")
             val menu=ShadowAlertDialog.getLatestAlertDialog().listView
@@ -1067,7 +1067,7 @@ class LocalLibraryTest {
             shadowOf(activity.contentResolver).registerInputStream(uri, one.byteInputStream())
             shadowOf(activity).receiveResult(request, Activity.RESULT_OK, Intent().setData(uri))
             assertEquals(ImportSummary(1,0), await<Screen.Imported>(model).result)
-            click("Reload library")
+            click("Reload")
             val title = requireNotNull(await<Screen.Home>(model).shelves.featured)
             library().use { local ->
                 local.favorite(title.id, true)

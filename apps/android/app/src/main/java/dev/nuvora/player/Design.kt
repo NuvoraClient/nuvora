@@ -14,7 +14,6 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 
 internal const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
@@ -50,7 +49,7 @@ internal class Design(val context: Context, theme: String = "dark") {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
-    fun scroll(content: View) = ScrollView(context).apply {
+    fun scroll(content: View) = ContentScroll(context).apply {
         isFillViewport = true
         addView(content, MATCH, WRAP)
     }

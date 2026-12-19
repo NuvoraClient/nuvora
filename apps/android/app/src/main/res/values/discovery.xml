@@ -1,6 +1,6 @@
 <resources>
     <string name="discover">Discover</string>
-    <string name="discover_library">In your library</string>
+    <string name="discover_library">Linked sources</string>
     <string name="discover_browse">Browse all videos</string>
     <string name="discover_shows">TV shows</string>
     <string name="discover_episodes">Episodes</string>
@@ -20,20 +20,20 @@
     <string name="discover_any">Any</string>
     <string name="discover_sort">Sort</string>
     <string name="discover_newest">Newest year first</string>
-    <string name="discover_order">Library order</string>
+    <string name="discover_order">Source order</string>
     <string name="discover_results">Search results</string>
-    <string name="discover_empty">No matching titles. Try fewer filters or refresh the library.</string>
+    <string name="discover_empty">No matching titles. Try fewer filters or refresh your sources.</string>
     <string name="discover_suggestions">Recommended for you</string>
     <string name="discover_signals">Based on shows, release years and metadata shared with your watchlist and collections.</string>
     <string name="discover_no_suggestions">No matches yet. Save a title or look up metadata to find related videos.</string>
     <string name="discover_charts">On TMDB</string>
     <string name="discover_setup">Set up a TMDB read access token in Metadata providers for trending and popular titles.</string>
-    <string name="discover_online">Charts include titles outside your library. Only your own versions can play.</string>
+    <string name="discover_online">Charts include titles without a linked source. Only your own versions can play.</string>
     <string name="chart_error">Could not load this chart. Check your TMDB token and connection, then try again.</string>
     <string name="chart_empty">No titles in this chart.</string>
-    <string name="discover_unavailable">No version in this library. Refresh Discover after adding a source or correcting a match.</string>
-    <string name="discover_no_seasons">No matching seasons in this library.</string>
-    <string name="discover_no_episodes">No matching episodes in this library.</string>
+    <string name="discover_unavailable">No version in your sources. Refresh Playback sources after adding a source or correcting a match.</string>
+    <string name="discover_no_seasons">No matching seasons in your sources.</string>
+    <string name="discover_no_episodes">No matching episodes in your sources.</string>
     <string name="discover_cast">Cast</string>
     <string name="discover_crew">Crew</string>
     <string name="discover_trailer">Watch trailer on YouTube</string>

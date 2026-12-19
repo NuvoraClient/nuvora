@@ -74,15 +74,19 @@ internal fun folderView(design: Design, state: Screen.Folders, model: LibraryMod
         }
         view.page != null -> {
             if (view.page.items.isEmpty()) note(label(R.string.folder_empty))
-            view.page.items.forEachIndexed { index, item ->
-                val size = if (item.directory || item.size <= 0) "" else " · " + Formatter.formatShortFileSize(context, item.size)
-                action(item.name.take(300) + size, selected = index == view.focus,
-                    iconId = if (item.directory) R.drawable.ic_library else R.drawable.ic_movie) {
-                    if (item.directory) actions.browse(item) else actions.select(item)
+            fun append(items: List<FolderItem>, start: Int) {
+                items.forEachIndexed { index, item ->
+                    val size = if (item.directory || item.size <= 0) "" else " · " + Formatter.formatShortFileSize(context, item.size)
+                    action(item.name.take(300) + size, selected = start + index == view.focus,
+                        iconId = if (item.directory) R.drawable.ic_library else R.drawable.ic_movie) {
+                        if (item.directory) actions.browse(item) else actions.select(item)
+                    }
+                }
+                if (items.isNotEmpty() && state.browser.page?.more == true) loadMore(body) {
+                    append(model.moreFolder(state),start+items.size)
                 }
             }
-            if (view.offset > 0) action(label(R.string.previous)) { actions.page(-1) }
-            if (view.page.more) action(label(R.string.next)) { actions.page(1) }
+            append(view.page.items,0)
         }
         folder != null && view.form == null -> {
             note(kind(folder.kind) + " · " + context.getString(R.string.folder_count, folder.count))

@@ -63,11 +63,16 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val p
         require(url.startsWith(Cinemeta.origin+"/"))
         providerJson(bytes(url,false,4*1024*1024).decodeToString()) as JSONObject
     }
-    suspend fun titles(series:Boolean,query:String="",genre:String="",year:Int?=null,offset:Int=0):List<Film> {
+    data class CatalogPage(val films:List<Film>,val more:Boolean)
+
+    suspend fun page(series:Boolean,query:String="",genre:String="",year:Int?=null,offset:Int=0):CatalogPage {
         val rows=json(Cinemeta.page(series,query,genre,year,offset)).getJSONArray("metas")
-        return (0 until minOf(rows.length(),100)).mapNotNull { rows.optJSONObject(it)?.let(Cinemeta::parse) }
+        val films=(0 until minOf(rows.length(),50)).mapNotNull { rows.optJSONObject(it)?.let(Cinemeta::parse) }
             .filter { it.series==series }.distinctBy { it.id }
+        return CatalogPage(films,rows.length()>=50)
     }
+    suspend fun titles(series:Boolean,year:Int?=null)=page(series,year=year).films
+
     suspend fun details(item:Film)=requireNotNull(Cinemeta.parse(json(Cinemeta.details(item)).getJSONObject("meta")))
         .also { require(it.id==item.id && it.type==item.type) }
 

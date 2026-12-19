@@ -138,6 +138,16 @@ internal class DiscoverView(private val design: Design, private val body: Linear
     private fun link(key: String, title: String, icon: Int, next: DiscoveryPage, primary: Boolean = false) =
         control(key,title,icon,primary) { model.explore(next,key,panel.scrollY) }
 
+    private fun charts() {
+        note(R.string.discover_charts,true)
+        if ("tmdb" in view.configured) {
+            note(R.string.discover_online)
+            place(*Chart.entries.map { chart ->
+                link(chart.name,context.chartName(chart),R.drawable.ic_discover,DiscoveryPage(Section.CHART,chart=chart))
+            }.toTypedArray())
+        } else note(R.string.discover_setup)
+    }
+
     fun render(playback: () -> View?): View? = with(design) {
         var play: View? = null
         when (page.section) {
@@ -155,13 +165,7 @@ internal class DiscoverView(private val design: Design, private val body: Linear
                 place(control("refresh",label(R.string.refresh),primary=page.items.isEmpty(),click=model::refreshUnified),
                     control("settings",label(R.string.metadata_settings),click=model::metadataSettings))
                 items(page.items.drop(1))
-                note(R.string.discover_charts,true)
-                if ("tmdb" in view.configured) {
-                    note(R.string.discover_online)
-                    place(*Chart.entries.map { chart ->
-                        link(chart.name,context.chartName(chart),R.drawable.ic_discover,DiscoveryPage(Section.CHART,chart=chart))
-                    }.toTypedArray())
-                } else note(R.string.discover_setup)
+                charts()
             }
             Section.SEARCH -> search()
             Section.COLLECTIONS, Section.ORGANIZE -> {
@@ -174,6 +178,12 @@ internal class DiscoverView(private val design: Design, private val body: Linear
                         else R.string.discover_add_list,list.name)) { model.savePick(list.id,panel.scrollY) })
                 }
                 collectionName(null)
+                if (page.section == Section.COLLECTIONS) {
+                    place(link(WATCHLIST,label(R.string.discover_watch),R.drawable.ic_history,DiscoveryPage(Section.SAVED)),
+                        link("search",label(R.string.discover_search),R.drawable.ic_search,DiscoveryPage(Section.SEARCH)))
+                    place(link("suggestions",label(R.string.discover_suggestions),R.drawable.ic_discover,DiscoveryPage(Section.SUGGESTIONS)))
+                    charts()
+                }
             }
             Section.SAVED -> {
                 if (page.items.isEmpty()) note(R.string.discover_no_picks)
@@ -276,8 +286,9 @@ internal class DiscoverView(private val design: Design, private val body: Linear
         controls[item.id] = tile
     }
 
-    private fun items(cards: List<Card> = page.items) {
-        place(*cards.take(UNIFIED_PAGE).map { item ->
+    private fun items(cards: List<Card> = page.items, offset:Int=page.offset, start:Int=0) {
+        val end=minOf(offset+UNIFIED_PAGE,cards.size)
+        place(*cards.subList(start,end).map { item ->
             val title = when (item.kind) {
                 VideoKind.SEASON -> context.seasonName(requireNotNull(item.season))
                 VideoKind.EPISODE -> if (item.number != null) context.getString(R.string.discover_episode,item.season,item.number) +
@@ -287,8 +298,10 @@ internal class DiscoverView(private val design: Design, private val body: Linear
             link(item.id,title,if (item.kind == VideoKind.MOVIE) R.drawable.ic_movie else R.drawable.ic_episode,
                 DiscoveryPage(Section.DETAILS,title=item))
         }.toTypedArray())
-        if (page.offset > 0) place(control("previous",label(R.string.previous)) { model.discoverPage(-1) })
-        if (page.items.size > UNIFIED_PAGE) place(control("next",label(R.string.next)) { model.discoverPage(1) })
+        if (cards.size > end) design.loadMore(body) {
+            val next=model.moreDiscovery()
+            items(next.items,next.offset,end)
+        }
     }
 
     private fun collectionName(list: CollectionName?) = with(design) {

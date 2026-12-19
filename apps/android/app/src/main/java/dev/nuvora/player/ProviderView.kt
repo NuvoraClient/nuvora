@@ -18,7 +18,7 @@ internal fun Choice.display(context: Context) = if (kind == Catalog.SEASON)
 internal fun providerView(
     design: Design, state: Screen.Provider, model: LibraryModel, select: (Choice) -> Unit
 ): View = with(design) {
-    val rows = state.options.rows
+    val rows = state.options.rows.toMutableList()
     val current = state.parent
     val list = ListView(context).apply {
         divider = Color.TRANSPARENT.toDrawable()
@@ -51,6 +51,10 @@ internal fun providerView(
                 })
                 return row
             }
+        }
+        loadOnScroll({ current != null && state.options.more }) {
+            model.moreProvider(state)
+            rows.addAll(state.options.rows.drop(rows.size))
         }
         setOnItemClickListener { _, _, index, _ ->
             val item = rows[index]
@@ -107,15 +111,6 @@ internal fun providerView(
             val empty = if (current?.kind == Catalog.RADIO) R.string.radio_empty else R.string.provider_empty
             flex(text(context.getString(empty)))
         } else flex(list, gap = 10)
-        if (current != null && (state.options.more || state.page > 0)) stack(row().apply {
-            if (state.page > 0) addView(button(context.getString(R.string.previous)) {
-                model.browseProvider(current, state.page - 1)
-            })
-            flex(text(context.getString(R.string.page, state.page + 1)).apply { gravity = Gravity.CENTER })
-            if (state.options.more) addView(button(context.getString(R.string.next)) {
-                model.browseProvider(current, state.page + 1)
-            })
-        })
         if (rows.isNotEmpty()) list.post {
             if (tv && list.isInTouchMode) list.requestFocusFromTouch() else if (tv) list.requestFocus()
             list.setSelection(state.focus.coerceAtMost(rows.lastIndex))

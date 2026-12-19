@@ -29,20 +29,20 @@ sealed interface Screen {
     data class Importing(val committed: Int = 0, val named: Boolean = false, val guide: Boolean = false) : Screen
     data class Imported(val result: ImportSummary) : Screen
     data class Problem(val message: Int) : Screen
-    class Unified internal constructor(internal val browser: UnifiedBrowser, val loading: Boolean = false, internal val opening: Boolean = false) : Screen {
+    class Unified internal constructor(internal var browser: UnifiedBrowser, val loading: Boolean = false, internal val opening: Boolean = false) : Screen {
         internal val scanned = MutableStateFlow<Int?>(null)
     }
-    class Folders internal constructor(internal val browser: FolderBrowser, val loading: Boolean = false,
+    class Folders internal constructor(internal var browser: FolderBrowser, val loading: Boolean = false,
                                        count: Int? = null) : Screen {
         internal val scanned = MutableStateFlow(count)
     }
-    class Debrid internal constructor(internal val browser: DebridBrowser, val loading: Boolean = false) : Screen
-    class Addons internal constructor(internal val browser: AddonBrowser, val loading: Boolean = false) : Screen
-    class Servers internal constructor(internal val browser: ServerBrowser, val loading: Boolean = false) : Screen
+    class Debrid internal constructor(internal var browser: DebridBrowser, val loading: Boolean = false) : Screen
+    class Addons internal constructor(internal var browser: AddonBrowser, val loading: Boolean = false) : Screen
+    class Servers internal constructor(internal var browser: ServerBrowser, val loading: Boolean = false) : Screen
     data class Home(val member: Member, val shelves: Shelves, val origin: String?) : Screen
     data class Library(
-        val member: Member, val page: Page, val filter: Filter, val pageNumber: Int, val origin: String?,
-        val playlistName: String? = null
+        val member: Member, var page: Page, val filter: Filter, val pageNumber: Int, val origin: String?,
+        val playlistName: String? = null, val pageStarts: MutableMap<Int, Int> = mutableMapOf(0 to filter.after)
     ) : Screen
     data class Timeline(val member: Member, val page: Page, val position: GuidePosition, val notice: Int? = null) : Screen
     data class ChannelGroups(
@@ -58,12 +58,12 @@ sealed interface Screen {
         val changed get() = preview !== original.image
     }
     data class ChannelMove(
-        val guide: Timeline, val item: Title, val page: Page = guide.page,
+        val guide: Timeline, val item: Title, var page: Page = guide.page,
         val after: Int = guide.position.after, val focus: Int = guide.position.row,
         val target: Title? = null, val loading: Boolean = false, val saving: Boolean = false
     ) : Screen
     data class Hidden(
-        val guide: Timeline, val fromPicker: Boolean, val page: GuidePage<HiddenEntry> = GuidePage(),
+        val guide: Timeline, val fromPicker: Boolean, var page: GuidePage<HiddenEntry> = GuidePage(),
         val cursors: List<Int> = emptyList(), val focus: Int = 0, val notice: Int? = null,
         val loading: Boolean = false, val restoring: Boolean = false
     ) : Screen
@@ -72,7 +72,7 @@ sealed interface Screen {
         val draft: ChannelDraft = ChannelDraft(label), val notice: Int? = null, val saving: Boolean = false
     ) : Screen
     data class GuideEditor(
-        val guide: Timeline, val item: Title, val settings: GuideSettings,
+        val guide: Timeline, val item: Title, var settings: GuideSettings,
         val query: String = "", val cursors: List<String> = emptyList(),
         val draft: GuideDraft = GuideDraft(settings.channel.orEmpty(), settings.minutes.toString()),
         val browsing: Boolean = false
@@ -80,8 +80,8 @@ sealed interface Screen {
     data class GuideLookup(
         val guide: Timeline,
         val query: String? = null,
-        val groups: GuidePage<String> = GuidePage(),
-        val hits: GuidePage<ProgrammeHit> = GuidePage(),
+        var groups: GuidePage<String> = GuidePage(),
+        var hits: GuidePage<ProgrammeHit> = GuidePage(),
         val groupCursors: List<String> = emptyList(),
         val hitCursors: List<ProgrammeCursor> = emptyList(),
         val loading: Boolean = false
@@ -92,8 +92,8 @@ sealed interface Screen {
     ) : Screen
     data class PlaylistOrder(val lists: Playlists, val draft: OrderDraft) : Screen
     data class Provider(
-        val lists: Playlists, val parent: Choice?, val options: Choices,
-        val page: Int = 0, val previous: Provider? = null, val focus: Int = 0, val notice: Int? = null,
+        val lists: Playlists, val parent: Choice?, var options: Choices,
+        var page: Int = 0, val previous: Provider? = null, val focus: Int = 0, val notice: Int? = null,
         val portal: Boolean = false
     ) : Screen
     class Connecting(val back: Screen) : Screen
@@ -459,11 +459,101 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
-    internal suspend fun updatedGuide(visible: Screen.Library): List<Title>? {
+    // Scroll reads do not replace the current screen or interrupt the focused control.
+    // Publish only on Main and only to the same signed-in screen.
+    internal suspend fun <T> readMore(screen: Screen, read: suspend (LibrarySource) -> T): T {
+        val api = source ?: throw CancellationException()
+        if (state.value !== screen) throw CancellationException()
+        val result = try { withContext(io) { read(api) } }
+        catch (e: Exception) {
+            if (state.value === screen && (e is SessionStorageError || e is ServerError && e.status == 401)) handle(e)
+            throw e
+        }
+        if (state.value !== screen || api !== source) throw CancellationException()
+        return result
+    }
+
+    internal suspend fun moreProvider(screen: Screen.Provider) {
+        val account = provider ?: return
+        val parent = screen.parent ?: return
+        val next = readMore(screen) {
+            val job = kotlinx.coroutines.currentCoroutineContext()
+            account.browse(parent, screen.page + 1) { job.ensureActive() }
+        }
+        screen.page++
+        screen.options = Choices(screen.options.rows + next.rows, next.more && next.rows.isNotEmpty())
+    }
+
+    internal suspend fun moreFolder(screen: Screen.Folders): List<FolderItem> {
+        val view = screen.browser
+        val folder = requireNotNull(view.root)
+        val start = view.offset + FOLDER_PAGE
+        val page = readMore(screen) { folderStore.page(view.scope, folder, view.directory?.path.orEmpty(), start) }
+        screen.browser = view.copy(page=page.copy(items=requireNotNull(view.page).items + page.items),offset=start)
+        return page.items
+    }
+
+    internal suspend fun moreCloud(screen: Screen.Debrid): List<CloudItem> {
+        val view = screen.browser
+        val dir = requireNotNull(view.directory)
+        val start = dir.offset + CLOUD_PAGE
+        val page = readMore(screen) { cloudStore.api(view.scope,dir.profile,cloudTransport).page(dir.folder?.id,start) }
+        val added = page.items.filterNot { row -> dir.page.items.any { it.id == row.id } }
+        screen.browser = view.copy(directory=dir.copy(page=page.copy(items=dir.page.items+added),offset=start))
+        return added
+    }
+
+    internal suspend fun moreAddon(screen: Screen.Addons): List<AddonItem> {
+        val view = screen.browser
+        val addon = requireNotNull(view.source)
+        val items = requireNotNull(view.page)
+        val start = view.offsets.last()+items.count
+        val page = readMore(screen) { api ->
+            val policy = (api as? Connect)?.addonPolicy() ?: AddonPolicy()
+            require(policy == view.policy && addon in view.active && policy.permits(addon.origin))
+            AddonTransport().catalog(addon,requireNotNull(view.catalog),view.filters,start)
+        }
+        val known = items.rows.mapTo(mutableSetOf()) { it.id }
+        val added = page.rows.filter { known.add(it.id) }
+        screen.browser = view.copy(offsets=view.offsets+start, page=AddonPage(items.rows+added,if(added.isEmpty()) 0 else page.count))
+        return added
+    }
+
+    internal suspend fun moreIndex(screen: Screen.Unified, versions: Boolean): UnifiedBrowser {
+        val view = screen.browser
+        val result = readMore(screen) {
+            val index = catalog.library(view.scope)
+            if (versions) {
+                val next = view.versions.lastIndex
+                val rows = index.versions(view.versions.first().group,next,view.small)
+                view.copy(versions=view.versions.dropLast(1)+rows,start=next)
+            } else {
+                val next = view.page.lastIndex
+                view.copy(page=view.page.dropLast(1)+index.page(next),offset=next)
+            }
+        }
+        screen.browser = result
+        return result
+    }
+
+    internal suspend fun moreDiscovery(): DiscoveryPage {
+        val screen = state.value as? Screen.Unified ?: throw CancellationException()
+        val view = screen.browser
+        val page = requireNotNull(view.discovery)
+        val next = page.items.lastIndex
+        val batch = readMore(screen) {
+            requireNotNull(catalog.library(view.scope).discover(view,page.copy(offset=next,items=emptyList())).discovery)
+        }
+        val combined = page.copy(offset=next,items=page.items.dropLast(1)+batch.items.takeIf { batch.offset == next }.orEmpty())
+        screen.browser = view.copy(discovery=combined)
+        return combined
+    }
+
+    internal suspend fun updatedGuide(visible: Screen.Library, cursors: List<Int> = listOf(visible.filter.after)): List<Title>? {
         val api = source ?: return null
         if (state.value !== visible) return null
         return try {
-            withContext(io) { api.library(visible.filter).items }
+            withContext(io) { cursors.flatMap { api.library(visible.filter.copy(after = it)).items } }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             if (state.value === visible && (e is SessionStorageError || e is ServerError && e.status == 401))
@@ -768,7 +858,7 @@ class LibraryModel @JvmOverloads internal constructor(
                 if (e.status != 409) throw e
                 return@runAction changedOrder(api, move)
             }
-            val position = move.guide.position.page(move.after).copy(channel = move.item.id)
+            val position = move.guide.position.page(0).copy(anchor = move.item.id, channel = move.item.id)
             val result = readGuidePage(api, position)
             if (result.page.items.none { it.id == move.item.id }) changedOrder(api, move)
             else result.copy(notice = R.string.channel_order_saved)
@@ -838,6 +928,11 @@ class LibraryModel @JvmOverloads internal constructor(
                 }
                 var cursors = request.cursors
                 var page = api.hiddenEntries(cursors.lastOrNull())
+                while (page.more && page.items.isNotEmpty() && page.items.size <= request.focus) {
+                    val batch = api.hiddenEntries(page.items.last().id)
+                    if (batch.items.isEmpty()) break
+                    page = batch.copy(items=page.items+batch.items)
+                }
                 if (page.items.isEmpty() && cursors.isNotEmpty()) {
                     cursors = cursors.dropLast(1)
                     page = api.hiddenEntries(cursors.lastOrNull())
@@ -1218,12 +1313,12 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
-    internal fun openDiscover() {
+    internal fun openDiscover(section:Section=Section.DISCOVER) {
         val home = state.value as? Screen.Home ?: return
         val view = UnifiedBrowser(home.member, recordingScope() ?: return, discovery = DiscoveryPage())
         unifiedRequest(view) { _, policy, _ ->
             unifiedSources.reconcile(this, policy)
-            discover(view, DiscoveryPage())
+            discover(view, DiscoveryPage(section))
         }
     }
 

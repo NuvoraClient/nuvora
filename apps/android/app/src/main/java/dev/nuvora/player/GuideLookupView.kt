@@ -23,8 +23,6 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
     val search = state.query != null
     val pos = state.guide.position
     val resultCount = if (search) state.hits.items.size else state.groups.items.size
-    val page = if (search) state.hitCursors.size else state.groupCursors.size
-    val more = if (search) state.hits.more else state.groups.more
     val back = button(context.getString(R.string.back), click = model::leaveLookup)
     val field = input(R.string.programme_hint, limit = 120).apply {
         setText(state.query)
@@ -54,7 +52,7 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
         selector = control(Color.TRANSPARENT)
         setDrawSelectorOnTop(true)
         adapter = object : BaseAdapter() {
-            override fun getCount() = resultCount
+            override fun getCount() = if (search) state.hits.items.size else state.groups.items.size
             override fun getItem(position: Int) = if (search) state.hits.items[position].show.title
                 else groupName(context, state.groups.items[position])
             override fun getItemId(position: Int) = position.toLong()
@@ -124,11 +122,17 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
             }
             flex(text(context.getString(message)).apply { gravity = Gravity.CENTER })
         } else flex(list, gap = 12)
-        if (!state.loading && (page > 0 || more)) stack(row().apply {
-            if (page > 0) addView(button(context.getString(R.string.previous)) { model.pageLookup(false) })
-            flex(text(context.getString(R.string.page, page + 1)).apply { gravity = Gravity.CENTER })
-            if (more) addView(button(context.getString(R.string.next)) { model.pageLookup(true) })
-        })
+        if (!state.loading) list.loadOnScroll({ if (search) state.hits.more else state.groups.more }) {
+            if (search) {
+                val hits = state.hits.items
+                val next = model.readMore(state) { it.searchGuide(pos.request,requireNotNull(state.query),hits.last().cursor) }
+                state.hits = next.copy(items=hits+next.items)
+            } else {
+                val groups = state.groups.items
+                val next = model.readMore(state) { it.guideGroups(pos.request,groups.last()) }
+                state.groups = next.copy(items=groups+next.items)
+            }
+        }
         val target = when {
             state.loading -> back
             resultCount > 0 -> list

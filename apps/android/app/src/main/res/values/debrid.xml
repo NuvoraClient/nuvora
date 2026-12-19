@@ -1,6 +1,6 @@
 <resources>
     <string name="debrid">Debrid accounts</string>
-    <string name="cloud_intro">Only link your own accounts and play authorized files. Accounts and resume positions stay in this library on this device.</string>
+    <string name="cloud_intro">Only link your own accounts and play authorized files. Accounts and resume positions stay in this profile on this device.</string>
     <string name="cloud_priority">Browse all shows up to three items per enabled account, in priority order.</string>
     <string name="cloud_add">Link account</string>
     <string name="cloud_key">Personal API key</string>
@@ -9,7 +9,7 @@
     <string name="cloud_approve">Check approval</string>
     <string name="cloud_pending">Waiting for approval. Wait a few seconds before checking again.</string>
     <string name="cloud_expired">The code expired. Go back and request a new one.</string>
-    <string name="cloud_full">This library has 12 linked accounts. Remove one before adding another.</string>
+    <string name="cloud_full">This profile has 12 linked accounts. Remove one before adding another.</string>
     <string name="cloud_limited">Provider request limit reached. Wait before retrying or choose another account.</string>
     <string name="cloud_denied">Access denied. Check your subscription or link the account again.</string>
     <string name="cloud_unavailable">Could not open this source. Check the connection and file availability, then try again.</string>
@@ -19,7 +19,7 @@
     <string name="cloud_ended">Premium ended %1$s</string>
     <string name="cloud_unknown">No expiry provided</string>
     <string name="cloud_accounts_empty">No linked accounts</string>
-    <string name="cloud_empty">No available files on this page.</string>
+    <string name="cloud_empty">No available files here.</string>
     <string name="cloud_browse">Browse cloud</string>
     <string name="cloud_all">Browse all</string>
     <string name="cloud_remove">Remove %1$s and its resume positions from this device? Files at the provider will stay intact.</string>

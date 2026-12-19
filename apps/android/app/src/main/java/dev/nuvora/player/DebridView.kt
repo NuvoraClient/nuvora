@@ -78,10 +78,15 @@ internal fun debridView(design: Design, state: Screen.Debrid, model: LibraryMode
             action(label(R.string.unified_add)) { model.addVersion() }
         }
         dir != null -> {
-            files(dir.profile, dir.page.items)
-            if (dir.offset > 0) action(label(R.string.previous)) { actions.page(-1) }
-            if (dir.page.more) action(label(R.string.next)) { actions.page(1) }
             action(label(R.string.refresh)) { actions.page(0) }
+            fun append(items:List<CloudItem>, start:Int) {
+                if (items.isEmpty() && start>0) return
+                files(dir.profile,items,start)
+                if (items.isNotEmpty() && state.browser.directory?.page?.more==true) loadMore(body) {
+                    append(model.moreCloud(state),start+items.size)
+                }
+            }
+            append(dir.page.items,0)
         }
         view.sections != null -> {
             view.sections.forEachIndexed { i, section ->

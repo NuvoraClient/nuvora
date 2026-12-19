@@ -10,7 +10,6 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import androidx.core.graphics.drawable.toDrawable
-import androidx.core.view.isNotEmpty
 
 internal fun channelMoveView(design: Design, state: Screen.ChannelMove, model: LibraryModel): View = with(design) {
     val page = state.page
@@ -28,8 +27,8 @@ internal fun channelMoveView(design: Design, state: Screen.ChannelMove, model: L
         selector = control(Color.TRANSPARENT)
         setDrawSelectorOnTop(true)
         adapter = object : BaseAdapter() {
-            override fun getCount() = page.items.size
-            override fun getItem(position: Int) = page.items[position]
+            override fun getCount() = state.page.items.size
+            override fun getItem(position: Int) = state.page.items[position]
             override fun getItemId(position: Int) = getItem(position).id.toLong()
             override fun getView(position: Int, recycled: View?, parent: ViewGroup): View {
                 val item = getItem(position)
@@ -96,17 +95,14 @@ internal fun channelMoveView(design: Design, state: Screen.ChannelMove, model: L
         }, 6)
         stack(text(context.getString(if (single) R.string.channel_move_single else R.string.channel_move_help), 14), 0)
         flex(list, gap = 6)
-        if (page.previous != null || page.next != null) stack(row().apply {
-            if (page.previous != null && page.previous > 0) {
-                flex(button(context.getString(R.string.channel_first_page)) { model.pageChannelMove(0) })
-            }
-            page.previous?.let { cursor ->
-                flex(button(context.getString(R.string.previous)) { model.pageChannelMove(cursor) }, gap = if (isNotEmpty()) 6 else 0)
-            }
-            page.next?.let { cursor ->
-                flex(button(context.getString(R.string.next)) { model.pageChannelMove(cursor) }, gap = if (isNotEmpty()) 6 else 0)
-            }
-        })
+        list.loadOnScroll({ state.page.next != null },{ state.page.previous != null }) { forward ->
+            val old = state.page
+            val cursor = requireNotNull(if (forward) old.next else old.previous)
+            val batch = model.readMore(state) { it.timeline(state.guide.position.page(cursor).request) }
+            val extra = batch.items.filterNot { row -> old.items.any { it.id==row.id } }
+            state.page = if (forward) old.copy(items=old.items+extra,next=batch.next)
+                else old.copy(items=extra+old.items,previous=batch.previous)
+        }
         list.post {
             val focus = if (single) cancel else if (target != null) save else list
             if (tv) {

@@ -155,7 +155,7 @@ class ScreensTest {
             capture(form, "folder-login-$name")
             val items = List(FOLDER_PAGE) { FolderItem("$it", "Film $it.mp4", false) }
             val listing = render(browser.copy(root = roots.first(), page = FolderPage(items, true), focus = 20))
-            assertNotNull(listing.button("Next"))
+            listing.assertNoPaging()
             if (ui.tv) assertTrue(listing.button("Film 20.mp4").hasFocus())
         }
     }
@@ -187,7 +187,7 @@ class ScreensTest {
             val items = List(20) { CloudItem("$it", "Film $it") }
             val folder = CloudDirectory(rows.first(), null, CloudPage(items, true), 0, browser)
             val list = render(browser.copy(directory = folder, focus = 15))
-            assertNotNull(list.button("Next"))
+            list.assertNoPaging()
             if (ui.tv) assertTrue(list.button("Film 15").hasFocus())
         }
     }
@@ -222,9 +222,9 @@ class ScreensTest {
             val rows = List(63) { AddonItem("tt$it", "movie", "Film $it", null, null, emptyList()) }
             val catalog = render(browser.copy(source = source, catalog = source.catalogs.single(),
                 page = AddonPage(rows, rows.size), focus = 25))
-            assertTrue(catalog.descendants.filterIsInstance<Button>().count() < 30)
+            catalog.assertNoPaging()
             if (ui.tv) assertTrue(catalog.button("Film 25").hasFocus())
-            catalog.button("Next").performClick()
+            catalog.scrollToEnd()
             assertNotNull(catalog.button("Film 40"))
         }
     }
@@ -321,6 +321,14 @@ class ScreensTest {
 
     private val page = Page(List(50) { Title(it+1, "Movie $it", "Demo", "vod", 18.5, it == 0) }, 50)
     private val member = Member("viewer", "dark", true, true)
+    private fun ViewGroup.assertNoPaging() {
+        assertTrue(descendants.filterIsInstance<Button>().none { it.text in setOf("Previous","Next","First page") })
+    }
+    private fun ViewGroup.scrollToEnd() {
+        val scroll = descendants.filterIsInstance<android.widget.ScrollView>().single()
+        scroll.scrollTo(0,scroll.getChildAt(0).height)
+        shadowOf(Looper.getMainLooper()).idleFor(100,java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
     private fun ViewGroup.button(text: String) = descendants.filterIsInstance<Button>().first { it.text == text }
 
     @Test @Config(qualifiers="w375dp-h780dp-port") fun welcomeValidatesAddressesAndNeverSavesSensitiveFields() {
@@ -342,12 +350,9 @@ class ScreensTest {
             val inputs = root.descendants.filterIsInstance<EditText>().toList()
             assertEquals(3, inputs.size)
             assertTrue(inputs.none { it.isSaveEnabled })
-            root.button("Play a direct link").performClick()
-            val source = root.descendants.filterIsInstance<EditText>().single()
-            source.setText("https://user:pw@example.invalid/movie")
-            root.button("Play").performClick()
-            assertNotNull(source.error)
-            root.button("Connect to a server").performClick()
+            assertTrue(root.descendants.filterIsInstance<Button>().none { it.text=="Play a direct link" })
+            assertTrue(root.button("Offline mode").isEnabled)
+            root.button("Use a pairing code").performClick()
             assertEquals(2, root.descendants.filterIsInstance<EditText>().count())
         }
     }
@@ -369,7 +374,7 @@ class ScreensTest {
             assertEquals(50, list.count)
             assertTrue(list.height > 0)
             assertTrue(list.childCount < 50)
-            assertTrue(root.button("Next").isEnabled)
+            root.assertNoPaging()
             list.performItemClick(list.getChildAt(0), 0, 1)
             val actions = ShadowAlertDialog.getLatestAlertDialog()
             val panel = actions.window!!.decorView as ViewGroup
@@ -542,15 +547,10 @@ class ScreensTest {
             main.idle()
             capture(root, if (tv) "home-tv" else "home-phone")
             assertEquals(if (tv) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL, root.orientation)
-            val play = root.button("Resume at 11:12")
             val nav = root.button("Home")
-            assertTrue(play.isShown)
-            assertTrue(root.descendants.filterIsInstance<Panorama>().single().height > 0)
             assertTrue(nav.isShown)
-            if (tv) {
-                assertTrue(play.hasFocus())
-                assertSame(nav, play.focusSearch(android.view.View.FOCUS_LEFT))
-            }
+            assertTrue(root.descendants.filterIsInstance<Button>().none { it.text=="Library" })
+            if (tv) assertTrue(nav.hasFocus())
             val card = root.descendants.first { it.contentDescription?.startsWith("The Silent City,") == true }
             card.performClick()
             val dialog = ShadowAlertDialog.getLatestAlertDialog()
@@ -570,13 +570,13 @@ class ScreensTest {
             val restricted = screens.home(empty, Design(activity, "light")) as ViewGroup
             activity.setContentView(restricted)
             main.idle()
-            assertTrue(restricted.button("Refresh").isEnabled)
+            assertTrue(restricted.button("Movies").isEnabled)
             assertTrue(restricted.descendants.filterIsInstance<Button>().none { it.text == "Import M3U" })
             val available = screens.home(empty.copy(member = member), Design(activity)) as ViewGroup
             activity.setContentView(available)
             main.idle()
             capture(available, if (tv) "empty-tv" else "empty-phone")
-            assertTrue(available.button("Playlists").isEnabled)
+            assertTrue(available.button("Series").isEnabled)
             available.button("Settings").performClick()
             assertTrue(ShadowAlertDialog.getLatestAlertDialog().isShowing)
             screens.dismissDialog()
@@ -587,7 +587,7 @@ class ScreensTest {
     fun phoneHomeUsesBottomNavigationAndRespectsImportPolicy() = checkHome(false)
 
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
-    fun tvHomeStartsOnResumeWithSidebarToTheLeft() = checkHome(true)
+    fun tvHomeStartsOnNavigationBeforeCatalogLoads() = checkHome(true)
 
     @Test @Config(qualifiers="w1024dp-h768dp-land")
     fun tabletOffersSubtitleFilesForEpisodesAndMoviesOnly() {
@@ -953,7 +953,7 @@ class ScreensTest {
             val list = found.descendants.filterIsInstance<ListView>().single()
             assertEquals(7, list.count)
             if (tv) assertTrue(list.hasFocus())
-            assertTrue(found.button("Next").isEnabled)
+            found.assertNoPaging()
             capture(found, if (tv) "search-tv" else "search-phone")
             val groups = show(Screen.GuideLookup(guide, groups = GuidePage(listOf("", "News", "Travel"))))
             assertTrue(groups.button("All groups").isEnabled)
@@ -1183,6 +1183,7 @@ class ScreensTest {
             var slow = false
             val panel = MiniGuide(Design(activity), kotlinx.coroutines.MainScope(), news.id, {
                 requested.add(it)
+                if (it==18) return@MiniGuide Page(listOf(sport.copy(id=19,title="Arts")),null,0)
                 if (slow) kotlinx.coroutines.delay(500)
                 response
             }, { selected.add(it); it == music.id }) {}
@@ -1199,15 +1200,11 @@ class ScreensTest {
             first.update(news, now + 60)
             assertFalse(first.contentDescription.contains("morning report"))
             assertTrue(first.contentDescription.contains("In conversation"))
-            response = Page(listOf(sport), null, 0)
-            panel.button("Next").performClick()
-            layout()
+            panel.assertNoPaging()
+            panel.scrollToEnd()
             assertEquals(18, requested.last())
-            response = Page(listOf(news, music, sport), 18)
-            panel.button("Previous").performClick()
-            layout()
-            assertEquals(0, requested.last())
-            if (tv) assertTrue(rows()[1].hasFocus())
+            assertEquals(4,rows().size)
+            assertSame(first,rows().first())
             assertTrue(selected.isEmpty())
             rows()[2].performClick()
             layout()
@@ -1887,9 +1884,7 @@ class ScreensTest {
             }
             val start = show(move)
             assertFalse(start.button("Save order").isEnabled)
-            assertTrue(start.button("First page").isEnabled)
-            assertTrue(start.button("Previous").isEnabled)
-            assertTrue(start.button("Next").isEnabled)
+            start.assertNoPaging()
             if (tv) assertTrue(start.descendants.filterIsInstance<ListView>().single().hasFocus())
             val preview = show(move.copy(target = items[3], focus = 3))
             val save = preview.button("Save order")
@@ -1935,7 +1930,7 @@ class ScreensTest {
             val view = show(state)
             val list = view.descendants.filterIsInstance<ListView>().single()
             assertEquals(5, list.count)
-            assertTrue(view.button("Next").isEnabled)
+            view.assertNoPaging()
             assertTrue(view.descendants.filterIsInstance<TextView>().any { it.text == "Ungrouped" })
             if (tv) assertTrue(list.hasFocus())
             capture(view, if (tv) "hidden-tv" else "hidden-phone")
@@ -2362,7 +2357,7 @@ class ScreensTest {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
             val root = Screens(activity, LibraryModel(activity.application)) {}.problem(R.string.unavailable)
-            assertEquals(listOf("Reload library", "Sign out"),
+            assertEquals(listOf("Reload", "Sign out"),
                 root.descendants.filterIsInstance<Button>().map { it.text.toString() }.toList())
         }
     }
@@ -2392,7 +2387,8 @@ class ScreensTest {
             val root = list.window!!.decorView as ViewGroup
             capture(root, "quick-$layout")
             if (design.tv) assertTrue((root.findFocus() as Button).text.startsWith("Community TV"))
-            root.button(activity.getString(R.string.next)).performClick()
+            root.assertNoPaging()
+            root.scrollToEnd()
             main.idle()
             root.button("Sports").performClick()
             main.idle()

@@ -22,7 +22,7 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 
-private enum class Mode { PAIR, LOGIN, DIRECT }
+private enum class Mode { PAIR, LOGIN }
 private const val URL_TYPE = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
 private const val SECRET = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
 private val categories = listOf("", "live", "vod", "episode", "radio", "favorites", "continue", "liveHistory")
@@ -61,64 +61,51 @@ internal class Screens(
         }
         fun render(mode: Mode) {
             fields.removeAllViews()
-            val direct = mode == Mode.DIRECT
-            fields.addView(text(string(if (direct) R.string.standalone else R.string.connect), 25, true))
+            fields.addView(text(string(R.string.connect), 25, true))
             val user = input(R.string.username, limit = 48)
             val secret = input(if (mode == Mode.PAIR) R.string.code else R.string.password,
                 SECRET, if (mode == Mode.PAIR) 12 else 256)
-            val source = input(R.string.address, URL_TYPE, 8192)
-            if (direct) fields.stack(source) else {
-                if (mode == Mode.PAIR) fields.addView(text(string(R.string.code_help)))
-                fields.stack(address)
-                if (mode == Mode.LOGIN) fields.stack(user)
-                fields.stack(secret)
-            }
+            if (mode == Mode.PAIR) fields.addView(text(string(R.string.code_help)))
+            fields.stack(address)
+            if (mode == Mode.LOGIN) fields.stack(user)
+            fields.stack(secret)
             val action = when (mode) {
                 Mode.PAIR -> R.string.pair
                 Mode.LOGIN -> R.string.login
-                Mode.DIRECT -> R.string.play
             }
             val submit = button(string(action), true) {
-                if (direct) {
-                    try { model.direct(source.text.toString()) }
-                    catch (_: UnsupportedStream) { source.error = string(R.string.invalid) }
-                } else {
-                    val origin = try { serverOrigin(address.text.toString()) }
-                    catch (_: Exception) {
-                        address.error = string(R.string.invalid_server)
-                        address.requestFocus()
-                        return@button
-                    }
-                    val name = user.text.toString().trim()
-                    val value = secret.text.toString()
-                    if (mode == Mode.PAIR && !value.matches(Regex("[a-fA-F0-9]{12}"))) {
-                        secret.error = string(R.string.code_error)
-                        return@button
-                    }
-                    if (mode == Mode.LOGIN && (name.isBlank() || value.isEmpty())) {
-                        secret.error = string(R.string.credentials_error)
-                        return@button
-                    }
-                    secret.text.clear()
-                    if (mode == Mode.PAIR) model.previewPair(origin, value)
-                    else model.authenticate {
-                        val id = installation(context.applicationContext, origin)
-                        Connect.login(origin, name, value, id)
-                    }
+                val origin = try { serverOrigin(address.text.toString()) }
+                catch (_: Exception) {
+                    address.error = string(R.string.invalid_server)
+                    address.requestFocus()
+                    return@button
+                }
+                val name = user.text.toString().trim()
+                val value = secret.text.toString()
+                if (mode == Mode.PAIR && !value.matches(Regex("[a-fA-F0-9]{12}"))) {
+                    secret.error = string(R.string.code_error)
+                    return@button
+                }
+                if (mode == Mode.LOGIN && (name.isBlank() || value.isEmpty())) {
+                    secret.error = string(R.string.credentials_error)
+                    return@button
+                }
+                secret.text.clear()
+                if (mode == Mode.PAIR) model.previewPair(origin, value)
+                else model.authenticate {
+                    val id = installation(context.applicationContext, origin)
+                    Connect.login(origin, name, value, id)
                 }
             }
             fields.stack(submit)
-            if (!direct) fields.stack(button(string(if (mode == Mode.PAIR) R.string.switch_login else R.string.switch_pair)) {
+            fields.stack(button(string(if (mode == Mode.PAIR) R.string.switch_login else R.string.switch_pair)) {
                 render(if (mode == Mode.PAIR) Mode.LOGIN else Mode.PAIR)
-            })
-            fields.stack(button(string(if (direct) R.string.access else R.string.direct)) {
-                render(if (direct) Mode.PAIR else Mode.DIRECT)
             })
             fields.stack(button(string(R.string.open_local), click = model::openLocal).apply {
                 setTextColor(accent)
-                setCompoundDrawablesRelative(icon(R.drawable.ic_library, accent), null, null, null)
+                setCompoundDrawablesRelative(icon(R.drawable.ic_devices, accent), null, null, null)
             })
-            if (tv) (if (direct) source else address).requestFocus()
+            if (tv) address.requestFocus()
         }
         render(Mode.PAIR)
         if (message != null) fields.stack(text(string(message)).apply {
@@ -712,6 +699,8 @@ internal class Screens(
                 add(R.string.appearance)
                 add(R.string.track_defaults)
                 add(R.string.recordings)
+                add(R.string.radio)
+                add(R.string.discover_collections)
                 if (state.member.canImport) add(R.string.playlists)
                 if (member.canImport) add(R.string.import_m3u)
                 add(R.string.media_servers)
@@ -730,7 +719,7 @@ internal class Screens(
                 R.string.appearance to "Interface and playback",
                 R.string.playlists to "Live TV and playlists",
                 R.string.media_servers to "Video sources",
-                R.string.unified to "Library and discovery",
+                R.string.unified to "Source matching",
                 R.string.devices to "Account",
                 R.string.clear_history to "On this device",
                 R.string.exit_local to "On this device"
@@ -774,6 +763,8 @@ internal class Screens(
                         R.string.appearance -> chooseTheme(member, member.deviceTheme != null)
                         R.string.folders -> model.openFolders()
                         R.string.unified -> model.openUnified()
+                        R.string.radio -> model.search("radio","")
+                        R.string.discover_collections -> model.openDiscover(Section.COLLECTIONS)
                         R.string.metadata_settings -> model.metadataMenu()
                         R.string.debrid -> model.openDebrid()
                         R.string.addons -> model.openAddons()
@@ -901,13 +892,22 @@ internal class Screens(
             doOnAttach {
                 val scope=MainScope()
                 doOnDetach { scope.cancel() }
-                scope.launch {
-                    for ((id,url) in model.artwork(state,page.items,filter.playlist)) launch {
+                fun artwork(items:List<Title>) = scope.launch {
+                    for ((id,url) in model.artwork(state,items,filter.playlist)) launch {
                         runCatching { downloadArtwork(url,160) }.getOrNull()?.let { image ->
                             titles.images[id]=image
                             titles.notifyDataSetChanged()
                         }
                     }
+                }
+                artwork(page.items)
+                loadOnScroll({ state.page.next != null }) {
+                    val cursor = requireNotNull(state.page.next)
+                    val next = model.readMore(state) { it.library(filter.copy(after=cursor)) }
+                    state.pageStarts[titles.items.size] = cursor
+                    titles.items = titles.items + next.items
+                    state.page = next.copy(items=titles.items)
+                    artwork(next.items)
                 }
             }
             setOnItemClickListener { _, _, index, _ ->
@@ -922,11 +922,6 @@ internal class Screens(
                 val empty = filter.kind == "liveHistory" && filter.query.isEmpty() && state.pageNumber == 1
                 flex(text(string(if (empty) R.string.live_history_empty else R.string.empty)))
             } else flex(list)
-            stack(row().apply {
-                if (state.pageNumber > 1) flex(button(string(R.string.previous)) { model.previous() })
-                flex(text(context.getString(R.string.page, state.pageNumber), 14).apply { gravity = Gravity.CENTER })
-                page.next?.let { cursor -> flex(button(string(R.string.next)) { model.next(cursor) }) }
-            })
         }
         if (model.focusSearch) {
             model.focusSearch = false
@@ -959,11 +954,20 @@ internal suspend fun followGuide(root: ViewGroup, model: LibraryModel, state: Sc
             .flatMap { sequenceOf(it.start * 1000, it.stop * 1000) }.filter { it > now }.minOrNull() ?: return
         delay((boundary - now + 250).coerceIn(1000L, 3_600_000L))
         if (System.currentTimeMillis() < boundary) continue
-        val rows = model.updatedGuide(state)?.associateBy { it.id }
-        adapter.items = adapter.items.map { item ->
-            val guide = if (rows == null) item.guide else rows[item.id]?.guide.orEmpty()
-            item.copy(guide = guide)
+        // Each appended batch has its own cursor. Refresh only those crossing a boundary.
+        val until = System.currentTimeMillis()
+        val cursors = mutableSetOf<Int>()
+        var cursor = state.filter.after
+        adapter.items.forEachIndexed { index, item ->
+            state.pageStarts[index]?.let { cursor = it }
+            if (item.guide.any { it.start * 1000 in boundary..until || it.stop * 1000 in boundary..until })
+                cursors.add(cursor)
         }
+        val rows = model.updatedGuide(state, cursors.toList())?.associateBy { it.id }
+        adapter.items = adapter.items.map { item ->
+            rows?.get(item.id)?.let { item.copy(guide = it.guide) } ?: item
+        }
+        state.page = state.page.copy(items = adapter.items)
         adapter.notifyDataSetChanged()
     }
 }

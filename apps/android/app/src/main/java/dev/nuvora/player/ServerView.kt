@@ -133,7 +133,7 @@ internal fun serverView(
             }) else flex(panel)
         } else {
             val rows = view.rows
-            val videos = rows?.videos.orEmpty()
+            val videos = rows?.videos.orEmpty().toMutableList()
             val count = if (library == null) view.libraries.size else videos.size
             val list = ListView(context).apply {
                 divider = Color.TRANSPARENT.toDrawable()
@@ -141,7 +141,7 @@ internal fun serverView(
                 selector = control(Color.TRANSPARENT)
                 setDrawSelectorOnTop(true)
                 adapter = object : BaseAdapter() {
-                    override fun getCount() = count
+                    override fun getCount() = if (library == null) count else videos.size
                     override fun getItem(position: Int) = position
                     override fun getItemId(position: Int) = position.toLong()
                     override fun getView(position: Int, recycled: View?, parent: ViewGroup): View {
@@ -176,15 +176,14 @@ internal fun serverView(
                 focus = list
                 list.post { list.setSelection(videos.indexOfFirst { it.id == view.selected }.coerceAtLeast(0)) }
             } else flex(scroll(text(label(R.string.media_empty))))
-            stack(row().apply {
-                if (library != null && view.page > 0) flex(button(label(R.string.previous)) {
-                    actions.browse(library, view.page - 1)
-                })
-                flex(button(label(R.string.refresh), click = actions::refresh))
-                if (library != null && rows?.more == true) flex(button(label(R.string.next)) {
-                    actions.browse(library, view.page + 1)
-                })
-            })
+            if (library != null) list.loadOnScroll({ state.browser.rows?.more == true }) {
+                val page = state.browser.page + 1
+                val batch = model.readMore(state) { account.api.page(library,page) }
+                val known = videos.mapTo(mutableSetOf()) { it.id }
+                videos.addAll(batch.videos.filter { known.add(it.id) })
+                state.browser = state.browser.copy(page=page,rows=batch.copy(videos=videos.toList()))
+            }
+            stack(button(label(R.string.refresh), click = actions::refresh))
         }
     }
     if (tv) focus?.let { target -> target.post {

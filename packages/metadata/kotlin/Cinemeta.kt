@@ -46,12 +46,14 @@ internal object Cinemeta {
         return "$origin/meta/${film.type}/${film.id}.json"
     }
 
-    // Only the catalog's own CDN and episode image service may change hosts.
+    // Accept only the expected CDN destination for each kind of request.
     fun redirect(from:String,location:String):String {
         val path=URI(from).rawPath
         if(from.startsWith("$origin/catalog/") && path.matches(Regex("/catalog/(movie|series)/(top|year)(/.*)?[.]json"))) {
             val feed=path.split('/')[3].substringBefore('.')
             require(location=="https://cinemeta-catalogs.strem.io/$feed$path")
+        } else if (art(from).startsWith("https://images.metahub.space/")) {
+            require(location == from.replaceFirst("https://images.metahub.space/", "https://live.metahub.space/"))
         } else require(from.startsWith("https://episodes.metahub.space/") && art(location).startsWith("https://image.tmdb.org/t/p/"))
         return location
     }

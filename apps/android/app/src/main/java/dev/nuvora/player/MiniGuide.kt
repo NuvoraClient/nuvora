@@ -5,6 +5,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import androidx.core.view.isVisible
+import androidx.core.view.doOnNextLayout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -90,50 +91,56 @@ internal class MiniGuide(
         }
     }
 
-    private fun load(after: Int?, before: Int? = null) {
+    private fun load(after: Int?) {
         task?.cancel()
         message(R.string.guide_lookup_loading, false)
         task = scope.launch {
-            val page = read(after)
-            if (page == null) return@launch message(R.string.channel_lookup_failed, true)
-            if (page.items.isEmpty()) return@launch message(R.string.mini_empty, true)
-            val rows = display(page, before)
-            var items = page.items
-            while (true) {
-                val now = System.currentTimeMillis()
-                val boundary = items.asSequence().flatMap { it.guide.asSequence() }
-                    .flatMap { sequenceOf(it.start * 1000, it.stop * 1000) }
-                    .filter { it > now }.minOrNull() ?: now + 60000
-                delay((boundary - now + 250).coerceIn(1000L, 60000L))
-                // Update listings in place. Never move a channel under the viewer's focus.
-                val fresh = read(after)?.items?.associateBy { it.id }
-                if (fresh != null) items = items.map { it.copy(guide = fresh[it.id]?.guide.orEmpty()) }
-                rows.forEachIndexed { index, row -> row.update(items[index]) }
+            val first = read(after)
+            if (first == null) return@launch message(R.string.channel_lookup_failed, true)
+            if (first.items.isEmpty()) return@launch message(R.string.mini_empty, true)
+            val list = design.column()
+            val viewport = design.scroll(list)
+            body.removeAllViews()
+            body.addView(viewport, MATCH, MATCH)
+            val stations = mutableSetOf<Int>()
+            fun append(page: Page, cursor: Int?, before: Boolean = false) {
+                var items = page.items.filter { stations.add(it.id) }
+                if (items.isEmpty()) return
+                val rows = items.mapIndexed { i,item ->
+                    MiniChannelRow(design,item,item.id==current) { choose(item.id) }.also {
+                        list.addView(it,if(before) i else list.childCount,
+                            LayoutParams(MATCH,WRAP).apply { topMargin=design.dp(5) })
+                    }
+                }
+                if (before) {
+                    val oldHeight = list.height
+                    val oldY = viewport.scrollY
+                    list.doOnNextLayout { viewport.scrollTo(0,oldY+list.height-oldHeight) }
+                }
+                if (!before) page.next?.let { next ->
+                    rows.last().whenVisible { launch { read(next)?.let { append(it,next) } } }
+                }
+                if (before || page===first) page.previous?.let { previous ->
+                    rows.first().whenVisible { launch { read(previous)?.let { append(it,previous,true) } } }
+                }
+                // Refresh programme text only for a visible batch.
+                launch {
+                    while (true) {
+                        val now = System.currentTimeMillis()
+                        val boundary = items.asSequence().flatMap { it.guide.asSequence() }
+                            .flatMap { sequenceOf(it.start * 1000, it.stop * 1000) }
+                            .filter { it > now }.minOrNull() ?: now + 60000
+                        delay((boundary - now + 250).coerceIn(1000L, 60000L))
+                        if (rows.none { it.getGlobalVisibleRect(android.graphics.Rect()) }) continue
+                        val fresh = read(cursor)?.items?.associateBy { it.id }
+                        if (fresh != null) items = items.map { it.copy(guide = fresh[it.id]?.guide.orEmpty()) }
+                        rows.forEachIndexed { index, row -> row.update(items[index]) }
+                    }
+                }
+                if (page===first) focus(rows.first())
             }
+            append(first,after)
         }
-    }
-
-    private fun display(page: Page, before: Int?): List<MiniChannelRow> = with(design) {
-        body.removeAllViews()
-        val list = column()
-        page.previous?.let { cursor ->
-            list.stack(button(context.getString(R.string.previous)) {
-                load(cursor, page.items.first().channelPosition)
-            }, 0)
-        }
-        val rows = page.items.map { item ->
-            MiniChannelRow(design, item, item.id == current) { choose(item.id) }.also { list.stack(it, 5) }
-        }
-        page.next?.let { cursor ->
-            list.stack(button(context.getString(R.string.next)) { load(cursor) }, 5)
-        }
-        val viewport = scroll(list)
-        body.addView(viewport, MATCH, MATCH)
-        val index = if (before == null) 0 else
-            page.items.indexOfLast { it.channelPosition < before }.coerceAtLeast(0)
-        if (index > 0) viewport.post { viewport.scrollTo(0, rows[index].top) }
-        focus(rows[index])
-        rows
     }
 }
 

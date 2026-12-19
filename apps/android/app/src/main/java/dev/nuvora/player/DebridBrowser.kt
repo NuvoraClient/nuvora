@@ -116,7 +116,7 @@ internal class DebridActions(
     fun page(step: Int) {
         val view = current() ?: return
         val dir = view.directory ?: return
-        load(view, dir.parent, dir.profile, dir.folder, dir.offset + step * CLOUD_PAGE)
+        load(view, dir.parent, dir.profile, dir.folder, if (step==0) 0 else dir.offset + step * CLOUD_PAGE)
     }
 
     private fun load(view: DebridBrowser, parent: DebridBrowser, profile: CloudProfile, folder: CloudItem?, offset: Int) {

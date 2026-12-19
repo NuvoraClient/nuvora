@@ -36,14 +36,13 @@ internal fun groupEditor(design: Design, playlist: Playlist, model: LibraryModel
     val body=column().apply { setPadding(dp(18),0,dp(18),dp(12)) }
     val kinds=contentParts.keys.filter(playlist.parts::includes)
     var kind=kinds.first()
-    var offset=0
     var revision=playlist.revision
     val name=button("") {}
     val query=input(R.string.search_hint,limit=120)
     val rows=column()
     var job: Job?=null
     var changed=false
-    fun load(change: Pair<String?,Boolean>?=null, focus: String?=null) {
+    fun load(change: Pair<String?,Boolean>?=null, focus: String?=null, offset:Int=0) {
         if (job?.isActive==true) return
         val term=query.text.toString().trim()
         name.text=context.getString(R.string.import_content,contentParts.getValue(kind))
@@ -52,7 +51,7 @@ internal fun groupEditor(design: Design, playlist: Playlist, model: LibraryModel
             rows.removeAllViews()
             rows.stack(text("Updating…"))
             try {
-                val page=model.sourceGroups(playlist,kind,term,offset,change,revision)
+                val page=model.sourceGroups(playlist,kind,term,0,change,revision)
                 revision=page.revision
                 if (change!=null) changed=true
                 rows.removeAllViews()
@@ -62,17 +61,24 @@ internal fun groupEditor(design: Design, playlist: Playlist, model: LibraryModel
                 rows.stack(all)
                 if (!page.all) rows.stack(button("Deselect all") { load(null to false) },4)
                 var target: View=all
-                for (group in page.items) {
-                    val mark=if (group.enabled) "☑" else "☐"
-                    val item=button("$mark  ${group.name.ifBlank { "Ungrouped" }}   ·   ${group.entries}") {
-                        load(group.code to !group.enabled,group.code)
-                    }.apply { gravity=android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL }
-                    if (group.code==focus) target=item
-                    rows.stack(item,4)
+                fun append(groups:List<SourceGroup>, start:Int) {
+                    for (group in groups) {
+                        val mark=if (group.enabled) "☑" else "☐"
+                        val item=button("$mark  ${group.name.ifBlank { "Ungrouped" }}   ·   ${group.entries}") {
+                            load(group.code to !group.enabled,group.code,start)
+                        }.apply { gravity=android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL }
+                        if (group.code==focus) target=item
+                        rows.stack(item,4)
+                    }
+                    if (groups.size==50 && start>=offset) loadMore(rows) {
+                        val next=model.sourceGroups(playlist,kind,term,start+50)
+                        require(next.revision==revision)
+                        append(next.items,start+50)
+                    }
                 }
+                append(page.items,0)
+                for(start in 50..offset step 50) append(model.sourceGroups(playlist,kind,term,start).items,start)
                 if (page.items.isEmpty()) rows.stack(text("No matching groups"))
-                if (offset>0) rows.stack(button("Previous") { offset-=50; load() })
-                if (page.items.size==50) rows.stack(button("Next") { offset+=50; load() })
                 if (tv) target.requestFocus()
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
@@ -83,14 +89,13 @@ internal fun groupEditor(design: Design, playlist: Playlist, model: LibraryModel
     }
     name.setOnClickListener {
         kind=kinds[(kinds.indexOf(kind)+1)%kinds.size]
-        offset=0
         query.setText("")
         load()
     }
     body.stack(name)
     body.stack(row().apply {
         flex(query)
-        addView(button("Search") { offset=0; load() })
+        addView(button("Search") { load() })
     })
     body.stack(rows)
     AlertDialog.Builder(context).setTitle(playlist.name).setView(scroll(body))

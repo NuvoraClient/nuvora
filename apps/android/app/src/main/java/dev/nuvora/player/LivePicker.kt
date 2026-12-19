@@ -21,7 +21,7 @@ internal fun Design.livePicker(anchor:View,model:LibraryModel,state:Screen.Timel
         body.stack(button(name,active,action).apply { gravity=Gravity.START or Gravity.CENTER_VERTICAL },4)
     }
     var task:Job?=null
-    fun show(id:Int?,name:String?,after:String?=null) {
+    fun show(id:Int?,name:String?) {
         task?.cancel()
         body.removeAllViews()
         body.stack(text(name ?: "Live TV",21,true),0)
@@ -39,14 +39,16 @@ internal fun Design.livePicker(anchor:View,model:LibraryModel,state:Screen.Timel
                     if(lists.isNotEmpty()) body.stack(text("Playlists",15,true))
                     for(row in lists) entry(row.name,row.id==position.playlist) { show(row.id,row.name) }
                 }
-                val groups=model.liveGroups(id,after)
-                if(groups.items.isNotEmpty()) body.stack(text("Groups",15,true))
-                if(after!=null) entry("First groups") { show(id,name) }
-                for(group in groups.items) entry(group,position.group==group && position.playlist==id) { tune(id,group) }
-                if(groups.more) entry("More groups") { show(id,name,groups.items.last()) }
+                suspend fun append(after:String?) {
+                    val groups=model.liveGroups(id,after)
+                    if(after==null && groups.items.isNotEmpty()) body.stack(text("Groups",15,true))
+                    for(group in groups.items) entry(groupName(context,group),position.group==group && position.playlist==id) { tune(id,group) }
+                    if(groups.more && groups.items.isNotEmpty()) loadMore(body) { append(groups.items.last()) }
+                }
+                append(null)
             } catch (_:Exception) {
                 ensureActive()
-                entry("Couldn’t load · Retry") { show(id,name,after) }
+                entry("Couldn’t load · Retry") { show(id,name) }
             }
         }
         body.getChildAt(1).requestFocus()

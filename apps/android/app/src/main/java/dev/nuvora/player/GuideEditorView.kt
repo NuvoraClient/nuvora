@@ -20,7 +20,7 @@ class GuideDraft(var channel: String, var minutes: String)
 
 internal fun guideEditorView(design: Design, state: Screen.GuideEditor, model: LibraryModel): View = with(design) {
     val settings = state.settings
-    val ids = settings.ids.items
+    val ids = settings.ids.items.toMutableList()
     val draft = state.draft
     val channel = input(R.string.guide_manual_id, limit = 256).apply {
         id = View.generateViewId()
@@ -130,11 +130,13 @@ internal fun guideEditorView(design: Design, state: Screen.GuideEditor, model: L
             if (!compact) stack(text(context.getString(R.string.guide_id_list), 14, true), 4)
             flex(list, gap = 4)
         }
-        if (state.cursors.isNotEmpty() || settings.ids.more) stack(row().apply {
-            if (state.cursors.isNotEmpty()) addView(button(context.getString(R.string.previous)) { model.pageGuideIds(false) })
-            flex(text(context.getString(R.string.page, state.cursors.size + 1), 14).apply { gravity = Gravity.CENTER })
-            if (settings.ids.more) addView(button(context.getString(R.string.next)) { model.pageGuideIds(true) })
-        }, 4)
+        list.loadOnScroll({ state.settings.ids.more }) {
+            val next = model.readMore(state) { it.guideSettings(requireNotNull(state.guide.position.playlist),
+                state.item.id,state.query,ids.last()) }
+            require(next.revision == settings.revision)
+            ids.addAll(next.ids.items)
+            state.settings = next.copy(ids=next.ids.copy(items=ids.toList()))
+        }
         val target = if (state.browsing && ids.isNotEmpty()) list else channel
         if (tv) target.post {
             if (target.isInTouchMode) target.requestFocusFromTouch() else target.requestFocus()
