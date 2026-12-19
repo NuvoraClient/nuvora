@@ -728,6 +728,10 @@ The isolated standalone output suite passed. Nine more menu checks with HEVC, VP
 
 Android debug assembly, 306 JVM tests and 77 repository tests passed. Sixteen conditional Android tests skipped. Lint reported five version warnings and no errors. The isolated APK leaves the regular installation unchanged. Physical phones, tablets and actual Dolby Vision output remain untested.
 
+## 2026-12-19 · Player info card color format
+
+Live and on-demand cards show the source color format next to the codec, using the same metadata and SDR fallback as statistics. The card omits profile details. Debug assembly and 307 Android JVM tests passed, with 16 conditional skips. Lint reported five version warnings and no errors. This card change has not been installed or tested on physical devices.
+
 ## Resume here
 
 [Goal 12](docs/goals.md#goal-12--synchronization-and-backups) has implementation and focused verification. [Goal 13 · Customization](docs/goals.md#goal-13--customization) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.

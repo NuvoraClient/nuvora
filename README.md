@@ -252,7 +252,7 @@ Select **Playback options → Playback statistics** or use **Playback statistics
 
 **Stream type** shows how the movie, episode or channel arrives. HLS and MPEG-DASH use a manifest. A direct transport stream shows MPEG-TS. Ordinary files show Progressive. **Container** identifies the media inside that stream. For example, an HLS movie can use MPEG-TS or MP4 segments.
 
-**Video codec** identifies the compression, such as HEVC (H.265), AVC (H.264) or AV1. **Video format** describes the source picture. Look for SDR, HLG, HDR10, HDR10+ or Dolby Vision. The player adds Dolby Vision and HDR10+ profiles when available. A Dolby Vision tag such as `dvhe.08.06` indicates HEVC and Profile 8. The final number is the level. Missing color information appears as **SDR (assumed)**. Limited PQ information appears as **HDR (PQ)**. Some sources and decoders omit dynamic metadata.
+**Video codec** identifies the compression, such as HEVC (H.265), AVC (H.264) or AV1. **Video format** describes the source picture. Look for SDR, HLG, HDR10, HDR10+ or Dolby Vision. The player info card shows the color format beside the codec, for example **HEVC (H.265) · Dolby Vision**. Open **Playback statistics** for Dolby Vision and HDR10+ profiles when available. A Dolby Vision tag such as `dvhe.08.06` indicates HEVC and Profile 8. The final number is the level. Missing color information appears as **SDR (assumed)**. Limited PQ information appears as **HDR (PQ)**. Some sources and decoders omit dynamic metadata.
 
 **HDR decoder profiles** lists capabilities advertised across Android decoders, including ones the player is not using. **HDR formats reported by display** lists the connected display’s capabilities. Check the TV’s input information to confirm the actual HDMI signal.
 

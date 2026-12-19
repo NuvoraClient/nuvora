@@ -108,10 +108,13 @@ internal class PlaybackInfo(private val broadcast: Boolean = false, val frameFor
 
     private fun measuredRate(player: ExoPlayer) = continuous?.read(player) ?: measuredMbps
 
-    fun summary(player:ExoPlayer, fps:Float?):String {
+    private fun videoFormat(context: Context, video: Format): String =
+        frameFormat.name(video) ?: context.getString(R.string.stats_assumed_sdr)
+
+    fun summary(context: Context, player: ExoPlayer, fps: Float?): String {
         val video=player.videoFormat ?: player.currentTracks.active(C.TRACK_TYPE_VIDEO)
         val audio=player.audioFormat ?: player.currentTracks.active(C.TRACK_TYPE_AUDIO)
-        return streamSummary(video,audio,broadcast,measuredRate(player),fps)
+        return streamSummary(video, audio, broadcast, measuredRate(player), fps, video?.let { videoFormat(context, it) })
     }
 
     override fun onIsPlayingChanged(eventTime: AnalyticsListener.EventTime, isPlaying: Boolean) {
@@ -223,8 +226,7 @@ internal class PlaybackInfo(private val broadcast: Boolean = false, val frameFor
             val bitrate = streamBitrate(video, audio, measuredRate(player))
             if (broadcast || bitrate != null) add(R.string.stats_bitrate to (bitrate ?: missing))
             add(R.string.stats_video to codec(video))
-            if (video != null) add(R.string.stats_video_format to (frameFormat.name(video)
-                ?: getString(R.string.stats_assumed_sdr)))
+            if (video != null) add(R.string.stats_video_format to videoFormat(context, video))
             if (video != null && video.width > 0 && video.height > 0) {
                 val size = "${video.width} × ${video.height}"
                 add(R.string.stats_picture to if (video.frameRate > 0)

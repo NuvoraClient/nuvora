@@ -93,10 +93,13 @@ internal fun Format.trackDetails():String {
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal fun streamSummary(video:Format?,audio:Format?,live:Boolean,estimated:Double?=null, fps:Float?=null):String = buildList {
+internal fun streamSummary(video: Format?, audio: Format?, live: Boolean, estimated: Double? = null,
+                           fps: Float? = null, videoFormat: String? = video?.videoFormatName()): String = buildList {
     if(video!=null) {
         if(video.width>0 && video.height>0) add("${video.width}×${video.height}")
-        add(video.trackDetails())
+        val codec = streamCodec(video.sampleMimeType, video.codecs)
+            ?: video.sampleMimeType?.takeUnless { it == "video/dolby-vision" }?.substringAfter('/')?.uppercase(Locale.ROOT)
+        add(listOfNotNull(codec, videoFormat?.substringBefore(" · Profile ")).joinToString(" · "))
         val rate=video.frameRate.takeIf { it>0 } ?: fps
         if(rate!=null && rate>0) add("%.2f".format(Locale.ROOT,rate).removeSuffix(".00")+" fps")
     }

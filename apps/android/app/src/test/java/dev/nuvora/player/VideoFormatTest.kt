@@ -26,6 +26,23 @@ class VideoFormatTest {
         assertNull(Format.Builder().build().videoFormatName())
     }
 
+    @Test fun liveAndOnDemandCardsShowColorBesideCodecWithoutProfiles() {
+        val pq = video(C.COLOR_TRANSFER_ST2084)
+        val dolby = pq.buildUpon().setSampleMimeType("video/dolby-vision").setCodecs("dvhe.08.06").build()
+        val frames = FrameFormat()
+        frames.source = pq to "HDR10+ · Profile B"
+        for (live in listOf(false, true)) {
+            fun card(input: Format) = streamSummary(input, null, live, videoFormat = frames.name(input))
+            assertEquals("HEVC (H.265) · SDR", card(video(C.COLOR_TRANSFER_SDR)))
+            assertEquals("HEVC (H.265) · HLG", card(video(C.COLOR_TRANSFER_HLG)))
+            assertEquals("HEVC (H.265) · Dolby Vision", card(dolby))
+            assertEquals("HEVC (H.265) · HDR10+", card(pq))
+            assertEquals("HEVC (H.265) · HDR10", streamSummary(pq, null, live))
+        }
+        assertEquals("Dolby Vision · Profile 8", frames.name(dolby))
+        assertEquals("HDR10+ · Profile B", frames.name(pq))
+    }
+
     @Test fun dolbyProfileIsSeparateFromLevelAndBaseCodec() {
         val base = video(C.COLOR_TRANSFER_ST2084).buildUpon().setSampleMimeType("video/dolby-vision")
         for ((tag, codec, profile) in listOf(
