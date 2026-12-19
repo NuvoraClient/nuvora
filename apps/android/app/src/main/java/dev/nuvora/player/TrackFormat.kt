@@ -11,10 +11,22 @@ import java.util.Locale
 // A transport stream inside an HLS playlist is still delivered over HLS.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun streamType(uri: Uri?, mime: String?, container: String?, hls: Boolean, dash: Boolean = false): String? {
-    if (dash || mime == MimeTypes.APPLICATION_MPD) return "MPEG-DASH"
-    if (hls || mime == MimeTypes.APPLICATION_M3U8 || uri?.lastPathSegment?.endsWith(".m3u8", true) == true)
-        return "HLS"
-    if (uri?.lastPathSegment?.endsWith(".mpd", true) == true) return "MPEG-DASH"
+    if (dash) return Delivery.DASH.label
+    if (hls) return Delivery.HLS.label
+    if (mime == MimeTypes.APPLICATION_MPD || container == MimeTypes.APPLICATION_MPD) return Delivery.DASH.label
+    if (mime == MimeTypes.APPLICATION_M3U8 || container == MimeTypes.APPLICATION_M3U8) return Delivery.HLS.label
+    val path = uri?.lastPathSegment
+    if (path?.endsWith(".mpd", true) == true) return Delivery.DASH.label
+    if (path?.endsWith(".m3u8", true) == true) return Delivery.HLS.label
+    return when (containerName(uri, mime, container)) {
+        Delivery.TS.label -> Delivery.TS.label
+        null -> if (uri == null || uri == Uri.EMPTY) null else "Progressive"
+        else -> "Progressive"
+    }
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun containerName(uri: Uri?, mime: String?, container: String?): String? {
     val type = FileTypes.inferFileTypeFromMimeType(container)
         .takeUnless { it == FileTypes.UNKNOWN } ?: FileTypes.inferFileTypeFromMimeType(mime)
         .takeUnless { it == FileTypes.UNKNOWN } ?: uri?.let(FileTypes::inferFileTypeFromUri)
@@ -30,7 +42,7 @@ internal fun streamType(uri: Uri?, mime: String?, container: String?, hls: Boole
         FileTypes.FLAC -> "FLAC"
         FileTypes.OGG -> "Ogg"
         FileTypes.WAV -> "WAV"
-        else -> null
+        else -> if (uri?.lastPathSegment?.endsWith(".m4s", true) == true) "MP4" else null
     }
 }
 
@@ -66,6 +78,8 @@ internal fun Format.trackDetails():String {
         mime=="application/x-quicktime-tx3g" -> "TX3G"
         mime=="application/ttml+xml" -> "TTML"
         mime=="application/x-media3-cues" -> null
+        mime == "video/dolby-vision" || dolbyCodec(codecs) != null ->
+            listOfNotNull(streamCodec(mime, codecs), videoFormatName()).joinToString(" · ")
         else -> streamCodec(mime,codecs) ?: mime?.substringAfter('/')?.uppercase(Locale.ROOT)
     }
     val audio=when(channelCount) {

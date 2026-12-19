@@ -74,7 +74,11 @@ internal class PlaybackOptions(
             setLayout(minOf(design.dp(448), context.resources.displayMetrics.widthPixels - design.dp(24)), WRAP)
             if (design.wide) {
                 setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
-                setDimAmount(.45f)
+                // Keep the TV video surface visible without a full-window dim layer.
+                if (design.tv) {
+                    clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                    setWindowAnimations(0)
+                } else setDimAmount(.45f)
             }
         }
         if (video == null) statistics() else menu()
@@ -316,8 +320,8 @@ internal class PlaybackOptions(
     private fun statistics() = with(design) {
         val rows = column()
         display(R.string.stats_title, scroll(rows).apply { isFillViewport = false }, close)
-        for (key in listOf(R.string.stats_playback, R.string.stats_stream_type, R.string.stats_bitrate,
-                R.string.stats_video, R.string.stats_picture,
+        for (key in listOf(R.string.stats_playback, R.string.stats_stream_type, R.string.stats_container, R.string.stats_bitrate,
+                R.string.stats_video, R.string.stats_video_format, R.string.stats_picture,
                 R.string.stats_frames, R.string.stats_audio, R.string.stats_sound, R.string.stats_buffer,
                 R.string.stats_transfer, R.string.stats_estimate, R.string.stats_start, R.string.video_decoder,
                 R.string.audio_output, R.string.display_output, R.string.display_hdr, R.string.decoder_hdr)) {

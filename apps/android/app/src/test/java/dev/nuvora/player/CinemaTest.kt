@@ -101,8 +101,8 @@ class CinemaTest {
     }
 
     @Test fun codecUsesActiveFormatOnly() {
-        assertEquals("Dolby Vision",streamCodec("video/hevc","dvhe.05.06"))
-        assertEquals("Dolby Vision",streamCodec("video/dolby-vision",null))
+        assertEquals("HEVC (H.265)",streamCodec("video/hevc","dvhe.05.06"))
+        assertNull(streamCodec("video/dolby-vision",null))
         assertEquals("HEVC (H.265)",streamCodec("video/hevc","hvc1.2.4"))
         assertEquals("AV1",streamCodec(null,"av01.0.08M.08"))
         assertNull(streamCodec(null,null))

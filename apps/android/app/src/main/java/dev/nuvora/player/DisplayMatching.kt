@@ -82,7 +82,8 @@ internal fun Tracks.canSwitchDisplay(encoding: Int?, manualAudio: Boolean): Bool
 // preference may also request a disruptive window mode switch.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class DisplayMatching(
-    private val activity: Activity, private val player: ExoPlayer, private val match: DisplayMatch
+    private val activity: Activity, private val player: ExoPlayer, private val match: DisplayMatch,
+    private val frameFormat: FrameFormat
 ) : AnalyticsListener {
     private val window = activity.window
     private val root = window.decorView
@@ -103,7 +104,8 @@ internal class DisplayMatching(
         }
     }
     private var measuredFormat: Format? = null
-    private val frames = VideoFrameMetadataListener { timestampUs, _, format, _ ->
+    private val frames = VideoFrameMetadataListener { timestampUs, _, format, output ->
+        frameFormat.frame(format, output)
         if (measuredFormat !== format) {
             measuredFormat = format
             estimator.onFormatChanged(format.frameRate)

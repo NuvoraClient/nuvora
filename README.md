@@ -250,11 +250,17 @@ Only the primary video requests a display mode. Android decides which mode to us
 
 Select **Playback options → Playback statistics** or use **Playback statistics** in the radio player. The panel updates once per second while open. It shows playback state, position, speed, available video and audio codecs, source dimensions and frame rate, rendered and dropped frames, audio channels and sample rate, and buffered time.
 
-**Stream type** shows the active format, such as **MPEG-TS**, **HLS**, **MPEG-DASH** or **MP4**. When the player switches from MPEG-TS to HLS, this label follows the switch. **Stream bitrate** shows the reported video bitrate, or the audio bitrate for audio-only playback. An **≈** marks a live estimate. A continuous MPEG-TS stream needs about four seconds of media before the first estimate, which includes audio and container overhead. Streams that supply too little information may show **Unavailable**.
+**Stream type** shows how the movie, episode or channel arrives. HLS and MPEG-DASH use a manifest. A direct transport stream shows MPEG-TS. Ordinary files show Progressive. **Container** identifies the media inside that stream. For example, an HLS movie can use MPEG-TS or MP4 segments.
+
+**Video codec** identifies the compression, such as HEVC (H.265), AVC (H.264) or AV1. **Video format** describes the source picture. Look for SDR, HLG, HDR10, HDR10+ or Dolby Vision. The player adds Dolby Vision and HDR10+ profiles when available. A Dolby Vision tag such as `dvhe.08.06` indicates HEVC and Profile 8. The final number is the level. Missing color information appears as **SDR (assumed)**. Limited PQ information appears as **HDR (PQ)**. Some sources and decoders omit dynamic metadata.
+
+**HDR decoder profiles** lists capabilities advertised across Android decoders, including ones the player is not using. **HDR formats reported by display** lists the connected display’s capabilities. Check the TV’s input information to confirm the actual HDMI signal.
+
+**Stream bitrate** shows the reported video bitrate, or the audio bitrate for audio-only playback. An **≈** marks a live estimate. A continuous MPEG-TS stream needs about four seconds of media before the first estimate, which includes audio and container overhead. Streams that supply too little information may show **Unavailable**.
 
 **Player startup** measures the time from the new player’s setup to its first playing event. It excludes library lookup, server authorization and any later display switch. **Audio output** shows the encoding passed to Android. A receiver can process that signal further.
 
-**Last transfer** measures the latest network sample. **Estimated bandwidth** is the player's estimate for stream selection. Values can stay unchanged while buffered media plays. These readings describe the current player and may be unavailable until data arrives. Closing the panel stops the updates.
+**Download speed · latest sample** measures the data received per second of transfer time. **Network estimate for quality selection** is the player’s estimate of the connection speed it can use to choose an adaptive stream. A 5 Mbps movie can download in short bursts at 50 Mbps. Values can stay unchanged while buffered media plays. These readings describe the current player and may be unavailable until data arrives. Closing the panel stops the updates.
 
 ### Change playback speed on Android
 

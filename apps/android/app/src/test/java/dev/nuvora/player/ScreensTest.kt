@@ -1426,7 +1426,12 @@ class ScreensTest {
                 dialog.show()
                 val menu = root()
                 capture(menu, "options-$layout")
-                if (design.tv) assertTrue(menu.button("Playback statistics").hasFocus())
+                if (design.tv) {
+                    assertTrue(menu.button("Playback statistics").hasFocus())
+                    val attributes = dialog.window!!.attributes
+                    assertEquals(0, attributes.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                    assertEquals(0, attributes.windowAnimations)
+                }
                 assertFalse(menu.button("Reading tracks…").isEnabled)
                 plus("Audio delay").performClick()
                 plus("Subtitle delay").performClick()
@@ -1450,7 +1455,7 @@ class ScreensTest {
                 menu.button("Playback statistics").performClick()
                 capture(root(), "stats-$layout")
                 assertTrue(root().descendants.filterIsInstance<TextView>().any {
-                    it.text.toString() == "Estimated bandwidth\nUnavailable"
+                    it.text.toString() == "Network estimate for quality selection\nUnavailable"
                 })
                 dialog.onBackPressedDispatcher.onBackPressed()
                 if (design.tv) assertTrue(root().button("Playback statistics").hasFocus())

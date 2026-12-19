@@ -43,6 +43,9 @@
     <string name="format_only">The source lists one format for this channel.</string>
     <string name="format_fallback">Selected format unavailable. Trying the original stream.</string>
     <string name="stats_stream_type">Stream type</string>
+    <string name="stats_container">Container</string>
+    <string name="stats_video_format">Video format</string>
+    <string name="stats_assumed_sdr">SDR (assumed)</string>
     <string name="stats_bitrate">Stream bitrate</string>
     <string name="stats_video">Video codec</string>
     <string name="stats_picture">Source video</string>
@@ -54,8 +57,8 @@
     <string name="stats_channels">%1$d ch · %2$d Hz</string>
     <string name="stats_buffer">Buffered ahead</string>
     <string name="stats_seconds">%1$.2f s</string>
-    <string name="stats_transfer">Last transfer</string>
-    <string name="stats_estimate">Estimated bandwidth</string>
+    <string name="stats_transfer">Download speed · latest sample</string>
+    <string name="stats_estimate">Network estimate for quality selection</string>
     <string name="playback_speed">Playback speed</string>
     <string name="speed_value">%1$s×</string>
     <string name="speed_current">Playback speed, %1$s</string>
@@ -529,8 +532,8 @@
     <string name="audio_output">Audio output</string>
     <string name="display_output">Display mode</string>
     <string name="display_format">%1$d × %2$d · %3$.3f Hz</string>
-    <string name="display_hdr">Display HDR capabilities</string>
-    <string name="decoder_hdr">Device HDR decoder profiles</string>
+    <string name="display_hdr">HDR formats reported by display</string>
+    <string name="decoder_hdr">HDR decoder profiles · decoding only</string>
     <string name="hdr_none">None reported</string>
     <string name="stats_start">Player startup</string>
     <string name="stats_start_ms">%1$d ms</string>

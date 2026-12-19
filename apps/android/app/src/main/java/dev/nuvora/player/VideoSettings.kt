@@ -2,6 +2,11 @@ package dev.nuvora.player
 
 import android.content.Context
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.exoplayer.RendererConfiguration
+import androidx.media3.exoplayer.source.MediaSource.MediaPeriodId
+import androidx.media3.exoplayer.source.SampleStream
 import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RenderersFactory
@@ -32,6 +37,7 @@ internal data class VideoSettings(
 // Leave audio, seeks, the public media clock and progress reporting untouched.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class VideoTiming(initial: VideoSettings) {
+    val frameFormat = FrameFormat()
     @Volatile var settings = initial
     @Volatile var hasAudio = false
     @Volatile var decodeForSpeed = false
@@ -59,6 +65,22 @@ internal class VideoTiming(initial: VideoSettings) {
     }
 
     private inner class TimedRenderer(renderer: Renderer) : ForwardingRenderer(renderer) {
+        private fun monitored(formats: Array<out Format>, stream: SampleStream): SampleStream =
+            if (trackType == C.TRACK_TYPE_VIDEO && formats.any { it.sampleMimeType == MimeTypes.VIDEO_H265 })
+                HdrSamples(stream, frameFormat) else stream
+
+        override fun enable(config: RendererConfiguration, formats: Array<out Format>, stream: SampleStream,
+                            position: Long, joining: Boolean, mayRender: Boolean, start: Long, offset: Long,
+                            period: MediaPeriodId) =
+            super.enable(config, formats, monitored(formats, stream), position, joining, mayRender, start, offset, period)
+
+        override fun replaceStream(formats: Array<out Format>, stream: SampleStream, start: Long, offset: Long,
+                                   period: MediaPeriodId) =
+            super.replaceStream(formats, monitored(formats, stream), start, offset, period)
+
+        // ExoPlayer checks the original stream by identity during track changes.
+        override fun getStream(): SampleStream? = super.getStream()?.let { (it as? HdrSamples)?.source ?: it }
+
         override fun render(positionUs: Long, elapsedRealtimeUs: Long) =
             super.render(positionUs + offsetUs(trackType), elapsedRealtimeUs)
 

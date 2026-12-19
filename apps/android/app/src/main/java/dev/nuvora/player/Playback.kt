@@ -59,8 +59,8 @@ internal class Playback(
     private val timing = VideoTiming(defaults.video).apply { decodeForSpeed=state.speed!=1f }
     private val broadcast = state.title?.kind in setOf("live", "tv") && !state.timeshift && state.replay == null
     val engine = playbackEngine(design.context, state.title, defaults, timing, liveChannel = broadcast)
-    private val info = PlaybackInfo(state.title?.kind in setOf("live","tv") && !state.timeshift)
-    private val matching = (design.context as? Activity)?.let { DisplayMatching(it, engine, defaults.output.match) }
+    private val info = PlaybackInfo(state.title?.kind in setOf("live","tv") && !state.timeshift, timing.frameFormat)
+    private val matching = (design.context as? Activity)?.let { DisplayMatching(it, engine, defaults.output.match, info.frameFormat) }
     val view: View = if (state.title?.kind == "radio") {
         engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()

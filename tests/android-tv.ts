@@ -441,6 +441,69 @@ try {
     ? await readFile(join(web, "movie.mp4"))
     : null;
   if (startup) {
+    // Synthetic ST 2094-40 Profile A (one window, nine percentiles, no curve)
+    // before the first IDR. Exercise input detection even on HDR10-only output.
+    const hevc = execFileSync(
+      "ffmpeg",
+      [
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=640x360:rate=24:duration=12",
+        "-vf",
+        "lut=y=val*0.45",
+        "-pix_fmt",
+        "yuv420p10le",
+        "-c:v",
+        "libx265",
+        "-preset",
+        "ultrafast",
+        "-x265-params",
+        "pools=2:log-level=error:bframes=0:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc",
+        "-f",
+        "hevc",
+        "-",
+      ],
+      { maxBuffer: 8 * 1024 * 1024 },
+    );
+    const idr =
+      hevc.findIndex(
+        (v, i) =>
+          (v === 0x28 || v === 0x26) && hevc[i - 1] === 1 && hevc[i - 2] === 0 && hevc[i - 3] === 0,
+      ) - 3;
+    assert.ok(idr > 0);
+    const sei = Buffer.from(
+      "0000014e010431b5003c0001040140000003003d041ea00f4704e7640802002804b05007fcc8227590499a5854eed06d62f8762f1879e0000080",
+      "hex",
+    );
+    execFileSync(
+      "ffmpeg",
+      [
+        "-loglevel",
+        "error",
+        "-f",
+        "hevc",
+        "-r",
+        "24",
+        "-i",
+        "-",
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=r=48000:cl=stereo",
+        "-shortest",
+        "-c:v",
+        "copy",
+        "-c:a",
+        "aac",
+        "-tag:v",
+        "hvc1",
+        join(web, "hdr-plus.mp4"),
+      ],
+      { input: Buffer.concat([hevc.subarray(0, idr), sei, hevc.subarray(idr)]) },
+    );
     // All audio is synthetic silence. Use exact 24 fps and 25 fps to check
     // resolution matching and refresh-only fallback on a 59.94 Hz display.
     for (const [file, video, audio, size, rate] of [

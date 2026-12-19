@@ -1053,7 +1053,7 @@ class TvSmoke : Instrumentation() {
     private fun output(origin: String) {
         val clips = (0..5).map { "startup/$it.mp4" }
         val formats = listOf("hevc.mp4", "vp9.mkv", "av1.mp4", "ac3.mp4", "eac3.mp4",
-            "dts.mkv", "truehd.mkv", "pcm.mp4", "route.mp4")
+            "dts.mkv", "truehd.mkv", "pcm.mp4", "route.mp4", "hdr-plus.mp4")
         val scope = model.scope((model.screen.value as Screen.Playlists).member)
         val file = (clips + formats).joinToString("\n") { "#EXTINF:45,$it\n$origin/$it" }
         fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == "Output" }
@@ -1082,6 +1082,7 @@ class TvSmoke : Instrumentation() {
             results.appendLine("playing with video in ${SystemClock.elapsedRealtime() - begin} ms")
             frames("24 frames")
             key(KeyEvent.KEYCODE_BACK)
+            if (ui { engine != null }) key(KeyEvent.KEYCODE_BACK)
         }
         val initial = ui { root.display.mode }
         var directAc3 = false
@@ -1118,7 +1119,7 @@ class TvSmoke : Instrumentation() {
             val request = ui { activity.window.attributes.preferredDisplayModeId }
             results.appendLine("active $mode request $request")
             val unsupported = ui { warning(R.string.video_unsupported) }
-            val text = outputStats()
+            val text = outputStats(if (settings.match == DisplayMatch.SOURCE || fileName == "hdr-plus.mp4") 3 else 1)
             results.appendLine(text)
             if (unsupported) {
                 check(fileName == "av1.mp4" && text.contains("Stopped") && !text.contains("Player startup"))
@@ -1132,10 +1133,13 @@ class TvSmoke : Instrumentation() {
                     check(settings.match != DisplayMatch.SOURCE)
                     results.appendLine("no compatible audio track after switching")
                 }
-                if (fileName == "pcm.mp4") check(text.contains("Audio output · PCM"))
-                if (fileName == "ac3.mp4") directAc3 = text.contains("Audio output · AC3")
+                if (fileName == "hdr-plus.mp4") {
+                    check("Video format\nHDR10+ · Profile A" in text && "Video codec\nHEVC (H.265)" in text)
+                }
+                if (fileName == "pcm.mp4") check(text.contains("Audio output\nPCM"))
+                if (fileName == "ac3.mp4") directAc3 = text.contains("Audio output\nAC3")
                 if (fileName == "route.mp4" && directAc3) {
-                    check(audioSelected && text.contains("Audio output · AC3"))
+                    check(audioSelected && text.contains("Audio output\nAC3"))
                     check(request == 0 && mode.modeId == initial.modeId)
                 }
                 if (settings.match == DisplayMatch.SOURCE) {
@@ -1155,6 +1159,7 @@ class TvSmoke : Instrumentation() {
                 }
             }
             key(KeyEvent.KEYCODE_BACK)
+            if (ui { engine != null }) key(KeyEvent.KEYCODE_BACK)
             await("original mode after exit") {
                 model.screen.value is Screen.Library && activity.window.attributes.preferredDisplayModeId == 0 &&
                     root.display.mode.modeId == initial.modeId
@@ -1223,13 +1228,54 @@ class TvSmoke : Instrumentation() {
         }
     }
 
-    private fun outputStats(): String {
+    // Only the generated moving test pattern. No screenshots of the device or user content.
+    private fun videoPixels(): Int {
+        val surface = ui { root.descendants.filterIsInstance<PlayerView>().single().videoSurfaceView as android.view.SurfaceView }
+        val bitmap = android.graphics.Bitmap.createBitmap(64, 36, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            val result = java.util.concurrent.ArrayBlockingQueue<Int>(1)
+            android.view.PixelCopy.request(surface, bitmap, { result.add(it) }, android.os.Handler(activity.mainLooper))
+            check(result.poll(2, java.util.concurrent.TimeUnit.SECONDS) == android.view.PixelCopy.SUCCESS)
+            val pixels = IntArray(64 * 36)
+            bitmap.getPixels(pixels, 0, 64, 0, 0, 64, 36)
+            return pixels.contentHashCode()
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun outputStats(repeats: Int = 1): String {
         fun panel() = android.view.inspector.WindowInspector.getGlobalWindowViews()
             .filterIsInstance<ViewGroup>().singleOrNull { it.hasWindowFocus() && it !== root }
-        ui { root.descendants.filterIsInstance<Button>().single {
-            it.contentDescription == activity.getString(R.string.player_options)
-        }.performClick() }
-        await("output options") { panel() != null }
+        val times = mutableListOf<Long>()
+        val motion = mutableListOf<Long>()
+        repeat(repeats) { index ->
+            val originalMode = ui { root.display.mode.modeId }
+            val start = SystemClock.elapsedRealtime()
+            ui { root.descendants.filterIsInstance<Button>().single {
+                it.contentDescription == activity.getString(R.string.player_options)
+            }.performClick() }
+            while (!ui { panel()?.findFocus() != null }) {
+                check(SystemClock.elapsedRealtime() - start < 3000) { "Playback options lost focus" }
+                SystemClock.sleep(10)
+            }
+            times.add(SystemClock.elapsedRealtime() - start)
+            if (repeats > 1) {
+                val first = videoPixels()
+                val opened = SystemClock.elapsedRealtime()
+                do {
+                    SystemClock.sleep(120)
+                    check(SystemClock.elapsedRealtime() - opened < 1500) { "Video froze under playback options" }
+                } while (videoPixels() == first)
+                motion.add(SystemClock.elapsedRealtime() - opened)
+                if (repeats == 3) SystemClock.sleep(900)
+                val mode = ui { root.display.mode.modeId }
+                check(mode == originalMode) { "Playback options changed display mode from $originalMode to $mode" }
+            }
+            if (index + 1 < repeats) key(KeyEvent.KEYCODE_BACK)
+        }
+        results.appendLine("options focus in ms: $times, motion in ms: $motion")
+        check(times.all { it < 1000 }) { "Playback options stalled: $times" }
         ui { panel()!!.descendants.filterIsInstance<Button>().single {
             it.text == activity.getString(R.string.stats_title)
         }.performClick() }
@@ -1627,7 +1673,7 @@ class TvSmoke : Instrumentation() {
         press("Playback statistics")
         await("codec, buffer, transfer and frame statistics") {
             val text = panel()?.descendants?.filterIsInstance<TextView>()?.joinToString { it.text } ?: ""
-            text.contains("avc") && text.contains("mp4a") && text.contains("Mbps") &&
+            text.contains("AVC (H.264)") && text.contains("AAC") && text.contains("Mbps") &&
                 text.contains("Buffered ahead") && text.contains("Rendered") && current.isPlaying
         }
         key(KeyEvent.KEYCODE_BACK)
@@ -3016,7 +3062,8 @@ class TvSmoke : Instrumentation() {
         }
         change("HLS", ".m3u8")
         change("MPEG-DASH", ".mpd")
-        check("Stream type\nMPEG-DASH" in outputStats())
+        val dash = outputStats()
+        check("Stream type\nMPEG-DASH" in dash && "Container\nMP4" in dash) { "Incorrect DASH statistics: $dash" }
         key(KeyEvent.KEYCODE_BACK)
         if (ui { engine != null }) key(KeyEvent.KEYCODE_BACK)
         await("left DASH") { engine == null }
@@ -3123,7 +3170,9 @@ class TvSmoke : Instrumentation() {
         await("provider title actions") { !activity.hasWindowFocus() }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         frames("Xtream movie playback")
-        check("Stream type\nMP4" in outputStats()) { "Incorrect movie stream type" }
+        val movieStats = outputStats(10)
+        check("Stream type\nProgressive" in movieStats && "Container\nMP4" in movieStats &&
+            "Video codec\nAVC (H.264)" in movieStats && "Video format\nSDR" in movieStats) { "Incorrect movie statistics: $movieStats" }
         key(KeyEvent.KEYCODE_BACK)
         if (ui { engine != null }) key(KeyEvent.KEYCODE_BACK)
         await("return to movie source") { (model.screen.value as? Screen.Library)?.filter?.playlist == saved.id }
@@ -3157,7 +3206,8 @@ class TvSmoke : Instrumentation() {
                     val details = root.findViewWithTag<TextView>("stream-details")
                     details.isShown && "Mbps" in details.text
                 }
-                val stats = outputStats()
+                val stats = outputStats(6)
+                check("Container\nMPEG-TS" in stats) { "Incorrect container: $stats" }
                 check("Stream type\n$type" in stats) { "Incorrect active stream type for $type" }
                 val rate = Regex("""Stream bitrate\n≈ ([0-9.,]+) Mbps""").find(stats)?.groupValues?.get(1)
                 check(rate != null && rate.replace(',', '.').toDouble() in 0.8..3.0) { "Missing or implausible $type bitrate" }
@@ -3169,6 +3219,29 @@ class TvSmoke : Instrumentation() {
             }
             db.changePlaylist(live, null, false)
             links.forget(savedLive.handle)
+            val publishedVod = db.publish(PlaylistTarget("Delivery checks"), """
+                #EXTINF:45,Movie HLS
+                $origin/live.m3u8
+                #EXTINF:45 series-id="test" season="1" episode="1",Episode S01E01
+                $origin/channel.mpd
+            """.trimIndent().byteInputStream(), {}, {})
+            val vod = db.playlists().single { it.handle == publishedVod.handle }
+            val titles = db.library(Filter(playlist = vod.id)).items
+            check(titles.size == 2)
+            for (title in titles) {
+                val hls = title.title == "Movie HLS"
+                check(title.canResume)
+                ui { model.play(title) }
+                frames("on-demand " + title.title)
+                val readings = outputStats()
+                val delivery = if (hls) "HLS" else "MPEG-DASH"
+                val container = if (hls) "MPEG-TS" else "MP4"
+                check("Stream type\n$delivery" in readings && "Container\n$container" in readings) { readings }
+                key(KeyEvent.KEYCODE_BACK)
+                if (ui { engine != null }) key(KeyEvent.KEYCODE_BACK)
+                await("back from on-demand $delivery") { engine == null }
+            }
+            db.changePlaylist(vod, null, false)
             lateGroupChecks(db, origin)
         }
     }

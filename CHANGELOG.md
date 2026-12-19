@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Android playback statistics separate stream type, container, video codec and video format. Dolby Vision and HDR10+ profiles appear when reported. Network speed and HDR capability labels distinguish them from the playing video.
+- Playback options on TV open without dimming the picture or animating the window.
+
 - Android Offline mode can create, schedule and restore encrypted backups. Private links and provider credentials are opt-in.
 - Connected devices can transfer eligible credentials with a separate passphrase, coordinate playlist and guide refreshes, sync episode progress and recover pending edits after connection loss.
 

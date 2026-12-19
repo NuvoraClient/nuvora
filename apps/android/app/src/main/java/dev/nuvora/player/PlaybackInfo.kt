@@ -18,9 +18,14 @@ import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.extractor.metadata.Chapter
 
 internal fun streamCodec(mime:String?,codecs:String?):String? {
-    val tag=codecs?.substringBefore('.')?.lowercase()
+    val tag = dolbyCodec(codecs)?.get(1)?.lowercase() ?: codecs?.substringBefore('.')?.lowercase()
     return when {
-        mime=="video/dolby-vision" || tag in setOf("dvhe","dvh1","dvav","dva1","dav1") -> "Dolby Vision"
+        tag == "dvhe" || tag == "dvh1" -> "HEVC (H.265)"
+        tag == "dvav" || tag == "dva1" -> "AVC (H.264)"
+        tag == "dav1" -> "AV1"
+        mime == "video/mpeg2" -> "MPEG-2"
+        mime == "video/x-vnd.on2.vp8" -> "VP8"
+        mime == "video/mp4v-es" -> "MPEG-4 Visual"
         mime=="video/hevc" || tag in setOf("hvc1","hev1") -> "HEVC (H.265)"
         mime=="video/avc" || tag in setOf("avc1","avc3") -> "AVC (H.264)"
         mime=="video/av01" || tag=="av01" -> "AV1"
@@ -76,12 +81,13 @@ internal fun Player.jumpTo(point: ChapterPoint): Boolean {
 
 // No URLs, metadata dumps, session IDs or exception messages in diagnostics.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal class PlaybackInfo(private val broadcast:Boolean=false) : AnalyticsListener {
+internal class PlaybackInfo(private val broadcast: Boolean = false, val frameFormat: FrameFormat = FrameFormat()) : AnalyticsListener {
     private val began = SystemClock.elapsedRealtime()
     private var startupMs: Long? = null
     private var decoder: String? = null
     private var audioTrack: AudioSink.AudioTrackConfig? = null
     var profiles: String? = null
+    private var segmentContainer: String? = null
     val passthrough get()=audioTrack?.encoding?.let { !Util.isEncodingLinearPcm(it) }==true
     private var bytes=0L
     private var samplePosition=C.TIME_UNSET
@@ -91,6 +97,7 @@ internal class PlaybackInfo(private val broadcast:Boolean=false) : AnalyticsList
     fun beginLiveSource(adaptive: Boolean): ContinuousBitrate? {
         // Reconnecting and switching to HLS reuse this player. Detach the old counter.
         continuous = if (adaptive) null else ContinuousBitrate()
+        segmentContainer = null
         measuredMbps = null
         bytes = 0
         samplePosition = C.TIME_UNSET
@@ -135,6 +142,10 @@ internal class PlaybackInfo(private val broadcast:Boolean=false) : AnalyticsList
     override fun onLoadCompleted(eventTime:AnalyticsListener.EventTime,
         loadEventInfo:androidx.media3.exoplayer.source.LoadEventInfo,
         mediaLoadData:androidx.media3.exoplayer.source.MediaLoadData) {
+        if (mediaLoadData.dataType == C.DATA_TYPE_MEDIA &&
+            mediaLoadData.trackType in listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_DEFAULT)) {
+            segmentContainer = containerName(loadEventInfo.uri, null, mediaLoadData.trackFormat?.containerMimeType)
+        }
         if(!broadcast || continuous != null || mediaLoadData.dataType!=C.DATA_TYPE_MEDIA || loadEventInfo.bytesLoaded<=0 ||
             mediaLoadData.mediaStartTimeMs<0 || mediaLoadData.mediaEndTimeMs<=mediaLoadData.mediaStartTimeMs) return
         val duration=mediaLoadData.mediaEndTimeMs-mediaLoadData.mediaStartTimeMs
@@ -171,6 +182,7 @@ internal class PlaybackInfo(private val broadcast:Boolean=false) : AnalyticsList
         fun codec(format: Format?): String {
             if (format == null) return missing
             streamCodec(format.sampleMimeType,format.codecs)?.let { return it }
+            if (format.sampleMimeType == "video/dolby-vision") return missing
             val name = format.sampleMimeType?.substringAfter('/')?.takeIf { it.matches(codecName) }
             val description = format.codecs?.takeIf { it.matches(codecName) }
             return listOfNotNull(name, description).distinct().joinToString(" · ").ifEmpty { missing }
@@ -200,11 +212,19 @@ internal class PlaybackInfo(private val broadcast:Boolean=false) : AnalyticsList
                 getString(state), time, player.playbackParameters.speed))
             val active = player.currentMediaItem?.localConfiguration
             val container = video?.containerMimeType ?: audio?.containerMimeType
-            add(R.string.stats_stream_type to (streamType(active?.uri, active?.mimeType, container,
-                player.currentManifest is HlsManifest, player.currentManifest is androidx.media3.exoplayer.dash.manifest.DashManifest) ?: missing))
+            val manifest = player.currentManifest
+            val delivery = streamType(active?.uri, active?.mimeType, container, manifest is HlsManifest,
+                manifest is androidx.media3.exoplayer.dash.manifest.DashManifest)
+            add(R.string.stats_stream_type to (delivery ?: missing))
+            val adaptive = delivery == Delivery.HLS.label || delivery == Delivery.DASH.label
+            val mediaContainer = if (adaptive) containerName(null, null, container) ?: segmentContainer
+                else containerName(active?.uri, active?.mimeType, container)
+            add(R.string.stats_container to (mediaContainer ?: missing))
             val bitrate = streamBitrate(video, audio, measuredRate(player))
             if (broadcast || bitrate != null) add(R.string.stats_bitrate to (bitrate ?: missing))
             add(R.string.stats_video to codec(video))
+            if (video != null) add(R.string.stats_video_format to (frameFormat.name(video)
+                ?: getString(R.string.stats_assumed_sdr)))
             if (video != null && video.width > 0 && video.height > 0) {
                 val size = "${video.width} × ${video.height}"
                 add(R.string.stats_picture to if (video.frameRate > 0)

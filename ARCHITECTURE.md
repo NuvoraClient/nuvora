@@ -434,7 +434,7 @@ The Xtream adapter streams a whole subscription into a single publication. Shows
 
 Server migration 31 and Android schema 19 retain group order independently of channel order. Guide group queries filter before paging. New standalone imports with unique addresses skip reconciliation. Additive episode publication limits reconciliation to the affected rows.
 
-Regular live playback bypasses the Media3 seek controller. A timed overlay provides channel controls and current programme information. Time shift, replay and on-demand video retain their respective transport controls. A reported Dolby Vision format or codec tag labels the playing stream. Display and decoder capabilities are separate readings.
+Regular live playback bypasses the Media3 seek controller. A timed overlay provides channel controls and current programme information. Time shift, replay and on-demand video retain their respective transport controls. Statistics resolve the active manifest before the container, then use track and segment hints. The codec and source dynamic range are separate readings. Android exposes [HDR10+ metadata](https://developer.android.com/reference/android/media/MediaFormat#KEY_HDR10_PLUS_INFO) on some output formats. For clear HEVC, inspect at most the first 8 KiB of each of the first three keyframes per format for prefix SEI, preserving buffer state and player stream identity. This can identify dynamic metadata even when the decoder only outputs the HDR10 base picture. Decoder and display capability lists never determine the source format.
 
 ## Goal 12 · Connected changes
 
