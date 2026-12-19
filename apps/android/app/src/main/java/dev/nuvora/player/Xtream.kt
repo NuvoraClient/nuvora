@@ -280,6 +280,7 @@ internal class Xtream(address: String, private val username: String, private val
         for (type in listOf("live","vod","series")) {
             if (type=="live" && parts and 9==0 || type=="vod" && parts and 2==0 || type=="series" && parts and 4==0) continue
             val groups = categories(type,check)
+            val positions = groups.keys.withIndex().associate { it.value to it.index }
             val action = if (type=="series") "get_series" else "get_${type}_streams"
             request("&action=$action") { json ->
                 for (item in json.records(check)) {
@@ -298,6 +299,7 @@ internal class Xtream(address: String, private val username: String, private val
                     val year = item["year"]?.toIntOrNull()?.takeIf { it in 1880..2099 && !name.contains(it.toString()) }
                     val title = if (type!="live" && year!=null) "$name ($year)" else name
                     val tags = buildString {
+                        positions[key]?.let { append(" nuvora-order=\"$it\"") }
                         append(logoTag(item["stream_icon"] ?: item["cover"]))
                         if (radio) append(" radio=\"true\"")
                         connections?.let { append(" nuvora-connections=\"$it\"") }

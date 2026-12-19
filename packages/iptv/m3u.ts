@@ -106,7 +106,11 @@ export async function* parsePlaylist(
     const artwork =
       logo?.protocol === "https:" && !logo.hash && logo.port !== "0" ? { logo: logo.href } : {};
     const key = info?.attributes.get("nuvora-category");
-    const identity = key && /^[0-9]{1,18}$/.test(key) ? { categoryId: key } : {};
+    const position = info?.attributes.get("nuvora-order");
+    const identity = {
+      ...(key && /^[0-9]{1,18}$/.test(key) ? { categoryId: key } : {}),
+      ...(position && /^[0-9]{1,4}$/.test(position) ? { groupOrder: Number(position) } : {}),
+    };
     if (
       !portal &&
       /^nuvora-show:[0-9]{1,18}$/.test(line) &&

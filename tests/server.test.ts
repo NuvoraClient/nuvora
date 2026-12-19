@@ -121,10 +121,28 @@ https://station.invalid/movie/2.mp4
       assert.equal(await list(), 1);
       await toggle(2, false, "n:B");
       assert.equal(await list(), 0);
-      await api("PUT", path, 200, owner, { revision: 3, upload: await stage(["A", "B", "C"]) });
+      await api("PUT", path, 200, owner, {
+        revision: 3,
+        upload: await stage(["Zulu", "B", "Cinema", "Alpha"]),
+      });
       assert.equal(await list(), 0);
       await toggle(4, true);
-      assert.equal(await list(), 2);
+      assert.equal(await list(), 3);
+      assert.deepEqual(
+        (await api("GET", `guide/groups?playlist=${id}`, 200, owner)).json().groups,
+        ["Zulu", "Cinema", "Alpha"],
+      );
+      assert.deepEqual(
+        (await api("GET", `guide/groups?playlist=${id}&afterGroup=Cinema`, 200, owner)).json()
+          .groups,
+        ["Alpha"],
+      );
+      assert.deepEqual(
+        (await api("GET", `${path}/groups?kind=live`, 200, owner))
+          .json()
+          .items.map((row: { name: string }) => row.name),
+        ["Zulu", "B", "Cinema", "Alpha"],
+      );
       await api("DELETE", path, 200, owner, { revision: 5 });
     },
   );

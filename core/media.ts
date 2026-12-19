@@ -5,6 +5,7 @@ export interface Source {
   kind: MediaKind;
   group: string;
   categoryId?: string;
+  groupOrder?: number;
   showRef?: string;
   providerId: string;
   duration?: number | null;

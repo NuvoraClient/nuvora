@@ -239,4 +239,9 @@ CREATE TABLE playlist_shows(
 ALTER TABLE playlist_stage DROP CONSTRAINT playlist_stage_pkey;
 ALTER TABLE playlist_stage ADD COLUMN bucket text NOT NULL DEFAULT '';
 ALTER TABLE playlist_stage ADD PRIMARY KEY(upload,fingerprint,bucket);`,
+  `CREATE TABLE group_order(
+ playlist integer REFERENCES playlists ON DELETE CASCADE,
+ kind text NOT NULL, category text NOT NULL, position bigint NOT NULL,
+ PRIMARY KEY(playlist,kind,category)
+);`,
 ];

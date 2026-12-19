@@ -497,7 +497,7 @@ class LocalLibraryTest {
         val moved = listOf(original.last(), original.first(), original[1])
         library().use { local ->
             assertEquals(original, local.playlists())
-            assertEquals(18, local.readableDatabase.version)
+            assertEquals(19, local.readableDatabase.version)
             local.reorderPlaylists(original.map { it.id }, moved.map { it.id })
         }
         library().use { local ->

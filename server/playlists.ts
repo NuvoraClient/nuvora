@@ -35,12 +35,13 @@ async function reconcile(q: Query) {
 async function applySelection(q: Query, id: number) {
   await q(
     `WITH visible AS (
-    SELECT l.media,min(l.category) AS category FROM lineup l
+    SELECT DISTINCT ON (l.media) l.media,l.category FROM lineup l
     JOIN playlist_items i USING(playlist,media,kind)
+    LEFT JOIN group_order o ON o.playlist=l.playlist AND o.kind=l.kind AND o.category=l.category
     WHERE l.playlist=$1 AND (NOT EXISTS (SELECT 1 FROM lineup_selection s
       WHERE s.playlist=l.playlist AND s.kind=l.kind AND s.code='')
       OR EXISTS(SELECT 1 FROM lineup_selection s WHERE s.playlist=l.playlist AND s.kind=l.kind AND s.code=l.code))
-    GROUP BY l.media
+    ORDER BY l.media,o.position,l.code
   ), choices AS (
     SELECT i.media,v.media IS NOT NULL AS usable,coalesce(v.category,i.category) AS category
     FROM playlist_items i LEFT JOIN visible v USING(media) WHERE i.playlist=$1
@@ -66,6 +67,13 @@ async function publish(q: Query, owner: number, id: number, upload: string, appe
   if (!append) {
     await q("DELETE FROM playlist_items WHERE playlist=$1", [id]);
     await q("DELETE FROM lineup WHERE playlist=$1", [id]);
+    await q("DELETE FROM group_order WHERE playlist=$1", [id]);
+    await q(
+      `INSERT INTO group_order SELECT $1::integer,metadata->>'kind',metadata->>'group',
+        min(coalesce((metadata->>'groupOrder')::bigint,10001+seq))
+        FROM playlist_stage WHERE upload=$2 GROUP BY metadata->>'kind',metadata->>'group'`,
+      [id, upload],
+    );
     await q("DELETE FROM playlist_shows WHERE playlist=$1", [id]);
     await q(
       `INSERT INTO playlist_shows SELECT DISTINCT ON(metadata->>'showRef') $1::integer,metadata->>'showRef',metadata->>'title',
@@ -253,11 +261,13 @@ export function registerPlaylists(
     if (!row) throw new Failure(404, "Unknown playlist");
     const items = await db.query(
       `WITH groups AS (
-      SELECT code,category FROM lineup WHERE playlist=$1 AND kind=$2
-      UNION ALL SELECT code,category FROM playlist_shows WHERE playlist=$1 AND $2='episode')
+      SELECT code,category,media FROM lineup WHERE playlist=$1 AND kind=$2
+      UNION ALL SELECT code,category,NULL FROM playlist_shows WHERE playlist=$1 AND $2='episode')
       SELECT g.code,min(g.category) AS name,count(*)::int AS entries,
       ($5 OR EXISTS(SELECT 1 FROM lineup_selection s WHERE s.playlist=$1 AND s.kind=$2 AND s.code=g.code)) AS enabled
-      FROM groups g WHERE strpos(lower(g.category),lower($3))>0 GROUP BY g.code ORDER BY name,g.code LIMIT 50 OFFSET $4`,
+      FROM groups g LEFT JOIN group_order o ON o.playlist=$1 AND o.kind=$2 AND o.category=g.category
+      WHERE strpos(lower(g.category),lower($3))>0 GROUP BY g.code
+      ORDER BY min(coalesce(o.position,g.media)),g.code LIMIT 50 OFFSET $4`,
       [id, kind, q, offset, row.all],
     );
     return { ...row, items };

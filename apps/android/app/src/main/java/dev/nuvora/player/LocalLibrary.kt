@@ -25,7 +25,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 18), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 19), LibrarySource {
     init { setWriteAheadLoggingEnabled(true) }
     override val origin: String? = null
 
@@ -64,6 +64,7 @@ internal class LocalLibrary(
         addConnections(db)
         addRecording(db)
         db.createLineup()
+        db.createGroupOrder()
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -84,6 +85,7 @@ internal class LocalLibrary(
         if (oldVersion < 16) addConnections(db)
         if (oldVersion < 17) addRecording(db)
         if (oldVersion < 18) db.createLineup()
+        if (oldVersion < 19) db.createGroupOrder()
     }
 
     private fun addRecording(db: SQLiteDatabase) {
@@ -298,8 +300,10 @@ internal class LocalLibrary(
                 val playlist = target ?: quick(this)
                 val previous = compileStatement("SELECT last_id FROM media_sequence").use { it.simpleQueryForLong() }
                 var lastId = previous
-                for (item in batch) {
+                for ((index,item) in batch.withIndex()) {
                     checkActive()
+                    if (target != null && !append) execSQL("INSERT OR IGNORE INTO group_order VALUES(?,?,?,?)",
+                        arrayOf<Any>(playlist,item.kind,item.group,item.groupOrder ?: (10001L+committed+index)))
                     if (item.show != null) {
                         if (target == null || append) throw InvalidPlaylist()
                         val poster = item.logo?.let { Envelope.encrypt(secret,it.toByteArray(),"show:$playlist:${item.show}".toByteArray()) }
@@ -394,7 +398,9 @@ internal class LocalLibrary(
             it.getInt(0) to (it.getInt(1)==1)
         }
         val items = db.rawQuery("""SELECT code,min(category),count(*),$selectedGroup FROM ($groupUnion) g
-            WHERE instr(lower(category),lower(?3))>0 GROUP BY code ORDER BY min(category),code LIMIT 50 OFFSET ?4""",
+            WHERE instr(lower(category),lower(?3))>0 GROUP BY code
+            ORDER BY min(coalesce((SELECT position FROM group_order o WHERE o.playlist=g.playlist
+                AND o.kind=g.kind AND o.category=g.category),g.fallback)),code LIMIT 50 OFFSET ?4""",
             args + arrayOf(query,offset.toString())).use {
             buildList { while (it.moveToNext()) add(SourceGroup(it.getString(0),it.getString(1),it.getInt(2),it.getInt(3)==1)) }
         }
@@ -499,6 +505,7 @@ internal class LocalLibrary(
                 put("handle", handle)
             }).toInt()
         } else if (target.append) previous.id else {
+            execSQL("DELETE FROM group_order WHERE playlist=?",arrayOf(previous.id))
             execSQL("DELETE FROM lineup WHERE playlist=?",arrayOf(previous.id))
             execSQL("DELETE FROM playlist_shows WHERE playlist=?",arrayOf(previous.id))
             execSQL("DELETE FROM playlist_items WHERE playlist=?", arrayOf(previous.id))
@@ -965,14 +972,24 @@ internal class LocalLibrary(
     }
 
     override fun guideGroups(request: GuideRequest, after: String?): GuidePage<String> {
-        val args = listOfNotNull(request.playlist?.toString(), after).toTypedArray()
-        val source = mediaSource(request.playlist != null)
-        val favorites = if (request.favorites) "AND favorite=1" else ""
-        val cursor = if (after == null) "" else "AND category>?"
-        val sql = """SELECT DISTINCT category FROM $source WHERE visible=1 AND kind='live' AND ${shownChannels()} $favorites $cursor
-            ORDER BY category LIMIT ${GUIDE_RESULTS + 1}"""
-        return readableDatabase.rawQuery(sql, args).use { rows ->
-            val groups = buildList { while (rows.moveToNext()) add(rows.getString(0)) }
+        val scope = if (request.playlist != null) "p.id=?" else "m.kind=i.kind AND m.category=i.category"
+        val favorites = if (request.favorites) "AND m.favorite=1" else ""
+        val sql = """SELECT i.category FROM playlists p JOIN playlist_items i ON i.playlist=p.id
+            JOIN media m ON m.id=i.media LEFT JOIN group_order o ON o.playlist=i.playlist
+                AND o.kind=i.kind AND o.category=i.category
+            WHERE p.enabled=1 AND i.usable=1 AND m.visible=1 AND i.kind='live'
+                AND $scope AND ${shownChannels("i.","m.")} $favorites
+            GROUP BY p.id,i.category ORDER BY $PLAYLIST_ORDER,min(coalesce(o.position,i.rowid)),min(i.rowid)"""
+        return readableDatabase.rawQuery(sql, listOfNotNull(request.playlist?.toString()).toTypedArray()).use { rows ->
+            // Names shared by multiple playlists appear at the first visible occurrence.
+            val seen = mutableSetOf<String>()
+            val groups = mutableListOf<String>()
+            var ready = after == null
+            while (groups.size <= GUIDE_RESULTS && rows.moveToNext()) {
+                val name = rows.getString(0)
+                if (!seen.add(name)) continue
+                if (ready) groups.add(name) else if (name == after) ready = true
+            }
             GuidePage(groups.take(GUIDE_RESULTS), groups.size > GUIDE_RESULTS)
         }
     }

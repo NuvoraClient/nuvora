@@ -345,22 +345,24 @@ export async function guideGroups(
   owner: number,
   scope: z.infer<typeof contract.guideGroups>,
 ) {
-  const values: unknown[] = [owner];
-  const scoped = scope.playlist !== undefined;
-  const category = scoped ? "i.category" : "m.category";
-  const source = scoped
-    ? `media m JOIN active_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
-       AND p.owner=m.owner AND p.enabled AND p.id=$${values.push(scope.playlist)}`
-    : "media m";
-  const after =
-    scope.afterGroup === undefined ? "" : `AND ${category}>$${values.push(scope.afterGroup)}`;
   const rows = await db.query<{ name: string }>(
-    `
-    SELECT DISTINCT ${category} AS name FROM ${source}
-    WHERE m.owner=$1 AND m.visible AND ${scoped ? "i" : "m"}.kind='live'
-    AND ${shownChannels(scoped ? "i." : "m.", "m.")} ${scope.favorites ? "AND m.favorite" : ""} ${after}
-    ORDER BY name LIMIT 51`,
-    values,
+    `WITH visible AS (
+       SELECT i.category AS name,coalesce(p.display_position,0) AS priority,p.id,
+          min(coalesce(o.position,i.media)) AS position,min(i.media) AS first_id
+       FROM playlists p JOIN active_items i ON i.playlist=p.id JOIN media m ON m.id=i.media
+       LEFT JOIN group_order o ON o.playlist=p.id AND o.kind=i.kind AND o.category=i.category
+       WHERE p.owner=$1 AND m.owner=$1 AND p.enabled AND m.visible AND i.kind='live'
+         AND (CASE WHEN $2::integer IS NULL THEN m.kind=i.kind AND m.category=i.category ELSE p.id=$2 END)
+         AND ${shownChannels("i.", "m.")} ${scope.favorites ? "AND m.favorite" : ""}
+       GROUP BY p.id,i.category
+     ), firsts AS (
+       SELECT DISTINCT ON(name) * FROM visible ORDER BY name,priority,id DESC,position,first_id
+     ), ordered AS (
+       SELECT name,row_number() OVER(ORDER BY priority,id DESC,position,first_id) AS ordinal FROM firsts
+     )
+     SELECT name FROM ordered WHERE $3::text IS NULL OR ordinal>(SELECT ordinal FROM ordered WHERE name=$3)
+     ORDER BY ordinal LIMIT 51`,
+    [owner, scope.playlist ?? null, scope.afterGroup ?? null],
   );
   return { groups: rows.slice(0, 50).map((row) => row.name), more: rows.length > 50 };
 }

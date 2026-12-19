@@ -40,9 +40,11 @@ internal const val selectedGroup = """(NOT EXISTS(SELECT 1 FROM lineup_selection
     WHERE s.playlist=g.playlist AND s.kind=g.kind AND s.code=g.code))"""
 
 internal fun SQLiteDatabase.applyLineup(id: Int) {
-    execSQL("""CREATE TEMP TABLE picks(media INTEGER PRIMARY KEY, category TEXT)""")
-    execSQL("""INSERT INTO picks SELECT g.media,min(g.category) FROM lineup g
+    execSQL("""CREATE TEMP TABLE picks(media INTEGER PRIMARY KEY, category TEXT, position INTEGER)""")
+    // SQLite takes the bare category from the row with the smallest position.
+    execSQL("""INSERT INTO picks SELECT g.media,g.category,min(coalesce(o.position,i.rowid)) FROM lineup g
         JOIN playlist_items i USING(playlist,media,kind)
+        LEFT JOIN group_order o ON o.playlist=g.playlist AND o.kind=g.kind AND o.category=g.category
         WHERE g.playlist=? AND $selectedGroup GROUP BY g.media""", arrayOf(id))
     execSQL("""UPDATE playlist_items SET usable=media IN (SELECT media FROM picks),
         category=coalesce((SELECT p.category FROM picks p WHERE p.media=playlist_items.media),category)
@@ -50,8 +52,9 @@ internal fun SQLiteDatabase.applyLineup(id: Int) {
     execSQL("DROP TABLE picks")
 }
 
-internal const val groupUnion = """SELECT playlist,kind,code,category FROM lineup WHERE playlist=?1 AND kind=?2
-    UNION ALL SELECT playlist,'episode',code,category FROM playlist_shows WHERE playlist=?1 AND ?2='episode'"""
+internal const val groupUnion = """SELECT l.playlist,l.kind,l.code,l.category,coalesce(i.rowid,l.media) AS fallback
+    FROM lineup l LEFT JOIN playlist_items i USING(playlist,media) WHERE l.playlist=?1 AND l.kind=?2
+    UNION ALL SELECT playlist,'episode',code,category,2147483647 FROM playlist_shows WHERE playlist=?1 AND ?2='episode'"""
 
 internal fun SQLiteDatabase.changeSelection(id: Int, kind: String, code: String?, enabled: Boolean) {
     val args = arrayOf<Any>(id,kind)
@@ -66,4 +69,13 @@ internal fun SQLiteDatabase.changeSelection(id: Int, kind: String, code: String?
             else "DELETE FROM lineup_selection WHERE playlist=? AND kind=? AND code=?",arrayOf<Any>(id,kind,code))
     }
     applyLineup(id)
+}
+
+// Older playlists have insertion order on playlist_items. A refresh also supplies the
+// provider's category order, which can differ from the order of its channel stream.
+internal fun SQLiteDatabase.createGroupOrder() {
+    execSQL("""CREATE TABLE IF NOT EXISTS group_order(playlist INTEGER, kind TEXT, category TEXT, position INTEGER NOT NULL,
+        PRIMARY KEY(playlist,kind,category)) WITHOUT ROWID""")
+    execSQL("""CREATE TRIGGER IF NOT EXISTS delete_group_order AFTER DELETE ON playlists BEGIN
+        DELETE FROM group_order WHERE playlist=old.id; END""")
 }

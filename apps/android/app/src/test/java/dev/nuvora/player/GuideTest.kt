@@ -111,7 +111,7 @@ class GuideTest {
             db.writableDatabase.version = 12
         }
         library().use { db ->
-            assertEquals(18, db.readableDatabase.version)
+            assertEquals(19, db.readableDatabase.version)
             assertFalse(db.timeline(GuideRequest(now)).items.single().guide.first().hasArtwork)
             val row = db.playlists().single()
             db.importGuide(row, file.byteInputStream(), {}, {}, true)
@@ -170,6 +170,31 @@ class GuideTest {
             assertTrue(db.timeline(request.copy(start = now - 60 - GUIDE_WINDOW)).items.first().guide.isEmpty())
             db.changePlaylist(db.playlists().single(), "Hidden", false)
             assertTrue(db.timeline(request).items.isEmpty())
+        }
+    }
+
+    @Test fun groupOrderFollowsImportsAndProviderOrderAcrossRefresh() {
+        library().use { db ->
+            val names = (55 downTo 1).map { "Group $it" }
+            fun publish(groups: List<String>, provider: Boolean = false) {
+                val rows = groups.mapIndexed { i, group ->
+                    val order = if (provider) "nuvora-order=\"${groups.lastIndex-i}\"" else ""
+                    """#EXTINF:-1 group-title="$group" $order,Station $group
+https://media.invalid/live/${group.substringAfterLast(' ')}"""
+                }.joinToString("\n")
+                db.publish(PlaylistTarget("Stations",db.playlists().singleOrNull()),rows.byteInputStream(),{}, {})
+            }
+            publish(names)
+            val id = db.playlists().single().id
+            val scope = GuideRequest(now,playlist=id)
+            val first = db.guideGroups(scope,null)
+            assertEquals(names.take(50), first.items)
+            assertEquals(names.drop(50),db.guideGroups(scope,first.items.last()).items)
+            assertEquals(names.take(50),db.sections(id,"live","",0).items.map { it.name })
+            publish(names.reversed())
+            assertEquals(names.reversed().take(50),db.guideGroups(GuideRequest(now),null).items)
+            publish(names.reversed(),true)
+            assertEquals(names.take(50),db.guideGroups(scope,null).items)
         }
     }
 

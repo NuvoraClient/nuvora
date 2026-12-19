@@ -191,6 +191,7 @@ internal class Portal(address: String, mac: String,
                 it.getValue("id") to label(it.getValue("title"))
             }.also { require(it.size<=10000) }
         } else mapOf(choice.id to choice.name)
+        val positions = groups.keys.withIndex().associate { it.value to it.index }
         return channels(choice, check) { rows ->
             val entries = rows.mapNotNull { row ->
                 val key = row["tv_genre_id"]?.takeIf(numeric::matches) ?: return@mapNotNull null
@@ -200,7 +201,7 @@ internal class Portal(address: String, mac: String,
                 if (name.isEmpty() || row["cmd"].isNullOrBlank() || row.getValue("cmd").length > 2048)
                     throw InvalidPlaylist()
                 val guide = label(row["xmltv_id"].orEmpty()).replace('"', '\'').ifBlank { id }
-                val meta = "#EXTINF:-1 nuvora-category=\"$key\" tvg-id=\"$guide\" group-title=\"$category\"${logoTag(row["logo"])},$name"
+                val meta = "#EXTINF:-1 nuvora-category=\"$key\" nuvora-order=\"${positions.getValue(key)}\" tvg-id=\"$guide\" group-title=\"$category\"${logoTag(row["logo"])},$name"
                 "$meta\nnuvora-portal:$scope:$id\n".toByteArray()
             }
             consume(PlaylistStream(entries.iterator()))
