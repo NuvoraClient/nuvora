@@ -71,7 +71,7 @@ internal fun SQLiteDatabase.changeSelection(id: Int, kind: String, code: String?
         execSQL(if (enabled) "INSERT OR IGNORE INTO lineup_selection VALUES(?,?,?)"
             else "DELETE FROM lineup_selection WHERE playlist=? AND kind=? AND code=?",arrayOf<Any>(id,kind,code))
     }
-    applyLineup(id)
+    applyLineup(id,onlyAffected=true)
 }
 
 // Older playlists have insertion order on playlist_items. A refresh also supplies the

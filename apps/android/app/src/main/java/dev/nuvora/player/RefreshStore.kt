@@ -129,14 +129,14 @@ internal class RefreshStore(private val context: Context, private val secret: ()
 
     fun configure(scope: String, row: Playlist, xml: Boolean, hours: Int, now: Long = refreshTime()) =
         synchronized(Companion) {
-            require(hours in listOf(0, 6, 12, 24) && (hours == 0 || row.enabled))
+            require(hours in 0..24 && (hours == 0 || row.enabled))
             if (hours == 0) {
                 val current = read("$scope:${row.id}") ?: return@synchronized
                 put(current.key, current.status(xml, RefreshStatus()))
                 return@synchronized
             }
             val current = plan(scope, row)
-            require(if (xml) current.encrypted != null else row.remotePlaylist)
+            require(if (xml) current.encrypted != null else row.linked)
             val status = RefreshStatus(hours, now + hours * 3600)
             put(current.key, current.status(xml, status))
         }

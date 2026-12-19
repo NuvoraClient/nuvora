@@ -26,8 +26,8 @@ import javax.crypto.spec.GCMParameterSpec
 }
 
 internal object Envelope {
-    fun encrypt(key: SecretKey, payload: ByteArray, binding: ByteArray? = null): ByteArray {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    fun encrypt(key: SecretKey, payload: ByteArray, binding: ByteArray? = null,
+                cipher: Cipher = Cipher.getInstance("AES/GCM/NoPadding")): ByteArray {
         cipher.init(Cipher.ENCRYPT_MODE, key)
         check(cipher.iv.size == 12)
         binding?.let { cipher.updateAAD(it) }

@@ -1,7 +1,6 @@
 package dev.nuvora.player
 
 import java.io.InputStream
-import java.net.URI
 
 // Keep provider links out of generated toString() output.
 internal class LocalEntry(
@@ -31,9 +30,9 @@ private fun metadata(line: String): Metadata? {
         if (line[i] == '"') quoted = !quoted
         if (quoted || line[i] != ',') continue
         val head = line.substring(8, i).trim()
-        val tags = attributes.findAll(head).associate {
-            it.groupValues[1].lowercase() to it.groupValues[2]
-        }
+        val tags = HashMap<String,String>()
+        val matcher = attributes.toPattern().matcher(head)
+        while (matcher.find()) tags[matcher.group(1)!!.lowercase()] = matcher.group(2)!!
         val name = line.substring(i + 1).trim().ifEmpty { tags["tvg-name"].orEmpty() }
         val duration = head.takeWhile { !it.isWhitespace() }
             .takeIf(seconds::matches)?.toDoubleOrNull() ?: 0.0
@@ -50,8 +49,8 @@ private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
         return LocalEntry(line, info.title.take(512), info.tags["group-title"].orEmpty().take(256), "", "episode", null,
             logoLink(info.tags["tvg-logo"]), code="i:$id", show=ref, groupOrder=order)
     }
-    val url = try { playbackUrl(line) } catch (_: UnsupportedStream) { return null }
-    val uri = URI(url)
+    val uri = try { https(line) } catch (_: Exception) { return null }
+    val url = uri.toASCIIString()
     val path = uri.rawPath
     // Later segments may be a provider username or password.
     val route = mediaRoute.find(path)?.groupValues?.get(1)?.lowercase()

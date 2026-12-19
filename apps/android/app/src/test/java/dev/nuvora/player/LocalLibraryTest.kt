@@ -151,6 +151,29 @@ class LocalLibraryTest {
         }
     }
 
+    @Test fun changingGroupsAndDeletingAPlaylistPreservesSharedStations() {
+        library().use { db ->
+            fun add(name:String,extra:String="") {
+                val line="#EXTINF:-1 group-title=\"News\",$name\nhttps://media.invalid/live/shared"
+                db.publish(PlaylistTarget(name),(line+extra).byteInputStream(),{}, {})
+            }
+            add("First","\n#EXTINF:-1 group-title=\"Local\",Other\nhttps://media.invalid/live/only")
+            add("Second")
+            val first=db.playlists().single { it.name=="First" }
+            val station=db.library(Filter()).items.first()
+            db.favorite(station.id,true)
+            val revision=db.chooseGroup(first.id,first.revision,"live","n:News",false)
+            assertEquals(listOf("Second","Other"),db.library(Filter()).items.map { it.title })
+            db.chooseGroup(first.id,revision,"live",null,true)
+            assertEquals("First",db.library(Filter()).items.first().title)
+            db.changePlaylist(db.playlists().single { it.id==first.id },null,false)
+            val last=db.library(Filter()).items.single()
+            assertTrue(last.favorite)
+            assertEquals("Second",last.title)
+            assertEquals(station.id,last.id)
+        }
+    }
+
     private val app get() = RuntimeEnvironment.getApplication()
     private val secret = KeyGenerator.getInstance("AES").generateKey()
     private fun library() = LocalLibrary(app) { secret }
@@ -177,6 +200,8 @@ class LocalLibraryTest {
             val item = items.first()
             val order = local.episode(item, null).episodes!!
             assertEquals(items[1].id, order.previous!!.id)
+            assertEquals(listOf(2 to 3,2 to 10,10 to 1),
+                local.episodes(item.id,order.playlist,0).map { it.season to it.episode })
             assertEquals(10, order.next!!.season)
             assertEquals(1, order.next.episode)
             assertEquals(412, assertThrows(ServerError::class.java) {

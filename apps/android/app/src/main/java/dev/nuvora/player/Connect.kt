@@ -17,7 +17,7 @@ import org.json.JSONObject
 class ServerError(val status: Int) : IOException()
 class UnsupportedStream : IOException()
 
-private fun https(value: String): URI {
+internal fun https(value: String): URI {
     val uri = URI(value.trim())
     require(uri.scheme.equals("https", true) && !uri.host.isNullOrBlank())
     require(uri.rawUserInfo == null && uri.port in -1..65535 && uri.port != 0)
@@ -70,7 +70,7 @@ data class HiddenEntry(val id: Int, val media: Int?, val name: String)
 data class ChannelLabel(val original: String, val name: String?, val number: Int?, val revision: Int)
 data class GuideSettings(val revision: Int, val provider: String, val channel: String?, val minutes: Int,
                          val ids: GuidePage<String>)
-data class Page(val items: List<Title>, val next: Int?, val previous: Int? = null)
+data class Page(val items: List<Title>, val next: Int?, val previous: Int? = null, val total:Int?=null, val preceding:Int=0)
 data class Shelves(val ongoing: List<Title>, val favorites: List<Title>, val recent: List<Title>,
                    val history: List<Title> = emptyList(), val liveHistory: List<Title> = emptyList()) {
     val featured get() = ongoing.firstOrNull() ?: recent.firstOrNull()
@@ -694,7 +694,10 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     override fun timeline(request: GuideRequest): Page {
         val cursor = request.anchor?.let { "anchor=$it" } ?: "after=${request.after}"
         val path = "guide?ordered=true&start=${request.start}&$cursor&${request.scope()}"
-        val json = if (!request.nowNext) call(path) else try {
+        val json = if (!request.nowNext) try { call("$path&totals=true") } catch (e:ServerError) {
+            if(e.status!=400) throw e
+            call(path)
+        } else try {
             call("$path&nowNext=true")
         } catch (e: ServerError) {
             // Older servers only understand the three-hour guide window.
@@ -708,7 +711,16 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         require(items.zipWithNext().all { (a, b) -> a.channelPosition < b.channelPosition })
         require(next == null || next > (after ?: 0) && next == items.lastOrNull()?.channelPosition)
         require(previous == null || previous >= 0 && (after == null || previous < after))
-        return Page(items, next, previous)
+        return Page(items, next, previous,json.optInt("total",-1).takeIf { it>=0 },json.optInt("preceding"))
+    }
+
+    internal fun episodes(id:Int,playlist:Int,after:Int):List<Episode> {
+        val rows=call("media/$id/episodes?playlist=$playlist&after=$after").getJSONArray("items")
+        require(rows.length()<=200)
+        return List(rows.length()) { i ->
+            val row=rows.getJSONObject(i)
+            Episode(row.getInt("id"),row.getInt("playlist"),row.getString("title"),row.getInt("season"),row.getInt("episode"))
+        }
     }
 
     internal fun versions(after: Int, filter: VersionFilter? = null): List<Version> {

@@ -141,6 +141,18 @@ internal class RefreshWorker(
         val row = api.playlists().firstOrNull { it.id == plan.id }
         if (row == null || !row.enabled || !plan.matches(row)) throw ServerError(409)
         val links = PlaylistLinks(context, api.origin, member.name, key)
+        val linked=links.list(listOf(row), emptySet()).single()
+        if (!xml && (linked.xtream || linked.portal)) {
+            val (account,choice)=links.account(linked)
+            account.test()
+            check()
+            val target=PlaylistTarget(row.name,linked,portal=linked.portal,automatic=true)
+            val result=account.playlist(choice,::check) { api.publish(target,it,{},::check) }
+            links.save(result.handle,account.serialized(choice),linked.xtream,linked.portal)
+            store.finish(plan,false,RefreshResult.UPDATED,now,result.handle)
+            links.forget(row.handle)
+            return
+        }
         val url = if (xml) store.guideUrl(plan) else playlistUrl(links.read(row.handle))
         check()
         download(url) { input ->

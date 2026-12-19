@@ -61,6 +61,18 @@ class RefreshTest {
     private fun worker(load: (String) -> InputStream) =
         RefreshWorker(app, key = { key }, localKey = { key }) { url, consume -> load(url).use(consume) }
 
+    @Test fun everyHourThroughOneDayCanBeScheduledIndependently() {
+        val row=create()
+        for (h in 1..24) {
+            store.configure("local",row,false,h,now)
+            store.configure("local",row,true,25-h,now)
+            val plan=store.plans().single()
+            assertEquals(now+h*3600,plan.playlist.next)
+            assertEquals(now+(25-h)*3600,plan.guide.next)
+        }
+        assertTrue(runCatching { store.configure("local",row,false,25) }.isFailure)
+    }
+
     @Test fun encryptedLinksIndependentCadencesAndRotationSurviveReopen() {
         val row = create()
         assertNull(job)
