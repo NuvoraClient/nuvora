@@ -174,6 +174,7 @@ export function registerSync(app: FastifyInstance, db: Database, current: Auth, 
           (old?.deleted && base !== revision) ||
           ((name === "vault" ||
             name.startsWith("watch:") ||
+            name.startsWith("episode:") ||
             (value === null && name.startsWith("collection:"))) &&
             base !== revision)
         )
@@ -190,9 +191,44 @@ export function registerSync(app: FastifyInstance, db: Database, current: Auth, 
           ).length
         )
           status = "stale";
-        else {
+        else if (name.startsWith("favorite:") || name.startsWith("progress:")) {
+          const media = Number(name.split(":")[1]);
+          if (name.startsWith("favorite:") && typeof value === "boolean") {
+            if (
+              !(
+                await q(
+                  "UPDATE media SET favorite=$1 WHERE id=$2 AND owner=$3 AND visible RETURNING id",
+                  [value, media, id],
+                )
+              ).length
+            )
+              status = "stale";
+          } else if (
+            value &&
+            typeof value === "object" &&
+            !Array.isArray(value) &&
+            (!value.watched || value.seconds === 0)
+          ) {
+            const [saved] = await q<{ revision: number }>(
+              `UPDATE media SET seconds=$1,completed=$5,revision=revision+1,progress_updated=statement_timestamp()
+ WHERE id=$2 AND owner=$3 AND revision=$4 AND visible AND EXISTS(
+ SELECT 1 FROM active_items i JOIN playlists p ON p.id=i.playlist
+ WHERE i.media=$2 AND p.owner=$3 AND p.enabled AND i.kind IN ('vod','episode')) RETURNING revision`,
+              [value.seconds, media, id, value.revision, value.watched],
+            );
+            if (!saved) status = "stale";
+            else revision = saved.revision;
+          } else status = "stale";
+        } else {
           if (name === "theme")
             await q("UPDATE accounts SET preferred_theme=$1 WHERE id=$2", [value, id]);
+          if (value === null && name.startsWith("collection:")) {
+            // The collection tombstone also tells existing clients to drop its members.
+            await q("DELETE FROM sync_records WHERE owner=$1 AND name LIKE $2", [
+              id,
+              "pick:" + name.slice(11) + ":%",
+            ]);
+          }
           revision = ++state.cursor;
           await q(
             `INSERT INTO sync_records(owner,name,revision,data) VALUES($1,$2,$3,$4)

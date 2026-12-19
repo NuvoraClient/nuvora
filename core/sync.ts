@@ -30,21 +30,27 @@ const card = z.strictObject({
   season: z.int().optional(),
   number: z.int().optional(),
 });
-const watch = z.strictObject({
-  id: text,
-  title: text,
-  year: z.int().optional(),
-  tmdb: z.int().optional(),
-  video: text.optional(),
-  season: z.int().optional(),
-  episode: z.int().optional(),
-  name: text.optional(),
-  tvdb: z.int().optional(),
-  seconds: z.int().nonnegative(),
-  duration: z.int().nonnegative(),
-  media: z.int().nonnegative(),
-  watched: z.boolean(),
-});
+const watch = z
+  .strictObject({
+    id: text,
+    title: text,
+    year: z.int().optional(),
+    tmdb: z.int().optional(),
+    video: text.optional(),
+    season: z.int().optional(),
+    episode: z.int().optional(),
+    name: text.optional(),
+    tvdb: z.int().optional(),
+    seconds: z.int().nonnegative(),
+    duration: z.int().nonnegative(),
+    media: z.int().nonnegative(),
+    watched: z.boolean(),
+  })
+  .refine(
+    (row) =>
+      row.video === undefined ||
+      (row.season !== undefined && row.episode !== undefined && row.name !== undefined),
+  );
 const providers = z
   .array(
     z.strictObject({
@@ -64,7 +70,22 @@ export function validRecord(name: string, value: unknown) {
   if (Object.hasOwn(portable, name)) rule = portable[name as keyof typeof portable];
   if (/^collection:[a-f0-9-]{36}$/.test(name)) rule = z.string().trim().min(1).max(60);
   if (/^pick:(watchlist|[a-f0-9-]{36}):[a-f0-9]{64}$/.test(name)) rule = card;
-  if (/^watch:[a-f0-9]{64}$/.test(name)) rule = watch;
+  if (/^(watch|episode):[a-f0-9]{64}$/.test(name)) rule = watch;
+  if (/^match:[a-f0-9]{64}$/.test(name))
+    rule = z.strictObject({
+      id: z.string().regex(/^[A-Za-z0-9+/]{43}=$/),
+      episode: z.boolean(),
+      value: z.string().max(100),
+    });
+  if (name === "language") rule = z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/);
+  if (name === "small") rule = z.boolean();
+  if (/^favorite:[1-9][0-9]{0,8}$/.test(name)) rule = z.boolean();
+  if (/^progress:[1-9][0-9]{0,8}$/.test(name))
+    rule = z.strictObject({
+      revision: z.int().nonnegative(),
+      seconds: z.number().min(0).max(31536000),
+      watched: z.boolean(),
+    });
   if (/^refresh:[1-9]\d{0,8}$/.test(name))
     rule = z.strictObject({ playlist: z.int().min(0).max(24), guide: z.int().min(0).max(24) });
   if (name === "providers") rule = providers;

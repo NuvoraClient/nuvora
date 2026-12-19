@@ -45,7 +45,15 @@ const preference = z.enum(themes).nullable();
 const record = z
   .strictObject({ name: z.string(), data: z.json() })
   .refine((r) => validRecord(r.name, r.data));
+const groupName = z.string().min(1).max(48);
+const group = z.strictObject({ name: groupName, theme: z.enum(themes) });
+const template = z.strictObject({
+  name: groupName,
+  mode: z.enum(["preference", "lock"]),
+  theme: preference,
+});
 const account = z.strictObject({
+  appearance: groupName.nullable().optional(),
   username: z.string().regex(/^[A-Za-z0-9._-]{3,48}$/),
   preferred_theme: preference,
   locked_theme: preference,
@@ -68,12 +76,14 @@ const archive = options.extend({
   created: z.string(),
   defaultTheme: z.enum(themes).optional(),
   addons: addonPolicy.optional(),
+  groups: z.array(group).optional(),
+  templates: z.array(template).optional(),
   accounts: z.array(account).min(1),
 });
 export type Archive = z.infer<typeof archive>;
 type Table = Record<string, string | number | null | boolean>;
 const tables = {
-  playlists: "id name enabled quick revision display_position parts",
+  playlists: "id name enabled quick revision handle display_position parts",
   media:
     "id fingerprint address title kind category provider duration visible channel_name channel_number channel_position favorite seconds completed progress_updated live_watched",
   channel_groups: "id name",
@@ -106,16 +116,32 @@ function allowed(name: string, config: Selection) {
 }
 function validate(data: unknown) {
   const result = archive.parse(data);
+  if (
+    result.username &&
+    (result.groups || result.templates || result.defaultTheme || result.addons)
+  )
+    throw Error();
   if (result.addons && !result.addons.rules.every((row) => validOrigin(row.origin))) throw Error();
   const names = new Set<string>();
   for (const member of result.accounts) {
     if (names.has(member.username) || member.records.some((row) => !allowed(row.name, result)))
       throw Error();
     names.add(member.username);
+    if (result.username && member.username !== result.username) throw Error();
+    if (result.sections.includes("library") && Object.keys(tables).some((t) => !member.tables[t]))
+      throw Error();
+    if (result.sections.includes("activity") && !member.tables.media) throw Error();
     for (const [table, rows] of Object.entries(member.tables)) {
       if (!Object.hasOwn(tables, table)) throw Error();
       const keys = tables[table as keyof typeof tables].split(" ");
       for (const row of rows) {
+        if (
+          table === "media" &&
+          result.secrets &&
+          result.sections.includes("library") &&
+          !row.address
+        )
+          throw Error();
         if (Object.keys(row).some((k) => !keys.includes(k))) throw Error();
         if (!result.secrets && (row.address || row.logo || row.poster)) throw Error();
         if (row.address) {
@@ -148,7 +174,7 @@ export async function decodeArchive(encoded: string, password: string) {
 export async function collect(q: Query, config: Selection, secret: string): Promise<Archive> {
   const addresses = vault(secret);
   const accounts = await q<z.infer<typeof account> & { id?: number }>(
-    `SELECT id,username,preferred_theme,locked_theme,can_import,can_record,device_limit,playback_limit FROM accounts WHERE ($1::text IS NULL OR username=$1) ORDER BY id FOR UPDATE`,
+    `SELECT id,username,(SELECT name FROM appearance_groups WHERE id=appearance_group) AS appearance,preferred_theme,locked_theme,can_import,can_record,device_limit,playback_limit FROM accounts WHERE ($1::text IS NULL OR username=$1) ORDER BY id FOR UPDATE`,
     [config.username ?? null],
   );
   if (!accounts.length) throw new Failure(404, "Account not found");
@@ -181,7 +207,10 @@ export async function collect(q: Query, config: Selection, secret: string): Prom
       const columns = fields
         .split(" ")
         .map((k) =>
-          !config.secrets && ["address", "logo", "poster"].includes(k) ? "NULL AS " + k : k,
+          (!config.secrets || !config.sections.includes("library")) &&
+          ["address", "logo", "poster"].includes(k)
+            ? "NULL AS " + k
+            : k,
         );
       const rows = await q<Table>(
         "SELECT " + columns.join(",") + " FROM " + table + " WHERE " + filter,
@@ -205,6 +234,8 @@ export async function collect(q: Query, config: Selection, secret: string): Prom
     accounts,
   };
   if (config.sections.includes("settings") && !config.username) {
+    result.groups = await q("SELECT name,theme FROM appearance_groups ORDER BY id");
+    result.templates = await q("SELECT name,mode,theme FROM appearance_templates ORDER BY id");
     result.defaultTheme = (
       await q<{ default_theme: Archive["defaultTheme"] }>(
         "SELECT default_theme FROM server_settings",
@@ -229,6 +260,19 @@ export async function restore(
     selected.includes(part) && data.sections.includes(part);
   if (use("settings") && data.defaultTheme)
     await q("UPDATE server_settings SET default_theme=$1", [data.defaultTheme]);
+  if (use("settings")) {
+    for (const entry of data.groups ?? [])
+      await q(
+        "INSERT INTO appearance_groups(name,theme) VALUES($1,$2) ON CONFLICT(lower(name)) DO UPDATE SET theme=excluded.theme",
+        [entry.name, entry.theme],
+      );
+    for (const entry of data.templates ?? [])
+      await q(
+        `INSERT INTO appearance_templates(name,mode,theme) VALUES($1,$2,$3)
+        ON CONFLICT(lower(name)) DO UPDATE SET mode=excluded.mode,theme=excluded.theme,revision=appearance_templates.revision+1`,
+        [entry.name, entry.mode, entry.theme],
+      );
+  }
   if (use("settings") && data.addons) {
     await q("UPDATE addon_policy SET personal=$1,rules=$2,revision=revision+1", [
       data.addons.personal,
@@ -260,6 +304,16 @@ export async function restore(
             owner,
           ],
         );
+      if (!target.admin && member.appearance !== undefined) {
+        if (member.appearance === null && replace)
+          await q("UPDATE accounts SET appearance_group=NULL WHERE id=$1", [owner]);
+        if (member.appearance)
+          await q(
+            `UPDATE accounts SET appearance_group=g.id FROM appearance_groups g
+           WHERE accounts.id=$1 AND lower(g.name)=lower($2)`,
+            [owner, member.appearance],
+          );
+      }
       if (replace) await q("DELETE FROM sync_policy WHERE owner=$1", [owner]);
       for (const row of member.locks)
         await q(
@@ -272,6 +326,16 @@ export async function restore(
       groups = new Map<number, number>();
     const rebuild = use("library") && data.secrets;
     if (rebuild && replace) {
+      if (
+        !use("activity") &&
+        (
+          await q(
+            "SELECT 1 FROM media WHERE owner=$1 AND (favorite OR seconds>0 OR completed OR live_watched IS NOT NULL) LIMIT 1",
+            [owner],
+          )
+        ).length
+      )
+        throw new Failure(409, "Include activity or use Merge to preserve existing progress");
       for (const table of ["hidden_channels", "channel_groups", "playlists", "media"])
         await q("DELETE FROM " + table + " WHERE owner=$1", [owner]);
     }
@@ -362,7 +426,12 @@ export async function restore(
         if (!mapped) continue;
         name = "refresh:" + mapped;
       }
-      if (name.startsWith("watch:") && value && typeof value === "object" && !Array.isArray(value))
+      if (
+        (name.startsWith("watch:") || name.startsWith("episode:")) &&
+        value &&
+        typeof value === "object" &&
+        !Array.isArray(value)
+      )
         value = { ...value, media: media.get(Number(value.media)) ?? 0 };
       await q(
         `WITH next AS (UPDATE sync_state SET cursor=cursor+1 WHERE owner=$1 RETURNING cursor)

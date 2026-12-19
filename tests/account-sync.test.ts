@@ -58,6 +58,10 @@ test("two installations reconcile offline edits, duplicates, locks and deleted r
   await api(admin, "users/" + id + "/appearance", { lockedTheme: "oled" }, 200, "PUT");
   assert.equal((await push(a, write("theme", "light"))).results[0].status, "locked");
   assert.equal((await api(b, "me")).theme, "oled");
+  await api(a, "users/" + id + "/sync", { name: "autoplay", value: 0 }, 403, "PUT");
+  await api(admin, "users/" + id + "/sync", { name: "autoplay", value: 0 }, 200, "PUT");
+  assert.equal((await push(b, write("autoplay", 10))).results[0].status, "locked");
+  assert.equal((await api(a, "sync/snapshot")).locks.autoplay, 0);
   const list = "collection:" + randomUUID();
   await push(a, write(list, "Weekend"));
   await push(a, write(list, null, (await api(a, "sync/snapshot")).cursor));

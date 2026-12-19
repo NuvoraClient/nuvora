@@ -45,6 +45,51 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   const guest = await api("", "login", member);
   const url = "https://example.invalid/private-token/movie.mp4";
   await api(guest, "playlist", "#EXTM3U\n#EXTINF:300,Movie\n" + url);
+  const guest2 = await api("", "login", member);
+  const [media] = await db.query<{ id: number }>("SELECT id FROM media");
+  const [list] = await db.query<{ id: number }>("SELECT id FROM playlists");
+  const playlist = list?.id;
+  const lease = { playlist, kind: "guide", action: "claim", hours: 1 };
+  assert.equal((await api(guest, "sync/lease", lease)).granted, true);
+  assert.equal((await api(guest2, "sync/lease", lease)).granted, false);
+  await api(guest, "sync/lease", { ...lease, action: "done" });
+  const blocked = await api(guest2, "sync/lease", lease);
+  assert.equal(blocked.granted, false);
+  assert.ok(blocked.updated > 0);
+  const epoch = (await api(guest, "sync/snapshot")).epoch;
+  const push = (revision: number, seconds: number) =>
+    api(guest, "sync/push", {
+      epoch,
+      edits: [
+        {
+          name: "progress:" + media?.id,
+          value: { revision, seconds, watched: false },
+          base: 0,
+          id: crypto.randomUUID(),
+        },
+      ],
+    });
+  assert.equal((await push(0, 40)).results[0].status, "ok");
+  assert.equal((await push(1, 0)).results[0].status, "ok");
+  assert.equal((await push(0, 57)).results[0].status, "stale");
+  assert.equal((await api(guest, "media/" + media?.id)).seconds, 0);
+  await db.query("INSERT INTO appearance_groups(name,theme) VALUES('Family','light')");
+  await db.query(
+    "UPDATE accounts SET appearance_group=(SELECT id FROM appearance_groups) WHERE NOT admin",
+  );
+  await db.query(
+    "INSERT INTO appearance_templates(name,mode,theme) VALUES('Night','preference','oled')",
+  );
+  const initial = [
+    { name: "audio", value: "en" },
+    { name: "collection:" + crypto.randomUUID(), value: "Saved" },
+    { name: "refresh:" + playlist, value: { playlist: 2, guide: 4 } },
+  ];
+  await api(guest, "sync/push", {
+    epoch,
+    edits: initial.map((e) => ({ ...e, id: crypto.randomUUID(), base: 0 })),
+  });
+  const [source] = await db.query<{ handle: string }>("SELECT handle FROM playlists");
   const config = {
     password: token(),
     secrets: false,
@@ -78,9 +123,26 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   await api(owner, "backups/restore", restore, 409);
   assert.equal((await api(owner, "me")).defaultTheme, "oled");
   await db.query("UPDATE accounts SET username='guest' WHERE username='Other'");
+  await db.query("UPDATE media SET favorite=true");
+  await api(owner, "backups/restore", { ...restore, sections: ["library"] }, 409);
+  await db.query("DELETE FROM appearance_groups");
+  await db.query("UPDATE appearance_templates SET theme='light'");
+  await db.query("DELETE FROM sync_records");
   await db.query("DELETE FROM media");
   const result = await api(owner, "backups/restore", restore);
   assert.ok(result.recovery);
+  assert.equal((await api(guest, "me")).groupTheme, "light");
+  assert.deepEqual(await db.query("SELECT theme FROM appearance_templates"), [{ theme: "oled" }]);
+  assert.notEqual((await api(guest, "sync/snapshot")).epoch, epoch);
+  const [restored] = await db.query<{ handle: string; id: number }>(
+    "SELECT handle,id FROM playlists",
+  );
+  assert.equal(restored?.handle, source?.handle);
+  const records = (await api(guest, "sync/snapshot")).records;
+  assert.equal(records.length, 3);
+  assert.equal(records[0].value, "en");
+  assert.equal(records[1].value, "Saved");
+  assert.equal(records[2].name, "refresh:" + restored?.id);
   const [row] = await db.query<{ address: string }>("SELECT address FROM media");
   assert.equal(vault(key).open(row?.address ?? ""), url);
   assert.equal((await api(owner, "me")).defaultTheme, "dark");
@@ -89,4 +151,11 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   assert.ok(state.schedule.last > 0);
   assert.ok(state.files.some((f: string) => f.startsWith("auto-")));
   assert.ok(!JSON.stringify(state).includes(config.password));
+  await api(guest, "backups/schedule", { enabled: false }, 403, "PUT");
+  await api(owner, "backups/schedule", { ...config, days: 1, keep: 1 }, 200, "PUT");
+  const rotated = await api(owner, "backups");
+  assert.equal(rotated.files.filter((f: string) => f.startsWith("auto-")).length, 1);
+  assert.ok(rotated.files.includes(name) && rotated.files.includes(result.recovery));
+  await api(owner, "backups/schedule", { enabled: false }, 200, "PUT");
+  assert.equal((await api(owner, "backups")).schedule, null);
 });
