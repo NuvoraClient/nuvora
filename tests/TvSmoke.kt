@@ -2339,6 +2339,12 @@ class TvSmoke : Instrumentation() {
         }
         results.appendLine("Updated listings visible after ${SystemClock.elapsedRealtime() - published} ms")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("live card opens with Pause focused") { (activity.currentFocus as? Button)?.text == "Pause" }
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        await("Up navigates the card without tuning") {
+            root.findViewWithTag<ViewGroup>("player-actions")?.hasFocus() == true &&
+                (model.screen.value as? Screen.Playing)?.title?.id == channel
+        }
         frames("one press tunes the refreshed channel")
         await("fullscreen live video without the seek controller") {
             val view=root.descendants.filterIsInstance<PlayerView>().singleOrNull() ?: return@await false
@@ -2354,7 +2360,7 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("paused info card shows channel and group") {
             val labels=root.descendants.filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
-            !originalPlayer.playWhenReady && "Updated 13" in labels && "News" in labels && "Play" in labels
+            !originalPlayer.playWhenReady && "Updated 13" in labels && "$name · News" in labels && "Play" in labels
         }
         await("live card includes stream format") {
             val label=root.findViewWithTag<TextView>("stream-details").text.toString()
@@ -3105,6 +3111,7 @@ class TvSmoke : Instrumentation() {
         restored("guide")
         ui { model.play((model.screen.value as Screen.Timeline).page.items.single()) }
         frames("late group station")
+        if (ui { root.findViewWithTag<TextView>("stream-details").isShown }) key(KeyEvent.KEYCODE_BACK)
         key(KeyEvent.KEYCODE_DPAD_LEFT)
         click("Playlists and groups")
         restored("mini guide")

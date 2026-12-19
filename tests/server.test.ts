@@ -1330,7 +1330,17 @@ https://media.invalid/manifest
       const window = async (id: number, start = now) =>
         (await api("GET", `guide?playlist=${id}&start=${start}`, 200, client)).json().items;
       const channel = (await window(a))[0];
-      assert.deepEqual((await window(b))[0].guide, []);
+      assert.equal(channel.playlistName, "Guide A");
+      const other = (await window(b))[0];
+      assert.equal(other.playlistName, "Guide B");
+      assert.deepEqual(other.guide, []);
+      const shared = await api(
+        "GET",
+        `guide/channel?media=${channel.id}&start=${now}`,
+        200,
+        client,
+      );
+      assert.equal(shared.json().items[0].playlistName, "Guide A");
       assert.deepEqual(
         (
           await api("GET", `guide?start=${now}&after=${channel.id}&playlist=${a}`, 200, client)

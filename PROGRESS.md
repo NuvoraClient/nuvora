@@ -738,6 +738,12 @@ Choose backup stream now uses the shared playlist and group browser. The backup 
 
 Android debug assembly, 309 JVM tests and six HTTPS tests passed. Sixteen conditional tests skipped in the regular run. Lint reported five version warnings and no errors. Robolectric verified the TV picker, check mark and focus restoration in group 74. Offline checks rejected a disabled playlist even when another list shared the feed. A connected account switched across playlists with a one-stream limit. Physical device verification of this change is pending.
 
+## 2026-12-19 · Live TV info card
+
+Android shows the playlist and group above the channel name. Offline and connected guide reads return the selected source name even when there are no listings. Older servers can omit the name. On TV the card opens with Pause focused. Up and Down navigate the card until Back or the timeout returns focus to the video. Channel changes from the hidden controls keep the card closed.
+
+The debug APK built. All 77 repository tests, 310 Android JVM tests and six HTTPS tests passed. The regular Android run skipped 16 conditional tests. Lint reported five warnings and no errors. Robolectric covered shared channels, remote navigation, Back, tuning, reopening and timeout. The updated isolated TV checks compiled. Physical remote verification and installation on SHIELD remain pending.
+
 ## Resume here
 
 [Goal 12](docs/goals.md#goal-12--synchronization-and-backups) has implementation and focused verification. [Goal 13 · Customization](docs/goals.md#goal-13--customization) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.

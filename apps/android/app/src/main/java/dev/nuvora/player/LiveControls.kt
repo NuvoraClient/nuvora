@@ -6,6 +6,10 @@ import android.view.View
 import android.widget.LinearLayout
 import androidx.core.view.isNotEmpty
 
+internal fun Title.liveSource(context: android.content.Context) =
+    listOfNotNull(playlistName, group).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+        .ifBlank { context.getString(R.string.live_tv) }
+
 internal fun playerHeader(
     design: Design, title: Title?, hasLast: Boolean, back: () -> Unit, switch: (ChannelAction) -> Unit,
     guide: () -> Unit, keypad: () -> Unit, tracks: () -> Unit, speed: PlaybackSpeed? = null,
@@ -46,7 +50,8 @@ internal fun playerHeader(
             setTextColor(accent)
         }
         val details=column().apply {
-            if(live) addView(text(requireNotNull(title).group.ifBlank { context.getString(R.string.live_tv) },13,true).apply {
+            if(live) addView(text(requireNotNull(title).liveSource(context),13,true).apply {
+                tag="live-source"
                 setTextColor(accent)
                 setPadding(0,0,0,dp(2))
                 maxLines=1

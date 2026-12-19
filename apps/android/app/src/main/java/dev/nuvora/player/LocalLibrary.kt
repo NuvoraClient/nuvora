@@ -798,8 +798,12 @@ internal class LocalLibrary(
         val source = if (scoped) "i" else "m"
         val playlist = if (!scoped) "" else """JOIN active_items i ON i.media=m.id
             JOIN playlists p ON p.id=i.playlist AND p.enabled=1 AND p.id=?"""
+        val playlistName = if (scoped) "p.name" else """(SELECT p.name FROM active_items i
+            JOIN playlists p ON p.id=i.playlist WHERE i.media=m.id AND p.enabled=1 AND i.kind='live'
+            ORDER BY p.quick DESC,p.id LIMIT 1)"""
         return """(SELECT m.id,m.channel_position,m.visible,m.seconds,m.revision,m.favorite,$watched AS watched,$source.title AS original,
             $source.kind,$source.category,$source.duration,${channelTitle(source)} AS title,
+            CASE WHEN $source.kind='live' THEN $playlistName END AS playlist_name,
             l.label_name,l.label_number,coalesce(l.label_version,0) AS label_version
             FROM $rows $playlist LEFT JOIN channel_labels l ON l.media=m.id)"""
     }
@@ -931,7 +935,7 @@ internal class LocalLibrary(
         var cursor = 0
         val slot = if (order == CHANNEL_POSITION) CHANNEL_POSITION else "id"
         val logo = "CASE WHEN kind='live' THEN (SELECT pixels FROM channel_logos WHERE media=id) END"
-        val sql = "SELECT $FIELDS,$slot,$logo,id IN (SELECT media FROM completed) FROM ${mediaSource(scoped, liveHistory)} WHERE visible=1 AND ${shownChannels()} AND $where ORDER BY $order LIMIT ${limit + 1}"
+        val sql = "SELECT $FIELDS,$slot,$logo,id IN (SELECT media FROM completed),playlist_name FROM ${mediaSource(scoped, liveHistory)} WHERE visible=1 AND ${shownChannels()} AND $where ORDER BY $order LIMIT ${limit + 1}"
         readableDatabase.rawQuery(sql, args).use { rows ->
             while (rows.moveToNext()) {
                 if (items.size == limit) return Page(items, cursor)
@@ -939,7 +943,8 @@ internal class LocalLibrary(
                     rows.getDouble(4), rows.getInt(5) == 1, if (rows.isNull(6)) null else rows.getInt(6),
                     rows.getInt(7), if (rows.getString(3) == "live")
                         guide(rows.getInt(0), if (scoped) args.first() else null, now, window) else emptyList(),
-                    rows.getInt(9), if (rows.isNull(10)) null else logoBitmap(rows.getBlob(10)), rows.getInt(11) == 1))
+                    rows.getInt(9), if (rows.isNull(10)) null else logoBitmap(rows.getBlob(10)), rows.getInt(11) == 1,
+                    rows.getString(12)))
                 cursor = if (order == "watched DESC") rows.getInt(8) else rows.getInt(9)
             }
         }

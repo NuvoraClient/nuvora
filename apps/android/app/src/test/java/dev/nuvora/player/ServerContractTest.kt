@@ -683,6 +683,7 @@ class ServerContractTest {
     }
 
     private fun checkLiveSwitching(model: LibraryModel, api: Connect, rows: List<Title>) {
+        assertEquals("Stations", rows.first().playlistName)
         fixture("playback-limit")
         assertEquals(1, api.me().playbackLimit)
         fun slots() = api.devices().single { it.current }.activePlaybacks

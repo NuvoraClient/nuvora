@@ -61,7 +61,8 @@ data class ImportSummary(val processed: Int, val skipped: Int)
 data class Title(val id: Int, val title: String, val group: String, val kind: String,
                  val seconds: Double, val favorite: Boolean, val duration: Int? = null,
                  val revision: Int? = null, val guide: List<Programme> = emptyList(),
-                 val channelPosition: Int = id, val logo: Bitmap? = null, val watched: Boolean = false) {
+                 val channelPosition: Int = id, val logo: Bitmap? = null, val watched: Boolean = false,
+                 val playlistName: String? = null) {
     val canResume get() = kind == "vod" || kind == "episode"
     val canRestart get() = canResume && seconds > 0 && revision != null
 }
@@ -447,7 +448,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
                             show.getString("title"), show.getString("description"), show.optBoolean("hasArtwork"),
                             show.optInt("archiveDays"))
                     }
-                }.orEmpty(), row.optInt("channelPosition", row.getInt("id")), images[row.getInt("id")], row.optBoolean("watched"))
+                }.orEmpty(), row.optInt("channelPosition", row.getInt("id")), images[row.getInt("id")], row.optBoolean("watched"),
+                row.optString("playlistName").takeIf { it.isNotBlank() })
         }
     }
 

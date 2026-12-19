@@ -343,7 +343,9 @@ Keep the device powered and online. Android can delay or interrupt jobs. A chang
 
 ### Switch live channels on Android
 
-During fullscreen live playback, press **Up** for the next channel in guide order or **Down** for the previous one. On touchscreens swipe vertically in the same direction. Channel keys still work. Press OK to focus the controls. The live card shows the station, group and available guide information and stays visible while paused. Press **Back** to close the controls, then again to exit playback. **Last** switches between the two most recent channels that started playing. Leaving the player clears this shortcut.
+When you open a live channel on TV, the info card opens with **Pause** focused. The card shows the playlist and group above the channel name, along with available guide information. Use the D-pad to move between controls. Press **Back** to close the card or let it hide automatically. It stays open while paused.
+
+With the card closed, press **Up** for the next channel in guide order or **Down** for the previous one. Press **OK** to reopen the card or **Back** to exit playback. Dedicated channel keys work with the card open or closed. On touchscreens, swipe vertically to change channels. **Last** switches between the two most recent channels that started playing. Leaving the player clears this shortcut.
 
 Starting from the guide keeps the playlist, group and Favorites filters. Hidden channels stay out of the rotation. The controls stop at either end. **Back** returns to the guide at the last channel that played and the time you were browsing.
 

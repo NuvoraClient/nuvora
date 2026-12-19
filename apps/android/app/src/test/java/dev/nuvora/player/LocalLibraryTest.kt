@@ -6,6 +6,7 @@ import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -1536,6 +1537,73 @@ class LocalLibraryTest {
             local.changePlaylist(playlist, playlist.name, false)
             assertTrue(local.stream(id).canShareWith(second))
             assertFalse(local.stream(id).canShareWith(Stream(link, Position(0.0, 0))))
+        }
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun liveCardOwnsTheRemoteUntilDismissedAndShowsTheSelectedPlaylist() {
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        library().use { writer ->
+            val list = (1..2).joinToString("\n") {
+                "#EXTINF:-1 group-title=\"Sports\",Channel $it\nhttps://media.invalid/live/$it"
+            }
+            writer.publish(PlaylistTarget("First"), list.byteInputStream(), {}, {})
+            writer.publish(PlaylistTarget("Matchday"), list.byteInputStream(), {}, {})
+            val unscoped = writer.timeline(GuideRequest(0)).items.first()
+            assertEquals("First", unscoped.playlistName)
+            assertEquals("First", unscoped.copy(group = "").liveSource(app))
+            assertEquals("Sports", unscoped.copy(playlistName = null).liveSource(app))
+        }
+        Robolectric.buildActivity(MainActivity::class.java).create().use { controller ->
+            val activity = controller.get()
+            ViewModelProvider(activity, viewModelFactory { initializer { model } })[LibraryModel::class.java]
+            controller.start().resume().visible()
+            val root = activity.findViewById<ViewGroup>(android.R.id.content)
+            val main = shadowOf(Looper.getMainLooper())
+            fun key(code: Int) {
+                val handled = root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+                if (!handled) {
+                    val direction = if (code == KeyEvent.KEYCODE_DPAD_UP) View.FOCUS_UP else View.FOCUS_DOWN
+                    root.findFocus()?.focusSearch(direction)?.requestFocus()
+                }
+                root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+                main.idle()
+            }
+            await<Screen.Welcome>(model)
+            model.openLocal()
+            await<Screen.Home>(model)
+            model.playlists()
+            model.openGuide(await<Screen.Playlists>(model).rows.single { it.name == "Matchday" })
+            val stations = await<Screen.Timeline>(model).page.items
+            model.play(stations.first())
+            val playing = await<Screen.Playing>(model)
+            main.idleFor(80, TimeUnit.MILLISECONDS)
+            assertEquals("Pause", (root.findFocus() as? Button)?.text)
+            assertEquals("Matchday · Sports", root.findViewWithTag<android.widget.TextView>("live-source").text)
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            assertTrue(root.findViewWithTag<ViewGroup>("player-actions").hasFocus())
+            repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            main.idleFor(200, TimeUnit.MILLISECONDS)
+            assertSame(playing, model.screen.value)
+            activity.onBackPressedDispatcher.onBackPressed()
+            assertTrue(root.findFocus() is LiveSurface)
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            main.idleFor(200, TimeUnit.MILLISECONDS)
+            for (attempt in 1..300) {
+                main.idle()
+                if (model.screen.value !== playing) break
+                Thread.sleep(5)
+            }
+            assertEquals(stations.last().id, await<Screen.Playing>(model).title?.id)
+            assertFalse(root.findViewWithTag<View>("live-source").isShown)
+            assertTrue(root.findFocus() is LiveSurface)
+            root.findFocus()!!.performClick()
+            main.idle()
+            assertEquals("Pause", (root.findFocus() as? Button)?.text)
+            main.idleFor(4300, TimeUnit.MILLISECONDS)
+            assertFalse(root.findViewWithTag<View>("live-source").isShown)
+            assertTrue(root.findFocus() is LiveSurface)
         }
     }
 

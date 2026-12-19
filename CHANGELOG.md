@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The live TV info card shows the playlist and group. On Android TV, the card opens with **Pause** focused so Up and Down navigate controls until the card closes.
+
 - **Choose backup stream** can now browse other playlists, groups and favorites. A saved backup can take over from a different playlist if the primary channel fails.
 
 - Android player info cards show the color format beside the codec for movies, episodes and live TV.

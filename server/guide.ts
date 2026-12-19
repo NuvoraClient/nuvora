@@ -286,7 +286,13 @@ type Listing = Omit<z.infer<typeof programme>, "channel" | "artwork"> & {
   archiveDays?: number;
 };
 
-export type GuideItem = { id: number; kind: string; logoVersion?: number; guide?: Listing[] };
+export type GuideItem = {
+  id: number;
+  kind: string;
+  playlistName?: string;
+  logoVersion?: number;
+  guide?: Listing[];
+};
 // Match one enabled source per live channel. A shared stream can have different
 // identifiers in each playlist. Read the entire visible page in one query.
 export async function attachGuide(
@@ -316,10 +322,15 @@ export async function attachGuide(
       WHERE playlist=c.playlist AND channel=c.provider
         AND starts>c.instant-604800 AND starts<c.instant+10800 AND ends>c.instant
       ORDER BY starts LIMIT 48`;
-  const rows = await db.query<{ media: number; guide: Listing[] | null; revision: number | null }>(
+  const rows = await db.query<{
+    media: number;
+    name: string;
+    guide: Listing[] | null;
+    revision: number | null;
+  }>(
     `
     WITH channels AS (
-      SELECT DISTINCT ON(i.media) i.media,i.playlist,i.archive_days,coalesce(s.channel,i.provider) AS provider,
+      SELECT DISTINCT ON(i.media) i.media,i.playlist,p.name,i.archive_days,coalesce(s.channel,i.provider) AS provider,
         coalesce(s.minutes,0)*60 AS delta,$4::bigint-coalesce(s.minutes,0)*60 AS instant
       FROM active_items i JOIN playlists p ON p.id=i.playlist
       LEFT JOIN guide_settings s ON s.playlist=i.playlist AND s.media=i.media
@@ -327,7 +338,7 @@ export async function attachGuide(
         AND ($3::int IS NULL OR p.id=$3)
       ORDER BY i.media,p.quick DESC,p.id
     )
-    SELECT c.media,l.revision,(SELECT jsonb_strip_nulls(jsonb_agg(g ORDER BY g.start)) FROM (${schedule}) g) AS guide
+    SELECT c.media,c.name,l.revision,(SELECT jsonb_strip_nulls(jsonb_agg(g ORDER BY g.start)) FROM (${schedule}) g) AS guide
     FROM channels c LEFT JOIN channel_logos l ON l.media=c.media AND l.pixels IS NOT NULL`,
     [owner, ids, playlist ?? null, start ?? Math.floor(Date.now() / 1000)],
   );
@@ -335,6 +346,7 @@ export async function attachGuide(
   for (const item of items) {
     if (item.kind !== "live") continue;
     const channel = channels.get(item.id);
+    if (channel) item.playlistName = channel.name;
     if (channel?.revision) item.logoVersion = channel.revision;
     if (start !== undefined || channel?.guide) item.guide = channel?.guide ?? [];
   }
