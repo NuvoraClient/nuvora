@@ -658,6 +658,16 @@ Passed 73 repository tests, 281 regular Android JVM tests and five separate HTTP
 
 Physical phone and tablet checks, real provider credentials, third-party addon playback, HDMI passthrough speed changes and real multi-hour background scheduling remain unverified. Goal 12 remains separate.
 
+## 2026-12-19 · Android navigation, source selection and playback recovery
+
+Home links saved titles to My list and shows checkpoint progress when duration is known. The separate Info action is gone. Catalog pages and details use bounded, scope-aware memory caches. The source picker keeps an All tab, independent addon tabs and per-source results while other providers finish. The guide coalesces repeated page requests. The foreground worker checks the persisted due times of the current library and shares the scheduled worker’s exclusion rules.
+
+The video controls use one bottom layout with explicit focus paths, one playback settings menu and a horizontal season and episode picker. Unsupported audio decoding at nonstandard speeds falls back to normal playback. Addon media checks redirect destinations and can recover when a link without an extension resolves to HLS. Live playback distinguishes rebuffering from startup and retries sustained stalls at the live edge.
+
+Passed 73 repository tests, 285 regular Android JVM tests and five HTTPS integration tests. Fifteen conditional cases were skipped in the regular run. Android debug build and lint passed with five version warnings. Synthetic Android 11 SHIELD checks covered held guide keys, season changes, AAC playback rates, redirected MP4 with subtitles, resume and redirected HLS in Offline and connected modes. The connected series check passed separately after the combined run was interrupted. Offline testing also recovered from an HLS segment that kept its socket open without delivering playable data. Installed the standard debug APK in place, verified identical installed and built SHA-256 digests and confirmed the app remained in the foreground.
+
+Commercial provider links, actual HDMI passthrough formats, physical phones and tablets and multi-hour background scheduling still need live verification. Goal 12 remains separate.
+
 ## Resume here
 
 [Goal 11](docs/goals.md#goal-11--discovery-and-interface) has implementation and fixture coverage with live verification outstanding. [Goal 12 · Synchronization and backups](docs/goals.md#goal-12--synchronization-and-backups) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.

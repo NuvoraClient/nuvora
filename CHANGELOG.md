@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added separate streaming addon tabs, in-memory catalog caching, Continue watching progress bars and a Home row that updates when you save a title.
+- Held D-pad keys cross guide pages. Returning to Android checks overdue playlist and guide schedules. Playlist settings explain the two file import choices.
+- Combined movie controls and the scrubber in one panel, added horizontal episode cards and protected audio when changing speed. Selected addon streams can follow permitted HTTPS redirects. Stalled live streams use bounded reconnection.
+
 - Android now puts Continue watching first, links episode cards to series details and groups playable matches by source. Debrid profiles omit account IDs and usernames.
 - Added compact bottom controls, stream and track details, episode selection and decoded audio for speed changes. Live TV includes programme details and playlist and group selection in the mini guide and Multiview.
 - Batched playlist writes, reduced work during group edits and deletion, added independent 1–24 hour refresh intervals and kept provider errors in the setup form. Update Nuvora Server for filtered channel counts and connected episode lists.

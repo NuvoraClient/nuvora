@@ -22,11 +22,11 @@ Choose **Offline mode** while signed out. Your settings and sources stay on this
 
 ### Discover on Android
 
-**Home**, **Movies**, **Series** and **Search** use [Cinemeta](docs/providers.md#android-discovery) by default. TV focus updates the Home backdrop. On a phone, tap a poster to open its details. Browse by genre or year and sort each batch. Scroll or move focus toward the end to load more. Search updates shortly after you stop typing. On TV, press Left at the edge of a row to return to the current sidebar tab. Open a series to browse horizontal season and episode rows. The catalog skips season 0. **+ List** saves a title on this device.
+**Home**, **Movies**, **Series** and **Search** use [Cinemeta](docs/providers.md#android-discovery) by default. TV focus updates the Home backdrop. On a phone, tap a poster to open its details. Browse by genre or year and sort each batch. Scroll or move focus toward the end to load more. Search updates shortly after you stop typing. On TV, press Left at the edge of a row to return to the current sidebar tab. Open a series to browse horizontal season and episode rows. The catalog skips season 0. **+ My list** saves the title to **Home → My list** on this device. Offline mode and each connected account have separate lists. Select **✓ My list** to remove a title. Opening a poster takes you to the detail page. Recently viewed catalog pages stay in memory for up to 15 minutes.
 
-**Continue watching** appears above the other Home rows for partially watched movies and episodes. Choose an episode card to open the series on its saved season. Look for **Resume** on the title page. The selected playback source supplies its own saved position. Older entries without an unambiguous catalog match can still open directly.
+**Continue watching** appears above the other Home rows for partially watched movies and episodes. The bar under each picture shows progress when the runtime is known. Choose an episode card to open the series on its saved season. Look for **Resume** on the title page. The selected playback source supplies its own saved position. Older entries without an unambiguous catalog match can still open directly.
 
-Select **Watch** or an episode to check indexed versions, enabled streaming addons and linked cloud libraries. The picker groups matches by playlist, addon, media server, debrid service or folder. Debrid searches files already in your linked cloud. Install a separate authorized streaming addon for additional direct HTTPS sources. You can play a match while the other checks continue. After 15 seconds, any outstanding checks show a timeout and **Retry**. Update Nuvora Server for connected playlist lookups and filtered guide groups. If no version matches, check the year or provider ID in **Settings → Playback sources**. Catalog listings and artwork do not grant playback rights.
+Select **Watch** or an episode to check indexed versions, enabled streaming addons and linked cloud libraries. Use **All** or switch to a playlist, media server, debrid or folder tab. Each compatible streaming addon has its own tab. **Refresh** repeats the checks. Debrid searches files already in your linked cloud. Install a separate authorized streaming addon for additional direct HTTPS sources. You can play a match while the other checks continue. After 15 seconds, any outstanding checks show a timeout. Update Nuvora Server for connected playlist lookups and filtered guide groups. If no version matches, check the year or provider ID in **Settings → Playback sources**. Catalog listings and artwork do not grant playback rights.
 
 Use **Settings → Playback sources → Refresh** before searching newly added sources manually. Open a saved playlist in **Settings → Playlists** to manage its groups.
 
@@ -119,7 +119,7 @@ New playlists appear first. Reordering includes disabled playlists and **Importe
 
 ### Schedule playlist and guide updates
 
-In **Playlists**, select an enabled source and choose **Automatic playlist refresh** or **Automatic guide refresh**. Each has its own setting on this device. Choose **Off** or any whole interval from **1 to 24 hours**. The first update becomes due after that interval. Android checks roughly hourly while online and may delay background work. Reopen the menu to see the last outcome and next due time.
+In **Playlists**, select an enabled source and choose **Automatic playlist refresh** or **Automatic guide refresh**. Each has its own setting on this device. Choose **Off** or any whole interval from **1 to 24 hours**. The interval runs from the last successful import on this device. If no time was saved, it starts when you enable the schedule. Returning to the app checks for overdue updates and respects the retry time after a failure. Android checks roughly hourly while online and may delay background work. Reopen the menu to see the last outcome and next due time.
 
 - Playlist scheduling uses an M3U URL, Xtream or portal connection saved on this device. Guide scheduling uses a saved or automatically discovered XMLTV URL. Reimport files manually.
 - Disabling a playlist pauses both schedules. Replacing it from a new file or URL clears both schedules and the saved guide link. Reimport a guide to change its link. Changes on another device can invalidate schedules, so review them after editing elsewhere. Signing out clears connected schedules and saved guide links.
@@ -169,7 +169,7 @@ Choose **Live TV** to open the guide. Open **All groups** to switch playlists or
 
 Playback fits the whole picture by default. Use **Playback options → Crop to fill** to fill the screen. Tap or press OK to reveal controls. Live channels show a live indicator and available programme information. Press Left with the controls hidden for the mini guide. Time shift retains seeking. **Playback options → Playback statistics** identifies the stream format separately from display and decoder capabilities.
 
-While you browse, Android checks the open guide for published changes every ten seconds. It keeps your channel, time and filters as listings change. If the channel leaves this view, a notice explains the change and you can choose another station. Playback continues through updates. **Back** loads the latest schedule. A temporary connection failure leaves the last page visible while Android retries.
+Hold Up or Down to cross page boundaries in the guide. While you browse, Android checks the open guide for published changes every ten seconds. It keeps your channel, time and filters as listings change. If the channel leaves this view, a notice explains the change and you can choose another station. Playback continues through updates. **Back** loads the latest schedule. A temporary connection failure leaves the last page visible while Android retries.
 
 Choose a date to move up to a week in either direction, **Now** to return to the current time, or the heart to filter favorites. A rose line marks the current time. Times use the device time zone. Channels without listings are still playable.
 
@@ -197,7 +197,7 @@ Refresh or reimport your XMLTV guide once to pick up [programme icons](docs/prov
 
 Update Nuvora Server to migration 26 before using connected episode playback. Standalone libraries upgrade automatically. Refresh older Xtream seasons or reimport playlists with [episode identifiers](docs/providers.md#episode-order). The player follows season and episode numbers across enabled playlists from the same series. If some episodes are missing, it offers the next imported number.
 
-- Select the episode icon in the bottom controls to browse seasons and episodes. For catalog shows, selecting another episode opens the source picker. Update Nuvora Server for the picker on connected playlist episodes.
+- Select the episode icon in the bottom controls. Choose a season, then move across the episode cards. The current episode has a play marker. Catalog shows can include stills and descriptions. For catalog shows, selecting another episode opens the source picker. Update Nuvora Server for the picker on connected playlist episodes.
 - Open **Playback options** during playback to see **Next episode** or **Previous episode** with the number and title. Only available neighbors appear. If the order changes while the player is open, reload the library. Back returns to the original browsing view.
 - When an episode ends, choose **Play now** to continue immediately or **Cancel** or Back to stay on the finished episode. The countdown starts at 10 seconds by default. The last episode and titles without ordering data have no countdown.
 - In **Home → Settings**, choose **Playback defaults → Autoplay next episode**. Choose **Off**, **5**, **10** or **15 seconds** and save. This preference stays on this device for that library or server account. Reset restores 10 seconds. Manual navigation also works with autoplay off.
@@ -254,9 +254,9 @@ Select **Playback options → Playback statistics** or use **Playback statistics
 
 ### Change playback speed on Android
 
-While watching a movie or episode, select **1×** beside **Tracks**. Choose a speed from 0.25× to 2× in 0.25× steps. The button shows the current speed. On TV, press Left from **Tracks**, then OK. The menu opens on the selected speed. **Back** cancels the change. Choose **1× · Normal** to reset.
+While watching a movie or episode, select **1×** beside **Tracks**. Choose a speed from 0.25× to 2× in 0.25× steps. The button shows the current speed. On TV, press Up from Play to reach the progress bar and Up again to reach the actions. Press Left from **Tracks**, then OK. The menu opens on the selected speed. **Back** cancels the change. Choose **1× · Normal** to reset.
 
-If HDMI passthrough prevents speed changes, the player switches to decoded audio for the rest of that play. This requires a compatible decoder. The speed stays with the open video through pause, resume and app switches while Nuvora retains the player screen. Opening a title from the library always starts at normal speed, even when resuming from a saved position. The control is disabled when the player cannot change speed. Live TV, radio, catch-up and direct links keep their existing controls.
+If HDMI passthrough prevents speed changes, the player tries decoded audio. If the device cannot decode the track, playback stays at normal speed. Choose another audio track and try again. The speed stays with the open video through pause, resume and app switches while Nuvora retains the player screen. Opening a title from the library always starts at normal speed, even when resuming from a saved position. The control is disabled when the player cannot change speed. Live TV, radio, catch-up and direct links keep their existing controls.
 
 ### Choose audio and subtitles on Android
 
@@ -305,7 +305,7 @@ Multiview needs two available decoders and two authorized connections. Each play
 
 From **Home → Settings**, choose **Playback defaults → Live buffer**. **Quick start** targets up to 8 seconds of media and **Steady** up to 45 seconds. **Automatic** uses Media3 defaults. Save for the next channel or radio station. The buffer depends on the network and available live segments. It does not provide timeshift.
 
-After Media3’s own recovery, the live player retries I/O failures after one and three seconds. If the primary still fails, Nuvora releases its slot before trying the saved backup. A failed secondary channel leaves the primary available. A lost server authorization stops playback. Reopen the channel when the server is available again.
+The live player retries I/O failures after one and three seconds. If playback stalls for 12 seconds or never starts within 20 seconds, the player uses the same retry limit and reconnects at the live edge. If the primary still fails, Nuvora releases its slot before trying the saved backup. A failed secondary channel leaves the primary available. A lost server authorization stops playback. Reopen the channel when the server is available again.
 
 ### Record and rewind live TV on Android
 
