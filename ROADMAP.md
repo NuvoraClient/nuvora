@@ -9,7 +9,7 @@ The Android redesign before Goal 12 spans phases 3–7. Check independent episod
 | 1 · Foundation (active)   | Build and test the shared core, database migrations, API contract, design tokens, client shells and real playback on supported targets. Reproduce checks in CI.              |
 | 2 · Server and accounts   | Deploy persistent services, bootstrap exactly one administrator, manage users, pair and revoke devices, enforce overrides through the API and Dashboard. Test recovery.      |
 | 3 · Application interface | Navigate home, discovery, library, details, search and settings with keyboard, touch and TV remote. Restore focus after back navigation.                                     |
-| 4 · IPTV                  | Stream M3U, Xtream, Stalker and XMLTV imports. Refresh without losing favorites. Benchmark section 12 datasets and navigate the virtualized guide while importing.           |
+| 4 · IPTV                  | Stream M3U, Xtream, Stalker and XMLTV imports. Verify unchanged and rolling refreshes preserve favorites. Benchmark section 12 datasets and navigate the virtualized guide while importing.           |
 | 5 · Providers and addons  | Validate documented addon contracts, media servers, debrid, local and network sources against authorized fixtures. Isolate provider failures.                                |
 | 6 · Unified library       | Merge metadata without losing source choices. Verify search, recommendations, collections, favorites and watchlists.                                                         |
 | 7 · Playback              | Measure startup and recovery on hardware. Record codecs, subtitles, audio, HDR, multiview, catch-up and recording capabilities per platform.                                 |

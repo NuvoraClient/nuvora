@@ -188,6 +188,14 @@ Android SQLite schema 2 upgrades existing titles in place. Quick imports retain 
 
 Playlist and XMLTV schedules persist last success separately from last attempt and next due time. Foreground checks use the current library and share the background worker’s per-plan exclusion and revision checks. Android fetches remote documents directly with redirects disabled. The connected adapter streams the response into a private server upload, then publishes it after EOF. Android stores refresh links under a dedicated Keystore key, separate from media and account keys. Updating contents rotates the handle. Rename and visibility changes keep it. File refresh uses a new document selection.
 
+### Offline feed refresh
+
+Android schema 20 stores one SHA-256 fingerprint, prefix hash, import mode and result counts per playlist and feed type. The input is the normalized M3U for provider catalogs or the original document for files and XMLTV. Check the revision under the write lock and publish the fingerprint in the same transaction as the rows. A complete match keeps the data and still advances the revision and rotates a playlist handle. Automatic playlist refresh still rejects previously skipped records. Replacing membership, adding quick imports or saving manual guide settings invalidates guide matching. Cached episode expansion leaves the parent catalog unchanged.
+
+A different first 64 KiB goes directly to the parser. For a matching prefix on larger inputs, Android can replay a non-seekable download from an unlinked private file in authenticated, encrypted 64 KiB blocks. The key exists only for this comparison. With less than 1 GiB available, large inputs use normal streaming import. A failed comparison or replay rolls back the transaction.
+
+Bind playlist metadata once per 250-row batch and populate the related tables with SQL. XMLTV stages at most 1,000 listings per block, remembers only existing row IDs across blocks and caches 4,096 timestamp conversions per parser. Duplicate listings keep the first accepted entry. Changed text or artwork replaces the row. Remove absent old listings after parsing and populate full-text search from the new ID range. The write transaction restores insert triggers even after cancellation or failure.
+
 ## Playlist display order
 
 Server migration 17 and standalone SQLite schema 6 add a nullable positive `display_position`. Unranked rows sort first by descending ID. This retains the previous order on upgrade and puts new imports above the saved order. Ranked rows sort by position with descending ID as a tie breaker. Deleting a playlist can leave gaps until the next save.

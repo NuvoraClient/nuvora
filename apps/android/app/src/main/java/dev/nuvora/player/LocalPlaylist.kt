@@ -13,7 +13,7 @@ internal class LocalEntry(
 internal class InvalidPlaylist : Exception()
 internal class PlaylistTooLarge : Exception()
 
-private val categoryId=Regex("[0-9]{1,18}")
+private fun categoryId(value: String) = value.length in 1..18 && value.all { it in '0'..'9' }
 private val attributes = Regex("""(?:^|\s)([\w-]+)="([^"]*)"""")
 private val seconds = Regex("""\d+(?:\.\d+)?""")
 private val seriesId = Regex("[a-zA-Z0-9._-]{1,128}")
@@ -34,7 +34,7 @@ private fun metadata(line: String): Metadata? {
         val matcher = attributes.toPattern().matcher(head)
         while (matcher.find()) tags[matcher.group(1)!!.lowercase()] = matcher.group(2)!!
         val name = line.substring(i + 1).trim().ifEmpty { tags["tvg-name"].orEmpty() }
-        val duration = head.takeWhile { !it.isWhitespace() }
+        val duration = if (head.startsWith('-')) 0.0 else head.takeWhile { !it.isWhitespace() }
             .takeIf(seconds::matches)?.toDoubleOrNull() ?: 0.0
         return Metadata(name, tags, duration)
     }
@@ -42,10 +42,10 @@ private fun metadata(line: String): Metadata? {
 }
 
 private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
-    val id = info?.tags?.get("nuvora-category")?.takeIf { categoryId.matches(it) }
+    val id = info?.tags?.get("nuvora-category")?.takeIf { categoryId(it) }
     val order = info?.tags?.get("nuvora-order")?.toIntOrNull()?.takeIf { it in 0..9999 }
     if (line.startsWith("nuvora-show:") && info != null && id != null) {
-        val ref = line.removePrefix("nuvora-show:").takeIf { categoryId.matches(it) } ?: return null
+        val ref = line.removePrefix("nuvora-show:").takeIf { categoryId(it) } ?: return null
         return LocalEntry(line, info.title.take(512), info.tags["group-title"].orEmpty().take(256), "", "episode", null,
             logoLink(info.tags["tvg-logo"]), code="i:$id", show=ref, groupOrder=order)
     }
@@ -53,7 +53,12 @@ private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
     val url = uri.toASCIIString()
     val path = uri.rawPath
     // Later segments may be a provider username or password.
-    val route = mediaRoute.find(path)?.groupValues?.get(1)?.lowercase()
+    val route = when {
+        path.startsWith("/movie/") -> "movie"
+        path.startsWith("/live/") -> "live"
+        path.startsWith("/series/") -> "series"
+        else -> mediaRoute.find(path)?.groupValues?.get(1)?.lowercase()
+    }
     val duration = info?.duration ?: 0.0
     val kind = when {
         info?.tags?.get("radio") == "true" -> "radio"
@@ -68,7 +73,7 @@ private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
     val provider = info?.tags?.get("tvg-id").orEmpty().trim().ifBlank {
         if(kind=="live") info?.tags?.get("tvg-name").orEmpty().trim() else ""
     }
-    if (listOf(title, category, provider).any { '\u0000' in it }) return null
+    if ('\u0000' in title || '\u0000' in category || '\u0000' in provider) return null
     val tags = info?.tags.orEmpty()
     val days = tags["catchup-days"]?.takeIf { it.length in 1..3 && it.all(Char::isDigit) }?.toIntOrNull()
     val zone = if (kind == "live" && tags["catchup"] == "xc" && days in 1..365 && archivePath(uri) != null)

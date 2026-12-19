@@ -125,6 +125,8 @@ In **Playlists**, select an enabled source and choose **Automatic playlist refre
 - Disabling a playlist pauses both schedules. Replacing it from a new file or URL clears both schedules and the saved guide link. Reimport a guide to change its link. Changes on another device can invalidate schedules, so review them after editing elsewhere. Signing out clears connected schedules and saved guide links.
 - A failed download or invalid import leaves the previous data for that source in place. Network failures retry after about an hour. Automatic M3U refresh rejects skipped entries. A successful replacement can remove titles and their viewing data. The playlist and guide update independently.
 
+In Offline mode, the first successful refresh after updating the app records a fingerprint for each feed. Future refreshes still download the source. When the data and import options match, Android skips rebuilding the playlist or guide. A changed guide keeps matching listings and removes expired entries missing from the new file. Changing the playlist or a manual channel mapping makes Android check guide matches again.
+
 ### Xtream Codes on Android
 
 1. Open **Playlists → Xtream Codes**. Enter the provider’s HTTPS origin (for example, `https://media.example:8443`), username and password. Choose **Connect and browse**. Connection errors appear inside the form so you can edit the details and retry. Omit paths and query strings.

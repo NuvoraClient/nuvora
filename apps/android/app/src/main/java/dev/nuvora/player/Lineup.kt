@@ -11,7 +11,8 @@ data class ProviderShow(val playlist: Int, val ref: String, val title: String, v
 }
 
 internal val contentParts = linkedMapOf("live" to "Channels", "vod" to "Movies", "episode" to "Series", "radio" to "Radio")
-internal fun Int.includes(kind: String) = contentParts.keys.indexOf(kind).let { it >= 0 && this and (1 shl it) != 0 }
+private val partBits = contentParts.keys.withIndex().associate { it.value to (1 shl it.index) }
+internal fun Int.includes(kind: String) = this and (partBits[kind] ?: 0) != 0
 
 internal fun SQLiteDatabase.createLineup() {
     if (rawQuery("PRAGMA table_info(playlists)",null).use { rows ->

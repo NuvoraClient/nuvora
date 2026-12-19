@@ -674,6 +674,12 @@ The series page and in-player episode picker use the same progress bar as Home. 
 
 Passed 73 repository tests and 287 regular Android JVM tests with 15 conditional skips. Tests covered independent episode progress, clearing, reopen, scope isolation, the series card and the moving in-player bar. Android debug build and lint passed with five version warnings. The physical SHIELD had the player open, so the new hardware test and in-place update were deferred. No server deployment was performed.
 
+## Android · Offline playlist and guide refresh
+
+SQLite schema 20 stores feed fingerprints and counts in the publication transaction. Unchanged refreshes retain rows, changed guides reconcile listings in blocks and initial imports batch metadata and search updates. The first refresh of an existing installation seeds each fingerprint. Named playlists still publish atomically. A changed catalog still replaces membership, and provider conversion and network transfers still run.
+
+Passed 73 repository tests, 292 regular Android JVM tests and five HTTPS tests. Fifteen conditional tests were skipped in the regular run. Android debug build and lint passed with five version warnings. Verified rollback, duplicate listings, search, manual mapping changes, changed content types, group choices, progress and favorites. The Android 11 SHIELD passed standalone `guide-refresh` and `catalog` with active playback, cancellation and synthetic feeds. See [measurements](docs/performance.md#offline-playlist-and-xmltv-refresh). A separate disposable hardware benchmark exercised a large authorized provider feed before the final metadata batching change. The installed debug APK checksum matched the build. Large changed catalogs, low-storage behavior and phone and tablet timings still need hardware coverage.
+
 ## Resume here
 
 [Goal 11](docs/goals.md#goal-11--discovery-and-interface) has implementation and fixture coverage with live verification outstanding. [Goal 12 · Synchronization and backups](docs/goals.md#goal-12--synchronization-and-backups) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.

@@ -25,7 +25,7 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 internal class LocalLibrary(
     private val context: Context,
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 19), LibrarySource {
+) : SQLiteOpenHelper(context, "standalone.db", null, 20), LibrarySource {
     init { setWriteAheadLoggingEnabled(true) }
     override val origin: String? = null
 
@@ -65,6 +65,7 @@ internal class LocalLibrary(
         addRecording(db)
         db.createLineup()
         db.createGroupOrder()
+        db.createFeedSnapshots()
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -86,6 +87,10 @@ internal class LocalLibrary(
         if (oldVersion < 17) addRecording(db)
         if (oldVersion < 18) db.createLineup()
         if (oldVersion < 19) db.createGroupOrder()
+        if (oldVersion < 20) {
+            db.createFeedSnapshots()
+            db.execSQL("DELETE FROM feed_snapshots")
+        }
     }
 
     private fun addRecording(db: SQLiteDatabase) {
@@ -277,6 +282,7 @@ internal class LocalLibrary(
         db.rawQuery("SELECT id FROM playlists WHERE quick=1", null).use {
             if (it.moveToFirst()) {
                 db.execSQL("UPDATE playlists SET revision=revision+1 WHERE quick=1")
+                db.invalidateGuide(it.getInt(0))
                 return it.getInt(0)
             }
         }
@@ -287,22 +293,6 @@ internal class LocalLibrary(
         }).toInt()
     }
 
-    // At most 50 × 14 parameters, under the SQLite limit even on older TVs.
-    private class BatchInsert(val db:SQLiteDatabase, val sql:String, val tuple:String) {
-        private val args=ArrayList<Any?>()
-        private var size=0
-        fun write(vararg values:Any?) {
-            args.addAll(values)
-            if(++size==50) flush()
-        }
-        fun flush() {
-            if(size==0) return
-            db.execSQL(sql+" VALUES "+List(size) { tuple }.joinToString(","),args.toTypedArray())
-            args.clear()
-            size=0
-        }
-    }
-
     private fun ingest(input: InputStream, target: Int?, report: (Int) -> Unit, checkActive: () -> Unit,
                        portal: Boolean = false, parts: Int = 15, append: Boolean = false, reused:()->Unit={}): ImportSummary {
         val db = writableDatabase
@@ -311,6 +301,13 @@ internal class LocalLibrary(
         val digest = MessageDigest.getInstance("SHA-256")
         val batch = mutableListOf<LocalEntry>()
         val groups=mutableSetOf<Pair<String,String>>()
+        // Bind each entry once. SQLite fans out the same metadata into media,
+        // playlist membership and group membership inside the transaction.
+        fun SQLiteDatabase.startBatch() = execSQL("""CREATE TEMP TABLE entries(
+            id INTEGER, fingerprint TEXT, address BLOB, title TEXT, kind TEXT, category TEXT,
+            provider TEXT, duration INTEGER, logo BLOB, days INTEGER, zone TEXT, series TEXT,
+            ordinal INTEGER, connections INTEGER, recordable INTEGER, code TEXT)""")
+        if (target != null) db.startBatch()
         var committed = 0
         fun flush() {
             if (batch.isEmpty()) return
@@ -318,10 +315,9 @@ internal class LocalLibrary(
                 val playlist = target ?: quick(this)
                 val previous = compileStatement("SELECT last_id FROM media_sequence").use { it.simpleQueryForLong() }
                 var lastId = previous
-                val addMedia=BatchInsert(this,"INSERT INTO media(id,fingerprint,address,title,category,provider,kind,duration)",
-                    "(?,?,?,?,?,?,?,?)")
-                val addLineup=BatchInsert(this,"INSERT OR REPLACE INTO lineup","(?,?,?,?,?)")
-                val addItem=BatchInsert(this,"INSERT OR REPLACE INTO playlist_items","(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)")
+                if (target == null) startBatch()
+                val entries = BatchInsert(this, "INSERT INTO entries", "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+                val updates = mutableListOf<Pair<Long, LocalEntry>>()
                 val addShow=BatchInsert(this,"INSERT OR REPLACE INTO playlist_shows","(?,?,?,?,?,?)")
                 val hashes=batch.map { Base64.encodeToString(digest.digest(it.url.toByteArray()),Base64.NO_WRAP) }
                 val known=HashMap<String,Long>()
@@ -340,7 +336,6 @@ internal class LocalLibrary(
                         continue
                     }
                     if (append && item.kind != "episode") throw InvalidPlaylist()
-                    val bytes = item.url.toByteArray()
                     val hash = hashes[index]
                     // A named import reconciles shared URLs once, after all batches.
                     // Quick imports commit each batch and still update media immediately.
@@ -350,28 +345,35 @@ internal class LocalLibrary(
                         if (lastId >= Int.MAX_VALUE) throw PlaylistTooLarge()
                         ++lastId
                     }
-                    if (append) execSQL("INSERT OR IGNORE INTO affected VALUES(?)", arrayOf(id))
-                    if (existing == 0L) {
-                        known[hash]=id
-                        addMedia.write(id,hash,Envelope.encrypt(secret,bytes,hash.toByteArray(),cipher),
-                                item.title,item.group,item.provider,item.kind,item.duration)
-                    } else if(target==null) {
-                        addMedia.flush()
-                        execSQL("""UPDATE media SET visible=1,title=?,category=?,provider=?,kind=?,duration=? WHERE id=?""",
-                            arrayOf<Any?>(item.title,item.group,item.provider,item.kind,item.duration,id))
+                    val address = if (existing == 0L) {
+                        known[hash] = id
+                        Envelope.encrypt(secret, item.url.toByteArray(), hash.toByteArray(), cipher)
+                    } else {
+                        if (target == null) updates.add(id to item)
+                        null
                     }
                     val logo = item.logo?.let {
                         Envelope.encrypt(secret, it.toByteArray(), "logo:$playlist:$hash".toByteArray(),cipher)
                     }
-                    if (target != null) addLineup.write(playlist,id,item.kind,item.code,item.group)
-                    addItem.write(playlist, id, item.title, item.kind, item.group, item.provider,
-                            item.duration, logo, item.archiveDays, item.archiveZone,
-                            item.series?.let { Base64.encodeToString(digest.digest(it.toByteArray()), Base64.NO_WRAP) },
-                            item.ordinal, item.connections, if (item.recordable) 1 else 0)
+                    entries.write(id, if (address != null) hash else null, address, item.title, item.kind,
+                        item.group, item.provider, item.duration, logo, item.archiveDays, item.archiveZone,
+                        item.series?.let { Base64.encodeToString(digest.digest(it.toByteArray()), Base64.NO_WRAP) },
+                        item.ordinal, item.connections, if (item.recordable) 1 else 0, item.code)
                 }
-                addMedia.flush()
-                addLineup.flush()
-                addItem.flush()
+                entries.flush()
+                if (lastId != previous) execSQL("""INSERT INTO media(id,fingerprint,address,title,category,provider,kind,duration)
+                    SELECT id,fingerprint,address,title,category,provider,kind,duration FROM entries WHERE address IS NOT NULL""")
+                if (append) execSQL("INSERT OR IGNORE INTO affected SELECT id FROM entries")
+                if (target != null) execSQL("""INSERT OR REPLACE INTO lineup
+                    SELECT ?,id,kind,code,category FROM entries ORDER BY rowid""", arrayOf(playlist))
+                for ((id,item) in updates) {
+                    execSQL("UPDATE media SET visible=1,title=?,category=?,provider=?,kind=?,duration=? WHERE id=?",
+                        arrayOf<Any?>(item.title,item.group,item.provider,item.kind,item.duration,id))
+                }
+                execSQL("""INSERT OR REPLACE INTO playlist_items
+                    SELECT ?,id,title,kind,category,provider,duration,logo,days,zone,series,ordinal,connections,recordable,1
+                    FROM entries ORDER BY rowid""", arrayOf(playlist))
+                execSQL(if (target == null) "DROP TABLE entries" else "DELETE FROM entries")
                 addShow.flush()
                 if (lastId != previous) execSQL("UPDATE media_sequence SET last_id=?", arrayOf(lastId))
                 checkActive()
@@ -385,6 +387,7 @@ internal class LocalLibrary(
             if (batch.size == 250) flush()
         }
         flush()
+        if (target != null) db.execSQL("DROP TABLE entries")
         if (committed == 0) throw InvalidPlaylist()
         return ImportSummary(committed,result.skipped)
     }
@@ -482,16 +485,18 @@ internal class LocalLibrary(
         }
     }
 
-    private fun SQLiteDatabase.beginEdit(previous: Playlist?) {
+    private fun SQLiteDatabase.editPlaylist(previous: Playlist, values: ContentValues = ContentValues()) {
+        values.put("revision", previous.revision + 1)
+        values.put("quick", 0)
+        val changed = update("playlists", values, "id=? AND revision=?",
+            arrayOf(previous.id.toString(), previous.revision.toString()))
+        if (changed != 1) throw ServerError(409)
+    }
+
+    private fun SQLiteDatabase.trackItems(previous: Playlist?) {
         execSQL("CREATE TEMP TABLE affected(media INTEGER PRIMARY KEY)")
-        if (previous != null) {
-            val changed = update("playlists", ContentValues().apply {
-                put("revision", previous.revision + 1)
-                put("quick", 0)
-            }, "id=? AND revision=?", arrayOf(previous.id.toString(), previous.revision.toString()))
-            if (changed != 1) throw ServerError(409)
-            execSQL("INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=?", arrayOf(previous.id))
-        }
+        if (previous != null) execSQL("INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=?",
+            arrayOf(previous.id))
     }
 
     private fun SQLiteDatabase.reconcile() {
@@ -545,7 +550,8 @@ internal class LocalLibrary(
                 clearLastPlaylist()
                 return@transaction
             }
-            beginEdit(previous)
+            editPlaylist(previous)
+            trackItems(previous)
             if (name == null) {
                 execSQL("DELETE FROM playlist_items WHERE playlist=?", arrayOf(previous.id))
                 execSQL("DELETE FROM programmes WHERE playlist=?", arrayOf(previous.id))
@@ -566,31 +572,56 @@ internal class LocalLibrary(
             requireNotNull(previous)
             if (playlists().none { it.id==previous.id && it.revision==previous.revision && it.enabled }) throw ServerError(409)
             execSQL("CREATE TEMP TABLE affected(media INTEGER PRIMARY KEY)")
-        } else beginEdit(previous)
-        val handle = if (target.append) requireNotNull(previous).handle else UUID.randomUUID().toString()
+            val result = replaceItems(target, previous.id, input, report, checkActive)
+            return@transaction Published(previous.handle, result)
+        }
+        val handle = UUID.randomUUID().toString()
         val id = if (previous == null) {
             insertOrThrow("playlists", null, ContentValues().apply {
                 put("name", target.name)
                 put("handle", handle)
+                put("parts", target.parts)
             }).toInt()
-        } else if (target.append) previous.id else {
-            execSQL("DELETE FROM group_order WHERE playlist=?",arrayOf(previous.id))
-            execSQL("DELETE FROM lineup WHERE playlist=?",arrayOf(previous.id))
-            execSQL("DELETE FROM playlist_shows WHERE playlist=?",arrayOf(previous.id))
-            execSQL("DELETE FROM playlist_items WHERE playlist=?", arrayOf(previous.id))
-            execSQL("UPDATE playlists SET handle=? WHERE id=?", arrayOf<Any>(handle, previous.id))
+        } else {
+            editPlaylist(previous, ContentValues().apply {
+                put("handle", handle)
+                put("parts", target.parts)
+            })
             previous.id
         }
-        // Each batch joins this outer transaction. A late read or parse failure rolls back the replacement.
-        execSQL("UPDATE playlists SET parts=? WHERE id=?",arrayOf(target.parts,id))
+        val result = refreshFeed(context.cacheDir, id, "playlist", "${target.parts}:${target.portal}",
+            input, checkActive, matched = {
+                if (target.automatic && it.skipped != 0) throw InvalidPlaylist()
+                report(it.processed)
+            }) { stream ->
+            trackItems(previous)
+            if (previous != null) {
+                execSQL("DELETE FROM group_order WHERE playlist=?",arrayOf(id))
+                execSQL("DELETE FROM lineup WHERE playlist=?",arrayOf(id))
+                execSQL("DELETE FROM playlist_shows WHERE playlist=?",arrayOf(id))
+                execSQL("DELETE FROM playlist_items WHERE playlist=?", arrayOf(id))
+                invalidateGuide(id)
+            }
+            replaceItems(target, id, stream, report, checkActive)
+        }
+        Published(handle, result)
+    }
+
+    private fun SQLiteDatabase.replaceItems(target: PlaylistTarget, id: Int, input: InputStream,
+                                            report: (Int) -> Unit, checkActive: () -> Unit): ImportSummary {
+        val previous = target.previous
+        val index = suspendIndex("index_title")
+        val last = android.database.DatabaseUtils.longForQuery(this,"SELECT last_id FROM media_sequence",null)
         var shared=false
         val result = ingest(input, id, report, checkActive, target.portal,target.parts,target.append) { shared=true }
         if (target.automatic && result.skipped != 0) throw InvalidPlaylist()
+        execSQL("INSERT INTO titles(docid,title,category) SELECT id,title,category FROM media WHERE id>?", arrayOf(last))
+        execSQL(index)
         // A new list of unique addresses already has the correct metadata and visibility.
         if(previous==null && !shared) {
             execSQL("DROP TABLE affected")
             checkActive()
-            return@transaction Published(handle,result)
+            return result
         }
         applyLineup(id,onlyAffected=target.append)
         if(!target.append) execSQL("""DELETE FROM guide_settings WHERE playlist=? AND NOT EXISTS(
@@ -599,7 +630,7 @@ internal class LocalLibrary(
         if(!target.append) execSQL("INSERT OR IGNORE INTO affected SELECT media FROM playlist_items WHERE playlist=?", arrayOf(id))
         reconcile()
         checkActive()
-        Published(handle, result)
+        return result
     }
 
     internal fun hasGuide(id:Int)=readableDatabase.rawQuery("SELECT 1 FROM programmes WHERE playlist=? LIMIT 1",
@@ -611,36 +642,30 @@ internal class LocalLibrary(
         val updated = update("playlists", ContentValues().apply { put("revision", row.revision + 1) },
             "id=? AND revision=?", arrayOf(id, row.revision.toString()))
         if (updated != 1) throw ServerError(409)
-        delete("programmes", "playlist=?", arrayOf(id))
-        val aliases=if(automatic) GuideAliases(this,row.id) else null
-        var saved = 0
-        val total = compileStatement("""INSERT OR IGNORE INTO programmes
-            SELECT ?1,?2,?3,?4,?5,?6 WHERE ?7 OR EXISTS(SELECT 1 FROM playlist_items
-                WHERE playlist=?1 AND provider=?2 AND kind='live') OR EXISTS(
-                SELECT 1 FROM guide_settings WHERE playlist=?1 AND channel=?2)""").use { insert ->
-            insert.bindLong(1, row.id.toLong())
-            insert.bindLong(7, if (keepUnmatched) 1L else 0L)
-            readGuide(input, checkActive, report, automatic=automatic,
-                displayName={ channel,name -> aliases?.register(channel,name) }) { raw, show, artwork ->
-                val channel=aliases?.resolve(raw) ?: raw
-                insert.bindString(2, channel)
-                insert.bindLong(3, show.start)
-                insert.bindLong(4, show.stop)
-                insert.bindString(5, show.title)
-                insert.bindString(6, show.description)
-                if (insert.executeUpdateDelete() > 0) {
-                    saved++
-                    if (artwork != null) {
-                        val binding = artworkBinding(row.id, channel, show.start)
-                        val link = Envelope.encrypt(key, artwork.toByteArray(), binding)
-                        execSQL("INSERT INTO programme_artwork VALUES(?,?,?,?)", arrayOf(row.id, channel, show.start, link))
-                    }
-                }
-            }
+        refreshFeed(context.cacheDir, row.id, "guide", "$keepUnmatched:$automatic", input, checkActive,
+            matched = { report(it.processed + it.skipped) }) { stream ->
+            replaceGuide(row, stream, report, checkActive, keepUnmatched, automatic)
         }
+    }
+
+    private fun SQLiteDatabase.replaceGuide(row: Playlist, input: InputStream, report: (Int) -> Unit,
+        checkActive: () -> Unit, keepUnmatched: Boolean, automatic: Boolean): ImportSummary {
+        val aliases = if (automatic) GuideAliases(this,row.id) else null
+        val batch = GuideBatch(this, row.id, keepUnmatched)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        val total = readGuide(input, checkActive, report, automatic=automatic,
+            displayName={ channel,name -> aliases?.register(channel,name) }) { raw, show, artwork ->
+            val channel = aliases?.resolve(raw) ?: raw
+            val link = artwork?.let {
+                Envelope.encrypt(key, it.toByteArray(), artworkBinding(row.id, channel, show.start), cipher)
+            }
+            batch.add(channel, show, link)
+        }
+        checkActive()
+        val saved = batch.finish()
         if (saved == 0) throw InvalidGuide()
         checkActive()
-        ImportSummary(saved, total - saved)
+        return ImportSummary(saved, total - saved)
     }
 
     private fun artworkBinding(playlist: Int, channel: String, start: Long) =
@@ -714,6 +739,7 @@ internal class LocalLibrary(
                     WHERE i.playlist=playlists.id AND i.media=? AND i.kind='live')""",
                 arrayOf(playlist.toString(), revision.toString(), media.toString()))
             if (changed != 1) throw ServerError(409)
+            invalidateGuide(playlist)
             if (channel == null && minutes == 0) {
                 delete("guide_settings", "playlist=? AND media=?", arrayOf(playlist.toString(), media.toString()))
             } else {
@@ -1318,5 +1344,21 @@ internal class LocalLibrary(
             else delete("completed", "media=?", arrayOf(id.toString()))
         }
         return next
+    }
+}
+
+// At most 50 × 16 parameters, under the SQLite limit even on older TVs.
+internal class BatchInsert(val db:SQLiteDatabase, val sql:String, val tuple:String) {
+    private val args=ArrayList<Any?>()
+    private var size=0
+    fun write(vararg values:Any?) {
+        args.addAll(values)
+        if(++size==50) flush()
+    }
+    fun flush() {
+        if(size==0) return
+        db.execSQL(sql+" VALUES "+List(size) { tuple }.joinToString(","),args.toTypedArray())
+        args.clear()
+        size=0
     }
 }

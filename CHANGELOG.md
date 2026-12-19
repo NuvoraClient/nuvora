@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Android Offline mode skips rebuilding identical named playlists and TV guides after the first successful import. Changed guides retain matching listings. Playlist metadata and guide search indexing now use batch writes.
+
 - Android shows per-episode progress below thumbnails on series pages and in the player. Update Nuvora Server for saved progress on connected playlist episodes.
 
 - Added separate streaming addon tabs, in-memory catalog caching, Continue watching progress bars and a Home row that updates when you save a title.

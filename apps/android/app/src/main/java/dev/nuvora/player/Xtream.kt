@@ -39,7 +39,7 @@ private fun JsonReader.record(stationsOnly: Boolean = false): Map<String, String
                     result[nested] = nextString()
                 else skipValue()
             }
-            name in listOf("stream_icon","cover","movie_image") && peek() == JsonToken.STRING ->
+            (name == "stream_icon" || name == "cover" || name == "movie_image") && peek() == JsonToken.STRING ->
                 logoLink(nextString())?.let { result[name] = it }
             (name == "tv_archive" || name == "radio" || name == "is_radio") && peek() == JsonToken.BOOLEAN ->
                 result[name] = if (nextBoolean()) "1" else "0"

@@ -107,7 +107,7 @@ npm run test:tv -- guide-refresh connected
 | `radio` | Xtream radio selection, import, search, retry, AAC decoding, pause, resume and refresh | Both |
 | `catchup` | Xtream archive availability, replay, pause, resume and guide focus | Both |
 | `artwork` | XMLTV images, rejected redirects, focus and credential isolation | Both |
-| `guide-refresh` | Time local import and removal, toggle groups, refresh XMLTV, check stream details and mini guide selection, restore focus and reject a hidden station | Both |
+| `guide-refresh` | Time local import, unchanged refresh, XMLTV changes and removal, toggle groups, check stream details and mini guide selection, restore focus and reject a hidden station | Both |
 | `live` | Channel order, logos, switching, overlays, number entry and recent channels | Both |
 | `guide` | Portal, XMLTV, search, filters, channel edits and reminders | Standalone |
 | `xtream` | Browse, import, play and refresh a movie source | Standalone |

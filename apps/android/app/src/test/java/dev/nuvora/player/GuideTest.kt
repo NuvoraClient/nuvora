@@ -111,7 +111,7 @@ class GuideTest {
             db.writableDatabase.version = 12
         }
         library().use { db ->
-            assertEquals(19, db.readableDatabase.version)
+            assertEquals(20, db.readableDatabase.version)
             assertFalse(db.timeline(GuideRequest(now)).items.single().guide.first().hasArtwork)
             val row = db.playlists().single()
             db.importGuide(row, file.byteInputStream(), {}, {}, true)

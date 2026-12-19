@@ -24,7 +24,17 @@ private class GuideClock {
     private val utc = GregorianCalendar(TimeZone.getTimeZone("UTC")).apply { isLenient = false }
 
     fun parse(value: String?): Long? {
-        val fields = format.matchEntire(value?.trim() ?: return null)?.groupValues ?: return null
+        if (value == null || value.length > 32) return decode(value?.trim() ?: return null)
+        return recent[value] ?: decode(value.trim())?.also { recent[value] = it }
+    }
+
+    // Adjacent shows share boundaries and many stations use the same time slots.
+    private val recent = object : LinkedHashMap<String, Long>(4096, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?) = size > 4096
+    }
+
+    private fun decode(value: String): Long? {
+        val fields = format.matchEntire(value)?.groupValues ?: return null
         val date = fields[1]
         val hours = fields[4].toIntOrNull() ?: 0
         val minutes = fields[5].toIntOrNull() ?: 0

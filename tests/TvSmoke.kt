@@ -2114,6 +2114,29 @@ class TvSmoke : Instrumentation() {
             val start = SystemClock.elapsedRealtime()
             writer.publish(PlaylistTarget("Bulk"), file.byteInputStream(), {}, {})
             results.appendLine("1,000 channels imported in ${SystemClock.elapsedRealtime()-start} ms")
+            fun bulkRow() = writer.playlists().single { it.name=="Bulk" }
+            val previous = bulkRow()
+            val refresh = SystemClock.elapsedRealtime()
+            check(writer.publish(PlaylistTarget("Bulk",previous),file.byteInputStream(),{},{}).result == ImportSummary(1000,0))
+            results.appendLine("1,000 unchanged channels refreshed in ${SystemClock.elapsedRealtime()-refresh} ms")
+            val guide = buildString {
+                append("<tv>")
+                for (id in 1..1000) for (hour in 10..19) {
+                    append("""<programme channel="id$id" start="20261201${hour}0000 +0000" stop="20261201${hour+1}0000 +0000">""")
+                    append("<title>Programme $id at $hour</title></programme>")
+                }
+                append("</tv>")
+            }
+            fun measureGuide(label: String, data: String) {
+                val row = bulkRow()
+                val bytes = data.byteInputStream()
+                val began = SystemClock.elapsedRealtime()
+                check(writer.importGuide(row,bytes,{}, {}) == ImportSummary(10000,0))
+                results.appendLine("10,000 listings $label in ${SystemClock.elapsedRealtime()-began} ms")
+            }
+            measureGuide("imported",guide)
+            measureGuide("unchanged",guide)
+            measureGuide("one new title",guide.replace("Programme 1000 at 19","New title"))
             ui { model.playlists() }
             await("bulk playlist available") { (model.screen.value as? Screen.Playlists)?.rows?.any { it.name=="Bulk" }==true }
             val bulk = (model.screen.value as Screen.Playlists).rows.single { it.name=="Bulk" }

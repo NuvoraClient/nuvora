@@ -114,4 +114,17 @@ An initial recommendation query repeatedly scored the whole catalog. The run was
 
 With `NUVORA_LOCAL_BENCH=1`, run `./gradlew :app:testDebugUnitTest --tests '*LocalLibraryTest.namedImportPublishesUniqueChannelsWithoutRebuildingUnrelatedGroups'` from `apps/android`. The development host took 4,429 ms to publish 100,000 unique synthetic live streams in 100 groups using Robolectric. The measurement includes generation, parsing, encryption and SQLite publication. It excludes network transfers, guide data, artwork, overlap with existing sources and physical TV storage costs.
 
+After batching shared metadata and search updates, the same 100,000-channel host fixture took 2,982 ms in one run. This synthetic input has no encrypted artwork. Provider network time and the cost of converting Xtream responses to M3U remain separate.
+
 The isolated `guide-refresh` test also measures a named import on the Android 11 SHIELD. With 1,000 in-memory M3U entries across 70 groups, batched writes took 699–728 ms in three runs. An earlier build with individual prepared writes took 1,174 ms. The final group-edit run removed this sole playlist in 51 ms. These measurements cover the local database transaction and exclude downloads, logos and guide parsing. Removing one of several overlapping sources also reconciles shared URLs.
+
+### Offline playlist and XMLTV refresh
+
+Run `npm run test:tv -- guide-refresh standalone` on an idle authorized TV. The fixture measures local publication with synthetic inputs. It also checks group edits, guide navigation and active playback during updates. One Android 11 SHIELD run with schema 20 produced these times.
+
+| Input | First import | Identical refresh | One changed title |
+| --- | ---: | ---: | ---: |
+| 1,000 channels in 70 groups | 609 ms | 7 ms | — |
+| 10,000 listings across 1,000 channels | 846 ms | 24 ms | 608 ms |
+
+Changing only the last title exercises replay after a matching prefix. Deleting the sole playlist together with its 10,000 listings took 196 ms. Earlier removal timings above excluded the guide. These samples exclude downloads, provider conversion and image fetching. The first refresh of an existing installation must populate the fingerprints. Changed named playlists still reconcile full membership. Measure real provider latency separately.
