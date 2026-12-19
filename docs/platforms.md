@@ -100,7 +100,7 @@ npm run test:tv -- guide-refresh connected
 | `servers` | Jellyfin, Plex and Emby library access, direct MP4, HLS, resume and revocation with fixtures | Both |
 | `recording` | Live pause, rewind, instant capture, guide scheduling, restart and recorded playback | Both |
 | `output` | Startup, mode changes, hardware codecs, fallback and audio routing | Both |
-| `live-focus` | Initial card focus, uninterrupted playback for ten seconds after a simulated Recent channels write failure, then quiet D-pad switching | Offline |
+| `live-focus` | Direct guide-to-player and channel transitions, initial card focus, uninterrupted playback for ten seconds after a simulated Recent channels write failure, then quiet D-pad switching | Offline |
 | `advanced` | HLS recovery, two players, slot limits, playlist selection and D-pad tuning, audio and fallback | Both |
 | `series` | Episode order, autoplay, watched status, chapter skips and resume | Both |
 | `controls` | Timing, picture, chapter jumps, diagnostics, restart and reset | Both |
@@ -179,7 +179,7 @@ The numeric tuning check assigns 42 to a test station in each library. It opens 
 
 The Shield suite opens **Guide** in both modes, checks a current and upcoming programme, and moves to a station without listings. It checks that playback advances on the same player and Back restores button focus. It then injects the Guide key into the app and selects a station with the D-pad. Check physical remote mapping separately. On a phone or tablet, scroll a long mini guide, page in both directions and close it during a slow lookup. Verify that tapping the playing station returns to the same stream.
 
-In the guide refresh check, open a channel and verify **Pause** has focus and **Up** moves to the card actions. Check the playlist and group above the channel name. Dismiss the card and verify **Up** changes the channel while keeping the card closed.
+In the guide refresh check, open a channel. Verify the guide goes directly to the player without an opening message or an intermediate page. Verify **Pause** has focus and **Up** moves to the card actions. Check the playlist and group above the channel name. Dismiss the card and verify **Up** changes the channel while keeping the card closed.
 
 The live switching check plays two synthetic HLS channels in their saved order. It sends channel up, down and last key events to the app window, checks decoded frames after each change and opens a missing stream. The D-pad must recover to the previous channel. Back must focus that channel in the playlist guide. Connected playback runs with a one-player limit. Separately test physical remote key mapping, touch controls, a held channel key and changing a channel while a provider is buffering.
 

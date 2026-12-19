@@ -2441,9 +2441,32 @@ class TvSmoke : Instrumentation() {
         val first = (model.screen.value as Screen.Timeline).page.items.first()
         db.writableDatabase.execSQL("""CREATE TRIGGER fail_visit BEFORE INSERT ON live_history
             WHEN new.media=${first.id} BEGIN SELECT RAISE(ABORT, 'fixture history failure'); END""")
+        // Inspect even a screen that is replaced before the next frame is drawn.
+        val transitions = mutableListOf<String>()
+        val container = ui {
+            val content = activity.findViewById<ViewGroup>(android.R.id.content)
+            (content.getChildAt(0) as ViewGroup).apply {
+                setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+                    override fun onChildViewRemoved(parent: View, child: View) = Unit
+                    override fun onChildViewAdded(parent: View, child: View) {
+                        val views = (child as? ViewGroup)?.descendants ?: emptySequence()
+                        transitions.add(when {
+                            views.any { it is TextView && it.visibility == View.VISIBLE &&
+                                it.text == activity.getString(R.string.loading) } -> "Opening stream"
+                            views.any { it is PlayerView } -> "player"
+                            else -> "intermediate screen"
+                        })
+                    }
+                })
+            }
+        }
         try {
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("initial live card focus") { (activity.currentFocus as? Button)?.text == "Pause" }
+            ui {
+                results.appendLine("Guide to player: $transitions")
+                check(transitions == listOf("player"))
+            }
             key(KeyEvent.KEYCODE_DPAD_UP)
             await("Up focuses the actions on the same station") {
                 root.findViewWithTag<ViewGroup>("player-actions")?.hasFocus() == true &&
@@ -2463,6 +2486,11 @@ class TvSmoke : Instrumentation() {
                     activity.currentFocus is LiveSurface
             }
             frames("second channel renders")
+            ui {
+                container.setOnHierarchyChangeListener(null)
+                results.appendLine("Channel switch: $transitions")
+                check(transitions == listOf("player", "player"))
+            }
             check(db.home().liveHistory.first().title == "Station 2")
             key(KeyEvent.KEYCODE_BACK)
             await("returned to guide") { activity.currentFocus is GuideGrid }

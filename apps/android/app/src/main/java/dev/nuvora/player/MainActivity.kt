@@ -277,13 +277,15 @@ class MainActivity : ComponentActivity() {
         stopped = savedInstanceState != null
         var touching = false
         root = object : FrameLayout(this) {
+            private val tuning get() = model.screen.value.let { it is Screen.Tuning && it.error == null }
+
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
                 touching = event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL
-                return super.dispatchTouchEvent(event)
+                return tuning || super.dispatchTouchEvent(event)
             }
 
             override fun dispatchKeyEvent(event: KeyEvent) =
-                handleChannelKey(event) || super.dispatchKeyEvent(event)
+                handleChannelKey(event) || (!tuning && super.dispatchKeyEvent(event))
         }
         root.setOnApplyWindowInsetsListener { view, insets ->
             val bars = WindowInsetsCompat.toWindowInsetsCompat(insets, view)
@@ -471,6 +473,16 @@ class MainActivity : ComponentActivity() {
     private var immersive=false
     private fun render(state: Screen) {
         broadcastTap=null
+        // Keep the guide in place until the player takes over. A channel switch
+        // still needs to release the previous decoder and detach its controls.
+        if (state is Screen.Tuning && state.error == null) {
+            screens.dismissDialog()
+            if (playback != null) {
+                release()
+                root.removeAllViews()
+            }
+            return
+        }
         immersive=state is Screen.Playing && state.title?.kind!="radio"
         WindowCompat.getInsetsController(window,root).apply {
             systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -480,8 +492,7 @@ class MainActivity : ComponentActivity() {
         release()
         screens.dismissDialog()
         root.removeAllViews()
-        if (isInPictureInPictureMode && state !is Screen.Playing &&
-            (state !is Screen.Tuning || state.error != null)) {
+        if (isInPictureInPictureMode && state !is Screen.Playing) {
             finish()
             return
         }
@@ -557,12 +568,14 @@ class MainActivity : ComponentActivity() {
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun player(state: Screen.Playing, design: Design): View = with(design) {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val status = text(getString(R.string.loading)).apply {
+        val broadcast=state.title?.kind in setOf("live","tv") && !state.timeshift && state.replay == null
+        val status = text(if (broadcast) "" else getString(R.string.loading)).apply {
+            if (broadcast) visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         val video = Playback(design, state, model) { message ->
-            status.visibility = if (message == null) View.GONE else View.VISIBLE
-            if (message != null) status.setText(message)
+            status.isVisible = message != null && !(broadcast && message == R.string.loading)
+            if (message != null && status.isVisible) status.setText(message)
         }
         playback = video
         if (video.view !is PlayerView) return@with column().apply {
@@ -603,7 +616,6 @@ class MainActivity : ComponentActivity() {
                 if (wide) 0 else MATCH, if (wide) MATCH else 0, weight))
         }
         dock(viewport, if (wide) 1.4f else .65f)
-        val broadcast=state.title?.kind in setOf("live","tv") && !state.timeshift
         val player = FrameLayout(context).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
             addView(area,MATCH,MATCH)

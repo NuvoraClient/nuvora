@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The live TV info card shows the playlist and group. On Android TV, the card opens with **Pause** focused. Channel loading, shortcuts and the auto-hide timer work as before.
+- The live TV info card shows the playlist and group. On Android TV, the card opens with **Pause** focused. Opening or switching channels skips the loading page and startup message.
 - A failed save to Recent channels in Offline mode no longer interrupts live playback.
 
 - **Choose backup stream** can now browse other playlists, groups and favorites. A saved backup can take over from a different playlist if the primary channel fails.
