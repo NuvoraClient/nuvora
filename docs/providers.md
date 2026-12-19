@@ -1,5 +1,7 @@
 # Sources and Nuvora Addons
 
+See [managed provider routing](family.md#managed-connections) for shared and profile-only connections. The Android adapters below describe integrations configured directly on a device.
+
 ## Android debrid services
 
 [Link a personal account](../README.md#watch-debrid-cloud-files-on-android) to browse existing cloud files. The adapters use these provider contracts.

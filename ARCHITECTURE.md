@@ -2,6 +2,14 @@
 
 The permanent requirements live in [PROJECT_SPEC.md](PROJECT_SPEC.md). The first acceptance path is section 31. These decisions separate the working foundation from planned adapters.
 
+## Family profiles and provider routing · schemas 34 and 35
+
+These decisions supersede account and device preferences and the direct-only provider paths described in earlier milestones. See [Family setup](docs/family.md) for the coverage matrix.
+
+The account authenticates a person and owns sessions, login policy and device limits. A session can have one active profile. A profile grant is checked on selection and on scoped requests. The profile owns library, playlist, guide, preference and journal records. Many accounts can share it. A default profile shares a numeric ID with its original account for compatibility with the earlier Dashboard. Further profiles use the same sequence to avoid collisions. Membership comes exclusively from profile_access. Never infer access from equal identifiers.
+
+Server-managed connections have independent identities, encrypted endpoint data, revisioned policy and profile assignments. A profile-only connection has an owner. The provider index is published independently for each assignment. A full relay URL is a process-local capability for one upstream resource tied to a live playback reservation. The server validates destination addresses, pins DNS resolution, rewrites manifest references and checks reservation validity during transfers. Regular requests cannot supply a relay destination. Restarting the process invalidates relay capabilities. No reverse client network tunnel or video transcoder is included.
+
 ## Runtime and boundaries
 
 Use strict TypeScript for Nuvora Core, Nuvora Server and the React browser surfaces. A shared type system keeps parsing, validation and API changes testable together. The server handles metadata and control traffic. It never needs to decode video. This makes [Node 24 LTS](https://nodejs.org/en/about/previous-releases) and [Fastify](https://fastify.dev/docs/latest/Reference/LTS/) practical on the available toolchain. Benchmark parsing and database throughput before introducing Rust or a native bridge. Keep unbounded work off the UI thread.

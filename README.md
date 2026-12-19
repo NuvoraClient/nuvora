@@ -4,6 +4,10 @@ Your entertainment. Your universe.
 
 Nuvora is a cross-platform media application in early development. Read the [specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [current status](PROGRESS.md). See [contributing](CONTRIBUTING.md) and [security](SECURITY.md) before testing.
 
+## Family profiles and managed services
+
+See [Family setup](docs/family.md) for user grants, PINs, server connections, proxy coverage and the searchable Android settings page. Use **Dashboard → Profiles** for support and **Dashboard → Connections** to assign a provider. On Android use **Settings → Profiles** to switch, **Settings → Live TV → Playlists** for imports and **Settings → Sources → Server connections** for managed services.
+
 ## Local development
 
 Use Node.js 24.12 or newer within 24.x and npm. Run `npm ci`, then `npm run check` for Biome, strict type checking, builds and tests. Run `npm run bench` to stream 2.6 million synthetic M3U entries through the parser. Use `npm run bench:xtream -- --small` with the [Android toolchain](docs/platforms.md) to exercise both Android modes. See the [full catalog benchmark](docs/performance.md#android-xtream-catalogs) for PostgreSQL setup and dataset sizes.
@@ -18,7 +22,7 @@ See [Android session goals](docs/goals.md) for 14 numbered goals, copyable `/goa
 
 ### Standalone Android
 
-Choose **Offline mode** while signed out. Your settings and sources stay on this device without a Nuvora Server account. The online catalog, artwork and remote streams still require a network connection. To add your own sources, open **Settings → Playlists**. Use **Settings → Playlists → Import M3U** for the older quick import into **Imported files**. Select an authorized UTF-8 M3U or M3U8 channel list up to 512 MiB with absolute HTTPS media URLs.
+Choose **Offline mode** while signed out. Your settings and sources stay on this device without a Nuvora Server account. The online catalog, artwork and remote streams still require a network connection. To add your own sources, open **Settings → Live TV → Playlists**. Use **Settings → Live TV → Playlists → Import M3U** for the older quick import into **Imported files**. Select an authorized UTF-8 M3U or M3U8 channel list up to 512 MiB with absolute HTTPS media URLs.
 
 ### Discover on Android
 
@@ -28,7 +32,7 @@ Choose **Offline mode** while signed out. Your settings and sources stay on this
 
 Select **Watch** or an episode to check indexed versions, enabled streaming addons and linked cloud libraries. Use **All** or switch to a playlist, media server, debrid or folder tab. Each compatible streaming addon has its own tab. **Refresh** repeats the checks. Debrid searches files already in your linked cloud. Install a separate authorized streaming addon for additional direct HTTPS sources. You can play a match while the other checks continue. After 15 seconds, any outstanding checks show a timeout. Update Nuvora Server for connected playlist lookups and filtered guide groups. If no version matches, check the year or provider ID in **Settings → Playback sources**. Catalog listings and artwork do not grant playback rights.
 
-Use **Settings → Playback sources → Refresh** before searching newly added sources manually. Open a saved playlist in **Settings → Playlists** to manage its groups.
+Use **Settings → Playback sources → Refresh** before searching newly added sources manually. Open a saved playlist in **Settings → Live TV → Playlists** to manage its groups.
 
 - **Advanced search** combines up to 12 whole words with type, source, year, minimum resolution and sort order. Tap a filter or press Select to cycle through its options. Words can match the title, source label or cached title, credits and genres. Year and resolution use the indexed source information. Unknown values do not pass an explicit filter. The details page shows all matching versions, including alternatives outside the filters.
 - On a title, choose **Add to watchlist** or **Add to collection**. You can create, rename and delete collections from **Collections**. Deleting a collection keeps your videos. A saved title without a playable version stays on the list. Add the source back and refresh to restore the same match.
@@ -97,7 +101,7 @@ Select a saved connection to browse again or remove it from this device. Removin
 
 ### Manage playlists on Android
 
-From Home open **Settings → Playlists**. Choose **Add file** or **Add M3U URL**, enter a display name and select an authorized file or direct HTTPS playlist URL. Links that redirect require the final address. Android saves the refresh URL encrypted on this device. Connected imports upload the playlist contents, including media links, to the displayed server. Members need import permission.
+From Home open **Settings → Live TV → Playlists**. Choose **Add file** or **Add M3U URL**, enter a display name and select an authorized file or direct HTTPS playlist URL. Links that redirect require the final address. Android saves the refresh URL encrypted on this device. Connected imports upload the playlist contents, including media links, to the displayed server. Members need import permission.
 
 Choose **Channels**, **Movies**, **Series** and **Radio** before import. Unchecked types are skipped. A single named playlist holds all included groups. Open **Manage groups** and switch content type to choose which groups appear. Turning off a group hides those entries immediately, including from the guide. Turn it back on without refreshing. A stream shared with another enabled group remains accessible. **All groups** includes new groups after refresh. A custom selection keeps new groups off until you enable them.
 
@@ -153,7 +157,7 @@ Only the importing device can resolve these channels. In connected mode update N
 
 ### Add a TV guide
 
-Named M3U imports check the first usable HTTPS guide link in the `url-tvg`, `x-tvg-url` or `tvg-url` header. Xtream imports with channels try the provider’s XMLTV endpoint. Nuvora saves the playlist first and loads the guide in the background. Discovered feeds refresh every 12 hours and network errors retry after an hour. Opening Live TV in Offline mode can recover a missing guide from a linked playlist. No public guide service is queried. To override the feed, open **Settings → Playlists**, select a playlist with live channels and choose **Import TV guide**. Choose a UTF-8 XMLTV file (plain or gzip) or enter a direct HTTPS link. Connected libraries require server migration 14 and import permission.
+Named M3U imports check the first usable HTTPS guide link in the `url-tvg`, `x-tvg-url` or `tvg-url` header. Xtream imports with channels try the provider’s XMLTV endpoint. Nuvora saves the playlist first and loads the guide in the background. Discovered feeds refresh every 12 hours and network errors retry after an hour. Opening Live TV in Offline mode can recover a missing guide from a linked playlist. No public guide service is queried. To override the feed, open **Settings → Live TV → Playlists**, select a playlist with live channels and choose **Import TV guide**. Choose a UTF-8 XMLTV file (plain or gzip) or enter a direct HTTPS link. Connected libraries require server migration 14 and import permission.
 
 Open **Browse titles → Live TV** to see what’s on now and next. Select a channel for programme times and descriptions. By default, the XMLTV `channel` must match the playlist’s channel ID or a manual assignment exactly. For automatically discovered feeds, Offline mode can also match differences in ID capitalization and unique XMLTV display names. If no listings match, the existing schedule stays intact. Event channels can lack listings.
 
@@ -452,7 +456,7 @@ Run `npm run build` then `npm start` from the repository root. The default local
 
 For the deployment database integration test, set `NUVORA_TEST_DATABASE_URL` to an **empty disposable PostgreSQL database** and run `node tests/server.test.ts` once. The suite creates a schema and test accounts.
 
-Open the local address and create the administrator. Choose **Dashboard** to add a user. Sign in as that user, select **Import playlist** and choose an authorized M3U file. Select a channel or movie. The server stores VOD progress every five seconds and on pause. Sign in through another browser profile and select **Continue watching** to resume. Each account owns its imports.
+Open the local address and create the administrator. Choose **Dashboard** to add a user. Sign in as that user, select **Import playlist** and choose an authorized M3U file. Select a channel or movie. The server stores VOD progress every five seconds and on pause. Sign in through another browser profile and select **Continue watching** to resume. The selected profile owns its imports.
 
 Open **Dashboard → Overview** to check server resources, accounts, signed-in devices and library counts. Choose **Refresh** for a new reading. Devices include idle sessions. CPU and memory describe the server process. Local disk space refers to the filesystem holding `NUVORA_HOME`. A separate PostgreSQL server may use different storage.
 
@@ -496,15 +500,15 @@ Use [offline addon inspection](docs/providers.md) for manifest and catalog fixtu
 
 ## Appearance
 
-Open **Appearance** in the browser or select your account in Android. Choose Dark, Light or OLED for **My account** or **This device**. Choose **Use account theme** to clear a device choice. The account can follow its group or server default. Device choices survive sign-out on the same browser profile or Android installation when local storage is available.
+Open **Appearance** in the browser or **Settings → Appearance** on Android. Choose Dark, Light, OLED or inheritance for the active profile.
 
 Choose the default under **Dashboard → Server default theme**. Use **Groups** to create, edit or remove appearance groups and **Appearance group** to assign each member to at most one group. Removing a group preserves personal choices.
 
-**Theme policy** locks a theme across all devices. **User choice** releases the lock and restores saved choices. **Reset theme choices** removes the lock and all personal and device choices after confirmation. The member keeps their group.
+**Theme policy** locks a theme across all devices. **User choice** releases the lock and restores saved choices. **Reset theme choices** removes the lock and saved choices after confirmation. The member keeps their group.
 
 ### Apply a theme to multiple members
 
-In **Dashboard → Templates**, choose **New template**. Pick **Account preference** to set a personal theme or return to inheritance. Pick **Administrator lock** to enforce a theme or release a lock. Existing device choices stay saved.
+In **Dashboard → Templates**, choose **New template**. Pick **Account preference** to set a personal theme or return to inheritance. Pick **Administrator lock** to enforce a theme or release a lock.
 
 Choose **Apply**, search for members and select up to 100. **Select shown** adds the visible matches. Selections persist across searches. Review the full list and confirm. Each application is a one-time change. Editing or deleting a template leaves previous changes in place.
 
@@ -516,20 +520,20 @@ Open **Settings** from Home. Existing accounts keep their row and tab order. In 
 
 - **Appearance** selects a built-in theme. **Themes and styling** lets you preview colors and typography, save up to 12 named themes and adjust spacing, motion and badges under **Advanced options**. Choose **Background image** for a device-local wallpaper. Blur requires Android 12 or later.
 - **Home screen** controls the backdrop and featured row. Continue Watching stays first when enabled. Choose **Add row** for a catalog, saved list, addon, media server, playlist or guide feed. Open a row to rename, move, hide, duplicate or filter it. Up to 40 rows can be saved. Source selection supports up to 12 feeds of the chosen kind. Sorting applies to each combined page as it loads.
-- **Navigation** sets the startup page, sidebar position on wide screens and shortcuts, including groups and addon catalogs. Home, Search and Settings remain available. On a connected account, **Use an independent layout on this device** copies Home and navigation the first time. Switch back to the account layout at any time. Both versions remain saved. Apply pending edits before switching.
+- **Navigation** sets the startup page, sidebar position on wide screens and shortcuts, including groups and addon catalogs. Home, Search and Settings remain available. Connected devices use one layout per profile.
 - **Live TV and guide** controls programme cells, time scale, channel labels, artwork, starting group or station and switching behavior. The default opens the guide. Artwork previews use programme images. No extra stream is opened.
-- **Remote control** assigns taps and holds for Home, TV guide and each fullscreen player. D-pad shortcuts only apply in fullscreen playback with the controls hidden. Hold **Back for five seconds** in the app to clear this account’s mappings on this device. You can also reset a single screen in the editor.
+- **Remote control** assigns taps and holds for Home, TV guide and each fullscreen player. D-pad shortcuts only apply in fullscreen playback with the controls hidden. Hold **Back for five seconds** in the app to clear this profile’s mappings. You can also reset a single screen in the editor.
 
 In Dashboard open **Settings templates**. Choose the settings to include or copy saved values from a member. Save a template, review the recipients and apply once. You can also enforce or release locks, clear saved choices or set server or group defaults. Changes to a saved template take effect on the next application. Recipients need their own access to the referenced sources.
 
 ## Synchronization on Android
 
-Upgrade Nuvora Server through migration 33. In Settings open **Synchronization** to see last contact and pending edits or choose **Sync now**. Open **Home screen** or **Navigation** to edit your [layout](#customize-android). In Dashboard open **Synchronization** to review signed-in devices and lock playback choices per member. Offline mode has its own layout and settings.
+Upgrade Nuvora Server through migration 35. In Settings open **System → Synchronization** to see last contact and pending edits or choose **Sync now**. Open **Home screen** or **Navigation** to edit your [layout](#customize-android). In Dashboard open **Synchronization** to review signed-in devices and lock playback choices per member. Offline mode has its own layout and settings.
 
-On connected Android installations, the last accepted edit wins for each ordinary preference. Decoder, display, storage and channel format choices remain local. Managed playback still needs authorization. When the server is unreachable, the last signed-in Home and cached policies support preference edits. Pending changes resume on reconnect.
+On connected Android installations, the last accepted edit wins for each ordinary preference. Decoder, display and channel format choices follow the profile. File grants stay local. Managed playback still needs authorization. Cold starts require server access to confirm the profile grant and PIN requirements. Pending changes resume on reconnect.
 
-Saved titles and collections, catalog progress, episode indicators, provider order for matching installations and playlist refresh intervals follow the account. Resetting progress takes precedence over an older queued checkpoint. The server coordinates scheduled playlist and guide updates across connected devices. Allow WebSocket upgrades to `/api/sync/events` through the HTTPS proxy for prompt updates. Polling provides a fallback.
+Saved titles and collections, catalog progress, episode indicators, provider order for matching installations and playlist refresh intervals follow the profile. Resetting progress takes precedence over an older queued checkpoint. The server coordinates scheduled playlist and guide updates across connected devices. Allow WebSocket upgrades to `/api/sync/events` through the HTTPS proxy for prompt updates. Polling provides a fallback.
 
-Use **Settings → Synchronization → Provider transfer** to share [eligible credentials](docs/providers.md#android-provider-transfer) using a separate passphrase. Sign in again to media servers on each device.
+Use **Dashboard → Connections** to share credentials. Android integrations configured directly on a device remain separate.
 
-Use **Dashboard → Backups** for connected accounts or **Settings → Backups and restore** in Offline mode. Both can schedule daily encrypted copies with seven retained by default. See [backup and recovery](docs/backups.md) before choosing a storage location.
+Use **Dashboard → Backups** for connected accounts or **Settings → System → Backups and restore** in Offline mode. Both can schedule daily encrypted copies with seven retained by default. See [backup and recovery](docs/backups.md) before choosing a storage location.

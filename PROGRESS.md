@@ -794,9 +794,19 @@ Android now displays the same progress bar on movie posters, custom rows, Home f
 
 The debug build, 77 repository tests, 321 Android JVM tests and six separate Android HTTPS contracts passed. Sixteen conditional tests skipped. Lint reported five warnings and no errors. Checks covered movie completion, resets, library isolation, recycled TV cards, phone visibility settings and two-client sync. Reviewed the simulated phone detail view. Physical devices were not tested for this change.
 
+## 2026-12-19 · Family profiles and managed providers
+
+Schemas 34 and 35 add profiles, grants, selection, PINs, policy, encrypted connections and playback routing. Server media, history and sync state are profile-owned. Dashboard supports assignment, preference review, defaults, locks, connection management and password-confirmed reveal. Android adds Offline profiles, a connected picker, a searchable full-screen settings grid and managed sources. The browser library also requires a selected profile. See [family setup and provider coverage](docs/family.md).
+
+Verified on Node 24 with 80 passing tests in npm run check and the Chrome workflow. Browser checks include creating a protected profile, granting Watch, applying a setting, saving a connection and requiring reselection after reload. Synthetic private-network fixtures exercised Jellyfin episode indexing, full relay with authentication, addon selection, TMDB-style metadata, XMLTV, HLS, byte ranges, capacity, disabling and revocation. Direct approval, profile isolation, encrypted credential restore and exclusion from default backups are covered separately.
+
+Android debug build and lint succeeded with five warnings and zero errors. JVM ran 338 tests with 322 passing and 16 conditional skips. All six HTTPS fixture contracts passed separately. The isolated SHIELD sync phases passed Offline and connected switching, wrong and correct PINs, watch-only rights, independent profile settings and returning to the original profile. No regular APK installation. Full TV regression, physical phone and tablet checks, external PostgreSQL, live provider accounts and production proxy load remain unverified.
+
+Scope still open under section 29 includes complete parity for managed debrid providers and media-server features, fully device-direct IPTV indexing, managed artwork, provider-specific redirects, local-only Android sources and file-backed settings. Managed refresh uses each profile's own index. Verify memory, performance and connection limits with large authorized lists. Check remapping of saved stream preferences across server restores. Native device integrations are separate and have no automatic credential migration. The old Dashboard account controls remain shortcuts for the primary profile. Use Profiles for the full grant matrix.
+
 ## Resume here
 
-[Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.
+[Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Finish the family integration and coverage checks above before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 

@@ -2,6 +2,8 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
+Before Goal 14, verify [family profiles](docs/family.md) across Android, Server and Dashboard. Check cold-start PINs, grants, support privacy, settings enforcement, provider routing and revocation. Exercise each provider on authorized hardware and test backup recovery across servers. See [progress](PROGRESS.md#resume-here) for outstanding work.
+
 The Android redesign before Goal 12 spans phases 3–7. Check movie progress on posters and title pages, independent episode progress on series pages and in the player, separate addon tabs, redirected media, cached navigation, last-success refresh scheduling, held guide keys, playback speed and recovery from stalled live segments. Verify catalog artwork before adding sources, focus across scrolling lists, bounded playback checks, group filtering in provider order, background XMLTV recovery, reversible lineup selection and remote and touch playback controls in Offline mode and connected accounts. Also verify device-scoped resume cards, account identifier removal, episode and channel pickers, measured media speed, filtered guide totals, hourly refresh options and bulk playlist changes. See [verification status](PROGRESS.md#android-catalog-and-live-tv).
 
 | Phase                     | Acceptance gate                                                                                                                                                              |

@@ -2,6 +2,15 @@
 
 Run the built server from the repository root. Read the generated request schemas at `GET /api/openapi.json`. All routes below use the `/api` prefix. Include `X-Nuvora: 1` on writes and use the same origin. Send JSON unless importing a playlist or TV guide. Use native JSON types for numbers, booleans and null. Never log request bodies or cookies.
 
+## Profile scope
+
+- `GET /profiles` lists granted profiles. `POST /profiles/{id}/unlock` takes an optional string PIN and selects a profile. `POST /profiles/lock` ends its playback reservations. Inspect profileId, profileName, profileCount, canEdit and canImport on `GET /me`. Include `X-Nuvora-Profile` on scoped requests to reject stale operations.
+- Dashboard uses `GET` and `POST /admin/profiles`, `PUT /admin/profiles/{id}` and `PUT /admin/profiles/{id}/access`. Grant writes include revision, account, watch, settings and sources. `GET /admin/profiles/{id}/settings` returns allowlisted settings, defaults and locks. `PUT /admin/settings` accepts name, value, mode (value, default or lock) and optional profile or group. Null clears an override.
+- Use `/admin/connections` for administrator operations and `/connections` for scoped assignments. Create by POST, replace by PUT with revision, remove by DELETE with a revision query. POST to the ID followed by /test, /refresh or /reveal. Refresh and password-confirmed reveal require administrator access. PUT to /connections/{id}/enabled changes profile visibility.
+- The [provider coverage table](family.md) describes the playback paths. Addon selection uses POST /connections/{id}/streams then POST /connections/playback. Approved direct client access uses POST /connections/{id}/direct and /direct-playback. Metadata lookup uses GET /metadata/{imdb}. Treat returned selections, tokens and /relay/ URLs as private.
+
+## Sessions and administration
+
 - `GET /status` indicates whether to create the administrator. `POST /setup` accepts username, password and optional setup code once. Usernames are case insensitive. Passwords require 12–256 characters.
 - `POST /login` issues an access cookie and a rotating refresh cookie. `GET /me` reads current permissions. `POST /logout` revokes this session.
 - Administrators list and create regular users at `GET /users` and `POST /users`. `PUT /users/{id}` accepts both `disabled` and `canImport` booleans. Disabling an account revokes its sessions. The administrator-only `GET /audit` returns up to 50 administrative changes, newest first. Use `?before={id}` with the last event ID for an older page. Each entry includes `id`, `created`, `actor` (null for local recovery), subject `username`, display `target`, `description` and validated `action`. Unrecognized payloads return `unknown`.
@@ -89,7 +98,7 @@ Login, pairing and `GET /me` return the effective `theme`, `defaultTheme` and nu
 
 Send an optional `X-Nuvora-Installation` header on login or pairing redemption with a random 32-character lowercase hex value unique to this installation and server. Missing or malformed values limit the device choice to this session. Later requests use the session binding.
 
-- Send `{ "theme": "light" }` to `PUT /settings/appearance` for the account or `PUT /settings/device/appearance` for this device. Send null as the theme to inherit. A lock blocks both routes with 403.
+- Send `{ "theme": "light" }` to `PUT /settings/appearance` for the selected profile. Send null to inherit. A lock blocks edits with 403.
 - Administrators set the server default with `PUT /settings/defaults/appearance` and `{ "defaultTheme": "dark" }`.
 - Administrators list and create groups with `GET /groups` and `POST /groups`. Create or replace with `{ "name": "Family", "theme": "light" }`. Names are 1–48 characters and case-insensitively unique. `PUT /groups/{id}` replaces the group. `DELETE /groups/{id}` removes it and clears memberships.
 - Administrators use `PUT /users/{id}/group` with `groupId` or null to assign or remove membership. `PUT /users/{id}/appearance` accepts `lockedTheme` or null to set or release a lock. `DELETE /users/{id}/appearance` clears the lock and every account and device choice, retaining membership. Administrative changes are audited.
