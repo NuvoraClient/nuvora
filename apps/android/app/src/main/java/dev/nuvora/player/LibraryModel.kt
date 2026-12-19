@@ -39,7 +39,7 @@ sealed interface Screen {
     class Debrid internal constructor(internal var browser: DebridBrowser, val loading: Boolean = false) : Screen
     class Addons internal constructor(internal var browser: AddonBrowser, val loading: Boolean = false) : Screen
     class Servers internal constructor(internal var browser: ServerBrowser, val loading: Boolean = false) : Screen
-    data class Home(val member: Member, val shelves: Shelves, val origin: String?) : Screen
+    data class Home(val member: Member, val shelves: Shelves, val origin: String?,val layout:Int=0) : Screen
     data class Library(
         val member: Member, var page: Page, val filter: Filter, val pageNumber: Int, val origin: String?,
         val playlistName: String? = null, val pageStarts: MutableMap<Int, Int> = mutableMapOf(0 to filter.after)
@@ -169,6 +169,114 @@ class LibraryModel @JvmOverloads internal constructor(
         return connected.accountScope?.let(trackPreferences::read) ?: TrackDefaults()
     }
 
+    private val layouts=LayoutSettings(application)
+    private val syncWake=kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    private val events=SyncEvents { syncNow() }
+    private var syncing:Job?=null
+    private var disconnected=false
+    internal val syncStatus=MutableStateFlow("Connecting…")
+    internal fun syncNow() { syncWake.trySend(Unit) }
+    internal fun order(name:String)=layouts.order(client?.accountScope ?: "local",name)
+
+    internal fun saveLayout(name:String,order:List<String>) {
+        val scope=client?.accountScope ?: if(standalone)"local" else return
+        layouts.save(scope,name,order)
+        queuePreference(name,org.json.JSONArray(order))
+        val screen=state.value as? Screen.Home ?: return
+        state.value=screen.copy(layout=screen.layout+1)
+    }
+
+    private fun queuePreference(name:String,value:Any?) {
+        val api=client?.takeIf { it.supportsSync } ?: return
+        val scope=api.recordingScope ?: return
+        viewModelScope.launch {
+            withContext(io) { catalog.library(scope).journal.edit(name,value) }
+            syncNow()
+        }
+    }
+
+    internal fun saveTracks(scope:String,value:TrackDefaults) {
+        val previous=trackPreferences.read(scope).portable()
+        trackPreferences.save(scope,value)
+        for((name,v) in value.portable())if(previous[name]!=v)queuePreference(name,v)
+    }
+
+    internal fun synchronize(active:Boolean) {
+        syncing?.cancel()
+        events.connect(null)
+        if(!active)return
+        syncing=viewModelScope.launch {
+            var retry=1000L
+            while(true) {
+                val api=client
+                var wait=1000L
+                if(api!=null && api.supportsSync && api.recordingScope!=null) {
+                    try {
+                        val remote=withContext(Dispatchers.IO) { api.me() }
+                        if(client!==api)continue
+                        events.connect(api.session)
+                        val scope=requireNotNull(api.accountScope)
+                        val index=withContext(io) { catalog.library(requireNotNull(api.recordingScope)) }
+                        val journal=index.journal
+                        val changes=withContext(Dispatchers.IO) {
+                            if(!journal.state().has("epoch")) {
+                                index.discover.seed()
+                                for((field,value) in trackPreferences.raw(scope).portable()) journal.edit(field,value,true)
+                                for(name in listOf("rows","tabs"))journal.edit(name,org.json.JSONArray(layouts.order(scope,name)),true)
+                            }
+                            journal.exchange(api,index)
+                        }
+                        if(client!==api)continue
+                        val pending=withContext(io) {
+                            val locks=journal.state().getJSONObject("locks")
+                            trackPreferences.policy(scope,locks)
+                            val defaults=if("reset" in changes)trackPreferences.raw(scope).copy().overlay { TrackDefaults().portable()[it] }
+                                else trackPreferences.raw(scope)
+                            trackPreferences.saveRaw(scope,defaults.overlay { journal.get(it) })
+                            for(name in listOf("rows","tabs")) layouts.apply(scope,name,(locks.opt(name) ?: journal.get(name)) as? org.json.JSONArray)
+                            journal.count()
+                        }
+                        if(remote.canImport && changes.any { it.startsWith("refresh:") })withContext(Dispatchers.IO) {
+                            val rows=links(api,remote).list(api.playlists(),emptySet())
+                            for(row in refresh.decorate(scope,rows).filter { it.enabled }) {
+                                val hours=journal.get("refresh:"+row.id) as? org.json.JSONObject ?: continue
+                                if(row.linked)refresh.configure(scope,row,false,hours.getInt("playlist"))
+                                if(row.guideRefresh!=null)refresh.configure(scope,row,true,hours.getInt("guide"))
+                            }
+                        }
+                        val shelves=if(state.value is Screen.Home)withContext(Dispatchers.IO) { api.home() } else null
+                        if(client!==api)continue
+                        val visible=state.value
+                        if(visible is Screen.Home && shelves!=null) {
+                            withContext(io) { store.remember(api) }
+                            if(state.value===visible) {
+                                val redraw=changes.any { it=="tabs" || it=="rows" || it.startsWith("watch:") || it.startsWith("pick:") }
+                                state.value=visible.copy(member=remote,shelves=shelves,layout=visible.layout+if(redraw)1 else 0)
+                            }
+                        }
+                        disconnected=false
+                        retry=1000L
+                        syncStatus.value="Connected · $pending pending\nLast sync "+java.text.DateFormat.getTimeInstance().format(java.util.Date())
+                        wait=if(pending>0)100L else if(events.live)30000L else 5000L
+                    } catch(e:Exception) {
+                        if(e is CancellationException)throw e
+                        if(client!==api)continue
+                        if(e is ServerError && e.status==401 || e is SessionStorageError) {
+                            handle(e)
+                            continue
+                        }
+                        disconnected=true
+                        val count=runCatching { withContext(io) { catalog.library(requireNotNull(api.recordingScope)).journal.count() } }.getOrNull()
+                        syncStatus.value=(if(e is ServerError)"Sync failed" else "Offline")+" · ${count ?: 0} pending\nRetrying automatically"
+                        wait=retry
+                        retry=(retry*2).coerceAtMost(60000)
+                    }
+                } else if(api!=null && api.profile!=null)syncStatus.value="Update Nuvora Server to enable synchronization"
+                kotlinx.coroutines.withTimeoutOrNull(wait) { syncWake.receive() }
+            }
+        }
+    }
+
     private val io = Dispatchers.IO.limitedParallelism(1)
     private val state = MutableStateFlow<Screen>(Screen.Working)
     val screen = state.asStateFlow()
@@ -226,6 +334,9 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     private fun reset() {
+        events.connect(null)
+        disconnected=false
+        syncStatus.value="Connecting…"
         guideParent=null
         requestedEpisode=null
         cinemaRoute = CinemaRoute()
@@ -413,6 +524,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     override fun onCleared() {
+        synchronize(false)
         activeStream?.let(::releasePlayback)
         closeLocal()
         io.dispatch(EmptyCoroutineContext) { catalog.close() }
@@ -461,9 +573,18 @@ class LibraryModel @JvmOverloads internal constructor(
         val guide = timeline
         if (guide != null) return readGuidePage(api, guide)
         return withContext(io) {
-            val member = api.me()
-            if (home) Screen.Home(member, api.home(), api.origin)
-            else Screen.Library(member, api.library(request), request, number, api.origin, scope)
+            try {
+                val member = api.me()
+                if (home) Screen.Home(member, api.home(), api.origin).also {
+                    if(api is Connect && api.supportsSync) { store.remember(api);syncNow() }
+                } else Screen.Library(member, api.library(request), request, number, api.origin, scope)
+            } catch(e:java.io.IOException) {
+                if(!home || api !is Connect || e is ServerError || e is SessionStorageError)throw e
+                val cached=store.cached(api) ?: throw e
+                disconnected=true
+                syncNow()
+                cached
+            }
         }
     }
 
@@ -2395,6 +2516,7 @@ class LibraryModel @JvmOverloads internal constructor(
             runAction {
                 withContext(io) {
                     refresh.configure(scope, row, xml, 0)
+                    shareRefresh(scope,row.id)
                     shown.copy(rows = refresh.decorate(scope, shown.rows), focusId = row.id, result = null)
                 }
             }
@@ -2404,8 +2526,15 @@ class LibraryModel @JvmOverloads internal constructor(
             if (api.playlists().none { it.id == row.id && it.enabled && it.revision == row.revision &&
                     it.handle == row.handle }) throw ServerError(409)
             refresh.configure(scope, row, xml, hours)
+            shareRefresh(scope,row.id)
             null
         }
+    }
+
+    private fun shareRefresh(scope:String,id:Int) {
+        val plan=refresh.read("$scope:$id")
+        queuePreference("refresh:$id",org.json.JSONObject().put("playlist",plan?.playlist?.hours ?: 0)
+            .put("guide",plan?.guide?.hours ?: 0))
     }
 
     fun changePlaylist(row: Playlist, name: String?, enabled: Boolean) {
@@ -2559,7 +2688,14 @@ class LibraryModel @JvmOverloads internal constructor(
         update { it.save(item.id, Position(0.0, revision, !item.watched)) }
     }
 
-    fun theme(value: String?, device: Boolean) = update { it.setTheme(value, device) }
+    fun theme(value:String?,device:Boolean) {
+        val visible=state.value as? Screen.Home
+        if(visible!=null && !device && client?.supportsSync==true && !visible.member.managed) {
+            queuePreference("theme",value)
+            val m=visible.member
+            state.value=visible.copy(member=m.copy(preferredTheme=value,theme=m.deviceTheme ?: value ?: m.groupTheme ?: m.defaultTheme ?: "dark"))
+        } else update { it.setTheme(value,device) }
+    }
 
     private fun update(change: (LibrarySource) -> Unit) {
         val api = source ?: return
@@ -3267,7 +3403,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val selection=playing.catalogPlay ?: return
         val seconds = if (duration > 0) duration / 1000 else playing.title?.duration?.toLong() ?: 0L
         val item=ContinueItem(selection,milliseconds/1000,playing.title?.id ?: 0,seconds)
-        io.dispatch(EmptyCoroutineContext) { runCatching { catalog.library(scope).progress(item,watched) } }
+        io.dispatch(EmptyCoroutineContext) { runCatching { catalog.library(scope).progress(item,watched);syncNow() } }
     }
 
     fun checkpoint(milliseconds: Long, watched: Boolean = false, duration: Long = 0) {
@@ -3437,6 +3573,7 @@ class LibraryModel @JvmOverloads internal constructor(
                 if (visible is Screen.Folders) action?.cancel()
                 // The independent guide read shows the retry notice. Keep the last page navigable.
                 if (visible is Screen.Timeline && canRetryGuide(e)) return@launch
+                if (visible is Screen.Home && api.supportsSync && e is java.io.IOException && e !is ServerError && e !is SessionStorageError) return@launch
                 if (stream != null && e is ServerError && e.status == 404) {
                     releasePlayback(stream)
                     progress = null

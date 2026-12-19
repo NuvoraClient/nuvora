@@ -841,6 +841,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() {
+        model.synchronize(true)
         if (stopped) model.refreshDue()
         val retained = playback
         if (stopped && retained != null && audio != null) {
@@ -862,6 +863,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        model.synchronize(false)
         screens.dismissDialog()
         stopped = true
         val retained = playback

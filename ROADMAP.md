@@ -88,3 +88,7 @@ Android now navigates imported episodes, resumes across seasons and offers cance
 [Goal 10](docs/goals.md#goal-10--metadata-and-unified-library) covers matching, metadata and version selection in Phase 6. Both Android libraries now group movie and episode versions, preserve manual matches and offer automatic or manual playback. The [Shield and fixture checks](docs/platforms.md#android-unified-library-checks) passed. Live verification needs TMDB, TheTVDB, Fanart.tv and licensed IMDb access. Goal 11 covers discovery and richer details. Goal 12 covers synchronization.
 
 [Goal 11](docs/goals.md#goal-11--discovery-and-interface) covers discovery in Phases 3 and 6. Android now provides movie, show, season and episode pages, on-demand credits and trailers, TMDB charts, filtered search, personal recommendations, watchlists and collections in both libraries. The [Shield and fixture checks](docs/platforms.md#android-discovery-checks) passed. Live TMDB data, external trailer playback and physical touch devices remain open. Goal 12 covers synchronization and backups.
+
+## Goal 12 · Synchronization
+
+The first Phase 8 slice covers account changes, playback policy, layout order, catalog activity and durable Android retries. Track remaining provider, backup and hardware work in PROGRESS.md.

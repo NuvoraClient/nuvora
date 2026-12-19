@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import { connect } from "../packages/database/index.ts";
+import { createApp } from "../server/app.ts";
+import { token } from "../server/security.ts";
+
+test("two installations reconcile offline edits, duplicates, locks and deleted records", async (t) => {
+  const db = await connect();
+  const app = await createApp(db, { key: token() });
+  t.after(() => app.close());
+  async function api(
+    cookie: string,
+    path: string,
+    body?: object,
+    status = 200,
+    method: "POST" | "PUT" | "GET" = body ? "POST" : "GET",
+  ) {
+    const res = await app.inject({
+      method,
+      url: "/api/" + path,
+      headers: { cookie, "x-nuvora": "1" },
+      payload: body,
+    });
+    assert.equal(res.statusCode, status, path + " " + res.body.slice(0, 120));
+    return path === "login" ? "nuvora=" + res.cookies[0]?.value : res.body ? res.json() : null;
+  }
+  const owner = { username: "Owner", password: token() },
+    user = { username: "Viewer", password: token() };
+  await api("", "setup", owner, 201);
+  const admin = await api("", "login", owner);
+  const { id } = await api(admin, "users", user, 201);
+  const a = await api("", "login", user),
+    b = await api("", "login", user);
+  const first = await api(a, "sync/snapshot");
+  const { epoch } = first;
+  const write = (name: string, value: unknown, base = 0) => ({
+    name,
+    value,
+    base,
+    id: randomUUID(),
+  });
+  const push = (cookie: string, ...edits: object[]) => api(cookie, "sync/push", { epoch, edits });
+  const original = write("audio", "en");
+  await push(a, original, write("forward", 15));
+  const cursor = (await api(b, "sync/snapshot")).cursor;
+  await push(b, write("audio", "fr"), write("rewind", 30));
+  await push(a, original);
+  const delta = await api(a, "sync/changes?after=" + cursor + "&epoch=" + epoch);
+  assert.deepEqual(
+    delta.records.map((r: { name: string; value: unknown }) => [r.name, r.value]),
+    [
+      ["audio", "fr"],
+      ["rewind", 30],
+    ],
+  );
+  assert.equal((await api(admin, "sync/snapshot")).records.length, 0);
+  await api(admin, "users/" + id + "/appearance", { lockedTheme: "oled" }, 200, "PUT");
+  assert.equal((await push(a, write("theme", "light"))).results[0].status, "locked");
+  assert.equal((await api(b, "me")).theme, "oled");
+  const list = "collection:" + randomUUID();
+  await push(a, write(list, "Weekend"));
+  await push(a, write(list, null, (await api(a, "sync/snapshot")).cursor));
+  assert.equal((await push(b, write(list, "Stale"))).results[0].status, "stale");
+  await api(a, "sync/push", { epoch, edits: [write("admin", true)] }, 400);
+  await api(a, "sync/push", { epoch: randomUUID(), edits: [original] }, 409);
+  await api(a, "sync/devices", undefined, 403);
+  await api(a, "sync/changes?after=0&epoch=" + epoch);
+});

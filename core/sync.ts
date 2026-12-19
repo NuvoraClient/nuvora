@@ -1,0 +1,88 @@
+import { z } from "zod";
+import { themes } from "./settings.ts";
+
+const language = z.string().regex(/^(?:[a-z]{2,3})?$/);
+const order = (ids: string[]) =>
+  z
+    .array(z.enum(ids))
+    .length(ids.length)
+    .refine((rows) => new Set(rows).size === ids.length);
+const interval = z.literal([5, 10, 15, 20, 30, 60]);
+export const portable = {
+  theme: z.enum(themes),
+  audio: language,
+  subtitles: z.union([language, z.enum(["forced", "off"])]),
+  size: z.enum(["AUTO", "SMALL", "NORMAL", "LARGE", "LARGER", "LARGEST"]),
+  style: z.enum(["AUTO", "OUTLINE", "WHITE_ON_BLACK", "YELLOW_ON_BLACK", "BLACK_ON_WHITE"]),
+  rewind: interval,
+  forward: interval,
+  autoplay: z.literal([0, 5, 10, 15]),
+  buffer: z.enum(["AUTO", "QUICK", "STEADY"]),
+  rows: order(["list", "movies", "series", "newMovies", "newSeries"]),
+  tabs: order(["home", "movies", "series", "live"]),
+};
+const text = z.string().max(512);
+const card = z.strictObject({
+  kind: z.enum(["SHOW", "SEASON", "MOVIE", "EPISODE"]),
+  match: text,
+  title: text,
+  year: z.int().optional(),
+  season: z.int().optional(),
+  number: z.int().optional(),
+});
+const watch = z.strictObject({
+  id: text,
+  title: text,
+  year: z.int().optional(),
+  tmdb: z.int().optional(),
+  video: text.optional(),
+  season: z.int().optional(),
+  episode: z.int().optional(),
+  name: text.optional(),
+  tvdb: z.int().optional(),
+  seconds: z.int().nonnegative(),
+  duration: z.int().nonnegative(),
+  media: z.int().nonnegative(),
+  watched: z.boolean(),
+});
+const providers = z
+  .array(
+    z.strictObject({
+      id: z.string().uuid(),
+      type: z.enum(["addon", "cloud", "server", "folder", "metadata", "playlist"]),
+      label: z.string().max(128),
+      enabled: z.boolean(),
+      origin: z
+        .string()
+        .regex(/^https:\/\/[a-zA-Z0-9.-]+(:\d+)?$/)
+        .optional(),
+    }),
+  )
+  .max(500);
+export function validRecord(name: string, value: unknown) {
+  let rule: z.ZodType | undefined;
+  if (Object.hasOwn(portable, name)) rule = portable[name as keyof typeof portable];
+  if (/^collection:[a-f0-9-]{36}$/.test(name)) rule = z.string().trim().min(1).max(60);
+  if (/^pick:(watchlist|[a-f0-9-]{36}):[a-f0-9]{64}$/.test(name)) rule = card;
+  if (/^watch:[a-f0-9]{64}$/.test(name)) rule = watch;
+  if (/^refresh:[1-9]\d{0,8}$/.test(name))
+    rule = z.strictObject({ playlist: z.int().min(0).max(24), guide: z.int().min(0).max(24) });
+  if (name === "providers") rule = providers;
+  if (name === "vault") rule = z.string().regex(/^[A-Za-z0-9+/=]{64,262144}$/);
+  return !!rule && (value === null || rule.safeParse(value).success);
+}
+export const push = z.strictObject({
+  epoch: z.uuid(),
+  edits: z
+    .array(
+      z.strictObject({
+        id: z.uuid(),
+        name: z.string().max(160),
+        base: z.int().min(0),
+        value: z.json(),
+        seed: z.boolean().optional(),
+      }),
+    )
+    .min(1)
+    .max(50),
+});

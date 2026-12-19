@@ -26,8 +26,9 @@ internal class Version(val source: Origin, val owner: String, val ref: String, v
 }
 
 internal data class Edition(val version: Version, val count: Int)
-internal class UnifiedStore(context: Context, private val master: () -> SecretKey) :
-    SQLiteOpenHelper(context, "unified.db", null, 5) {
+internal class UnifiedStore(context: Context, databaseName:String, private val master: () -> SecretKey) :
+    SQLiteOpenHelper(context, databaseName, null, 6) {
+    constructor(context:Context,master:()->SecretKey):this(context,"unified.db",master)
     private fun feeds(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS episode_progress(
             scope TEXT, work TEXT, episode TEXT, data BLOB, PRIMARY KEY(scope, work, episode))""")
@@ -38,6 +39,7 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
     }
     override fun onCreate(db: SQLiteDatabase) {
         feeds(db)
+        createJournal(db)
         db.execSQL("CREATE TABLE keys(scope TEXT PRIMARY KEY, key BLOB)")
         db.execSQL("CREATE TABLE versions(scope TEXT, id TEXT, source TEXT, owner TEXT, work TEXT, quality INTEGER, data BLOB, PRIMARY KEY(scope,id))")
         db.execSQL("CREATE INDEX works ON versions(scope,work,quality DESC,id)")
@@ -52,6 +54,7 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         feeds(db)
+        createJournal(db)
         if (oldVersion < 4) {
             // Previous versions included a provider username or customer number in the label.
             db.rawQuery("SELECT scope,key FROM keys WHERE scope IN (SELECT scope FROM versions WHERE source='CLOUD')",null).use { keys ->
@@ -85,7 +88,17 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
         private fun seal(bytes: ByteArray, binding: String) = Envelope.encrypt(key, bytes, binding.toByteArray())
         private fun read(bytes: ByteArray, binding: String) = String(Envelope.decrypt(key, bytes, binding.toByteArray()))
 
+        val journal = SyncJournal(db,scope,key)
         val discover = DiscoverIndex(db, scope, key)
+        fun applySynced(name:String,value:Any?) {
+            if(name.startsWith("watch:") && value is JSONObject) {
+                val item=ContinueItem.decode(value)
+                if(name!="watch:"+syncHash(item.play.film.id))return
+                val old=continuing().firstOrNull { it.play.film.id==item.play.film.id }
+                val play=if(old!=null && old.play.episode?.id==item.play.episode?.id) old.play else item.play
+                progress(item.copy(play=play),value.optBoolean("watched"),true)
+            } else discover.applySynced(name,value)
+        }
 
         fun removeAccountLabels(indexed:Boolean) {
             db.rawQuery("SELECT id,data FROM versions WHERE scope=? AND source='CLOUD'",arrayOf(scope)).use { rows ->
@@ -223,7 +236,12 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
 
         // Home has one card per show. Keep compact episode fractions separately
         // so starting the next episode leaves the earlier cards intact.
-        fun progress(item: ContinueItem, watched: Boolean = false) = db.transaction {
+        fun progress(item: ContinueItem, watched: Boolean = false, remote:Boolean=false) = db.transaction {
+            if(!remote && scope!="local") {
+                val value=JSONObject(String(item.encode())).put("watched",watched)
+                for(field in listOf("poster","art","description","image"))value.remove(field)
+                journal.edit("watch:"+syncHash(item.play.film.id),value)
+            }
             val id=positionDigest(scope,item.play.film.id)
             item.play.episode?.let { episode ->
                 val key = positionDigest(id, episode.id)

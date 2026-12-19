@@ -110,7 +110,19 @@ internal class RefreshWorker(
             val plan = store.read(id) ?: return
             if (!plan.enabled || !plan.status(xml).due(now)) continue
             try {
-                update(api, plan, xml, now, checkActive)
+                if(api is Connect && api.supportsSync) {
+                    fun lease(action:String)=api.sync("lease",org.json.JSONObject().put("action",action)
+                        .put("playlist",plan.id).put("kind",if(xml)"guide" else "playlist").put("hours",plan.status(xml).hours))
+                    val claim=lease("claim")
+                    if(!claim.getBoolean("granted")) {
+                        val last=claim.optLong("updated")
+                        if(last>0)store.observed(plan,xml,last)
+                        continue
+                    }
+                    var done=false
+                    try { update(api,plan,xml,now,checkActive);done=true }
+                    finally { runCatching { lease(if(done)"done" else "release") } }
+                } else update(api, plan, xml, now, checkActive)
             } catch (_: Superseded) {
                 continue
             } catch (e: CancellationException) {

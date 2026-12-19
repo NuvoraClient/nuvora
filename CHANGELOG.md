@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Nuvora Connect now synchronizes Android playback defaults, row and tab order, saved titles and catalog resume cards. Dashboard administrators can enforce playback preferences and check device activity.
+
 - Android plays clear MPEG-DASH and lets viewers switch between available MPEG-TS, HLS and DASH streams. The player remembers each channel’s selection on the device.
 - The guide, mini guide and Multiview return to the selected group when reopened, including groups beyond the first page.
 

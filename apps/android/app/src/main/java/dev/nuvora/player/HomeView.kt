@@ -148,11 +148,15 @@ internal fun homeView(
             addView(settings)
         },0)
     }
-    val home = destination(R.string.home,R.drawable.ic_home) { pane.go("Home") }
+    val home = model.order("tabs").associateWith { tab ->
+        when(tab) {
+            "home" -> destination(R.string.home,R.drawable.ic_home) { pane.go("Home") }
+            "movies" -> destination(R.string.movies,R.drawable.ic_movie) { pane.go("Movies") }
+            "series" -> destination(R.string.series,R.drawable.ic_episode) { pane.go("Series") }
+            else -> destination(R.string.live_tv,R.drawable.ic_live) { model.openGuide() }
+        }
+    }.getValue("home")
     pane.homeId=home.id
-    destination(R.string.movies,R.drawable.ic_movie) { pane.go("Movies") }
-    destination(R.string.series,R.drawable.ic_episode) { pane.go("Series") }
-    destination(R.string.live_tv,R.drawable.ic_live) { model.openGuide() }
     if (side) rail.stack(settings,12)
     content.stack(pages,0)
     pages.stack(dashboard,0)

@@ -1,0 +1,297 @@
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { type WebSocket, WebSocketServer } from "ws";
+import { z } from "zod";
+import type { Account } from "../core/media.ts";
+import { portable, push, validRecord } from "../core/sync.ts";
+import type { Database, Query } from "../packages/database/index.ts";
+import { Failure } from "./failure.ts";
+import { digest } from "./security.ts";
+import { session } from "./sessions.ts";
+
+type Auth = (req: FastifyRequest, admin?: boolean) => Promise<Account>;
+type Head = { epoch: string; cursor: number };
+async function head(q: Query, owner: number) {
+  await q("INSERT INTO sync_state(owner) VALUES($1) ON CONFLICT DO NOTHING", [owner]);
+  const [row] = await q<Head>("SELECT epoch,cursor FROM sync_state WHERE owner=$1 FOR UPDATE", [
+    owner,
+  ]);
+  if (!row) throw new Failure(401, "Account unavailable");
+  return row;
+}
+async function policy(q: Query, owner: number) {
+  return Object.fromEntries(
+    (
+      await q<{ name: string; data: unknown }>("SELECT name,data FROM sync_policy WHERE owner=$1", [
+        owner,
+      ])
+    ).map((r) => [r.name, r.data]),
+  );
+}
+async function authorize(q: Query, owner: number, req: FastifyRequest) {
+  const [account] = await q<{ locked_theme: string | null; can_import: boolean; id: number }>(
+    `SELECT locked_theme,can_import,s.id FROM accounts a JOIN sessions s ON a.id=s.account WHERE a.id=$1 AND s.digest=$2 AND NOT disabled AND access_expires>now() AND expires>now() FOR UPDATE OF a,s`,
+    [owner, session(req)],
+  );
+  if (!account) throw new Failure(401, "Sign in to continue");
+  return account;
+}
+export function registerSync(app: FastifyInstance, db: Database, current: Auth, origin?: string) {
+  const sockets = new Map<WebSocket, { owner: number; access: string }>();
+  const ws = new WebSocketServer({ noServer: true, maxPayload: 256 });
+  app.server.on("upgrade", async (req, socket, buffer) => {
+    socket.on("error", () => socket.destroy());
+    const host = req.headers.host ?? "";
+    if (
+      req.url !== "/api/sync/events" ||
+      (origin ? new URL(origin).host !== host : !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) ||
+      (req.headers.origin && req.headers.origin !== (origin ?? "http://" + host))
+    )
+      return socket.destroy();
+    try {
+      const access = digest(app.parseCookie(req.headers.cookie ?? "").nuvora ?? "");
+      const [row] = await db.query<{ owner: number }>(
+        "SELECT account AS owner FROM sessions JOIN accounts ON accounts.id=account WHERE digest=$1 AND NOT disabled AND expires>now() AND access_expires>now()",
+        [access],
+      );
+      if (!row) return socket.destroy();
+      ws.handleUpgrade(req, socket, buffer, (client) => {
+        sockets.set(client, { ...row, access });
+        client.once("close", () => sockets.delete(client));
+        client.on("error", () => client.terminate());
+        client.send("sync");
+      });
+    } catch {
+      socket.destroy();
+    }
+  });
+  app.addHook("preClose", async () => {
+    for (const socket of sockets.keys()) socket.terminate();
+    ws.close();
+  });
+  async function signal(owner?: number) {
+    for (const [client, info] of sockets) {
+      if (owner !== undefined && info.owner !== owner) continue;
+      const [valid] = await db.query(
+        "SELECT 1 FROM sessions WHERE digest=$1 AND account=$2 AND expires>now() AND access_expires>now()",
+        [info.access, info.owner],
+      );
+      if (!valid) client.terminate();
+      else if (client.readyState === 1) client.send("sync");
+    }
+  }
+  // Only send invalidations. All content is pulled with fresh account and policy checks.
+  app.addHook("onResponse", async (req, res) => {
+    if (
+      !sockets.size ||
+      req.method === "GET" ||
+      res.statusCode >= 300 ||
+      /\/(playback|refresh|login|pairing|sync\/lease)(\/|$)/.test(req.url)
+    )
+      return;
+    const [actor] = await db.query<{ account: number }>(
+      "SELECT account FROM sessions WHERE digest=$1",
+      [session(req)],
+    );
+    const global =
+      /^\/api\/(users|groups|settings\/defaults|appearance-templates|addons|backups)/.test(req.url);
+    await signal(global ? undefined : actor?.account);
+  });
+  for (const route of ["snapshot", "changes"])
+    app.get("/api/sync/" + route, async (req) => {
+      const { id } = await current(req);
+      const options = z
+        .object({
+          after: z.coerce.number().int().nonnegative().default(0),
+          epoch: z.uuid().optional(),
+        })
+        .safeParse(req.query);
+      if (!options.success) throw new Failure(400, "Invalid synchronization cursor");
+      const { after, epoch } = options.data;
+      return db.transaction(async (q) => {
+        const account = await authorize(q, id, req);
+        const state = await head(q, id);
+        if ((route === "changes" && epoch !== state.epoch) || after > state.cursor)
+          throw new Failure(409, "Reload snapshot");
+        const records = await q<{ name: string; value: unknown; revision: number }>(
+          "SELECT name,data AS value,revision FROM sync_records WHERE owner=$1 AND revision>$2 ORDER BY revision LIMIT 51",
+          [id, after],
+        );
+        const more = records.length > 50;
+        if (more) records.pop();
+        await q("UPDATE sessions SET synced=now() WHERE id=$1", [account.id]);
+        return {
+          ...state,
+          cursor: more ? records.at(-1)?.revision : state.cursor,
+          records,
+          more,
+          locks: await policy(q, id),
+        };
+      });
+    });
+  app.post("/api/sync/push", { bodyLimit: 524288 }, async (req) => {
+    const { id } = await current(req);
+    const parsed = push.safeParse(req.body);
+    if (!parsed.success || parsed.data.edits.some((e) => !validRecord(e.name, e.value)))
+      throw new Failure(400, "Invalid sync edit");
+    const { epoch, edits } = parsed.data;
+    return db.transaction(async (q) => {
+      const account = await authorize(q, id, req);
+      const state = await head(q, id);
+      if (epoch !== state.epoch) throw new Failure(409, "Reload snapshot");
+      const locks = await policy(q, id);
+      const results = [];
+      for (const edit of edits) {
+        const { name, value, base } = edit;
+        const [seen] = await q<{ result: unknown }>(
+          "SELECT result FROM sync_receipts WHERE owner=$1 AND operation=$2",
+          [id, edit.id],
+        );
+        if (seen) {
+          results.push(seen.result);
+          continue;
+        }
+        const [old] = await q<{ revision: number; deleted: boolean }>(
+          "SELECT revision,data IS NULL AS deleted FROM sync_records WHERE owner=$1 AND name=$2",
+          [id, name],
+        );
+        let status = "ok",
+          revision = old?.revision ?? 0;
+        if (Object.hasOwn(locks, name) || (name === "theme" && account.locked_theme))
+          status = "locked";
+        else if (
+          name.startsWith("refresh:") &&
+          (!account.can_import ||
+            !(
+              await q("SELECT 1 FROM playlists WHERE id=$1 AND owner=$2", [
+                Number(name.slice(8)),
+                id,
+              ])
+            ).length)
+        )
+          status = "locked";
+        else if (
+          (old && edit.seed) ||
+          (old?.deleted && base !== revision) ||
+          ((name === "vault" ||
+            name.startsWith("watch:") ||
+            (value === null && name.startsWith("collection:"))) &&
+            base !== revision)
+        )
+          status = "stale";
+        else if (
+          name.startsWith("pick:") &&
+          !name.startsWith("pick:watchlist:") &&
+          value !== null &&
+          !(
+            await q("SELECT 1 FROM sync_records WHERE owner=$1 AND name=$2 AND data IS NOT NULL", [
+              id,
+              "collection:" + name.split(":")[1],
+            ])
+          ).length
+        )
+          status = "stale";
+        else {
+          if (name === "theme")
+            await q("UPDATE accounts SET preferred_theme=$1 WHERE id=$2", [value, id]);
+          revision = ++state.cursor;
+          await q(
+            `INSERT INTO sync_records(owner,name,revision,data) VALUES($1,$2,$3,$4)
+ ON CONFLICT(owner,name) DO UPDATE SET revision=excluded.revision,data=excluded.data`,
+            [id, name, revision, value === null ? null : JSON.stringify(value)],
+          );
+        }
+        const result = { id: edit.id, status, revision };
+        await q("INSERT INTO sync_receipts(owner,operation,result) VALUES($1,$2,$3)", [
+          id,
+          edit.id,
+          JSON.stringify(result),
+        ]);
+        results.push(result);
+      }
+      await q("UPDATE sync_state SET cursor=$1 WHERE owner=$2", [state.cursor, id]);
+      return { results };
+    });
+  });
+  app.post("/api/sync/lease", async (req) => {
+    const { id } = await current(req);
+    const parsed = z
+      .strictObject({
+        playlist: z.int().positive(),
+        kind: z.enum(["guide", "playlist"]),
+        action: z.enum(["claim", "done", "release"]),
+        hours: z.int().min(0).max(24),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) throw new Failure(400, "Invalid refresh request");
+    const { playlist, kind, action, hours } = parsed.data;
+    return db.transaction(async (q) => {
+      const account = await authorize(q, id, req);
+      if (
+        !account.can_import ||
+        !(await q("SELECT 1 FROM playlists WHERE id=$1 AND owner=$2 AND enabled", [playlist, id]))
+          .length
+      )
+        throw new Failure(403, "Playlist unavailable");
+      const args = [playlist, kind, account.id];
+      if (action !== "claim") {
+        await q(
+          "UPDATE refresh_leases SET expires=NULL, holder=NULL, updated=CASE WHEN $4 THEN now() ELSE updated END WHERE playlist=$1 AND kind=$2 AND holder=$3",
+          [...args, action === "done"],
+        );
+        return { granted: false };
+      }
+      const [granted] = await q(
+        `INSERT INTO refresh_leases(playlist,kind,holder,expires) VALUES($1,$2,$3,now()+interval '20 minutes')
+ ON CONFLICT(playlist,kind) DO UPDATE SET holder=$3,expires=excluded.expires
+ WHERE (refresh_leases.expires IS NULL OR refresh_leases.expires<=now()) AND
+ (refresh_leases.updated IS NULL OR refresh_leases.updated<=now()-$4::integer*interval '1 hour') RETURNING holder`,
+        [...args, hours],
+      );
+      const [last] = await q<{ updated: number | null }>(
+        "SELECT floor(extract(epoch from updated))::integer AS updated FROM refresh_leases WHERE playlist=$1 AND kind=$2",
+        [playlist, kind],
+      );
+      return { granted: !!granted, updated: last?.updated };
+    });
+  });
+
+  app.get("/api/sync/devices", async (req) => {
+    await current(req, true);
+    return db.query(
+      `SELECT s.id,a.username,s.device,s.name,s.synced FROM sessions s JOIN accounts a ON a.id=s.account WHERE expires>now() ORDER BY synced DESC NULLS LAST LIMIT 200`,
+    );
+  });
+  app.get("/api/users/:id/sync", async (req) => {
+    await current(req, true);
+    return { locks: await policy(db.query, Number((req.params as { id: string }).id)) };
+  });
+  app.put("/api/users/:id/sync", async (req) => {
+    const actor = await current(req, true);
+    const id = Number((req.params as { id: string }).id);
+    const data = z.strictObject({ name: z.string(), value: z.json() }).safeParse(req.body);
+    if (
+      !data.success ||
+      !Number.isSafeInteger(id) ||
+      !Object.hasOwn(portable, data.data.name) ||
+      data.data.name === "theme" ||
+      !validRecord(data.data.name, data.data.value)
+    )
+      throw new Failure(400, "Invalid policy");
+    const { name, value } = data.data;
+    return db.transaction(async (q) => {
+      if (!(await q("SELECT 1 FROM accounts WHERE id=$1 AND NOT admin FOR UPDATE", [id])).length)
+        throw new Failure(404, "User not found");
+      if (value === null) await q("DELETE FROM sync_policy WHERE owner=$1 AND name=$2", [id, name]);
+      else
+        await q(
+          "INSERT INTO sync_policy VALUES($1,$2,$3) ON CONFLICT(owner,name) DO UPDATE SET data=excluded.data",
+          [id, name, JSON.stringify(value)],
+        );
+      await q("INSERT INTO audit(actor,action,subject) VALUES($1,'sync_policy',$2)", [
+        actor.id,
+        id,
+      ]);
+      return { locks: await policy(q, id) };
+    });
+  });
+}

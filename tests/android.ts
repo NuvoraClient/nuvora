@@ -50,6 +50,8 @@ try {
   const cookie = async (user: typeof owner) =>
     `nuvora=${(await post("login", user)).cookies[0]?.value}`;
   const admin = await cookie(owner);
+  const syncUser = { username: "syncuser", password: token() };
+  await post("users", syncUser, admin);
   const viewer = (await post("users", member, admin)).json();
   const lock = (
     await post("appearance-templates", { name: "Night", mode: "lock", theme: "dark" }, admin)
@@ -261,6 +263,7 @@ try {
           NUVORA_FIXTURE_CERT: cert,
           NUVORA_FIXTURE_CODE: code,
           NUVORA_FIXTURE_PASSWORD: member.password,
+          NUVORA_SYNC_PASSWORD: syncUser.password,
         },
       },
     );

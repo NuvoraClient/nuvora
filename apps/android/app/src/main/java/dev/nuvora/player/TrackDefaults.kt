@@ -54,7 +54,13 @@ private val languageCodes by lazy { Locale.getISOLanguages().toSet() }
 internal class TrackPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("track-defaults", Context.MODE_PRIVATE)
 
-    fun read(scope: String): TrackDefaults {
+    fun locks(scope:String)=org.json.JSONObject(prefs.getString("locks:$scope",null) ?: "{}")
+    fun policy(scope:String,value:org.json.JSONObject)=prefs.edit { putString("locks:$scope",value.toString()) }
+    fun read(scope:String):TrackDefaults {
+        val policy=locks(scope)
+        return raw(scope).overlay { policy.opt(it) }
+    }
+    fun raw(scope: String): TrackDefaults {
         val audio = prefs.getString("audio:$scope", null)
         val text = prefs.getString("text:$scope", null)
         val size = prefs.getString("size:$scope", null)
@@ -88,7 +94,12 @@ internal class TrackPreferences(context: Context) {
             LiveBuffer.entries.find { it.name == prefs.getString("buffer:$scope", null) } ?: LiveBuffer.AUTO, output)
     }
 
-    fun save(scope: String, defaults: TrackDefaults) = prefs.edit {
+    fun save(scope:String,value:TrackDefaults) {
+        val locks=locks(scope)
+        val original=raw(scope).portable()
+        saveRaw(scope,value.overlay { if(locks.has(it))original[it] else null })
+    }
+    fun saveRaw(scope: String, defaults: TrackDefaults) = prefs.edit {
         putString("audio:$scope", defaults.audio.ifEmpty { null })
         putString("text:$scope", defaults.subtitles.ifEmpty { null })
         putString("size:$scope", defaults.appearance.size.takeUnless { it == SubtitleSize.AUTO }?.name)
@@ -114,7 +125,7 @@ private val languages by lazy {
 }
 
 internal fun trackDefaultsDialog(
-    design: Design, saved: TrackDefaults, present: (AlertDialog.Builder) -> AlertDialog, save: (TrackDefaults) -> Unit
+    design: Design, saved: TrackDefaults, present: (AlertDialog.Builder) -> AlertDialog, locks:Set<String> = emptySet(), save: (TrackDefaults) -> Unit
 ) = with(design) {
     var draft = saved
     val locales = context.resources.configuration.locales
@@ -141,7 +152,12 @@ internal fun trackDefaultsDialog(
         lateinit var target: Button
         fun <T> picker(title: Int, options: Map<T, String>, selected: T, change: (T) -> Unit): Button {
             val label = context.getString(R.string.track_preference, context.getString(title), options[selected])
-            return button(label) {
+            val field=mapOf(R.string.track_audio to "audio",R.string.track_subtitles to "subtitles",
+                R.string.caption_size to "size",R.string.caption_style to "style",R.string.seek_rewind to "rewind",
+                R.string.seek_forward to "forward",R.string.episode_autoplay to "autoplay",R.string.live_buffer to "buffer")[title]
+            val locked=field!=null && field in locks
+            return button(if(locked)"🔒 $label · Managed by administrator" else label) {
+                if(locked)return@button
                 val keys = options.keys.toList()
                 val position = content.scrollY
                 present(AlertDialog.Builder(context).setTitle(title)

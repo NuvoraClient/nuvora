@@ -205,6 +205,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                     store.set(card,WATCHLIST,value)
                     value
                 }
+                model.syncNow()
                 refreshList?.invoke()
                 android.widget.Toast.makeText(context,if(enabled) "Saved to My list on Home" else "Removed from My list",
                     android.widget.Toast.LENGTH_SHORT).show()
@@ -387,7 +388,9 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     private fun landing() = with(d) {
         val box=column()
         catalog.stack(box,0)
-        val slots=List(5) { column().also { box.stack(it,0) } }
+        val slots=List(5) { column() }
+        val fields=homeRows.keys.toList()
+        model.order("rows").forEach { box.stack(slots[fields.indexOf(it)],0) }
         val loading=skeleton(hero=true)
         box.stack(loading,0)
         var select:((Film)->Unit)?=null

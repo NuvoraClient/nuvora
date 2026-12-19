@@ -263,3 +263,7 @@ Migration 29 adds a server-wide, versioned policy. All origins use canonical HTT
 - Authenticated `POST /addons/playback` accepts `{"revision":2,"origin":"https://video.example.org","addons":["https://addons.example.org"]}`. Supply the media origin and the distinct addon origins used for the catalog, stream and optional subtitle. A stale policy or denied addon returns 403. Account and provider limits return 409. A successful 201 contains only `playbackId`. Use the usual renewal and release routes.
 
 These rules govern addon origins. The media origin is used for capacity accounting. Nuvora Server never fetches a manifest or receives the private configuration path. See [Android addon security](../SECURITY.md#nuvora-addons).
+
+## Synchronization
+
+Check syncVersion 1 on GET /me. GET /sync/snapshot returns epoch, cursor, locks, records and more. Page GET /sync/changes?epoch=UUID&after=CURSOR until more is false. Use POST /sync/push with epoch and up to 50 edits containing id (UUID), name, base revision, value and optional seed. Handle ok, stale and locked results separately. HTTP 409 requires a fresh snapshot. Authenticated WebSocket /sync/events sends a sync hint. Forward Upgrade and Connection through the proxy. POST /sync/lease claims or finishes a playlist or guide refresh. Dashboard uses GET /sync/devices and GET or PUT /users/{id}/sync. All paths use the /api prefix.

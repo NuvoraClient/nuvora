@@ -30,6 +30,7 @@ import { listDevices, registerPlayback, signOutOthers } from "./playback.ts";
 import { limitedPlaylist, registerPlaylists } from "./playlists.ts";
 import { digest, hash, matches, token, vault } from "./security.ts";
 import { session, sessions } from "./sessions.ts";
+import { registerSync } from "./sync.ts";
 import { registerTemplates } from "./templates.ts";
 
 class SessionRequired extends Failure {}
@@ -118,6 +119,7 @@ export async function createApp(
     return user;
   }
   const overview = overviewReader(db, options.home);
+  registerSync(app, db, current, options.origin);
   app.get("/api/overview", async (req) => {
     await current(req, true);
     return overview();
@@ -339,7 +341,11 @@ export async function createApp(
     if (!(await devices.rotate(req, reply))) throw new Failure(401, "Sign in to continue");
     return reply.code(204).send();
   });
-  app.get("/api/me", async (req) => ({ ...(await current(req)), guideArtwork: true }));
+  app.get("/api/me", async (req) => ({
+    ...(await current(req)),
+    guideArtwork: true,
+    syncVersion: 1,
+  }));
   registerAppearance(app, db, current);
   registerTemplates(app, db, current);
   app.put(

@@ -1,0 +1,135 @@
+package dev.nuvora.player
+
+import android.database.sqlite.SQLiteDatabase
+import androidx.core.database.sqlite.transaction
+import java.security.MessageDigest
+import java.util.UUID
+import javax.crypto.SecretKey
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal fun syncHash(value:String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
+    .joinToString("") { "%02x".format(it) }
+
+internal fun createJournal(db:SQLiteDatabase) {
+    db.execSQL("""CREATE TABLE IF NOT EXISTS journal(scope TEXT,name TEXT,revision INTEGER DEFAULT 0,
+        data BLOB, pending BLOB, PRIMARY KEY(scope,name))""")
+    db.execSQL("CREATE INDEX IF NOT EXISTS outbox ON journal(scope) WHERE pending IS NOT NULL")
+}
+
+// The same transaction stores an edit and the pending operation. Never hold it over HTTP.
+internal class SyncJournal(private val db:SQLiteDatabase, private val scope:String,private val key:SecretKey) {
+    private fun seal(name:String,value:JSONObject) = Envelope.encrypt(key,value.toString().toByteArray(),"sync:$scope:$name".toByteArray())
+    private fun open(name:String,data:ByteArray) = JSONObject(String(Envelope.decrypt(key,data,"sync:$scope:$name".toByteArray())))
+    fun row(name:String,pending:Boolean=false):JSONObject? {
+        val column=if(pending) "pending" else "data"
+        return db.rawQuery("SELECT $column FROM journal WHERE scope=? AND name=?",arrayOf(scope,name)).use {
+            if(it.moveToFirst() && !it.isNull(0)) open(name,it.getBlob(0)) else null
+        }
+    }
+    fun get(name:String):Any? = (row(name,true) ?: row(name))?.opt("value")?.takeUnless { it==JSONObject.NULL }
+    fun state()=row("_state") ?: JSONObject()
+    fun count()=db.rawQuery("SELECT count(*) FROM journal WHERE scope=? AND pending IS NOT NULL",arrayOf(scope))
+        .use { it.moveToFirst();it.getInt(0) }
+
+    fun edit(name:String,value:Any?,seed:Boolean=false) {
+        if(scope=="local")return
+        db.transaction {
+            if(state().optJSONObject("locks")?.has(name)==true)return@transaction
+            val previous=row(name)
+            if(seed && (previous!=null || row(name,true)!=null))return@transaction
+            val edit=JSONObject().put("name",name).put("value",value ?: JSONObject.NULL)
+                .put("id",UUID.randomUUID().toString()).put("base",previous?.optInt("revision") ?: 0).put("seed",seed)
+            execSQL("INSERT OR IGNORE INTO journal(scope,name) VALUES(?,?)",arrayOf(scope,name))
+            execSQL("UPDATE journal SET pending=? WHERE scope=? AND name=?",arrayOf(seal(name,edit),scope,name))
+        }
+    }
+    private fun store(name:String,data:JSONObject) {
+        db.execSQL("INSERT OR IGNORE INTO journal(scope,name) VALUES(?,?)",arrayOf(scope,name))
+        db.execSQL("UPDATE journal SET data=?,revision=? WHERE scope=? AND name=?",
+            arrayOf(seal(name,data),data.optInt("revision"),scope,name))
+    }
+    private fun clear(name:String) = db.execSQL("UPDATE journal SET pending=NULL WHERE scope=? AND name=?",arrayOf(scope,name))
+    private fun batch()=db.rawQuery("""SELECT name,pending FROM journal WHERE scope=? AND pending IS NOT NULL
+        ORDER BY rowid LIMIT 20""",arrayOf(scope)).use {
+        val rows=JSONArray()
+        while(it.moveToNext()) {
+            val name=it.getString(0)
+            if(name=="vault" && rows.length()>0)break
+            rows.put(open(name,it.getBlob(1)))
+            if(name=="vault")break
+        }
+        rows
+    }
+
+    fun exchange(api:Connect,index:UnifiedStore.Index):Set<String> {
+        require(scope==api.recordingScope)
+        val changed=mutableSetOf<String>()
+        fun pull() {
+            do {
+                val state=state()
+                val epoch=state.optString("epoch")
+                val cursor=state.optInt("cursor")
+                val page=try {
+                    api.sync(if(epoch.isEmpty()) "snapshot" else "changes?epoch=$epoch&after=$cursor")
+                } catch(e:ServerError) {
+                    if(e.status!=409)throw e
+                    api.sync("snapshot")
+                }
+                db.transaction {
+                    if(epoch.isNotEmpty() && page.getString("epoch")!=epoch) {
+                        delete("journal","scope=?",arrayOf(scope))
+                        delete("picks","scope=?",arrayOf(scope))
+                        delete("collections","scope=?",arrayOf(scope))
+                        index.clearProgress()
+                        changed.add("reset")
+                    }
+                    val locks=page.getJSONObject("locks")
+                    if(locks.toString()!=state.optJSONObject("locks")?.toString())changed.add("locks")
+                    for(name in locks.keys())clear(name)
+                    val records=page.getJSONArray("records")
+                    for(i in 0 until records.length()) {
+                        val record=records.getJSONObject(i)
+                        val name=record.getString("name")
+                        store(name,record)
+                        if(row(name,true)==null) {
+                            index.applySynced(name,record.opt("value"))
+                            changed.add(name)
+                        }
+                    }
+                    page.remove("records")
+                    store("_state",page.put("time",System.currentTimeMillis()))
+                }
+            }while(page.getBoolean("more"))
+        }
+        pull()
+        repeat(50) {
+            val edits=batch()
+            if(edits.length()==0)return changed
+            val response=api.sync("push",JSONObject().put("epoch",state().getString("epoch")).put("edits",edits))
+            val results=response.getJSONArray("results")
+            db.transaction {
+                for(i in 0 until edits.length()) {
+                    val edit=edits.getJSONObject(i)
+                    val result=results.getJSONObject(i)
+                    require(result.getString("id")==edit.getString("id"))
+                    val name=edit.getString("name")
+                    val current=row(name,true) ?: continue
+                    if(current.getString("id")!=edit.getString("id")) {
+                        if(result.getString("status")=="ok" && name.startsWith("watch:"))
+                            execSQL("UPDATE journal SET pending=? WHERE scope=? AND name=?",
+                                arrayOf(seal(name,current.put("base",result.getInt("revision"))),scope,name))
+                        continue
+                    }
+                    clear(name)
+                    if(result.getString("status")!="ok") {
+                        index.applySynced(name,row(name)?.opt("value"))
+                        changed.add(name)
+                    }
+                }
+            }
+            pull()
+        }
+        return changed
+    }
+}

@@ -211,6 +211,45 @@ internal class DiscoverIndex(private val db: SQLiteDatabase, private val scope: 
     private fun seal(text: String, id: String) = Envelope.encrypt(key,text.toByteArray(),id.toByteArray())
     private fun read(bytes: ByteArray, id: String) = String(Envelope.decrypt(key,bytes,id.toByteArray()))
 
+    private val journal=SyncJournal(db,scope,key)
+    fun seed() {
+        val lists=collections()
+        lists.forEach { journal.edit("collection:"+it.id,it.name,true) }
+        for(list in lists.map { it.id }+WATCHLIST) {
+            var offset=0
+            do {
+                val page=picks(list,offset)
+                for(card in page)journal.edit("pick:$list:"+syncHash(card.id),JSONObject(card.encode()),true)
+                offset+=page.size
+            }while(page.size>UNIFIED_PAGE)
+        }
+    }
+
+    fun applySynced(name:String,value:Any?) {
+        if(name.startsWith("collection:")) {
+            val id=name.substringAfter(":")
+            if(value is String)db.execSQL("INSERT OR REPLACE INTO collections VALUES(?,?,?)",
+                arrayOf(scope,id,seal(value,"list:$id")))
+            else {
+                db.delete("picks","scope=? AND list=?",arrayOf(scope,id))
+                db.delete("collections","scope=? AND id=?",arrayOf(scope,id))
+            }
+        }
+        if(!name.startsWith("pick:"))return
+        val list=name.split(":")[1]
+        if(value is JSONObject) {
+            val card=Card.decode(value.toString())
+            if(syncHash(card.id)!=name.substringAfterLast(":") || list!=WATCHLIST && collections().none { it.id==list })return
+            db.execSQL("INSERT OR REPLACE INTO picks VALUES(?,?,?,?)",arrayOf(scope,list,card.id,
+                seal(card.encode(),"pick:$list:${card.id}")))
+        } else {
+            val work=db.rawQuery("SELECT work FROM picks WHERE scope=? AND list=?",arrayOf(scope,list)).use {
+                while(it.moveToNext())if(syncHash(it.getString(0))==name.substringAfterLast(":"))return@use it.getString(0)
+                null
+            }
+            if(work!=null)db.delete("picks","scope=? AND list=? AND work=?",arrayOf(scope,list,work))
+        }
+    }
     fun collections() = db.rawQuery("SELECT id,data FROM collections WHERE scope=? ORDER BY rowid",arrayOf(scope)).use {
         buildList { while (it.moveToNext()) {
             val id = it.getString(0)
@@ -226,12 +265,14 @@ internal class DiscoverIndex(private val db: SQLiteDatabase, private val scope: 
         if (existing == null) require(lists.size < 50) else require(lists.any { it.id == existing })
         val id = existing ?: UUID.randomUUID().toString()
         execSQL("INSERT OR REPLACE INTO collections VALUES(?,?,?)",arrayOf(scope,id,seal(label,"list:$id")))
+        journal.edit("collection:$id",label)
         if (first != null) set(first,id,true)
         id
     }
 
     fun deleteList(id: String) = db.transaction {
         require(id != WATCHLIST)
+        journal.edit("collection:$id",null)
         delete("picks","scope=? AND list=?",arrayOf(scope,id))
         delete("collections","scope=? AND id=?",arrayOf(scope,id))
     }
@@ -241,6 +282,7 @@ internal class DiscoverIndex(private val db: SQLiteDatabase, private val scope: 
 
     fun set(card: Card, list: String, enabled: Boolean) = db.transaction {
         require(list == WATCHLIST || collections().any { it.id == list })
+        journal.edit("pick:$list:"+syncHash(card.id),if(enabled)JSONObject(card.encode()) else null)
         if (enabled) execSQL("INSERT OR REPLACE INTO picks VALUES(?,?,?,?)",
             arrayOf(scope,list,card.id,seal(card.encode(),"pick:$list:${card.id}")))
         else delete("picks","scope=? AND list=? AND work=?",arrayOf(scope,list,card.id))

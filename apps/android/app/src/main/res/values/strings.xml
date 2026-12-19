@@ -677,4 +677,6 @@
     <string name="guide_check_access">Guide unavailable. Check provider access.</string>
     <string name="speed_passthrough">This audio track needs normal speed. Choose another audio track to change speed.</string>
     <string name="rebuffering">Buffering…</string>
+    <string name="sync_settings">Synchronization</string>
+    <string name="layout_order">Layout</string>
 </resources>

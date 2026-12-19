@@ -12,6 +12,7 @@ import {
 } from "../packages/api/contracts.ts";
 
 const actions = new Map([
+  ["sync_policy", "Changed synchronized settings policy"],
   ["created", "Created account"],
   ["addon_policy", "Changed Nuvora Addons policy"],
   ["password_reset", "Reset password and signed out devices"],

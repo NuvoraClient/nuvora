@@ -435,3 +435,7 @@ The Xtream adapter streams a whole subscription into a single publication. Shows
 Server migration 31 and Android schema 19 retain group order independently of channel order. Guide group queries filter before paging. New standalone imports with unique addresses skip reconciliation. Additive episode publication limits reconciliation to the affected rows.
 
 Regular live playback bypasses the Media3 seek controller. A timed overlay provides channel controls and current programme information. Time shift, replay and on-demand video retain their respective transport controls. A reported Dolby Vision format or codec tag labels the playing stream. Display and decoder capabilities are separate readings.
+
+## Goal 12 · Connected changes
+
+The account row serializes each sync batch and its cursor. Keep one current record per key, including null deletion markers. Return the original result for retried operation UUIDs. The client preserves the base revision of unsent edits while pulling updates. It clears an outgoing operation only when the acknowledged UUID still matches. Restore changes the account epoch. Android then discards old pending operations and reloads the account snapshot. The dedicated WebSocket carries invalidations only. Foreground Android also polls on timeout for deployments without WebSocket forwarding. Existing media, playlist and guide APIs remain authoritative.

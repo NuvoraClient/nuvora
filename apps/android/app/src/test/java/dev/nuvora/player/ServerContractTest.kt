@@ -32,6 +32,45 @@ import org.junit.Test
 @Config(sdk = [34])
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class ServerContractTest {
+    @Test fun twoInstallationsQueueOfflineEditsAndResumeAfterProcessDeath() {
+        val origin=System.getenv("NUVORA_FIXTURE_ORIGIN").orEmpty()
+        assumeTrue(origin.isNotEmpty())
+        withFixtureCertificate {
+            val app=RuntimeEnvironment.getApplication()
+            fun client()=Connect.login(origin,"syncuser",System.getenv().getValue("NUVORA_SYNC_PASSWORD")).also { it.me() }
+            val a=client()
+            val b=client()
+            val key=KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+            val scope=requireNotNull(a.recordingScope)
+            fun database(id:String)=UnifiedStore(app,id){key}
+            val second=database("two.db")
+            val right=second.library(scope)
+            database("one.db").use {
+                val left=it.library(scope)
+                left.journal.exchange(a,left)
+                right.journal.exchange(b,right)
+                left.journal.edit("audio","en")
+                left.journal.edit("autoplay",5)
+                right.journal.edit("audio","fr")
+                right.journal.edit("forward",30)
+                left.discover.set(Card(VideoKind.MOVIE,"tt1234567","Test"),WATCHLIST,true)
+            }
+            right.journal.exchange(b,right)
+            database("one.db").use {
+                val left=it.library(scope)
+                assertEquals(3,left.journal.count())
+                left.journal.exchange(a,left)
+                right.journal.exchange(b,right)
+                assertEquals("en",right.journal.get("audio"))
+                assertEquals(30,left.journal.get("forward"))
+                assertEquals(5,right.journal.get("autoplay"))
+                assertEquals("Test",right.discover.picks(WATCHLIST,0).single().title)
+                assertEquals(0,left.journal.count())
+            }
+            second.close()
+        }
+    }
+
     @Test fun licensedMetadataAndArtworkUseSeparateHttpsAuthorities() {
         val origin = System.getenv("NUVORA_FIXTURE_ORIGIN").orEmpty()
         assumeTrue(origin.isNotEmpty())

@@ -702,6 +702,10 @@ On Android 11 SHIELD the standalone `xtream` test rendered synthetic TS, HLS and
 
 Passed 75 repository tests, 298 regular Android JVM tests and five HTTPS tests. Fifteen conditional JVM tests were skipped. Android build and lint passed with five version warnings. Connected playback was tested at the API boundary. Connected hardware, dynamic live MPDs, commercial providers and touch devices remain unverified.
 
+## Goal 12 · Connected sync foundation
+
+Server migration 32 adds account change cursors, idempotent writes, deletion markers, policy and scheduled refresh leases. Android unified schema 6 stores pending operations alongside encrypted catalog data. Two Android clients with separate SQLite files connected over fixture HTTPS, queued independent edits and reopened one database before reconciling. Verified arrival order, retention of distinct edits and watchlist transfer. Repository checks passed 76 tests. Android debug build, lint (five version warnings), 298 regular JVM cases and six HTTPS tests passed. Sixteen conditional tests skipped in the regular run. Hardware and backup qualification remain separate.
+
 ## Resume here
 
 [Goal 11](docs/goals.md#goal-11--discovery-and-interface) has implementation and fixture coverage with live verification outstanding. [Goal 12 · Synchronization and backups](docs/goals.md#goal-12--synchronization-and-backups) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.
@@ -710,5 +714,5 @@ For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardwa
 
 1. With authorized credentials, follow the [metadata checklist](docs/platforms.md#android-unified-library-checks) for one movie, a remake and one episode. Verify the licensed IMDb gateway separately. Keep live debrid checks separate.
 2. With authorized TMDB access, follow the [Discover checklist](docs/platforms.md#android-discovery-checks). Keep this separate from synchronization development.
-3. Begin Goal 12 by testing offline settings edits and stale writes between two connected Android clients. Preserve administrator locks and keep local and managed data separate.
+3. Continue Goal 12 with provider transfer, backup and restore, and hardware checks. Preserve administrator locks and keep local and managed data separate.
 4. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

@@ -100,7 +100,7 @@ class Stream(val url: String, val position: Position, val playbackId: Int? = nul
 }
 
 private fun JSONObject.position() = Position(getDouble("seconds"), getInt("revision"), optBoolean("watched"))
-private fun JSONObject.member() = Member(
+internal fun JSONObject.member() = Member(
     getString("username"), getString("theme"), !isNull("lockedTheme"), getBoolean("canImport"),
     if (isNull("defaultTheme")) null else getString("defaultTheme"),
     if (isNull("preferredTheme")) null else getString("preferredTheme"),
@@ -176,7 +176,7 @@ private fun request(
             .firstOrNull { it.key.equals("Set-Cookie", ignoreCase = true) }?.value.orEmpty()
         if (status == 204) return Response("{}", cookies)
         val limit = when {
-            path == "playlists" || path.startsWith("guide?") -> 4_194_304
+            path.startsWith("sync/") || path == "playlists" || path.startsWith("guide?") -> 4_194_304
             path == "channel-logos" -> 2_097_152
             else -> 1_048_576
         }
@@ -369,6 +369,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         }
     }
 
+    @Volatile internal var supportsSync=false
+    internal fun sync(path:String,body:JSONObject?=null)=call("sync/$path",if(body==null)"GET" else "POST",body)
     @Volatile private var guideArtwork: Boolean? = null
     @Volatile internal var recordingScope: String? = null
         private set
@@ -377,7 +379,9 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     @Volatile internal var accountScope: String? = null
         private set
 
-    override fun me(): Member = call("me").also { guideArtwork = it.optBoolean("guideArtwork") }.member().also {
+    internal var profile:JSONObject?=null
+    override fun me(): Member = bind(call("me"))
+    internal fun bind(data:JSONObject):Member = data.also { profile=it; guideArtwork = it.optBoolean("guideArtwork"); supportsSync=it.optInt("syncVersion")>=1 }.member().also {
         playlistMember = it.name
         recordingScope = recordingScope(origin, it)
         if (accountScope == null) accountScope = libraryScope(origin, it)
@@ -553,8 +557,10 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         return Published(row.getString("handle"), ImportSummary(staged.getInt("processed"), staged.getInt("skipped")))
     }
 
-    override fun home(): Shelves {
-        val json = call("home")
+    internal var shelves:JSONObject?=null
+    override fun home(): Shelves = decodeHome(call("home"))
+    internal fun decodeHome(json:JSONObject):Shelves {
+        shelves=json
         return Shelves(json.getJSONArray("continueWatching").titles(10),
             json.getJSONArray("favorites").titles(10), json.getJSONArray("recent").titles(10),
             liveHistory = json.optJSONArray("liveHistory")?.titles(10).orEmpty())

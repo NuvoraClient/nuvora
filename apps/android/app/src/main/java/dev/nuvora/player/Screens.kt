@@ -177,6 +177,23 @@ internal class Screens(
             .setNegativeButton(android.R.string.cancel, null).present()
     }
 
+    private fun syncDialog() {
+        val dialog=AlertDialog.Builder(context).setTitle("Synchronization").setMessage(model.syncStatus.value)
+            .setPositiveButton("Sync now",null).setNeutralButton("Devices") { _,_ -> model.devices() }
+            .setNegativeButton("Close",null).present()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            dialog.setMessage("Syncing…")
+            model.syncNow()
+        }
+        fun check() {
+            if(dialog.isShowing) {
+                dialog.setMessage(model.syncStatus.value)
+                dialog.window?.decorView?.postDelayed({ check() },750)
+            }
+        }
+        check()
+    }
+
     private fun chooseTheme(member: Member, device: Boolean = false) {
         val dialog = AlertDialog.Builder(context).setTitle(R.string.appearance)
         if (member.managed) {
@@ -729,6 +746,8 @@ internal class Screens(
             val options = buildList {
                 add(R.string.appearance)
                 add(R.string.track_defaults)
+                add(R.string.layout_order)
+                if(state.origin!=null)add(R.string.sync_settings)
                 add(R.string.recordings)
                 if (state.member.canImport) add(R.string.playlists)
                 add(R.string.media_servers)
@@ -786,6 +805,8 @@ internal class Screens(
             AlertDialog.Builder(context).setTitle("Settings · "+member.name)
                 .setAdapter(menu) { _, choice ->
                     when (options[choice]) {
+                        R.string.layout_order -> layoutEditor(context,model) { it.present() }
+                        R.string.sync_settings -> syncDialog()
                         R.string.playlists -> model.playlists()
                         R.string.devices -> model.devices()
                         R.string.appearance -> chooseTheme(member, member.deviceTheme != null)
@@ -799,8 +820,8 @@ internal class Screens(
                         R.string.track_defaults -> {
                             val scope = libraryScope(state.origin, member)
                             val preferences = model.trackPreferences
-                            trackDefaultsDialog(design, preferences.read(scope), { it.present() }) {
-                                preferences.save(scope, it)
+                            trackDefaultsDialog(design, preferences.read(scope), { it.present() },preferences.locks(scope).keys().asSequence().toSet()) {
+                                model.saveTracks(scope, it)
                             }
                         }
                         R.string.clear_history -> confirmClearHistory()

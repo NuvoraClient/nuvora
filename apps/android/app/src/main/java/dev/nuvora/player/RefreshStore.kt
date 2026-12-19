@@ -185,6 +185,11 @@ internal class RefreshStore(private val context: Context, private val secret: ()
             handle = handle ?: current.handle, enabled = enabled ?: current.enabled))
     }
 
+    fun observed(plan:RefreshPlan,xml:Boolean,time:Long)=synchronized(Companion) {
+        if(read(plan.key)==plan && time>plan.status(xml).updated)
+            put(plan.key,plan.status(xml,plan.status(xml).finished(time,RefreshResult.UPDATED)))
+    }
+
     fun finish(plan: RefreshPlan, xml: Boolean, result: RefreshResult, now: Long, handle: String? = null) =
         synchronized(Companion) {
             val current = read(plan.key) ?: return@synchronized

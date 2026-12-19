@@ -58,6 +58,21 @@ class SessionStore private constructor(context: Context, private val key: () -> 
     constructor(context: Context) : this(context, { keystoreKey("nuvora.connect.v1") })
     internal constructor(context: Context, secret: SecretKey) : this(context, { secret })
     private val file = AtomicFile(File(context.noBackupFilesDir, "connect.v1"))
+    private val cache=AtomicFile(File(context.noBackupFilesDir,"managed-home.v1"))
+    internal fun remember(api:Connect)=synchronized(Companion) {
+        if(active.get()!==api || !api.supportsSync)return@synchronized
+        val data=org.json.JSONObject().put("member",api.profile ?: return@synchronized)
+            .put("home",api.shelves ?: return@synchronized)
+        val bytes=Envelope.encrypt(key(),data.toString().toByteArray(),api.session.token.toByteArray())
+        val stream=cache.startWrite()
+        try { stream.write(bytes); cache.finishWrite(stream) }
+        catch(e:Exception) { cache.failWrite(stream);throw e }
+    }
+    internal fun cached(api:Connect)=synchronized(Companion) {
+        if(active.get()!==api || !cache.baseFile.exists())return@synchronized null
+        val data=org.json.JSONObject(String(Envelope.decrypt(key(),cache.readFully(),api.session.token.toByteArray())))
+        Screen.Home(api.bind(data.getJSONObject("member")),api.decodeHome(data.getJSONObject("home")),api.origin)
+    }
     // A worker and the activity must share a single rotating token chain. The lock
     // protects only local state and disk writes, never an HTTP request.
     private companion object {
@@ -113,6 +128,7 @@ class SessionStore private constructor(context: Context, private val key: () -> 
     fun clear() = synchronized(Companion) {
         active.clear()
         file.delete()
+        cache.delete()
     }
 }
 
