@@ -490,6 +490,17 @@ https://station.invalid/movie/2.mp4
       );
       const path = `media/${ten.id}`;
       const start = { title: ten.title, playlist: a };
+      const episodes = `${path}/episodes?playlist=${a}&after=`;
+      assert.deepEqual((await api("GET", episodes + "0", 200, owner)).json().items, []);
+      const available = (await api("GET", episodes + "0", 200, client)).json().items;
+      assert.deepEqual(
+        available.map((row: { episode: number }) => row.episode),
+        [2, 10, 1],
+      );
+      assert.deepEqual(
+        (await api("GET", episodes + "100010", 200, client)).json().items,
+        available.slice(2),
+      );
       await api("POST", `${path}/episode-playback`, 404, owner, start);
       await api("POST", `${path}/episode-playback`, 412, client, { ...start, playlist: b });
       await api("POST", `${path}/episode-playback`, 412, client, { ...start, title: "Old" });
@@ -988,6 +999,9 @@ https://station.invalid/movie/2.mp4
         position: item.channelPosition,
       });
       const original = await library();
+      const counts = await guide("&totals=true&group=East");
+      assert.equal(counts.total, 28);
+      assert.equal((await guide(`&totals=true&group=East&after=${counts.next}`)).preceding, 12);
       const remaining = await library(`&after=${original.next}`);
       const first = slot(original.items[0]),
         last = slot(remaining.items.at(-1));

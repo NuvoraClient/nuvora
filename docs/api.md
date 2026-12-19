@@ -25,6 +25,8 @@ Only visible movies (`vod`) and episodes owned by the session account with an en
 
 Migration 26 adds a boolean `watched` to Home, Library, playback starts and successful progress writes. For movies and episodes, send `{ "seconds": 0, "watched": true, "revision": 3 }` to `PUT /media/{id}/progress` to mark watched. Send false and zero to reset. Saving a resume point clears watched status. Omitted flags default to false. An outdated revision or missing enabled movie or episode returns 409. This is a personal viewing action and requires no import permission.
 
+Use `GET /media/{id}/episodes?playlist=17&after=0` to list up to 200 distinct season and episode pairs from the same series. The anchor and results must belong to enabled groups and playlists of the authenticated member. Season zero is excluded. Each entry in `items` contains `id`, `playlist`, `title`, `season` and `episode`. Continue with `after=season*100000+episode` from the last row. Playback rechecks availability.
+
 Use `POST /media/{id}/episode-playback` with the displayed `title` and optional source `playlist` ID. The ordinary reservation rules apply. The response adds `navigation` with the selected playlist and nullable `previous` and `next` records. These contain only media ID (`id`), playlist ID, title, season and episode number. Without a playlist, the preferred enabled membership wins.
 
 To switch, release the existing reservation and send the neighbor's title and playlist to its episode playback endpoint. Include `"from": {"id": 42, "playlist": 7, "direction": "next"}` with the old media ID, its selected playlist and either `next` or `previous`. The server verifies the order again. Reload after 412 (changed selection) or 404 (missing title). Use the newly returned position even when another device has advanced it.
@@ -168,6 +170,8 @@ Migration 25 adds optional `archiveDays` to listings from an archive-enabled pla
 ```
 
 HTTP 201 returns `playbackId`, `zone` and the sensitive `liveUrl` used to construct the [archive request](providers.md#xtream-catch-up) on the device. Never play this URL as a fallback. Renew and release the reservation normally. Skip live start reporting and progress updates. Missing, changed, hidden, unauthorized or expired listings return 404. The account playback limit returns 409.
+
+Pass `totals=true` to include `total` for the current channel filters and `preceding` for the count before this page. Add the one-based row to `preceding` to show the current channel position.
 
 Use authenticated `GET /guide?ordered=true&start=1800000000&after=0&favorites=false` for the grid. Supply a nonnegative Unix timestamp in seconds. The optional `playlist` ID scopes both labels and listings to one enabled source. Set `favorites=true` to return only favorite live channels. The result uses the library page format, with at most 12 visible live channels in saved order. Pass `next` as `after` until it is null. Keep the same filters when paging.
 

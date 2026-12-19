@@ -468,6 +468,25 @@ export async function createApp(
     },
   );
   app.get(
+    "/api/media/:id/episodes",
+    { schema: { params, querystring: contract.schema(contract.episodeCursor) } },
+    async (req) => {
+      const owner = (await current(req)).id;
+      const { playlist, after } = contract.episodeCursor.parse(req.query);
+      const items = await db.query(
+        `SELECT DISTINCT ON(i.season,i.episode) i.media AS id,i.playlist,i.title,i.season,i.episode
+         FROM active_items a JOIN playlists s ON s.id=a.playlist
+         JOIN active_items i ON i.series=a.series JOIN playlists p ON p.id=i.playlist
+         WHERE a.media=$1 AND a.playlist=$2 AND a.kind='episode' AND s.enabled AND s.owner=$3
+         AND i.kind='episode' AND p.enabled AND p.owner=$3 AND i.season>0
+         AND (i.season,i.episode)>($4,$5)
+         ORDER BY i.season,i.episode,i.media,p.quick DESC,p.id LIMIT 200`,
+        [itemId(req), playlist, owner, Math.floor(after / 100000), after % 100000],
+      );
+      return { items };
+    },
+  );
+  app.get(
     "/api/library/versions",
     { schema: { querystring: contract.schema(contract.catalogCursor) } },
     async (req) => {
@@ -622,14 +641,20 @@ export async function createApp(
     await attachGuide(db, owner, items, playlist, window?.start, window?.nowNext);
     const last = items.at(-1);
     const next = rows.length > limit ? (last?.visit ?? last?.channelPosition ?? last?.id) : null;
-    if (!window || !after) return { items, next };
+    const [counts] = window?.totals
+      ? await db.query<{ total: number; preceding: number }>(
+          `SELECT count(*)::int AS total, count(*) FILTER (WHERE ${order}<=$2)::int AS preceding FROM ${source} WHERE ${where}`,
+          values,
+        )
+      : [];
+    if (!window || !after) return { items, next, ...counts };
     // A search jump can land arbitrarily deep in the guide. Seek back one
     // page with the same filters, without counting or visiting earlier pages.
     const earlier = await db.query<{ id: number }>(
       `SELECT ${order} AS id FROM ${source} WHERE ${where} AND ${order}<=$2 ORDER BY ${order} DESC LIMIT ${limit + 1}`,
       values,
     );
-    return { items, next, previous: earlier.length ? (earlier[limit]?.id ?? 0) : null };
+    return { items, next, ...counts, previous: earlier.length ? (earlier[limit]?.id ?? 0) : null };
   }
 
   app.get("/api/home", async (req) => {
