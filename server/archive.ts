@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { validOrigin } from "../core/addons.ts";
 import { themes } from "../core/settings.ts";
-import { portable, validRecord } from "../core/sync.ts";
+import { portable, settingsMap, settingsTemplate, validRecord } from "../core/sync.ts";
 import { addonPolicy } from "../packages/api/contracts.ts";
 import type { Query } from "../packages/database/index.ts";
 import { portalReference } from "../packages/iptv/m3u.ts";
@@ -46,7 +46,11 @@ const record = z
   .strictObject({ name: z.string(), data: z.json() })
   .refine((r) => validRecord(r.name, r.data));
 const groupName = z.string().min(1).max(48);
-const group = z.strictObject({ name: groupName, theme: z.enum(themes) });
+const group = z.strictObject({
+  name: groupName,
+  preferences: settingsMap.optional(),
+  theme: z.enum(themes),
+});
 const template = z.strictObject({
   name: groupName,
   mode: z.enum(["preference", "lock"]),
@@ -64,7 +68,7 @@ const account = z.strictObject({
   records: z.array(record),
   locks: z
     .array(record)
-    .refine((rows) => rows.every((r) => Object.hasOwn(portable, r.name) && r.data !== null)),
+    .refine((rows) => rows.every((r) => Object.hasOwn(portable, r.name) && r.name !== "theme")),
   tables: z.record(
     z.string(),
     z.array(z.record(z.string(), z.union([z.string(), z.boolean(), z.number(), z.null()]))),
@@ -78,6 +82,8 @@ const archive = options.extend({
   addons: addonPolicy.optional(),
   groups: z.array(group).optional(),
   templates: z.array(template).optional(),
+  preferences: settingsMap.optional(),
+  settingsTemplates: z.array(settingsTemplate).optional(),
   accounts: z.array(account).min(1),
 });
 export type Archive = z.infer<typeof archive>;
@@ -118,7 +124,12 @@ function validate(data: unknown) {
   const result = archive.parse(data);
   if (
     result.username &&
-    (result.groups || result.templates || result.defaultTheme || result.addons)
+    (result.preferences ||
+      result.settingsTemplates ||
+      result.groups ||
+      result.templates ||
+      result.defaultTheme ||
+      result.addons)
   )
     throw Error();
   if (result.addons && !result.addons.rules.every((row) => validOrigin(row.origin))) throw Error();
@@ -234,7 +245,11 @@ export async function collect(q: Query, config: Selection, secret: string): Prom
     accounts,
   };
   if (config.sections.includes("settings") && !config.username) {
-    result.groups = await q("SELECT name,theme FROM appearance_groups ORDER BY id");
+    result.preferences = (
+      await q<{ preferences: Archive["preferences"] }>("SELECT preferences FROM server_settings")
+    )[0]?.preferences;
+    result.settingsTemplates = await q("SELECT name,settings FROM settings_templates ORDER BY id");
+    result.groups = await q("SELECT name,theme,preferences FROM appearance_groups ORDER BY id");
     result.templates = await q("SELECT name,mode,theme FROM appearance_templates ORDER BY id");
     result.defaultTheme = (
       await q<{ default_theme: Archive["defaultTheme"] }>(
@@ -265,6 +280,19 @@ export async function restore(
       await q(
         "INSERT INTO appearance_groups(name,theme) VALUES($1,$2) ON CONFLICT(lower(name)) DO UPDATE SET theme=excluded.theme",
         [entry.name, entry.theme],
+      );
+    if (data.preferences)
+      await q("UPDATE server_settings SET preferences=$1", [JSON.stringify(data.preferences)]);
+    for (const entry of data.groups ?? [])
+      if (entry.preferences)
+        await q("UPDATE appearance_groups SET preferences=$1 WHERE lower(name)=lower($2)", [
+          JSON.stringify(entry.preferences),
+          entry.name,
+        ]);
+    for (const entry of data.settingsTemplates ?? [])
+      await q(
+        "INSERT INTO settings_templates(name,settings) VALUES($1,$2) ON CONFLICT(lower(name)) DO UPDATE SET settings=excluded.settings,revision=settings_templates.revision+1",
+        [entry.name, JSON.stringify(entry.settings)],
       );
     for (const entry of data.templates ?? [])
       await q(

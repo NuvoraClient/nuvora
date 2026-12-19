@@ -7,6 +7,7 @@ import type { Database, Query } from "../packages/database/index.ts";
 import { Failure } from "./failure.ts";
 import { digest } from "./security.ts";
 import { session } from "./sessions.ts";
+import { registerSettings } from "./settings.ts";
 
 type Auth = (req: FastifyRequest, admin?: boolean) => Promise<Account>;
 type Head = { epoch: string; cursor: number };
@@ -36,6 +37,7 @@ async function authorize(q: Query, owner: number, req: FastifyRequest) {
   return account;
 }
 export function registerSync(app: FastifyInstance, db: Database, current: Auth, origin?: string) {
+  registerSettings(app, db, current);
   const sockets = new Map<WebSocket, { owner: number; access: string }>();
   const ws = new WebSocketServer({ noServer: true, maxPayload: 256 });
   app.server.on("upgrade", async (req, socket, buffer) => {
@@ -93,7 +95,9 @@ export function registerSync(app: FastifyInstance, db: Database, current: Auth, 
       [session(req)],
     );
     const global =
-      /^\/api\/(users|groups|settings\/defaults|appearance-templates|addons|backups)/.test(req.url);
+      /^\/api\/(users|groups|settings\/defaults|appearance-templates|settings-templates|addons|backups)/.test(
+        req.url,
+      );
     await signal(global ? undefined : actor?.account);
   });
   for (const route of ["snapshot", "changes"])
@@ -125,6 +129,13 @@ export function registerSync(app: FastifyInstance, db: Database, current: Auth, 
           records,
           more,
           locks: await policy(q, id),
+          defaults:
+            (
+              await q<{ preferences: unknown }>(
+                `SELECT s.preferences || coalesce(g.preferences,'{}'::jsonb) AS preferences FROM accounts a CROSS JOIN server_settings s LEFT JOIN appearance_groups g ON a.appearance_group=g.id WHERE a.id=$1`,
+                [id],
+              )
+            )[0]?.preferences ?? {},
         };
       });
     });

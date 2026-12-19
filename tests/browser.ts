@@ -99,6 +99,18 @@ try {
   const sync = admin.getByRole("dialog", { name: "Synchronization" });
   await sync.getByText("Waiting for first sync").first().waitFor();
   await sync.getByLabel("Close synchronization").click();
+  await admin.getByRole("button", { name: "Settings templates", exact: true }).click();
+  const custom = admin.getByRole("dialog", { name: "Settings templates" });
+  await custom.getByLabel("Name", { exact: true }).fill("Night mode");
+  await custom.locator("summary").filter({ hasText: "Appearance" }).click();
+  await custom.getByLabel("Accent", { exact: true }).fill("#16AEDE");
+  await custom.getByRole("button", { name: "Save", exact: true }).click();
+  await custom.getByText("Saved. Previous recipients are unchanged.").waitFor();
+  await custom.getByLabel("Change", { exact: true }).selectOption("default");
+  admin.once("dialog", (dialog) => dialog.accept());
+  await custom.getByRole("button", { name: "Confirm change" }).click();
+  await custom.getByText("Settings updated.").waitFor();
+  await custom.getByRole("button", { name: "Close", exact: true }).click();
   await admin.getByRole("button", { name: "Backups", exact: true }).click();
   const backups = admin.getByRole("dialog", { name: "Backups" });
   await backups.getByText("No backups yet").waitFor();

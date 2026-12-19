@@ -62,6 +62,42 @@ test("two installations reconcile offline edits, duplicates, locks and deleted r
   await api(admin, "users/" + id + "/sync", { name: "autoplay", value: 0 }, 200, "PUT");
   assert.equal((await push(b, write("autoplay", 10))).results[0].status, "locked");
   assert.equal((await api(a, "sync/snapshot")).locks.autoplay, 0);
+  const templates = "settings-templates";
+  const settings = {
+    accent: "#16AEDE",
+    hero: false,
+    shelves: [{ id: "movies", title: "Movies", source: "movies" }],
+  };
+  await api(a, templates, undefined, 403);
+  await api(
+    admin,
+    templates,
+    { action: "save", name: "Unsafe", settings: { startGroup: "https://private" } },
+    400,
+  );
+  const template = await api(admin, templates, { action: "save", name: "Night", settings });
+  const version = { id: template.id, revision: template.revision };
+  await api(admin, templates, { ...version, action: "default", group: null });
+  assert.deepEqual((await api(a, "sync/snapshot")).defaults, settings);
+  await api(admin, templates, { ...version, action: "inherit", group: null });
+  assert.deepEqual((await api(a, "sync/snapshot")).defaults, {});
+  const apply = { ...version, members: [id] };
+  await api(admin, templates, { ...apply, action: "preference" });
+  assert.equal((await api(admin, templates + "/member/" + id)).accent, settings.accent);
+  await api(admin, templates, { ...apply, action: "lock" });
+  assert.equal((await push(b, write("hero", true))).results[0].status, "locked");
+  await api(admin, templates, { ...apply, action: "release" });
+  assert.equal((await push(b, write("hero", true))).results[0].status, "ok");
+  await api(admin, templates, { ...apply, action: "reset" });
+  assert.equal((await api(admin, templates + "/member/" + id)).accent, undefined);
+  await api(admin, templates, { ...apply, action: "lock", revision: 2 }, 409);
+  await api(admin, templates, { ...apply, action: "lock", members: [id, 999] }, 409);
+  assert.equal((await api(a, "sync/snapshot")).locks.hero, undefined);
+  await api(admin, templates, { ...apply, action: "lock", whole: true });
+  assert.equal((await push(a, write("radius", 12))).results[0].status, "locked");
+  assert.equal((await push(a, write("expand", true))).results[0].status, "ok");
+  await api(admin, templates, { ...apply, action: "release", whole: true });
+  assert.equal((await push(a, write("radius", 12))).results[0].status, "ok");
   const list = "collection:" + randomUUID();
   await push(a, write(list, "Weekend"));
   await push(a, write(list, null, (await api(a, "sync/snapshot")).cursor));

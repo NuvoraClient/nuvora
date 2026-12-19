@@ -13,6 +13,7 @@ import { DeviceLimit } from "./device-limit.tsx";
 import { Groups } from "./groups.tsx";
 import { Overview } from "./overview.tsx";
 import { PasswordReset } from "./password-reset.tsx";
+import { SettingsTemplates } from "./settings-templates.tsx";
 import { Synchronization } from "./synchronization.tsx";
 import { Templates } from "./templates.tsx";
 
@@ -80,6 +81,7 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
         <div className="template-actions">
           <Overview />
           <Synchronization />
+          <SettingsTemplates groups={groups} />
           <Backups />
           <Addons />
           <Templates saved={refreshAccounts} />

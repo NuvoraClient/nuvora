@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { configurable, customization } from "./customization.ts";
 import { themes } from "./settings.ts";
 
 const language = z.string().regex(/^(?:[a-z]{2,3})?$/);
@@ -9,6 +10,7 @@ const order = (ids: string[]) =>
     .refine((rows) => new Set(rows).size === ids.length);
 const interval = z.literal([5, 10, 15, 20, 30, 60]);
 export const portable = {
+  ...customization,
   theme: z.enum(themes),
   audio: language,
   subtitles: z.union([language, z.enum(["forced", "off"])]),
@@ -106,4 +108,19 @@ export const push = z.strictObject({
     )
     .min(1)
     .max(50),
+});
+
+export const settingsMap = z
+  .record(z.string(), z.json())
+  .refine(
+    (values) =>
+      Object.entries(values).every(
+        ([name, value]) =>
+          configurable.includes(name) && value !== null && validRecord(name, value),
+      ),
+    "Invalid customization value",
+  );
+export const settingsTemplate = z.strictObject({
+  name: z.string().trim().min(1).max(48),
+  settings: settingsMap,
 });

@@ -80,6 +80,13 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   await db.query(
     "INSERT INTO appearance_templates(name,mode,theme) VALUES('Night','preference','oled')",
   );
+  await api(owner, "settings-templates", {
+    action: "save",
+    name: "Living room",
+    settings: { hero: false },
+  });
+  await db.query("UPDATE appearance_groups SET preferences='{\"radius\":12}'");
+  await db.query('UPDATE server_settings SET preferences=\'{"radius":6,"side":"Right"}\'');
   const initial = [
     { name: "audio", value: "en" },
     { name: "collection:" + crypto.randomUUID(), value: "Saved" },
@@ -127,6 +134,8 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   await api(owner, "backups/restore", { ...restore, sections: ["library"] }, 409);
   await db.query("DELETE FROM appearance_groups");
   await db.query("UPDATE appearance_templates SET theme='light'");
+  await db.query("DELETE FROM settings_templates");
+  await db.query("UPDATE server_settings SET preferences='{}'");
   await db.query("DELETE FROM sync_records");
   await db.query("DELETE FROM media");
   const result = await api(owner, "backups/restore", restore);
@@ -140,6 +149,8 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   assert.equal(restored?.handle, source?.handle);
   const records = (await api(guest, "sync/snapshot")).records;
   assert.equal(records.length, 3);
+  assert.deepEqual((await api(owner, "settings-templates"))[0].settings, { hero: false });
+  assert.deepEqual((await api(guest, "sync/snapshot")).defaults, { side: "Right", radius: 12 });
   assert.equal(records[0].value, "en");
   assert.equal(records[1].value, "Saved");
   assert.equal(records[2].name, "refresh:" + restored?.id);

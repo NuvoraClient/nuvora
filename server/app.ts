@@ -346,7 +346,7 @@ export async function createApp(
   app.get("/api/me", async (req) => ({
     ...(await current(req)),
     guideArtwork: true,
-    syncVersion: 1,
+    syncVersion: 2,
   }));
   registerAppearance(app, db, current);
   registerTemplates(app, db, current);
