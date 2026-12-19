@@ -1222,14 +1222,17 @@ internal class LocalLibrary(
     }
 
     internal fun episodes(id:Int,playlist:Int,after:Int):List<Episode> = readableDatabase.rawQuery("""
-        SELECT i.media,i.playlist,i.title,i.ordinal FROM active_items a JOIN playlists s ON s.id=a.playlist
+        SELECT i.media,i.playlist,i.title,i.ordinal,m.seconds,i.duration,m.id IN (SELECT media FROM completed)
+        FROM active_items a JOIN playlists s ON s.id=a.playlist
         JOIN active_items i ON i.series=a.series JOIN playlists p ON p.id=i.playlist
+        JOIN media m ON m.id=i.media
         WHERE a.media=? AND a.playlist=? AND a.kind='episode' AND s.enabled=1
         AND i.kind='episode' AND p.enabled=1 AND i.ordinal>?
         ORDER BY i.ordinal,i.media,p.quick DESC,p.id LIMIT 200
     """, arrayOf(id.toString(),playlist.toString(),maxOf(after,99999).toString())).use { rows ->
         buildList { while(rows.moveToNext()) add(Episode(rows.getInt(0),rows.getInt(1),rows.getString(2),
-            rows.getInt(3)/100000,rows.getInt(3)%100000)) }
+            rows.getInt(3)/100000,rows.getInt(3)%100000,
+            watchFraction(rows.getDouble(4),rows.getLong(5),rows.getInt(6)!=0))) }
     }
 
     override fun episode(item: Title, playlist: Int?, from: EpisodeStep?): Stream = writableDatabase.transaction {

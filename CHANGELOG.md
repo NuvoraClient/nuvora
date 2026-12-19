@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Android shows per-episode progress below thumbnails on series pages and in the player. Update Nuvora Server for saved progress on connected playlist episodes.
+
 - Added separate streaming addon tabs, in-memory catalog caching, Continue watching progress bars and a Home row that updates when you save a title.
 - Held D-pad keys cross guide pages. Returning to Android checks overdue playlist and guide schedules. Playlist settings explain the two file import choices.
 - Combined movie controls and the scrubber in one panel, added horizontal episode cards and protected audio when changing speed. Selected addon streams can follow permitted HTTPS redirects. Stalled live streams use bounded reconnection.

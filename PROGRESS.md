@@ -668,6 +668,12 @@ Passed 73 repository tests, 285 regular Android JVM tests and five HTTPS integra
 
 Commercial provider links, actual HDMI passthrough formats, physical phones and tablets and multi-hour background scheduling still need live verification. Goal 12 remains separate.
 
+## 2026-12-19 · Episode progress bars
+
+The series page and in-player episode picker use the same progress bar as Home. Catalog progress persists per library, show and episode in encrypted device storage. The playing episode updates while the picker is open. Completed episodes show a full bar. Partial bars require a known duration. Playlist episodes use existing playback records, with additional fields from the updated Connect endpoint.
+
+Passed 73 repository tests and 287 regular Android JVM tests with 15 conditional skips. Tests covered independent episode progress, clearing, reopen, scope isolation, the series card and the moving in-player bar. Android debug build and lint passed with five version warnings. The physical SHIELD had the player open, so the new hardware test and in-place update were deferred. No server deployment was performed.
+
 ## Resume here
 
 [Goal 11](docs/goals.md#goal-11--discovery-and-interface) has implementation and fixture coverage with live verification outstanding. [Goal 12 · Synchronization and backups](docs/goals.md#goal-12--synchronization-and-backups) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.

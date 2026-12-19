@@ -208,7 +208,9 @@ class LocalLibraryTest {
                 local.episode(item.copy(title = "Stale"), null)
             }.status)
             local.save(item.id, Position(3.0, 0))
+            assertEquals(.05f, local.episodes(item.id,order.playlist,0).single { it.id==item.id }.fraction)
             local.save(item.id, Position(0.0, 1, true))
+            assertEquals(1f, local.episodes(item.id,order.playlist,0).single { it.id==item.id }.fraction)
             item
         }
         library().use { local ->

@@ -13,7 +13,8 @@ import androidx.core.view.doOnDetach
 import androidx.core.view.isVisible
 import kotlinx.coroutines.*
 
-internal fun Design.episodePicker(anchor: View, state: Screen.Playing, model: LibraryModel, save: () -> Unit) {
+internal fun Design.episodePicker(anchor: View, state: Screen.Playing, model: LibraryModel, save: () -> Unit,
+                                  currentProgress: () -> Float?) {
     val scope = MainScope()
     val play = state.catalogPlay
     val metadata = play?.film?.episodes.orEmpty().filter { it.season > 0 }.associateBy { it.season to it.number }
@@ -89,6 +90,9 @@ internal fun Design.episodePicker(anchor: View, state: Screen.Playing, model: Li
                     val title = meta?.title ?: cleanEpisodeName(ep.title).substringAfterLast(" · ")
                     val caption = "E${ep.episode}   $title"
                     val playing = i == index
+                    val fraction = if (playing) currentProgress() else ep.fraction
+                    val meter = watchMeter(fraction)
+                    val description = if (playing) "Now playing · $caption" else caption
                     val art = ImageView(context).apply {
                         scaleType = ImageView.ScaleType.CENTER
                         setImageDrawable(icon(R.drawable.ic_episode, secondary, 26))
@@ -97,11 +101,12 @@ internal fun Design.episodePicker(anchor: View, state: Screen.Playing, model: Li
                         id = View.generateViewId()
                         nextFocusUpId = selected.id
                         isFocusable = true
-                        contentDescription = if (playing) "Now playing · $caption" else caption
+                        contentDescription = description + fraction.watchLabel()
                         background = control(if (playing) context.getColor(R.color.violet) else surface)
                         foreground = control(Color.TRANSPARENT)
                         clipToOutline = true
                         addView(art, MATCH, if (short) dp(58) else width * 9 / 16)
+                        addView(meter, MATCH, dp(4))
                         stack(text(if (playing) "▶  $caption" else caption, 14, true).apply {
                             maxLines = 1
                             ellipsize = TextUtils.TruncateAt.END
@@ -120,6 +125,17 @@ internal fun Design.episodePicker(anchor: View, state: Screen.Playing, model: Li
                         }
                     }
                     episodes.addView(tile, LinearLayout.LayoutParams(width, WRAP).apply { marginEnd = dp(8) })
+                    if (playing) {
+                        val ticker = scope.launch {
+                            while (isActive) {
+                                delay(1000)
+                                val progress = currentProgress()
+                                meter.showFraction(progress)
+                                tile.contentDescription = description + progress.watchLabel()
+                            }
+                        }
+                        tile.doOnDetach { ticker.cancel() }
+                    }
                     if (!meta?.image.isNullOrBlank()) tile.whenVisible {
                         val task = scope.launch {
                             val still = runCatching { images.await()?.image(meta.image, 480) }.getOrNull() ?: return@launch
@@ -153,9 +169,12 @@ internal fun Design.episodePicker(anchor: View, state: Screen.Playing, model: Li
         content.stack(skeleton(lines = true))
         scope.launch {
             try {
-                display(if (metadata.isEmpty()) model.availableEpisodes(state) else metadata.values.map {
-                    Episode(0, 0, it.title, it.season, it.number)
-                })
+                if (metadata.isEmpty() || play == null) display(model.availableEpisodes(state))
+                else {
+                    val history = runCatching { model.episodeProgress(play.film) }.getOrDefault(emptyMap())
+                    ensureActive()
+                    display(metadata.values.map { Episode(0, 0, it.title, it.season, it.number, history[it.id]) })
+                }
             } catch (e: Exception) {
                 ensureActive()
                 content.removeAllViews()

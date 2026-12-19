@@ -1397,6 +1397,8 @@ class TvSmoke : Instrumentation() {
         model.trackPreferences.save(scope, TrackDefaults())
         ui { model.play(requireNotNull(pilot())) }
         frames("season picker pilot")
+        ui { engine!!.seekTo(15000) }
+        await("pilot advanced before opening picker") { engine!!.currentPosition >= 15000 && engine!!.isPlaying }
         ui { root.descendants.filterIsInstance<PlayerView>().single().showController() }
         await("episode picker button") {
             root.descendants.filterIsInstance<Button>().singleOrNull {
@@ -1405,9 +1407,15 @@ class TvSmoke : Instrumentation() {
         }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("selected season focused") { (panel()?.findFocus() as? Button)?.text=="Season 1" }
+        fun pilotLevel() = panel()?.descendants?.filterIsInstance<ViewGroup>()?.firstOrNull {
+            it.contentDescription?.startsWith("Now playing · E9") == true
+        }?.getChildAt(1)?.foreground?.level ?: 0
+        await("playing episode shows a partial progress bar") { pilotLevel() in 3000..8500 }
+        val level = ui { pilotLevel() }
+        await("episode picker progress advances with video") { pilotLevel() > level }
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("first episode focused in season 2") { panel()?.findFocus()?.contentDescription=="E1   Finale" }
+        await("first episode focused in season 2") { panel()?.findFocus()?.contentDescription?.startsWith("E1   Finale")==true }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("other season plays") { playing()?.title?.title=="Finale" && engine?.isPlaying==true }
         closeVideo()

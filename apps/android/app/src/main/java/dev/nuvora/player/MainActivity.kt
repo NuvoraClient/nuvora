@@ -567,7 +567,9 @@ class MainActivity : ComponentActivity() {
             title.copy(title=state.catalogPlay?.label ?: if(title.kind=="episode") cleanEpisodeName(title.title) else title.title)
         }
         val episodeMenu:(()->Unit)?=if(state.catalogPlay?.episode!=null || state.stream.episodes!=null)
-            ({ design.episodePicker(video.view,state,model,video::save) }) else null
+            ({ design.episodePicker(video.view,state,model,video::save) {
+                watchFraction(video.engine.currentPosition.toDouble(),video.engine.duration,state.finished)
+            } }) else null
         val header = playerHeader(design, heading, state.title?.let(model::hasLast) == true,
             ::leavePlayer, model::switchChannel, { miniGuide?.show() }, { channelPad?.show() },
             video::showTracks, video.speed, video::showOptions,episodeMenu)

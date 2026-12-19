@@ -1,7 +1,33 @@
 package dev.nuvora.player
 
+import android.graphics.drawable.ClipDrawable
+import androidx.core.graphics.drawable.toDrawable
 import android.text.format.DateUtils
+import android.view.Gravity
+import android.view.View
+import androidx.core.view.isVisible
 import org.json.JSONObject
+
+internal fun watchFraction(position: Double, duration: Long, watched: Boolean = false): Float? = when {
+    watched -> 1f
+    position <= 0 || !position.isFinite() || duration <= 0 -> null
+    else -> (position / duration).toFloat().coerceIn(0f, 1f)
+}
+
+// Use the actual image width, including when a card has padding or is resized.
+internal fun Design.watchMeter(fraction: Float?) = View(context).apply {
+    setBackgroundColor(0x55ffffff)
+    foreground = ClipDrawable(accent.toDrawable(), Gravity.START, ClipDrawable.HORIZONTAL)
+    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    showFraction(fraction)
+}
+
+internal fun View.showFraction(fraction: Float?) {
+    isVisible = fraction != null
+    foreground.level = fraction?.let { (it * 10000).toInt().coerceIn(1, 10000) } ?: 0
+}
+
+internal fun Float?.watchLabel() = this?.let { " · ${(it * 100).toInt()}% watched" }.orEmpty()
 
 internal data class CatalogPlay(val film:Film,val episode:Installment?) {
     val label get()=episode?.let {
@@ -14,7 +40,7 @@ internal data class CatalogPlay(val film:Film,val episode:Installment?) {
 
 // The underlying source remains authoritative for playback, permission and seek position.
 internal data class ContinueItem(val play:CatalogPlay,val seconds:Long,val media:Int=0,val duration:Long=0) {
-    val fraction get()=if(duration>0) (seconds.toFloat()/duration).coerceIn(0f,1f) else null
+    val fraction get()=watchFraction(seconds.toDouble(), duration)
     val elapsed get()=DateUtils.formatElapsedTime(seconds)
     val action get()=play.episode?.let { "Resume S${it.season}E${it.number} · $elapsed" } ?: "Resume · $elapsed"
     fun encode():ByteArray {

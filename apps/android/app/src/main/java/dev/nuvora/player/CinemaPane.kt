@@ -338,16 +338,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 setImageDrawable(icon(if(legacy?.kind=="episode") R.drawable.ic_episode else R.drawable.ic_movie,secondary))
                 scaleType=ImageView.ScaleType.CENTER
             }
-            val fill=View(context).apply { setBackgroundColor(accent) }
-            val meter=FrameLayout(context).apply {
-                setBackgroundColor(0x55ffffff)
-                addView(fill,0,MATCH)
-            }
-            fun progress(fraction:Float?) {
-                meter.isVisible=fraction!=null
-                if(fraction!=null) fill.layoutParams=FrameLayout.LayoutParams((width*fraction.coerceIn(0f,1f)).toInt(),MATCH)
-            }
-            progress(legacy?.duration?.takeIf { it>0 }?.let { legacy.seconds.toFloat()/it })
+            val meter=watchMeter(legacy?.let { watchFraction(it.seconds,it.duration?.toLong() ?: 0) })
             val label=text(legacy?.title.orEmpty(),14,true)
             val sub=text(legacy?.let { android.text.format.DateUtils.formatElapsedTime(it.seconds.toLong()) }.orEmpty(),12)
             val tile=column().apply {
@@ -370,9 +361,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 val key="resume-"+film.id
                 label.text=film.title
                 sub.text=listOfNotNull(episode?.let { "S${it.season}E${it.number} · ${it.title}" },value.elapsed).joinToString("   ·   ")
-                progress(value.fraction)
-                tile.contentDescription=value.play.label+" · "+value.elapsed+
-                    (value.fraction?.let { " · ${(it*100).toInt()}% watched" } ?: "")
+                meter.showFraction(value.fraction)
+                tile.contentDescription=value.play.label+" · "+value.elapsed+value.fraction.watchLabel()
                 tile.setOnClickListener { show(route.copy(film=film,focus=key,season=episode?.season)) }
                 tile.setOnFocusChangeListener { _,focused ->
                     if(focused) { model.cinemaRoute=route.copy(focus=key); select(film) }
@@ -601,6 +591,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             select(film)
             if(film.credits.isNotBlank()) box.stack(text(film.credits))
             if(!film.series) return@load
+            val history=runCatching { model.episodeProgress(film) }.getOrDefault(emptyMap())
+            currentCoroutineContext().ensureActive()
             val seasons=film.episodes.map { it.season }.filter { it>0 }.distinct()
             if(seasons.isEmpty()) { box.stack(text("No episode information available")); return@load }
             fun rail(line:LinearLayout)=HorizontalScrollView(context).apply {
@@ -633,17 +625,19 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                             background=control()
                             clipToOutline=true
                         }
+                        val point=resume.firstOrNull { it.play.film.id==film.id && it.play.episode?.id==ep.id }
+                        val fraction=history[ep.id] ?: point?.fraction
                         val tile=column().apply {
                             foreground=control(Color.TRANSPARENT)
-                            contentDescription="Episode ${ep.number} · ${ep.title}"
+                            contentDescription="Episode ${ep.number} · ${ep.title}"+fraction.watchLabel()
                             isFocusable=true
                             setOnClickListener { watch(film,ep) }
                             setPadding(dp(5),dp(5),dp(5),dp(5))
                             addView(still,MATCH,width*9/16)
+                            addView(watchMeter(fraction),MATCH,dp(4))
                             stack(text("${ep.number}   ${ep.title}",15,true).apply {
                                 maxLines=1; ellipsize=TextUtils.TruncateAt.END
                             },2)
-                            val point=resume.firstOrNull { it.play.film.id==film.id && it.play.episode?.id==ep.id }
                             if(point!=null) stack(text("Resume · ${point.elapsed}",13,true).apply { setTextColor(accent) },0)
                             stack(text(listOf(ep.date,ep.description).filter(String::isNotBlank).joinToString(" · "),13).apply {
                                 maxLines=2; ellipsize=TextUtils.TruncateAt.END

@@ -2049,7 +2049,7 @@ class LibraryModel @JvmOverloads internal constructor(
         remote.position = ms
         remote.finished = event == ServerEvent.STOP
         val length = if (duration > 0) duration else remote.video.duration
-        rememberPlayback(playing,if(playing.finished) 0 else ms,length)
+        rememberPlayback(playing,if(playing.finished) 0 else ms,length,playing.finished)
         viewModelScope.launch {
             try {
                 withContext(serverIo) { remote.report(event, ms, length) }
@@ -3007,6 +3007,11 @@ class LibraryModel @JvmOverloads internal constructor(
             shift = playing.timeshift, saved = playing.recording)
     }
 
+    internal suspend fun episodeProgress(film: Film): Map<String, Float> {
+        val scope = recordingScope() ?: return emptyMap()
+        return withContext(io) { catalog.library(scope).episodeProgress(film) }
+    }
+
     internal suspend fun episodeImages(playing: Screen.Playing): CinemaNetwork? {
         val scope = recordingScope() ?: return null
         val api = source ?: return null
@@ -3192,16 +3197,16 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
-    private fun rememberPlayback(playing:Screen.Playing,milliseconds:Long,duration:Long) {
+    private fun rememberPlayback(playing:Screen.Playing,milliseconds:Long,duration:Long,watched:Boolean) {
         val scope=recordingScope() ?: return
         val selection=playing.catalogPlay ?: return
         val seconds = if (duration > 0) duration / 1000 else playing.title?.duration?.toLong() ?: 0L
         val item=ContinueItem(selection,milliseconds/1000,playing.title?.id ?: 0,seconds)
-        io.dispatch(EmptyCoroutineContext) { runCatching { catalog.library(scope).progress(item) } }
+        io.dispatch(EmptyCoroutineContext) { runCatching { catalog.library(scope).progress(item,watched) } }
     }
 
     fun checkpoint(milliseconds: Long, watched: Boolean = false, duration: Long = 0) {
-        (state.value as? Screen.Playing)?.let { rememberPlayback(it,if(watched) 0 else milliseconds,duration) }
+        (state.value as? Screen.Playing)?.let { rememberPlayback(it,if(watched) 0 else milliseconds,duration,watched) }
         val writer = progress ?: return
         viewModelScope.launch {
             try {

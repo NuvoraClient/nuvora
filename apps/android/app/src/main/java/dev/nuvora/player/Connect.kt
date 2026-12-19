@@ -78,7 +78,8 @@ data class Shelves(val ongoing: List<Title>, val favorites: List<Title>, val rec
 data class Filter(val kind: String = "", val query: String = "", val after: Int = 0,
                   val playlist: Int? = null)
 data class Position(val seconds: Double, val revision: Int, val watched: Boolean = false)
-data class Episode(val id: Int, val playlist: Int, val title: String, val season: Int, val episode: Int)
+data class Episode(val id: Int, val playlist: Int, val title: String, val season: Int, val episode: Int,
+                   val fraction: Float? = null)
 data class Episodes(val playlist: Int, val previous: Episode?, val next: Episode?)
 data class EpisodeStep(val id: Int, val playlist: Int, val next: Boolean)
 class Stream(val url: String, val position: Position, val playbackId: Int? = null, val episodes: Episodes? = null,
@@ -720,7 +721,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         require(rows.length()<=200)
         return List(rows.length()) { i ->
             val row=rows.getJSONObject(i)
-            Episode(row.getInt("id"),row.getInt("playlist"),row.getString("title"),row.getInt("season"),row.getInt("episode"))
+            Episode(row.getInt("id"),row.getInt("playlist"),row.getString("title"),row.getInt("season"),row.getInt("episode"),
+                watchFraction(row.optDouble("seconds", 0.0), row.optLong("duration"), row.optBoolean("watched")))
         }
     }
 

@@ -523,7 +523,12 @@ https://station.invalid/movie/2.mp4
       await api("PUT", `${path}/progress`, 409, owner, { revision: 0, seconds: 0, watched: true });
       await api("PUT", `${path}/progress`, 400, client, { revision: 0, seconds: 9, watched: true });
       await api("PUT", `${path}/progress`, 200, client, { revision: 0, seconds: 9 });
+      const partial = (await api("GET", episodes + "0", 200, second)).json().items[1];
+      assert.equal(partial.seconds, 9);
+      assert.equal(partial.duration, 30);
+      assert.equal(partial.watched, false);
       await api("PUT", `${path}/progress`, 200, second, { revision: 1, seconds: 0, watched: true });
+      assert.equal((await api("GET", episodes + "0", 200, client)).json().items[1].watched, true);
       await api("PUT", `${path}/progress`, 409, client, { revision: 1, seconds: 12 });
       assert.equal((await library())[0].watched, true);
       const replay = (await api("POST", `${path}/episode-playback`, 201, client, start)).json();

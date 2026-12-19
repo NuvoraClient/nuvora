@@ -163,6 +163,10 @@ class CinemaTest {
             card()!!.performClick()
             waitFor { root.descendants.filterIsInstance<TextView>().any { it.text=="Resume · 01:05" } }
             assertEquals(2,model.cinemaRoute.season)
+            val episode = root.descendants.filterIsInstance<ViewGroup>().single {
+                it.contentDescription == "Episode 1 · Home again · 50% watched"
+            }
+            assertEquals(5000, episode.getChildAt(1).foreground.level)
             assertTrue(root.descendants.filterIsInstance<Button>().any { it.text==point.action })
         }
         model.exitLocal()
@@ -222,6 +226,65 @@ class CinemaTest {
             assertEquals(1, played)
             assertFalse(picker.dialog.isShowing)
         }
+    }
+
+    @Test fun episodeBarsSurviveAnotherEpisodeAndCompletionButRespectResetAndScope() {
+        val film = requireNotNull(Cinemeta.parse(JSONObject(series)))
+        val ep = film.episodes.single()
+        val second = ep.copy(id = "tt1234567:2:2", number = 2)
+        val firstPoint = ContinueItem(CatalogPlay(film, ep), 30, duration = 120)
+        val nextPoint = ContinueItem(CatalogPlay(film, second), 60, duration = 120)
+        UnifiedStore(app) { key }.use {
+            val index = it.library("local")
+            index.progress(firstPoint)
+            index.progress(nextPoint)
+            assertEquals(second.id, index.continuing().single().play.episode?.id)
+            assertTrue(it.library("other").episodeProgress(film).isEmpty())
+            assertTrue(index.episodeProgress(film.copy(id = "tt9999999")).isEmpty())
+        }
+        UnifiedStore(app) { key }.use {
+            val index = it.library("local")
+            assertEquals(mapOf(ep.id to .25f, second.id to .5f), index.episodeProgress(film))
+            index.progress(nextPoint.copy(seconds = 0), watched = true)
+            assertTrue(index.continuing().isEmpty())
+            assertEquals(mapOf(ep.id to .25f, second.id to 1f), index.episodeProgress(film))
+            index.progress(nextPoint.copy(seconds = 0))
+            assertEquals(mapOf(ep.id to .25f), index.episodeProgress(film))
+            index.clearProgress()
+            assertTrue(index.episodeProgress(film).isEmpty())
+        }
+        assertNull(watchFraction(30.0, -1))
+        assertNull(watchFraction(0.0, 100))
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun miniPickerUpdatesPlayingEpisodeWithoutMovingOtherBars() {
+        val seed = requireNotNull(Cinemeta.parse(JSONObject(series)))
+        val first = seed.episodes.single()
+        val second = first.copy(id = "tt1234567:2:2", number = 2, title = "Further")
+        val film = seed.copy(episodes = listOf(first, second))
+        val cinema = runBlocking { model.cinema(home()) }
+        cinema.index.progress(ContinueItem(CatalogPlay(film, first), 15, duration = 60))
+        val playing = Screen.Playing(Stream("https://example.invalid/test.mp4", Position(0.0, 0)), null)
+            .also { it.catalogPlay = CatalogPlay(film, second) }
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val anchor = android.view.View(activity)
+            activity.setContentView(anchor)
+            var current = .5f
+            Design(activity).episodePicker(anchor, playing, model, {}) { current }
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            val root = dialog.window!!.decorView as ViewGroup
+            fun level(prefix: String) = root.descendants.filterIsInstance<ViewGroup>()
+                .firstOrNull { it.contentDescription?.startsWith(prefix) == true }?.getChildAt(1)?.foreground?.level
+            waitFor { level("Now playing") == 5000 }
+            assertEquals(2500, level("E1   Home again"))
+            current = .75f
+            waitFor { level("Now playing") == 7500 }
+            assertEquals(2500, level("E1   Home again"))
+            dialog.dismiss()
+        }
+        model.exitLocal()
     }
 
     @Test fun exactEpisodeAndAllowlistedArtwork() {

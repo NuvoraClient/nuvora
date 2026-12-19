@@ -27,8 +27,10 @@ internal class Version(val source: Origin, val owner: String, val ref: String, v
 
 internal data class Edition(val version: Version, val count: Int)
 internal class UnifiedStore(context: Context, private val master: () -> SecretKey) :
-    SQLiteOpenHelper(context, "unified.db", null, 4) {
+    SQLiteOpenHelper(context, "unified.db", null, 5) {
     private fun feeds(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS episode_progress(
+            scope TEXT, work TEXT, episode TEXT, data BLOB, PRIMARY KEY(scope, work, episode))""")
         db.execSQL("CREATE TABLE IF NOT EXISTS continuing(scope TEXT,work TEXT,data BLOB,PRIMARY KEY(scope,work))")
         db.execSQL("CREATE TABLE IF NOT EXISTS feeds(scope TEXT,id TEXT,stamp INTEGER,data BLOB,PRIMARY KEY(scope,id))")
         db.execSQL("CREATE INDEX IF NOT EXISTS feeds_age ON feeds(scope,stamp)")
@@ -219,8 +221,21 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
             }
         }
 
-        fun progress(item:ContinueItem) {
+        // Home has one card per show. Keep compact episode fractions separately
+        // so starting the next episode leaves the earlier cards intact.
+        fun progress(item: ContinueItem, watched: Boolean = false) = db.transaction {
             val id=positionDigest(scope,item.play.film.id)
+            item.play.episode?.let { episode ->
+                val key = positionDigest(id, episode.id)
+                val fraction = if (watched) 1f else item.fraction
+                if (fraction != null) {
+                    val data = JSONObject().put("id", episode.id).put("fraction", fraction.toDouble())
+                    execSQL("INSERT OR REPLACE INTO episode_progress VALUES(?,?,?,?)",
+                        arrayOf(scope, id, key, seal(data.toString().toByteArray(), "episode:$key")))
+                } else if (item.seconds <= 0) {
+                    delete("episode_progress", "scope=? AND work=? AND episode=?", arrayOf(scope, id, key))
+                }
+            }
             if(item.seconds<=0) db.delete("continuing","scope=? AND work=?",arrayOf(scope,id))
             else db.execSQL("INSERT OR REPLACE INTO continuing VALUES(?,?,?)",
                 arrayOf(scope,id,seal(item.encode(),"continue:$id")))
@@ -233,7 +248,23 @@ internal class UnifiedStore(context: Context, private val master: () -> SecretKe
             }
         }
 
-        fun clearProgress()=db.delete("continuing","scope=?",arrayOf(scope))
+        fun episodeProgress(film: Film): Map<String, Float> {
+            val work = positionDigest(scope, film.id)
+            return db.rawQuery("SELECT episode,data FROM episode_progress WHERE scope=? AND work=?",
+                arrayOf(scope, work)).use { rows ->
+                buildMap {
+                    while (rows.moveToNext()) {
+                        val point = JSONObject(read(rows.getBlob(1), "episode:" + rows.getString(0)))
+                        put(point.getString("id"), point.getDouble("fraction").toFloat())
+                    }
+                }
+            }
+        }
+
+        fun clearProgress() = db.transaction {
+            delete("episode_progress", "scope=?", arrayOf(scope))
+            delete("continuing", "scope=?", arrayOf(scope))
+        }
 
         fun feed(id:String):Pair<Long,ByteArray>? = db.rawQuery("SELECT stamp,data FROM feeds WHERE scope=? AND id=?",
             arrayOf(scope,id)).use { if (!it.moveToFirst()) null else it.getLong(0) to
