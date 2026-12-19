@@ -41,6 +41,41 @@ class GuideTest {
     private val m3u = "#EXTINF:-1 tvg-id=\"one\",Station\nhttps://media.invalid/live/1"
     private val guide = fixtureGuide("one", now)
 
+    @Test fun selectedGroupCanBeReopenedPastTheFirstPageAndRemovedGroupsFallBack() {
+        val file = (1..125).joinToString("\n") {
+            "#EXTINF:-1 group-title=\"Group $it\",Channel $it\nhttps://media.invalid/live/$it.ts"
+        }
+        library().use { db ->
+            db.importPlaylist(file.byteInputStream(), {}, {})
+            val request = GuideRequest(now, playlist=db.playlists().single().id)
+            val page = db.groupsThrough(request, "Group 87")
+            assertEquals("Group 87", page.items[86])
+            assertTrue(page.more)
+            assertEquals("Group 101", db.guideGroups(request, page.items.last()).items.first())
+            assertEquals(db.guideGroups(request, null), db.groupsThrough(request, "Removed"))
+        }
+    }
+
+    @Test fun dashHintsAndSafeAlternativesSurviveReopenWithoutChangingOtherEntries() {
+        val file = """#EXTINF:-1 nuvora-m3u8="https://media.invalid/live/1.m3u8?token=test",Station
+            |#KODIPROP:inputstream.adaptive.manifest_type=mpd
+            |https://media.invalid/channel
+            |#EXTINF:-1,Other
+            |https://media.invalid/2.ts
+            |#EXTINF:-1 nuvora-mpd="https://other.invalid/channel.mpd",Invalid
+            |https://media.invalid/3.ts""".trimMargin()
+        library().use { assertEquals(1, it.importPlaylist(file.byteInputStream(), {}, {}).skipped) }
+        library().use { db ->
+            val rows = db.library(Filter()).items
+            val station = db.stream(rows.single { it.title == "Station" }.id)
+            assertEquals(Delivery.DASH, station.formats.selected)
+            assertEquals("application/dash+xml", station.formats.item().localConfiguration?.mimeType)
+            station.formats.preferred = Delivery.HLS
+            assertEquals("https://media.invalid/live/1.m3u8?token=test", station.formats.item().localConfiguration?.uri.toString())
+            assertEquals(Delivery.TS, db.stream(rows.single { it.title == "Other" }.id).formats.selected)
+        }
+    }
+
     @Test fun replayUsesCorrectedTimeAndRejectsChangedOrHiddenListingsAfterReopen() {
         val link = "https://example.invalid:8443/live/a%20b/c%2Bd/123.ts"
         val file = """#EXTINF:-1 tvg-id="one" catchup="xc" catchup-days="3" nuvora-zone="Europe/Berlin",One

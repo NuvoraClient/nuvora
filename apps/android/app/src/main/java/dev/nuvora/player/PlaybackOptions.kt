@@ -29,6 +29,9 @@ internal class PlaybackOptions(
     private val episodes: Episodes? = null,
     private val switchEpisode: (Boolean) -> Unit = {},
     private val liveActions: () -> Map<Int, () -> Unit> = { emptyMap() },
+    private val formats: StreamFormats? = null,
+    private val active: () -> Delivery? = { null },
+    private val choose: (Delivery?) -> Unit = {},
     private val save: (VideoSettings) -> Unit
 ) : ComponentDialog(design.context), Player.Listener {
     private val body = design.column()
@@ -168,6 +171,11 @@ internal class PlaybackOptions(
         chapters = jump
         updateChapters()
         rows.stack(jump, 0)
+        val stream = formats?.let { available ->
+            button(context.getString(R.string.format_active, active()?.label ?: context.getString(R.string.track_auto))) {
+                streamTypes(available)
+            }.also { rows.stack(it, 6) }
+        }
         val stats = button(context.getString(R.string.stats_title)) { statistics() }
         rows.stack(stats, 6)
         fun episode(item: Episode, next: Boolean) {
@@ -202,9 +210,30 @@ internal class PlaybackOptions(
         updates.forEach { it() }
         display(R.string.player_options, scroll(rows).apply { isFillViewport = false }, when (returnTo) {
             R.string.aspect_ratio -> ratio
+            R.string.stats_stream_type -> stream ?: stats
             R.string.stats_title -> stats
             else -> first ?: if (jump.isEnabled) jump else stats
         })
+    }
+
+    private fun streamTypes(available: StreamFormats) = with(design) {
+        val rows = column()
+        var focus: View = close
+        fun option(type: Delivery?) {
+            val selected = type == available.preferred
+            val label = type?.label ?: context.getString(R.string.track_auto)
+            val name = if (type != null && type == active()) context.getString(R.string.format_playing, label) else label
+            val item = button(if (selected) "✓  $name" else name, selected) {
+                dismiss()
+                choose(type)
+            }
+            rows.stack(item, 6)
+            if (selected) focus = item
+        }
+        option(null)
+        available.choices.keys.forEach(::option)
+        rows.stack(text(context.getString(if (available.choices.size == 1) R.string.format_only else R.string.format_hint), 14))
+        display(R.string.stats_stream_type, scroll(rows), focus)
     }
 
     private fun ratios() = with(design) {

@@ -26,13 +26,13 @@ class LiveChannelsTest {
     @Test fun transportAlternativesRequireAnExactXtreamLiveAddress() {
         val account = Xtream("https://tv.invalid","viewer","secret")
         val prefix = "https://tv.invalid/live/viewer/secret/42"
-        assertEquals("$prefix.ts",account.transportStream("$prefix.m3u8"))
+        for (type in Delivery.entries) assertEquals(prefix, account.liveBase("$prefix." + type.extension))
         for (invalid in listOf(prefix.replace("tv.invalid","other.invalid"),prefix.replace("live","movie"),
             prefix.replace("viewer","else"),prefix.replace("secret","no"),"$prefix/1","${prefix}a")) {
-            assertNull(account.transportStream("$invalid.m3u8"))
+            assertNull(account.liveBase("$invalid.m3u8"))
         }
-        assertNull(account.transportStream("$prefix.m3u8?token=test"))
-        assertNull(account.transportStream("$prefix.ts"))
+        assertNull(account.liveBase("$prefix.m3u8?token=test"))
+        assertNull(account.liveBase("$prefix.mp4"))
     }
 
     @Test fun networkRetriesBackOffAndResetOnlyAfterStablePlayback() {

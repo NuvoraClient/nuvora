@@ -250,7 +250,7 @@ Only the primary video requests a display mode. Android decides which mode to us
 
 Select **Playback options → Playback statistics** or use **Playback statistics** in the radio player. The panel updates once per second while open. It shows playback state, position, speed, available video and audio codecs, source dimensions and frame rate, rendered and dropped frames, audio channels and sample rate, and buffered time.
 
-**Stream type** shows the active format, such as **MPEG-TS**, **HLS** or **MP4**. When the player switches from MPEG-TS to HLS, this label follows the switch. **Stream bitrate** shows the reported video bitrate, or the audio bitrate for audio-only playback. An **≈** marks a live estimate. A continuous MPEG-TS stream needs about four seconds of media before the first estimate, which includes audio and container overhead. Streams that supply too little information may show **Unavailable**.
+**Stream type** shows the active format, such as **MPEG-TS**, **HLS**, **MPEG-DASH** or **MP4**. When the player switches from MPEG-TS to HLS, this label follows the switch. **Stream bitrate** shows the reported video bitrate, or the audio bitrate for audio-only playback. An **≈** marks a live estimate. A continuous MPEG-TS stream needs about four seconds of media before the first estimate, which includes audio and container overhead. Streams that supply too little information may show **Unavailable**.
 
 **Player startup** measures the time from the new player’s setup to its first playing event. It excludes library lookup, server authorization and any later display switch. **Audio output** shows the encoding passed to Android. A receiver can process that signal further.
 
@@ -309,7 +309,11 @@ Multiview needs two available decoders and two authorized connections. Each play
 
 From **Home → Settings**, choose **Playback defaults → Live buffer**. Save for the next channel or radio station.
 
-In Offline mode, **Automatic** prefers continuous MPEG-TS for the main live player when the saved Xtream provider advertises it for your account. If the alternative fails, the player switches to the saved HLS stream. No playlist refresh is needed. **Quick start** and **Steady** use the saved format.
+During live playback, choose **Playback options → Stream type** to see available formats and switch between MPEG-TS, HLS and clear MPEG-DASH. A check mark identifies the saved choice. **Playing** identifies the current stream. The choice stays on this device for that channel and account. Select **Automatic** to clear it. An unavailable alternative falls back to the original link. A channel with only one known format cannot be switched to another.
+
+With both settings on **Automatic**, the main player prefers continuous MPEG-TS on linked Xtream HLS channels when the provider advertises it. **Quick start** and **Steady** keep the original format unless you choose one explicitly. For [M3U alternatives and extensionless DASH links](docs/providers.md#android-dash-and-format-selection), refresh the playlist once. Connected libraries need the updated server for format metadata.
+
+Reopening **Playlists and groups** in the guide, mini guide or Multiview brings the selected group back into view. Multiview keeps its own selection while the primary player is open.
 
 On ordinary live HLS channels, **Automatic** aims to start about 20 seconds behind the newest available video so delayed segments are less likely to interrupt playback. **Steady** aims for about 30 seconds and buffers up to 45 seconds. **Quick start** keeps the provider’s normal starting position and buffers up to 8 seconds. Choose it for less delay when watching sports. Short playlists limit the available reserve. Explicit provider start positions and low-latency HLS keep their original starting point. The buffer does not provide timeshift.
 

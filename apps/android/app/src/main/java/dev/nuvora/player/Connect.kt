@@ -84,7 +84,14 @@ data class Episodes(val playlist: Int, val previous: Episode?, val next: Episode
 data class EpisodeStep(val id: Int, val playlist: Int, val next: Boolean)
 class Stream(val url: String, val position: Position, val playbackId: Int? = null, val episodes: Episodes? = null,
              val connections: Int? = null, val portal: Boolean = false, val recordable: Boolean = false) {
-    internal var liveTs: String? = null
+    internal var formats = StreamFormats(url, null)
+    internal var liveHandle: String? = null
+
+    internal fun withFormats(json: JSONObject): Stream {
+        json.optJSONObject("formats")?.let { formats = StreamFormats(url, StreamConfig.read(url, it)) }
+        liveHandle = json.optString("liveHandle").takeIf { it.isNotBlank() }
+        return this
+    }
     internal var folder: FolderPlayback? = null
     internal var cloud: CloudSelection? = null
     internal var addon: AddonLink? = null
@@ -365,10 +372,13 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     @Volatile private var guideArtwork: Boolean? = null
     @Volatile internal var recordingScope: String? = null
         private set
+    @Volatile internal var playlistMember: String? = null
+        private set
     @Volatile internal var accountScope: String? = null
         private set
 
     override fun me(): Member = call("me").also { guideArtwork = it.optBoolean("guideArtwork") }.member().also {
+        playlistMember = it.name
         recordingScope = recordingScope(origin, it)
         if (accountScope == null) accountScope = libraryScope(origin, it)
     }
@@ -784,7 +794,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
                 Episode(getInt("id"), getInt("playlist"), getString("title"), getInt("season"), getInt("episode"))
             }
             return Stream(playbackUrl(json.getString("url")), json.position(), slot,
-                Episodes(nav.getInt("playlist"), neighbor("previous"), neighbor("next")))
+                Episodes(nav.getInt("playlist"), neighbor("previous"), neighbor("next"))).withFormats(json)
         } catch (e: Exception) {
             runCatching { releasePlayback(slot) }
             throw e
@@ -820,7 +830,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             } else json.getString("url")
             return Stream(playbackUrl(address), json.position(), playbackId,
                 connections = json.optInt("connections").takeIf { it in 1..999999 }, portal = json.has("portal"),
-                recordable = json.optBoolean("recordable"))
+                recordable = json.optBoolean("recordable")).withFormats(json)
         } catch (e: Exception) {
             runCatching { releasePlayback(playbackId) }
             throw e

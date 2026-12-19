@@ -10,9 +10,11 @@ import java.util.Locale
 
 // A transport stream inside an HLS playlist is still delivered over HLS.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal fun streamType(uri: Uri?, mime: String?, container: String?, hls: Boolean): String? {
+internal fun streamType(uri: Uri?, mime: String?, container: String?, hls: Boolean, dash: Boolean = false): String? {
+    if (dash || mime == MimeTypes.APPLICATION_MPD) return "MPEG-DASH"
     if (hls || mime == MimeTypes.APPLICATION_M3U8 || uri?.lastPathSegment?.endsWith(".m3u8", true) == true)
         return "HLS"
+    if (uri?.lastPathSegment?.endsWith(".mpd", true) == true) return "MPEG-DASH"
     val type = FileTypes.inferFileTypeFromMimeType(container)
         .takeUnless { it == FileTypes.UNKNOWN } ?: FileTypes.inferFileTypeFromMimeType(mime)
         .takeUnless { it == FileTypes.UNKNOWN } ?: uri?.let(FileTypes::inferFileTypeFromUri)

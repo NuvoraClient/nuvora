@@ -611,8 +611,21 @@ class LibraryModel @JvmOverloads internal constructor(
     private var guideParent:Int?=null
 
     internal suspend fun liveLists() = withContext(io) { requireNotNull(source).guidePlaylists() }
-    internal suspend fun liveGroups(id:Int?,after:String?,query:String="") = withContext(io) {
-        requireNotNull(source).guideGroups(GuideRequest(System.currentTimeMillis()/1000,playlist=id),after,query)
+    internal suspend fun liveGroups(id: Int?, after: String?, query: String, target: String?) = withContext(io) {
+        val api = requireNotNull(source)
+        val request = GuideRequest(System.currentTimeMillis()/1000, playlist=id)
+        if (target != null && api is LocalLibrary) return@withContext api.groupsThrough(request, target)
+        val page = api.guideGroups(request, after, query)
+        if (target == null || !page.more || target in page.items) return@withContext page
+        val names = page.items.toMutableSet()
+        var more = true
+        while (more && target !in names && names.size < 10000) {
+            ensureActive()
+            val next = api.guideGroups(request, names.last(), query)
+            if (!names.addAll(next.items)) break
+            more = next.more
+        }
+        if (target in names) GuidePage(names.toList(), more) else page
     }
     internal fun recentChannels() {
         timeline=null
@@ -2889,26 +2902,50 @@ class LibraryModel @JvmOverloads internal constructor(
 
     // Accessed only from the serialized opening path. Cache capabilities,
     // never account details or playback URLs. Refresh rotates the handle.
-    private val tsSupport = mutableMapOf<String, Pair<Long,Boolean>>()
+    private val formatSupport = mutableMapOf<String, Pair<Long, Set<Delivery>>>()
+    private val formatPrefs = application.getSharedPreferences("channel-formats", android.content.Context.MODE_PRIVATE)
 
-    private fun liveTs(api: LocalLibrary, id: Int, address: String): String? {
-        if (!address.endsWith(".m3u8") || trackPreferences.read("local").buffer != LiveBuffer.AUTO) return null
-        val handle = api.liveHandle(id) ?: return null
-        val now = SystemClock.elapsedRealtime()
-        return try {
-            val account = links(api, api.me()).xtream(handle) ?: return null
-            val alternative = account.transportStream(address) ?: return null
-            val supported = tsSupport[handle]?.takeIf { it.first > now }?.second ?: account.supportsTs().also {
-                if (tsSupport.size >= 32) tsSupport.clear()
-                tsSupport[handle] = (now + 900_000L) to it
+    private fun formatKey(api: LibrarySource, id: Int): String? {
+        val scope = if (api is LocalLibrary) "local" else (api as? Connect)?.accountScope ?: return null
+        return "$scope:$id"
+    }
+
+    internal fun rememberFormat(playing: Screen.Playing, choice: Delivery?) {
+        if (state.value !== playing || playing.title?.kind != "live" || playing.timeshift) return
+        val key = formatKey(source ?: return, playing.title.id) ?: return
+        formatPrefs.edit { if (choice == null) remove(key) else putString(key, choice.name) }
+    }
+
+    private fun loadFormats(api: LibrarySource, id: Int, stream: Stream, main: Boolean) {
+        val formats = stream.formats
+        val key = formatKey(api, id) ?: return
+        val wanted = formatPrefs.getString(key, null)
+        if (formats.primary != null) {
+            val handle = if (api is LocalLibrary) api.liveHandle(id) else stream.liveHandle
+            val member = if (api is LocalLibrary) "local" else (api as? Connect)?.playlistMember
+            if (handle != null && member != null) {
+                val now = SystemClock.elapsedRealtime()
+                try {
+                    val account = PlaylistLinks(getApplication(), api.origin, member, playlistKey).xtream(handle)
+                    val base = account?.liveBase(stream.url)
+                    if (base != null) {
+                        val available = formatSupport[handle]?.takeIf { it.first > now }?.second
+                            ?: account.outputFormats().also {
+                                if (formatSupport.size >= 32) formatSupport.clear()
+                                formatSupport[handle] = (now + 900_000L) to it
+                            }
+                        for (type in available) formats.choices.putIfAbsent(type, "$base." + type.extension)
+                        formats.autoTs = main && formats.primary == Delivery.HLS && trackDefaults().buffer == LiveBuffer.AUTO
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    if (formatSupport.size >= 32) formatSupport.clear()
+                    formatSupport[handle] = (now + 60_000L) to emptySet()
+                }
             }
-            alternative.takeIf { supported }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            tsSupport[handle] = (now + 60_000L) to false
-            null
         }
+        formats.preferred = formats.choices.keys.firstOrNull { it.name == wanted }
     }
 
     // Cancellation can arrive after the server granted a slot but before dispatch
@@ -2959,8 +2996,8 @@ class LibraryModel @JvmOverloads internal constructor(
                     }
                 }.also { stream ->
                     acquired = stream
-                    if (api is LocalLibrary && primary == null && selected.kind == "live" && !stream.portal)
-                        stream.liveTs = liveTs(api, selected.id, stream.url)
+                    if (selected.kind == "live" && !stream.portal)
+                        loadFormats(api, selected.id, stream, primary == null)
                 } to selected
             }
             if (api is LocalLibrary && result != null) LocalStreams.acquire(result.first)

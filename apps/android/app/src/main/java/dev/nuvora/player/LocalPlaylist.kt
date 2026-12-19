@@ -7,7 +7,7 @@ internal class LocalEntry(
     val url: String, val title: String, val group: String, val provider: String,
     val kind: String, val duration: Int?, val logo: String? = null,
     val archiveDays: Int? = null, val archiveZone: String? = null,
-    val series: String? = null, val ordinal: Int? = null, val connections: Int? = null, val recordable: Boolean = false, val code: String = "n:$group", val show: String? = null, val groupOrder: Int? = null
+    val series: String? = null, val ordinal: Int? = null, val connections: Int? = null, val recordable: Boolean = false, val code: String = "n:$group", val show: String? = null, val groupOrder: Int? = null, val config: StreamConfig? = null
 )
 
 internal class InvalidPlaylist : Exception()
@@ -22,7 +22,7 @@ private val connectionCount = Regex("[1-9][0-9]{0,5}")
 private val episodeNumber = Regex("[0-9]{1,5}")
 private val mediaRoute = Regex("/(series|live|movie)/", RegexOption.IGNORE_CASE)
 private val movie = Regex("""\.(mp4|mkv|webm|mov|avi)$""", RegexOption.IGNORE_CASE)
-private class Metadata(val title: String, val tags: Map<String, String>, val duration: Double)
+private class Metadata(val title: String, val tags: MutableMap<String, String>, val duration: Double)
 
 private fun metadata(line: String): Metadata? {
     var quoted = false
@@ -84,11 +84,13 @@ private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
         (kind == "episode" || kind == "vod") && season != null && episode != null && seriesId.matches(it)
     }?.let { uri.host.lowercase() + ":" + (if (uri.port < 0) 443 else uri.port) + "/" + it }
     val ordinal = if (series != null) requireNotNull(season) * 100000 + requireNotNull(episode) else null
+    val config = try { StreamConfig.playlist(url, tags) } catch (_: IllegalArgumentException) { return null }
+    catch (_: java.net.URISyntaxException) { return null }
     return LocalEntry(url, title.take(512), category.take(256), provider.take(256), if (series != null) "episode" else kind, runtime,
         logoLink(tags["tvg-logo"]), days.takeIf { zone != null }, zone, series, ordinal,
         tags["nuvora-connections"]?.takeIf { it.matches(connectionCount) }?.toInt(),
-        kind == "live" && path.endsWith(".m3u8") && tags["nuvora-record"] == "true",
-        id?.let { "i:$it" } ?: "n:${category.take(256)}", groupOrder=order)
+        kind == "live" && config?.dash != true && path.endsWith(".m3u8") && tags["nuvora-record"] == "true",
+        id?.let { "i:$it" } ?: "n:${category.take(256)}", groupOrder=order, config=config)
 }
 
 // Bound lines before decoding so even a file without newlines stays bounded.
@@ -111,6 +113,10 @@ internal fun parseLocalPlaylist(
                 invalid = pending == null
                 group = ""
             }
+            line.startsWith("#KODIPROP:inputstream.adaptive.manifest_type=", true) ->
+                pending?.tags?.set("manifest_type", line.substringAfter('=').trim())
+            line.startsWith("#KODIPROP:mimetype=", true) ->
+                pending?.tags?.set("mimetype", line.substringAfter('=').trim())
             line.startsWith("#EXTGRP:") -> group = line.substring(8).trim()
             line.startsWith("#") -> Unit
             else -> {

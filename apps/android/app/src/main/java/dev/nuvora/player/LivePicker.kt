@@ -1,11 +1,14 @@
 package dev.nuvora.player
 
 import android.app.Dialog
+import android.graphics.Rect
+import android.view.MotionEvent
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.Window
 import androidx.core.view.doOnDetach
+import androidx.core.view.doOnLayout
 import kotlinx.coroutines.*
 
 internal fun Design.livePicker(anchor:View,model:LibraryModel,state:Screen.Timeline) =
@@ -14,8 +17,25 @@ internal fun Design.livePicker(anchor:View,model:LibraryModel,state:Screen.Timel
 private fun Design.livePicker(anchor:View,model:LibraryModel,position:GuidePosition,
     picked:(GuidePosition,String?)->Unit, extras:Boolean=false) {
     val scope=MainScope()
-    val panel=Dialog(context).apply { requestWindowFeature(Window.FEATURE_NO_TITLE) }
+    var restoring = true
+    val panel = object : Dialog(context) {
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) restoring = false
+            return super.dispatchTouchEvent(event)
+        }
+    }.apply { requestWindowFeature(Window.FEATURE_NO_TITLE) }
     val body=column().apply { setPadding(dp(16),dp(12),dp(16),dp(18)); setBackgroundColor(this@livePicker.background) }
+    val viewport = scroll(body)
+    fun reveal(item: View) {
+        body.doOnLayout {
+            if (!restoring || !item.isAttachedToWindow || !item.isShown) return@doOnLayout
+            if (tv) item.requestFocusFromTouch()
+            val bounds = Rect()
+            item.getDrawingRect(bounds)
+            viewport.offsetDescendantRectToMyCoords(item, bounds)
+            viewport.scrollTo(0, bounds.centerY() - viewport.height / 2)
+        }
+    }
     var playlistName:String?=null
     fun tune(playlist:Int?,group:String?=null,favorites:Boolean=false) {
         panel.dismiss()
@@ -30,6 +50,8 @@ private fun Design.livePicker(anchor:View,model:LibraryModel,position:GuidePosit
         task?.cancel()
         filterTask?.cancel()
         body.removeAllViews()
+        viewport.scrollTo(0, 0)
+        restoring = true
         playlistName=name
         val header=text(name ?: "Live TV",21,true)
         body.stack(header,0)
@@ -56,21 +78,37 @@ private fun Design.livePicker(anchor:View,model:LibraryModel,position:GuidePosit
                 val waiting=skeleton(lines=true)
                 rows.stack(waiting)
                 suspend fun append(after:String?) {
-                    val groups=model.liveGroups(id,after,query)
+                    val target = position.group?.takeIf { restoring && query.isEmpty() && id == position.playlist && after == null }
+                    val groups=model.liveGroups(id,after,query,target)
                     currentCoroutineContext().ensureActive()
                     if(after==null) {
                         rows.removeView(waiting)
                         rows.stack(text(if(groups.items.isEmpty()) "No matching groups" else "Groups",15,true))
                     }
-                    for(group in groups.items) {
-                        val active=position.group==group && position.playlist==id
-                        val item=button(groupName(context,group),active) { tune(id,group) }.apply {
-                            gravity=Gravity.START or Gravity.CENTER_VERTICAL
+                    // Reserve space for earlier pages without inflating thousands of buttons
+                    // just to reveal one group. Fill those pages when scrolling back up.
+                    val selectedIndex = groups.items.indexOf(target)
+                    groups.items.chunked(GUIDE_RESULTS).forEachIndexed { index, names ->
+                        val block = column()
+                        rows.stack(block, 0)
+                        fun populate() {
+                            block.minimumHeight = 0
+                            for (group in names) {
+                                val active = position.group == group && position.playlist == id
+                                val item = button(groupName(context, group), active) { tune(id, group) }.apply {
+                                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                                    tag = group
+                                    maxLines = 1
+                                    ellipsize = android.text.TextUtils.TruncateAt.END
+                                }
+                                block.stack(item, 4)
+                                if (group == target) reveal(item)
+                            }
                         }
-                        rows.stack(item,4)
-                        if(tv && active && query.isEmpty()) item.post {
-                            if(item.isAttachedToWindow && body.getChildAt(1).hasFocus()) item.requestFocus()
-                        }
+                        if ((index + 2) * GUIDE_RESULTS <= selectedIndex) {
+                            block.minimumHeight = names.size * (dp(48) + dp(4))
+                            block.whenVisible(::populate)
+                        } else populate()
                     }
                     if(groups.more && groups.items.isNotEmpty()) loadMore(rows) { append(groups.items.last()) }
                 }
@@ -92,9 +130,16 @@ private fun Design.livePicker(anchor:View,model:LibraryModel,position:GuidePosit
                     return@launch
                 }
                 if(lists.isNotEmpty()) listsBox.stack(text("Playlists",15,true))
-                for(row in lists) listsBox.stack(button(row.name,row.id==position.playlist) {
-                    show(row.id,row.name)
-                }.apply { gravity=Gravity.START or Gravity.CENTER_VERTICAL },4)
+                for(row in lists) {
+                    val item = button(row.name,row.id==position.playlist) { show(row.id,row.name) }.apply {
+                        gravity=Gravity.START or Gravity.CENTER_VERTICAL
+                    }
+                    listsBox.stack(item,4)
+                    if (row.id == position.playlist) reveal(item)
+                }
+                // The playlist section is inserted above the all-playlists groups.
+                if (position.playlist == null && position.group != null)
+                    groupsBox.findViewWithTag<View>(position.group)?.let(::reveal)
             } catch (_:Exception) {
                 ensureActive()
                 entry("Couldn’t load · Retry") { show(id,name) }
@@ -104,9 +149,10 @@ private fun Design.livePicker(anchor:View,model:LibraryModel,position:GuidePosit
             (if(id==null) 1 else 2)+(if(position.favorites) 1 else 0) else 1
         body.getChildAt(initial).requestFocus()
     }
-    panel.setContentView(scroll(body))
+    panel.setContentView(viewport)
     panel.setOnDismissListener { scope.cancel() }
     panel.setOnKeyListener { _,key,event ->
+        if (event.action == KeyEvent.ACTION_DOWN) restoring = false
         if(key==KeyEvent.KEYCODE_DPAD_RIGHT && panel.currentFocus !is android.widget.EditText) {
             if(event.action==KeyEvent.ACTION_UP) panel.dismiss()
             true
@@ -126,15 +172,18 @@ internal class PlayerScope(private val model:LibraryModel) {
     var selection:GuideRequest?=null
         private set
 
+    private var caption = "Playlists and groups"
+
     fun control(design:Design, reload:()->Unit) = with(design) {
-        val button=button("Playlists and groups") {}
+        val button=button(caption) {}
         button.setOnClickListener {
             val current=selection ?: model.liveScope()
             val pos=GuidePosition(playlist=current.playlist,group=current.group,favorites=current.favorites)
             livePicker(button,model,pos,{ next,name ->
                 selection=next.request
                 val group=if(next.favorites) "Favorites" else next.filterLabel(context) ?: "All channels"
-                button.text=listOfNotNull(name,group).joinToString(" · ")
+                caption = listOfNotNull(name,group).joinToString(" · ")
+                button.text = caption
                 reload()
             })
         }

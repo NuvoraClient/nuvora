@@ -319,7 +319,8 @@ internal class LocalLibrary(
                 val entries = BatchInsert(this, "INSERT INTO entries", "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
                 val updates = mutableListOf<Pair<Long, LocalEntry>>()
                 val addShow=BatchInsert(this,"INSERT OR REPLACE INTO playlist_shows","(?,?,?,?,?,?)")
-                val hashes=batch.map { Base64.encodeToString(digest.digest(it.url.toByteArray()),Base64.NO_WRAP) }
+                val addresses = batch.map { (it.config?.encode(it.url) ?: it.url).toByteArray() }
+                val hashes=addresses.map { Base64.encodeToString(digest.digest(it),Base64.NO_WRAP) }
                 val known=HashMap<String,Long>()
                 val marks=hashes.joinToString(",") { "?" }
                 if(previous>0) rawQuery("SELECT fingerprint,id FROM media WHERE fingerprint IN ($marks)",hashes.toTypedArray()).use {
@@ -347,7 +348,7 @@ internal class LocalLibrary(
                     }
                     val address = if (existing == 0L) {
                         known[hash] = id
-                        Envelope.encrypt(secret, item.url.toByteArray(), hash.toByteArray(), cipher)
+                        Envelope.encrypt(secret, addresses[index], hash.toByteArray(), cipher)
                     } else {
                         if (target == null) updates.add(id to item)
                         null
@@ -589,7 +590,7 @@ internal class LocalLibrary(
             })
             previous.id
         }
-        val result = refreshFeed(context.cacheDir, id, "playlist", "${target.parts}:${target.portal}",
+        val result = refreshFeed(context.cacheDir, id, "playlist", "formats:${target.parts}:${target.portal}",
             input, checkActive, matched = {
                 if (target.automatic && it.skipped != 0) throw InvalidPlaylist()
                 report(it.processed)
@@ -695,7 +696,8 @@ internal class LocalLibrary(
                 !show.copy(archiveDays = row.getInt(2)).canReplay(System.currentTimeMillis() / 1000))
                 throw ServerError(404)
             val bytes = Envelope.decrypt(key, row.getBlob(0), row.getString(1).toByteArray())
-            request.timeshift(String(bytes, Charsets.UTF_8), row.getString(3))
+            val raw = String(bytes, Charsets.UTF_8)
+            request.timeshift(if (raw.startsWith("{")) org.json.JSONObject(raw).getString("url") else raw, row.getString(3))
         }
     }
 
@@ -1086,7 +1088,13 @@ internal class LocalLibrary(
         }
     }
 
-    override fun guideGroups(request: GuideRequest, after: String?, query: String): GuidePage<String> {
+    override fun guideGroups(request: GuideRequest, after: String?, query: String) =
+        readGroups(request, after, query, null)
+
+    internal fun groupsThrough(request: GuideRequest, target: String) =
+        readGroups(request, null, "", target)
+
+    private fun readGroups(request: GuideRequest, after: String?, query: String, target: String?): GuidePage<String> {
         val scope = if (request.playlist != null) "p.id=?" else "m.kind=i.kind AND m.category=i.category"
         val favorites = if (request.favorites) "AND m.favorite=1" else ""
         val sql = """SELECT i.category FROM playlists p JOIN playlist_items i ON i.playlist=p.id
@@ -1100,12 +1108,15 @@ internal class LocalLibrary(
             val seen = mutableSetOf<String>()
             val groups = mutableListOf<String>()
             var ready = after == null
-            while (groups.size <= GUIDE_RESULTS && rows.moveToNext()) {
+            var limit = GUIDE_RESULTS
+            while (groups.size <= limit && rows.moveToNext()) {
                 val name = rows.getString(0)
                 if (!seen.add(name)) continue
                 if (!ready) ready = name == after else if (name.contains(query,ignoreCase=true)) groups.add(name)
+                if (target != null && groups.size == limit && target !in seen) limit += GUIDE_RESULTS
             }
-            GuidePage(groups.take(GUIDE_RESULTS), groups.size > GUIDE_RESULTS)
+            if (target != null && target !in seen) limit = GUIDE_RESULTS
+            GuidePage(groups.take(limit), groups.size > limit)
         }
     }
 
@@ -1270,7 +1281,7 @@ internal class LocalLibrary(
         }
         val stream = stream(item.id)
         Stream(stream.url, stream.position, episodes = Episodes(current.playlist,
-            adjacent(current, item.id, false), adjacent(current, item.id, true)))
+            adjacent(current, item.id, false), adjacent(current, item.id, true))).also { it.formats = stream.formats }
     }
 
     internal fun liveHandle(id: Int): String? = readableDatabase.rawQuery(
@@ -1289,7 +1300,11 @@ internal class LocalLibrary(
             val cap = readableDatabase.rawQuery("""SELECT min(i.connections) FROM playlist_items i
                 JOIN playlists p ON p.id=i.playlist WHERE p.enabled=1 AND i.media=?""",
                 arrayOf(id.toString())).use { it.moveToFirst(); it.getInt(0).takeIf { n -> n > 0 } }
-            return Stream(playbackUrl(address), position, connections = cap, recordable = canCapture(id))
+            val config = if (address.startsWith("{")) org.json.JSONObject(address) else null
+            val url = playbackUrl(config?.getString("url") ?: address)
+            return Stream(url, position, connections = cap, recordable = canCapture(id)).apply {
+                if (config != null) formats = StreamFormats(url, StreamConfig.read(url, config))
+            }
         }
         val handle = readableDatabase.rawQuery("""SELECT p.handle FROM playlists p JOIN active_items i
             ON i.playlist=p.id WHERE p.enabled=1 AND i.kind='live' AND i.media=? ORDER BY p.id LIMIT 1""",

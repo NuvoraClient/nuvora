@@ -40,7 +40,8 @@ class AddonTest {
         assertFalse(redirected.instanceFollowRedirects)
         assertNull(redirected.getRequestProperty("Authorization"))
         redirected.disconnect()
-        stream.accepted("$cdn/a")
+        stream.accepted("$cdn/a", "application/dash+xml; charset=utf-8")
+        assertEquals(Delivery.DASH, stream.manifest)
         stream.connect("$cdn/segment.ts", 0).disconnect()
         assertTrue(runCatching { ServerTransport("https://source.invalid", emptyMap()).connection("$cdn/a") }.isFailure)
     }

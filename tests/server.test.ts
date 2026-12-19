@@ -150,6 +150,30 @@ https://station.invalid/movie/2.mp4
       await api("DELETE", path, 200, owner, { revision: 5 });
     },
   );
+  await t.test("DASH alternatives stay private until authorized playback", async () => {
+    const file = `#EXTINF:-1 nuvora-m3u8="https://media.invalid/channel.m3u8?secret=private",DashStation
+#KODIPROP:inputstream.adaptive.manifest_type=mpd
+https://media.invalid/manifest
+`;
+    const upload = (await api("POST", "playlist-uploads", 200, owner, file)).json().upload;
+    const staged = await db.query("SELECT address,metadata FROM playlist_stage WHERE upload=$1", [
+      upload,
+    ]);
+    assert.ok(staged.length && !JSON.stringify(staged).includes("private"));
+    const { id } = (await api("POST", "playlists", 200, owner, { name: "Sports", upload })).json();
+    const rows = (await api("GET", `library?playlist=${id}`, 200, owner)).json().items;
+    assert.ok(!JSON.stringify(rows).includes("private"));
+    const path = `media/${rows[0].id}/playback`;
+    await api("POST", path, 404, client);
+    const stream = (await api("POST", path, 201, owner)).json();
+    assert.equal(stream.url, "https://media.invalid/manifest");
+    assert.deepEqual(stream.formats, {
+      dash: true,
+      m3u8: "https://media.invalid/channel.m3u8?secret=private",
+    });
+    await api("DELETE", `playback/${stream.playbackId}`, 204, owner);
+    await api("DELETE", `playlists/${id}`, 200, owner, { revision: 1 });
+  });
   await t.test(
     "overview counts signed-in accounts separately from unexpired sessions",
     async () => {

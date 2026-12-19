@@ -110,7 +110,7 @@ npm run test:tv -- guide-refresh connected
 | `guide-refresh` | Time local import, unchanged refresh, XMLTV changes and removal, toggle groups, check stream details and mini guide selection, restore focus and reject a hidden station | Both |
 | `live` | Channel order, logos, switching, overlays, number entry and recent channels | Both |
 | `guide` | Portal, XMLTV, search, filters, channel edits and reminders | Standalone |
-| `xtream` | Browse, import and refresh a movie source, then check stream type and bitrate on an open MPEG-TS connection and after fallback to HLS | Standalone |
+| `xtream` | Browse, import and refresh a movie source, then check MPEG-TS bitrate, HLS fallback, DASH switching, saved choices and late group focus in three pickers | Standalone |
 | `all` | Full regression including refresh, pairing, playback failure and restart checks | Both |
 
 Append `standalone` or `connected` to limit a run. The older `NUVORA_TV_SUITE=standalone` and `NUVORA_TV_SUITE=connected` settings still select that mode and run its regression checks if no feature is specified. Unset the variable to restore the default help screen. Each run uses a fresh test application.

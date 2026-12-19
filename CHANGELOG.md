@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Android plays clear MPEG-DASH and lets viewers switch between available MPEG-TS, HLS and DASH streams. The player remembers each channel’s selection on the device.
+- The guide, mini guide and Multiview return to the selected group when reopened, including groups beyond the first page.
+
 - Android playback statistics show the active stream type and bitrate. Continuous MPEG-TS channels now show a bitrate estimate in the live controls and statistics while the connection stays open.
 
 - Automatic live playback in Offline mode can use continuous MPEG-TS on supported Xtream subscriptions and fall back to the saved HLS channel.

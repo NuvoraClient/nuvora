@@ -3,7 +3,6 @@ package dev.nuvora.player
 import android.app.Activity
 import android.content.Context
 import android.view.View
-import androidx.core.net.toUri
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.AudioAttributes
@@ -85,7 +84,8 @@ internal class Playback(
     var liveActions: () -> Map<Int, () -> Unit> = { emptyMap() }
     private val options = lazy {
         PlaybackOptions(design, engine, info, view as? VideoView, timing,
-            state.stream.episodes, ::switchEpisode, { liveActions() }) { model.saveVideoSettings(state, it) }
+            state.stream.episodes, ::switchEpisode, { liveActions() },
+            formats.takeIf { broadcast && it.choices.isNotEmpty() }, { activeFormat }, ::changeFormat) { model.saveVideoSettings(state, it) }
     }
     fun showOptions() = options.value.show()
     fun summary()=info.summary(engine, matching?.measuredFps)
@@ -129,11 +129,32 @@ internal class Playback(
     fun controlsInset(pixels:Int) { skip?.aboveControls(pixels) }
 
     private var pendingRestart = state.restart || state.title?.canResume == true && state.stream.position.watched
-    private var tryingTs = broadcast && state.stream.liveTs != null
+    private val formats = state.stream.formats
+    private var activeFormat = formats.selected
+    private var alternate = broadcast && activeFormat != formats.primary
+
+    private fun changeFormat(choice: Delivery?) {
+        if (model.screen.value !== state || !broadcast || choice != null && choice !in formats.choices) return
+        model.rememberFormat(state, choice)
+        formats.preferred = choice
+        if (reservation?.closed == true || engine.playerError != null && !reconnecting) {
+            model.reopen(state)
+            return
+        }
+        if (activeFormat == formats.selected && !reconnecting) return
+        view.removeCallbacks(reconnect)
+        view.removeCallbacks(stalled)
+        reconnecting = false
+        retries = LiveRetries()
+        activeFormat = formats.selected
+        alternate = activeFormat != formats.primary
+        prepare(formats.item(activeFormat), C.TIME_UNSET)
+        engine.prepare()
+    }
     private var ready = false
     private var recorded = false
     private var ended = false
-    private val retries = LiveRetries()
+    private var retries = LiveRetries()
     var reconnecting = false
         private set
 
@@ -181,7 +202,10 @@ internal class Playback(
 
     private fun scheduleReconnect(wait: Long) {
         // A retry always uses the canonical provider URL. Never loop between formats.
-        tryingTs = false
+        if (alternate && formats.preferred != null)
+            android.widget.Toast.makeText(design.context, R.string.format_fallback, android.widget.Toast.LENGTH_LONG).show()
+        alternate = false
+        activeFormat = formats.primary
         reconnecting = true
         status(R.string.reconnecting)
         view.removeCallbacks(reconnect)
@@ -191,7 +215,7 @@ internal class Playback(
     private val reconnect = Runnable {
         reconnecting = false
         if (model.screen.value === state && engine.playWhenReady) {
-            if (broadcast) prepare(MediaItem.fromUri(state.stream.url), C.TIME_UNSET)
+            if (broadcast) prepare(formats.item(activeFormat), C.TIME_UNSET)
             else engine.seekToDefaultPosition()
             engine.prepare()
         }
@@ -220,7 +244,7 @@ internal class Playback(
     }
 
     private val addonMedia = state.stream.addonPolicy?.let { AddonMedia(requireNotNull(state.stream.addon).origin, it) }
-    private var usingHls = state.stream.url.toUri().lastPathSegment?.endsWith(".m3u8", true) == true
+    private var triedManifest = activeFormat == Delivery.HLS || activeFormat == Delivery.DASH
 
     private fun prepare(item: MediaItem, start: Long) {
         val subtitle = state.subtitle
@@ -236,7 +260,7 @@ internal class Playback(
         } else if (transport != null) {
             val data = androidx.media3.datasource.DataSource.Factory { ServerDataSource(transport, addonMedia) }
             val factory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(data)
-            val video = if (remote?.transcode == true || (addonMedia != null && usingHls)) item.buildUpon().setMimeType(
+            val video = if (remote?.transcode == true) item.buildUpon().setMimeType(
                 androidx.media3.common.MimeTypes.APPLICATION_M3U8).build() else item
             engine.setMediaSource(subtitle?.merge(view.context, video, factory) ?: factory.createMediaSource(video), start)
         } else if (subtitle != null) engine.setMediaSource(subtitle.merge(view.context, item), start)
@@ -263,8 +287,7 @@ internal class Playback(
             else -> 0L
         }
         if (state.timeshift) startTimeshift() else {
-            val url = if (tryingTs) requireNotNull(state.stream.liveTs) else state.stream.url
-            prepare(MediaItem.fromUri(url), start)
+            prepare(formats.item(activeFormat), start)
             engine.prepare()
             engine.play()
         }
@@ -396,14 +419,15 @@ internal class Playback(
 
     override fun onPlayerError(error: PlaybackException) {
         view.removeCallbacks(stalled)
-        if (tryingTs && engine.playWhenReady) {
+        if (alternate && engine.playWhenReady) {
             scheduleReconnect(0)
             return
         }
-        // An extensionless addon entry can resolve to HLS. Media3 selected its
-        // extractor before it had the final address or the response headers.
-        if (!usingHls && addonMedia?.playlist == true && !recorded) {
-            usingHls = true
+        // For an extensionless addon link the final response can identify the
+        // manifest only after Media3 selected its extractor. Retry once.
+        if (!triedManifest && addonMedia?.manifest != null && !recorded) {
+            triedManifest = true
+            activeFormat = addonMedia.manifest
             reconnecting = true
             view.post(openPlaylist)
             return
@@ -440,7 +464,7 @@ internal class Playback(
     private val openPlaylist = Runnable {
         reconnecting = false
         if (model.screen.value === state && reservation?.closed != true) {
-            prepare(MediaItem.fromUri(state.stream.url), engine.currentPosition)
+            prepare(formats.item(activeFormat), engine.currentPosition)
             engine.prepare()
         }
     }
@@ -458,7 +482,7 @@ internal class Playback(
             Player.STATE_READY -> { ready = true; showTrackStatus(engine.currentTracks) }
             Player.STATE_ENDED -> {
                 if (ended || model.screen.value !== state) return
-                if (tryingTs && engine.playWhenReady) {
+                if (alternate && engine.playWhenReady) {
                     scheduleReconnect(0)
                     return
                 }
@@ -556,7 +580,7 @@ internal class ReservationListener(
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
-        if (playbackState == Player.STATE_ENDED) finish()
+        if (playbackState == Player.STATE_ENDED && !retrying()) finish()
     }
 
     override fun onPlayerError(error: PlaybackException) {

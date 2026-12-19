@@ -737,9 +737,10 @@ class MainActivity : ComponentActivity() {
             if (!pip) { if(broadcast) showBroadcast() else video.view.requestFocus() }
         }
         if (isInPictureInPictureMode) pipChrome?.invoke(true)
+        val multiviewScope = PlayerScope(model)
         fun picker(purpose: Int) {
             model.cancelChannelLookup()
-            val pickerScope=PlayerScope(model)
+            val pickerScope = if (purpose == R.string.multiview) multiviewScope else PlayerScope(model)
             quick = QuickChannels(design, lifecycleScope, purpose, state.title.id, model.backup(state),
                 { after -> model.miniGuidePage(state, after,selection=pickerScope.selection) }) { item ->
                 when (purpose) {

@@ -89,7 +89,21 @@ The Android player reads visible Media3 chapters. It recognizes the English chap
 
 ## Xtream live playback
 
-With Automatic selected in Offline mode, the main live player can use continuous MPEG-TS when the saved provider account lists `ts` in `allowed_output_formats`. This avoids separate requests for each HLS segment. The first tune checks format support with 1.5-second connect and read timeouts. Successful checks are reused for 15 minutes. A failed check keeps the saved format and can retry after one minute. Refreshing the playlist clears this choice by rotating its handle. The player can fall back to HLS on the same channel without changing its saved URL, history or provider connection limit. Select Steady or Quick start to keep the original playlist format.
+The Android player checks the linked Xtream account’s advertised output formats when tuning. It only constructs alternatives for the matching provider, account and numeric live channel. A first lookup has 1.5-second connect and read timeouts. Successful results last 15 minutes. A failed check keeps the original format and can retry after one minute. Refresh rotates the playlist handle. Connected mode requires the updated server and the device holding the provider link.
+
+## Android DASH and format selection
+
+Android plays unencrypted HTTPS `.mpd` manifests, including links with query strings. For extensionless DASH, put `#KODIPROP:inputstream.adaptive.manifest_type=mpd` or `#KODIPROP:mimetype=application/dash+xml` between the channel metadata and the URL. No DRM licenses are requested. Recording and timeshift retain their existing HLS requirements.
+
+For a channel with more than one delivery format, optional Nuvora M3U attributes `nuvora-mpd`, `nuvora-m3u8` and `nuvora-ts` supply alternate HTTPS addresses on the same origin. Here the default is HLS.
+
+```m3u
+#EXTM3U
+#EXTINF:-1 nuvora-mpd="https://media.example/news.mpd" nuvora-ts="https://media.example/news.ts",News
+https://media.example/news.m3u8
+```
+
+Refresh the playlist after updating the app and, for connected mode, Nuvora Server. The primary live player lists the declared formats under **Playback options → Stream type**. Changing formats keeps the same channel and history. Changing the set of addresses in the playlist can create a new channel entry.
 
 ## Xtream radio
 

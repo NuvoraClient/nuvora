@@ -95,6 +95,10 @@ export async function* parsePlaylist(
       group = "";
       continue;
     }
+    const hint = /^#KODIPROP:(?:inputstream\.adaptive\.)?(manifest_type|mimetype)=(.*)$/i.exec(
+      line,
+    );
+    if (hint?.[1] && hint[2]) pending?.attributes.set(hint[1].toLowerCase(), hint[2].trim());
     if (line.startsWith("#EXTGRP:")) group = line.slice(8).trim();
     if (line.startsWith("#")) continue;
     const info = pending;
@@ -165,6 +169,25 @@ export async function* parsePlaylist(
       invalid = false;
       continue;
     }
+    const dash =
+      /^(mpd|dash)$/i.test(info?.attributes.get("manifest_type") ?? "") ||
+      info?.attributes.get("mimetype")?.toLowerCase() === "application/dash+xml";
+    const formats: NonNullable<Source["formats"]> = { dash };
+    for (const type of ["mpd", "m3u8", "ts"] as const) {
+      const link = info?.attributes.get(`nuvora-${type}`);
+      if (link === undefined) continue;
+      const alternate = directAddress(link);
+      if (alternate?.protocol !== "https:" || alternate.origin !== url.origin) {
+        invalid = true;
+        break;
+      }
+      formats[type] = alternate.href;
+    }
+    if (invalid) {
+      stats.skipped++;
+      invalid = false;
+      continue;
+    }
     const connections = info?.attributes.get("nuvora-connections") ?? "";
     const classified = classify(
       url.pathname,
@@ -195,11 +218,13 @@ export async function* parsePlaylist(
       ...(/^[1-9]\d{0,5}$/.test(connections) ? { connections: Number(connections) } : {}),
       ...(kind === "live" &&
       url.protocol === "https:" &&
+      !dash &&
       url.pathname.endsWith(".m3u8") &&
       info?.attributes.get("nuvora-record") === "true"
         ? { recordable: true }
         : {}),
       ...order,
+      ...(dash || formats.mpd || formats.m3u8 || formats.ts ? { formats } : {}),
       url: url.href,
     };
   }

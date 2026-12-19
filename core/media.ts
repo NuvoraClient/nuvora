@@ -17,9 +17,11 @@ export interface Source {
   recordable?: boolean;
   archiveDays?: number;
   archiveZone?: string;
+  formats?: { dash: boolean; mpd?: string; ts?: string; m3u8?: string };
   url: string;
 }
-export interface Entry extends Omit<Source, "url" | "logo" | "archiveDays" | "archiveZone"> {
+export interface Entry
+  extends Omit<Source, "formats" | "url" | "logo" | "archiveDays" | "archiveZone"> {
   id: number;
   seconds: number;
   revision: number;

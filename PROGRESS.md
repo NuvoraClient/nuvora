@@ -694,6 +694,14 @@ Playback statistics show the active stream type and reported or estimated bitrat
 
 Passed 73 repository tests, 296 regular Android JVM tests and five HTTPS tests. Fifteen conditional JVM cases were skipped. Debug build and lint passed with five version warnings. Real provider bitrate accuracy, connected playback and physical phones and tablets remain unverified for this change.
 
+## Android · MPEG-DASH, live formats and group selection
+
+Android plays clear DASH manifests and displays MPEG-DASH in playback statistics. The stream menu uses provider-advertised Xtream formats or [declared M3U alternatives](docs/providers.md#android-dash-and-format-selection). The device stores the selected format by library account and channel. Automatic clears that choice. Connected libraries require the updated server for alternatives. DRM is outside this change.
+
+On Android 11 SHIELD the standalone `xtream` test rendered synthetic TS, HLS and DASH, reopened on DASH, returned to Automatic and exercised HLS fallback. The guide and mini guide focused group 78. Multiview selected group 74 and restored it separately on reopen. Installed the debug APK in place, verified the checksum and launched it.
+
+Passed 75 repository tests, 298 regular Android JVM tests and five HTTPS tests. Fifteen conditional JVM tests were skipped. Android build and lint passed with five version warnings. Connected playback was tested at the API boundary. Connected hardware, dynamic live MPDs, commercial providers and touch devices remain unverified.
+
 ## Resume here
 
 [Goal 11](docs/goals.md#goal-11--discovery-and-interface) has implementation and fixture coverage with live verification outstanding. [Goal 12 · Synchronization and backups](docs/goals.md#goal-12--synchronization-and-backups) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.

@@ -192,18 +192,19 @@ internal class Xtream(address: String, private val username: String, private val
         checkAccount(false)
     }
 
-    // Only the provider's own generated live URL can have a TS alternative.
-    // Preserve the saved HLS identity for history, catch-up and recording.
-    fun transportStream(address: String): String? {
+    // Restrict substitution to the exact route generated for this account.
+    fun liveBase(address: String): String? {
         val prefix = "$origin/live/$user/$secret/"
-        if (!address.startsWith(prefix) || !address.endsWith(".m3u8")) return null
-        val id = address.removePrefix(prefix).removeSuffix(".m3u8")
-        return if (number.matches(id)) "$prefix$id.ts" else null
+        if (!address.startsWith(prefix)) return null
+        val path = address.removePrefix(prefix)
+        val id = path.substringBefore('.')
+        if (!number.matches(id) || Delivery.entries.none { path == "$id." + it.extension }) return null
+        return "$prefix$id"
     }
 
-    fun supportsTs() = checkAccount(true)
+    fun outputFormats() = checkAccount(true)
 
-    private fun checkAccount(tuning: Boolean): Boolean {
+    private fun checkAccount(tuning: Boolean): Set<Delivery> {
         return request("", tuning) { json ->
             var auth = false
             var status = ""
@@ -211,7 +212,7 @@ internal class Xtream(address: String, private val username: String, private val
             radioIds = null
             connections = null
             zone = "UTC"
-            val formats = mutableSetOf<String>()
+            val formats = mutableSetOf<Delivery>()
             json.fields { key ->
                 if (key == "server_info" && json.peek() == JsonToken.BEGIN_OBJECT) json.fields { field ->
                     if (field == "timezone" && json.peek() == JsonToken.STRING) zone = archiveZone(json.nextString())
@@ -230,8 +231,12 @@ internal class Xtream(address: String, private val username: String, private val
                         field == "allowed_output_formats" && json.peek() == JsonToken.BEGIN_ARRAY -> {
                             json.beginArray()
                             while (json.hasNext()) {
-                                val format = json.nextString()
-                                if (format == "ts" || format == "m3u8") formats.add(format)
+                                if (json.peek() != JsonToken.STRING) { json.skipValue(); continue }
+                                when (json.nextString().lowercase()) {
+                                    "ts", "mpegts" -> formats.add(Delivery.TS)
+                                    "m3u8", "hls" -> formats.add(Delivery.HLS)
+                                    "mpd", "dash" -> formats.add(Delivery.DASH)
+                                }
                             }
                             json.endArray()
                         }
@@ -242,8 +247,12 @@ internal class Xtream(address: String, private val username: String, private val
             if (status.equals("Expired", true) || expiry in 1..System.currentTimeMillis() / 1000)
                 throw ProviderExpired()
             if (!auth || (status.isNotBlank() && !status.equals("Active", true))) throw ProviderDenied()
-            liveFormat = if ("m3u8" in formats) "m3u8" else "ts"
-            "ts" in formats
+            liveFormat = when {
+                Delivery.HLS in formats -> "m3u8"
+                Delivery.TS in formats || formats.isEmpty() -> "ts"
+                else -> "mpd"
+            }
+            formats
         }
     }
 

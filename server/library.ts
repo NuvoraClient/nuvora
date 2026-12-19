@@ -65,10 +65,12 @@ export async function ingest(
 
     batch.clear();
   }
-  for await (const { url, logo, ...item } of parsePlaylist(stream, stats, portal)) {
+  for await (const { url, logo, formats, ...item } of parsePlaylist(stream, stats, portal)) {
     if (item.showRef && !upload) throw new PlaylistError("Use a named playlist");
     if (!(parts & { live: 1, vod: 2, episode: 4, radio: 8 }[item.kind])) continue;
-    const fingerprint = digest(`${owner}|${url}`);
+    // Keep alternative URLs inside the encrypted address, including during staged imports.
+    const address = formats ? JSON.stringify({ url, formats }) : url;
+    const fingerprint = digest(`${owner}|${address}`);
     batch.set(
       upload
         ? JSON.stringify([fingerprint, item.kind, item.categoryId ?? item.group])
@@ -77,7 +79,7 @@ export async function ingest(
         ...item,
         ...(item.series ? { series: digest(`${String(owner)}|${item.series}`) } : {}),
         fingerprint,
-        address: seal(url),
+        address: seal(address),
         ...(logo ? { logo: seal(`logo:${logo}`) } : {}),
       },
     );

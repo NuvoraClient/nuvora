@@ -88,9 +88,9 @@ internal class PlaybackInfo(private val broadcast:Boolean=false) : AnalyticsList
     private var measuredMbps:Double?=null
     private var continuous: ContinuousBitrate? = null
 
-    fun beginLiveSource(hls: Boolean): ContinuousBitrate? {
+    fun beginLiveSource(adaptive: Boolean): ContinuousBitrate? {
         // Reconnecting and switching to HLS reuse this player. Detach the old counter.
-        continuous = if (hls) null else ContinuousBitrate()
+        continuous = if (adaptive) null else ContinuousBitrate()
         measuredMbps = null
         bytes = 0
         samplePosition = C.TIME_UNSET
@@ -201,7 +201,7 @@ internal class PlaybackInfo(private val broadcast:Boolean=false) : AnalyticsList
             val active = player.currentMediaItem?.localConfiguration
             val container = video?.containerMimeType ?: audio?.containerMimeType
             add(R.string.stats_stream_type to (streamType(active?.uri, active?.mimeType, container,
-                player.currentManifest is HlsManifest) ?: missing))
+                player.currentManifest is HlsManifest, player.currentManifest is androidx.media3.exoplayer.dash.manifest.DashManifest) ?: missing))
             val bitrate = streamBitrate(video, audio, measuredRate(player))
             if (broadcast || bitrate != null) add(R.string.stats_bitrate to (bitrate ?: missing))
             add(R.string.stats_video to codec(video))

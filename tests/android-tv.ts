@@ -509,8 +509,24 @@ try {
     "image2pipe",
     "pipe:1",
   ]);
+  const testXtream = phases.some((phase) => phase === "local" || phase.endsWith("-xtream"));
+  if (testXtream) {
+    execFileSync("ffmpeg", [
+      "-loglevel",
+      "error",
+      "-i",
+      join(web, "movie.mp4"),
+      "-c",
+      "copy",
+      "-seg_duration",
+      "2",
+      "-f",
+      "dash",
+      join(web, "channel.mpd"),
+    ]);
+  }
   // Keep the transfer open while statistics are sampled, as on a continuous TV feed.
-  const continuous = phases.some((phase) => phase.endsWith("-xtream"))
+  const continuous = testXtream
     ? Buffer.concat(
         await Promise.all(Array.from({ length: 10 }, (_, i) => readFile(join(web, `live${i}.ts`)))),
       )
@@ -699,6 +715,13 @@ try {
         else res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end(archive);
         return;
       }
+      if (req.url === "/live/test%20user/sample%2Bpass%26key/20.mpd") req.url = "/channel.mpd";
+      if (
+        req.url?.startsWith("/live/test%20user/sample%2Bpass%26key/") &&
+        /^((init|chunk)-stream0[-0-9]*\.m4s)$/.test(req.url.split("/").at(-1) ?? "")
+      ) {
+        req.url = "/" + req.url.split("/").at(-1);
+      }
       if (continuous && req.url === "/live/test%20user/sample%2Bpass%26key/20.ts") {
         res.writeHead(200, { "content-type": "video/mp2t" });
         res.write(continuous);
@@ -708,7 +731,10 @@ try {
         res.writeHead(503).end();
         return;
       }
-      if (req.url === "/live/test%20user/sample%2Bpass%26key/21.m3u8") {
+      if (
+        req.url === "/live/test%20user/sample%2Bpass%26key/20.m3u8" ||
+        req.url === "/live/test%20user/sample%2Bpass%26key/21.m3u8"
+      ) {
         res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end(archive);
         return;
       }

@@ -27,7 +27,7 @@ export function xtreamFixture(req: IncomingMessage, res: ServerResponse) {
           status: "Active",
           exp_date: null,
           max_connections: "2",
-          allowed_output_formats: ["ts", "m3u8"],
+          allowed_output_formats: ["ts", "m3u8", "mpd"],
         },
         server_info: { url: "untrusted.invalid", timezone: "UTC" },
       });

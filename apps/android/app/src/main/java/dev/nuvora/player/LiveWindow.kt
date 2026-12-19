@@ -86,9 +86,11 @@ internal class ContinuousBitrate : TransferListener {
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun ExoPlayer.setLiveChannel(context: Context, item: MediaItem, buffer: LiveBuffer,
                                      info: PlaybackInfo? = null) {
-    val hls = item.localConfiguration?.uri?.lastPathSegment?.endsWith(".m3u8", true) == true
-    val meter = info?.beginLiveSource(hls)
-    if (!hls) {
+    val local = item.localConfiguration
+    val hls = local?.mimeType == androidx.media3.common.MimeTypes.APPLICATION_M3U8
+    val dash = local?.mimeType == androidx.media3.common.MimeTypes.APPLICATION_MPD
+    val meter = info?.beginLiveSource(hls || dash)
+    if (!hls && !dash) {
         if (meter == null) setMediaItem(item)
         else {
             val data = DefaultDataSource.Factory(context).setTransferListener(meter)
@@ -98,7 +100,7 @@ internal fun ExoPlayer.setLiveChannel(context: Context, item: MediaItem, buffer:
     }
     val data = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(liveHttp))
     val source = DefaultMediaSourceFactory(data).createMediaSource(item)
-    setMediaSource(if (buffer == LiveBuffer.QUICK) source else LiveWindow(source, buffer))
+    setMediaSource(if (dash || buffer == LiveBuffer.QUICK) source else LiveWindow(source, buffer))
 }
 
 // Adjust only the default tune/reconnect position. A moving window never

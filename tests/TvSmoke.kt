@@ -2954,6 +2954,100 @@ class TvSmoke : Instrumentation() {
         }
     }
 
+    private fun formatChecks(channel: Title) {
+        fun panel() = android.view.inspector.WindowInspector.getGlobalWindowViews()
+            .filterIsInstance<ViewGroup>().singleOrNull { it.hasWindowFocus() && it !== root }
+        fun press(label: String) {
+            await("select $label") {
+                panel()?.descendants?.filterIsInstance<Button>()?.firstOrNull {
+                    it.text.toString().startsWith(label)
+                }?.performClick() == true
+            }
+        }
+        fun change(label: String, suffix: String) {
+            ui { root.descendants.filterIsInstance<Button>().single {
+                it.contentDescription == activity.getString(R.string.player_options)
+            }.performClick() }
+            press("Stream type ·")
+            press(label)
+            await("tuned $suffix") {
+                engine?.currentMediaItem?.localConfiguration?.uri?.lastPathSegment?.endsWith(suffix) == true
+            }
+            frames("playing $suffix")
+        }
+        change("HLS", ".m3u8")
+        change("MPEG-DASH", ".mpd")
+        check("Stream type\nMPEG-DASH" in outputStats())
+        key(KeyEvent.KEYCODE_BACK)
+        if (ui { engine != null }) key(KeyEvent.KEYCODE_BACK)
+        await("left DASH") { engine == null }
+        ui { model.play(channel) }
+        frames("remembered channel choice")
+        check("Stream type\nMPEG-DASH" in outputStats())
+        change("Automatic", ".ts")
+    }
+
+    private fun lateGroupChecks(db: LocalLibrary, origin: String) {
+        val file = (1..85).joinToString("\n") {
+            "#EXTINF:-1 group-title=\"Group $it\",Station $it\n$origin/live.m3u8?lease=$it"
+        }
+        val published = db.publish(PlaylistTarget("Late groups"), file.byteInputStream(), {}, {})
+        ui { model.playlists() }
+        fun list() = (model.screen.value as? Screen.Playlists)?.rows?.firstOrNull { it.handle == published.handle }
+        await("group fixture") { list() != null }
+        val playlist = requireNotNull(list())
+        ui { model.openGuide(playlist) }
+        await("guide before restoring group") { model.screen.value is Screen.Timeline }
+        ui { model.moveGuide(GuidePosition(playlist = playlist.id, group = "Group 78")) }
+        fun panel() = android.view.inspector.WindowInspector.getGlobalWindowViews()
+            .filterIsInstance<ViewGroup>().singleOrNull { it.hasWindowFocus() && it !== root }
+        fun click(label: String) {
+            await("open $label") {
+                (panel() ?: root).descendants.filterIsInstance<Button>().firstOrNull {
+                    it.isShown && it.text == label
+                }?.performClick() == true
+            }
+        }
+        fun restored(place: String, group: String = "Group 78") {
+            await("later group visible and focused in $place") {
+                val focused = panel()?.findFocus() as? Button
+                focused?.text == group && focused.getGlobalVisibleRect(android.graphics.Rect())
+            }
+            key(KeyEvent.KEYCODE_BACK)
+        }
+        click("Group 78")
+        restored("guide")
+        ui { model.play((model.screen.value as Screen.Timeline).page.items.single()) }
+        frames("late group station")
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        click("Playlists and groups")
+        restored("mini guide")
+        key(KeyEvent.KEYCODE_BACK)
+        ui { root.descendants.filterIsInstance<Button>().single {
+            it.contentDescription == activity.getString(R.string.player_options)
+        }.performClick() }
+        click(activity.getString(R.string.multiview))
+        click("Playlists and groups")
+        click("Group 74")
+        await("multiview loads its own group") {
+            panel()?.descendants?.filterIsInstance<Button>()?.any { it.text == "Station 74" } == true
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        ui { root.descendants.filterIsInstance<Button>().single {
+            it.contentDescription == activity.getString(R.string.player_options)
+        }.performClick() }
+        click(activity.getString(R.string.multiview))
+        click("Late groups · Group 74")
+        restored("reopened multiview", "Group 74")
+        key(KeyEvent.KEYCODE_BACK)
+        key(KeyEvent.KEYCODE_BACK)
+        if (ui { engine != null }) key(KeyEvent.KEYCODE_BACK)
+        await("back to later group") { model.screen.value is Screen.Timeline }
+        key(KeyEvent.KEYCODE_BACK)
+        await("left group fixture") { model.screen.value is Screen.Playlists }
+        db.changePlaylist(playlist, null, false)
+    }
+
     private fun xtream() {
         val originalCount = (model.screen.value as Screen.Playlists).rows.size
         val origin = "https://127.0.0.1:${args.getString("port")}"
@@ -3029,12 +3123,14 @@ class TvSmoke : Instrumentation() {
                 val rate = Regex("""Stream bitrate\n≈ ([0-9.,]+) Mbps""").find(stats)?.groupValues?.get(1)
                 check(rate != null && rate.replace(',', '.').toDouble() in 0.8..3.0) { "Missing or implausible $type bitrate" }
                 results.appendLine("$type ≈ $rate Mbps")
+                if (index == 0) formatChecks(channel)
                 key(KeyEvent.KEYCODE_BACK)
                 if (ui { engine != null }) key(KeyEvent.KEYCODE_BACK)
                 await("back from Xtream live channel") { engine == null }
             }
             db.changePlaylist(live, null, false)
             links.forget(savedLive.handle)
+            lateGroupChecks(db, origin)
         }
     }
 

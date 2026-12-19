@@ -140,7 +140,7 @@ internal class ServerDataSource(private val transport: ServerTransport, private 
 }
 
 // One selected stream only. No account headers, no inherited authentication,
-// and HLS children must belong to the initial or a successfully resolved origin.
+// and adaptive stream children must belong to the initial or a successfully resolved origin.
 internal class AddonMedia(origin: String, private val policy: AddonPolicy) {
     private val hosts = mutableSetOf(origin)
 
@@ -151,13 +151,16 @@ internal class AddonMedia(origin: String, private val policy: AddonPolicy) {
         return ServerTransport(origin, emptyMap()).connection(url)
     }
 
-    @Volatile var playlist = false
+    @Volatile var manifest: Delivery? = null
         private set
 
     @Synchronized fun accepted(url: String, contentType: String? = null) {
         val mime = contentType?.substringBefore(';')?.trim()?.lowercase()
-        if (URI(url).path.endsWith(".m3u8", ignoreCase = true) ||
-            mime in setOf("application/x-mpegurl", "application/vnd.apple.mpegurl", "audio/mpegurl")) playlist = true
+        if (manifest == null) manifest = when (mime) {
+            "application/dash+xml" -> Delivery.DASH
+            "application/x-mpegurl", "application/vnd.apple.mpegurl", "audio/mpegurl" -> Delivery.HLS
+            else -> Delivery.from(url)?.takeUnless { it == Delivery.TS }
+        }
         if (hosts.size < 8) hosts.add(addonOrigin(url))
     }
 }

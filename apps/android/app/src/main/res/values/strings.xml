@@ -37,6 +37,11 @@
     <string name="stats_playing">Playing</string>
     <string name="stats_playback">Playback</string>
     <string name="stats_progress">%1$s · %2$s · %3$.2f×</string>
+    <string name="format_active">Stream type · %1$s</string>
+    <string name="format_playing">%1$s · Playing</string>
+    <string name="format_hint">Your choice is saved for this channel on this device. Automatic uses the provider’s available formats.</string>
+    <string name="format_only">The source lists one format for this channel.</string>
+    <string name="format_fallback">Selected format unavailable. Trying the original stream.</string>
     <string name="stats_stream_type">Stream type</string>
     <string name="stats_bitrate">Stream bitrate</string>
     <string name="stats_video">Video codec</string>

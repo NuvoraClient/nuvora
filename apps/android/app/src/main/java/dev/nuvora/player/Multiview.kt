@@ -6,7 +6,6 @@ import android.view.View
 import android.widget.LinearLayout
 import androidx.core.view.isVisible
 import androidx.media3.common.AudioAttributes
-import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -76,7 +75,7 @@ internal class Multiview(
             video.player = player
             listen(false)
             player.addListener(secondary)
-            player.setLiveChannel(design.context, MediaItem.fromUri(stream.url), defaults.buffer)
+            player.setLiveChannel(design.context, stream.formats.item(), defaults.buffer)
             player.prepare()
             player.play()
         } catch (_: RuntimeException) {

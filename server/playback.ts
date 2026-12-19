@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { type AddonPolicy, permitsAddon, validOrigin } from "../core/addons.ts";
-import type { Account } from "../core/media.ts";
+import type { Account, Source } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { portalReference } from "../packages/iptv/m3u.ts";
@@ -279,8 +279,12 @@ export function registerPlayback(
         completed: boolean;
         connections: number | null;
         allowed: boolean;
+        handle: string | null;
       }>(
         `SELECT m.address,m.seconds,m.revision,m.completed,(${captureAllowed}) AS allowed,
+         (SELECT l.handle FROM active_items i JOIN playlists l ON l.id=i.playlist
+          WHERE i.media=m.id AND l.owner=m.owner AND l.enabled AND i.kind='live'
+          ORDER BY l.quick DESC,l.id LIMIT 1) AS handle,
          (SELECT min(i.connections) FROM playlist_items i JOIN playlists l ON l.id=i.playlist
           WHERE i.media=m.id AND l.enabled) AS connections
          FROM media m JOIN accounts a ON a.id=m.owner WHERE m.id=$1 AND m.owner=$2 AND m.visible`,
@@ -302,7 +306,10 @@ export function registerPlayback(
       }
       // Count all sessions and media types, including replay. Keep the scope on
       // the reservation even if its playlist is refreshed during playback.
-      const address = open(media.address);
+      const raw = open(media.address);
+      const { url: address, formats }: Pick<Source, "url" | "formats"> = raw.startsWith("{")
+        ? JSON.parse(raw)
+        : { url: raw };
       const portal = portalReference.test(address);
       const provider = digest(
         JSON.stringify([user.id, portal ? "portal" : new URL(address).origin]),
@@ -331,6 +338,8 @@ export function registerPlayback(
       return {
         playbackId: lease.id,
         ...source,
+        ...(formats ? { formats } : {}),
+        ...(media.handle && !portal && !purpose && !episode ? { liveHandle: media.handle } : {}),
         ...(media.allowed ? { recordable: true } : {}),
         ...(connections ? { connections } : {}),
         seconds: media.seconds,

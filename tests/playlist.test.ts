@@ -89,3 +89,24 @@ test("runtime is bounded to whole seconds and applies only to movies and episode
     [30, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 90],
   );
 });
+
+test("stream alternatives stay on the original HTTPS provider and hints apply to one entry", async () => {
+  const input = `#EXTINF:-1 nuvora-mpd="https://media.test/primary.mpd",First
+https://media.test/primary.ts
+#EXTINF:-1 nuvora-ts="https://different.test/live.ts",Foreign
+https://media.test/foreign.mpd
+#EXTINF:-1 nuvora-ts="http://media.test/channel.ts",Insecure
+https://media.test/insecure.mpd
+#EXTINF:-1,Second
+#KODIPROP:mimetype=application/dash+xml
+https://media.test/channel
+#EXTINF:-1,Third
+https://media.test/plain.m3u8`;
+  const stats = { skipped: 0 };
+  const rows = await Array.fromAsync(parsePlaylist(Readable.from([Buffer.from(input)]), stats));
+  assert.equal(stats.skipped, 2);
+  assert.deepEqual(
+    rows.map((row) => row.formats),
+    [{ dash: false, mpd: "https://media.test/primary.mpd" }, { dash: true }, undefined],
+  );
+});
