@@ -599,8 +599,8 @@ class MainActivity : ComponentActivity() {
             }
             header.setPadding(dp(if(wide) 20 else 12),dp(10),dp(if(wide) 20 else 12),dp(12))
             val margin=dp(if(wide) 24 else 10)
-            addView(header,FrameLayout.LayoutParams(MATCH,WRAP,Gravity.BOTTOM).apply {
-                setMargins(margin,0,margin,if(broadcast) margin else dp(72))
+            if (broadcast) addView(header,FrameLayout.LayoutParams(MATCH,WRAP,Gravity.BOTTOM).apply {
+                setMargins(margin,0,margin,margin)
             })
             video.view.requestFocus()
         }
@@ -687,9 +687,32 @@ class MainActivity : ComponentActivity() {
             if(state.quietTune) hide.run() else reveal()
         } else {
             if(state.timeshift) header.stack(text("Time shift",14,true))
-            video.view.controllerShowTimeoutMs=3200
-            fun positionSkip() = video.controlsInset(if(header.isVisible) header.height+dp(72) else 0)
-            header.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> positionSkip() }
+            video.view.setControllerAnimationEnabled(false)
+            video.view.controllerShowTimeoutMs=4200
+            val panel=video.view.findViewById<android.widget.LinearLayout>(R.id.playback_panel)
+            panel.background=android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xf209090f.toInt())
+                cornerRadius=dp(18).toFloat()
+            }
+            header.setPadding(dp(6),dp(10),dp(6),0)
+            panel.addView(header,0,android.widget.LinearLayout.LayoutParams(MATCH,WRAP))
+            val progress=panel.findViewById<View>(androidx.media3.ui.R.id.exo_progress)
+            val actions=header.findViewWithTag<android.widget.LinearLayout>("player-actions")
+            val tools=(0 until actions.childCount).map { actions.getChildAt(it) }.filterIsInstance<android.widget.Button>()
+            for(tool in tools) {
+                tool.id=View.generateViewId()
+                tool.nextFocusDownId=progress.id
+                tool.setOnFocusChangeListener { _, focused -> if(focused) progress.nextFocusUpId=tool.id }
+            }
+            for((left,right) in tools.zipWithNext()) {
+                left.nextFocusRightId=right.id
+                right.nextFocusLeftId=left.id
+            }
+            progress.nextFocusUpId=tools.last().id
+            for(id in listOf(androidx.media3.ui.R.id.exo_play_pause,androidx.media3.ui.R.id.exo_rew_with_amount,
+                androidx.media3.ui.R.id.exo_ffwd_with_amount)) panel.findViewById<View>(id).nextFocusUpId=progress.id
+            fun positionSkip() = video.controlsInset(if(header.isVisible) panel.height+dp(12) else 0)
+            panel.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> positionSkip() }
             video.view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener {
                 header.isVisible=it==View.VISIBLE
                 positionSkip()

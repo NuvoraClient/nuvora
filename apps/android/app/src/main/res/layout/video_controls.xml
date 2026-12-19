@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Media3 binds these controls to the player. Keep one measured stack so that
+     long track descriptions and larger text cannot cover the scrubber. -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <LinearLayout
+        android:id="@+id/playback_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_margin="12dp"
+        android:background="@color/midnight"
+        android:orientation="vertical"
+        android:paddingHorizontal="12dp"
+        android:paddingBottom="6dp">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layoutDirection="ltr"
+            android:gravity="center_vertical">
+            <TextView android:id="@id/exo_position"
+                style="@style/ExoStyledControls.TimeText.Position" />
+            <androidx.media3.ui.DefaultTimeBar
+                android:id="@id/exo_progress"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:layout_marginHorizontal="8dp"
+                android:focusable="true"
+                android:nextFocusDown="@id/exo_play_pause"
+                app:played_color="@color/highlight"
+                app:scrubber_color="@color/text" />
+            <TextView android:id="@id/exo_duration"
+                style="@style/ExoStyledControls.TimeText.Duration" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layoutDirection="ltr"
+            android:gravity="center">
+            <Button android:id="@id/exo_rew_with_amount" android:singleLine="false"
+                style="@style/ExoStyledControls.Button.Center.RewWithAmount" />
+            <ImageButton android:id="@id/exo_play_pause" android:contentDescription="@string/play"
+                style="@style/ExoStyledControls.Button.Center.PlayPause" />
+            <Button android:id="@id/exo_ffwd_with_amount" android:singleLine="false"
+                style="@style/ExoStyledControls.Button.Center.FfwdWithAmount" />
+        </LinearLayout>
+    </LinearLayout>
+</merge>

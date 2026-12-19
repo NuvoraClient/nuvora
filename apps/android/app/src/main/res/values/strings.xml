@@ -668,4 +668,6 @@
     <string name="guide_retrying">Guide download failed. Retrying in an hour.</string>
     <string name="guide_check_feed">Guide unavailable. Check the XMLTV feed in Playlists.</string>
     <string name="guide_check_access">Guide unavailable. Check provider access.</string>
+    <string name="speed_passthrough">This audio track needs normal speed. Choose another audio track to change speed.</string>
+    <string name="rebuffering">Buffering…</string>
 </resources>

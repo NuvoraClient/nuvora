@@ -11,8 +11,17 @@ import androidx.media3.ui.AspectRatioFrameLayout
 // Child buttons and the time bar get first refusal in dispatchTouchEvent.
 // Only background taps reach this view. Accessibility clicks still use PlayerView.performClick.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-@android.annotation.SuppressLint("ViewConstructor")
-internal class VideoView(context: Context, private val doubleTap: Boolean) : PlayerView(context) {
+internal class VideoView(context: Context, attrs: android.util.AttributeSet) : PlayerView(context, attrs) {
+    private var doubleTap = false
+
+    companion object {
+        operator fun invoke(context: Context, doubleTap: Boolean): VideoView {
+            val view = android.view.View.inflate(context, R.layout.video_screen, null) as VideoView
+            view.doubleTap = doubleTap
+            return view
+        }
+    }
+
     private var sourceRatio = 0f
     private var picture = VideoSettings()
 

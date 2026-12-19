@@ -3,6 +3,7 @@ package dev.nuvora.player
 import android.app.Activity
 import android.content.Context
 import android.view.View
+import androidx.core.net.toUri
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.AudioAttributes
@@ -87,16 +88,40 @@ internal class Playback(
     fun showOptions() = options.value.show()
     fun summary()=info.summary(engine, matching?.measuredFps)
     val speed = PlaybackSpeed.forTitle(design, engine, state)?.apply {
-        change = { rate ->
-            // Encoded HDMI passthrough bypasses Media3's time stretcher. Reprepare at
-            // the same position with decoded audio when the viewer changes speed.
-            val rebuild=rate!=1f && !timing.decodeForSpeed && info.passthrough
-            timing.decodeForSpeed=rate!=1f || timing.decodeForSpeed
-            if(rebuild) engine.stop()
-            engine.setPlaybackSpeed(rate)
-            if(rebuild) engine.prepare()
-        }
+        change = ::changeSpeed
     }
+
+    private fun normalSpeedOnly() {
+        android.widget.Toast.makeText(design.context, R.string.speed_passthrough, android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    private fun changeSpeed(rate: Float) {
+        val decode = rate != 1f
+        val rebuild = timing.decodeForSpeed != decode && (info.passthrough || timing.decodeForSpeed)
+        if (decode && info.passthrough) {
+            val mime = engine.audioFormat?.sampleMimeType
+            val supported = mime != null && runCatching {
+                androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
+                    .getDecoderInfos(mime, false, false).isNotEmpty()
+            }.getOrDefault(false)
+            if (!supported) return normalSpeedOnly()
+        }
+        // Passthrough bypasses Media3's time stretcher. Rebuild only for a
+        // change of audio path, keeping the media item, position and play intent.
+        if (rebuild) engine.stop()
+        timing.decodeForSpeed = decode
+        engine.setPlaybackSpeed(rate)
+        if (rebuild) engine.prepare()
+    }
+
+    private fun restoreAudio() {
+        timing.decodeForSpeed = false
+        engine.stop()
+        engine.setPlaybackSpeed(1f)
+        engine.prepare()
+        normalSpeedOnly()
+    }
+
     private val tracks = lazy { TrackDialog(design, engine) }
     fun showTracks() = tracks.value.show()
     fun controlsInset(pixels:Int) { skip?.aboveControls(pixels) }
@@ -132,10 +157,38 @@ internal class Playback(
             view.player = engine
         }
     }
+    private val broadcast = state.title?.kind in setOf("live", "tv") && !state.timeshift && state.replay == null
+    private val stalled = Runnable {
+        if (model.screen.value === state && engine.playbackState == Player.STATE_BUFFERING &&
+            engine.playWhenReady && reservation?.closed != true) {
+            val delay = retries.retry(PlaybackException.ERROR_CODE_TIMEOUT, android.os.SystemClock.elapsedRealtime())
+            engine.stop()
+            if (delay == null) {
+                status(R.string.failed)
+                reservation?.close()
+                model.liveFailed(state)
+            } else scheduleReconnect(delay)
+        }
+    }
+
+    private fun watchBuffer() {
+        view.removeCallbacks(stalled)
+        if (broadcast && engine.playWhenReady && engine.playbackState == Player.STATE_BUFFERING)
+            view.postDelayed(stalled, if (recorded) 12000 else 20000)
+    }
+
+    private fun scheduleReconnect(wait: Long) {
+        reconnecting = true
+        status(R.string.reconnecting)
+        view.removeCallbacks(reconnect)
+        view.postDelayed(reconnect, wait)
+    }
+
     private val reconnect = Runnable {
         reconnecting = false
         if (model.screen.value === state && engine.playWhenReady) {
-            engine.seekToDefaultPosition()
+            if (broadcast) prepare(MediaItem.fromUri(state.stream.url), C.TIME_UNSET)
+            else engine.seekToDefaultPosition()
             engine.prepare()
         }
     }
@@ -162,7 +215,9 @@ internal class Playback(
         }
     }
 
-    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private val addonMedia = state.stream.addonPolicy?.let { AddonMedia(requireNotNull(state.stream.addon).origin, it) }
+    private var usingHls = state.stream.url.toUri().lastPathSegment?.endsWith(".m3u8", true) == true
+
     private fun prepare(item: MediaItem, start: Long) {
         val subtitle = state.subtitle
         val remote = state.stream.external
@@ -175,9 +230,9 @@ internal class Playback(
             }
             engine.setMediaSource(factory.createMediaSource(item), start)
         } else if (transport != null) {
-            val data = androidx.media3.datasource.DataSource.Factory { ServerDataSource(transport) }
+            val data = androidx.media3.datasource.DataSource.Factory { ServerDataSource(transport, addonMedia) }
             val factory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(data)
-            val video = if (remote?.transcode == true) item.buildUpon().setMimeType(
+            val video = if (remote?.transcode == true || (addonMedia != null && usingHls)) item.buildUpon().setMimeType(
                 androidx.media3.common.MimeTypes.APPLICATION_M3U8).build() else item
             engine.setMediaSource(subtitle?.merge(view.context, video, factory) ?: factory.createMediaSource(video), start)
         } else if (subtitle != null) engine.setMediaSource(subtitle.merge(view.context, item), start)
@@ -264,6 +319,8 @@ internal class Playback(
     }
 
     private fun showTrackStatus(tracks: Tracks) {
+        if (timing.decodeForSpeed && tracks.containsType(C.TRACK_TYPE_AUDIO) &&
+            !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO, true)) return restoreAudio()
         status(when {
             tracks.containsType(C.TRACK_TYPE_AUDIO) &&
                 !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO, true) -> R.string.audio_unsupported
@@ -332,15 +389,31 @@ internal class Playback(
     }
 
     override fun onPlayerError(error: PlaybackException) {
+        view.removeCallbacks(stalled)
+        // An extensionless addon entry can resolve to HLS. Media3 selected its
+        // extractor before it had the final address or the response headers.
+        if (!usingHls && addonMedia?.playlist == true && !recorded) {
+            usingHls = true
+            reconnecting = true
+            view.post(openPlaylist)
+            return
+        }
+        if (timing.decodeForSpeed && error.errorCode in setOf(
+                PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+                PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
+                PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                PlaybackException.ERROR_CODE_DECODING_FAILED)) {
+            reconnecting = true
+            view.post(restore)
+            return
+        }
         val expired = state.timeshift && (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ||
             error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND)
         if ((!state.timeshift || expired) && state.title?.kind == "live" && engine.playWhenReady && reservation?.closed != true) {
             val wait = retries.retry(if (expired) PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW else error.errorCode,
                 android.os.SystemClock.elapsedRealtime())
             if (wait != null) {
-                reconnecting = true
-                status(R.string.reconnecting)
-                view.postDelayed(reconnect, wait)
+                scheduleReconnect(wait)
                 return
             }
         }
@@ -354,10 +427,24 @@ internal class Playback(
         model.liveFailed(state)
     }
 
+    private val openPlaylist = Runnable {
+        reconnecting = false
+        if (model.screen.value === state && reservation?.closed != true) {
+            prepare(MediaItem.fromUri(state.stream.url), engine.currentPosition)
+            engine.prepare()
+        }
+    }
+
+    private val restore = Runnable {
+        reconnecting = false
+        if (model.screen.value === state && reservation?.closed != true) restoreAudio()
+    }
+
     override fun onPlaybackStateChanged(playbackState: Int) {
+        watchBuffer()
         when (playbackState) {
             Player.STATE_IDLE -> Unit
-            Player.STATE_BUFFERING -> status(R.string.loading)
+            Player.STATE_BUFFERING -> status(if (recorded) R.string.rebuffering else R.string.loading)
             Player.STATE_READY -> { ready = true; showTrackStatus(engine.currentTracks) }
             Player.STATE_ENDED -> {
                 if (ended || model.screen.value !== state) return
@@ -384,6 +471,9 @@ internal class Playback(
     fun release() {
         cancelCountdown()
         view.removeCallbacks(reconnect)
+        view.removeCallbacks(openPlaylist)
+        view.removeCallbacks(restore)
+        view.removeCallbacks(stalled)
         skip?.release()
         if (options.isInitialized()) options.value.dismiss()
         matching?.let {

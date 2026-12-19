@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-export function addonFixture(req: IncomingMessage, res: ServerResponse) {
+export function addonFixture(req: IncomingMessage, res: ServerResponse, adaptive = false) {
   const path = req.url ?? "";
   if (!path.startsWith("/addon/")) return false;
   assert.ok(!req.headers.cookie && !req.headers.authorization && !req.headers["x-nuvora"]);
@@ -12,6 +12,8 @@ export function addonFixture(req: IncomingMessage, res: ServerResponse) {
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
   const title = { id: "test:7", type: "movie", name: "Aurora" };
   if (name === "redirect") res.writeHead(302, { location: "http://127.0.0.1/forbidden" }).end();
+  else if (name === "adaptive") res.writeHead(307, { location: "/live.m3u8" }).end();
+  else if (name === "play.mp4") res.writeHead(302, { location: "/movie.mp4" }).end();
   else if (name === "slow") setTimeout(() => res.end("{}"), 1000);
   else if (name === "oversize") res.end(" ".repeat(131073));
   else if (name === "malformed") send({ id: "broken", types: 23 });
@@ -70,7 +72,13 @@ export function addonFixture(req: IncomingMessage, res: ServerResponse) {
       streams: [
         { name: "Insecure", url: "http://unexpected.invalid" },
         { name: "Unsafe", url: "file:///untrusted" },
-        { name: "HD", url: `${origin}/movie.mp4` },
+        {
+          name: "HD",
+          url: route.startsWith("stream/movie/")
+            ? `${origin}/addon/play.mp4`
+            : `${origin}/movie.mp4`,
+        },
+        ...(adaptive ? [{ name: "Adaptive", url: `${origin}/addon/adaptive` }] : []),
       ],
     });
   else if (route === "subtitles/movie/test%3A7.json")

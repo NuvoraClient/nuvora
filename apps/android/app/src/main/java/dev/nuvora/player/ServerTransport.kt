@@ -1,6 +1,7 @@
 package dev.nuvora.player
 
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSpec
@@ -71,7 +72,7 @@ internal class ServerTransport(val origin: String, private val headers: Map<Stri
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal class ServerDataSource(private val transport: ServerTransport) : BaseDataSource(true) {
+internal class ServerDataSource(private val transport: ServerTransport, private val redirects: AddonMedia? = null) : BaseDataSource(true) {
     private var http: HttpsURLConnection? = null
     private var input: InputStream? = null
     private var address: Uri? = null
@@ -79,20 +80,31 @@ internal class ServerDataSource(private val transport: ServerTransport) : BaseDa
     override fun getUri() = address
     override fun open(dataSpec: DataSpec): Long {
         transferInitializing(dataSpec)
-        val connection = transport.connection(dataSpec.uri.toString())
-        http = connection
         try {
-            connection.setRequestProperty("Accept-Encoding", "identity")
-            if (dataSpec.position > 0 || dataSpec.length >= 0) {
-                val end = if (dataSpec.length >= 0) (dataSpec.position + dataSpec.length - 1).toString() else ""
-                connection.setRequestProperty("Range", "bytes=${dataSpec.position}-$end")
+            var url = dataSpec.uri.toString()
+            var hops = 0
+            var connection: HttpsURLConnection
+            while (true) {
+                connection = redirects?.connect(url, hops) ?: transport.connection(url)
+                http = connection
+                connection.setRequestProperty("Accept-Encoding", "identity")
+                if (dataSpec.position > 0 || dataSpec.length >= 0) {
+                    val end = if (dataSpec.length >= 0) (dataSpec.position + dataSpec.length - 1).toString() else ""
+                    connection.setRequestProperty("Range", "bytes=${dataSpec.position}-$end")
+                }
+                if (redirects == null || connection.responseCode !in listOf(301, 302, 303, 307, 308)) break
+                val location = connection.getHeaderField("Location") ?: throw MediaUnavailable()
+                url = URI(url).resolve(location).toASCIIString()
+                connection.disconnect()
+                hops++
             }
             val status = connection.responseCode
             if (status !in listOf(200, 206) || (dataSpec.position > 0 && status != 206)) throw MediaUnavailable()
             remaining = if (dataSpec.length >= 0) dataSpec.length
                 else connection.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
             input = connection.inputStream
-            address = dataSpec.uri
+            redirects?.accepted(url, connection.contentType)
+            address = url.toUri()
             transferStarted(dataSpec)
             return remaining
         } catch (e: Exception) {
@@ -124,5 +136,28 @@ internal class ServerDataSource(private val transport: ServerTransport) : BaseDa
                 transferEnded()
             }
         }
+    }
+}
+
+// One selected stream only. No account headers, no inherited authentication,
+// and HLS children must belong to the initial or a successfully resolved origin.
+internal class AddonMedia(origin: String, private val policy: AddonPolicy) {
+    private val hosts = mutableSetOf(origin)
+
+    @Synchronized fun connect(url: String, hops: Int): HttpsURLConnection {
+        val origin = addonOrigin(url)
+        require(hops in 0..4 && (origin in hosts || hops > 0 && policy.permits(origin)))
+        require(policy.rules[origin] != "blocked")
+        return ServerTransport(origin, emptyMap()).connection(url)
+    }
+
+    @Volatile var playlist = false
+        private set
+
+    @Synchronized fun accepted(url: String, contentType: String? = null) {
+        val mime = contentType?.substringBefore(';')?.trim()?.lowercase()
+        if (URI(url).path.endsWith(".m3u8", ignoreCase = true) ||
+            mime in setOf("application/x-mpegurl", "application/vnd.apple.mpegurl", "audio/mpegurl")) playlist = true
+        if (hosts.size < 8) hosts.add(addonOrigin(url))
     }
 }

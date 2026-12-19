@@ -1921,7 +1921,7 @@ class LibraryModel @JvmOverloads internal constructor(
                             if (restart || item.type == "tv") 0L else addonStore.position(key)
                         }
                         val position = Position(ms / 1000.0, 0)
-                        val stream = Stream(link.url, position, slot).also { it.addon = link }
+                        val stream = Stream(link.url, position, slot).also { it.addon = link; it.addonPolicy = view.policy }
                         if (api == null) LocalStreams.acquire(stream)
                         activeStream = stream
                         val kind = when (item.type) {
@@ -3005,6 +3005,15 @@ class LibraryModel @JvmOverloads internal constructor(
         }
         start(playing.title, false, playing.replay, resume = playing,
             shift = playing.timeshift, saved = playing.recording)
+    }
+
+    internal suspend fun episodeImages(playing: Screen.Playing): CinemaNetwork? {
+        val scope = recordingScope() ?: return null
+        val api = source ?: return null
+        if (state.value !== playing || playing.catalogPlay == null) return null
+        return withContext(io) {
+            CinemaNetwork(catalog.library(scope), (api as? Connect)?.addonPolicy() ?: AddonPolicy())
+        }
     }
 
     internal suspend fun availableEpisodes(playing:Screen.Playing):List<Episode> {

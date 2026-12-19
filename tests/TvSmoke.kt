@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
 import android.widget.Button
@@ -499,15 +500,24 @@ class TvSmoke : Instrumentation() {
         await("addon reauthorized") {
             engine?.let { it.isPlaying && it.currentPosition >= 12000 && (model.standalone || it !== first) } == true
         }
-        key(KeyEvent.KEYCODE_BACK)
+        fun closeAddon() {
+            if (ui { root.descendants.filterIsInstance<Button>().any { it.isShown &&
+                    it.contentDescription == activity.getString(R.string.player_options) } }) key(KeyEvent.KEYCODE_BACK)
+            if (model.screen.value is Screen.Playing) key(KeyEvent.KEYCODE_BACK)
+        }
+        closeAddon()
         await("addon focus and checkpoint") { (view()?.progress ?: 0) >= 12000 && focused("HD") }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("resume menu") { !activity.hasWindowFocus() }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         frames("resumed addon MP4")
         check(ui { engine!!.currentPosition >= 12000 })
-        key(KeyEvent.KEYCODE_BACK)
+        closeAddon()
         await("return to sources") { focused("HD") }
+        ui { model.playAddon(requireNotNull(view()).streams.single { it.name == "Adaptive" }, restart = true) }
+        frames("extensionless addon link redirected to HLS")
+        closeAddon()
+        await("return to adaptive source") { focused("Adaptive") }
         repeat(5) { key(KeyEvent.KEYCODE_BACK) }
         await("back to Home") { model.screen.value is Screen.Home }
     }
@@ -846,6 +856,13 @@ class TvSmoke : Instrumentation() {
         }
         downloadPlaylist("$origin/recover") { it.read() }
         frames("stream recovered")
+        await("stalled HLS segment shows buffering after playback started") {
+            root.descendants.filterIsInstance<TextView>().any { it.isShown && it.text == activity.getString(R.string.rebuffering) }
+        }
+        await("stalled live stream reconnects without a network error") {
+            root.descendants.filterIsInstance<TextView>().any { it.isShown && it.text == activity.getString(R.string.reconnecting) }
+        }
+        frames("automatic recovery after mid-stream stall")
         val first = ui { engine!! }
         options(R.string.multiview)
         press("Playlists and groups")
@@ -1387,12 +1404,11 @@ class TvSmoke : Instrumentation() {
             }?.requestFocus()==true
         }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        for(label in listOf("Season 2","1    Finale")) {
-            await("select $label") {
-                panel()?.descendants?.filterIsInstance<Button>()?.firstOrNull { it.text==label }?.requestFocus()==true
-            }
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
-        }
+        await("selected season focused") { (panel()?.findFocus() as? Button)?.text=="Season 1" }
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("first episode focused in season 2") { panel()?.findFocus()?.contentDescription=="E1   Finale" }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("other season plays") { playing()?.title?.title=="Finale" && engine?.isPlaying==true }
         closeVideo()
         await("returned to episode list") { pilot()!=null }
@@ -1646,11 +1662,16 @@ class TvSmoke : Instrumentation() {
             }
             await("bottom controls visible") { control().isShown }
             ui {
-                root.descendants.filterIsInstance<Button>().single {
-                    it.contentDescription == activity.getString(R.string.track_menu)
-                }.requestFocus()
+                check(root.findViewById<View>(androidx.media3.ui.R.id.exo_settings) == null)
+                root.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause).requestFocus()
             }
-            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("scrubber above Play") { activity.currentFocus?.id == androidx.media3.ui.R.id.exo_progress }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("actions above scrubber") {
+                activity.currentFocus?.contentDescription == activity.getString(R.string.track_menu) || control().hasFocus()
+            }
+            if (!ui { control().hasFocus() }) key(KeyEvent.KEYCODE_DPAD_LEFT)
             await("speed control reached from Tracks") { control().hasFocus() }
             val original = ui { engine }
             key(KeyEvent.KEYCODE_DPAD_CENTER)

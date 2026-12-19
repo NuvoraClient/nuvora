@@ -57,6 +57,7 @@ internal fun playerHeader(
         }
         val compact=!wide || context.resources.configuration.screenWidthDp < 780*context.resources.configuration.fontScale
         val buttons=row().apply {
+            tag="player-actions"
             fun tool(label:String,desc:String,glyph:Int,click:()->Unit) {
                 val compactIcon=label.isEmpty() || (!wide && episodes!=null)
                 val control=button(if(compactIcon) "" else label,click=click).apply {

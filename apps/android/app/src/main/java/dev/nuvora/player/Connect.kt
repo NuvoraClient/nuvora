@@ -86,6 +86,7 @@ class Stream(val url: String, val position: Position, val playbackId: Int? = nul
     internal var folder: FolderPlayback? = null
     internal var cloud: CloudSelection? = null
     internal var addon: AddonLink? = null
+    internal var addonPolicy: AddonPolicy? = null
     internal var external: ServerPlayback? = null
 }
 

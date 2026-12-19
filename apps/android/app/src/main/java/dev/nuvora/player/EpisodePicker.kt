@@ -1,72 +1,162 @@
 package dev.nuvora.player
 
 import android.app.AlertDialog
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.core.view.doOnDetach
+import androidx.core.view.isVisible
 import kotlinx.coroutines.*
 
-internal fun Design.episodePicker(anchor:View, state:Screen.Playing, model:LibraryModel, save:()->Unit) {
-    val scope=MainScope()
-    val content=column().apply { setPadding(dp(18),dp(10),dp(18),dp(14)) }
-    val dialog=AlertDialog.Builder(context).setTitle("Seasons and episodes")
-        .setView(content).setNegativeButton(android.R.string.cancel,null).show()
+internal fun Design.episodePicker(anchor: View, state: Screen.Playing, model: LibraryModel, save: () -> Unit) {
+    val scope = MainScope()
+    val play = state.catalogPlay
+    val metadata = play?.film?.episodes.orEmpty().filter { it.season > 0 }.associateBy { it.season to it.number }
+    val images = scope.async(start = CoroutineStart.LAZY) { runCatching { model.episodeImages(state) }.getOrNull() }
+    val short = context.resources.configuration.screenHeightDp < 420
+    val content = column()
+    val panel = column().apply { setPadding(dp(16), dp(8), dp(16), dp(14)) }
+    val dialog = AlertDialog.Builder(context).setView(panel).create()
+    panel.stack(row().apply {
+        flex(text(play?.film?.title ?: "Seasons and episodes", 18, true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        addView(button("Close") { dialog.dismiss() })
+    }, 0)
+    panel.stack(content, 2)
     dialog.setOnDismissListener { scope.cancel() }
     anchor.doOnDetach { dialog.dismiss() }
-    fun display(items:List<Episode>) {
+    dialog.show()
+    dialog.window?.apply {
+        setGravity(Gravity.BOTTOM)
+        setBackgroundDrawable(GradientDrawable().apply {
+            setColor(background)
+            cornerRadius = dp(18).toFloat()
+        })
+        setLayout(minOf(dp(900), context.resources.displayMetrics.widthPixels - dp(16)), WRAP)
+    }
+
+    fun rail(line: LinearLayout) = HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        addView(line, WRAP, WRAP)
+    }
+
+    fun display(items: List<Episode>) {
         content.removeAllViews()
-        if(items.isEmpty()) { content.stack(text("No other episodes available")); return }
-        val bySeason=items.groupBy { it.season }.toSortedMap()
-        val tabs=row()
-        val episodes=column()
-        val visible=scroll(episodes).apply { isFillViewport=false }
-        content.stack(HorizontalScrollView(context).apply { addView(tabs,WRAP,WRAP) },0)
-        content.stack(visible)
-        fun select(season:Int) {
-            for(i in 0 until tabs.childCount) {
-                val tab=tabs.getChildAt(i)
-                tab.isSelected=tab.tag==season
-                tab.background=control(if(tab.isSelected) context.getColor(R.color.violet) else surface)
+        val bySeason = items.filter { it.season > 0 }.groupBy { it.season }.toSortedMap()
+        if (bySeason.isEmpty()) {
+            content.stack(text("No other episodes available"))
+            return
+        }
+        val tabs = row()
+        val episodes = row()
+        val visible = rail(episodes)
+        val synopsis = text("", 14).apply {
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            isVisible = false
+        }
+        content.stack(rail(tabs), 0)
+        content.stack(visible, 8)
+        content.stack(synopsis, 0)
+        val active = play?.episode?.season ?: items.firstOrNull { it.id == state.title?.id }?.season
+        val current = active?.takeIf { it in bySeason } ?: bySeason.firstKey()
+        val width = dp(if (wide) 174 else 148)
+        fun select(season: Int, moveFocus: Boolean) {
+            var selected = tabs.getChildAt(0)
+            for (i in 0 until tabs.childCount) {
+                val tab = tabs.getChildAt(i)
+                if (tab.tag == season) selected = tab
+                tab.background = control(if (tab.tag == season) context.getColor(R.color.violet) else surface)
             }
             episodes.removeAllViews()
-            visible.scrollTo(0,0)
-            val rows=bySeason.getValue(season)
-            fun append(offset:Int) {
-                for(ep in rows.drop(offset).take(30)) {
-                    val playing=state.catalogPlay?.episode?.let { it.season==season && it.number==ep.episode }
-                        ?: (ep.id==state.title?.id)
-                    val title=if(ep.id==0) ep.title else cleanEpisodeName(ep.title).substringAfterLast(" · ")
-                    val button=button("${ep.episode}    $title",playing) {
-                        dialog.dismiss()
-                        if(!playing) { save(); model.pickEpisode(state,ep) }
-                    }.apply { gravity=Gravity.START or Gravity.CENTER_VERTICAL }
-                    episodes.stack(button,4)
+            visible.scrollTo(0, 0)
+            synopsis.isVisible = false
+            val rows = bySeason.getValue(season).sortedBy { it.episode }
+            val index = rows.indexOfFirst { ep ->
+                play?.episode?.let { it.season == season && it.number == ep.episode } ?: (ep.id == state.title?.id)
+            }
+            fun append(offset: Int) {
+                for (i in offset until minOf(offset + 20, rows.size)) {
+                    val ep = rows[i]
+                    val meta = metadata[season to ep.episode]
+                    val title = meta?.title ?: cleanEpisodeName(ep.title).substringAfterLast(" · ")
+                    val caption = "E${ep.episode}   $title"
+                    val playing = i == index
+                    val art = ImageView(context).apply {
+                        scaleType = ImageView.ScaleType.CENTER
+                        setImageDrawable(icon(R.drawable.ic_episode, secondary, 26))
+                    }
+                    val tile = column().apply {
+                        id = View.generateViewId()
+                        nextFocusUpId = selected.id
+                        isFocusable = true
+                        contentDescription = if (playing) "Now playing · $caption" else caption
+                        background = control(if (playing) context.getColor(R.color.violet) else surface)
+                        foreground = control(Color.TRANSPARENT)
+                        clipToOutline = true
+                        addView(art, MATCH, if (short) dp(58) else width * 9 / 16)
+                        stack(text(if (playing) "▶  $caption" else caption, 14, true).apply {
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                            setPadding(dp(8), dp(8), dp(8), dp(8))
+                        }, 0)
+                        setOnFocusChangeListener { _, focused ->
+                            if (focused) {
+                                selected.nextFocusDownId = id
+                                synopsis.text = meta?.description
+                                synopsis.isVisible = !short && !meta?.description.isNullOrBlank()
+                            }
+                        }
+                        setOnClickListener {
+                            dialog.dismiss()
+                            if (!playing) { save(); model.pickEpisode(state, ep) }
+                        }
+                    }
+                    episodes.addView(tile, LinearLayout.LayoutParams(width, WRAP).apply { marginEnd = dp(8) })
+                    if (!meta?.image.isNullOrBlank()) tile.whenVisible {
+                        val task = scope.launch {
+                            val still = runCatching { images.await()?.image(meta.image, 480) }.getOrNull() ?: return@launch
+                            ensureActive()
+                            art.scaleType = ImageView.ScaleType.CENTER_CROP
+                            art.setImageBitmap(still)
+                        }
+                        tile.doOnDetach { task.cancel() }
+                    }
                 }
-                if(offset+30<rows.size) episodes.loadAtEnd { append(offset+30) }
+                if (offset + 20 < rows.size) episodes.loadAtEnd { append(offset + 20) }
             }
             append(0)
+            val target = episodes.getChildAt(index.coerceAtLeast(0).coerceAtMost(episodes.childCount - 1))
+            selected.nextFocusDownId = target.id
+            if (moveFocus && tv) target.post { target.requestFocus() }
         }
-        val current=state.catalogPlay?.episode?.season?.takeIf { it in bySeason } ?: items.firstOrNull { it.id==state.title?.id }?.season
-            ?: bySeason.firstKey()
-        for(season in bySeason.keys) {
-            val tab=button("Season $season") { select(season) }.apply { tag=season }
-            tabs.addView(tab,LinearLayout.LayoutParams(WRAP,WRAP).apply { marginEnd=dp(6) })
-            if(tv && current==season) tab.post { tab.requestFocus() }
+        for (season in bySeason.keys) {
+            val tab = button("Season $season") { select(season, true) }.apply {
+                id = View.generateViewId()
+                tag = season
+            }
+            tabs.addView(tab, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })
+            if (tv && current == season) tab.post { tab.requestFocus() }
         }
-        select(current)
+        select(current, false)
     }
+
     fun load() {
         content.removeAllViews()
-        content.stack(skeleton(lines=true))
+        content.stack(skeleton(lines = true))
         scope.launch {
             try {
-                val episodes=state.catalogPlay?.film?.episodes?.filter { it.season>0 }?.map {
-                    Episode(0,0,it.title,it.season,it.number)
-                }
-                display(episodes?.takeIf { it.isNotEmpty() } ?: model.availableEpisodes(state))
-            } catch(e:Exception) {
+                display(if (metadata.isEmpty()) model.availableEpisodes(state) else metadata.values.map {
+                    Episode(0, 0, it.title, it.season, it.number)
+                })
+            } catch (e: Exception) {
                 ensureActive()
                 content.removeAllViews()
                 content.stack(button("Couldn’t load episodes · Retry") { load() })

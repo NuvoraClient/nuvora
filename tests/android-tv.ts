@@ -110,6 +110,7 @@ async function build(cert: string) {
 }
 
 let recovering = false;
+let stallSegment = false;
 let testingCatalog = false;
 let streamingHome = false;
 let davOffline = false;
@@ -153,6 +154,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
         streamingHome = phase.endsWith("-guide-refresh");
         radioReady = false;
         recovering = false;
+        stallSegment = true;
         if (phase.startsWith("connected-")) {
           await db.query("UPDATE accounts SET playback_limit=$1, can_record=$2 WHERE NOT admin", [
             phase === "connected-advanced" ? 2 : 1,
@@ -590,7 +592,7 @@ try {
         delete req.headers.authorization;
         req.url = "/movie.mp4";
       }
-      if (addonFixture(req, res)) return;
+      if (addonFixture(req, res, true)) return;
       if (debridFixture(req, res)) return;
       if (personal(req, res)) return;
       if (req.url?.startsWith("/rolling/")) {
@@ -625,10 +627,24 @@ try {
         res.on("close", () => clearInterval(timer));
         return;
       }
+      if (req.url === "/multi/stalled.ts") {
+        // Leave the socket open while delivering too little data to finish a single packet.
+        res.writeHead(200, { "content-type": "video/mp2t" });
+        const timer = setInterval(() => res.write("x"), 500);
+        res.on("close", () => clearInterval(timer));
+        return;
+      }
       if (req.url?.startsWith("/multi/")) {
         if (req.headers.cookie || req.headers.authorization) return res.writeHead(403).end();
         if (req.url === "/multi/Offline.m3u8") return res.writeHead(404).end();
         if (req.url === "/multi/North.m3u8" && !recovering) return res.destroy();
+        if (req.url === "/multi/North.m3u8" && stallSegment) {
+          stallSegment = false;
+          res
+            .writeHead(200, { "content-type": "application/vnd.apple.mpegurl" })
+            .end(archive.replace("/live3.ts", "/multi/stalled.ts"));
+          return;
+        }
         res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end(archive);
         return;
       }

@@ -37,7 +37,6 @@ internal class PlaybackSpeed private constructor(
         update()
     }
 
-    // PlayerView also lets the viewer change speed through its own settings.
     override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
         state.speed = playbackParameters.speed
         update()

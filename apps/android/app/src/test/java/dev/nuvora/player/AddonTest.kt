@@ -26,6 +26,25 @@ class AddonTest {
     private val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     private val store get() = AddonStore(app) { key }
 
+    @Test fun selectedStreamOnlyFollowsBoundedPermittedHttpsRedirects() {
+        val cdn = "https://cdn.invalid"
+        val stream = AddonMedia("https://source.invalid", AddonPolicy(personal = false,
+            rules = mapOf(cdn to "allowed", "https://blocked.invalid" to "blocked")))
+        for (url in listOf("http://cdn.invalid/a", "https://token@cdn.invalid/a", "https://cdn.invalid/a#b",
+                "https://unknown.invalid/a", "https://blocked.invalid/a")) {
+            assertTrue(runCatching { stream.connect(url, 1) }.isFailure)
+        }
+        assertTrue(runCatching { stream.connect("$cdn/a", 0) }.isFailure)
+        assertTrue(runCatching { stream.connect("$cdn/a", 5) }.isFailure)
+        val redirected = stream.connect("$cdn/a", 1)
+        assertFalse(redirected.instanceFollowRedirects)
+        assertNull(redirected.getRequestProperty("Authorization"))
+        redirected.disconnect()
+        stream.accepted("$cdn/a")
+        stream.connect("$cdn/segment.ts", 0).disconnect()
+        assertTrue(runCatching { ServerTransport("https://source.invalid", emptyMap()).connection("$cdn/a") }.isFailure)
+    }
+
     @Test fun rejectsUnsafeAddressesAndAmbiguousManifests() {
         for (link in listOf("http://x/manifest.json", "https://user@x/manifest.json", "https://x/path",
             "https://x/manifest.json?q=x", "https://x/a/../manifest.json", "https://x/%2e/manifest.json",
