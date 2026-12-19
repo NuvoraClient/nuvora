@@ -38,7 +38,7 @@ internal class Design(val context: Context, theme: String = "dark") {
     fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     fun text(value: String, size: Int = 16, bold: Boolean = false) = TextView(context).apply {
         text = value
-        textSize = (size + if (tv) 3 else 0).toFloat()
+        textSize = (size * .91f + if (tv) 1.5f else 0f).coerceAtLeast(12f)
         setTextColor(if (bold) textColor else secondary)
         if (bold) setTypeface(typeface, Typeface.BOLD)
         setPadding(0, dp(6), 0, dp(6))
@@ -75,13 +75,13 @@ internal class Design(val context: Context, theme: String = "dark") {
     fun button(label: String, primary: Boolean = false, click: () -> Unit) = Button(context).apply {
         text = label
         isAllCaps = false
-        textSize = if (tv) 17f else 15f
+        textSize = if (tv) 15f else 14f
         setTextColor(if (primary) context.getColor(R.color.text) else textColor)
         background = control(if (primary) violet else surface)
         minWidth = 0
         minimumWidth = 0
         minHeight = dp(48)
-        setPadding(dp(12), dp(6), dp(12), dp(6))
+        setPadding(dp(10), dp(4), dp(10), dp(4))
         setOnClickListener { click() }
     }
 
@@ -93,7 +93,7 @@ internal class Design(val context: Context, theme: String = "dark") {
         filters = arrayOf(InputFilter.LengthFilter(limit))
         setTextColor(textColor)
         setHintTextColor(secondary)
-        textSize = if (tv) 18f else 16f
+        textSize = if (tv) 16f else 15f
         background = control()
         minHeight = dp(52)
         setPadding(dp(12), 0, dp(12), 0)

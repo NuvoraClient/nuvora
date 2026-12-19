@@ -20,6 +20,7 @@ internal class PlaybackSpeed private constructor(
             if (state.title?.canResume == true) PlaybackSpeed(design, player, state) else null
     }
 
+    var change:(Float)->Unit = player::setPlaybackSpeed
     private val context = design.context
     private val numbers = NumberFormat.getNumberInstance(context.resources.configuration.locales[0])
     private var dialog: AlertDialog? = null
@@ -76,7 +77,7 @@ internal class PlaybackSpeed private constructor(
             val selected = current == rate
             val option = button(label, selected) {
                 dismiss()
-                if (player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) player.setPlaybackSpeed(rate)
+                if (player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) change(rate)
             }.apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 if (selected) {

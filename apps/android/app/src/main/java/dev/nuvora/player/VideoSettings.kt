@@ -34,6 +34,7 @@ internal data class VideoSettings(
 internal class VideoTiming(initial: VideoSettings) {
     @Volatile var settings = initial
     @Volatile var hasAudio = false
+    @Volatile var decodeForSpeed = false
 
     fun offsetUs(type: Int): Long {
         val current = settings
@@ -46,7 +47,7 @@ internal class VideoTiming(initial: VideoSettings) {
     }
 
     fun factory(context: Context, output: OutputSettings): RenderersFactory {
-        val base = OutputRenderers(context, output)
+        val base = OutputRenderers(context, output) { decodeForSpeed }
         return RenderersFactory { handler, video, audio, text, metadata ->
             base.createRenderers(handler, video, audio, text, metadata).map { renderer ->
                 when (renderer.trackType) {

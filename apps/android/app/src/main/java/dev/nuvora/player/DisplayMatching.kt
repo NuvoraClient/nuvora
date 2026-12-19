@@ -89,7 +89,8 @@ internal class DisplayMatching(
     private val previous = window.attributes.preferredDisplayModeId
     private val initial = root.display?.mode?.output()
     private var released = false
-    private var measuredFps = Format.NO_VALUE.toFloat()
+    var measuredFps = Format.NO_VALUE.toFloat()
+        private set
 
     // Some Matroska streams omit the nominal rate. Estimate it from actual
     // presentation timestamps on the playback thread, independent of speed.
@@ -167,6 +168,7 @@ internal class DisplayMatching(
     }
 
     fun schedule() {
+        if (match != DisplayMatch.RATE && match != DisplayMatch.SOURCE) return
         root.removeCallbacks(update)
         if (!reverted && player.isPlaying) root.postDelayed(update, 800)
     }

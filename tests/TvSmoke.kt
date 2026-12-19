@@ -802,7 +802,16 @@ class TvSmoke : Instrumentation() {
             }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
         }
+        fun controls()=ui { root.descendants.filterIsInstance<Button>().any {
+            it.isShown && it.contentDescription == activity.getString(R.string.player_options)
+        } }
+        fun hideControls() { if (controls()) key(KeyEvent.KEYCODE_BACK) }
+        fun leaveLive() {
+            hideControls()
+            if(model.screen.value is Screen.Playing) key(KeyEvent.KEYCODE_BACK)
+        }
         fun options(label: Int) {
+            if(!controls()) key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("options available") {
                 activity.hasWindowFocus() && root.descendants.filterIsInstance<Button>().singleOrNull {
                     it.contentDescription == activity.getString(R.string.player_options)
@@ -839,6 +848,10 @@ class TvSmoke : Instrumentation() {
         frames("stream recovered")
         val first = ui { engine!! }
         options(R.string.multiview)
+        press("Playlists and groups")
+        press("‹  Playlists")
+        press("Multiview")
+        press("All channels")
         press("Restricted")
         await("provider limit, first stays active") {
             first.isPlaying && panel()?.descendants?.filterIsInstance<TextView>()?.any {
@@ -862,14 +875,17 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_DPAD_LEFT)
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("audio switched") { players().map { it.volume } == listOf(0f,1f) }
-        key(KeyEvent.KEYCODE_BACK)
+        hideControls()
+        if(ui { players().size==2 }) key(KeyEvent.KEYCODE_BACK)
         await("Back keeps the primary") { players() == listOf(first) && first.volume == 1f && first.isPlaying }
         slots(1)
         pair()
         ui { model.verifySession() }
         SystemClock.sleep(500)
         slots(2)
-        ui { root.descendants.filterIsInstance<Button>().single { it.text == activity.getString(R.string.back) }.performClick() }
+        hideControls()
+        if(ui { players().size==2 }) key(KeyEvent.KEYCODE_BACK)
+        leaveLive()
         await("both players detached") { model.screen.value is Screen.Library && players().isEmpty() }
         slots(0)
 
@@ -883,10 +899,13 @@ class TvSmoke : Instrumentation() {
             }
         }
         slots(1)
+        hideControls()
         key(KeyEvent.KEYCODE_BACK)
-        options(R.string.quick_channels)
-        press("South")
-        await("quick tuned") { model.liveTitle?.title == "South" }
+        await("failed pane closed") { root.descendants.filterIsInstance<Button>().none {
+            it.isShown && it.text==activity.getString(R.string.multiview_close)
+        } }
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        await("next channel tuned") { model.liveTitle?.title == "South" }
         frames("second channel playing")
         val original = ui { engine!! }
         options(R.string.background_listen)
@@ -902,7 +921,7 @@ class TvSmoke : Instrumentation() {
             engine === original && original.isPlaying && original.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
         }
         options(R.string.background_disable)
-        key(KeyEvent.KEYCODE_BACK)
+        leaveLive()
         await("left audio") { model.screen.value is Screen.Library }
         slots(0)
         ui { model.play(items.getValue("Offline")) }
@@ -926,7 +945,7 @@ class TvSmoke : Instrumentation() {
             }
             slots(0)
             ui { model.reload() }
-        } else key(KeyEvent.KEYCODE_BACK)
+        } else leaveLive()
         await("channel list restored") { model.screen.value is Screen.Library }
         key(KeyEvent.KEYCODE_BACK)
         await("playlist restored") { source() != null }
@@ -1275,12 +1294,17 @@ class TvSmoke : Instrumentation() {
                 root.descendants.filterIsInstance<Button>().any { it.isShown && it.text == activity.getString(label) }
             }
             ui { check(root.descendants.filterIsInstance<Button>().single {
-                it.contentDescription == activity.getString(R.string.track_menu)
+                it.text == activity.getString(label)
             }.requestFocus()) }
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
             select(label)
         }
+        fun closeVideo() {
+            if(ui { root.descendants.filterIsInstance<Button>().any { it.isShown &&
+                it.contentDescription == activity.getString(R.string.player_options) } }) key(KeyEvent.KEYCODE_BACK)
+            if(playing()!=null) key(KeyEvent.KEYCODE_BACK)
+        }
         fun go(direction: Int) {
+            ui { root.descendants.filterIsInstance<PlayerView>().single().showController() }
             ui { check(root.descendants.filterIsInstance<Button>().single {
                 it.contentDescription == activity.getString(R.string.player_options)
             }.requestFocus()) }
@@ -1326,7 +1350,7 @@ class TvSmoke : Instrumentation() {
         await("final episode ends without countdown") {
             engine?.playbackState == Player.STATE_ENDED && activity.hasWindowFocus() && panel() == null
         }
-        key(KeyEvent.KEYCODE_BACK)
+        closeVideo()
         await("both episodes watched") {
             (model.screen.value as? Screen.Library)?.page?.items?.let { it.size == 2 && it.all { item ->
                 item.watched && item.seconds == 0.0
@@ -1340,7 +1364,7 @@ class TvSmoke : Instrumentation() {
         frames("autoplay disabled")
         ui { engine!!.seekTo(15000) }
         await("episode ready to checkpoint") { engine!!.isPlaying && engine!!.currentPosition >= 15000L }
-        key(KeyEvent.KEYCODE_BACK)
+        closeVideo()
         await("resume point saved") { (pilot()?.seconds ?: 0.0) >= 15.0 }
         ui { model.play(requireNotNull(pilot()), restart = true) }
         frames("episode restarted")
@@ -1351,9 +1375,27 @@ class TvSmoke : Instrumentation() {
         await("ended with a successor available") { engine?.playbackState == Player.STATE_ENDED }
         SystemClock.sleep(500)
         ui { check(panel() == null && activity.hasWindowFocus() && playing()?.stream?.episodes?.next != null) }
-        key(KeyEvent.KEYCODE_BACK)
+        closeVideo()
         await("watched without advancing") { pilot()?.watched == true }
         model.trackPreferences.save(scope, TrackDefaults())
+        ui { model.play(requireNotNull(pilot())) }
+        frames("season picker pilot")
+        ui { root.descendants.filterIsInstance<PlayerView>().single().showController() }
+        await("episode picker button") {
+            root.descendants.filterIsInstance<Button>().singleOrNull {
+                it.isShown && it.contentDescription=="Seasons and episodes"
+            }?.requestFocus()==true
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        for(label in listOf("Season 2","1    Finale")) {
+            await("select $label") {
+                panel()?.descendants?.filterIsInstance<Button>()?.firstOrNull { it.text==label }?.requestFocus()==true
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+        }
+        await("other season plays") { playing()?.title?.title=="Finale" && engine?.isPlaying==true }
+        closeVideo()
+        await("returned to episode list") { pilot()!=null }
         key(KeyEvent.KEYCODE_BACK)
         await("back to series") { source() != null }
         ui { model.changePlaylist(requireNotNull(source()), null, false) }
@@ -1600,6 +1642,10 @@ class TvSmoke : Instrumentation() {
         }
         fun choose(steps: Int, expected: Float, cancel: Boolean = false) {
             ui {
+                root.descendants.filterIsInstance<PlayerView>().single().showController()
+            }
+            await("bottom controls visible") { control().isShown }
+            ui {
                 root.descendants.filterIsInstance<Button>().single {
                     it.contentDescription == activity.getString(R.string.track_menu)
                 }.requestFocus()
@@ -1647,6 +1693,7 @@ class TvSmoke : Instrumentation() {
                 current.playbackParameters.speed == 1.5f
         }
         measure(1.5f)
+        if(ui { control().isShown }) key(KeyEvent.KEYCODE_BACK)
         key(KeyEvent.KEYCODE_BACK)
         playVideo("episode")
         choose(-2, .5f)
@@ -1656,6 +1703,7 @@ class TvSmoke : Instrumentation() {
         await("episode retained half speed") { engine?.playbackParameters?.speed == .5f }
         choose(2, 1f)
         measure(1f)
+        if(ui { control().isShown }) key(KeyEvent.KEYCODE_BACK)
         key(KeyEvent.KEYCODE_BACK)
     }
 
@@ -2030,7 +2078,47 @@ class TvSmoke : Instrumentation() {
                 <title>$title</title></programme></tv>"""
             check(writer.importGuide(source(), xml.byteInputStream(), {}, {}).processed == 1)
         }
+        if (writer is LocalLibrary) {
+            val file = (1..1000).joinToString("\n") {
+                "#EXTINF:-1 tvg-id=\"id$it\" group-title=\"Group ${it%70}\",Bulk $it\n$origin/live.m3u8?channel=$it"
+            }
+            val start = SystemClock.elapsedRealtime()
+            writer.publish(PlaylistTarget("Bulk"), file.byteInputStream(), {}, {})
+            results.appendLine("1,000 channels imported in ${SystemClock.elapsedRealtime()-start} ms")
+            ui { model.playlists() }
+            await("bulk playlist available") { (model.screen.value as? Screen.Playlists)?.rows?.any { it.name=="Bulk" }==true }
+            val bulk = (model.screen.value as Screen.Playlists).rows.single { it.name=="Bulk" }
+            var editor: android.app.AlertDialog?=null
+            ui { groupEditor(Design(activity),bulk,model) { show().also { editor=it } } }
+            fun toggle(label:String) {
+                await("editor shows $label") {
+                    (editor!!.window!!.decorView as ViewGroup).descendants.filterIsInstance<Button>()
+                        .firstOrNull { it.text.toString().startsWith(label) }?.performClick()==true
+                }
+            }
+            toggle("☑  Group 1 ")
+            toggle("◩  All groups")
+            toggle("☑  All groups")
+            toggle("☐  All groups")
+            await("group changes persisted") {
+                (editor!!.window!!.decorView as ViewGroup).descendants.filterIsInstance<Button>()
+                    .any { it.text.toString().startsWith("☑  Group 1 ") }
+            }
+            ui { editor!!.dismiss() }
+            val stored=writer.playlists().single { it.name=="Bulk" }
+            check(stored.revision==bulk.revision+4)
+            await("group revisions reloaded") { (model.screen.value as? Screen.Playlists)?.rows?.any { it.revision==stored.revision }==true }
+            val deleting=SystemClock.elapsedRealtime()
+            writer.changePlaylist(stored,null,false)
+            results.appendLine("1,000 channels removed in ${SystemClock.elapsedRealtime()-deleting} ms")
+        }
         publish("Original")
+        step = "toggle imported channel group"
+        val group = writer.sections(source().id,"live","",0).items.single()
+        writer.chooseGroup(source().id,source().revision,"live",group.code,false)
+        check(!writer.sections(source().id,"live","",0).items.single().enabled)
+        writer.chooseGroup(source().id,source().revision,"live",null,true)
+        check(writer.sections(source().id,"live","",0).all)
         listings("Morning")
         ui { model.playlists() }
         await("refresh fixture published") { (model.screen.value as? Screen.Playlists)?.rows?.any { it.name == name } == true }
@@ -2082,6 +2170,11 @@ class TvSmoke : Instrumentation() {
             val labels=root.descendants.filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
             !originalPlayer.playWhenReady && "Updated 13" in labels && "News" in labels && "Play" in labels
         }
+        await("live card includes stream format") {
+            val label=root.findViewWithTag<TextView>("stream-details").text.toString()
+            "640×360" in label && "AAC" in label && "H.264" in label && "fps" in label && "Mbps" in label
+        }
+        results.appendLine(ui { root.findViewWithTag<TextView>("stream-details").text.toString() })
         key(KeyEvent.KEYCODE_BACK)
         await("Back hides controls without leaving the station") {
             originalPlayer===engine && !originalPlayer.playWhenReady && root.descendants.filterIsInstance<Button>().none { it.text=="Tracks" && it.isShown }
@@ -2091,6 +2184,27 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("resumed station") { engine?.isPlaying==true }
         val player=ui { requireNotNull(engine) }
+        if(ui { root.descendants.filterIsInstance<Button>().any { it.text=="Tracks" && it.isShown } }) key(KeyEvent.KEYCODE_BACK)
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        await("mini guide opens the scope picker") {
+            root.descendants.filterIsInstance<Button>().firstOrNull { it.isShown && it.text=="Playlists and groups" }
+                ?.performClick()==true
+        }
+        fun pick(label:String) {
+            await("scope picks $label") {
+                android.view.inspector.WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>()
+                    .firstOrNull { it.hasWindowFocus() && it!==root }?.descendants?.filterIsInstance<Button>()
+                    ?.firstOrNull { it.text==label }?.performClick()==true
+            }
+        }
+        pick("‹  Playlists")
+        pick(name)
+        pick("News")
+        await("group starts at first channel while current station keeps playing") {
+            activity.hasWindowFocus() && player===engine && player.isPlaying &&
+                root.descendants.filterIsInstance<MiniChannelRow>().any { it.isShown && "Updated 1," in it.contentDescription.toString() }
+        }
+        key(KeyEvent.KEYCODE_BACK)
         if(ui { root.descendants.filterIsInstance<Button>().any { it.text=="Tracks" && it.isShown } }) key(KeyEvent.KEYCODE_BACK)
         val before = ui { player.currentPosition }
         publish("Final", source())
@@ -2258,12 +2372,7 @@ class TvSmoke : Instrumentation() {
         val state = model.screen.value
         val position = ui { original.currentPosition }
         fun info() = root.descendants.filterIsInstance<ChannelInfo>().single()
-        ui {
-            root.descendants.filterIsInstance<Button>().single {
-                it.contentDescription == activity.getString(R.string.channel_info)
-            }.requestFocus()
-        }
-        select(R.string.channel_info_short)
+        key(KeyEvent.KEYCODE_INFO)
         await("channel info shows personal number, now, next and progress") {
             val overlay = info()
             val labels = overlay.descendants.filterIsInstance<TextView>().filter { it.isShown }.map { it.text }.toList()
@@ -2274,8 +2383,7 @@ class TvSmoke : Instrumentation() {
         }
         key(KeyEvent.KEYCODE_BACK)
         await("info Back restores focus without restarting video") {
-            !info().isShown && engine === original && model.screen.value === state &&
-                activity.currentFocus?.contentDescription == activity.getString(R.string.channel_info)
+            !info().isShown && engine === original && model.screen.value === state && activity.hasWindowFocus()
         }
         ui {
             root.descendants.filterIsInstance<Button>().single {

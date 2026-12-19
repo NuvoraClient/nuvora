@@ -563,9 +563,24 @@ class MainActivity : ComponentActivity() {
             audioButton = button(context.getString(R.string.background_listen)) { toggleAudio(video) }
             addView(audioButton, MATCH, WRAP)
         }
-        val header = playerHeader(design, state.title, state.title?.let(model::hasLast) == true,
+        val heading=state.title?.let { title ->
+            title.copy(title=state.catalogPlay?.label ?: if(title.kind=="episode") cleanEpisodeName(title.title) else title.title)
+        }
+        val episodeMenu:(()->Unit)?=if(state.catalogPlay?.episode!=null || state.stream.episodes!=null)
+            ({ design.episodePicker(video.view,state,model,video::save) }) else null
+        val header = playerHeader(design, heading, state.title?.let(model::hasLast) == true,
             ::leavePlayer, model::switchChannel, { miniGuide?.show() }, { channelPad?.show() },
-            { channelInfo?.show() }, video::showTracks, video.speed, video::showOptions)
+            video::showTracks, video.speed, video::showOptions,episodeMenu)
+        val details=header.findViewWithTag<android.widget.TextView>("stream-details")
+        header.doOnAttach {
+            val updates=lifecycleScope.launch {
+                while(true) {
+                    if(header.isVisible) details.text=video.summary()
+                    delay(1000)
+                }
+            }
+            header.doOnDetach { updates.cancel() }
+        }
         val area = if (wide) row() else column()
         val viewport = FrameLayout(context).apply { addView(video.view, MATCH, MATCH) }
         fun dock(view: View, weight: Float) {
@@ -584,8 +599,8 @@ class MainActivity : ComponentActivity() {
             }
             header.setPadding(dp(if(wide) 20 else 12),dp(10),dp(if(wide) 20 else 12),dp(12))
             val margin=dp(if(wide) 24 else 10)
-            addView(header,FrameLayout.LayoutParams(MATCH,WRAP,if(broadcast) Gravity.BOTTOM else Gravity.TOP).apply {
-                setMargins(margin,margin,margin,margin)
+            addView(header,FrameLayout.LayoutParams(MATCH,WRAP,Gravity.BOTTOM).apply {
+                setMargins(margin,0,margin,if(broadcast) margin else dp(72))
             })
             video.view.requestFocus()
         }
@@ -593,7 +608,7 @@ class MainActivity : ComponentActivity() {
         if (broadcast) {
             video.view.useController=false
             val station=requireNotNull(state.title)
-            val label=text("●  LIVE   ·   "+station.title,16,true).apply {
+            val label=text("●  LIVE",14,true).apply {
                 setTextColor(accent)
                 maxLines=2
             }
@@ -604,7 +619,7 @@ class MainActivity : ComponentActivity() {
             header.stack(strip,6)
             val hide=Runnable {
                 header.isVisible=false
-                if(!isInPictureInPictureMode && tv && miniGuide?.isVisible!=true && channelPad?.isVisible!=true && channelInfo?.isVisible!=true) broadcastTap?.requestFocus()
+                if(!isInPictureInPictureMode && tv && multi?.showing!=true && miniGuide?.isVisible!=true && channelPad?.isVisible!=true && channelInfo?.isVisible!=true) broadcastTap?.requestFocus()
             }
             fun reveal() {
                 header.removeCallbacks(hide)
@@ -632,7 +647,7 @@ class MainActivity : ComponentActivity() {
             val listener=object: Player.Listener {
                 override fun onPlayWhenReadyChanged(playWhenReady:Boolean,reason:Int) {
                     pause.text=if(playWhenReady) "Pause" else "Play"
-                    if(!isInPictureInPictureMode && miniGuide?.isVisible!=true &&
+                    if((!playWhenReady || header.isVisible) && !isInPictureInPictureMode && miniGuide?.isVisible!=true &&
                         channelPad?.isVisible!=true && channelInfo?.isVisible!=true) reveal()
                 }
             }
@@ -651,8 +666,11 @@ class MainActivity : ComponentActivity() {
                             video.engine.currentLiveOffset>30000L -> "Delayed"
                             else -> "●  LIVE"
                         }
-                        label.text=listOfNotNull(badge,current?.title ?: station.title,
-                            next?.let { "Next  "+it.title }).joinToString("   ·   ")
+                        val clock=android.text.format.DateFormat.getTimeFormat(context)
+                        fun time(t:Long)=clock.format(java.util.Date(t*1000))
+                        label.text=listOfNotNull(badge,current?.let { "${time(it.start)}–${time(it.stop)}  ${it.title}" },
+                            next?.let { "Next  ${time(it.start)}  ${it.title}" },
+                            current?.description?.takeIf(String::isNotBlank)).joinToString("   ·   ")
                         delay(1000)
                     }
                 }
@@ -666,12 +684,15 @@ class MainActivity : ComponentActivity() {
                 player.doOnDetach { player.viewTreeObserver.removeOnGlobalFocusChangeListener(focus) }
             }
             tap.post { tap.requestFocus() }
-            reveal()
+            if(state.quietTune) hide.run() else reveal()
         } else {
             if(state.timeshift) header.stack(text("Time shift",14,true))
             video.view.controllerShowTimeoutMs=3200
+            fun positionSkip() = video.controlsInset(if(header.isVisible) header.height+dp(72) else 0)
+            header.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> positionSkip() }
             video.view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener {
                 header.isVisible=it==View.VISIBLE
+                positionSkip()
             })
             header.isVisible=video.view.isControllerFullyVisible
             dismissControls={
@@ -693,10 +714,10 @@ class MainActivity : ComponentActivity() {
         if (isInPictureInPictureMode) pipChrome?.invoke(true)
         fun picker(purpose: Int) {
             model.cancelChannelLookup()
+            val pickerScope=PlayerScope(model)
             quick = QuickChannels(design, lifecycleScope, purpose, state.title.id, model.backup(state),
-                { after -> model.miniGuidePage(state, after) }) { item ->
+                { after -> model.miniGuidePage(state, after,selection=pickerScope.selection) }) { item ->
                 when (purpose) {
-                    R.string.quick_channels -> model.selectLiveChannel(state, item.id)
                     R.string.backup_choose -> {
                         val match = model.miniGuidePage(state, anchor = item.id)?.items?.firstOrNull()
                         if (match?.id != item.id) false else {
@@ -706,19 +727,23 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     else -> {
-                        val stream = model.addChannel(state, item)
+                        val stream = model.addChannel(state, item,pickerScope.selection)
                         if (stream == null) false else {
                             disableAudio()
                             val pair = multi ?: Multiview(design, video, model).also {
                                 multi = it
                                 dock(it.pane, if (wide) 1.4f else .65f)
                             }
+                            dismissControls?.invoke()
                             pair.show(item, stream)
                             true
                         }
                     }
                 }
-            }.also { it.show() }
+            }.also {
+                if(purpose==R.string.multiview) it.scopes(pickerScope)
+                it.show()
+            }
         }
         video.liveActions = {
             buildMap {
@@ -731,7 +756,6 @@ class MainActivity : ComponentActivity() {
                     put(R.string.rec_now) { screens.record(design, state.title, playing = state) }
                     put(R.string.rec_manual) { screens.record(design, state.title, playing = state, manual = true) }
                 }
-                put(R.string.quick_channels) { picker(R.string.quick_channels) }
                 if (multi?.showing == true) put(R.string.multiview_close) { multi?.hide() }
                 else put(R.string.multiview) {
                     if (video.engine.isPlaying) picker(R.string.multiview)
@@ -763,9 +787,12 @@ class MainActivity : ComponentActivity() {
                     previous = null
                 }
             }
-            val guide = MiniGuide(design, lifecycleScope, state.title.id,
-                { after -> model.miniGuidePage(state, after) },
-                { id -> model.selectLiveChannel(state, id) }) { panel(it) }
+            val guideScope=PlayerScope(model)
+            val guide = MiniGuide(design,lifecycleScope,state.title.id,
+                { after -> model.miniGuidePage(state,if(guideScope.selection!=null) after ?: 0 else after,
+                    selection=guideScope.selection) },
+                { id -> model.selectLiveChannel(state,id,guideScope.selection) }) { panel(it) }
+            guide.scopes(guideScope)
             val info = ChannelInfo(design, lifecycleScope, state.title, { model.channelInfo(state) }) {
                 panel(it, docked = false)
             }

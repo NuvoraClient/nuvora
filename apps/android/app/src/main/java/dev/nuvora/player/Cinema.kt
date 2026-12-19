@@ -22,7 +22,14 @@ internal class VersionFilter(film:Film, matches:Set<String>) {
 }
 
 internal class WatchStep(var label:String)
-internal class WatchOption(val label:String, val play:()->Unit)
+internal class WatchOption(val label:String, val source:Origin, val play:()->Unit)
+internal val Origin.display get()=when(this) {
+    Origin.PLAYLIST -> "Playlist"
+    Origin.ADDON -> "Addon"
+    Origin.SERVER -> "Media server"
+    Origin.CLOUD -> "Debrid"
+    Origin.FOLDER -> "Media folder"
+}
 internal data class WatchResult(val choices:List<WatchOption>,val partial:Boolean)
 
 internal class Cinema(
@@ -73,6 +80,23 @@ internal class Cinema(
         complete
     }
 
+    // Older playlist checkpoints predate the catalog. Only use unambiguous title/year matches.
+    suspend fun recover(item:Title):ContinueItem? {
+        val series=item.kind=="episode"
+        val key=MediaMatch.identify(item.title,series) ?: return null
+        if(!key.startsWith("name:")) return null
+        val tokens=key.split(':')
+        val seed=net.page(series,query=tokens[1].take(100)).films.singleOrNull {
+            it.year?.toString()==tokens[2] && MediaMatch.identify("${it.title} (${it.year})",false)==tokens.take(3).joinToString(":")
+        } ?: return null
+        val film=if(series) net.details(seed) else seed
+        val ep=if(series) film.episodes.singleOrNull { it.season==tokens[3].toInt() && it.number==tokens[4].toInt() }
+            ?: return null else null
+        val point=ContinueItem(CatalogPlay(film,ep),item.seconds.toLong(),item.id)
+        withContext(Dispatchers.IO) { index.progress(point) }
+        return point
+    }
+
     // Each check publishes independently. A slow cloud account must never hold up a playable link.
     suspend fun watch(film:Film,episode:Installment?,
         status:suspend (WatchStep,String)->Unit={_,_->},
@@ -87,7 +111,7 @@ internal class Cinema(
             if(options.putIfAbsent(key,option)==null) ready(options.values.toList())
         }
         suspend fun version(row:Version) {
-            offer(row.id,WatchOption("${row.label}\n${row.title}") { model.watchVersion(row) })
+            offer(row.id,WatchOption("${row.label}\n${row.title}",row.source) { model.watchVersion(row,CatalogPlay(film,episode)) })
         }
         suspend fun checkSource(label:String, action:suspend (WatchStep)->Boolean) {
             val step=WatchStep(label)
@@ -133,7 +157,7 @@ internal class Cinema(
             }.getOrDefault(emptyList()) else emptyList()
             currentCoroutineContext().ensureActive()
             if(names.isNotEmpty()) {
-                step.label=names.joinToString(", ",limit=6)+if(film.series) " · episodes" else " · movies"
+                step.label="Playlist · "+names.joinToString(", ",limit=6)+if(film.series) " · episodes" else " · movies"
                 status(step,"Checking…")
             }
             val complete=!film.series || expand(film)
@@ -156,7 +180,7 @@ internal class Cinema(
             } while(rows.size==200)
             complete
         }
-        for(scan in scans) checkSource(scan.label) {
+        for(scan in scans) checkSource("${scan.kind.display} · ${scan.label}") {
             val found=mutableListOf<Version>()
             scan.read { row ->
                 context.ensureActive()
@@ -165,16 +189,16 @@ internal class Cinema(
             for(row in found.sortedByDescending { it.quality }) { index.save(row); version(row) }
             true
         }
-        for(addon in browser.active.filter { it.supports("stream",film.type,video) }) checkSource(addon.name) {
+        for(addon in browser.active.filter { it.supports("stream",film.type,video) }) checkSource("Addon · ${addon.name}") {
             val rows=AddonTransport().links(addon,film.type,video,"stream")
             for(link in rows) {
                 val view=browser.copy(source=link.source,item=AddonItem(film.id,film.type,film.title,null,null,emptyList()),
                     video=AddonVideo(video,episode?.title ?: film.title),streams=rows)
-                offer(link.url,WatchOption("${link.source.name} · ${link.name}") { model.watchAddon(link,view) })
+                offer(link.url,WatchOption("${link.source.name} · ${link.name}",Origin.ADDON) { model.watchAddon(link,view,CatalogPlay(film,episode)) })
             }
             true
         }
-        for(profile in profiles.filter { it.enabled }) checkSource(profile.label) {
+        for(profile in profiles.filter { it.enabled }) checkSource("Debrid cloud · ${profile.label}") {
             val cloud=clouds.api(scope,profile,transport)
             val queue=ArrayDeque<String?>()
             queue.add(null)

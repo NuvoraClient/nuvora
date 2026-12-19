@@ -185,7 +185,6 @@ internal fun homeView(
             addView(strip, WRAP, WRAP)
         },2)
     }
-    shelf(R.string.resume_row,"continue",shelves.ongoing)
     shelf(R.string.live_history,"liveHistory",shelves.liveHistory)
     shelf(R.string.favorites,"favorites",shelves.favorites)
     shelf(R.string.history,"history",shelves.history)
@@ -216,7 +215,7 @@ internal fun homeView(
     scroll.doOnAttach {
         val scope=MainScope()
         scroll.doOnDetach { scope.cancel() }
-        val items=(shelves.ongoing+shelves.liveHistory+shelves.favorites+shelves.history).distinctBy { it.id }
+        val items=(shelves.liveHistory+shelves.favorites+shelves.history).distinctBy { it.id }
         scope.launch {
             for ((id,url) in model.artwork(state,items,null)) launch {
                 val bitmap=runCatching { downloadArtwork(url,320) }.getOrNull() ?: return@launch

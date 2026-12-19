@@ -55,12 +55,10 @@ internal class Playback(
     private val status: (Int?) -> Unit,
 ) : Player.Listener {
     private val defaults = model.trackDefaults()
-    private val timing = VideoTiming(defaults.video)
+    private val timing = VideoTiming(defaults.video).apply { decodeForSpeed=state.speed!=1f }
     val engine = playbackEngine(design.context, state.title, defaults, timing)
     private val info = PlaybackInfo(state.title?.kind in setOf("live","tv") && !state.timeshift)
-    private val matching = (design.context as? Activity)?.takeIf {
-        defaults.output.match == DisplayMatch.RATE || defaults.output.match == DisplayMatch.SOURCE
-    }?.let { DisplayMatching(it, engine, defaults.output.match) }
+    private val matching = (design.context as? Activity)?.let { DisplayMatching(it, engine, defaults.output.match) }
     val view: View = if (state.title?.kind == "radio") {
         engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
@@ -87,9 +85,21 @@ internal class Playback(
             state.stream.episodes, ::switchEpisode, { liveActions() }) { model.saveVideoSettings(state, it) }
     }
     fun showOptions() = options.value.show()
-    val speed = PlaybackSpeed.forTitle(design, engine, state)
+    fun summary()=info.summary(engine, matching?.measuredFps)
+    val speed = PlaybackSpeed.forTitle(design, engine, state)?.apply {
+        change = { rate ->
+            // Encoded HDMI passthrough bypasses Media3's time stretcher. Reprepare at
+            // the same position with decoded audio when the viewer changes speed.
+            val rebuild=rate!=1f && !timing.decodeForSpeed && info.passthrough
+            timing.decodeForSpeed=rate!=1f || timing.decodeForSpeed
+            if(rebuild) engine.stop()
+            engine.setPlaybackSpeed(rate)
+            if(rebuild) engine.prepare()
+        }
+    }
     private val tracks = lazy { TrackDialog(design, engine) }
     fun showTracks() = tracks.value.show()
+    fun controlsInset(pixels:Int) { skip?.aboveControls(pixels) }
 
     private var pendingRestart = state.restart || state.title?.canResume == true && state.stream.position.watched
     private var ready = false
@@ -266,7 +276,7 @@ internal class Playback(
         if (videoTracks == null) state.tracks = parameters
     }
 
-    private fun save() {
+    fun save() {
         if (!ready || pendingRestart || ended || reservation?.closed == true || model.screen.value !== state) return
         if (state.stream.external != null) {
             val event = if (engine.playWhenReady) ServerEvent.PROGRESS else ServerEvent.PAUSE

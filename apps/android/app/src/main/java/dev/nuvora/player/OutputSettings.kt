@@ -36,17 +36,18 @@ internal fun Decoder.selector(base: MediaCodecSelector = MediaCodecSelector.DEFA
     }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal class PcmSink(sink: AudioSink) : ForwardingAudioSink(sink) {
+internal class PcmSink(sink: AudioSink, private val decode:()->Boolean={true}) : ForwardingAudioSink(sink) {
     override fun supportsFormat(format: Format) =
-        format.sampleMimeType == MimeTypes.AUDIO_RAW && super.supportsFormat(format)
+        (!decode() || format.sampleMimeType == MimeTypes.AUDIO_RAW) && super.supportsFormat(format)
 
     override fun getFormatSupport(format: Format) =
-        if (format.sampleMimeType == MimeTypes.AUDIO_RAW) super.getFormatSupport(format)
+        if (!decode() || format.sampleMimeType == MimeTypes.AUDIO_RAW) super.getFormatSupport(format)
         else AudioSink.SINK_FORMAT_UNSUPPORTED
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal class OutputRenderers(context: Context, private val output: OutputSettings) :
+internal class OutputRenderers(context: Context, private val output: OutputSettings,
+    private val speedRequiresPcm:()->Boolean={false}) :
     DefaultRenderersFactory(context) {
     init {
         setEnableDecoderFallback(true)
@@ -58,6 +59,6 @@ internal class OutputRenderers(context: Context, private val output: OutputSetti
         // The default sink follows route changes and only bypasses decoding
         // for formats Android can play directly on the current audio path.
         val sink = super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams) ?: return null
-        return if (output.passthrough) sink else PcmSink(sink)
+        return PcmSink(sink) { !output.passthrough || speedRequiresPcm() }
     }
 }

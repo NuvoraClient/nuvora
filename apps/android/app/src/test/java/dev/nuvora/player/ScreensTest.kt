@@ -175,7 +175,7 @@ class ScreensTest {
                 shadowOf(Looper.getMainLooper()).idle()
                 return tree
             }
-            val rows = DebridService.entries.map { CloudProfile(it, "1234", "Viewer", "Premium", 1893456000L) }
+            val rows = DebridService.entries.map { CloudProfile(it, "1234", "Premium", 1893456000L) }
             val browser = DebridBrowser(member, "local", rows)
             val field = render(browser.copy(linking = DebridService.ALL)).descendants.filterIsInstance<EditText>().single()
             assertFalse(field.isSaveEnabled)
@@ -1496,7 +1496,7 @@ class ScreensTest {
                     val other = Screen.Playing(stream, kind?.let { title.copy(kind = it) })
                     assertNull(PlaybackSpeed.forTitle(design, player, other))
                 }
-                val header = playerHeader(design, title, false, {}, {}, {}, {}, {}, {}, speed, {})
+                val header = playerHeader(design, title, false, {}, {}, {}, {}, {}, speed, {})
                 activity.setContentView(header)
                 main.idle()
                 assertEquals("Playback speed, 1×", header.button("1×").contentDescription)
@@ -1516,7 +1516,13 @@ class ScreensTest {
                 }
                 val heading = header.descendants.filterIsInstance<TextView>().single { it.text == title.title }
                 assertTrue(heading.width >= design.dp(100))
-                if (layout == "large") assertTrue(heading.top >= speed.button.bottom)
+                if (layout == "large") {
+                    val top=IntArray(2)
+                    val button=IntArray(2)
+                    heading.getLocationOnScreen(top)
+                    speed.button.getLocationOnScreen(button)
+                    assertTrue(top[1] >= button[1]+speed.button.height)
+                }
                 capture(header, "speed-header-$layout")
                 val second = open()
                 assertEquals("1.75×, selected", second.button("1.75×").contentDescription)
@@ -1571,14 +1577,15 @@ class ScreensTest {
             val live = Title(8, "World News HD", "News", "live", 0.0, false)
             val actions = mutableListOf<ChannelAction>()
             fun header(item: Title, last: Boolean) =
-                playerHeader(Design(activity), item, last, {}, { actions.add(it) }, {}, {}, {}, {}, options = {})
+                playerHeader(Design(activity), item, last, {}, { actions.add(it) }, {}, {}, {}, options = {})
             assertFalse(header(live, false).button("Last").isEnabled)
             assertEquals(3, header(live.copy(kind = "replay"), true).descendants.filterIsInstance<Button>().count())
             val root = header(live, true)
             activity.setContentView(root)
             shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(root.descendants.filterIsInstance<Button>().any { it.text in setOf("Info","Back") })
             assertEquals("Tune by channel number", root.button("123").contentDescription)
-            for (name in listOf("⋯", "Tracks", "Info", "Guide", "123", "Last")) {
+            for (name in listOf("Tracks", "Guide", "123", "Last")) {
                 val control = root.button(name)
                 assertTrue(control.width > 0 && control.lineCount == 1)
                 assertTrue(control.performClick())
@@ -2087,7 +2094,7 @@ class ScreensTest {
             assertEquals(2, list.count)
             assertFalse(root.descendants.filterIsInstance<TextView>().any { "private-handle" in it.text })
             capture(root, if (tv) "playlists-tv" else "playlists-phone")
-            root.button("Add URL").performClick()
+            root.button("Add M3U URL").performClick()
             idle()
             val dialog = ShadowAlertDialog.getLatestAlertDialog()
             val form = dialog.window!!.decorView as ViewGroup
@@ -2131,8 +2138,8 @@ class ScreensTest {
             idle()
             val schedule = ShadowAlertDialog.getLatestAlertDialog()
             assertEquals(0, schedule.listView.checkedItemPosition)
-            assertEquals("Every 6 hours", schedule.listView.adapter.getItem(1))
-            assertEquals("Every 24 hours", schedule.listView.adapter.getItem(3))
+            assertEquals("Every 6 hours", schedule.listView.adapter.getItem(6))
+            assertEquals("Every 24 hours", schedule.listView.adapter.getItem(24))
             val body = schedule.window!!.decorView as ViewGroup
             capture(body, if (tv) "schedule-tv" else "schedule-phone")
             screens.dismissDialog()
@@ -2381,14 +2388,14 @@ class ScreensTest {
                 .mapIndexed { i, name -> Title(i+1, name, "News", "live", 0.0, false) }
             val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
             var selected = 0
-            val list = QuickChannels(design, scope, R.string.quick_channels, 1, null,
+            val list = QuickChannels(design, scope, R.string.multiview, 1, null,
                 { if (it == 0) Page(stations.take(4), 4) else Page(stations.drop(4), null, 0) },
                 { selected = it.id; true })
             list.show()
             main.idle()
             val root = list.window!!.decorView as ViewGroup
-            capture(root, "quick-$layout")
-            if (design.tv) assertTrue((root.findFocus() as Button).text.startsWith("Community TV"))
+            capture(root, "multiview-$layout")
+            if (design.tv) assertTrue((root.findFocus() as Button).text.startsWith("Public affairs"))
             root.assertNoPaging()
             root.scrollToEnd()
             main.idle()

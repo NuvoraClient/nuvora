@@ -278,7 +278,7 @@ try {
     "error",
     "-i",
     join(web, "movie.mp4"),
-    ...(phases.some((phase) => phase.endsWith("-advanced"))
+    ...(phases.some((phase) => phase.endsWith("-advanced") || phase.endsWith("-guide-refresh"))
       ? [
           "-f",
           "lavfi",

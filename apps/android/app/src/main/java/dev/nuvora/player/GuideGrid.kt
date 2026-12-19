@@ -47,7 +47,7 @@ internal class GuideGrid(
     private val item get() = items[pos.row]
     private val schedules = items.map { it.slots(pos.start) }
     private val span = if (design.wide) 4 * TICK else 2 * TICK
-    private val rowHeight = design.dp(if (design.tv) 59 else 55)
+    private val rowHeight = design.dp(if (design.tv) 50 else 49)
     private val ruler = design.dp(34)
     private val channelWidth get() = min(design.dp(if (design.wide) 188 else 112), width / 3)
     private val visibleRows get() = max(1, (height - ruler) / rowHeight)
@@ -240,7 +240,7 @@ internal class GuideGrid(
         if (right - left < margin * 3) return
         brush.color = color
         brush.typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        val sp = (if (small) 12 else 14) + if (design.tv) 2 else 0
+        val sp = (if (small) 11 else 13) + if (design.tv) 1 else 0
         brush.textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
             sp.toFloat(), resources.displayMetrics)
         val text = TextUtils.ellipsize(value, brush, right - left - 2 * margin, TextUtils.TruncateAt.END)
@@ -251,7 +251,7 @@ internal class GuideGrid(
         val now = System.currentTimeMillis() / 1000
         val end = pos.left + span
         val middle = ruler / 2f
-        label(canvas, context.getString(R.string.guide_channels), 0f, channelWidth.toFloat(), middle, design.accent, true)
+        label(canvas, page.total?.let { "${page.preceding+pos.row+1} / $it" } ?: context.getString(R.string.guide_channels), 0f, channelWidth.toFloat(), middle, design.accent, true)
         var time = pos.left
         while (time < end) {
             label(canvas, times.getValue(time), x(time), x(time + TICK), middle, design.secondary, true)

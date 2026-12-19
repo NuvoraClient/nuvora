@@ -28,7 +28,7 @@ internal fun Design.refreshDetail(status: RefreshStatus, enabled: Boolean): Stri
 
 internal fun playlistView(
     design: Design, state: Screen.Playlists, back: () -> Unit,
-    add: (Boolean) -> Unit, xtream: () -> Unit, portal: () -> Unit, reorder: () -> Unit, select: (Playlist) -> Unit
+    add: (Boolean) -> Unit, xtream: () -> Unit, portal: () -> Unit, reorder: () -> Unit, quick: () -> Unit, select: (Playlist) -> Unit
 ): View = with(design) {
     val rows = state.rows
     val list = ListView(context).apply {
@@ -99,6 +99,7 @@ internal fun playlistView(
         val remote = button(context.getString(R.string.add_url), true) { add(true) }
         stack(row().apply {
             flex(remote)
+            flex(button(context.getString(R.string.import_m3u), click=quick), gap=8)
             flex(button(context.getString(R.string.add_file)) { add(false) }, gap = 10)
         })
         stack(row().apply {

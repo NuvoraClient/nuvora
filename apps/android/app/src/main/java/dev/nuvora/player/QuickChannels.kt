@@ -11,7 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-// The same bounded picker serves tuning, adding a pane and assigning a backup.
+// A shared picker for adding a pane and assigning a backup.
 // Its lifetime includes the final availability check and slot acquisition.
 internal class QuickChannels(
     private val design: Design,
@@ -41,6 +41,11 @@ internal class QuickChannels(
                 stack(viewport, 6)
             })
         }
+    }
+
+    fun scopes(picker:PlayerScope) {
+        val content=viewport.parent as android.widget.LinearLayout
+        content.addView(picker.control(design) { load(0) },1,android.widget.LinearLayout.LayoutParams(MATCH,WRAP))
     }
 
     override fun onStart() {
@@ -108,22 +113,21 @@ internal class QuickChannels(
     }
 
     private fun display(page: Page, after: Int, append:Boolean) = with(design) {
-        val quick = purpose == R.string.quick_channels
         if (!append) {
             rows.removeAllViews()
             viewport.scrollTo(0, 0)
-            if (!quick) rows.stack(text(context.getString(if (purpose == R.string.multiview)
+            rows.stack(text(context.getString(if (purpose == R.string.multiview)
                 R.string.multiview_help else R.string.backup_help), 14), 0)
         }
         var target: View? = null
         for (station in page.items) {
             val playing = station.id == current
-            val selected = if (quick) playing else purpose == R.string.backup_choose && station.id == backup
+            val selected = purpose == R.string.backup_choose && station.id == backup
             val name = if (playing) context.getString(R.string.track_preference,
                 station.title, context.getString(R.string.mini_playing)) else station.title
             val row = button(name, selected) { choose(station, after) }.apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                isEnabled = !playing || quick
+                isEnabled = !playing
                 if (!isEnabled) alpha = .6f
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END

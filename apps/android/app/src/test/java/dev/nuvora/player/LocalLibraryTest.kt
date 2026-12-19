@@ -1102,9 +1102,11 @@ class LocalLibraryTest {
             await<Screen.Home>(model)
             click("Settings")
             val menu=ShadowAlertDialog.getLatestAlertDialog().listView
-            val index=(0 until menu.count).single { menu.adapter.getItem(it)=="Import M3U" }
+            assertFalse((0 until menu.count).any { menu.adapter.getItem(it) in listOf("Import M3U","Collections","Radio") })
+            val index=(0 until menu.count).single { menu.adapter.getItem(it)=="Playlists" }
             menu.performItemClick(menu.getChildAt(index),index,index.toLong())
-            idle()
+            await<Screen.Playlists>(model)
+            click("Import M3U")
             respond(DialogInterface.BUTTON_POSITIVE)
             val request = shadowOf(activity).nextStartedActivityForResult.intent
             assertEquals(Intent.ACTION_OPEN_DOCUMENT, request.action)

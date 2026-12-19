@@ -40,6 +40,10 @@ internal class MiniGuide(
         }
     }
 
+    fun scopes(picker:PlayerScope) {
+        addView(picker.control(design) { load(0) },1,LayoutParams(MATCH,WRAP))
+    }
+
     fun show() {
         if (isVisible) return
         visibility = VISIBLE

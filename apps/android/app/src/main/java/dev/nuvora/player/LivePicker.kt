@@ -8,14 +8,18 @@ import android.view.Window
 import androidx.core.view.doOnDetach
 import kotlinx.coroutines.*
 
-internal fun Design.livePicker(anchor:View,model:LibraryModel,state:Screen.Timeline) {
+internal fun Design.livePicker(anchor:View,model:LibraryModel,state:Screen.Timeline) =
+    livePicker(anchor,model,state.position,{ next,_ -> model.moveGuide(next) },true)
+
+private fun Design.livePicker(anchor:View,model:LibraryModel,position:GuidePosition,
+    picked:(GuidePosition,String?)->Unit, extras:Boolean=false) {
     val scope=MainScope()
     val panel=Dialog(context).apply { requestWindowFeature(Window.FEATURE_NO_TITLE) }
     val body=column().apply { setPadding(dp(16),dp(12),dp(16),dp(18)); setBackgroundColor(this@livePicker.background) }
-    val position=state.position
+    var playlistName:String?=null
     fun tune(playlist:Int?,group:String?=null,favorites:Boolean=false) {
         panel.dismiss()
-        model.moveGuide(GuidePosition(playlist=playlist,group=group,favorites=favorites))
+        picked(GuidePosition(playlist=playlist,group=group,favorites=favorites),playlistName)
     }
     fun entry(name:String,active:Boolean=false,action:()->Unit) {
         body.stack(button(name,active,action).apply { gravity=Gravity.START or Gravity.CENTER_VERTICAL },4)
@@ -26,12 +30,13 @@ internal fun Design.livePicker(anchor:View,model:LibraryModel,state:Screen.Timel
         task?.cancel()
         filterTask?.cancel()
         body.removeAllViews()
+        playlistName=name
         val header=text(name ?: "Live TV",21,true)
         body.stack(header,0)
         if(id!=null) entry("‹  Playlists") { show(null,null) }
         entry("All channels",id==position.playlist && position.group==null && !position.favorites) { tune(id) }
         entry("Favorites",id==position.playlist && position.favorites) { tune(id,favorites=true) }
-        if(id==null) {
+        if(id==null && extras) {
             entry("Recently watched") { panel.dismiss(); model.recentChannels() }
             entry("My groups") { panel.dismiss(); model.chooseGuideGroup() }
         }
@@ -82,7 +87,8 @@ internal fun Design.livePicker(anchor:View,model:LibraryModel,state:Screen.Timel
             try {
                 val lists=model.liveLists()
                 if(id!=null) {
-                    header.text=lists.firstOrNull { it.id==id }?.name ?: context.getString(R.string.live_tv)
+                    playlistName=lists.firstOrNull { it.id==id }?.name
+                    header.text=playlistName ?: context.getString(R.string.live_tv)
                     return@launch
                 }
                 if(lists.isNotEmpty()) listsBox.stack(text("Playlists",15,true))
@@ -114,4 +120,24 @@ internal fun Design.livePicker(anchor:View,model:LibraryModel,state:Screen.Timel
         setDimAmount(.3f)
     }
     show(position.playlist,null)
+}
+
+internal class PlayerScope(private val model:LibraryModel) {
+    var selection:GuideRequest?=null
+        private set
+
+    fun control(design:Design, reload:()->Unit) = with(design) {
+        val button=button("Playlists and groups") {}
+        button.setOnClickListener {
+            val current=selection ?: model.liveScope()
+            val pos=GuidePosition(playlist=current.playlist,group=current.group,favorites=current.favorites)
+            livePicker(button,model,pos,{ next,name ->
+                selection=next.request
+                val group=if(next.favorites) "Favorites" else next.filterLabel(context) ?: "All channels"
+                button.text=listOfNotNull(name,group).joinToString(" · ")
+                reload()
+            })
+        }
+        button
+    }
 }

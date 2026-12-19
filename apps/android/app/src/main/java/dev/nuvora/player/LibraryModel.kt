@@ -119,6 +119,8 @@ sealed interface Screen {
         internal var speed = 1f
         internal var finished = false
         internal var backupAttempt = false
+        internal var quietTune = false
+        internal var catalogPlay:CatalogPlay?=null
     }
 }
 
@@ -225,6 +227,7 @@ class LibraryModel @JvmOverloads internal constructor(
 
     private fun reset() {
         guideParent=null
+        requestedEpisode=null
         cinemaRoute = CinemaRoute()
         CinemaNetwork.clear()
         returnToUnified = null
@@ -326,6 +329,7 @@ class LibraryModel @JvmOverloads internal constructor(
         action = viewModelScope.launch {
             try {
                 val next = block()
+                if(next is Screen.Playing) next.catalogPlay=returnToUnified?.playing
                 val back = if (next is Screen.Playing) null else leaveVersion()
                 state.value = if (back == null) next else Screen.Unified(back.copy(notice = when (next) {
                     is Screen.Problem -> next.message
@@ -382,6 +386,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val library = source as? LocalLibrary ?: return
         if (state.value is Screen.Home) update {
             library.clearHistory()
+            runCatching { catalog.library("local").clearProgress() }
             addonStore.clearPositions("local")
             cloudStore.positions.clear("local")
             folderStore.positions.clear("local")
@@ -1346,6 +1351,7 @@ class LibraryModel @JvmOverloads internal constructor(
     private fun unifiedView() = (state.value as? Screen.Unified)?.takeUnless { it.loading }?.browser
 
     internal var cinemaRoute = CinemaRoute()
+    internal var requestedEpisode:Installment?=null
     internal var cinemaBack:(()->Boolean)? = null
 
     internal suspend fun cinema(home:Screen.Home):Cinema {
@@ -1358,16 +1364,16 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
-    internal fun watchAddon(link:AddonLink,view:AddonBrowser) {
+    internal fun watchAddon(link:AddonLink,view:AddonBrowser,play:CatalogPlay) {
         val home=state.value as? Screen.Home ?: return
         if(view.scope!=recordingScope()) return
-        returnToUnified=UnifiedBrowser(home.member,view.scope,fromCatalog=true)
+        returnToUnified=UnifiedBrowser(home.member,view.scope,fromCatalog=true,playing=play)
         playAddon(link,unified=view)
     }
 
-    internal fun watchVersion(row:Version) {
+    internal fun watchVersion(row:Version,play:CatalogPlay) {
         val home=state.value as? Screen.Home ?: return
-        val view=UnifiedBrowser(home.member,recordingScope() ?: return,versions=listOf(row),fromCatalog=true)
+        val view=UnifiedBrowser(home.member,recordingScope() ?: return,versions=listOf(row),fromCatalog=true,playing=play)
         state.value=Screen.Unified(view)
         playVersion(row)
     }
@@ -1733,7 +1739,9 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
-    private val cloudStore = DebridStore(application, cloudKey)
+    private val cloudStore = DebridStore(application, cloudKey).also { store ->
+        viewModelScope.launch(io) { store.migrateProfiles() }
+    }
     private val cloudTransport = DebridTransport(cloudEndpoint)
     private val cloudIo = Dispatchers.IO.limitedParallelism(1)
     private var returnToCloud: DebridBrowser? = null
@@ -2019,6 +2027,7 @@ class LibraryModel @JvmOverloads internal constructor(
         if (!remote.started) return
         remote.position = ms
         remote.finished = event == ServerEvent.STOP
+        rememberPlayback(playing,if(playing.finished) 0 else ms)
         val length = if (duration > 0) duration else remote.video.duration
         viewModelScope.launch {
             try {
@@ -2102,7 +2111,7 @@ class LibraryModel @JvmOverloads internal constructor(
             else -> return false
         }
         if (!member.canImport || picker != null) return false
-        if ((target != null) != (state.value is Screen.Playlists)) return false
+        if (target!=null && state.value !is Screen.Playlists) return false
         picker = Pick(source ?: return false, target)
         return true
     }
@@ -2242,7 +2251,18 @@ class LibraryModel @JvmOverloads internal constructor(
         val lists = state.value as? Screen.Playlists ?: return
         val api = source ?: return
         if (saved != null && (!(saved.xtream || saved.portal) || saved !in lists.rows)) return
-        providerRequest(lists) {
+        providerRequest(lists) { connectedProvider(lists,api,account,saved) }
+    }
+
+    internal suspend fun connectProvider(account:CatalogAccount) {
+        val lists = state.value as? Screen.Playlists ?: return
+        val api = source ?: return
+        val next=connectedProvider(lists,api,account,null)
+        if(state.value===lists && source===api) state.value=next
+    }
+
+    private suspend fun connectedProvider(lists:Screen.Playlists,api:LibrarySource,
+            account:CatalogAccount?,saved:Playlist?):Screen.Provider {
             val connected = withContext(io) {
                 val member = api.me()
                 if (!member.canImport) throw ServerError(403)
@@ -2255,17 +2275,16 @@ class LibraryModel @JvmOverloads internal constructor(
                 val root = Choice(Catalog.LIVE, app.getString(R.string.portal))
                 val options = withContext(io) { connected.browse(root, 0) { ensureActive() } }
                 provider = connected
-                return@providerRequest Screen.Provider(lists, root, options, portal = true)
+                return Screen.Provider(lists, root, options, portal = true)
             }
             provider = connected
 
-            Screen.Provider(lists, null, Choices(listOf(
+            return Screen.Provider(lists, null, Choices(listOf(
                 Choice(Catalog.LIVE, app.getString(R.string.live_tv)),
                 Choice(Catalog.MOVIES, app.getString(R.string.movies)),
                 Choice(Catalog.SERIES, app.getString(R.string.tv_series)),
                 Choice(Catalog.RADIO, app.getString(R.string.radio))
             )))
-        }
     }
 
     fun browseProvider(item: Choice, page: Int = 0) {
@@ -2314,7 +2333,8 @@ class LibraryModel @JvmOverloads internal constructor(
         change: Pair<String?,Boolean>? = null,revision: Int = row.revision): GroupChoices {
         val shown = state.value as? Screen.Playlists ?: throw CancellationException()
         val api = source ?: throw CancellationException()
-        require(row in shown.rows && shown.member.canImport)
+        if(!shown.member.canImport) throw ServerError(403)
+        if(shown.rows.none { it.id==row.id && it.handle==row.handle }) throw ServerError(409)
         return withContext(io) {
             if (change != null) {
                 api.chooseGroup(row.id,revision,kind,change.first,change.second)
@@ -2334,8 +2354,8 @@ class LibraryModel @JvmOverloads internal constructor(
 
     fun scheduleRefresh(row: Playlist, xml: Boolean, hours: Int) {
         val shown = state.value as? Screen.Playlists ?: return
-        if (!shown.member.canImport || row !in shown.rows || hours !in listOf(0, 6, 12, 24)) return
-        if (if (xml) row.guideRefresh == null else !row.remotePlaylist) return
+        if (!shown.member.canImport || row !in shown.rows || hours !in 0..24) return
+        if (if (xml) row.guideRefresh == null else !row.linked) return
         if (hours == 0) {
             val scope = libraryScope(shown.origin, shown.member)
             runAction {
@@ -2374,6 +2394,30 @@ class LibraryModel @JvmOverloads internal constructor(
                              selected: Pair<CatalogAccount, Choice>?, expand: Boolean = false) {
         val row = target.previous
         managePlaylists(row?.id, importing = true, guide = target.guide) { api, links, scope ->
+            publishSource(api,links,scope,target,url,file,selected,expand)
+        }
+    }
+
+    internal suspend fun importUrl(target:PlaylistTarget,url:String) {
+        val lists=state.value as? Screen.Playlists ?: return
+        val api=source ?: return
+        require(target.previous==null || target.previous in lists.rows)
+        val next=withContext(io) {
+            val member=api.me()
+            if(!member.canImport) throw ServerError(403)
+            val links=links(api,member)
+            val scope=libraryScope(api.origin,member)
+            val result=publishSource(api,links,scope,target,url,null,null,false)
+            val snapshot=links.snapshot()
+            val rows=refresh.decorate(scope,links.list(api.playlists(),snapshot))
+            Screen.Playlists(member,api.origin,rows,target.previous?.id,result)
+        }
+        if(state.value===lists && source===api) state.value=next
+    }
+
+    private suspend fun publishSource(api:LibrarySource,links:PlaylistLinks,scope:String,target:PlaylistTarget,
+        url:String?,file:(()->InputStream?)?,selected:Pair<CatalogAccount,Choice>?,expand:Boolean):ImportSummary {
+            val row=target.previous
             val job = kotlinx.coroutines.currentCoroutineContext()
             fun report(count: Int) {
                 if (count % 1000 == 0) {
@@ -2392,7 +2436,7 @@ class LibraryModel @JvmOverloads internal constructor(
                     else downloadPlaylist(url ?: refresh.guideUrl(requireNotNull(saved)), ::guide)
                 if (saved != null) refresh.advance(scope, row.id, row.revision)
                 else refresh.importedGuide(scope, row, url, target.keepUnmatched)
-                return@managePlaylists result
+                return result
             }
 
             val isPortal = selected?.first is Portal || (row?.portal == true && url == null && file == null)
@@ -2440,8 +2484,7 @@ class LibraryModel @JvmOverloads internal constructor(
                     }
                 }
             }
-            result.result
-        }
+            return result.result
     }
 
     fun cancelImport() {
@@ -2647,7 +2690,7 @@ class LibraryModel @JvmOverloads internal constructor(
             else -> null
         }
 
-    private fun liveScope() = timeline?.request ?: GuidePosition(playlist = scopedList?.id,
+    internal fun liveScope() = timeline?.request ?: GuidePosition(playlist = scopedList?.id,
         favorites = !atHome && filter.kind == "favorites").request
 
     internal suspend fun channelInfo(playing: Screen.Playing): Title? {
@@ -2671,18 +2714,21 @@ class LibraryModel @JvmOverloads internal constructor(
 
     // Browsing never replaces Screen.Playing. Reads belong to the panel's lifetime.
     internal suspend fun miniGuidePage(playing: Screen.Playing, after: Int? = null,
-                                       anchor: Int? = if (after == null) playing.title?.id else null): Page? {
+                                       anchor: Int? = if (after == null) playing.title?.id else null,
+                                       selection:GuideRequest?=null): Page? {
         return readLiveGuide(playing) { api, request ->
-            api.timeline(request.copy(after = after ?: 0, anchor = anchor))
+            api.timeline((selection ?: request).copy(start=request.start,nowNext=true,after = after ?: 0, anchor = anchor))
         }
     }
 
-    internal suspend fun selectLiveChannel(playing: Screen.Playing, id: Int): Boolean {
+    internal suspend fun selectLiveChannel(playing: Screen.Playing, id: Int, selection:GuideRequest?=null): Boolean {
         if (state.value !== playing || playing.title?.kind != "live") return false
         if (playing.title.id == id) return true
         // A refresh, group edit or hide may have removed the selected row while browsing.
-        val page = miniGuidePage(playing, anchor = id) ?: return false
+        val page = miniGuidePage(playing, anchor = id,selection=selection) ?: return false
         val match = page.items.firstOrNull()?.takeIf { it.id == id } ?: return false
+        if(selection!=null) timeline=GuidePosition(playlist=selection.playlist,group=selection.group,
+            favorites=selection.favorites,channel=id,anchor=id)
         play(match)
         return true
     }
@@ -2734,7 +2780,7 @@ class LibraryModel @JvmOverloads internal constructor(
             if (liveTitle !== item) return@launch
             channelSteps = 0
             lookupChannel = null
-            if (target != null) play(target) else channelNotice(R.string.channel_boundary)
+            if (target != null) start(target,false,quietTune=!last) else channelNotice(R.string.channel_boundary)
         }
     }
 
@@ -2762,11 +2808,11 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
-    internal suspend fun addChannel(playing: Screen.Playing, item: Title): Stream? {
+    internal suspend fun addChannel(playing: Screen.Playing, item: Title, selection:GuideRequest?=null): Stream? {
         val api = source ?: return null
         if (state.value !== playing || playing.title?.kind != "live" || item.kind != "live" ||
             playing.title.id == item.id || activeStream !== playing.stream || secondStream != null) return null
-        val scope = liveScope().copy(start = System.currentTimeMillis() / 1000)
+        val scope = (selection ?: liveScope()).copy(start = System.currentTimeMillis() / 1000)
         val stream = try {
             openStream(api, item, scope, null, null, null, playing.stream)?.first ?: return null
         } catch (e: Exception) {
@@ -2939,10 +2985,53 @@ class LibraryModel @JvmOverloads internal constructor(
             shift = playing.timeshift, saved = playing.recording)
     }
 
+    internal suspend fun availableEpisodes(playing:Screen.Playing):List<Episode> {
+        val api=source ?: return emptyList()
+        val playlist=playing.stream.episodes?.playlist ?: return emptyList()
+        val id=playing.title?.id ?: return emptyList()
+        return withContext(io) {
+            val result=mutableListOf<Episode>()
+            var after=0
+            do {
+                ensureActive()
+                val batch=when(api) {
+                    is LocalLibrary -> api.episodes(id,playlist,after)
+                    is Connect -> api.episodes(id,playlist,after)
+                    else -> emptyList()
+                }
+                if(batch.isEmpty()) break
+                val last=batch.last()
+                val next=last.season*100000+last.episode
+                require(next>after)
+                after=next
+                result.addAll(batch.distinctBy { it.season to it.episode })
+            } while(batch.size==200)
+            result
+        }
+    }
+
+    internal fun pickEpisode(playing:Screen.Playing,target:Episode) {
+        if(state.value!==playing) return
+        val film=playing.catalogPlay?.film
+        if(film!=null) {
+            val episode=film.episodes.find { it.season==target.season && it.number==target.episode } ?: return
+            cinemaRoute=cinemaRoute.copy(film=film,season=episode.season)
+            requestedEpisode=episode
+            reload()
+        } else if(target.id>0 && target.id!=playing.title?.id) {
+            start(Title(target.id,target.title,"","episode",0.0,false),false,episodePlaylist=target.playlist)
+        }
+    }
+
     internal fun switchEpisode(playing: Screen.Playing, next: Boolean) {
         if (state.value !== playing || playing.title?.kind != "episode") return
         val order = playing.stream.episodes ?: return
         val target = (if (next) order.next else order.previous) ?: return
+        returnToUnified?.let { back ->
+            val film=back.playing?.film ?: return@let
+            val episode=film.episodes.firstOrNull { it.season==target.season && it.number==target.episode }
+            returnToUnified=back.copy(playing=episode?.let { CatalogPlay(film,it) })
+        }
         val item = Title(target.id, target.title, "", "episode", 0.0, false)
         start(item, false, episodePlaylist = target.playlist, from = EpisodeStep(playing.title.id, order.playlist, next))
     }
@@ -2991,7 +3080,7 @@ class LibraryModel @JvmOverloads internal constructor(
     private fun start(item: Title, restart: Boolean, replay: Replay? = null,
                       resume: Screen.Playing? = null, document: (() -> InputStream?)? = null,
                       episodePlaylist: Int? = resume?.stream?.episodes?.playlist ?: scopedList?.id,
-                      from: EpisodeStep? = null, shift: Boolean = false, saved: Recording? = null) {
+                      from: EpisodeStep? = null, shift: Boolean = false, saved: Recording? = null,quietTune:Boolean=false) {
         if (restart && !item.canRestart) return
         val api = source ?: return
         cancelChannelLookup()
@@ -3035,6 +3124,7 @@ class LibraryModel @JvmOverloads internal constructor(
             }
             progress = if (item.canResume) ProgressWriter(stream.position) { api.save(item.id, it) } else null
             Screen.Playing(stream, selected, restart, replay, resume?.replayPosition ?: 0, resume?.tracks).also {
+                it.quietTune=quietTune
                 it.timeshift = shift
                 it.recording = saved
                 it.subtitle = external
@@ -3071,7 +3161,15 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
+    private fun rememberPlayback(playing:Screen.Playing,milliseconds:Long) {
+        val scope=recordingScope() ?: return
+        val selection=playing.catalogPlay ?: return
+        val item=ContinueItem(selection,milliseconds/1000,playing.title?.id ?: 0)
+        io.dispatch(EmptyCoroutineContext) { runCatching { catalog.library(scope).progress(item) } }
+    }
+
     fun checkpoint(milliseconds: Long, watched: Boolean = false) {
+        (state.value as? Screen.Playing)?.let { rememberPlayback(it,if(watched) 0 else milliseconds) }
         val writer = progress ?: return
         viewModelScope.launch {
             try {

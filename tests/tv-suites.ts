@@ -6,8 +6,8 @@ export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
   servers        Personal Jellyfin, Plex and Emby playback and revocation
   output         Startup, display modes, video decoders and audio output
   recording      Rolling HLS, pause, rewind, recording and local replay
-  advanced       Live multiview, quick tuning, audio, reconnection and fallback
-  series         Episode order, countdown, watched status and intro and credit skips
+  advanced       Live multiview, playlist selection, audio, reconnection and fallback
+  series         Season picker, episode order, countdown, watched status and intro and credit skips
   controls       Picture, delays, chapters, playback statistics, restart and reset
   seek           Save jump intervals, restart, seek and resume movies and episodes
   speed          Movie and episode speed, pause, reauthorization and reset

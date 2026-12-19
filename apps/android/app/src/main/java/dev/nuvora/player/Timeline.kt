@@ -122,9 +122,20 @@ internal fun timelineView(
         setCompoundDrawablesRelative(icon(R.drawable.ic_reminder, accent), null, null, null)
     }
     val controls = listOf(back, day, now, favorites, group, search, bell)
+    val location=text(context.getString(R.string.tv_guide),15,true).apply {
+        maxLines=1
+        ellipsize=TextUtils.TruncateAt.END
+        if(pos.playlist!=null) {
+            val job=MainScope()
+            doOnDetach { job.cancel() }
+            job.launch {
+                runCatching { model.liveLists().firstOrNull { it.id==pos.playlist }?.name }.getOrNull()?.let { text=it }
+            }
+        }
+    }
     val header = row().apply {
         addView(back)
-        if (wide) flex(text(context.getString(R.string.tv_guide), 21, true), gap = 16)
+        if (wide) flex(location,gap=10)
         else controls.forEach {
             it.minWidth = dp(48)
             it.setPadding(dp(6), 0, dp(6), 0)
@@ -147,6 +158,7 @@ internal fun timelineView(
     val description = line(14, false)
     column().apply {
         stack(header, 0)
+        if(!wide && pos.playlist!=null) stack(location,0)
         if (!wide) stack(row().apply {
             flex(group)
             for (control in listOf(search, bell)) addView(control, android.widget.LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })

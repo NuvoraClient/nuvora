@@ -36,7 +36,7 @@ internal fun LibrarySource.guidePage(position: GuidePosition, member: Member): S
 
 // Each read can decode fresh bitmaps. Equal pixels should leave focus and scroll untouched.
 internal fun Page.sameGuide(other: Page): Boolean =
-    next == other.next && previous == other.previous && items.size == other.items.size &&
+    total==other.total && preceding==other.preceding && next == other.next && previous == other.previous && items.size == other.items.size &&
         items.indices.all { i ->
             val a = items[i]
             val b = other.items[i]

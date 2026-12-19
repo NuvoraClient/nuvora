@@ -33,7 +33,8 @@ internal fun trackOptions(design: Design, tracks: Tracks, type: Int): List<Track
             for (index in 0 until group.length) {
                 if (!group.isTrackSupported(index)) continue
                 val format = group.getTrackFormat(index)
-                val label = names.getTrackName(format)
+                val label = listOf(names.getTrackName(format),format.trackDetails())
+                    .filter(String::isNotBlank).distinct().joinToString(" · ")
                 val forced = format.selectionFlags and C.SELECTION_FLAG_FORCED != 0
                 add(TrackOption(if (forced) context.getString(R.string.track_forced, label) else label,
                     group.isTrackSelected(index), TrackSelectionOverride(group.mediaTrackGroup, index)))
@@ -84,6 +85,7 @@ internal fun trackMenu(design: Design, tracks: Tracks, loading: Boolean, failed:
     } else {
         section(C.TRACK_TYPE_AUDIO, R.string.track_audio, R.string.track_none_audio)
         section(C.TRACK_TYPE_TEXT, R.string.track_subtitles, R.string.track_none_subtitles)
+        if(tracks.containsType(C.TRACK_TYPE_VIDEO)) section(C.TRACK_TYPE_VIDEO,R.string.stats_video,R.string.track_unsupported)
     }
     column().apply {
         background = control(design.background)

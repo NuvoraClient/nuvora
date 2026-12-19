@@ -104,12 +104,16 @@ internal class ChapterSkip(design: Design, private val player: Player, private v
 
     init {
         with(design) {
-            video.addView(button, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END).apply {
+            video.addView(button, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END).apply {
                 marginEnd = dp(16)
-                topMargin = dp(12)
+                bottomMargin = dp(12)
             })
         }
         player.addListener(this)
+    }
+
+    fun aboveControls(inset:Int) {
+        button.translationY = -inset.toFloat()
     }
 
     private fun skip() {

@@ -81,6 +81,15 @@ internal class PlaybackInfo(private val broadcast:Boolean=false) : AnalyticsList
     private var decoder: String? = null
     private var audioTrack: AudioSink.AudioTrackConfig? = null
     var profiles: String? = null
+    val passthrough get()=audioTrack?.encoding?.let { !Util.isEncodingLinearPcm(it) }==true
+    private var bytes=0L
+    private var samplePosition=C.TIME_UNSET
+    private var measuredMbps:Double?=null
+    fun summary(player:ExoPlayer, fps:Float?):String {
+        val video=player.videoFormat ?: player.currentTracks.active(C.TRACK_TYPE_VIDEO)
+        val audio=player.audioFormat ?: player.currentTracks.active(C.TRACK_TYPE_AUDIO)
+        return streamSummary(video,audio,broadcast,measuredMbps,fps)
+    }
 
     override fun onIsPlayingChanged(eventTime: AnalyticsListener.EventTime, isPlaying: Boolean) {
         if (isPlaying && startupMs == null) startupMs = (eventTime.realtimeMs - began).coerceAtLeast(0)
@@ -107,6 +116,15 @@ internal class PlaybackInfo(private val broadcast:Boolean=false) : AnalyticsList
         if (audioTrack === audioTrackConfig) audioTrack = null
     }
 
+    override fun onLoadCompleted(eventTime:AnalyticsListener.EventTime,
+        loadEventInfo:androidx.media3.exoplayer.source.LoadEventInfo,
+        mediaLoadData:androidx.media3.exoplayer.source.MediaLoadData) {
+        if(!broadcast || mediaLoadData.dataType!=C.DATA_TYPE_MEDIA || loadEventInfo.bytesLoaded<=0 ||
+            mediaLoadData.mediaStartTimeMs<0 || mediaLoadData.mediaEndTimeMs<=mediaLoadData.mediaStartTimeMs) return
+        val duration=mediaLoadData.mediaEndTimeMs-mediaLoadData.mediaStartTimeMs
+        measuredMbps=loadEventInfo.bytesLoaded*.008/duration
+    }
+
     private var networkMbps: Double? = null
     private var estimateMbps: Double? = null
 
@@ -114,6 +132,19 @@ internal class PlaybackInfo(private val broadcast:Boolean=false) : AnalyticsList
         eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long
     ) {
         if (totalLoadTimeMs <= 0 || totalBytesLoaded <= 0) return
+        // Divide bytes by buffered media time, not by transfer time on a bursty connection.
+        if(broadcast) {
+            val end=eventTime.currentPlaybackPositionMs+eventTime.totalBufferedDurationMs
+            if(samplePosition==C.TIME_UNSET || end<samplePosition) { samplePosition=end; bytes=0 }
+            else {
+                bytes+=totalBytesLoaded
+                if(end-samplePosition>=4000) {
+                    measuredMbps=bytes*.008/(end-samplePosition)
+                    samplePosition=end
+                    bytes=0
+                }
+            }
+        }
         networkMbps = totalBytesLoaded * .008 / totalLoadTimeMs
         estimateMbps = bitrateEstimate.takeIf { it > 0 }?.div(1_000_000.0)
     }

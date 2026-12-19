@@ -108,6 +108,66 @@ class CinemaTest {
         assertNull(streamCodec(null,null))
     }
 
+    @Test fun activeTracksAndLiveSummaryUseReportedFormats() {
+        fun track(mime:String,channels:Int=-1,codecs:String?=null)=androidx.media3.common.Format.Builder()
+            .setSampleMimeType(mime).setChannelCount(channels).setCodecs(codecs).build()
+        assertEquals("PGS",track("application/pgs").trackDetails())
+        assertEquals("SRT",track("application/x-media3-cues",codecs="application/x-subrip").trackDetails())
+        assertEquals("DTS-HD MA 7.1",track("audio/vnd.dts.hd",8,"dtsl").trackDetails())
+        assertEquals("AC-3 5.1",track("audio/ac3",6).trackDetails())
+        assertEquals("AAC 2.0",track("audio/mp4a-latm",2).trackDetails())
+        val video=track("video/dolby-vision").buildUpon().setWidth(3840).setHeight(2160).build()
+        val info=streamSummary(video,track("audio/eac3-joc",6),true,4.0,25f)
+        for(part in listOf("3840×2160","Dolby Vision","E-AC-3 Atmos 5.1","25 fps","≈ 4.00 Mbps"))
+            assertTrue(info,info.contains(part))
+        assertEquals("Westward  ·  S2E1  ·  Home again",cleanEpisodeName("Westward S2E1 Westward S02E01 - Home again"))
+    }
+
+    @Test fun movieCheckpointIsScopedAndRemovedOnCompletion() {
+        LocalLibrary(app) { key }.use { library ->
+            library.publish(PlaylistTarget("Cinema"),"#EXTINF:90,Westward (2019)\nhttps://example.invalid/a.mp4".byteInputStream(),{}, {})
+            val cinema=runBlocking { model.cinema(home()) }
+            val film=Film("tt1234567","Westward",false,2019)
+            val option=runBlocking { cinema.watch(film,null) }.choices.single()
+            assertEquals(Origin.PLAYLIST,option.source)
+            option.play()
+            waitFor { model.screen.value is Screen.Playing }
+            model.checkpoint(35000)
+            waitFor { cinema.index.continuing().singleOrNull()?.action=="Resume · 00:35" }
+            UnifiedStore(app){ key }.use { assertTrue(it.library("other").continuing().isEmpty()) }
+            model.checkpoint(0,true)
+            waitFor { cinema.index.continuing().isEmpty() }
+        }
+        model.exitLocal()
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun continueCardOpensSeriesOnSavedSeason() {
+        val film=requireNotNull(Cinemeta.parse(JSONObject(series)))
+        val point=ContinueItem(CatalogPlay(film,film.episodes.single()),65)
+        UnifiedStore(app){ key }.use {
+            val index=it.library("local")
+            index.progress(point)
+            for(year in listOf(null,java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)))
+                for(show in listOf(true,false)) index.cacheFeed(positionDigest(Cinemeta.page(show,year=year)),
+                    """{"metas":[$series]}""".toByteArray())
+            index.cacheFeed(positionDigest(Cinemeta.details(film)), """{"meta":$series}""".toByteArray())
+        }
+        val state=home()
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity=controller.get()
+            val root=Screens(activity,model) {}.home(state,Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            fun card()=root.descendants.firstOrNull { it.contentDescription==point.play.label+" · 01:05" }
+            waitFor { card()!=null }
+            card()!!.performClick()
+            waitFor { root.descendants.filterIsInstance<TextView>().any { it.text=="Resume · 01:05" } }
+            assertEquals(2,model.cinemaRoute.season)
+            assertTrue(root.descendants.filterIsInstance<Button>().any { it.text==point.action })
+        }
+        model.exitLocal()
+    }
+
     @Test fun exactEpisodeAndAllowlistedArtwork() {
         val film=requireNotNull(Cinemeta.parse(JSONObject(series)))
         val ep=film.episodes.single()
@@ -137,7 +197,7 @@ class CinemaTest {
             val film=Film("tt1234567","Westward",false,2019)
             val progress=java.util.concurrent.ConcurrentHashMap<WatchStep,String>()
             val result=cinema.watch(film,null,status={ source,status -> progress[source]=status })
-            assertEquals(setOf("Saved matches","Cinema · movies"),progress.keys.map { it.label }.toSet())
+            assertEquals(setOf("Saved matches","Playlist · Cinema · movies"),progress.keys.map { it.label }.toSet())
             assertTrue(progress.values.all { it=="Done" })
             assertFalse(result.partial)
             assertTrue(result.choices.single().label.contains("2019"))

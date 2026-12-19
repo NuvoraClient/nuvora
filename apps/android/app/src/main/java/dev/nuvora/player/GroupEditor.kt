@@ -15,7 +15,7 @@ internal class ContentPicker(design: Design, initial: Int) {
                 val bit = 1 shl index
                 stack(CheckBox(context).apply {
                     text = name
-                    textSize = if (tv) 19f else 16f
+                    textSize = if (tv) 16f else 14f
                     isChecked = mask and bit != 0
                     setTextColor(textColor)
                     background = control()
@@ -81,9 +81,17 @@ internal fun groupEditor(design: Design, playlist: Playlist, model: LibraryModel
                 if (page.items.isEmpty()) rows.stack(text("No matching groups"))
                 if (tv && !query.hasFocus()) target.requestFocus()
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) {
+            catch (e: Exception) {
                 rows.removeAllViews()
-                rows.stack(button("Groups changed or unavailable. Reload") { load() })
+                val reason=when {
+                    e is ServerError && e.status==409 -> "Playlist updated. Reload groups"
+                    e is ServerError && e.status==403 -> "Import access required"
+                    e is android.database.sqlite.SQLiteFullException -> "Device storage full. Retry"
+                    else -> "Couldn’t update groups. Retry"
+                }
+                val retry=button(reason) { load() }
+                rows.stack(retry)
+                if(tv) retry.requestFocus()
             } finally { name.isEnabled=true }
         }
     }

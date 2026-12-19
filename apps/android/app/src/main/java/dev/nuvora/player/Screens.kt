@@ -279,7 +279,8 @@ internal class Screens(
 
     fun playlists(state: Screen.Playlists, design: Design) =
         playlistView(design, state, model::reload, { remote -> playlistForm(state, null, remote) },
-            { providerLogin() }, { portalLogin() }, { model.editPlaylistOrder() }) { row ->
+            { providerLogin() }, { portalLogin() }, { model.editPlaylistOrder() },
+            { importPlaylist(state.member,state.origin) }) { row ->
             val options = buildList {
                 if (row.linked) add(R.string.refresh)
                 if (!row.quick) add(R.string.manage_sections)
@@ -287,11 +288,10 @@ internal class Screens(
                 if (!row.radioOnly && row.guideRefresh != null) add(R.string.refresh_guide)
                 if (row.enabled) {
                     add(R.string.browse_titles)
-                    if (!row.radioOnly) add(R.string.tv_guide)
                 }
                 if (row.xtream || row.portal) add(R.string.browse_provider)
                 if (!row.radioOnly) add(R.string.import_guide)
-                if (row.remotePlaylist && (row.enabled || row.refresh.hours > 0)) add(R.string.auto_playlist)
+                if (row.linked && (row.enabled || row.refresh.hours > 0)) add(R.string.auto_playlist)
                 if (row.guideRefresh != null && (row.enabled && !row.radioOnly || row.guideRefresh.hours > 0)) add(R.string.auto_guide)
                 if (state.rows.size > 1) add(R.string.move_playlist)
                 add(R.string.replace_url)
@@ -315,8 +315,8 @@ internal class Screens(
                                     if (parts.mask!=0) model.changeParts(row,parts.mask)
                                 }.setNegativeButton(android.R.string.cancel,null).present()
                         }
-                        R.string.browse_titles -> model.openPlaylist(row)
-                        R.string.tv_guide -> model.openGuide(row)
+                        R.string.browse_titles -> if (row.parts.includes("live") && !row.radioOnly)
+                            model.openGuide(row) else model.openPlaylist(row)
                         R.string.browse_provider -> model.testProvider(saved = row)
                         R.string.move_playlist -> model.editPlaylistOrder(row)
                         R.string.playlist_rename -> playlistForm(state, row, null)
@@ -347,7 +347,7 @@ internal class Screens(
 
     private fun refreshForm(state: Screen.Playlists, row: Playlist, xml: Boolean) = with(ui) {
         val status = if (xml) requireNotNull(row.guideRefresh) else row.refresh
-        val options = if (row.enabled) listOf(0, 6, 12, 24) else listOf(0)
+        val options = if (row.enabled) (0..24).toList() else listOf(0)
         val labels = options.map { if (it == 0) string(R.string.auto_off) else context.resources.getQuantityString(R.plurals.auto_hours, it, it) }
         val heading = column().apply {
             setPadding(dp(22), dp(14), dp(22), dp(4))
@@ -395,9 +395,43 @@ internal class Screens(
                     link.error = string(R.string.playlist_link_error)
                     return@setOnClickListener
                 }
-            link.text.clear()
-            dialog.dismiss()
-            model.publishPlaylist(target(), value)
+            val playlist=target()
+            submitProvider(dialog,body) { model.importUrl(playlist,value) }
+        }
+    }
+
+    private fun submitProvider(dialog:AlertDialog,body:LinearLayout,connect:suspend ()->Unit) {
+        val submit=dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        val fields=body.descendants.filter { it is android.widget.EditText || it is android.widget.Button }.toList()
+        val message=body.findViewWithTag<TextView>("provider-status") ?: ui.text("",14,true).apply {
+            tag="provider-status"
+            accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+            body.addView(this)
+        }
+        message.setText(R.string.working)
+        message.requestRectangleOnScreen(android.graphics.Rect(0,0,message.width,message.height))
+        fields.forEach { it.isEnabled=false }
+        submit.isEnabled=false
+        val scope=MainScope()
+        dialog.setOnDismissListener { scope.cancel() }
+        scope.launch {
+            try {
+                connect()
+                dialog.dismiss()
+            } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+            catch(e:Exception) {
+                fields.forEach { it.isEnabled=true }
+                submit.isEnabled=true
+                message.setText(when(e) {
+                    is ProviderExpired -> R.string.provider_expired
+                    is ProviderDenied -> R.string.provider_denied
+                    is InvalidPlaylist -> R.string.invalid_playlist
+                    is ServerError -> if(e.status==403) R.string.denied else R.string.source_failed
+                    else -> R.string.provider_error
+                })
+                message.post { message.requestRectangleOnScreen(android.graphics.Rect(0,0,message.width,message.height)) }
+                submit.requestFocus()
+            }
         }
     }
 
@@ -426,10 +460,7 @@ internal class Screens(
                     mac.error = string(R.string.portal_device_error)
                     return@setOnClickListener
                 }
-            mac.text.clear()
-            endpoint.text.clear()
-            dialog.dismiss()
-            model.testProvider(account)
+            submitProvider(dialog,body) { model.connectProvider(account) }
         }
     }
 
@@ -460,10 +491,7 @@ internal class Screens(
                     password.error = string(R.string.credentials_error)
                     return@setOnClickListener
                 }
-            password.text.clear()
-            user.text.clear()
-            dialog.dismiss()
-            model.testProvider(account)
+            submitProvider(dialog,body) { model.connectProvider(account) }
         }
     }
 
@@ -555,12 +583,15 @@ internal class Screens(
                     link.error = string(R.string.playlist_link_error)
                     return@setOnClickListener
                 } else null
-            link.text.clear()
+            val target = PlaylistTarget(label,row,parts=parts.mask)
+            if(value!=null) {
+                dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                submitProvider(dialog,body) { model.importUrl(target,value) }
+                return@setOnClickListener
+            }
             dialog.dismiss()
-            val target = PlaylistTarget(label, row,parts=parts.mask)
             when {
                 row != null && rename -> model.changePlaylist(row, label, row.enabled)
-                value != null -> model.publishPlaylist(target, value)
                 else -> pick(target)
             }
         }
@@ -699,10 +730,7 @@ internal class Screens(
                 add(R.string.appearance)
                 add(R.string.track_defaults)
                 add(R.string.recordings)
-                add(R.string.radio)
-                add(R.string.discover_collections)
                 if (state.member.canImport) add(R.string.playlists)
-                if (member.canImport) add(R.string.import_m3u)
                 add(R.string.media_servers)
                 add(R.string.addons)
                 add(R.string.debrid)
@@ -711,7 +739,7 @@ internal class Screens(
                 add(R.string.metadata_settings)
                 if(state.origin!=null) add(R.string.devices)
                 if (state.origin == null) {
-                    if (state.shelves.history.isNotEmpty()) add(R.string.clear_history)
+                    add(R.string.clear_history)
                     add(R.string.exit_local)
                 } else add(R.string.logout)
             }
@@ -740,7 +768,7 @@ internal class Screens(
                             gravity=Gravity.CENTER_VERTICAL
                             compoundDrawablePadding=dp(12)
                             val glyph=when(key) {
-                                R.string.playlists,R.string.import_m3u -> R.drawable.ic_playlists
+                                R.string.playlists -> R.drawable.ic_playlists
                                 R.string.devices -> R.drawable.ic_devices
                                 R.string.recordings -> R.drawable.ic_history
                                 R.string.track_defaults -> R.drawable.ic_play
@@ -763,8 +791,6 @@ internal class Screens(
                         R.string.appearance -> chooseTheme(member, member.deviceTheme != null)
                         R.string.folders -> model.openFolders()
                         R.string.unified -> model.openUnified()
-                        R.string.radio -> model.search("radio","")
-                        R.string.discover_collections -> model.openDiscover(Section.COLLECTIONS)
                         R.string.metadata_settings -> model.metadataMenu()
                         R.string.debrid -> model.openDebrid()
                         R.string.addons -> model.openAddons()
@@ -777,7 +803,6 @@ internal class Screens(
                                 preferences.save(scope, it)
                             }
                         }
-                        R.string.import_m3u -> importPlaylist(member, state.origin)
                         R.string.clear_history -> confirmClearHistory()
                         R.string.exit_local -> model.exitLocal()
                         R.string.logout -> confirmLogout()

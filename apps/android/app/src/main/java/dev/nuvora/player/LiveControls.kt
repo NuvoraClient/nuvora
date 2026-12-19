@@ -8,8 +8,8 @@ import androidx.core.view.isNotEmpty
 
 internal fun playerHeader(
     design: Design, title: Title?, hasLast: Boolean, back: () -> Unit, switch: (ChannelAction) -> Unit,
-    guide: () -> Unit, keypad: () -> Unit, info: () -> Unit, tracks: () -> Unit, speed: PlaybackSpeed? = null,
-    options: () -> Unit
+    guide: () -> Unit, keypad: () -> Unit, tracks: () -> Unit, speed: PlaybackSpeed? = null,
+    options: () -> Unit, episodes:(()->Unit)?=null
 ) = with(design) {
     val live = title?.kind == "live"
     fun controls() = row().apply {
@@ -33,53 +33,68 @@ internal fun playerHeader(
         action(R.string.channel_last, R.string.previous_channel) { switch(ChannelAction.LAST) }
     }
     column().apply {
-        val config = context.resources.configuration
-        val stacked = (speed != null || live) && !wide && config.screenWidthDp < 320 * config.fontScale
-        if (live) {
-            stack(text(requireNotNull(title).group.ifBlank { context.getString(R.string.live_tv) },13,true).apply {
+        val heading = text(title?.title ?: context.getString(R.string.player),if(live) 19 else 16,true).apply {
+            maxLines=1
+            ellipsize=TextUtils.TruncateAt.END
+            setPadding(0,0,0,0)
+        }
+        val stats=text("",13).apply {
+            tag="stream-details"
+            maxLines=2
+            ellipsize=TextUtils.TruncateAt.END
+            setPadding(0,dp(2),0,0)
+            setTextColor(accent)
+        }
+        val details=column().apply {
+            if(live) addView(text(requireNotNull(title).group.ifBlank { context.getString(R.string.live_tv) },13,true).apply {
                 setTextColor(accent)
+                setPadding(0,0,0,dp(2))
                 maxLines=1
                 ellipsize=TextUtils.TruncateAt.END
-            },0)
-            stack(text(title.title,22,true).apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END },0)
-        }
-        val compact = live && wide && config.screenWidthDp < 670 * config.fontScale
-        val heading = text(title?.title ?: context.getString(R.string.player), 16, true).apply {
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        stack(row().apply {
-            val exit = button(context.getString(R.string.back), click = back)
-            exit.minWidth = dp(48)
-            if (!wide) exit.setPadding(dp(6), dp(6), dp(6), dp(6))
-            if (stacked || live && !wide) flex(exit) else {
-                addView(exit)
-                if(live) flex(android.widget.Space(context)) else flex(heading, gap = 12)
-            }
-            addView(button("⋯", click = options).apply {
-                contentDescription = context.getString(R.string.player_options)
-                setPadding(0, 0, 0, 0)
-                textSize = 22f
-            }, LinearLayout.LayoutParams(dp(48), WRAP).apply { if (speed == null) marginEnd = dp(6) else marginStart = dp(6) })
-            if (speed != null) addView(speed.button, LinearLayout.LayoutParams(WRAP, WRAP).apply {
-                marginStart = dp(6)
-                marginEnd = dp(6)
             })
-            addView(button(context.getString(R.string.tracks), click = tracks).apply {
-                contentDescription = context.getString(R.string.track_menu)
-                if (!wide) setPadding(dp(6), dp(6), dp(6), dp(6))
-            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { if (live) marginEnd = dp(6) })
-            if (live) addView(button(context.getString(R.string.channel_info_short), click = info).apply {
-                minWidth = dp(48)
-                contentDescription = context.getString(R.string.channel_info)
-                if (!wide) setPadding(dp(6), dp(6), dp(6), dp(6))
-            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })
-            if (live && wide && !compact) addView(controls())
-        },0)
-        if (stacked && !live) addView(heading)
-        if (live && (!wide || compact)) stack(controls(), 6)
+            addView(heading)
+            addView(stats)
+        }
+        val compact=!wide || context.resources.configuration.screenWidthDp < 780*context.resources.configuration.fontScale
+        val buttons=row().apply {
+            fun tool(label:String,desc:String,glyph:Int,click:()->Unit) {
+                val compactIcon=label.isEmpty() || (!wide && episodes!=null)
+                val control=button(if(compactIcon) "" else label,click=click).apply {
+                    contentDescription=desc
+                    setPadding(dp(6),0,dp(6),0)
+                    minWidth=dp(48)
+                    maxLines=1
+                    if(compactIcon) {
+                        setPadding(dp(13),0,dp(13),0)
+                        setCompoundDrawablesRelative(icon(glyph,textColor,22),null,null,null)
+                    } else if(wide) {
+                        setCompoundDrawablesRelative(icon(glyph,accent,18),null,null,null)
+                        compoundDrawablePadding=dp(6)
+                    }
+                }
+                addView(control,LinearLayout.LayoutParams(WRAP,WRAP).apply { marginStart=dp(4) })
+            }
+            if(!live) tool(context.getString(R.string.back),context.getString(R.string.back),R.drawable.ic_back,back)
+            if(!compact) flex(details,gap=10)
+            if(episodes!=null) tool("","Seasons and episodes",R.drawable.ic_episode,episodes)
+            tool("",context.getString(R.string.player_options),R.drawable.ic_settings,options)
+            if(speed!=null) {
+                if(wide) {
+                    speed.button.setCompoundDrawablesRelative(icon(R.drawable.ic_speed,accent,18),null,null,null)
+                    speed.button.compoundDrawablePadding=dp(6)
+                }
+                addView(speed.button,LinearLayout.LayoutParams(WRAP,WRAP).apply { marginStart=dp(4) })
+            }
+            tool(context.getString(R.string.tracks),context.getString(R.string.track_menu),R.drawable.ic_tracks,tracks)
+            if(live && !compact) addView(controls(),LinearLayout.LayoutParams(WRAP,WRAP).apply { marginStart=dp(5) })
+        }
+        if(live && compact) stack(details,0)
+        stack(buttons,0)
+        if(!live && compact) stack(details,4)
+        if(live && compact) stack(controls(),4)
     }
 }
+
 
 internal fun tuningView(design: Design, state: Screen.Tuning, model: LibraryModel, back: () -> Unit) =
     with(design) {
