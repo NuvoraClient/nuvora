@@ -6,7 +6,7 @@ Report vulnerabilities privately to the repository owner. Include affected versi
 
 The default loopback setup assumes a trusted local machine. Set a random `NUVORA_SETUP_CODE` before first start on shared systems. Keep `NUVORA_MEDIA_KEY` or the generated media.key with protected backups, separate from database dumps. Losing it prevents playback of encrypted URLs. Use HTTPS at a trusted reverse proxy for remote access. The current rate limit is per server process and peer IP. Second-factor authentication remains open.
 
-Standalone Android stores media addresses encrypted with a per-library key protected by a separate Android Keystore alias. Titles, groups, provider IDs, URL fingerprints, favorites and viewing history are readable inside the private app database. Keep credentials out of playlist labels. Anyone with access to the same Android user can open this library. **On device → Clear history** removes viewing history and resume points but keeps titles, links and favorites. Exiting retains local data. App data is excluded from backup.
+Standalone Android stores media addresses encrypted with a per-library key protected by a separate Android Keystore alias. Titles, groups, provider IDs, URL fingerprints, favorites and viewing history are readable inside the private app database. Keep credentials out of playlist labels. Anyone with access to the same Android user can open this library. **On device → Clear history** removes viewing history and resume points but keeps titles, links and favorites. Exiting retains local data. Android system backup excludes app data. Offline mode offers separate encrypted exports.
 
 Android encrypts the server origin and both session cookies with an Android Keystore key in backup-excluded app storage. Managed playback requires a reachable server. If you sign out while offline, revoke the remaining session through **Devices** in another browser. Revocation blocks subsequent API requests. Already disclosed provider links may remain usable until the provider expires them.
 
@@ -90,7 +90,7 @@ Use only authorized account files. Android contacts the provider directly and en
 
 Treat API keys, approval codes and download links as secrets. Android requests screen protection while linking. TorBox requires the API key in the HTTPS query when generating a link. Protect provider and debugging logs. Media requests use the resulting URL without provider authentication headers. The hosting service can see the device address and any credentials embedded in that URL.
 
-Connected playback sends Nuvora Server the media origin for capacity accounting. File paths and provider credentials stay off Nuvora Server. The provider checks access on each new resolution. Revoking a grant might leave an already issued link usable until it expires. Device resume positions use hashed identifiers in app-private storage. Removing the account clears those positions.
+Connected playback sends Nuvora Server the media origin for capacity accounting. Playback requests omit file paths and provider credentials. The provider checks access on each new resolution. Revoking a grant might leave an already issued link usable until it expires. Device resume positions use hashed identifiers in app-private storage. Removing the account clears those positions.
 
 ## Media folders
 
@@ -98,7 +98,7 @@ Grant read access to the smallest folder you need. Android grants belong to the 
 
 The index encrypts file names, paths, network credentials and tree URIs with keys protected by Android Keystore. Private storage also contains digests, folder relationships, item counts and resume positions. A disconnected or revoked source can still show previously indexed titles. Remove the folder to forget them. The file itself requires access at playback. An already open handle or buffered data may remain usable temporarily after a network permission change.
 
-Use a dedicated read-only account. SMB signing protects message integrity. It does not ensure confidentiality. Use a trusted network or VPN. WebDAV sends Basic credentials over HTTPS to the configured origin. Never enter passwords in folder addresses. Rotate credentials at the provider if exposed. Nuvora Server receives the WebDAV origin for connection accounting. Local, USB and SMB starts reserve a session slot without identifying the folder. The server never reads the files or receives folder credentials.
+Use a dedicated read-only account. SMB signing protects message integrity. It does not ensure confidentiality. Use a trusted network or VPN. WebDAV sends Basic credentials over HTTPS to the configured origin. Never enter passwords in folder addresses. Rotate credentials at the provider if exposed. Nuvora Server receives the WebDAV origin for connection accounting. Local, USB and SMB starts reserve a session slot without identifying the folder. The server never reads the files. Optional provider transfer stores network credentials in an encrypted vault.
 
 ## Unified library and video metadata
 
@@ -109,3 +109,9 @@ Opt-in metadata lookup sends an ID or normalized title and year to the selected 
 Discover stores collection names and saved title identifiers (title, match, year and episode coordinates) as encrypted records under the library key. Removing a source or resetting metadata credentials leaves these selections intact. Remove them separately if needed. The index exposes kind, release year, season and episode numbers, opaque references, list membership and insertion order. Search uses per-library keyed word digests. Equality and frequency within a library remain visible.
 
 Opening a chart sends the selected chart and locale to TMDB. Recommendations use local selections only. The trailer action opens a fixed YouTube HTTPS address with a validated video ID in another app. That app receives no Nuvora session, playback grant or metadata credentials. Its own sign-in, privacy and playback rules apply.
+
+## Account sync and encrypted backups
+
+Ordinary sync exposes setting values, provider descriptions and origins, saved title metadata, progress and identifiers to the account server. The optional credential vault is encrypted on Android using the transfer passphrase. The server stores its ciphertext. Private playlist media already hosted by the server retain their existing server-side protection. Connected users cannot export configuration through the backup API or by entering Offline mode.
+
+Use distinct passphrases for transfer and backups. Dashboard archive creation and restore send the backup passphrase to Nuvora Server over HTTPS. Exclude request bodies from application and proxy logs. Server schedules retain wrapped key material under the server media key. Android uses a dedicated Keystore key to wrap the Offline schedule key. Treat the server media key, private backup files and authorized devices as sensitive. See [recovery instructions](docs/backups.md).

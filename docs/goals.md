@@ -156,6 +156,8 @@ See [Discover on Android](../README.md#discover-on-android), [provider coverage]
 
 **Verify** two devices editing offline, intentional resets, stale progress, administrator locks, restricted exports and restore or rollback using disposable data.
 
+See [Android synchronization](../README.md#synchronization-on-android), [backup recovery](backups.md) and [fixture and device checks](platforms.md#android-synchronization-checks).
+
 ## Goal 13 · Customization
 
 - Expand themes and custom accents. Add Home and navigation editors, custom rows and layouts, remote button mapping and IPTV appearance controls.

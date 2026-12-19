@@ -32,6 +32,7 @@ internal class LayoutSettings(context:Context) {
         } ?: fields.keys.toList()
     }
     fun save(scope:String,name:String,order:List<String>)=prefs.edit { putString("$scope.$name",order.joinToString(",")) }
+    fun reset(scope:String,name:String)=prefs.edit { remove("$scope.$name") }
     fun apply(scope:String,name:String,array:JSONArray?) {
         if(array!=null)save(scope,name,List(array.length()){ array.getString(it) })
     }

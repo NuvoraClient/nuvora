@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Android Offline mode can create, schedule and restore encrypted backups. Private links and provider credentials are opt-in.
+- Connected devices can transfer eligible credentials with a separate passphrase, coordinate playlist and guide refreshes, sync episode progress and recover pending edits after connection loss.
+
 - Dashboard administrators can schedule encrypted backups, export individual accounts and preview a transactional restore.
 
 - Nuvora Connect now synchronizes Android playback defaults, row and tab order, saved titles and catalog resume cards. Dashboard administrators can enforce playback preferences and check device activity.

@@ -179,6 +179,45 @@ class TvSmoke : Instrumentation() {
             ui { model.openLocal() }
             await("local library ready") { model.screen.value is Screen.Home && model.standalone }
         }
+        if (phase.endsWith("-sync")) {
+            val home=model.screen.value as Screen.Home
+            if(connected) {
+                await("Initial sync") { model.syncStatus.value.startsWith("Connected") }
+                ui { model.saveTracks(model.scope(home.member),model.trackDefaults().copy(forwardSeconds=30)) }
+                SystemClock.sleep(1500)
+                val before=SystemClock.elapsedRealtime()
+                java.net.URL("$origin/fixture/synchronize").openStream().close()
+                await("Remote update applied") { model.trackDefaults().rewindSeconds==60 }
+                results.appendLine("Remote update ms "+(SystemClock.elapsedRealtime()-before))
+                ui { model.disconnect() }
+            } else {
+                val backups=OfflineBackups(targetContext)
+                val password=java.util.UUID.randomUUID().toString()
+                kotlinx.coroutines.runBlocking {
+                    LocalLibrary(targetContext).use { local ->
+                        local.publish(PlaylistTarget("Sync fixture"),"#EXTINF:45,Archive fixture\n$origin/movie.mp4".byteInputStream(),{},{})
+                        val movie=local.library(Filter(query="Archive fixture")).items.single()
+                        local.favorite(movie.id,true)
+                    }
+                    backups.create(password,backupParts.toSet(),true,false,1,7)
+                    val archive=backups.preview(backups.names().first(),password)
+                    model.trackPreferences.save("local",TrackDefaults(rewindSeconds=60))
+                    LocalLibrary(targetContext).use { local ->
+                        local.favorite(local.library(Filter(query="Archive fixture")).items.single().id,false)
+                    }
+                    backups.restore(archive,password,backupParts.toSet(),true)
+                    LocalLibrary(targetContext).use { local ->
+                        val movie=local.library(Filter(query="Archive fixture")).items.single()
+                        check(movie.favorite && local.stream(movie.id).url=="$origin/movie.mp4")
+                    }
+                }
+                check(model.trackDefaults().rewindSeconds==5)
+                results.appendLine("Encrypted local settings restored")
+                ui { model.exitLocal() }
+            }
+            await("Left test account") { model.screen.value is Screen.Welcome }
+            return
+        }
         if (phase.endsWith("-guide-refresh")) {
             await("empty library loads the public catalog layout and artwork") {
                 root.descendants.filterIsInstance<TextView>().any { it.text=="Popular series" && it.isShown } &&
@@ -3390,7 +3429,7 @@ class TvSmoke : Instrumentation() {
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
                 "local-controls", "connected-controls", "local-controls-restore", "connected-controls-restore",
                 "local-seek-defaults", "connected-seek-defaults", "local-seek", "connected-seek",
-                "local-unified", "connected-unified",
+                "local-sync", "connected-sync", "local-unified", "connected-unified",
                 "local-folders", "connected-folders",
                 "local-debrid", "connected-debrid",
                 "local-servers", "connected-servers", "local-addons", "connected-addons",

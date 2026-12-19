@@ -68,6 +68,7 @@ internal fun UnifiedStore.Index.updateSettings(changes: Map<String, String>, cle
     if (changes["imdbOrigin"]?.isNotEmpty() == true && changes["imdb"].isNullOrBlank()) data.remove("imdb")
     require(data.has("imdbOrigin") == data.has("imdb"))
     configure(data)
+    journal.edit("language",data.opt("language"))
 }
 
 internal object MetadataLimit {

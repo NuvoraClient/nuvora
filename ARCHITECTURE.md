@@ -410,7 +410,7 @@ The Android app and isolated TV test package compile the Kotlin matcher in `core
 
 Refresh replaces the playlist set, each scanned folder and each media server account in separate SQLite transactions on a worker. Cancellation or a transient error rolls back the current set. Explicit media access denial clears the denied set. Opening the library reconciles removed folder roots, accounts and addon policy. Cloud files and addon videos enter individually on request. The index pages 24 works or versions at a time. An indexed first-row check selects one representative per work.
 
-Selection resolves the original item through its adapter again. The existing library or provider owns playback, progress, capacity and permission checks. The index stores neither playback grants nor resolved URLs. Metadata lookup runs independently on a selected work. The server exposes only the account’s playlist versions. There is no cross-device synchronization of matches or provider settings.
+Selection resolves the original item through its adapter again. The existing library or provider owns playback, progress, capacity and permission checks. The index stores neither playback grants nor resolved URLs. Metadata lookup runs independently on a selected work. The server exposes only the account’s playlist versions. Connected clients exchange portable matching corrections and non-secret provider descriptors through the account journal.
 
 ## Android discovery
 
@@ -439,3 +439,7 @@ Regular live playback bypasses the Media3 seek controller. A timed overlay provi
 ## Goal 12 · Connected changes
 
 The account row serializes each sync batch and its cursor. Keep one current record per key, including null deletion markers. Return the original result for retried operation UUIDs. The client preserves the base revision of unsent edits while pulling updates. It clears an outgoing operation only when the acknowledged UUID still matches. Restore changes the account epoch. Android then discards old pending operations and reloads the account snapshot. The dedicated WebSocket carries invalidations only. Foreground Android also polls on timeout for deployments without WebSocket forwarding. Existing media, playlist and guide APIs remain authoritative.
+
+Android stores the outgoing journal inside the account-scoped catalog database. Ordinary keys use server arrival order. Catalog checkpoints, vault updates and deletion conflicts compare revisions. The server rechecks media ownership and visibility before applying queued playback edits. Account policy overlays local playback defaults. Temporary server failure keeps a session-bound Home cache available with existing restrictions. A scheduled refresh lease tracks successful playlist and guide updates independently.
+
+Portable archives share the [versioned envelope](docs/backups.md#format-version-1). The provider vault uses a separate authenticated header, NVault01. Android decrypts credentials only on explicit unlock and saves them through the respective local adapters. Server restore runs in one database transaction. Offline restore uses separate SQLite transactions and Android preferences with a recovery file. Those stores cannot provide a single crash-atomic commit.

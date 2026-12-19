@@ -708,13 +708,23 @@ Server migration 32 adds account change cursors, idempotent writes, deletion mar
 
 Dashboard backup milestone passed the repository suite (77 tests) and Chrome end-to-end checks. A disposable embedded server verified incorrect passphrase handling, restricted routes, source restoration, daily scheduling and rollback on a missing target. Production PostgreSQL restore, large libraries and cross-host deployment need separate verification.
 
+## Goal 12 · Provider transfer and Offline recovery
+
+Implemented opt-in passphrase transfer, encrypted Offline archives, folder scheduling, account-scoped provider descriptions and ordering, episode progress, matching corrections and queued media updates. Server recovery includes saved lists, appearance groups, templates, playlist handles and mapped refresh preferences. Backup tests exercised permission failures, retention, recovery copies, replacement safeguards and rollback after partial database changes. No personal playlist or live provider account was used.
+
+Passed 77 repository tests, Dashboard Chrome end-to-end checks, Android debug assembly and lint with five version warnings, 302 regular JVM tests and six HTTPS tests. Sixteen conditional tests skipped in the regular run. Two databases verified offline conflict handling, persisted edits, invalid record isolation, vault round trip, collection rename and deletion, matches and stale progress after reset.
+
+Both isolated Android 11 SHIELD cases passed. The final Offline test restored encrypted settings, a playable fixture link and favorite. In the connected case another session observed the SHIELD edit and its change reached the TV in 128 ms over the forwarded fixture connection. This is one local observation. The regular APK was left untouched.
+
+Open qualification includes physical phone and tablet checks, folder access and multi-day scheduling, large libraries, real credential revalidation and independent PostgreSQL migration across hosts. Offline recovery spans Android preferences and multiple databases. Use the recovery file after an interrupted import. See [backup limits](docs/backups.md).
+
 ## Resume here
 
-[Goal 11](docs/goals.md#goal-11--discovery-and-interface) has implementation and fixture coverage with live verification outstanding. [Goal 12 · Synchronization and backups](docs/goals.md#goal-12--synchronization-and-backups) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.
+[Goal 12](docs/goals.md#goal-12--synchronization-and-backups) has implementation and focused verification. [Goal 13 · Customization](docs/goals.md#goal-13--customization) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
 1. With authorized credentials, follow the [metadata checklist](docs/platforms.md#android-unified-library-checks) for one movie, a remake and one episode. Verify the licensed IMDb gateway separately. Keep live debrid checks separate.
 2. With authorized TMDB access, follow the [Discover checklist](docs/platforms.md#android-discovery-checks). Keep this separate from synchronization development.
-3. Continue Goal 12 with provider transfer, backup and restore, and hardware checks. Preserve administrator locks and keep local and managed data separate.
+3. Follow the [Goal 12 device checklist](docs/platforms.md#android-synchronization-checks) with disposable credentials and storage before release. Preserve the existing layout order, account locks and Offline isolation in Goal 13.
 4. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

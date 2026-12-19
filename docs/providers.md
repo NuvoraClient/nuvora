@@ -210,3 +210,14 @@ Watch checks for exact provider IDs or normalized title and year, with season an
 TMDB movie, series, [season](https://developer.themoviedb.org/reference/tv-season-details) and episode details request [credits and videos together](https://developer.themoviedb.org/docs/append-to-response). The app shows available dates, ratings, runtime, genres, up to 12 cast members, eight crew credits and one YouTube trailer. An official trailer takes precedence. Missing fields are omitted. Available seasons and episodes come from indexed versions. Refresh metadata on older cached titles to add credits. The existing per-library lookup interval also applies to charts.
 
 Chart playback requires a matching TMDB ID in the index. A similar name or a metadata lookup alone cannot grant access. Use **Correct match** on the source version to assign the movie ID or the show ID with episode coordinates. A series name and year with episode coordinates can also support separate show and season lookups. Without these, Android can still group episodes by a provider series reference or a shared title prefix before an S01E02 marker. Incomplete names can group unrelated shows or use an episode title as a fallback. Grouping by name alone does not merge video versions.
+
+## Android provider transfer
+
+Sign in to the same Nuvora account on both devices. In **Settings → Synchronization** review the provider names. Enabled states and order apply to installed personal addons and unambiguous cloud services. Relink any missing providers. Accounts with several connections to one cloud service need local review.
+
+1. On the source device open **Provider transfer → Save or replace**. Enter a separate passphrase of 12–256 characters. Keep it outside Nuvora.
+2. On the second device use **Provider transfer → Unlock** with that passphrase. The device fetches addon manifests, validates static debrid keys, and scans linked network shares. Use a trusted network with access to those providers. Server addon policy still applies.
+3. Check playlist and guide access. Only matching playlist handles can receive saved M3U, Xtream and XMLTV links. An updated playlist may require a new transfer. Repeat **Save or replace** after changing access details.
+4. **Reset** deletes the shared vault. Existing device access, backups and provider grants remain. Revoke compromised credentials with the provider.
+
+Personal addon addresses, static cloud keys, metadata credentials and supported network share details can transfer. Reconnect media servers, Real-Debrid and device-bound portal registrations separately. Android folder grants and managed addons stay outside the vault. Changing the account password does not unlock a saved vault.

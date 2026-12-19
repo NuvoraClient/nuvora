@@ -1,0 +1,249 @@
+package dev.nuvora.player
+
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.util.Base64
+import androidx.core.content.edit
+import androidx.core.net.toUri
+import androidx.core.database.sqlite.transaction
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.InputStream
+import java.util.UUID
+
+private const val JOB=4207
+private val writing=Mutex()
+internal class OfflineBackups(private val context:Context) {
+    private val prefs=context.getSharedPreferences("offline-backups",Context.MODE_PRIVATE)
+    private val resolver=context.contentResolver
+    private val folder get()=prefs.getString("directory",null)?.toUri()
+    private val local get()=File(context.noBackupFilesDir,"archives").apply { mkdirs() }
+    val automatic get()=prefs.contains("material")
+    val days get()=prefs.getInt("days",1)
+    val keep get()=prefs.getInt("keep",7)
+    val last get()=prefs.getLong("last",0L)
+    val location get()=if(folder==null)"App storage · removed on uninstall" else "Selected folder"
+
+    fun directory(uri:Uri) {
+        require(DocumentsContract.isTreeUri(uri))
+        val flags=android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        resolver.takePersistableUriPermission(uri,flags)
+        prefs.edit { putString("directory",uri.toString()) }
+    }
+
+    private fun files():Map<String,Uri> {
+        val tree=folder ?: return local.listFiles().orEmpty().filter { it.name.endsWith(".nuvora") }
+            .associate { it.name to Uri.fromFile(it) }
+        val parent=DocumentsContract.getTreeDocumentId(tree)
+        val query=DocumentsContract.buildChildDocumentsUriUsingTree(tree,parent)
+        return requireNotNull(resolver.query(query,arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME),null,null,null)).use { rows ->
+            buildMap {
+                while(rows.moveToNext()) {
+                    val name=rows.getString(1) ?: continue
+                    if(name.endsWith(".nuvora"))put(name,DocumentsContract.buildDocumentUriUsingTree(tree,rows.getString(0)))
+                }
+            }
+        }
+    }
+
+    fun names()=files().keys.sortedDescending()
+    private fun read(uri:Uri):String {
+        val input:InputStream=if(uri.scheme=="file")File(requireNotNull(uri.path)).inputStream()
+            else requireNotNull(resolver.openInputStream(uri))
+        return input.bufferedReader().use { reader ->
+            val block=CharArray(8192)
+            buildString {
+                while(true) {
+                    val n=reader.read(block)
+                    if(n<0)break
+                    require(length+n<=32*1024*1024)
+                    append(block,0,n)
+                }
+            }
+        }
+    }
+
+    private fun write(kind:String,file:String) {
+        require(file.length<=32*1024*1024)
+        val name="Nuvora-${System.currentTimeMillis()}-$kind-${UUID.randomUUID()}.nuvora"
+        val tree=folder
+        if(tree==null) {
+            val partial=File(local,"$name.partial")
+            partial.writeText(file)
+            check(partial.renameTo(File(local,name)))
+        } else {
+            val parent=DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree))
+            val target=requireNotNull(DocumentsContract.createDocument(resolver,parent,"application/octet-stream",name))
+            requireNotNull(resolver.openOutputStream(target)).use { it.write(file.toByteArray()) }
+            require(read(target)==file)
+        }
+        if(kind=="auto") {
+            val owned=prefs.getStringSet("owned",emptySet()).orEmpty()+name
+            val candidates=files()
+            val old=owned.filter { it in candidates }.sortedDescending().drop(keep)
+            for(item in old) {
+                val uri=candidates.getValue(item)
+                if(uri.scheme=="file")File(local,item).delete() else DocumentsContract.deleteDocument(resolver,uri)
+            }
+            prefs.edit { putStringSet("owned",owned-old.toSet());putLong("last",System.currentTimeMillis()) }
+        }
+    }
+
+    private val settings get()=TrackPreferences(context)
+    private val layouts get()=LayoutSettings(context)
+    private suspend fun <T> stores(action:suspend(LocalLibrary,UnifiedStore,ProviderTransfer)->T):T {
+        return LocalLibrary(context).use { local ->
+            UnifiedStore(context){ keystoreKey("nuvora.unified.v1") }.use { catalog ->
+                FolderStore(context){ keystoreKey("nuvora.folders.v1") }.use { folders ->
+                    val providers=ProviderTransfer(context,AddonStore(context),DebridStore(context){ keystoreKey("nuvora.debrid.v1") },
+                        ServerAccounts(context),folders,RefreshStore(context),PlaylistLinks(context,null,"",::playlistKey),catalog.library("local"))
+                    action(local,catalog,providers)
+                }
+            }
+        }
+    }
+
+    private suspend fun collect(parts:Set<String>,secrets:Boolean)=stores { local,store,providers ->
+        val index=store.library("local")
+        val data=JSONObject().put("version",1).put("kind","offline").put("created",System.currentTimeMillis())
+            .put("parts",JSONArray(parts.toList())).put("secrets",secrets)
+        if("Settings" in parts)data.put("theme",local.me().theme).put("tracks",JSONObject(settings.raw("local").portable()))
+            .put("catalog",JSONObject(index.settings(),arrayOf("language","small")))
+            .put("tabs",JSONArray(layouts.order("local","tabs"))).put("rows",JSONArray(layouts.order("local","rows")))
+        if("Lists" in parts)data.put("lists",index.savedLists())
+        if("Activity" in parts)data.put("episodes",index.savedEpisodes()).put("resume",JSONArray(index.continuing().map { item ->
+            JSONObject(String(item.encode())).also { row -> listOf("poster","image","art","description").forEach { row.remove(it) } }
+        }))
+        if("Library" in parts || "Activity" in parts)data.put("tables",
+            local.exportLibrary(secrets,"Activity" in parts,"Library" in parts))
+        if("Providers" in parts) {
+            data.put("providers",providers.descriptions())
+            if(secrets)data.put("credentials",providers.export(local.playlists(),"local"))
+        }
+        data
+    }
+
+    suspend fun create(password:String,parts:Set<String>,secrets:Boolean,schedule:Boolean,days:Int,keep:Int)=writing.withLock {
+        require(parts.isNotEmpty() && days in 1..30 && keep in 1..90)
+        val archive=PortableArchive.derive(password)
+        val file=archive.encrypt(collect(parts,secrets))
+        if(schedule) {
+            require(folder!=null)
+            val wrapped=Envelope.encrypt(keystoreKey("nuvora.backups.v1"),archive.material)
+            prefs.edit { putString("material",Base64.encodeToString(wrapped,Base64.NO_WRAP));putStringSet("parts",parts)
+                putBoolean("secrets",secrets);putInt("days",days);putInt("keep",keep) }
+            arm()
+        }
+        write(if(schedule)"auto" else "manual",file)
+    }
+
+    fun stop() {
+        prefs.edit { remove("material") }
+        context.getSystemService(JobScheduler::class.java).cancel(JOB)
+    }
+    fun arm() {
+        val jobs=context.getSystemService(JobScheduler::class.java)
+        if(automatic && jobs.getPendingJob(JOB)==null)check(jobs.schedule(JobInfo.Builder(JOB,ComponentName(context,BackupJob::class.java))
+            .setPeriodic(3600000).setPersisted(true).build())==JobScheduler.RESULT_SUCCESS)
+    }
+    suspend fun due()=writing.withLock {
+        if(!automatic || System.currentTimeMillis()-last<days*86400000L)return@withLock
+        val wrapped=Base64.decode(prefs.getString("material",null),Base64.NO_WRAP)
+        val archive=PortableArchive.fromKey(Envelope.decrypt(keystoreKey("nuvora.backups.v1"),wrapped))
+        val data=collect(requireNotNull(prefs.getStringSet("parts",null)),prefs.getBoolean("secrets",false))
+        currentCoroutineContext().ensureActive()
+        if(automatic)write("auto",archive.encrypt(data))
+    }
+
+    fun preview(name:String,password:String):JSONObject {
+        val text=read(files().getValue(name))
+        val data=PortableArchive.derive(password,text).decrypt(text)
+        require(data.getString("kind")=="offline")
+        val parts=data.getJSONArray("parts")
+        require(parts.length() in 1..backupParts.size && (0 until parts.length()).all { parts.getString(it) in backupParts })
+        return data
+    }
+
+    suspend fun restore(data:JSONObject,password:String,parts:Set<String>,replace:Boolean)=writing.withLock {
+        val secrets=data.getBoolean("secrets")
+        require(data.getString("kind")=="offline" && parts.isNotEmpty() && backupParts.containsAll(parts))
+        val before=collect(backupParts.toSet(),secrets)
+        write("recovery",PortableArchive.derive(password).encrypt(before))
+        stores { local,store,providers ->
+            val index=store.library("local")
+            val rebuild=replace && secrets && "Library" in parts
+            val activity="Activity" in parts
+            val incoming=if("Providers" in parts)data.getJSONArray("providers") else null
+            val credentials=if(incoming!=null && secrets)data.getJSONObject("credentials") else null
+            val theme=if("Settings" in parts)data.getString("theme").also {
+                require(it in listOf("dark","light","oled"))
+                data.getJSONObject("tracks")
+                for(name in listOf("rows","tabs")) {
+                    val order=data.getJSONArray(name)
+                    val current=layouts.order("local",name)
+                    require(order.length()==current.size && (0 until order.length()).map { i->order.getString(i) }.toSet()==current.toSet())
+                }
+            } else null
+            fun commit(publish:()->Unit) {
+                local.writableDatabase.transaction {
+                    if(rebuild||activity)local.restoreLibrary(data.getJSONObject("tables"),rebuild,activity)
+                    if(theme!=null)local.setTheme(theme)
+                    store.writableDatabase.transaction {
+                        if("Lists" in parts) {
+                            if(replace)for(table in listOf("collections","picks"))delete(table,"scope=?",arrayOf("local"))
+                            index.loadLists(data.getJSONArray("lists"))
+                        }
+                        if(activity) {
+                            if(replace)index.clearProgress()
+                            index.loadEpisodes(data.getJSONArray("episodes"))
+                            for(row in data.getJSONArray("resume").objectsList().asReversed())index.progress(ContinueItem.decode(row))
+                        }
+                        publish()
+                        if(theme!=null) {
+                            val fields=index.settings()
+                            val preferences=data.getJSONObject("catalog")
+                            for(name in listOf("small","language"))fields.put(name,preferences.opt(name))
+                            index.configure(fields)
+                        }
+                        if(incoming!=null)providers.applyOrder(incoming)
+                        if(rebuild && credentials!=null)providers.restoreLinks(credentials,local.playlists(),"local")
+                    }
+                }
+            }
+            if(credentials!=null) {
+                providers.import(credentials,if(rebuild)emptyList() else local.playlists(),"local",AddonPolicy(),::commit) {}
+            } else commit {}
+            if("Settings" in parts) {
+                val track=data.getJSONObject("tracks")
+                settings.save("local",settings.raw("local").overlay { track.opt(it) })
+                for(name in listOf("rows","tabs"))layouts.apply("local",name,data.getJSONArray(name))
+            }
+        }
+    }
+}
+
+class BackupJob:JobService() {
+    private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+    private var running:Job?=null
+    override fun onStartJob(params:JobParameters):Boolean {
+        running=scope.launch {
+            val retry=runCatching { OfflineBackups(applicationContext).due() }.isFailure
+            ensureActive()
+            jobFinished(params,retry)
+        }
+        return true
+    }
+    override fun onStopJob(params:JobParameters):Boolean { running?.cancel();return true }
+    override fun onDestroy() { scope.cancel();super.onDestroy() }
+}

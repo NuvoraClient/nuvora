@@ -17,3 +17,17 @@ The server enforces a 128 MiB encoded file limit. Split large installations by a
 ## Format version 1
 
 A .nuvora file is unwrapped Base64 of the eight ASCII bytes Nuvora01, 16 random salt bytes, a fresh 12-byte nonce, AES-256-GCM ciphertext and a 16-byte authentication tag. The header is authenticated as additional data. PBKDF2-HMAC-SHA256 derives 32 bytes from the passphrase with 600,000 iterations. The payload is UTF-8 JSON with version 1 and a kind identifying the source. Server archives hold a creation time, sections, secret inclusion flag and named accounts with typed records, enforced values and library tables. Version and origin checks precede import. Unknown versions fail closed.
+
+## Android Offline mode
+
+Open **Settings → Backups and restore** while using Offline mode. Connected users need the server administrator for configuration exports. Offline and Dashboard files use separate payloads and must be opened in their original mode.
+
+- **Choose backup folder** grants Android access to a folder. Choose persistent storage that you can reach from a replacement device. Manual copies otherwise use app storage and disappear on uninstall. Some TVs have no system folder picker.
+- **Create backup** lets you select Settings, Lists, Activity, Providers and Library. A 12–256 character passphrase is required. Leave private links off to exclude reusable credentials. For a playable replacement library, include Library, Providers and Activity and explicitly include private links. [Provider transfer restrictions](providers.md#android-provider-transfer) also apply to Offline backups.
+- **Automatic backups** requires a selected folder. The first copy runs immediately. The defaults are daily with seven successful automatic copies. Choose 1–30 days and 1–90 copies. Android schedules hourly checks and checks overdue work when the app starts. Power management, unavailable storage or revoked access can delay work. Check the last successful time. Manual and recovery copies are retained separately.
+- **Restore from folder** lists .nuvora files. Enter the passphrase, review sections and choose **Merge** or **Replace**. Merge keeps playlists, updates matching activity and adds saved titles. Replace can rebuild playlists from private links and replace selected lists and resume data. Include Activity to replace a library with existing playback history or favorites. The app writes a recovery copy first. Use it if a provider or storage failure leaves settings partially applied.
+- Offline archives contain version 1 JSON with kind offline, creation time, parts, private-link flag and the selected local data. Files are limited to 32 MiB encoded. Use smaller selections for large libraries. Media, recordings, programme caches, hardware settings and Android storage grants stay on the device. Refresh the guide after restoring.
+
+## Server migration details
+
+All-account settings include the server theme, appearance groups and templates, addon policy and member settings. Groups and templates match by name. Create the corresponding group first for an individual account migration. Restoring settings can also change permissions and limits. Include activity to replace playlists containing favorites or progress. A new sync epoch makes connected devices discard unsent edits and reload the restored state. Sync all devices before starting. Keep a separate database copy for full installation recovery.

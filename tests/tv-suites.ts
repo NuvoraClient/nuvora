@@ -1,4 +1,5 @@
 export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
+  sync           Offline backup restore, connected edits and immediate account sync
   unified        Version matching, playback, Discover seasons, watchlist and Back focus
   folders        WebDAV and optional Samba playback and rescan
   debrid         Cloud accounts, source resolution, playback and resume
@@ -62,6 +63,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
         ...(local ? ["local-recording", "local-recording-restore"] : []),
         ...(connected ? ["connected-recording", "connected-recording-restore"] : []),
       ];
+    case "sync":
     case "unified":
     case "folders":
     case "debrid":

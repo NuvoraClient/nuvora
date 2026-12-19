@@ -177,9 +177,40 @@ internal class Screens(
             .setNegativeButton(android.R.string.cancel, null).present()
     }
 
+    private fun vaultDialog() {
+        val options=arrayOf("Unlock","Save or replace","Reset")
+        AlertDialog.Builder(context).setTitle("Provider transfer").setItems(options) { _,choice ->
+            val action=options[choice]
+            val password=android.widget.EditText(context).apply {
+                inputType=SECRET
+                hint="Separate passphrase · 12+ characters"
+                isSaveEnabled=false
+            }
+            val dialog=AlertDialog.Builder(context).setTitle("$action provider vault")
+                .setMessage(when(choice) {
+                    0 -> "Use your transfer passphrase to link saved sources. This contacts providers and scans network shares."
+                    1 -> "Replace the shared vault with eligible playlist links, addons, API keys and network shares from this device. Save your passphrase separately."
+                    else -> "Delete the shared credential vault? Devices keep their existing local access."
+                }).setNegativeButton("Cancel",null).setPositiveButton(action,null)
+            if(choice!=2)dialog.setView(password)
+            val window=dialog.present()
+            window.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            window.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val secret=password.text.toString()
+                if(choice!=2 && secret.length !in 12..256) {
+                    password.error="Enter 12–256 characters"
+                    return@setOnClickListener
+                }
+                password.text.clear()
+                val busy=AlertDialog.Builder(context).setTitle("Provider transfer").setMessage("Working…").present()
+                model.vault(action,secret) { result -> if(busy.isShowing)busy.setMessage(result) }
+            }
+        }.setNegativeButton("Close",null).present()
+    }
+
     private fun syncDialog() {
         val dialog=AlertDialog.Builder(context).setTitle("Synchronization").setMessage(model.syncStatus.value)
-            .setPositiveButton("Sync now",null).setNeutralButton("Devices") { _,_ -> model.devices() }
+            .setPositiveButton("Sync now",null).setNeutralButton("Provider transfer") { _,_ -> vaultDialog() }
             .setNegativeButton("Close",null).present()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             dialog.setMessage("Syncing…")
@@ -187,7 +218,7 @@ internal class Screens(
         }
         fun check() {
             if(dialog.isShowing) {
-                dialog.setMessage(model.syncStatus.value)
+                dialog.setMessage(model.syncStatus.value+"\n\nProviders\n"+model.providerSummary)
                 dialog.window?.decorView?.postDelayed({ check() },750)
             }
         }
@@ -746,9 +777,9 @@ internal class Screens(
             val options = buildList {
                 add(R.string.appearance)
                 add(R.string.track_defaults)
+                add(R.string.recordings)
                 add(R.string.layout_order)
                 if(state.origin!=null)add(R.string.sync_settings)
-                add(R.string.recordings)
                 if (state.member.canImport) add(R.string.playlists)
                 add(R.string.media_servers)
                 add(R.string.addons)
@@ -758,6 +789,7 @@ internal class Screens(
                 add(R.string.metadata_settings)
                 if(state.origin!=null) add(R.string.devices)
                 if (state.origin == null) {
+                    add(R.string.local_backups)
                     add(R.string.clear_history)
                     add(R.string.exit_local)
                 } else add(R.string.logout)
@@ -824,6 +856,7 @@ internal class Screens(
                                 model.saveTracks(scope, it)
                             }
                         }
+                        R.string.local_backups -> backupDialogs(context,model) { it.present() }
                         R.string.clear_history -> confirmClearHistory()
                         R.string.exit_local -> model.exitLocal()
                         R.string.logout -> confirmLogout()

@@ -22,7 +22,7 @@ Choose **Offline mode** while signed out. Your settings and sources stay on this
 
 ### Discover on Android
 
-**Home**, **Movies**, **Series** and **Search** use [Cinemeta](docs/providers.md#android-discovery) by default. TV focus updates the Home backdrop. On a phone, tap a poster to open its details. Browse by genre or year and sort each batch. Scroll or move focus toward the end to load more. Search updates shortly after you stop typing. On TV, press Left at the edge of a row to return to the current sidebar tab. Open a series to browse horizontal season and episode rows. The catalog skips season 0. **+ My list** saves the title to **Home → My list** on this device. Offline mode and each connected account have separate lists. Select **✓ My list** to remove a title. Opening a poster takes you to the detail page. Recently viewed catalog pages stay in memory for up to 15 minutes.
+**Home**, **Movies**, **Series** and **Search** use [Cinemeta](docs/providers.md#android-discovery) by default. TV focus updates the Home backdrop. On a phone, tap a poster to open its details. Browse by genre or year and sort each batch. Scroll or move focus toward the end to load more. Search updates shortly after you stop typing. On TV, press Left at the edge of a row to return to the current sidebar tab. Open a series to browse horizontal season and episode rows. The catalog skips season 0. **+ My list** saves the title to **Home → My list**. Connected accounts sync saved titles. Offline mode and each connected account have separate lists. Select **✓ My list** to remove a title. Opening a poster takes you to the detail page. Recently viewed catalog pages stay in memory for up to 15 minutes.
 
 **Continue watching** appears above the other Home rows for partially watched movies and episodes. The bar under each picture shows progress when the runtime is known. Choose an episode card to open the series on its saved season. Look for **Resume** on the title page. The selected playback source supplies its own saved position. Older entries without an unambiguous catalog match can still open directly.
 
@@ -32,7 +32,7 @@ Use **Settings → Playback sources → Refresh** before searching newly added s
 
 - **Advanced search** combines up to 12 whole words with type, source, year, minimum resolution and sort order. Tap a filter or press Select to cycle through its options. Words can match the title, source label or cached title, credits and genres. Year and resolution use the indexed source information. Unknown values do not pass an explicit filter. The details page shows all matching versions, including alternatives outside the filters.
 - On a title, choose **Add to watchlist** or **Add to collection**. You can create, rename and delete collections from **Collections**. Deleting a collection keeps your videos. A saved title without a playable version stays on the list. Add the source back and refresh to restore the same match.
-- **Recommended for you** finds other episodes of saved shows and related titles based on shared metadata or release year. Save some titles first. Lists and suggestions stay on this device, separately for the standalone library and each connected account.
+- **Recommended for you** finds other episodes of saved shows and related titles based on shared metadata or release year. Save some titles first. Suggestions are generated locally. Connected accounts sync lists and collections.
 
 For weekly trending and popular movies and shows, configure a [TMDB read access token](docs/providers.md#android-discovery) under **Metadata providers**. Open a chart to fetch it. You can save a chart entry even without a matching source. Open **Look up metadata** on a matched movie, show, season or episode for available artwork, synopsis, credits and trailers. **Watch trailer on YouTube** opens an external app or browser. No token is required to browse and play your own indexed media.
 
@@ -44,7 +44,7 @@ From **Home**, open **Settings**, then **Playback sources → Refresh**. Connect
 - Choose **Correct match** on a version to assign a provider ID or group copies with the same label, such as `custom:holiday`. **Keep separate** splits one version out. **Reset** on this screen restores automatic matching. **Remove this link** unpins an addon or cloud selection without deleting the original.
 - To fetch descriptions and pictures, open **Metadata providers** and supply [authorized credentials](docs/providers.md#android-video-metadata). Open a matched title and choose **Look up metadata**. **Refresh metadata** updates that title. The library works without metadata keys.
 
-Matches, corrections, provider settings and cached details stay on this device, separately for each library. A correction survives refresh while the source retains its identity. Changing a match leaves playback progress with the original item.
+The index and cached details stay on the device. Connected accounts sync corrections for matching sources and portable provider preferences. A correction survives refresh while the source retains its identity. Changing a match leaves playback progress with the original item.
 
 ### Watch media folders on Android
 
@@ -119,7 +119,7 @@ New playlists appear first. Reordering includes disabled playlists and **Importe
 
 ### Schedule playlist and guide updates
 
-In **Playlists**, select an enabled source and choose **Automatic playlist refresh** or **Automatic guide refresh**. Each has its own setting on this device. Choose **Off** or any whole interval from **1 to 24 hours**. The interval runs from the last successful import on this device. If no time was saved, it starts when you enable the schedule. Returning to the app checks for overdue updates and respects the retry time after a failure. Android checks roughly hourly while online and may delay background work. Reopen the menu to see the last outcome and next due time.
+In **Playlists**, select an enabled source and choose **Automatic playlist refresh** or **Automatic guide refresh**. Connected devices share intervals for matching available sources. Choose **Off** or any whole interval from **1 to 24 hours**. The interval runs from the last successful import. Connected clients check with the server before scheduled work. If no time was saved, it starts when you enable the schedule. Returning to the app checks for overdue updates and respects the retry time after a failure. Android checks roughly hourly while online and may delay background work. Reopen the menu to see the last outcome and next due time.
 
 - Playlist scheduling uses an M3U URL, Xtream or portal connection saved on this device. Guide scheduling uses a saved or automatically discovered XMLTV URL. Reimport files manually.
 - Disabling a playlist pauses both schedules. Replacing it from a new file or URL clears both schedules and the saved guide link. Reimport a guide to change its link. Changes on another device can invalidate schedules, so review them after editing elsewhere. Signing out clears connected schedules and saved guide links.
@@ -202,7 +202,7 @@ Update Nuvora Server to migration 26 before using connected episode playback. St
 - Select the episode icon in the bottom controls. Choose a season, then move across the episode cards. The current episode has a play marker. On the series page and in the player, purple bars show progress below each episode image. A full bar means watched. Partial bars need a known runtime. Catalog shows can include stills and descriptions. For catalog shows, selecting another episode opens the source picker. Update Nuvora Server to include saved progress in connected playlist episode lists.
 - Open **Playback options** during playback to see **Next episode** or **Previous episode** with the number and title. Only available neighbors appear. If the order changes while the player is open, reload the library. Back returns to the original browsing view.
 - When an episode ends, choose **Play now** to continue immediately or **Cancel** or Back to stay on the finished episode. The countdown starts at 10 seconds by default. The last episode and titles without ordering data have no countdown.
-- In **Home → Settings**, choose **Playback defaults → Autoplay next episode**. Choose **Off**, **5**, **10** or **15 seconds** and save. This preference stays on this device for that library or server account. Reset restores 10 seconds. Manual navigation also works with autoplay off.
+- In **Home → Settings**, choose **Playback defaults → Autoplay next episode**. Choose **Off**, **5**, **10** or **15 seconds** and save. Connected accounts sync this preference. Reset restores 10 seconds. Manual navigation also works with autoplay off.
 - Select **Skip intro** or **Skip credits** when the button appears on a seekable movie or episode. The player uses [named chapters](docs/providers.md#playback-markers) and preserves separately marked scenes after the credits. A video without recognized markers plays normally.
 
 ### Manage watched status and resume
@@ -219,7 +219,7 @@ Tap the video or use the TV remote to show the player controls. The arrows besid
 
 On phones and tablets, double-tap the left half of the video to rewind or the right half to fast-forward by those same intervals. A single tap toggles the controls. When touch exploration is active, use the accessible player buttons instead.
 
-The player disables unavailable actions on streams that cannot seek. These settings stay on the device, separately for Offline mode and each connected account. Live TV, radio, catch-up and direct links keep their existing controls.
+The player disables unavailable actions on streams that cannot seek. Seek intervals sync across connected devices. Offline mode has its own settings. Live TV, radio, catch-up and direct links keep their existing controls.
 
 ### Adjust picture and timing on Android
 
@@ -270,7 +270,7 @@ From **Home**, select **Settings**, then **Playback defaults**. Choose an audio 
 - Choose a subtitle language to request captions in that language. If it’s missing, you may still see forced translations for the audio language. Missing preferred audio falls back to an available track.
 - **Forced only** shows tracks marked as forced for the current audio language, such as translations of foreign dialogue. **Off** disables all automatic subtitles, including forced tracks.
 
-These choices stay on this Android device. Offline mode has its own set. Each account on each server has its own set, retained across sign-out. Results depend on the stream’s language and forced-track labels.
+Connected accounts sync language preferences and subtitle appearance. Offline mode has its own defaults. Results depend on the stream’s language and forced-track labels.
 
 While watching video, open **Tracks**. Select an audio track or subtitle language, or choose **Off** under **Subtitles**. A check mark shows each current choice. On TV, use the D-pad and OK. **Back** closes the menu without changing playback. Captions and Audio Track keys also open the menu when Android forwards them.
 
@@ -508,4 +508,8 @@ Upgrade Nuvora Server through migration 32. In Settings open **Synchronization**
 
 On connected Android installations, the last accepted edit wins for each ordinary preference. Decoder, display, storage and channel format choices remain local. Managed playback still needs authorization. When the server is unreachable, the last signed-in Home and cached policies support preference edits. Pending changes resume on reconnect.
 
-Use Dashboard → Backups to create, schedule, preview or restore [portable configuration archives](docs/backups.md).
+Saved titles and collections, catalog progress, episode indicators, provider order for matching installations and playlist refresh intervals follow the account. Resetting progress takes precedence over an older queued checkpoint. The server coordinates scheduled playlist and guide updates across connected devices. Allow WebSocket upgrades to `/api/sync/events` through the HTTPS proxy for prompt updates. Polling provides a fallback.
+
+Use **Settings → Synchronization → Provider transfer** to share [eligible credentials](docs/providers.md#android-provider-transfer) using a separate passphrase. Sign in again to media servers on each device.
+
+Use **Dashboard → Backups** for connected accounts or **Settings → Backups and restore** in Offline mode. Both can schedule daily encrypted copies with seven retained by default. See [backup and recovery](docs/backups.md) before choosing a storage location.

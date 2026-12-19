@@ -239,7 +239,8 @@ internal class DiscoverIndex(private val db: SQLiteDatabase, private val scope: 
         val list=name.split(":")[1]
         if(value is JSONObject) {
             val card=Card.decode(value.toString())
-            if(syncHash(card.id)!=name.substringAfterLast(":") || list!=WATCHLIST && collections().none { it.id==list })return
+            // Snapshots arrive in revision order. A renamed list can follow its saved cards.
+            if(syncHash(card.id)!=name.substringAfterLast(":"))return
             db.execSQL("INSERT OR REPLACE INTO picks VALUES(?,?,?,?)",arrayOf(scope,list,card.id,
                 seal(card.encode(),"pick:$list:${card.id}")))
         } else {

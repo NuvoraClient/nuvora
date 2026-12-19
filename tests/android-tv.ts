@@ -561,9 +561,16 @@ try {
   await app.ready();
   const started = new Map<string, number>();
   const personal = mediaServerFixture();
+  let otherDevice: () => Promise<void>;
   const server = createServer(
     { cert: await readFile(cert), key: await readFile(key) },
     (req, res) => {
+      if (req.url === "/fixture/synchronize") {
+        void otherDevice()
+          .then(() => res.writeHead(204).end())
+          .catch(() => res.writeHead(500).end());
+        return;
+      }
       if (req.url?.startsWith("/catalog/") || req.url?.startsWith("/meta/")) {
         assert.ok(!req.headers.cookie && !req.headers["x-nuvora"] && !req.headers.authorization);
         const image = `https://${req.headers.host}/logo.png`;
@@ -830,6 +837,7 @@ try {
       else app.routing(req, res);
     },
   );
+  server.on("upgrade", (req, socket, head) => app.server.emit("upgrade", req, socket, head));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   try {
@@ -863,6 +871,23 @@ try {
     });
     assert.equal(limit.statusCode, 200);
     const viewer = `nuvora=${(await post("login", member)).cookies[0]?.value}`;
+    otherDevice = async () => {
+      const snapshot = (
+        await app.inject({ url: "/api/sync/snapshot", headers: { cookie: viewer } })
+      ).json();
+      assert.equal(
+        snapshot.records.find((row: { name: string }) => row.name === "forward")?.value,
+        30,
+      );
+      await post(
+        "sync/push",
+        {
+          epoch: snapshot.epoch,
+          edits: [{ name: "rewind", id: crypto.randomUUID(), base: 0, value: 60 }],
+        },
+        viewer,
+      );
+    };
     await post(
       "playlist",
       `#EXTM3U\n#EXTINF:-1 tvg-id="demo",Station\n${origin}/live.m3u8\n#EXTINF:45,Movie\n${origin}/movie.mp4`,

@@ -76,6 +76,19 @@ class MainActivity : ComponentActivity() {
         model.openReminder(action.removePrefix(Reminders.OPEN))
     }
 
+    private val backupFolder=registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if(uri!=null && model.standalone) {
+            val result=runCatching { OfflineBackups(this).directory(uri) }
+            Toast.makeText(this,if(result.isSuccess)"Backup folder saved" else "Folder access unavailable",Toast.LENGTH_LONG).show()
+        }
+    }
+    internal fun chooseBackupFolder() {
+        try { backupFolder.launch(null) }
+        catch(_:ActivityNotFoundException) {
+            Toast.makeText(this,"No folder picker available. Use app storage for manual backups.",Toast.LENGTH_LONG).show()
+        }
+    }
+
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
         model.folders.finishPick(it)
     }

@@ -91,6 +91,4 @@ Android now navigates imported episodes, resumes across seasons and offers cance
 
 ## Goal 12 · Synchronization
 
-The first Phase 8 slice covers account changes, playback policy, layout order, catalog activity and durable Android retries. Track remaining provider, backup and hardware work in PROGRESS.md.
-
-Dashboard backup creation, scheduling, preview, permission checks and transactional recovery now have disposable database coverage. Android Offline mode has a separate recovery path.
+[Goal 12](docs/goals.md#goal-12--synchronization-and-backups) covers account changes, playback locks, layout order, provider transfer, activity, refresh coordination and durable Android retries. Both Offline mode and Dashboard support selective encrypted backups, scheduling and recovery. [Isolated Android checks](docs/platforms.md#android-synchronization-checks) and disposable database tests cover the principal flows. Folder retention on physical devices, live credentials and production migrations remain open. Goal 13 covers full customization editors.

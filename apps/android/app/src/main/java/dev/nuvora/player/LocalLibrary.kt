@@ -264,6 +264,9 @@ internal class LocalLibrary(
         }
     }
 
+    internal fun openAddress(data:ByteArray,hash:String)=String(Envelope.decrypt(key,data,hash.toByteArray()))
+    internal fun sealAddress(address:String,hash:String)=Envelope.encrypt(key,address.toByteArray(),hash.toByteArray())
+
     override fun me() = readableDatabase.rawQuery("SELECT theme FROM settings", null).use {
         check(it.moveToFirst())
         Member(context.getString(R.string.local_device), it.getString(0), false, true)

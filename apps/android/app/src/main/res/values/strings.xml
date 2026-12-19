@@ -679,4 +679,5 @@
     <string name="rebuffering">Buffering…</string>
     <string name="sync_settings">Synchronization</string>
     <string name="layout_order">Layout</string>
+    <string name="local_backups">Backups and restore</string>
 </resources>

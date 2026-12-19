@@ -8,6 +8,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
 import org.json.JSONObject
+import org.json.JSONArray
 
 internal const val UNIFIED_PAGE = 24
 internal enum class Origin { PLAYLIST, FOLDER, SERVER, CLOUD, ADDON }
@@ -91,7 +92,31 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
         val journal = SyncJournal(db,scope,key)
         val discover = DiscoverIndex(db, scope, key)
         fun applySynced(name:String,value:Any?) {
-            if(name.startsWith("watch:") && value is JSONObject) {
+            if(name=="language" || name=="small") {
+                val fields=settings()
+                if(value==null || value==JSONObject.NULL)fields.remove(name) else fields.put(name,value)
+                configure(fields)
+            } else if(name.startsWith("match:") && value is JSONObject) {
+                val id=value.getString("id")
+                if(name!="match:"+syncHash(id))return
+                val episode=value.getBoolean("episode")
+                val edit=runCatching { MediaMatch.correction(value.getString("value"),episode) }.getOrElse { return }
+                val version=db.rawQuery("SELECT data FROM versions WHERE scope=? AND id=?",arrayOf(scope,id)).use {
+                    if(it.moveToFirst())decode(Envelope.decrypt(key,it.getBlob(0),id.toByteArray()),edit) else null
+                }
+                if(version!=null && version.episode!=episode)return
+                if(edit==null)db.delete("corrections","scope=? AND id=?",arrayOf(scope,id))
+                else db.execSQL("INSERT OR REPLACE INTO corrections VALUES(?,?,?,?)",arrayOf(scope,id,
+                    positionDigest(episode.toString(),if(edit=="separate")"single:$id" else edit),seal(edit.toByteArray(),"edit:$id")))
+                if(version!=null){
+                    db.execSQL("UPDATE versions SET work=? WHERE scope=? AND id=?",arrayOf(version.group,scope,id))
+                    discover.record(version)
+                }
+            } else if(name.startsWith("episode:") && value is JSONObject) {
+                val item=ContinueItem.decode(value)
+                if(name!="episode:"+syncHash(item.play.episode?.id ?: return))return
+                progress(item,value.optBoolean("watched"),true,true)
+            } else if(name.startsWith("watch:") && value is JSONObject) {
                 val item=ContinueItem.decode(value)
                 if(name!="watch:"+syncHash(item.play.film.id))return
                 val old=continuing().firstOrNull { it.play.film.id==item.play.film.id }
@@ -169,6 +194,7 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
 
         fun correct(row: Version, input: String): Version = db.transaction {
             val value = MediaMatch.correction(input, row.episode)
+            journal.edit("match:"+syncHash(row.id),JSONObject().put("id",row.id).put("episode",row.episode).put("value",value.orEmpty()))
             val changed = decode(row.encode(), value)
             if (value == null) delete("corrections", "scope=? AND id=?", arrayOf(scope, row.id))
             else execSQL("INSERT OR REPLACE INTO corrections VALUES(?,?,?,?)",
@@ -236,10 +262,15 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
 
         // Home has one card per show. Keep compact episode fractions separately
         // so starting the next episode leaves the earlier cards intact.
-        fun progress(item: ContinueItem, watched: Boolean = false, remote:Boolean=false) = db.transaction {
+        fun progress(item: ContinueItem, watched: Boolean = false, remote:Boolean=false,episodeOnly:Boolean=false) = db.transaction {
             if(!remote && scope!="local") {
                 val value=JSONObject(String(item.encode())).put("watched",watched)
                 for(field in listOf("poster","art","description","image"))value.remove(field)
+                value.put("title",item.play.film.title.take(512))
+                item.play.episode?.let {
+                    value.put("name",it.title.take(512))
+                    journal.edit("episode:"+syncHash(it.id),value)
+                }
                 journal.edit("watch:"+syncHash(item.play.film.id),value)
             }
             val id=positionDigest(scope,item.play.film.id)
@@ -254,6 +285,7 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
                     delete("episode_progress", "scope=? AND work=? AND episode=?", arrayOf(scope, id, key))
                 }
             }
+            if(episodeOnly)return@transaction
             if(item.seconds<=0) db.delete("continuing","scope=? AND work=?",arrayOf(scope,id))
             else db.execSQL("INSERT OR REPLACE INTO continuing VALUES(?,?,?)",
                 arrayOf(scope,id,seal(item.encode(),"continue:$id")))
@@ -276,6 +308,32 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
                         put(point.getString("id"), point.getDouble("fraction").toFloat())
                     }
                 }
+            }
+        }
+
+        fun savedEpisodes():JSONArray {
+            require(scope=="local")
+            return db.rawQuery("SELECT work,episode,data FROM episode_progress WHERE scope=?",arrayOf(scope)).use { rows ->
+                val result=JSONArray()
+                while(rows.moveToNext()) {
+                    val point=JSONObject(read(rows.getBlob(2),"episode:"+rows.getString(1)))
+                    result.put(point.put("work",rows.getString(0)))
+                }
+                result
+            }
+        }
+
+        fun loadEpisodes(items:JSONArray) {
+            require(scope=="local")
+            for(row in items.objectsList()) {
+                val work=row.getString("work")
+                val id=row.getString("id")
+                val episode=positionDigest(work,id)
+                val fraction=row.getDouble("fraction")
+                require(work.length==44 && fraction in 0.0..1.0)
+                val point=JSONObject().put("id",id).put("fraction",fraction)
+                db.execSQL("INSERT OR REPLACE INTO episode_progress VALUES(?,?,?,?)",arrayOf(scope,work,episode,
+                    seal(point.toString().toByteArray(),"episode:$episode")))
             }
         }
 
@@ -319,6 +377,7 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
             if (it.moveToFirst()) JSONObject(read(it.getBlob(0), "settings")) else JSONObject()
         }
         fun preferSmall(value: Boolean) {
+            journal.edit("small",value)
             val data = settings().put("small", value)
             db.execSQL("INSERT OR REPLACE INTO settings VALUES(?,?)", arrayOf(scope, seal(data.toString().toByteArray(), "settings")))
         }

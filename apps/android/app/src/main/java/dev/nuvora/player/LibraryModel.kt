@@ -130,12 +130,13 @@ class ProgressWriter(initial: Position, private val send: (Position) -> Position
     private var saved = initial
     private var stopped = false
 
-    fun record(seconds: Double, watched: Boolean = false) {
-        if (stopped || !seconds.isFinite() || seconds < 0) return
+    fun record(seconds: Double, watched: Boolean = false): Boolean {
+        if (stopped || !seconds.isFinite() || seconds < 0) return false
         val change = saved.copy(seconds = seconds, watched = watched)
-        if (change == saved) return
+        if (change == saved) return false
         try {
             saved = send(change)
+            return true
         } catch (e: Exception) {
             stopped = true
             throw e
@@ -201,6 +202,74 @@ class LibraryModel @JvmOverloads internal constructor(
         for((name,v) in value.portable())if(previous[name]!=v)queuePreference(name,v)
     }
 
+    private fun transfer(api:LibrarySource,member:Member,index:UnifiedStore.Index)=ProviderTransfer(
+        getApplication(),addonStore,cloudStore,serverAccounts,folderStore,refresh,links(api,member),index)
+
+    internal var providerSummary="No shared providers"
+        private set
+    private val worker=kotlinx.coroutines.sync.Mutex()
+    internal fun vault(action:String,password:String,complete:(String)->Unit) {
+        val api=client ?: return
+        viewModelScope.launch {
+            val result=try {
+                withContext(Dispatchers.IO) {
+                    val member=api.me()
+                    require(api.supportsSync && client===api)
+                    val index=catalog.library(requireNotNull(api.recordingScope))
+                    val journal=index.journal
+                    val shared=transfer(api,member,index)
+                    val account=requireNotNull(api.accountScope)
+                    worker.withLock {
+                        journal.exchange(api,index)
+                        val before=journal.get("vault") as? String
+                        if(action=="Unlock") {
+                            requireNotNull(before)
+                            val secret=PortableArchive.derive(password,before,PortableArchive.VAULT)
+                            val data=secret.decrypt(before)
+                            val lists=if(member.canImport)api.playlists() else emptyList()
+                            shared.import(data,lists,account,api.addonPolicy()) { check(client===api) }
+                            shared.applyOrder(journal.get("providers") as? org.json.JSONArray ?: org.json.JSONArray())
+                            "Provider access saved on this device"
+                        } else {
+                            val value=if(action=="Reset")null else {
+                                val data=shared.export(if(member.canImport)api.playlists() else emptyList(),account)
+                                val secret=PortableArchive.derive(password,purpose=PortableArchive.VAULT)
+                                secret.encrypt(data).also { require(it.length<=262144) }
+                            }
+                            require(client===api)
+                            journal.edit("vault",value)
+                            journal.exchange(api,index)
+                            require(journal.get("vault")==value)
+                            if(value==null)"Provider vault reset" else "Encrypted provider vault saved"
+                        }
+                    }
+                }
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){ "Could not complete transfer. Check the passphrase, provider access and connection." }
+            if(api===client){syncNow();complete(result)}
+        }
+    }
+
+    private fun providerChanges(api:Connect,member:Member,index:UnifiedStore.Index,after:Boolean) {
+        if(client!==api)return
+        val shared=transfer(api,member,index)
+        val journal=index.journal
+        val prefs=getApplication<Application>().getSharedPreferences("provider-sync",0)
+        val last=prefs.getString(index.scope,null)
+        val published=journal.get("providers") as? org.json.JSONArray
+        if(after && published!=null) {
+            shared.applyOrder(published)
+            providerSummary=published.objectsList().joinToString("\n") { row ->
+                row.getString("label")+if(row.optBoolean("enabled"))"" else " · Disabled"
+            }.ifBlank { "No shared providers" }
+        }
+        val rows=shared.descriptions()
+        val signature=syncHash(rows.toString())
+        if(!after && signature!=last && (last!=null || rows.length()>0))
+            journal.edit("providers",rows,last==null)
+        prefs.edit { putString(index.scope,signature) }
+    }
+
     internal fun synchronize(active:Boolean) {
         syncing?.cancel()
         events.connect(null)
@@ -221,10 +290,24 @@ class LibraryModel @JvmOverloads internal constructor(
                         val changes=withContext(Dispatchers.IO) {
                             if(!journal.state().has("epoch")) {
                                 index.discover.seed()
+                                for(card in index.continuing().asReversed()) {
+                                    val data=org.json.JSONObject(String(card.encode())).put("watched",false)
+                                    for(field in listOf("poster","art","description","image"))data.remove(field)
+                                    journal.edit("watch:"+syncHash(card.play.film.id),data,true)
+                                    card.play.episode?.let { journal.edit("episode:"+syncHash(it.id),data,true) }
+                                }
+                                val metadata=index.settings()
+                                for(field in listOf("language","small"))if(metadata.has(field))journal.edit(field,metadata.get(field),true)
                                 for((field,value) in trackPreferences.raw(scope).portable()) journal.edit(field,value,true)
                                 for(name in listOf("rows","tabs"))journal.edit(name,org.json.JSONArray(layouts.order(scope,name)),true)
                             }
-                            journal.exchange(api,index)
+                            worker.withLock {
+                                runCatching { providerChanges(api,remote,index,false) }
+                                journal.exchange(api,index).also {
+                                    if("providers" in it || providerSummary=="No shared providers")
+                                        runCatching { providerChanges(api,remote,index,true) }
+                                }
+                            }
                         }
                         if(client!==api)continue
                         val pending=withContext(io) {
@@ -233,7 +316,10 @@ class LibraryModel @JvmOverloads internal constructor(
                             val defaults=if("reset" in changes)trackPreferences.raw(scope).copy().overlay { TrackDefaults().portable()[it] }
                                 else trackPreferences.raw(scope)
                             trackPreferences.saveRaw(scope,defaults.overlay { journal.get(it) })
-                            for(name in listOf("rows","tabs")) layouts.apply(scope,name,(locks.opt(name) ?: journal.get(name)) as? org.json.JSONArray)
+                            for(name in listOf("rows","tabs")) {
+                                if("reset" in changes)layouts.reset(scope,name)
+                                layouts.apply(scope,name,(locks.opt(name) ?: journal.get(name)) as? org.json.JSONArray)
+                            }
                             journal.count()
                         }
                         if(remote.canImport && changes.any { it.startsWith("refresh:") })withContext(Dispatchers.IO) {
@@ -250,13 +336,14 @@ class LibraryModel @JvmOverloads internal constructor(
                         if(visible is Screen.Home && shelves!=null) {
                             withContext(io) { store.remember(api) }
                             if(state.value===visible) {
-                                val redraw=changes.any { it=="tabs" || it=="rows" || it.startsWith("watch:") || it.startsWith("pick:") }
+                                val redraw=disconnected || changes.any { it=="tabs" || it=="rows" || it.startsWith("watch:") || it.startsWith("pick:") }
                                 state.value=visible.copy(member=remote,shelves=shelves,layout=visible.layout+if(redraw)1 else 0)
                             }
                         }
                         disconnected=false
                         retry=1000L
-                        syncStatus.value="Connected · $pending pending\nLast sync "+java.text.DateFormat.getTimeInstance().format(java.util.Date())
+                        syncStatus.value="Connected · $pending pending\nLast sync "+java.text.DateFormat.getTimeInstance().format(java.util.Date())+
+                            if("rejected" in changes)"\nAn incompatible change was skipped." else ""
                         wait=if(pending>0)100L else if(events.live)30000L else 5000L
                     } catch(e:Exception) {
                         if(e is CancellationException)throw e
@@ -318,6 +405,9 @@ class LibraryModel @JvmOverloads internal constructor(
                 withContext(io) {
                     // Android may have removed jobs after a force stop.
                     runCatching { refresh.rearm() }
+                    viewModelScope.launch(Dispatchers.IO) {
+                        runCatching { OfflineBackups(application).apply { arm() }.due() }
+                    }
                     runCatching { recordings.rearm() }
                     store.client()
                 }
@@ -336,6 +426,7 @@ class LibraryModel @JvmOverloads internal constructor(
     private fun reset() {
         events.connect(null)
         disconnected=false
+        providerSummary="No shared providers"
         syncStatus.value="Connecting…"
         guideParent=null
         requestedEpisode=null
@@ -1513,7 +1604,8 @@ class LibraryModel @JvmOverloads internal constructor(
         val api=requireNotNull(source)
         val scope=requireNotNull(recordingScope())
         return withContext(io) {
-            val policy=(api as? Connect)?.addonPolicy() ?: AddonPolicy()
+            val policy=if(api is Connect && disconnected)AddonPolicy(personal=false)
+                else (api as? Connect)?.addonPolicy() ?: AddonPolicy()
             Cinema(this@LibraryModel,home.member,api,links(api,home.member),catalog.library(scope),
                 unifiedSources,policy,addonStore,cloudStore,cloudTransport)
         }
@@ -1841,6 +1933,14 @@ class LibraryModel @JvmOverloads internal constructor(
         else visible.browser.back()?.let { state.value = Screen.Folders(it) } ?: home()
     }
 
+    private fun catalogPosition(scope:String,local:Long):Long {
+        val play=returnToUnified?.playing ?: return local
+        if(scope=="local")return local
+        val name=play.episode?.let { "episode:"+syncHash(it.id) } ?: "watch:"+syncHash(play.film.id)
+        val value=catalog.library(scope).journal.get(name) as? org.json.JSONObject ?: return local
+        return value.getLong("seconds").coerceIn(0,31536000)*1000
+    }
+
     internal fun playFile(restart: Boolean = false, resume: Screen.Playing? = null, unified: FolderBrowser? = null) {
         val view = unified ?: if (resume != null && state.value === resume) returnToFolder else folderView()
         val folder = view?.root ?: return
@@ -1860,7 +1960,7 @@ class LibraryModel @JvmOverloads internal constructor(
                         val origin = if (access.kind == FolderKind.DAV) providerOrigin(access.address) else null
                         val ms = withContext(io) {
                             if (api != null) slot = if (origin != null) api.reserveServer(origin) else api.reserveFolder()
-                            if (restart) 0L else folderStore.positions.position(key)
+                            if (restart) 0L else catalogPosition(view.scope,folderStore.positions.position(key))
                         }
                         val resolver = getApplication<Application>().contentResolver
                         val playback = FolderPlayback(access.kind != FolderKind.DEVICE, file, origin) {
@@ -1963,7 +2063,7 @@ class LibraryModel @JvmOverloads internal constructor(
                         val key = profile.positionKey(view.scope, file)
                         val ms = withContext(io) {
                             if (api != null) slot = api.reserveServer(providerOrigin(address))
-                            if (restart) 0L else cloudStore.positions.position(key)
+                            if (restart) 0L else catalogPosition(view.scope,cloudStore.positions.position(key))
                         }
                         val position = Position(ms / 1000.0, 0)
                         val stream = Stream(address, position, slot).also { it.cloud = selection }
@@ -2052,7 +2152,7 @@ class LibraryModel @JvmOverloads internal constructor(
                         val key = view.key(addonStore)
                         val ms = withContext(io) {
                             if (api != null) slot = api.reserveAddon(view, link)
-                            if (restart || item.type == "tv") 0L else addonStore.position(key)
+                            if (restart || item.type == "tv") 0L else catalogPosition(view.scope,addonStore.position(key))
                         }
                         val position = Position(ms / 1000.0, 0)
                         val stream = Stream(link.url, position, slot).also { it.addon = link; it.addonPolicy = view.policy }
@@ -2681,11 +2781,29 @@ class LibraryModel @JvmOverloads internal constructor(
         return true
     }
 
-    fun favorite(item: Title) = update { it.favorite(item.id, !item.favorite) }
+    private fun queueOnDisconnect(api:LibrarySource,error:java.io.IOException,name:String,value:Any) {
+        if(api !is Connect || !api.supportsSync || error is SessionStorageError ||
+            (error is ServerError && error.status<500 && error.status!=429))throw error
+        catalog.library(requireNotNull(api.recordingScope)).journal.edit(name,value)
+        syncNow()
+    }
+
+    private fun savePosition(api:LibrarySource,id:Int,point:Position):Position = try {
+        api.save(id,point)
+    } catch(e:java.io.IOException) {
+        queueOnDisconnect(api,e,"progress:$id",org.json.JSONObject().put("seconds",point.seconds)
+            .put("revision",point.revision).put("watched",point.watched))
+        point
+    }
+
+    fun favorite(item: Title) = update { api ->
+        try { api.favorite(item.id,!item.favorite) }
+        catch(e:java.io.IOException) { queueOnDisconnect(api,e,"favorite:${item.id}",!item.favorite) }
+    }
     fun toggleWatched(item: Title) {
         val revision = item.revision ?: return
         if (!item.canResume) return
-        update { it.save(item.id, Position(0.0, revision, !item.watched)) }
+        update { savePosition(it,item.id,Position(0.0,revision,!item.watched)) }
     }
 
     fun theme(value:String?,device:Boolean) {
@@ -3359,7 +3477,7 @@ class LibraryModel @JvmOverloads internal constructor(
                 releasePlayback(stream)
                 return@runAction Screen.Problem(R.string.conflict)
             }
-            progress = if (item.canResume) ProgressWriter(stream.position) { api.save(item.id, it) } else null
+            progress = if (item.canResume) ProgressWriter(stream.position) { savePosition(api,item.id,it) } else null
             Screen.Playing(stream, selected, restart, replay, resume?.replayPosition ?: 0, resume?.tracks).also {
                 it.quietTune=quietTune
                 it.timeshift = shift
@@ -3407,11 +3525,19 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     fun checkpoint(milliseconds: Long, watched: Boolean = false, duration: Long = 0) {
-        (state.value as? Screen.Playing)?.let { rememberPlayback(it,if(watched) 0 else milliseconds,duration,watched) }
-        val writer = progress ?: return
+        val playing=state.value as? Screen.Playing
+        val writer=progress
+        if(writer==null) {
+            playing?.let { rememberPlayback(it,if(watched) 0 else milliseconds,duration,watched) }
+            return
+        }
+        val account = recordingScope()
         viewModelScope.launch {
             try {
-                withContext(io) { writer.record(milliseconds / 1000.0, watched) }
+                val saved = withContext(io) { writer.record(milliseconds / 1000.0, watched) }
+                // Back may have closed this player while its final write was in flight.
+                if (saved && playing != null && recordingScope() == account && (progress == null || progress === writer))
+                    rememberPlayback(playing, if (watched) 0 else milliseconds, duration, watched)
             } catch (e: Exception) {
                 if (progress === writer) handle(e)
             }

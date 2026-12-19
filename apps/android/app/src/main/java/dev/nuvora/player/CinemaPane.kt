@@ -369,7 +369,16 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                     if(focused) { model.cinemaRoute=route.copy(focus=key); select(film) }
                 }
                 if(tv && !keepRail && route.focus==key) tile.post { tile.requestFocus() }
-                tile.whenVisible { image(art,episode?.image?.takeIf(String::isNotBlank) ?: film.background.ifBlank { film.poster },480) }
+                tile.whenVisible {
+                    val source=episode?.image?.takeIf(String::isNotBlank) ?: film.background.ifBlank { film.poster }
+                    if(source.isNotBlank())image(art,source,480)
+                    else jobs.launch {
+                        val detail=runCatching { cinema.net.details(film) }.getOrNull() ?: return@launch
+                        ensureActive()
+                        val still=detail.episodes.find { it.id==episode?.id }?.image.orEmpty()
+                        image(art,still.ifBlank { detail.background.ifBlank { detail.poster } },480)
+                    }
+                }
             }
             if(point!=null) bind(point)
             else if(legacy!=null) tile.whenVisible {

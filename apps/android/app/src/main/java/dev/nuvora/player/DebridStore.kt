@@ -54,6 +54,24 @@ internal class DebridStore(context: Context, private val key: () -> SecretKey) {
         for (scope in preferences.all.keys) runCatching { read(scope) }
     }
 
+    @Synchronized fun portable(scope:String)=JSONArray().apply {
+        for(record in this@DebridStore.read(scope))if(record.profile.service!=DebridService.REAL)put(JSONObject()
+            .put("service",record.profile.service.name).put("enabled",record.profile.enabled).put("token",record.token.access))
+    }
+
+    @Synchronized fun applyOrder(scope:String,rows:List<JSONObject>) {
+        val saved=read(scope)
+        val choices=rows.map { it.getString("label") }
+        val ordered=saved.map { account ->
+            val label=account.profile.service.label
+            val rank=choices.indexOf(label)
+            if(rank<0 || choices.count { it==label }!=1 || saved.count { it.profile.service.label==label }!=1)
+                Int.MAX_VALUE to account
+            else rank to CloudAccount(account.profile.copy(enabled=rows[rank].getBoolean("enabled")),account.token)
+        }.sortedBy { it.first }.map { it.second }
+        if(ordered.map { it.profile }!=saved.map { it.profile })save(scope,ordered)
+    }
+
     fun profiles(scope: String) = read(scope).map { it.profile }
 
     @Synchronized fun link(scope: String, profile: CloudProfile, token: CloudToken) {

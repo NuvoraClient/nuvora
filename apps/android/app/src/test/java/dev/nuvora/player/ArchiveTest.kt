@@ -1,0 +1,82 @@
+package dev.nuvora.player
+
+import javax.crypto.KeyGenerator
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34])
+class ArchiveTest {
+    private val app get()=RuntimeEnvironment.getApplication()
+    private val key=KeyGenerator.getInstance("AES").generateKey()
+    @Test fun archiveAndVaultHaveIndependentPurposesAndRejectWrongPassphraseOrDamage() {
+        val pass="fixture passphrase"
+        val file=PortableArchive.derive(pass).encrypt(JSONObject().put("version",1).put("content","example"))
+        val archive=PortableArchive.derive(pass,file)
+        assertEquals("example",archive.decrypt(file).getString("content"))
+        assertThrows(Exception::class.java){PortableArchive.derive(pass+"!",file).decrypt(file)}
+        assertThrows(Exception::class.java){PortableArchive.derive(pass,file,PortableArchive.VAULT)}
+        assertThrows(Exception::class.java){archive.decrypt(file.take(60)+"ABCD"+file.drop(64))}
+    }
+
+    @Test fun exportsOmitPrivateLinksAndFullRestoreRewrapsMediaWithANewKey() {
+        val url="https://test.invalid/private/channel.mp4"
+        val tables=LocalLibrary(app){key}.use { local ->
+            local.publish(PlaylistTarget("Movies"),"#EXTINF:300,Movie\n$url".byteInputStream(),{},{})
+            val id=local.library(Filter()).items.single().id
+            local.favorite(id,true)
+            local.save(id,Position(15.0,0))
+            assertFalse(local.exportLibrary(false,true,true).toString().contains("private"))
+            local.exportLibrary(true,true,true)
+        }
+        app.deleteDatabase("standalone.db")
+        val fresh=KeyGenerator.getInstance("AES").generateKey()
+        LocalLibrary(app){fresh}.use { local ->
+            local.restoreLibrary(tables,true,true)
+            val movie=local.library(Filter()).items.single()
+            assertTrue(movie.favorite)
+            assertEquals(15.0,movie.seconds,0.0)
+            assertEquals(url,local.stream(movie.id).url)
+            assertThrows(IllegalArgumentException::class.java){local.restoreLibrary(tables,true,false)}
+            assertTrue(local.library(Filter()).items.single().favorite)
+            tables.getJSONArray("media").getJSONObject(0).put("address","invalid")
+            assertThrows(Exception::class.java){local.restoreLibrary(tables,true,true)}
+            assertEquals(url,local.stream(movie.id).url)
+        }
+    }
+
+    @Test fun restoringActivityIncludesEarlierEpisodesAfterRemovingTheResumeCard() {
+        UnifiedStore(app){key}.use { db ->
+            val local=db.library("local")
+            val show=Film("tt1234567","Fixture",true)
+            fun play(number:Int)=CatalogPlay(show,Installment("video:$number",1,number,"Episode","","","",null))
+            local.progress(ContinueItem(play(1),0,0,100),true)
+            local.progress(ContinueItem(play(2),22,0,100))
+            val items=local.savedEpisodes()
+            local.clearProgress()
+            assertTrue(local.episodeProgress(show).isEmpty())
+            local.loadEpisodes(items)
+            assertEquals(mapOf("video:1" to 1f,"video:2" to 0.22f),local.episodeProgress(show))
+            assertThrows(IllegalArgumentException::class.java){ db.library("managed").loadEpisodes(items) }
+        }
+    }
+
+    @Test fun localSavedListsNeverContainManagedPicks() {
+        UnifiedStore(app){key}.use { db ->
+            val local=db.library("local")
+            local.discover.set(Card(VideoKind.MOVIE,"tt1234567","Fixture"),WATCHLIST,true)
+            val account=db.library("managed")
+            account.discover.set(Card(VideoKind.MOVIE,"tt1234568","Private"),WATCHLIST,true)
+            val items=local.savedLists()
+            assertFalse(items.toString().contains("Private"))
+            assertThrows(IllegalArgumentException::class.java){account.savedLists()}
+            local.loadLists(items)
+            assertEquals(1,local.discover.picks(WATCHLIST,0).size)
+        }
+    }
+}

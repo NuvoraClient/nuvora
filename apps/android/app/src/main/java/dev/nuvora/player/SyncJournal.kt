@@ -37,9 +37,10 @@ internal class SyncJournal(private val db:SQLiteDatabase, private val scope:Stri
         db.transaction {
             if(state().optJSONObject("locks")?.has(name)==true)return@transaction
             val previous=row(name)
-            if(seed && (previous!=null || row(name,true)!=null))return@transaction
+            val queued=row(name,true)
+            if(seed && (previous!=null || queued!=null))return@transaction
             val edit=JSONObject().put("name",name).put("value",value ?: JSONObject.NULL)
-                .put("id",UUID.randomUUID().toString()).put("base",previous?.optInt("revision") ?: 0).put("seed",seed)
+                .put("id",UUID.randomUUID().toString()).put("base",queued?.optInt("base") ?: previous?.optInt("revision") ?: 0).put("seed",seed)
             execSQL("INSERT OR IGNORE INTO journal(scope,name) VALUES(?,?)",arrayOf(scope,name))
             execSQL("UPDATE journal SET pending=? WHERE scope=? AND name=?",arrayOf(seal(name,edit),scope,name))
         }
@@ -50,8 +51,8 @@ internal class SyncJournal(private val db:SQLiteDatabase, private val scope:Stri
             arrayOf(seal(name,data),data.optInt("revision"),scope,name))
     }
     private fun clear(name:String) = db.execSQL("UPDATE journal SET pending=NULL WHERE scope=? AND name=?",arrayOf(scope,name))
-    private fun batch()=db.rawQuery("""SELECT name,pending FROM journal WHERE scope=? AND pending IS NOT NULL
-        ORDER BY rowid LIMIT 20""",arrayOf(scope)).use {
+    private fun batch(limit:Int)=db.rawQuery("""SELECT name,pending FROM journal WHERE scope=? AND pending IS NOT NULL
+        ORDER BY rowid LIMIT $limit""",arrayOf(scope)).use {
         val rows=JSONArray()
         while(it.moveToNext()) {
             val name=it.getString(0)
@@ -103,11 +104,24 @@ internal class SyncJournal(private val db:SQLiteDatabase, private val scope:Stri
             }while(page.getBoolean("more"))
         }
         pull()
+        var limit=20
         repeat(50) {
-            val edits=batch()
+            val edits=batch(limit)
             if(edits.length()==0)return changed
-            val response=api.sync("push",JSONObject().put("epoch",state().getString("epoch")).put("edits",edits))
-            val results=response.getJSONArray("results")
+            val results=try {
+                api.sync("push",JSONObject().put("epoch",state().getString("epoch")).put("edits",edits))
+                    .getJSONArray("results")
+            } catch(error:ServerError) {
+                if(error.status!=400 && error.status!=413)throw error
+                // Isolate unsupported records so one incompatible value cannot block later edits.
+                if(edits.length()>1) {
+                    limit=edits.length()/2
+                    return@repeat
+                }
+                changed.add("rejected")
+                JSONArray().put(JSONObject().put("id",edits.getJSONObject(0).getString("id")).put("status","invalid"))
+            }
+            limit=20
             db.transaction {
                 for(i in 0 until edits.length()) {
                     val edit=edits.getJSONObject(i)
@@ -116,7 +130,7 @@ internal class SyncJournal(private val db:SQLiteDatabase, private val scope:Stri
                     val name=edit.getString("name")
                     val current=row(name,true) ?: continue
                     if(current.getString("id")!=edit.getString("id")) {
-                        if(result.getString("status")=="ok" && name.startsWith("watch:"))
+                        if(result.getString("status")=="ok" && (name.startsWith("watch:")||name.startsWith("episode:")))
                             execSQL("UPDATE journal SET pending=? WHERE scope=? AND name=?",
                                 arrayOf(seal(name,current.put("base",result.getInt("revision"))),scope,name))
                         continue
