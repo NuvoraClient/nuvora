@@ -32,7 +32,7 @@ internal class ProviderTransfer(private val context:Context,private val addons:A
             add("folder",root.kind.name,root.kind.name+i,true)
         }
         val fields=index.settings()
-        for(name in listOf("tmdb","tvdb","imdb","fanart"))if(fields.optString(name).isNotBlank())add("metadata",name,name,true)
+        for(name in listOf("tmdb","tvdb","imdb","fanart","omdb"))if(fields.optString(name).isNotBlank())add("metadata",name,name,true)
         return records
     }
 

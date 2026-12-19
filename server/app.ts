@@ -8,6 +8,7 @@ import type { Account } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database } from "../packages/database/index.ts";
 import { PlaylistError } from "../packages/iptv/m3u.ts";
+import { type ProviderJson, providerJson } from "../packages/providers/transport.ts";
 import { accountPage } from "./accounts.ts";
 import { accountFields, registerAppearance } from "./appearance.ts";
 import { type AuditRow, auditEntry } from "./audit.ts";
@@ -53,6 +54,7 @@ export async function createApp(
     home?: string;
     secure?: boolean;
     origin?: string;
+    providerRequest?: ProviderJson;
   },
 ) {
   const app = Fastify({
@@ -136,8 +138,9 @@ export async function createApp(
       throw new Failure(403, "Settings are managed by your administrator");
     return user;
   }
-  registerManagedStreams(app, db.query, scoped, addresses);
-  registerConnections(app, db, current, scoped, addresses);
+  const requestProvider = options.providerRequest ?? providerJson;
+  registerManagedStreams(app, db.query, scoped, addresses, requestProvider);
+  registerConnections(app, db, current, scoped, addresses, requestProvider);
   const relay = registerRelay(app, db, options.origin);
   const overview = overviewReader(db, options.home);
   registerSync(app, db, scoped, options.origin);
@@ -711,7 +714,7 @@ export async function createApp(
     if (shelves) await attachGuide(db, owner, Object.values(shelves).flat());
     return shelves;
   });
-  registerPlayback(app, db, scoped, addresses.open, relay);
+  registerPlayback(app, db, scoped, addresses.open, relay, requestProvider);
   app.get("/api/media/:id", { schema: { params } }, async (req) => {
     const user = await scoped(req);
     const [row] = await db.query<{ seconds: number; revision: number }>(

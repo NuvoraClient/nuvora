@@ -16,6 +16,7 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val p
         private data class Cached<T>(val value:T, val expires:Long)
         private val pages=LruCache<String,Cached<CatalogPage>>(24)
         private val details=LruCache<String,Cached<Film>>(32)
+        fun clearDetails() = details.evictAll()
         fun clear() {
             pages.evictAll()
             details.evictAll()

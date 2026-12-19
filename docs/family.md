@@ -29,6 +29,8 @@ For **Streaming addon**, enter the full configured manifest URL. Only selected p
 
 Choose **Dashboard → Connections → Add connection**. Choose the provider first. The form shows its address format and login fields. Name the connection without putting credentials in the name. Assign profiles. Open **Routing and network** or **Network** for LAN access and supported routes. A member with source permission can add or replace a profile-only connection in **Settings → Sources → Server connections**. They cannot change shared credentials, enable LAN access or approve direct exposure. Members with settings access can hide the service for their profile.
 
+On connected Android devices, **Settings → Sources → Server connections → Add profile connection** groups services by purpose. Choose **Settings → Metadata → Server metadata** for just the metadata providers. Android uses Full proxy for new profile connections. For private addresses, ask the administrator to configure LAN access from the Dashboard. Entries marked **On this device** use the separate Android integration. Offline mode has only device integrations.
+
 Provider credentials are encrypted with the server media key. Only the administrator has an explicit reveal action. It requires the administrator password, records an audit event and clears the displayed value after 30 seconds. To change assignments and routing, open a connection and select **Edit connection**. Select **Replace address and credentials** only when replacing all saved credential fields. Removing an assignment removes that profile's managed index and associated progress. Back up before unassigning or deleting.
 
 | Mode | Data path |
@@ -43,12 +45,19 @@ Media servers and configured addons offer all three modes. For M3U, Xtream and d
 | --- | --- |
 | M3U and Xtream | Set an absolute playlist URL or the Xtream base URL with username and password. The server uses get.php and xmltv.php for Xtream. Supply a separate XMLTV URL when needed. Use final addresses without redirects. |
 | Stalker Portal (MAG) | Enter the exact endpoint ending in /portal.php or /server/load.php and the MAC address registered for Nuvora Server. Optionally add an XMLTV guide. Select **Test connection**, then **Refresh now**. Live channels only, Full proxy, one stream across assigned profiles. See [portal requirements](providers.md#stalker--mag-live-tv). |
-| Jellyfin and Emby | Server origin without a path, media user ID and access token. The server indexes movies and episodes for static streaming. |
-| Plex | Base origin and Plex token. Indexes movie and show libraries using the first available part. |
+| Jellyfin and Emby | Enter the server origin without a path, username and password. Saving signs in once. Nuvora retains the resulting media user ID, device identifier and access token and discards the password. Use **Advanced** for an existing media user ID and access token. Replace credentials if access expires. The server indexes movies and episodes for static streaming. |
+| Plex | Choose **Sign in with Plex**, enter the code at [plex.tv/link](https://plex.tv/link), approve access, then **Check for servers**. Choose an HTTPS address reachable from Nuvora Server. The Dashboard can also authorize LAN access. Use **Advanced** for an existing server address and token. Nuvora indexes the first available part of each movie or episode. |
 | WebDAV | Directory URL and an optional username and password pair. Leave both blank for guest access. Full proxy only. Depth-one traversal with a 500-directory limit. |
 | Debrid downloads | Select Real-Debrid and enter the API token. Alternatively choose a custom feed containing filename and download fields, with an optional bearer token. Only entries in that response are indexed. Refresh when links expire. |
+| AllDebrid, Premiumize and TorBox | Choose the service and enter its API key. Refresh indexes videos from ready AllDebrid downloads, Premiumize folders or available TorBox torrent, Usenet and web downloads. Playback checks the file and requests a fresh HTTPS URL. These connections search files already in the account. |
 | Streaming addon | Configured HTTPS manifest.json URL. A separate bearer token is optional for server requests. Direct requires a self-contained HTTPS manifest URL. Android checks URL-based movie and episode streams from Watch, subject to addon policy. |
-| TMDB | Supply an API read access token. The standard API origin is automatic. A custom origin is optional. Only the server contacts the API. The first enabled assignment supplements Cinemeta details by IMDb ID on Android. |
+| TMDB | Supply an API read access token. The standard API origin is automatic. A custom origin is optional. Only the server contacts the API. Supplies a TMDB ID, summary and image paths. |
+| TheTVDB | Enter a v4 API key and a subscriber PIN if required. Looks up names, year, description and artwork. |
+| IMDb gateway | Enter a licensed HTTPS gateway origin and bearer token for title, year and rating. See [gateway requirements](providers.md#android-video-metadata). |
+| OMDb | Enter an [OMDb API key](https://www.omdbapi.com/). Adds a plot, title, year, rating and poster when available. |
+| Fanart.tv | Enter a project API key for posters, backgrounds and logos. |
+
+When opening a movie or series, Android uses Cinemeta and requests extra details by IMDb ID from Nuvora Server. The server queries the first enabled connection of each metadata provider for the profile. A failed provider leaves the other results available. TMDB supplies the preferred synopsis, the licensed gateway takes precedence over OMDb for ratings, and Fanart.tv can replace artwork. Android downloads public artwork from supported image hosts. Changes from another device can take up to 15 minutes to appear on cached title pages.
 
 For indexed services choose **Refresh now** after saving. Configure intervals from 1 to 24 hours, or 0 to disable the corresponding automatic task. The scheduler checks due timestamps on startup and once a minute. Test connection checks the relevant provider endpoint, such as a library query, directory listing or manifest. Stalker verifies an active registration. A successful response does not guarantee a playable item or valid guide.
 

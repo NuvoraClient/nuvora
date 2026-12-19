@@ -1,0 +1,314 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { fixedOrigins } from "../core/connections.ts";
+import { connect } from "../packages/database/index.ts";
+import type { ProviderJson } from "../packages/providers/transport.ts";
+import { createApp } from "../server/app.ts";
+import { archiveKey, collect, decodeArchive, encodeArchive, restore } from "../server/archive.ts";
+import { token } from "../server/security.ts";
+import { fakePlex } from "./managed-fixture.ts";
+
+test("managed connections use scoped sign-in, cloud file identities and independent metadata services", async (t) => {
+  const key = token();
+  let changed = false;
+  let approved = false;
+  let empty = false;
+  let resolutions = 0;
+  const providerRequest: ProviderJson = async (provider, path, options) => {
+    const { kind, endpoint } = provider;
+    if (kind === "plex") {
+      if (!approved && path === "/api/v2/pins/42") return { authToken: null };
+      return fakePlex(provider, path, options);
+    }
+    const url = new URL(path, endpoint.url);
+    const target = url.pathname;
+    const film = { id: 42, name: kind + ".mp4", size: changed ? 30 : 20 };
+    const link = "https://cdn.example/" + kind + ".mp4?ticket=temporary";
+    if (target.endsWith("/requestdl")) {
+      assert.equal(endpoint.key, undefined);
+      assert.equal(url.searchParams.get("token"), key);
+      assert.equal(url.searchParams.get("torrent_id"), "14");
+      assert.equal(url.searchParams.get("file_id"), "42");
+      resolutions++;
+      return { success: true, data: link };
+    }
+    assert.equal(endpoint.key, key);
+    if (target === "/v4/user" || target === "/api/account/info" || target === "/v1/api/user/me")
+      return { success: true, status: "success", data: { id: "private-account" } };
+    if (target === "/v4.1/magnet/status" && options?.body === "status=ready")
+      return {
+        status: "success",
+        data: {
+          magnets: [
+            { id: 14, statusCode: 4 },
+            { id: 15, statusCode: 2 },
+          ],
+        },
+      };
+    if (target === "/v4/magnet/files" && options?.body === "id%5B%5D=14")
+      return {
+        status: "success",
+        data: {
+          magnets: [
+            {
+              id: 14,
+              files: [
+                {
+                  n: "folder",
+                  e: [{ n: film.name, s: film.size, l: "https://cloud.example/unlock" }],
+                },
+              ],
+            },
+          ],
+        },
+      };
+    if (
+      target === "/v4/link/unlock" &&
+      options?.body === "link=https%3A%2F%2Fcloud.example%2Funlock"
+    ) {
+      resolutions++;
+      return { status: "success", data: { link } };
+    }
+    if (path === "/api/folder/list")
+      return { status: "success", content: empty ? [] : [{ type: "folder", id: 12 }] };
+    if (path === "/api/folder/list?id=12")
+      return {
+        status: "success",
+        content: [
+          { type: "file", ...film },
+          { type: "file", id: "33", name: "info.nfo", size: 1 },
+          { type: "file", id: "35", name: "Mountain.2024.S02_E04.mp4", size: 5 },
+        ],
+      };
+    if (path === "/api/item/details?id=42") {
+      resolutions++;
+      return { status: "success", ...film, link };
+    }
+    if (target === "/v1/api/downloads/mylist")
+      return { success: true, data: [{ cached: true, download_type: "torrent", id: 14 }] };
+    if (target === "/v1/api/torrents/myitem")
+      return {
+        success: true,
+        data: {
+          id: 14,
+          download_present: true,
+          files: [film, { ...film, name: "other.mp4", infected: true }],
+        },
+      };
+    if (target === "/v4/login" && JSON.parse(options?.body ?? "{}").pin === "12345")
+      return { data: { token: "fixture-tvdb-token" } };
+    if (
+      target.startsWith("/v4/search/remoteid/") &&
+      options?.headers?.Authorization === "Bearer fixture-tvdb-token"
+    )
+      return {
+        data: [
+          { movie: { name: "Movie", year: 2020, image: "https://artworks.thetvdb.com/movie.jpg" } },
+        ],
+      };
+    if (target === "/graphql" && options?.body?.includes("tt1234567"))
+      return {
+        data: {
+          title: {
+            id: "tt1234567",
+            titleType: { id: "movie" },
+            titleText: { text: "Movie" },
+            releaseYear: { year: 2020 },
+            ratingsSummary: { aggregateRating: 8.3 },
+          },
+        },
+      };
+    if (target === "/" && url.searchParams.get("apikey") === key)
+      return {
+        Response: "True",
+        Type: "movie",
+        imdbID: url.searchParams.get("i"),
+        Plot: "Synopsis",
+        imdbRating: "7.2",
+      };
+    if (path === "/v3.2/movies/tt1234567?source=imdb")
+      return {
+        movieposter: [{ url: "https://assets.fanart.tv/poster.jpg" }],
+        movielogo: [{ url: "https://untrusted.example/" + key }],
+      };
+    if (kind === "metadata") throw Error("Provider unavailable " + key);
+    throw Error("Unexpected request");
+  };
+  const db = await connect();
+  const mediaKey = token();
+  const app = await createApp(db, {
+    key: mediaKey,
+    origin: "https://nuvora.test",
+    providerRequest,
+  });
+  t.after(() => app.close());
+  let cookie = "";
+  async function call(
+    path: string,
+    body?: object,
+    status = 200,
+    method: "POST" | "PUT" | "GET" | "DELETE" = body === undefined ? "GET" : "POST",
+  ) {
+    const response = await app.inject({
+      url: "/api/" + path,
+      method,
+      headers: { "x-nuvora": "1", cookie },
+      payload: body,
+    });
+    assert.equal(response.statusCode, status, path + " " + response.body.slice(0, 100));
+    if (path === "login") cookie = "nuvora=" + response.cookies[0]?.value;
+    if (!path.endsWith("reveal")) {
+      assert.ok(!response.body.includes(key));
+      assert.ok(!response.body.includes("fixture-account-token"));
+      assert.ok(!response.body.includes("fixture-server-token"));
+    }
+    return response.body ? response.json() : null;
+  }
+  const credentials = { username: "admin", password: token() };
+  await call("setup", credentials, 201);
+  await call("login", credentials);
+  const profiles = [(await call("me")).profileId];
+  const base = "admin/connections";
+  await t.test(
+    "Plex tickets require approval and are bound to scope, session and server",
+    async () => {
+      const { ticket, code } = await call(base + "/plex/link", {});
+      assert.equal(code, "C7VF");
+      const path = base + "/plex/servers";
+      assert.equal((await call(path, { ticket })).pending, true);
+      approved = true;
+      await call("connections/plex/servers", { ticket }, 409);
+      const { servers } = await call(path, { ticket });
+      assert.equal(servers.length, 2);
+      assert.equal(servers[0].host, "films.example:32400");
+      const input = { label: "Plex", kind: "plex", plexSelection: servers[0].selection, hours: 0 };
+      await call("connections", input, 409);
+      await call(base, { ...input, endpoint: { url: "https://other.invalid" } }, 400);
+      const saved = await call(base, { ...input, profiles });
+      const revealed = await call(base + "/" + saved.id + "/reveal", {
+        password: credentials.password,
+      });
+      assert.equal(revealed.key, "fixture-server-token");
+      assert.equal(revealed.url, "https://films.example:32400");
+      await call("login", credentials);
+      await call(base, input, 409);
+    },
+  );
+  await t.test(
+    "new download providers index videos, resolve only on play and release failed leases",
+    async () => {
+      for (const kind of ["alldebrid", "torbox", "premiumize"] as const) {
+        const direct = kind === "premiumize";
+        const body = {
+          kind,
+          profiles,
+          label: kind,
+          hours: 0,
+          endpoint: { url: fixedOrigins[kind], key },
+          capacity: 1,
+        };
+        await call(base, { ...body, endpoint: { url: "https://other.invalid", key } }, 400);
+        const { id } = await call(base, direct ? { ...body, mode: "api", expose: true } : body);
+        const root = base + "/" + id;
+        await call(root + "/test", {});
+        const start = resolutions;
+        await call(root + "/refresh", {});
+        assert.equal(resolutions, start);
+        const items = (await call("library?kind=vod")).items;
+        const film = items.find((item: { title: string }) => item.title === kind + ".mp4");
+        assert.ok(film);
+        assert.equal(items.length, 1);
+        const path = "media/" + film.id + "/playback";
+        changed = true;
+        await call(path, {}, 502);
+        changed = false;
+        const playback = await call(path, {}, 201);
+        assert.equal(new URL(playback.url).hostname, direct ? "cdn.example" : "nuvora.test");
+        assert.equal(playback.url.includes("temporary"), direct);
+        assert.ok(resolutions > start);
+        await call("playback/" + playback.playbackId, undefined, 204, "DELETE");
+        if (kind === "premiumize") {
+          assert.equal((await call("library?kind=episode")).items.length, 1);
+          const [row] = await db.query(
+            "SELECT season,episode FROM playlist_items WHERE kind='episode'",
+          );
+          assert.deepEqual(row, { season: 2, episode: 4 });
+          empty = true;
+          await call(root + "/refresh", {});
+          assert.equal((await call("library?kind=vod")).items.length, 0);
+        }
+        await call("connections/" + id + "/enabled", { enabled: false }, 200, "PUT");
+        assert.equal((await call("library?kind=vod")).items.length, 0);
+      }
+    },
+  );
+  await t.test(
+    "metadata remains available on provider failure and follows profile visibility",
+    async () => {
+      const path = "metadata/tt1234567?type=movie";
+      assert.equal((await call(path)).available, false);
+      let fanart = 0;
+      for (const kind of ["tvdb", "imdb", "omdb", "fanart", "metadata"] as const) {
+        const url =
+          kind === "imdb"
+            ? "https://imdb.example"
+            : kind === "metadata"
+              ? "https://api.themoviedb.org"
+              : fixedOrigins[kind];
+        const input = {
+          label: kind,
+          kind,
+          endpoint: { url, key, ...(kind === "tvdb" ? { pin: "12345" } : {}) },
+        };
+        const { id } = await call("connections", input);
+        if (kind === "fanart") fanart = id;
+        if (kind === "tvdb" || kind === "omdb") await call("connections/" + id + "/test", {});
+      }
+      const details = await call(path);
+      assert.deepEqual(details.movie, {
+        title: "Movie",
+        year: 2020,
+        rating: "8.3",
+        overview: "Synopsis",
+        poster: "https://assets.fanart.tv/poster.jpg",
+      });
+      assert.equal((await call("metadata/tt1234567?type=series")).available, false);
+      await call("connections/" + fanart + "/enabled", { enabled: false }, 200, "PUT");
+      assert.equal((await call(path)).movie.poster, "https://artworks.thetvdb.com/movie.jpg");
+      await call("metadata/tt1234567?type=invalid", undefined, 404);
+    },
+  );
+  await t.test(
+    "backup excludes provider secrets by default and restores encrypted cloud references",
+    async () => {
+      const snapshot = (secrets: boolean) =>
+        db.transaction((q) =>
+          collect(q, { secrets, sections: ["library", "providers"] }, mediaKey),
+        );
+      const baseline = JSON.stringify(await snapshot(false));
+      for (const secret of [key, "fixture-server-token", "nuvora-cloud:"])
+        assert.ok(!baseline.includes(secret));
+      const full = JSON.stringify(await snapshot(true));
+      assert.ok(full.includes("nuvora-cloud:"));
+      assert.ok(!full.includes("ticket=temporary"));
+      const passphrase = token();
+      const file = encodeArchive(full, await archiveKey(passphrase));
+      const data = await decodeArchive(file, passphrase);
+      await db.transaction((q) => restore(q, data, ["library", "providers"], true, mediaKey));
+      const service = (await call("connections")).items.find(
+        (s: { kind: string }) => s.kind === "alldebrid",
+      );
+      await call("connections/" + service.id + "/enabled", { enabled: true }, 200, "PUT");
+      const film = (await call("library?kind=vod")).items[0];
+      const playback = await call("media/" + film.id + "/playback", {}, 201);
+      assert.equal(new URL(playback.url).hostname, "nuvora.test");
+      await call("playback/" + playback.playbackId, undefined, 204, "DELETE");
+    },
+  );
+  await call("connections");
+  await call("admin/connections");
+  await call("audit");
+  const persisted = JSON.stringify(await db.query("SELECT * FROM connections"));
+  for (const secret of [key, "private-account", "fixture-account-token", "fixture-server-token"])
+    assert.ok(!persisted.includes(secret));
+});

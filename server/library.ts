@@ -15,7 +15,7 @@ export async function lockLibrary(q: Query, owner: number) {
 export async function ingest(
   db: Database,
   owner: number,
-  stream: AsyncIterable<Uint8Array>,
+  stream: AsyncIterable<Uint8Array> | { files: Source[] },
   seal: (url: string) => string,
   upload?: string,
   portal = false,
@@ -63,7 +63,8 @@ export async function ingest(
 
     batch.clear();
   }
-  for await (const { url, logo, formats, ...item } of parsePlaylist(stream, stats, portal)) {
+  const input = "files" in stream ? stream.files : parsePlaylist(stream, stats, portal);
+  for await (const { url, logo, formats, ...item } of input) {
     if (item.showRef && !upload) throw new PlaylistError("Use a named playlist");
     if (!(parts & { live: 1, vod: 2, episode: 4, radio: 8 }[item.kind])) continue;
     // Keep alternative URLs inside the encrypted address, including during staged imports.
@@ -84,7 +85,8 @@ export async function ingest(
     if (batch.size === 250) await flush();
   }
   await flush();
-  if (!stats.processed) throw new PlaylistError("No supported HTTP or HTTPS entries found");
+  if (!stats.processed && !("files" in stream))
+    throw new PlaylistError("No supported HTTP or HTTPS entries found");
   // Refresh planner statistics before the first searches on a newly populated library.
   if (!upload && stats.processed >= 5000) await db.query("ANALYZE media");
   return stats;

@@ -1,10 +1,13 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { type AddonPolicy, permitsAddon, validOrigin } from "../core/addons.ts";
+import { cloudFiles } from "../core/connections.ts";
 import type { Account, Source } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { portalReference } from "../packages/iptv/m3u.ts";
+import { cloud, cloudPrefix } from "../packages/providers/cloud.ts";
 import { portalSession } from "../packages/providers/stalker.ts";
+import type { ProviderJson } from "../packages/providers/transport.ts";
 import { decrypt } from "./connections.ts";
 import { episodes } from "./episodes.ts";
 import { Failure } from "./failure.ts";
@@ -123,6 +126,7 @@ export function registerPlayback(
   current: (req: FastifyRequest, admin?: boolean) => Promise<Account>,
   open: (address: string) => string,
   relay: Relay,
+  request: ProviderJson,
 ) {
   const activity = contract.schema(contract.playbackActivity);
   app.post(
@@ -378,6 +382,8 @@ export function registerPlayback(
         WHERE i.media=$1 AND p.owner=$2 ORDER BY p.id LIMIT 1 FOR UPDATE OF c`,
         [itemId(req), user.id],
       );
+      if (address.startsWith(cloudPrefix) !== !!(service && cloudFiles(service.kind)))
+        throw new Failure(422, "Unsupported cloud source");
       if (service) {
         if (!service.enabled || (service.mode !== "full" && !service.expose))
           throw new Failure(403, "Connection unavailable");
@@ -394,12 +400,13 @@ export function registerPlayback(
       );
       if (service) {
         await q("UPDATE playbacks SET connection=$1 WHERE id=$2", [service.id, lease.id]);
-        if (service.kind === "stalker") {
-          if (!portal || service.mode !== "full")
+        if (service.kind === "stalker" || cloudFiles(service.kind)) {
+          if (service.kind === "stalker" && (!portal || service.mode !== "full"))
             throw new Failure(422, "Unsupported portal source");
           return {
             playbackId: lease.id,
             registration: {
+              proxy: service.mode === "full",
               provider: {
                 kind: service.kind,
                 lan: service.lan,
@@ -514,25 +521,40 @@ export function registerPlayback(
         navigation,
       };
     });
-    // Reserve capacity first, then contact the portal without holding database locks.
+    // Reserve capacity first, then contact the provider without holding database locks.
     if ("registration" in result && result.registration) {
       const { registration, playbackId, seconds, revision, watched } = result;
       const { provider, identity, address } = registration;
       try {
-        const session = await portalSession(provider, AbortSignal.timeout(30000));
-        const target = await session.resolve(address, identity);
+        const signal = AbortSignal.timeout(30000);
+        const target = cloudFiles(provider.kind)
+          ? await cloud(provider, request, signal).resolve(address)
+          : await (await portalSession(provider, signal)).resolve(address, identity);
         const live = await db.query("SELECT 1 FROM playbacks WHERE id=$1 AND expires>now()", [
           playbackId,
         ]);
         if (!live.length) throw new Failure(409, "Playback authorization expired");
-        const url = relay(playbackId, provider, target);
-        return reply
-          .code(201)
-          .send({ playbackId, url, seconds, revision, watched, connections: 1 });
+        // The signed file is self-contained. Never forward provider API credentials to media hosts.
+        const url = registration.proxy
+          ? relay(playbackId, { ...provider, endpoint: { url: provider.endpoint.url } }, target)
+          : target;
+        return reply.code(201).send({
+          playbackId,
+          url,
+          seconds,
+          revision,
+          watched,
+          ...(provider.kind === "stalker" ? { connections: 1 } : {}),
+        });
       } catch (error) {
         await db.query("DELETE FROM playbacks WHERE id=$1", [playbackId]);
         if (error instanceof Failure) throw error;
-        throw new Failure(502, "The portal could not open this channel");
+        throw new Failure(
+          502,
+          provider.kind === "stalker"
+            ? "The portal could not open this channel"
+            : "Cloud file unavailable. Refresh the connection and try again.",
+        );
       }
     }
     return reply.code(201).send(result);

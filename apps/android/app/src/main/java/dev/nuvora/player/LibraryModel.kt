@@ -244,12 +244,25 @@ class LibraryModel @JvmOverloads internal constructor(
     internal var providerSummary="No shared providers"
         private set
     private val worker=kotlinx.coroutines.sync.Mutex()
+    internal fun linkManagedPlex(ticket: String?, result: (org.json.JSONObject?) -> Unit) {
+        val api = client ?: return
+        val current = uiScope
+        viewModelScope.launch {
+            val value = try { withContext(io) { api.linkPlex(ticket) } }
+                catch (e: Exception) { if(e is CancellationException) throw e else null }
+            if (api === client && current == uiScope) result(value)
+        }
+    }
+
     internal fun services(id:Int?,operation:String?,data:org.json.JSONObject?,result:(List<org.json.JSONObject>?)->Unit){
         val api=client ?: return
         val current=uiScope
         viewModelScope.launch {
             val rows=try{withContext(io) {
-                if(operation!=null)api.service(id,operation,data)
+                if(operation!=null) {
+                    api.service(id,operation,data)
+                    if(operation!="test") CinemaNetwork.clearDetails()
+                }
                 api.services()
             }}catch(e:Exception){if(e is CancellationException)throw e;null}
             if(api===client && current==uiScope)result(rows)

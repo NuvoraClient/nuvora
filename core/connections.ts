@@ -9,13 +9,25 @@ export const kinds = [
   "webdav",
   "addon",
   "debrid",
+  "alldebrid",
+  "premiumize",
+  "torbox",
   "metadata",
+  "tvdb",
+  "fanart",
+  "imdb",
+  "omdb",
 ] as const;
 export const routing = ["direct", "api", "full"] as const;
 const url = z.string().max(8192).url();
 export const endpoint = z.strictObject({
   url,
   guide: url.optional(),
+  pin: z.string().min(1).max(128).optional(),
+  device: z
+    .string()
+    .regex(/^[0-9a-f]{32}$/)
+    .optional(),
   mac: z.string().trim().toUpperCase().max(17).optional(),
   username: z.string().max(512).optional(),
   password: z.string().max(2048).optional(),
@@ -51,14 +63,35 @@ export type Connection = z.infer<typeof connection> & {
 export type ProviderKind = Connection["kind"];
 export const tmdbOrigin = "https://api.themoviedb.org";
 export const debridOrigin = "https://api.real-debrid.com";
+export const fixedOrigins = {
+  alldebrid: "https://api.alldebrid.com",
+  premiumize: "https://www.premiumize.me",
+  torbox: "https://api.torbox.app",
+  tvdb: "https://api4.thetvdb.com",
+  fanart: "https://webservice.fanart.tv",
+  omdb: "https://www.omdbapi.com",
+};
+export const metadataKinds = ["metadata", "tvdb", "imdb", "omdb", "fanart"] as const;
+export type MetadataKind = (typeof metadataKinds)[number];
+export function isMetadata(kind: string): kind is MetadataKind {
+  return metadataKinds.some((k) => k === kind);
+}
+export function cloudFiles(kind: string): kind is "alldebrid" | "premiumize" | "torbox" {
+  return kind === "alldebrid" || kind === "premiumize" || kind === "torbox";
+}
+export function presetOrigin(kind: string) {
+  return Object.hasOwn(fixedOrigins, kind)
+    ? fixedOrigins[kind as keyof typeof fixedOrigins]
+    : undefined;
+}
 export function isPlaylist(kind: ProviderKind) {
   return kind === "m3u" || kind === "xtream" || kind === "stalker";
 }
 export function isIndexed(kind: ProviderKind) {
-  return kind !== "addon" && kind !== "metadata";
+  return kind !== "addon" && !isMetadata(kind);
 }
 export function proxyOnly(kind: ProviderKind) {
-  return kind === "webdav" || kind === "stalker" || kind === "metadata";
+  return kind === "webdav" || kind === "stalker" || isMetadata(kind);
 }
 
 export function endpointProblem(
@@ -80,6 +113,12 @@ export function endpointProblem(
   if (mac !== undefined && kind !== "stalker") return "Only Stalker Portal uses a MAC address.";
   if (key && /[^\x21-\x7e]/.test(key)) return "Enter the token without spaces or a Bearer prefix.";
   const originOnly = address.pathname === "/" && !address.search;
+  if (data.pin !== undefined && kind !== "tvdb") return "Only TheTVDB supports a subscriber PIN.";
+  if (password !== undefined && !["xtream", "webdav", "jellyfin", "emby"].includes(kind))
+    return "This service does not use a password.";
+  const fixed = presetOrigin(kind);
+  if (fixed && (!originOnly || address.origin !== fixed || !key))
+    return "Use the provider API address and enter your API key.";
   switch (kind) {
     case "stalker":
       if (
@@ -111,11 +150,16 @@ export function endpointProblem(
         return "Use Full proxy for a local HTTP media server.";
       if (kind === "plex") {
         if (!key) return "Enter the Plex access token.";
-      } else if (!username?.trim() || !key) return "Enter the media user ID and access token.";
+      } else if (!username?.trim() || (!key && !password))
+        return "Enter a username and password or a media user ID and access token.";
       break;
     case "webdav":
       if (!!username?.trim() !== !!password || username?.includes(":"))
         return "Enter a WebDAV username and password, or leave both blank for guest access.";
+      break;
+    case "imdb":
+      if (!originOnly || !key || address.protocol !== "https:")
+        return "Enter the HTTPS origin and bearer token for your licensed IMDb gateway.";
       break;
     case "metadata":
       if (!originOnly || !key) return "Enter the TMDB API origin and API read access token.";

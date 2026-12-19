@@ -117,6 +117,18 @@ test("profiles separate authentication, shared libraries, permissions and admini
   await call(admin, "admin/settings", { mode: "lock", name: "decoder", value: null }, 200, "PUT");
   assert.equal((await call(bob.cookie, "sync/snapshot")).locks.decoder, "SOFTWARE");
   await call(bob.cookie, "admin/profiles", undefined, 403);
+  await call(bob.cookie, "connections/plex/link", {}, 403);
+  await call(bob.cookie, "connections/plex/servers", { ticket: "ineligible" }, 403);
+  await call(
+    bob.cookie,
+    "connections",
+    {
+      label: "Denied",
+      kind: "jellyfin",
+      endpoint: { url: "https://media.invalid", username: "test", password: "unused" },
+    },
+    403,
+  );
   const secret = token();
   const config = {
     kind: "m3u",
@@ -191,6 +203,29 @@ test("profiles separate authentication, shared libraries, permissions and admini
       const server = createServer((req, res) => {
         if (portalFixture(req, res, true)) return;
         if (
+          req.method === "POST" &&
+          ["/Users/AuthenticateByName", "/emby/Users/AuthenticateByName"].includes(req.url ?? "")
+        ) {
+          const header = String(
+            req.headers[req.url?.startsWith("/emby") ? "x-emby-authorization" : "authorization"],
+          );
+          let body = "";
+          req
+            .setEncoding("utf8")
+            .on("data", (chunk) => {
+              body += chunk;
+            })
+            .on("end", () => {
+              if (
+                !header.includes('DeviceId="') ||
+                body !== JSON.stringify({ Username: "test-user", Pw: "fixture-password" })
+              )
+                return res.writeHead(401).end();
+              res.end(JSON.stringify({ User: { Id: "viewer" }, AccessToken: secret }));
+            });
+          return;
+        }
+        if (
           req.url === "/dav/" &&
           req.method === "PROPFIND" &&
           req.headers.depth === "1" &&
@@ -236,7 +271,11 @@ test("profiles separate authentication, shared libraries, permissions and admini
           res.end(
             JSON.stringify({ movie_results: [{ id: 14, overview: "A film" }], tv_results: [] }),
           );
-        else if (req.url?.startsWith("/Items?") && req.headers["x-emby-token"] === secret)
+        else if (
+          req.url?.startsWith("/Items?") &&
+          (req.headers["x-emby-token"] === secret ||
+            req.headers.authorization?.endsWith('Token="' + secret + '"'))
+        )
           res.end(
             JSON.stringify({
               Items: [
@@ -318,6 +357,33 @@ test("profiles separate authentication, shared libraries, permissions and admini
               { label: "Invalid", kind, endpoint, lan: true },
               400,
             );
+        },
+      );
+      await t.test(
+        "media server sign-in uses a POST once and keeps only token, ID and device",
+        async () => {
+          for (const kind of ["jellyfin", "emby"]) {
+            const endpoint = { url: root, username: "test-user", password: "fixture-password" };
+            const body = { kind, endpoint, lan: true, label: kind, hours: 0 };
+            await call(
+              admin,
+              "admin/connections",
+              { ...body, endpoint: { ...endpoint, password: "incorrect" } },
+              400,
+            );
+            const saved = await call(admin, "admin/connections", body);
+            const path = "admin/connections/" + saved.id;
+            const data = await call(admin, path + "/reveal", { password: credentials.password });
+            assert.deepEqual(data, {
+              url: root,
+              username: "viewer",
+              key: secret,
+              device: data.device,
+            });
+            assert.match(data.device, /^[a-f0-9]{32}$/);
+            await call(admin, path + "/test", {});
+            await call(admin, path + "?revision=1", undefined, 200, "DELETE");
+          }
         },
       );
       const jelly = await call(admin, "admin/connections", {

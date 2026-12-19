@@ -92,6 +92,7 @@ internal fun unifiedView(design: Design, state: Screen.Unified, model: LibraryMo
             note(label(R.string.metadata_help))
             val fields = linkedMapOf("tmdb" to R.string.metadata_tmdb, "tvdb" to R.string.metadata_tvdb,
                 "pin" to R.string.metadata_pin, "fanart" to R.string.metadata_fanart,
+                "omdb" to R.string.metadata_omdb,
                 "language" to R.string.metadata_language, "imdbOrigin" to R.string.metadata_origin,
                 "imdb" to R.string.metadata_imdb).mapValues { (key, id) ->
                 if (key == "imdbOrigin") note(label(R.string.metadata_imdb_hint))

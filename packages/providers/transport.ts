@@ -11,6 +11,8 @@ export type Endpoint = {
   password?: string;
   guide?: string;
   mac?: string;
+  pin?: string;
+  device?: string;
 };
 export type Provider = { kind: string; lan: boolean; endpoint: Endpoint };
 export function permittedAddress(address: string, local: boolean) {
@@ -36,18 +38,63 @@ export function authorization(url: URL, provider: Provider): Record<string, stri
       Authorization: "Basic " + Buffer.from(username + ":" + (password ?? "")).toString("base64"),
     };
   if (!key || provider.kind === "stalker") return {};
-  if (provider.kind === "plex") return { "X-Plex-Token": key };
-  if (["jellyfin", "emby"].includes(provider.kind)) return { "X-Emby-Token": key };
+  if (provider.kind === "fanart") return { "api-key": key };
+  if (provider.kind === "omdb" || provider.kind === "tvdb") return {};
+  if (provider.kind === "plex")
+    return {
+      "X-Plex-Token": key,
+      ...(provider.endpoint.device ? { "X-Plex-Client-Identifier": provider.endpoint.device } : {}),
+    };
+  if (provider.kind === "jellyfin" && provider.endpoint.device)
+    return {
+      Authorization: mediaHeader("jellyfin", provider.endpoint.device) + ', Token="' + key + '"',
+    };
+  if (["jellyfin", "emby"].includes(provider.kind))
+    return {
+      "X-Emby-Token": key,
+      ...(provider.endpoint.device
+        ? { "X-Emby-Authorization": mediaHeader(provider.kind, provider.endpoint.device) }
+        : {}),
+    };
   if (provider.kind === "m3u" || provider.kind === "xtream") return {};
   return { Authorization: "Bearer " + key };
 }
+export function mediaHeader(kind: string, device: string) {
+  return (
+    (kind === "emby" ? "Emby" : "MediaBrowser") +
+    ' Client="Nuvora", Device="Nuvora Server", DeviceId="' +
+    device +
+    '", Version="1.0"'
+  );
+}
+type ApiOptions = { headers?: Record<string, string>; body?: string; signal?: AbortSignal };
+export type ProviderJson = (
+  provider: Provider,
+  path: string,
+  options?: ApiOptions,
+) => Promise<unknown>;
+export const providerJson: ProviderJson = async (provider, path, options = {}) => {
+  const url = new URL(path, provider.endpoint.url);
+  if (url.origin !== new URL(provider.endpoint.url).origin) throw Error("Provider origin mismatch");
+  const input = await upstream(
+    provider,
+    url.href,
+    undefined,
+    options.signal ?? AbortSignal.timeout(12000),
+    options.body === undefined ? "GET" : "POST",
+    undefined,
+    options,
+  );
+  return JSON.parse((await bounded(input, 8 * 1024 * 1024)).toString());
+};
 export async function upstream(
   provider: Provider,
   value: string,
   range?: string,
   signal?: AbortSignal,
-  method: "GET" | "PROPFIND" = "GET",
+  method: "GET" | "PROPFIND" | "POST" = "GET",
   portal?: { mac: string; token?: string },
+  api?: ApiOptions,
 ): Promise<IncomingMessage> {
   const { url, local } = providerAddress(value, provider);
   const host = url.hostname.replace(/^\[|\]$/g, "");
@@ -83,13 +130,26 @@ export async function upstream(
         lookup: (_name, _opts, cb) => cb(null, first.address, first.family),
         headers: {
           ...headers,
+          ...(api
+            ? {
+                Accept: "application/json",
+                ...api.headers,
+                ...(api.body !== undefined
+                  ? { "Content-Length": Buffer.byteLength(api.body) }
+                  : {}),
+              }
+            : {}),
           ...(method === "PROPFIND" ? { Depth: "1" } : {}),
           "Accept-Encoding": "identity",
           "User-Agent": "Nuvora/1",
         },
       },
       (res) => {
-        if (!(method === "PROPFIND" ? [207] : [200, 206]).includes(res.statusCode ?? 0)) {
+        if (
+          !(method === "PROPFIND" ? [207] : method === "POST" ? [200, 201] : [200, 206]).includes(
+            res.statusCode ?? 0,
+          )
+        ) {
           res.destroy();
           reject(Error("Provider rejected request"));
           return;
@@ -99,7 +159,7 @@ export async function upstream(
     );
     req.setTimeout(20000, () => req.destroy(Error("Provider timed out")));
     req.on("error", reject);
-    req.end();
+    req.end(api?.body);
   });
 }
 export async function bounded(source: AsyncIterable<Uint8Array>, limit = 4194304) {

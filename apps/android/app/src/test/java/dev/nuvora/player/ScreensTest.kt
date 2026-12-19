@@ -286,6 +286,56 @@ class ScreensTest {
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneManagedProviders() = checkManagedProviders("phone")
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvManagedProviders() = checkManagedProviders("tv")
+
+    private fun checkManagedProviders(name: String) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val design = Design(activity)
+            val editor = ManagedEditor(activity, design, model, { it.show() }) {}
+            val main = shadowOf(Looper.getMainLooper())
+            fun latest(): android.app.AlertDialog {
+                main.idle()
+                return ShadowAlertDialog.getLatestAlertDialog()
+            }
+            fun choose(label: String) {
+                val list = latest().listView
+                val index = (0 until list.count).first { list.adapter.getItem(it) == label }
+                list.performItemClick(list.adapter.getView(index, null, list), index, list.adapter.getItemId(index))
+            }
+            fun fields(): Map<String,EditText> {
+                val root = latest().window!!.decorView as ViewGroup
+                return root.descendants.filterIsInstance<TextView>().filter { it.labelFor > 0 }
+                    .associate { it.text.toString() to root.findViewById<EditText>(it.labelFor) }
+            }
+            editor.choose(false)
+            choose("Media servers and folders")
+            choose("Jellyfin")
+            choose("Username and password")
+            val panel = latest().window!!.decorView as ViewGroup
+            val inputs = fields()
+            assertTrue(inputs.containsKey("Username"))
+            assertTrue(inputs.getValue("Password").transformationMethod is android.text.method.PasswordTransformationMethod)
+            assertFalse(inputs.containsKey("Jellyfin access token"))
+            capture(panel, "managed-login-$name")
+            latest().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            assertNotNull(inputs.getValue("Jellyfin server URL").error)
+            assertTrue(latest().isShowing)
+            latest().dismiss()
+            editor.choose(true)
+            choose("TheTVDB")
+            assertEquals(setOf("Connection name","TheTVDB v4 API key","Subscriber PIN (optional)"), fields().keys)
+            latest().dismiss()
+            editor.choose(false)
+            choose("Debrid downloads")
+            choose("TorBox")
+            assertTrue(fields().containsKey("TorBox API key"))
+            latest().dismiss()
+        }
+    }
+
     @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneRecordings() = checkRecordings("phone")
     @Test @Config(qualifiers="w1024dp-h768dp-land") fun tabletRecordings() = checkRecordings("tablet")
     @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvRecordings() = checkRecordings("tv")

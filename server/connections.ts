@@ -3,21 +3,31 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
   type Connection,
+  cloudFiles,
   connection,
   endpoint,
   endpointProblem,
   isIndexed,
+  isMetadata,
   proxyOnly,
 } from "../core/connections.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { xmltv } from "../packages/iptv/xmltv.ts";
+import { cloud } from "../packages/providers/cloud.ts";
 import { feed, feedUrl, libraryFeed, testFeed } from "../packages/providers/feeds.ts";
+import { mediaLogin } from "../packages/providers/media-login.ts";
+import { testMetadata } from "../packages/providers/metadata.ts";
 import { portalSession } from "../packages/providers/stalker.ts";
-import { providerAddress } from "../packages/providers/transport.ts";
+import {
+  type ProviderJson,
+  providerAddress,
+  providerJson,
+} from "../packages/providers/transport.ts";
 import { Failure } from "./failure.ts";
 import { publishGuide } from "./guide.ts";
 import { ingest } from "./library.ts";
 import { change } from "./playlists.ts";
+import { plexEndpoint, registerPlex } from "./plex.ts";
 import { type Auth, audit } from "./profiles.ts";
 import { matches, token, type vault } from "./security.ts";
 
@@ -44,7 +54,13 @@ async function load(q: Query, id: number, open: Vault["open"]) {
   return { ...row, endpoint: decrypt(row.secret, open) };
 }
 
-export async function refreshConnection(db: Database, box: Vault, id: number, force = true) {
+export async function refreshConnection(
+  db: Database,
+  box: Vault,
+  id: number,
+  force = true,
+  request: ProviderJson = providerJson,
+) {
   const [claim] = await db.query<{ revision: number; playlist: boolean; guide: boolean }>(
     `UPDATE connections SET lease=now()+interval '30 minutes',last_error=null
  WHERE id=$1 AND (lease IS NULL OR lease<now() OR ($2 AND last_error IS NOT NULL)) RETURNING revision,
@@ -58,6 +74,7 @@ export async function refreshConnection(db: Database, box: Vault, id: number, fo
     const url = feedUrl(service, true);
     if (!service.profiles.length) throw new Failure(409, "Assign a profile first");
     let channels: Buffer[] | undefined;
+    let files: import("../core/media.ts").Source[] | undefined;
     for (const owner of service.profiles) {
       const row = async () =>
         (
@@ -75,10 +92,12 @@ export async function refreshConnection(db: Database, box: Vault, id: number, fo
             const session = await portalSession(service, AbortSignal.timeout(60000));
             channels = await session.playlist(service.identity);
           }
+          if (cloudFiles(service.kind) && !files)
+            files = await cloud(service, request, AbortSignal.timeout(600000)).list();
           await ingest(
             db,
             owner,
-            channels ? Readable.from(channels) : libraryFeed(service),
+            files ? { files } : channels ? Readable.from(channels) : libraryFeed(service),
             box.seal,
             upload,
             !!channels,
@@ -128,6 +147,7 @@ export function registerConnections(
   auth: Auth,
   scoped: Auth,
   box: Vault,
+  request: ProviderJson,
 ) {
   app.get("/api/admin/connections", async (req) => {
     await auth(req, true);
@@ -137,13 +157,14 @@ export function registerConnections(
     const user = await scoped(req);
     return {
       items: await db.query(
-        "SELECT c.id,c.label,c.kind,c.mode,c.revision,c.owner IS NOT NULL AS personal,x.enabled,c.last_error AS error FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id",
+        'SELECT c.id,c.label,c.kind,c.mode,c.revision,c.owner IS NOT NULL AS personal,c.hours,c.guide_hours AS "guideHours",c.capacity,x.enabled,c.last_error AS error FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id',
         [user.id],
       ),
     };
   });
   for (const admin of [true, false]) {
     const base = admin ? "/api/admin/connections" : "/api/connections";
+    registerPlex(app, base, admin ? auth : scoped, admin, box, request);
     for (const edit of [false, true])
       app.route({
         method: edit ? "PUT" : "POST",
@@ -151,7 +172,9 @@ export function registerConnections(
         bodyLimit: 32768,
         handler: async (req) => {
           const user = admin ? await auth(req, true) : await scoped(req);
-          const parsed = connection.safeParse(req.body);
+          const parsed = connection
+            .extend({ plexSelection: z.string().min(1).max(8192).optional() })
+            .safeParse(req.body);
           if (!parsed.success)
             throw new Failure(400, "Check the name, address and routing options");
           const v = parsed.data;
@@ -165,6 +188,45 @@ export function registerConnections(
           if (v.mode !== "full" && !v.expose)
             throw new Failure(400, "Approve direct credential exposure first");
           const id = edit ? idOf(req.params) : null;
+          if (v.plexSelection) {
+            if (v.kind !== "plex" || v.endpoint)
+              throw new Failure(400, "Choose one Plex sign-in method");
+            v.endpoint = plexEndpoint(box, v.plexSelection, req, admin, user.id);
+          }
+          if ((v.kind === "jellyfin" || v.kind === "emby") && v.endpoint) {
+            const input = v.endpoint;
+            const issue = endpointProblem(v.kind, input, v.mode);
+            if (issue) throw new Failure(400, issue);
+            if (input.key)
+              v.endpoint = { url: input.url, username: input.username, key: input.key };
+            else {
+              if (
+                id &&
+                !(
+                  await db.query(
+                    "SELECT id FROM connections WHERE id=$1 AND kind=$2 AND revision=$3 AND ($4 OR owner=$5)",
+                    [id, v.kind, v.revision, admin, user.id],
+                  )
+                ).length
+              )
+                throw unavailable();
+              try {
+                providerAddress(input.url, { ...v, endpoint: input });
+                v.endpoint = await mediaLogin(request, {
+                  kind: v.kind,
+                  lan: v.lan,
+                  endpoint: input,
+                });
+              } catch {
+                throw new Failure(
+                  400,
+                  "Could not sign in. Check the server address, username, password and network access.",
+                );
+              }
+              const fresh = admin ? await auth(req, true) : await scoped(req);
+              if (fresh.id !== user.id || (!admin && !fresh.canImport)) throw unavailable();
+            }
+          }
           return db.transaction(async (q) => {
             const [old] = id
               ? await q<Stored>(
@@ -194,7 +256,7 @@ export function registerConnections(
               v.mode,
               v.mode !== "full" && v.expose,
               v.lan,
-              v.kind === "stalker" ? 1 : v.kind === "metadata" ? null : v.capacity,
+              v.kind === "stalker" ? 1 : isMetadata(v.kind) ? null : v.capacity,
               owner,
               isIndexed(v.kind) ? v.hours : 0,
               data.guide || v.kind === "xtream" ? v.guideHours : 0,
@@ -243,6 +305,8 @@ export function registerConnections(
       try {
         const signal = AbortSignal.timeout(20000);
         if (service.kind === "stalker") await portalSession(service, signal);
+        else if (cloudFiles(service.kind)) await cloud(service, request, signal).test();
+        else if (isMetadata(service.kind)) await testMetadata(service, request, signal);
         else await testFeed(service, signal);
         return { reachable: true };
       } catch {
@@ -300,7 +364,7 @@ export function registerConnections(
   );
   app.post("/api/admin/connections/:id/refresh", async (req) => {
     await auth(req, true);
-    return refreshConnection(db, box, idOf(req.params));
+    return refreshConnection(db, box, idOf(req.params), true, request);
   });
   for (const admin of [true, false]) {
     app.delete((admin ? "/api/admin/connections/" : "/api/connections/") + ":id", async (req) => {
@@ -325,11 +389,12 @@ export function registerConnections(
   async function schedule() {
     const rows = await db.query<{
       id: number;
-    }>(`SELECT id FROM connections WHERE kind IN ('m3u','xtream','stalker','jellyfin','emby','plex','webdav','debrid')
+    }>(`SELECT id FROM connections WHERE kind IN ('m3u','xtream','stalker','jellyfin','emby','plex','webdav','debrid','alldebrid','premiumize','torbox')
  AND EXISTS(SELECT 1 FROM profile_connections WHERE connection=connections.id)
  AND (lease IS NULL OR lease<now()) AND ((hours>0 AND (refreshed IS NULL OR refreshed+hours*interval '1 hour'<=now()))
  OR (guide_hours>0 AND (guided IS NULL OR guided+guide_hours*interval '1 hour'<=now()))) ORDER BY id`);
-    for (const row of rows) await refreshConnection(db, box, row.id, false).catch(() => {});
+    for (const row of rows)
+      await refreshConnection(db, box, row.id, false, request).catch(() => {});
   }
   const timer = setInterval(() => schedule().catch(() => {}), 60000);
   timer.unref();

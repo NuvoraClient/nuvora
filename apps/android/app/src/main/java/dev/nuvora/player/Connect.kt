@@ -142,7 +142,12 @@ private fun request(
             instanceFollowRedirects = false
             connectTimeout = 8000
             // The final atomic publish can take longer than the upload on large libraries.
-            readTimeout = if (payload?.has("upload") == true) 120_000 else 12_000
+            readTimeout = when {
+                payload?.has("upload") == true -> 120_000
+                path.startsWith("media/") && path.endsWith("/playback") -> 35_000
+                path.startsWith("connections") && method != "GET" -> 25_000
+                else -> 12_000
+            }
             useCaches = false
             requestMethod = method
             setRequestProperty("User-Agent", "Nuvora Android/0.1")
@@ -408,15 +413,12 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
 
     internal fun enrich(film:Film):Film {
         if(!film.id.matches(Regex("tt[0-9]{7,10}")))return film
-        val data=call("metadata/"+film.id).optJSONObject(film.type) ?: return film
-        fun image(field:String,previous:String):String {
-            if(data.isNull(field))return previous
-            return Cinemeta.art("https://image.tmdb.org/t/p/w780"+data.getString(field)).ifBlank { previous }
-        }
-        return film.copy(tmdb=data.getInt("id"),poster=image("poster_path",film.poster),
-            background=image("backdrop_path",film.background),
-            description=if(data.isNull("overview"))film.description else data.getString("overview").ifBlank { film.description })
+        val data=call("metadata/"+film.id+"?type="+film.type).optJSONObject(film.type) ?: return film
+        return film.withManagedDetails(data)
     }
+
+    internal fun linkPlex(ticket: String?) = if (ticket == null) call("connections/plex/link", "POST")
+        else call("connections/plex/servers", "POST", JSONObject().put("ticket",ticket))
 
     internal fun services()=call("connections").getJSONArray("items").objectsList()
     internal fun service(id:Int?,operation:String,body:JSONObject?=null) {

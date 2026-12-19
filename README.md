@@ -8,6 +8,10 @@ Nuvora is a cross-platform media application in early development. Read the [spe
 
 See [Family setup](docs/family.md) for user grants, PINs, server connections, proxy coverage and the searchable Android settings page. Use **Dashboard → Profiles** for support and **Dashboard → Connections** to assign a provider. On Android use **Settings → Profiles** to switch, **Settings → Live TV → Playlists** for imports and **Settings → Sources → Server connections** for managed services.
 
+For Jellyfin or Emby, enter the server address, username and password. Nuvora saves an encrypted access token and discards the password after sign-in. Plex uses a link code and server picker. Existing tokens are available under **Advanced**. For [managed downloads](docs/providers.md#managed-downloads) choose Real-Debrid, AllDebrid, Premiumize, TorBox or a custom feed.
+
+On connected Android devices, **Settings → Metadata → Server metadata** controls assigned TMDB, TheTVDB, licensed IMDb gateway, OMDb and Fanart.tv services. Open **Metadata providers** for [device lookups](docs/providers.md#android-video-metadata), including in Offline mode.
+
 ## Local development
 
 Use Node.js 24.12 or newer within 24.x and npm. Run `npm ci`, then `npm run check` for Biome, strict type checking, builds and tests. Run `npm run bench` to stream 2.6 million synthetic M3U entries through the parser. Use `npm run bench:xtream -- --small` with the [Android toolchain](docs/platforms.md) to exercise both Android modes. See the [full catalog benchmark](docs/performance.md#android-xtream-catalogs) for PostgreSQL setup and dataset sizes.

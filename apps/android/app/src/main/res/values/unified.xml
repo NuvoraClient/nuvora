@@ -34,6 +34,10 @@
     <string name="metadata_tvdb">TheTVDB API key</string>
     <string name="metadata_pin">TheTVDB subscriber PIN (optional)</string>
     <string name="metadata_fanart">Fanart.tv API key</string>
+    <string name="managed_number">%1$d</string>
+    <string name="managed_saving">Saving…</string>
+    <string name="managed_save_failed">Could not save. Check the address, sign-in details and permissions.</string>
+    <string name="metadata_omdb">OMDb API key</string>
     <string name="metadata_imdb">IMDb gateway bearer token</string>
     <string name="metadata_origin">IMDb gateway HTTPS origin</string>
     <string name="metadata_language">Language and region (en-US)</string>

@@ -826,6 +826,16 @@ Managed Stalker Portal connections use a server-authorized MAC registration, Ful
 
 Node 24 passed npm run check with 83 tests. Synthetic provider checks covered registration verification, denied and expired profiles, incomplete catalogs, guide matching, fresh relay links, capacity, revocation and encrypted backup recovery. Chrome exercised the provider forms, switching, save, credential replacement and password-confirmed reveal at desktop and phone widths. A real operator account, large catalogs, a physical phone browser, SHIELD playback and deployment remain unverified.
 
+## 2026-12-20 · Managed sign-in, downloads and metadata
+
+Dashboard and Android Server connections offer Jellyfin and Emby password exchange, Plex link approval with an HTTPS server picker, and manual tokens under Advanced. Jellyfin and Emby retain encrypted provider sessions without the original password. Plex server selections are encrypted and scoped to the requesting session. Existing routing approvals and profile access checks still apply.
+
+AllDebrid, Premiumize and TorBox index existing videos and recheck file identity before resolving a fresh playback URL. TheTVDB, licensed IMDb gateways, OMDb and Fanart.tv supplement TMDB and Cinemeta title details. Android has provider-specific settings, separate server and device metadata choices, a two-column form on wide screens and device-local OMDb movie and episode lookups.
+
+Node 24 passed all 89 tests with npm run check. Chrome passed the Dashboard workflow. The Android debug APK built, lint reported five existing dependency and target warnings and no errors, and 327 JVM tests passed with 16 conditional skips. All six HTTPS fixture contracts passed separately, including managed sign-in, sharing and disabling metadata across two Android sessions. Reviewed phone and TV form screenshots under Robolectric. Synthetic tests covered rejected passwords, scoped Plex approvals, changed cloud files, relay and direct playback links, encrypted backup restoration and partial metadata failures.
+
+Live provider credentials, large production cloud libraries, real service quotas, physical Android devices and deployment remain unverified. Real-Debrid and custom feed links still depend on refresh. See [managed connections](docs/family.md#managed-connections) and [managed downloads](docs/providers.md#managed-downloads).
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Finish the family integration and coverage checks above before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.

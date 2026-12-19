@@ -1,6 +1,6 @@
 import { LockKeyhole, LockKeyholeOpen } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Connection } from "../../core/connections.ts";
+import { type Connection, isMetadata } from "../../core/connections.ts";
 import type { Account } from "../../core/media.ts";
 
 import { api, message } from "../../packages/api/client.ts";
@@ -85,7 +85,7 @@ export function Family({ services }: { services: boolean }) {
               </span>
             }
             access={names(profiles.filter((p) => c.profiles.includes(p.id)).map((p) => p.name))}
-            status={c.kind === "metadata" ? "Server only" : routes[c.mode]}
+            status={isMetadata(c.kind) ? "Server only" : routes[c.mode]}
             onClick={() => start(c.id)}
           />
         ))

@@ -17,8 +17,10 @@ import {
   debridOrigin,
   isPlaylist,
   type ProviderKind,
+  presetOrigin,
   tmdbOrigin,
 } from "../../core/connections.ts";
+import { PlexSignIn } from "./plex-sign-in.tsx";
 
 export const providers = {
   m3u: "M3U playlist",
@@ -29,14 +31,22 @@ export const providers = {
   plex: "Plex",
   webdav: "WebDAV",
   addon: "Streaming addon",
-  debrid: "Debrid downloads",
+  debrid: "Real-Debrid or custom feed",
+  alldebrid: "AllDebrid",
+  premiumize: "Premiumize",
+  torbox: "TorBox",
+  tvdb: "TheTVDB",
+  imdb: "IMDb gateway",
+  omdb: "OMDb",
+  fanart: "Fanart.tv",
   metadata: "TMDB",
 } satisfies Record<ProviderKind, string>;
 export const providerGroups = {
   "Live TV": ["m3u", "xtream", "stalker"],
   "Media servers and folders": ["jellyfin", "emby", "plex", "webdav"],
-  "Streaming and cloud": ["addon", "debrid"],
-  "Movie and series details": ["metadata"],
+  Streaming: ["addon"],
+  "Debrid downloads": ["debrid", "alldebrid", "premiumize", "torbox"],
+  "Movie and series details": ["metadata", "tvdb", "imdb", "omdb", "fanart"],
 } satisfies Record<string, ProviderKind[]>;
 
 const icons = {
@@ -49,6 +59,13 @@ const icons = {
   webdav: FolderOpen,
   addon: Plug,
   debrid: CloudDownload,
+  premiumize: CloudDownload,
+  torbox: CloudDownload,
+  alldebrid: CloudDownload,
+  tvdb: Clapperboard,
+  imdb: Clapperboard,
+  fanart: Clapperboard,
+  omdb: Clapperboard,
   metadata: Clapperboard,
 };
 export function ProviderIcon({ kind }: { kind: ProviderKind }) {
@@ -63,9 +80,16 @@ const instructions = {
   stalker:
     "Live TV only. Use a MAC address your provider has registered for Nuvora Server. The portal URL must end in /portal.php or /server/load.php.",
   jellyfin:
-    "Use the user ID from the Jellyfin user page and an access token for this server. Nuvora indexes movies and episodes.",
-  emby: "Use the ID of the Emby user whose library you want to share. Leave /emby off the server URL.",
-  plex: "Enter the address of your Plex Media Server and its X-Plex-Token.",
+    "Sign in with the Jellyfin user whose library you want to share. Nuvora saves the access token and discards the password.",
+  emby: "Sign in with an Emby server user. Leave /emby off the URL. Nuvora saves the access token and discards the password.",
+  plex: "Approve Nuvora in Plex, then choose a server address that Nuvora Server can reach.",
+  alldebrid: "Index videos from ready downloads in your AllDebrid cloud.",
+  premiumize: "Index videos from your Premiumize cloud, including subfolders.",
+  torbox: "Index available videos from your TorBox torrent, Usenet and web downloads.",
+  tvdb: "Look up movies and series by IMDb ID. Enter a subscriber PIN only if your v4 key requires one.",
+  imdb: "Connect your licensed IMDb GraphQL gateway for title, year and rating. Enter its HTTPS address without /graphql.",
+  omdb: "Use your OMDb key to add plot summaries, release years, posters and IMDb ratings.",
+  fanart: "Use a Fanart.tv project key for posters, backgrounds and logos.",
   webdav: "Choose the directory to scan. For guest access, leave both sign-in fields empty.",
   addon:
     "Paste the full configured URL ending in /manifest.json. Server-wide host rules live in Addon policy.",
@@ -103,7 +127,12 @@ const credentials = (optional = false): Field[] => [
   { name: "username", label: "Username", visible: true, optional, half: true },
   { name: "password", label: "Password", optional, half: true },
 ];
-function fields(kind: ProviderKind, mode: Connection["mode"], custom: boolean): Field[] {
+function fields(
+  kind: ProviderKind,
+  mode: Connection["mode"],
+  custom: boolean,
+  manual = true,
+): Field[] {
   switch (kind) {
     case "m3u":
       return [address("Playlist URL", "https://tv.example/list.m3u")];
@@ -114,14 +143,41 @@ function fields(kind: ProviderKind, mode: Connection["mode"], custom: boolean): 
         address("Portal URL", "https://tv.example/portal.php", true),
         { name: "mac", label: "Registered MAC address", example: "XX:XX:XX:XX:XX:XX" },
       ];
+    case "alldebrid":
+    case "premiumize":
+    case "torbox":
+    case "omdb":
+      return [secret(providers[kind] + " API key")];
+    case "tvdb":
+      return [
+        secret("TheTVDB v4 API key"),
+        { name: "pin", label: "Subscriber PIN", optional: true },
+      ];
+    case "imdb":
+      return [
+        address("IMDb gateway URL", "https://imdb.example", true),
+        secret("Gateway bearer token"),
+      ];
+    case "fanart":
+      return [secret("Fanart.tv project API key")];
     case "jellyfin":
     case "emby":
       return [
         address(providers[kind] + " server URL", "https://" + kind + ".example:8920", true),
-        { name: "username", label: providers[kind] + " media user ID", visible: true, half: true },
-        { ...secret(providers[kind] + " access token"), half: true },
+        ...(manual
+          ? [
+              {
+                name: "username" as const,
+                label: providers[kind] + " media user ID",
+                visible: true,
+                half: true,
+              },
+              { ...secret(providers[kind] + " access token"), half: true },
+            ]
+          : credentials()),
       ];
     case "plex":
+      if (!manual) return [];
       return [address("Plex server URL", "https://plex.example:32400", true), secret("Plex token")];
     case "webdav":
       return [
@@ -161,10 +217,28 @@ export function ProviderFields({
   mode: Connection["mode"];
   onGuide: (enabled: boolean) => void;
 }) {
-  const preset = kind === "debrid" ? debridOrigin : kind === "metadata" ? tmdbOrigin : undefined;
+  const [manual, setManual] = useState(false);
+  const preset =
+    kind === "debrid" ? debridOrigin : kind === "metadata" ? tmdbOrigin : presetOrigin(kind);
   return (
     <div className="family-grid">
-      <ProviderHelp kind={kind} />
+      {manual ? (
+        <p className="provider-help">
+          <ProviderIcon kind={kind} />
+          {kind === "plex"
+            ? "Enter your server address and X-Plex-Token."
+            : "Use the media user ID and the existing access token for this server."}
+        </p>
+      ) : (
+        <ProviderHelp kind={kind} />
+      )}
+      {["jellyfin", "emby", "plex"].includes(kind) && (
+        <label className="wide">
+          <input type="checkbox" checked={manual} onChange={(e) => setManual(e.target.checked)} />
+          Advanced · use an existing token
+        </label>
+      )}
+      {kind === "plex" && !manual && <PlexSignIn />}
       {kind === "debrid" && (
         <label className="wide">
           Downloads service
@@ -184,7 +258,7 @@ export function ProviderFields({
         </label>
       )}
       {preset && !custom && <input type="hidden" name="url" value={preset} />}
-      {fields(kind, mode, custom).map((f) => (
+      {fields(kind, mode, custom, manual).map((f) => (
         <ProviderInput key={f.label + custom} field={f} />
       ))}
       {isPlaylist(kind) && (
@@ -249,15 +323,17 @@ export function StoredCredentials({
   const labels = fields(kind, "full", custom);
   return (
     <dl className="provider-values">
-      {Object.entries(endpoint).map(([field, value]) => (
-        <div key={field}>
-          <dt>
-            {labels.find((f) => f.name === field)?.label ??
-              (field === "guide" ? "XMLTV guide URL" : field === "url" ? "Service URL" : field)}
-          </dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
+      {Object.entries(endpoint)
+        .filter(([field]) => field !== "device")
+        .map(([field, value]) => (
+          <div key={field}>
+            <dt>
+              {labels.find((f) => f.name === field)?.label ??
+                (field === "guide" ? "XMLTV guide URL" : field === "url" ? "Service URL" : field)}
+            </dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
     </dl>
   );
 }

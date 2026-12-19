@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added Jellyfin and Emby password sign-in, Plex approval and server selection, and advanced token setup to managed connections.
+- Added managed AllDebrid, Premiumize and TorBox downloads plus TheTVDB, licensed IMDb gateways, OMDb and Fanart.tv metadata.
+- Android now groups profile connections by provider, offers a server metadata shortcut and supports OMDb for local lookups.
+
 - Dashboard Connections now groups providers and shows their own address, credential, network and schedule controls. Connection tests use provider-specific resources.
 - Added server-managed Stalker Portal (MAG) live TV with registration checks, profile assignments, optional XMLTV and fresh playback links through Full proxy. Android device imports remain separate.
 

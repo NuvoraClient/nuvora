@@ -1,9 +1,12 @@
 import { useState } from "react";
 import {
   type Connection,
+  cloudFiles,
   endpointProblem,
   isIndexed,
+  isMetadata,
   isPlaylist,
+  presetOrigin,
   proxyOnly,
   routing,
 } from "../../core/connections.ts";
@@ -48,7 +51,8 @@ export function ConnectionEditor({
   const [secret, reveal] = useState<Connection["endpoint"]>();
   const [custom, setCustom] = useState(false);
   const [lan, setLan] = useState(service?.lan ?? false);
-  const preset = replace && !custom && (kind === "metadata" || kind === "debrid");
+  const preset =
+    !!presetOrigin(kind) || (replace && !custom && (kind === "metadata" || kind === "debrid"));
   const path = "admin/connections" + (service ? "/" + service.id : "");
   return (
     <>
@@ -61,16 +65,24 @@ export function ConnectionEditor({
               data = new FormData(form);
             run(async () => {
               const url = single(data, "url");
-              const endpoint = replace
-                ? {
-                    url,
-                    username: single(data, "username") || undefined,
-                    password: String(data.get("password") ?? "") || undefined,
-                    key: single(data, "key") || undefined,
-                    guide: single(data, "guide") || undefined,
-                    mac: single(data, "mac").toUpperCase() || undefined,
-                  }
-                : undefined;
+              const plexSelection = single(data, "plexSelection") || undefined;
+              if (replace && kind === "plex" && !url && !plexSelection) {
+                report("Sign in with Plex and choose a server, or use an existing token.");
+                form.closest("dialog")?.scrollTo(0, 0);
+                return;
+              }
+              const endpoint =
+                replace && !plexSelection
+                  ? {
+                      url,
+                      pin: single(data, "pin") || undefined,
+                      username: single(data, "username") || undefined,
+                      password: String(data.get("password") ?? "") || undefined,
+                      key: single(data, "key") || undefined,
+                      guide: single(data, "guide") || undefined,
+                      mac: single(data, "mac").toUpperCase() || undefined,
+                    }
+                  : undefined;
               if (endpoint) {
                 const problem = endpointProblem(kind, endpoint, mode);
                 if (problem) {
@@ -102,6 +114,7 @@ export function ConnectionEditor({
                 hours: Number(data.get("hours") ?? service?.hours ?? 0),
                 guideHours: Number(data.get("guideHours") ?? service?.guideHours ?? 0),
                 endpoint,
+                plexSelection,
                 profiles: assigned,
               });
               form.reset();
@@ -205,7 +218,7 @@ export function ConnectionEditor({
               <summary>
                 {proxyOnly(kind) ? "Network" : "Routing and network"}{" "}
                 <small>
-                  {kind === "metadata" ? "Server only" : routes[mode]}
+                  {isMetadata(kind) ? "Server only" : routes[mode]}
                   {kind === "stalker" ? " · 1 stream" : ""}
                   {lan && !preset ? " · LAN allowed" : ""}
                 </small>
@@ -213,8 +226,8 @@ export function ConnectionEditor({
               <div className="route-options">
                 {proxyOnly(kind) ? (
                   <p>
-                    {kind === "metadata"
-                      ? "TMDB requests go through Nuvora Server."
+                    {isMetadata(kind)
+                      ? "Metadata requests go through Nuvora Server."
                       : kind === "stalker"
                         ? "Full proxy only. One stream at a time across assigned profiles."
                         : "WebDAV uses Full proxy to keep folder credentials on the server."}
@@ -271,7 +284,7 @@ export function ConnectionEditor({
               </div>
             </details>
           )}
-          {kind !== "metadata" && (
+          {!isMetadata(kind) && (
             <details key={"limits-" + kind}>
               <summary>
                 {kind === "stalker"
@@ -286,7 +299,11 @@ export function ConnectionEditor({
               <div className="family-grid">
                 {indexed && (
                   <label>
-                    {playlist ? "Channel list" : kind === "debrid" ? "Downloads" : "Library"}{" "}
+                    {playlist
+                      ? "Channel list"
+                      : kind === "debrid" || cloudFiles(kind)
+                        ? "Downloads"
+                        : "Library"}{" "}
                     refresh (hours)
                     <input
                       name="hours"
@@ -353,7 +370,7 @@ export function ConnectionEditor({
         service && (
           <>
             <p>
-              {providers[service.kind]} · {kind === "metadata" ? "Server only" : routes[mode]}
+              {providers[service.kind]} · {isMetadata(kind) ? "Server only" : routes[mode]}
               {kind === "stalker" ? " · 1 stream" : ""}
               {service.lan ? " · LAN allowed" : ""}
             </p>

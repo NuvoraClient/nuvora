@@ -12,6 +12,10 @@ Migration 36 stores recording and timeshift permission on each profile grant. Ex
 
 Server-managed connections have independent identities, encrypted endpoint data, revisioned policy and profile assignments. A profile-only connection has an owner. The provider index is published independently for each assignment. A full relay URL is a process-local capability for one upstream resource tied to a live playback reservation. The server validates destination addresses, pins DNS resolution, rewrites manifest references and checks reservation validity during transfers. Regular requests cannot supply a relay destination. Restarting the process invalidates relay capabilities. No reverse client network tunnel or video transcoder is included.
 
+Managed media-server login takes place outside database transactions. The server rechecks access after password exchange and stores the provider session encrypted with the media key. Plex uses a short-lived encrypted link ticket and a separate server selection bound to the session, administrative scope and profile. A public provider origin or LAN permission is checked again by the transport at use time.
+
+AllDebrid, Premiumize and TorBox store encrypted file references in the managed index. A playback reservation precedes file revalidation and resolution. Failures release the slot. Media relays for these downloads use the resulting URL without provider API headers. Metadata providers run independently for the active profile and return a bounded set of display fields and approved image addresses.
+
 ## Runtime and boundaries
 
 Use strict TypeScript for Nuvora Core, Nuvora Server and the React browser surfaces. A shared type system keeps parsing, validation and API changes testable together. The server handles metadata and control traffic. It never needs to decode video. This makes [Node 24 LTS](https://nodejs.org/en/about/previous-releases) and [Fastify](https://fastify.dev/docs/latest/Reference/LTS/) practical on the available toolchain. Benchmark parsing and database throughput before introducing Rust or a native bridge. Keep unbounded work off the UI thread.

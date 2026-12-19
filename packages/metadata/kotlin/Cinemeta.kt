@@ -19,7 +19,7 @@ internal data class Installment(val id:String,val season:Int,val number:Int,val 
 internal object Cinemeta {
     const val origin="https://v3-cinemeta.strem.io"
     private val imdb=Regex("tt[0-9]{7,10}")
-    private val hosts=setOf("images.metahub.space","episodes.metahub.space","image.tmdb.org")
+    private val hosts=setOf("images.metahub.space","episodes.metahub.space","image.tmdb.org","artworks.thetvdb.com","assets.fanart.tv","m.media-amazon.com")
     fun art(value:String) = runCatching {
         val uri=URI(value)
         require(value.length<=2048 && uri.scheme=="https" && uri.rawAuthority in hosts && uri.fragment==null)

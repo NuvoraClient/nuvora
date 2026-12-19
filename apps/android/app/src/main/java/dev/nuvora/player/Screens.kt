@@ -177,49 +177,26 @@ internal class Screens(
             .setNegativeButton(android.R.string.cancel, null).present()
     }
 
-    private fun connections(design:Design,member:Member) {
-        val waiting=AlertDialog.Builder(context).setTitle("Server connections").setMessage("Checking assignments…").setNegativeButton("Cancel",null).present()
-        val kinds=listOf("m3u","xtream","jellyfin","emby","plex","webdav","addon","debrid","metadata")
-        fun form(kind:String,previous:org.json.JSONObject?=null)=with(design){
-            val column=column().apply { setPadding(dp(18),0,dp(18),dp(10)) }
-            fun field(title:String,secret:Boolean=false)=input(R.string.server,if(secret)SECRET else URL_TYPE,8192).apply {
-                hint=title;column.stack(this)
-            }
-            val name=field("Name").apply {setText(previous?.optString("label").orEmpty())}
-            val address=field("Service or playlist URL",true)
-            val username=field("Username or media user ID")
-            val password=field("Password",true)
-            val key=field("API key or token",true)
-            val guide=field("XMLTV URL",true)
-            column.stack(text("Saved for this profile on Nuvora Server. The administrator can view these credentials."))
-            val panel=AlertDialog.Builder(context).setTitle(kind.uppercase()+" · Full proxy").setView(scroll(column)).setPositiveButton("Save",null).setNegativeButton("Cancel",null).present()
-            panel.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-            panel.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { button->
-                val endpoint=org.json.JSONObject().put("url",address.text.toString().trim())
-                for((id,value) in mapOf("username" to username,"password" to password,"key" to key,"guide" to guide))
-                    if(value.text.isNotBlank())endpoint.put(id,value.text.toString())
-                val data=org.json.JSONObject().put("label",name.text.toString()).put("kind",kind).put("endpoint",endpoint).put("revision",previous?.getInt("revision"))
-                button.isEnabled=false
-                model.services(previous?.getInt("id"),"save",data){result->
-                    if(panel.isShowing){
-                        button.isEnabled=true
-                        if(result==null)address.error="Check the URL, access and connection"
-                        else connections(design,member)
-                    }
-                }
-            }
-        }
-        model.services(null,null,null){rows->
+    private fun connections(design:Design,member:Member,metadataOnly:Boolean=false) {
+        val title = if(metadataOnly)"Server metadata" else "Server connections"
+        val waiting=AlertDialog.Builder(context).setTitle(title).setMessage("Checking assignments…").setNegativeButton("Cancel",null).present()
+        val editor = ManagedEditor(context,design,model,{ it.present() }) { connections(design,member,metadataOnly) }
+        model.services(null,null,null){all->
             if(!waiting.isShowing)return@services
-            if(rows==null){waiting.setMessage("Could not load connections");return@services}
+            if(all==null){waiting.setMessage("Could not load connections");return@services}
+            val rows=if(!metadataOnly) all else all.filter { row ->
+                managedProviders.any { it.metadata && it.kind == row.getString("kind") }
+            }
             val options=rows.map { row->
                 val route=when(row.getString("mode")){"full"->"Full proxy";"api"->"API proxy";else->"Direct"}
-                row.getString("label")+" · "+route+if(!row.optBoolean("enabled"))" · Off" else if(!row.isNull("error"))" · Refresh failed" else ""
-            } + if(member.canImport)listOf("Add profile connection") else emptyList()
+                val provider=managedProviders.find { it.kind==row.getString("kind") }
+                val detail=if(provider?.metadata==true)"Server only" else route
+                row.getString("label")+" · "+(provider?.label ?: row.getString("kind"))+" · "+detail+if(!row.optBoolean("enabled"))" · Off" else if(!row.isNull("error"))" · Refresh failed" else ""
+            } + if(member.canImport)listOf(if(metadataOnly)"Add metadata provider" else "Add profile connection") else emptyList()
             if(options.isEmpty()){waiting.setMessage("No assigned connections");return@services}
-            AlertDialog.Builder(context).setTitle("Server connections").setItems(options.toTypedArray()){_,index->
+            AlertDialog.Builder(context).setTitle(title).setItems(options.toTypedArray()){_,index->
                 if(index==rows.size){
-                    AlertDialog.Builder(context).setTitle("Provider").setItems(kinds.toTypedArray()){_,i->form(kinds[i])}.present()
+                    editor.choose(metadataOnly)
                 }else{
                     val row=rows[index]
                     val actions=buildList {
@@ -233,13 +210,13 @@ internal class Screens(
                         if(actions[i]=="Browse directly")model.browseDirect(row)
                         else if(actions[i]=="Remove connection") {
                             AlertDialog.Builder(context).setMessage("Remove this connection and its indexed titles?")
-                                .setPositiveButton("Remove"){_,_->model.services(row.getInt("id"),"remove",row){connections(design,member)}}
+                                .setPositiveButton("Remove"){_,_->model.services(row.getInt("id"),"remove",row){connections(design,member,metadataOnly)}}
                                 .setNegativeButton("Cancel",null).present()
-                        } else if(actions[i]=="Replace credentials")form(row.getString("kind"),row)
+                        } else if(actions[i]=="Replace credentials")editor.replace(row)
                         else{
                             val busy=AlertDialog.Builder(context).setMessage("Contacting server…").setNegativeButton("Close",null).present()
                             model.services(row.getInt("id"),if(i==0)"test" else "enabled",org.json.JSONObject().put("enabled",!row.optBoolean("enabled"))){result->
-                                if(busy.isShowing)if(result==null)busy.setMessage("Connection unavailable") else if(i==0)busy.setMessage("Endpoint reachable")else connections(design,member)
+                                if(busy.isShowing)if(result==null)busy.setMessage("Connection unavailable") else if(i==0)busy.setMessage("Endpoint reachable")else connections(design,member,metadataOnly)
                             }
                         }
                     }.present()
@@ -820,6 +797,7 @@ internal class Screens(
                     val editor=CustomizationEditor(design,model,state){ it.present() }
                     when (choice) {
                         SERVICES -> connections(design,member)
+                        MANAGED_METADATA -> connections(design,member,true)
                         SWITCH_PROFILE -> model.switchProfiles()
                         EDIT_PROFILE -> profileForm(design,member.profileName)
                         R.string.custom_style -> editor.appearance()

@@ -2,12 +2,13 @@ import { createCipheriv, createDecipheriv, pbkdf2, randomBytes } from "node:cryp
 import { promisify } from "node:util";
 import { z } from "zod";
 import { validOrigin } from "../core/addons.ts";
-import { connection, endpoint, endpointProblem } from "../core/connections.ts";
+import { connection, endpoint, endpointProblem, proxyOnly } from "../core/connections.ts";
 import { themes } from "../core/settings.ts";
 import { portable, settingsTemplate, validRecord } from "../core/sync.ts";
 import { addonPolicy } from "../packages/api/contracts.ts";
 import type { Query } from "../packages/database/index.ts";
 import { portalReference } from "../packages/iptv/m3u.ts";
+import { cloudPrefix, readCloudAddress } from "../packages/providers/cloud.ts";
 import { Failure } from "./failure.ts";
 import { digest, vault } from "./security.ts";
 
@@ -154,10 +155,11 @@ function validate(data: unknown) {
     for (const service of member.connections ?? []) {
       if (service.mode !== "full" && !service.expose) throw Error();
       if (
-        service.kind === "stalker" &&
-        (service.mode !== "full" ||
-          service.capacity !== 1 ||
-          endpointProblem("stalker", service.endpoint, service.mode))
+        (proxyOnly(service.kind) && service.mode !== "full") ||
+        (service.kind === "stalker" && service.capacity !== 1) ||
+        (["jellyfin", "emby", "plex"].includes(service.kind) &&
+          service.endpoint.password !== undefined) ||
+        endpointProblem(service.kind, service.endpoint, service.mode)
       )
         throw Error();
     }
@@ -181,6 +183,10 @@ function validate(data: unknown) {
         if (row.address) {
           const address = String(row.address);
           if (portalReference.test(address)) continue;
+          if (address.startsWith(cloudPrefix)) {
+            readCloudAddress(address);
+            continue;
+          }
           const url = new URL(address.startsWith("{") ? JSON.parse(address).url : address);
           if (
             (url.protocol !== "https:" &&

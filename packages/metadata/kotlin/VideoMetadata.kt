@@ -69,10 +69,24 @@ internal class MetadataProviders(private val config: JSONObject, private val fet
             listOfNotNull(poster?.let { "https://image.tmdb.org/t/p/w500$it" }), fields = row.richFields())
     }
 
+    private fun omdb(key: String, episode: Boolean): VideoMetadata {
+        val auth = URLEncoder.encode(token("omdb"), "UTF-8")
+        val row = fetch(MetadataRequest("https://www.omdbapi.com", "/?i=$key&plot=full&apikey=$auth", emptyMap()))
+        require(row.getString("Response") == "True" && row.getString("imdbID") == key)
+        require(row.getString("Type") == if (episode) "episode" else "movie")
+        val title = row.text("Title").also { require(it.isNotBlank() && it != "N/A") }
+        val plot = row.text("Plot").takeUnless { it == "N/A" }
+        val rating = row.optDouble("imdbRating").takeIf { it in 0.0..10.0 }
+        val poster = image(row.text("Poster"), "m.media-amazon.com")
+        return VideoMetadata(title, listOfNotNull(plot, rating?.let { "$it / 10" }).joinToString(" · "),
+            "OMDb", listOfNotNull(poster))
+    }
+
     fun lookup(key: String, episode: Boolean): VideoMetadata {
         require(language.matches(Regex("[a-z]{2}(-[A-Z]{2})?")))
         if (key.startsWith("tt")) {
             require(MediaMatch.external(key, episode) == key)
+            if (config.has("omdb") && !config.has("imdb")) return omdb(key, episode)
             val origin = token("imdbOrigin")
             val body = JSONObject().put("query", """query { title(id: "$key") {
                 id titleText { text } titleType { id } releaseYear { year } ratingsSummary { aggregateRating }

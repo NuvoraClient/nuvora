@@ -1,9 +1,15 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { type AddonPolicy, permitsAddon } from "../core/addons.ts";
-import type { Connection } from "../core/connections.ts";
+import { type Connection, metadataKinds } from "../core/connections.ts";
 import type { Query } from "../packages/database/index.ts";
-import { bounded, providerAddress, upstream } from "../packages/providers/transport.ts";
+import { enrich } from "../packages/providers/metadata.ts";
+import {
+  bounded,
+  type ProviderJson,
+  providerAddress,
+  upstream,
+} from "../packages/providers/transport.ts";
 import { decrypt } from "./connections.ts";
 import { Failure } from "./failure.ts";
 import type { Auth } from "./profiles.ts";
@@ -58,7 +64,13 @@ export async function directService(
   return { ...row, endpoint: decrypt(row.secret, open) };
 }
 
-export function registerManagedStreams(app: FastifyInstance, q: Query, auth: Auth, box: Vault) {
+export function registerManagedStreams(
+  app: FastifyInstance,
+  q: Query,
+  auth: Auth,
+  box: Vault,
+  request: ProviderJson,
+) {
   // Only release the minimum client parameters after explicit per-service approval.
   app.post("/api/connections/:id/direct", async (req, reply) => {
     const profile = (await auth(req)).id;
@@ -133,34 +145,20 @@ export function registerManagedStreams(app: FastifyInstance, q: Query, auth: Aut
     const profile = (await auth(req)).id;
     const imdb = (req.params as { imdb: string }).imdb;
     if (!/^tt[0-9]{7,10}$/.test(imdb)) throw missing();
-    const [row] = await q<Connection & { secret: string }>(
-      "SELECT c.* FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.enabled AND x.profile=$1 AND c.kind='metadata' ORDER BY c.id LIMIT 1",
-      [profile],
+    const type = (req.query as { type?: string }).type;
+    if (type !== undefined && type !== "movie" && type !== "series") throw missing();
+    const rows = await q<Connection & { secret: string }>(
+      "SELECT DISTINCT ON (c.kind) c.kind,c.lan,c.secret FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.enabled AND x.profile=$1 AND c.kind=ANY($2::text[]) ORDER BY c.kind,c.id",
+      [profile, metadataKinds],
     );
-    if (!row) return { available: false };
-    const endpoint = decrypt(row.secret, box.open);
-    const url = new URL("/3/find/" + imdb + "?external_source=imdb_id", endpoint.url);
-    try {
-      const data = await bounded(await upstream({ ...row, endpoint }, url.href));
-      const item = z.object({
-        id: z.int().positive(),
-        overview: z.string().max(6000).nullish(),
-        poster_path: z
-          .string()
-          .regex(/^\/[a-zA-Z0-9_-]+\.jpg$/)
-          .nullish(),
-        backdrop_path: z
-          .string()
-          .regex(/^\/[a-zA-Z0-9_-]+\.jpg$/)
-          .nullish(),
-      });
-      const result = z
-        .object({ movie_results: z.array(item), tv_results: z.array(item) })
-        .parse(JSON.parse(data.toString()));
-      return { available: true, movie: result.movie_results[0], series: result.tv_results[0] };
-    } catch {
-      throw new Failure(502, "Metadata unavailable");
-    }
+    if (!rows.length) return { available: false };
+    const services = metadataKinds.flatMap((kind) =>
+      rows
+        .filter((r) => r.kind === kind)
+        .map((row) => ({ kind, lan: row.lan, endpoint: decrypt(row.secret, box.open) })),
+    );
+    const details = await enrich(services, request, imdb, type);
+    return { available: !!(details.movie || details.series), ...details };
   });
 }
 export async function selection(q: Query, profile: number, body: unknown, open: Vault["open"]) {

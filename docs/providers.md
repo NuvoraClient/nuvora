@@ -2,6 +2,12 @@
 
 See [managed provider routing](family.md#managed-connections) for shared and profile-only connections. The Android adapters below describe integrations configured directly on a device.
 
+## Managed downloads
+
+Use [Dashboard Connections or Android Server connections](family.md#managed-connections) to index cloud downloads for a profile. Choose AllDebrid, Premiumize or TorBox and enter an API key. The server reads supported video files and classifies names containing a season and episode such as Harbour.2024.S02E03.mkv as episodes. Each refresh reads up to 100,000 videos per connection, with limits of 500 Premiumize folders and 10,000 TorBox downloads. A failed read leaves the existing index in place. A successful empty listing clears the connection’s indexed titles. The server asks for a fresh file URL when starting playback. Refresh the connection if a file has moved or changed. API proxy returns that URL to the device and requires explicit administrator approval.
+
+Real-Debrid and custom feeds still index the download URLs in the feed. A refresh may be needed after a URL expires. All download integrations use existing files and require authorized access.
+
 ## Android debrid services
 
 [Link a personal account](../README.md#watch-debrid-cloud-files-on-android) to browse existing cloud files. The adapters use these provider contracts.
@@ -194,6 +200,7 @@ Without such an ID, automatic grouping requires a normalized title and release y
 | [TMDB](https://developer.themoviedb.org/reference/movie-details) | API read access token | `tmdb:42` for a movie or `tmdb:42:1:3` for [series 42, season 1, episode 3](https://developer.themoviedb.org/reference/tv-episode-details). A name match must return one exact title and year on a single results page. Fetches a title, overview and poster or still when available. |
 | [TheTVDB](https://github.com/thetvdb/v4-api/blob/main/docs/swagger.yml) | v4 key and subscriber PIN if required | `tvdb:42` selects the extended movie or episode record. Android signs in for the lookup and reads the name, overview, image and available series ID. |
 | [Fanart.tv](https://api.fanart.tv/) | Project API key | Uses a TMDB movie ID or the series ID returned by a TVDB episode lookup. Tries a poster, then background art. The original metadata service image is the download fallback. |
+| [OMDb](https://www.omdbapi.com/) | API key | Looks up an exact IMDb movie or episode ID when no licensed IMDb gateway is configured. Reads title, plot, rating and available poster. |
 | [IMDb](https://developer.imdb.com/documentation/api-documentation/sample-queries/title-name/) | HTTPS origin of your licensed gateway and its bearer token together | A title ID such as `tt1234567` requests title text, year and aggregate rating. Android checks the returned ID and title type. |
 
 The IMDb option requires an independently operated gateway authorized for the data. Supply a bare HTTPS origin, without a path. The gateway must accept a JSON `POST /graphql` with `Authorization: Bearer …` and a `query` string for `title(id: …) { id titleType { id } titleText { text } releaseYear { year } ratingsSummary { aggregateRating } }`. Return the GraphQL result under `data.title`. Keep upstream signing credentials on that gateway. Nuvora ships no gateway or data license.

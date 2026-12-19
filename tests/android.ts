@@ -12,6 +12,7 @@ import { addonFixture } from "./addon-fixture.ts";
 import { sdkFixture } from "./addon-sdk.ts";
 import { androidTLS } from "./android-tls.ts";
 import { debridFixture } from "./debrid-fixture.ts";
+import { fakePlex } from "./managed-fixture.ts";
 import { mediaServerFixture } from "./media-server-fixture.ts";
 import { metadataFixture } from "./metadata-fixture.ts";
 import { portalFixture } from "./portal-fixture.ts";
@@ -27,7 +28,33 @@ if (benchmark && !database && channels > 10000)
   );
 const dir = await mkdtemp(join(tmpdir(), "nuvora-android-"));
 const db = await connect(undefined, database);
-const app = await createApp(db, { key: token(), secure: true });
+const app = await createApp(db, {
+  key: token(),
+  secure: true,
+  providerRequest: async (provider, path, options) => {
+    if (
+      provider.kind === "jellyfin" &&
+      path === "/Users/AuthenticateByName" &&
+      JSON.parse(options?.body ?? "{}").Pw === "fixture-password"
+    )
+      return { User: { Id: "media-user" }, AccessToken: "fixture-session-token" };
+    if (
+      provider.kind === "omdb" &&
+      path.includes("i=tt1234567") &&
+      provider.endpoint.key === "fixture-key"
+    )
+      return {
+        Response: "True",
+        Type: "movie",
+        imdbID: "tt1234567",
+        Title: "Mountain",
+        Year: "2025",
+        Plot: "A walk",
+        imdbRating: "7.2",
+      };
+    return fakePlex(provider, path, options);
+  },
+});
 try {
   const { cert, key } = androidTLS(dir);
   const owner = { username: "owner", password: token() };

@@ -52,6 +52,12 @@ The provider receives the username and password in HTTPS query parameters during
 
 Android saves the encrypted account and selection after import, using the same account and content binding as refresh links. In connected mode the server and devices authorized to play a title can recover the credentials from its playback URL. Use standalone mode if that access is inappropriate. Rotate exposed credentials at the provider.
 
+### Managed media and metadata
+
+Use HTTPS for both the Nuvora server and provider login. If the administrator allows a private HTTP media server, the local network carries the password in clear text during sign-in. The server discards Jellyfin and Emby passwords after exchanging them for access tokens. The administrator can reveal a stored token after reauthentication. Use dedicated accounts with the required library permissions and revoke sessions at the provider when replacing them.
+
+Treat Plex link codes and selection tickets as private. Confirm the selected host before saving. Keep request bodies, authorization headers and URL queries out of proxy logs. OMDb and TorBox require keys in some outgoing query strings. Metadata lookups share the selected title ID with enabled providers and devices may contact public artwork hosts.
+
 ### Stalker / MAG registration
 
 Use a registration the operator explicitly authorizes for Nuvora Server when adding a Stalker connection through the Dashboard. The server encrypts the endpoint and registered MAC with the media key. Only the configured portal API receives registration cookies and session bearers. Playback devices receive a temporary relay URL. The administrator can reveal the registration with password confirmation. Encrypted backups include it only when reusable credentials are selected.

@@ -8,10 +8,11 @@ import { chromium, type Page } from "playwright";
 import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
+import { fakePlex } from "./managed-fixture.ts";
 
 const web = await mkdtemp(join(tmpdir(), "nuvora-web-"));
 const db = await connect();
-const app = await createApp(db, { key: token(), web, home: web });
+const app = await createApp(db, { key: token(), web, home: web, providerRequest: fakePlex });
 const browser = await chromium.launch({
   channel: process.env.NUVORA_BROWSER || "chrome",
   headless: true,
@@ -765,11 +766,37 @@ try {
   assert.equal(await services.locator("[name=password]").getAttribute("required"), "");
   await services.getByLabel("XMLTV guide override (optional)", { exact: true }).waitFor();
   await provider.selectOption("plex");
+  const advanced = services.getByLabel("Advanced · use an existing token");
+  assert.equal(await services.locator("[name=key]").count(), 0);
+  await services.getByRole("button", { name: "Sign in with Plex" }).click();
+  await services.getByText("C7VF").waitFor();
+  await services.getByRole("button", { name: "Check for servers" }).click();
+  await services.locator("[name=plexSelection]").selectOption({ index: 1 });
+  await capture(admin, "plex-linked");
+  await advanced.check();
   await services.getByLabel("Plex token", { exact: true }).waitFor();
   assert.equal(await services.locator("[name=username]").count(), 0);
   await provider.selectOption("emby");
+  await services.getByLabel("Username", { exact: true }).fill("member");
+  await services.getByLabel("Password", { exact: true }).waitFor();
+  await advanced.check();
   await services.getByLabel("Emby media user ID", { exact: true }).waitFor();
   await services.getByLabel("Emby access token", { exact: true }).waitFor();
+  for (const [kind, label] of Object.entries({
+    tvdb: "TheTVDB v4 API key",
+    imdb: "Gateway bearer token",
+    omdb: "OMDb API key",
+    fanart: "Fanart.tv project API key",
+    alldebrid: "AllDebrid API key",
+    torbox: "TorBox API key",
+    premiumize: "Premiumize API key",
+  })) {
+    await provider.selectOption(kind);
+    await services.getByLabel(label, { exact: true }).waitFor();
+    assert.equal(await services.locator("[name=guide]").count(), 0);
+    if (["tvdb", "imdb", "omdb", "fanart"].includes(kind))
+      assert.equal(await services.locator("[name=capacity], [name=hours]").count(), 0);
+  }
   await provider.selectOption("metadata");
   await services.getByLabel("TMDB API read access token", { exact: true }).waitFor();
   assert.equal(
@@ -833,6 +860,9 @@ try {
   assert.ok(await services.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await admin.setViewportSize({ width: 1280, height: 800 });
   await provider.selectOption("jellyfin");
+  await services.getByLabel("Password", { exact: true }).waitFor();
+  await capture(admin, "media-password");
+  await advanced.check();
   await services.getByLabel("Jellyfin media user ID", { exact: true }).waitFor();
   await services.getByText("Routing and network", { exact: false }).click();
   await services.getByLabel("Routing").selectOption("api");

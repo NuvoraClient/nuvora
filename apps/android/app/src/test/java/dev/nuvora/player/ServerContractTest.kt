@@ -40,6 +40,7 @@ class ServerContractTest {
             fun client()=Connect.login(origin,"syncuser",System.getenv().getValue("NUVORA_SYNC_PASSWORD")).also { it.me() }
             val a=client()
             val b=client()
+            checkManagedConnections(a,b)
             val key=KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
             val scope=requireNotNull(a.recordingScope)
             fun database(id:String)=UnifiedStore(app,id){key}
@@ -137,6 +138,33 @@ class ServerContractTest {
             }
             second.close()
         }
+    }
+
+    private fun checkManagedConnections(first: Connect, other: Connect) {
+        val code = first.linkPlex(null)
+        assertEquals("C7VF",code.getString("code"))
+        val hosts = first.linkPlex(code.getString("ticket")).getJSONArray("servers")
+        val input = org.json.JSONObject().put("kind","plex").put("label","Films").put("hours",0)
+            .put("plexSelection", hosts.getJSONObject(0).getString("selection"))
+        first.service(null,"save",input)
+        for (kind in listOf("jellyfin","omdb","torbox")) {
+            val provider = managedProviders.single { it.kind == kind }
+            val endpoint = provider.setups.first().endpoint(mapOf("key" to "fixture-key","username" to "demo",
+                "password" to "fixture-password","url" to "https://media.example"))
+            first.service(null,"save",org.json.JSONObject().put("kind",kind).put("label",kind)
+                .put("hours",0).put("endpoint",endpoint))
+        }
+        val rows = other.services()
+        assertEquals(setOf("jellyfin","plex","omdb","torbox"),rows.map { it.getString("kind") }.toSet())
+        assertFalse(rows.toString().contains("fixture-"))
+        assertTrue(rows.all { it.getBoolean("personal") && it.getString("mode") == "full" })
+        val film = Film("tt1234567","Sample",false)
+        assertEquals("Mountain",other.enrich(film).title)
+        val omdb = rows.single { it.getString("kind") == "omdb" }
+        other.service(omdb.getInt("id"),"enabled",org.json.JSONObject().put("enabled",false))
+        assertEquals(film,first.enrich(film))
+        for (row in rows) other.service(row.getInt("id"),"remove",row)
+        assertTrue(first.services().isEmpty())
     }
 
     @Test fun licensedMetadataAndArtworkUseSeparateHttpsAuthorities() {
