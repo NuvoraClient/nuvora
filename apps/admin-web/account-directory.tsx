@@ -73,8 +73,6 @@ export function AccountDirectory({
           <option value="all">All accounts</option>
           <option value="enabled">Enabled</option>
           <option value="disabled">Disabled</option>
-          <option value="restricted">Imports blocked</option>
-          <option value="locked">Theme locked</option>
         </select>
         <select
           aria-label="Sort accounts"

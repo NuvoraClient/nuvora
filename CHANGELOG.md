@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Moved profile controls into Profiles and made Synchronization a device status view. Migration 36 preserves existing recording permissions on each profile grant. The Users page manages sign-ins and devices.
+- Removed appearance groups and theme templates from the Dashboard. Added a visible Delete action for each settings template and renamed Addons to Addon policy.
+- Gave Backups and Audit log dedicated pages. Added restore from saved files, schedule summaries, dated searchable events and a web preview notice.
+
 - Reorganized the Dashboard into searchable Users, Profiles and Connections pages. Added profile access and settings tabs, provider-specific forms, routing guidance and a warning before removing assignments.
 
 - Added shared and Offline profiles, optional PINs, profile settings and grants, Dashboard support tools and searchable Android Settings categories.

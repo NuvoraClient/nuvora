@@ -2,11 +2,13 @@
 
 The permanent requirements live in [PROJECT_SPEC.md](PROJECT_SPEC.md). The first acceptance path is section 31. These decisions separate the working foundation from planned adapters.
 
-## Family profiles and provider routing · schemas 34 and 35
+## Family profiles and provider routing · schemas 34–36
 
 These decisions supersede account and device preferences and the direct-only provider paths described in earlier milestones. See [Family setup](docs/family.md) for the coverage matrix.
 
 The account authenticates a person and owns sessions, login policy and device limits. A session can have one active profile. A profile grant is checked on selection and on scoped requests. The profile owns library, playlist, guide, preference and journal records. Many accounts can share it. A default profile shares a numeric ID with its original account for compatibility with the earlier Dashboard. Further profiles use the same sequence to avoid collisions. Membership comes exclusively from profile_access. Never infer access from equal identifiers.
+
+Migration 36 stores recording and timeshift permission on each profile grant. Existing grants inherit the previous account permission at upgrade. A new grant made from Profiles starts with recording disabled. Capture checks the active profile and account at review, reservation and renewal. The Dashboard changes login status without resending profile permissions. Administrative events can reference a profile or connection by ID. Display names for profiles are resolved at read time. Connection audit entries exclude private URLs and credentials.
 
 Server-managed connections have independent identities, encrypted endpoint data, revisioned policy and profile assignments. A profile-only connection has an owner. The provider index is published independently for each assignment. A full relay URL is a process-local capability for one upstream resource tied to a live playback reservation. The server validates destination addresses, pins DNS resolution, rewrites manifest references and checks reservation validity during transfers. Regular requests cannot supply a relay destination. Restarting the process invalidates relay capabilities. No reverse client network tunnel or video transcoder is included.
 

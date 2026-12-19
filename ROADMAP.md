@@ -2,7 +2,7 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
-Check the Dashboard at desktop and phone widths. Verify user search and device support, profile access and settings, provider-specific connection forms, assignment removal warnings and access to server tools.
+Check the Dashboard at desktop and phone widths. Verify per-profile recording grants after migration 36, settings-template deletion, backup scheduling and restore preview, and audit filters. Verify user search and device support, profile access and settings, provider-specific connection forms, assignment removal warnings and access to server tools.
 
 Before Goal 14, verify [family profiles](docs/family.md) across Android, Server and Dashboard. Check cold-start PINs, grants, support privacy, settings enforcement, provider routing and revocation. Exercise each provider on authorized hardware and test backup recovery across servers. See [progress](PROGRESS.md#resume-here) for outstanding work.
 

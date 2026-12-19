@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { describeChange, themeNames, themes } from "../core/settings.ts";
 import {
+  accountUpdate,
   appearancePolicy,
   defaultAppearance,
   id,
   limit,
   membership,
   playbackLimit,
-  policy,
   themeChange,
 } from "../packages/api/contracts.ts";
 
@@ -37,12 +37,27 @@ const details = z.union([
     source: id.shape.id,
     mode: z.literal("preference"),
   }),
+  z.strictObject({
+    settingsTemplate: id.shape.id,
+    revision: id.shape.id,
+    action: z.enum([
+      "save",
+      "delete",
+      "preference",
+      "lock",
+      "release",
+      "reset",
+      "default",
+      "inherit",
+    ]),
+    group: id.shape.id.nullable().optional(),
+  }),
   templateRecord.extend({ action: z.literal("deleted") }),
   templateRecord.extend({
     ...themeChange.shape,
     action: z.enum(["created", "updated", "applied"]),
   }),
-  policy,
+  accountUpdate,
   limit,
   playbackLimit,
   appearancePolicy,
@@ -67,14 +82,24 @@ export interface AuditRow {
   created: Date;
   actor: string | null;
   username: string;
+  resource?: string | null;
   action: string;
 }
 
 // Preserve the original action contract only for recognized, validated fields.
-export function auditEntry(row: AuditRow) {
+export function auditEntry({ resource, ...row }: AuditRow) {
   const title = actions.get(row.action);
   const target = row.username;
-  if (title) return { ...row, description: title, target };
+  if (title)
+    return {
+      ...row,
+      description: title,
+      target: resource
+        ? row.action === "profile_access"
+          ? target + " · " + resource
+          : resource
+        : target,
+    };
   const unknown = { ...row, action: "unknown", description: "Unrecognized change", target };
   let value: unknown;
   try {
@@ -91,6 +116,23 @@ export function auditEntry(row: AuditRow) {
       ...entry,
       description: `Copied from member #${event.source} · ${describeChange(event)}`,
     };
+  if ("settingsTemplate" in event) {
+    const labels = {
+      save: "Saved settings template",
+      delete: "Deleted settings template",
+      preference: "Applied profile preferences",
+      lock: "Enforced profile settings",
+      release: "Released profile locks",
+      reset: "Cleared profile preferences",
+      default: "Set inherited defaults",
+      inherit: "Cleared inherited defaults",
+    };
+    return {
+      ...entry,
+      target: `Settings template #${event.settingsTemplate} v${event.revision}`,
+      description: labels[event.action],
+    };
+  }
   if ("template" in event) {
     const template = `Template #${event.template} v${event.revision}`;
     if (event.action === "deleted")
@@ -117,10 +159,10 @@ export function auditEntry(row: AuditRow) {
         ? `Set device limit to ${event.deviceLimit}`
         : "Removed device limit",
     };
-  if ("canImport" in event)
+  if ("disabled" in event)
     return {
       ...entry,
-      description: `Account ${event.disabled ? "disabled" : "enabled"} · Playlist imports ${event.canImport ? "allowed" : "blocked"}${event.canRecord === undefined ? "" : event.canRecord ? " · Recording allowed" : " · Recording blocked"}`,
+      description: `Account ${event.disabled ? "disabled" : "enabled"}${event.canImport === undefined ? "" : event.canImport ? " · Playlist imports allowed" : " · Playlist imports blocked"}${event.canRecord === undefined ? "" : event.canRecord ? " · Recording allowed" : " · Recording blocked"}`,
     };
   if ("lockedTheme" in event)
     return {

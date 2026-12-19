@@ -1,7 +1,6 @@
 import { SlidersHorizontal } from "lucide-react";
 import { useRef, useState } from "react";
 import { sections } from "../../core/customization.ts";
-import type { AppearanceGroup } from "../../core/settings.ts";
 import { portable } from "../../core/sync.ts";
 import { api, message } from "../../packages/api/client.ts";
 import { settingName as label } from "./family-fields.ts";
@@ -22,7 +21,7 @@ function options(key: string) {
   return schema.enum ?? [];
 }
 const path = "settings-templates";
-export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
+export function SettingsTemplates() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [members, setMembers] = useState<{ id: number; username: string }[]>([]);
@@ -32,7 +31,6 @@ export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
   const [values, setValues] = useState<Values>({});
   const [action, setAction] = useState<keyof typeof actions>("preference");
   const [whole, setWhole] = useState(false);
-  const [group, setGroup] = useState(0);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const shared = action === "default" || action === "inherit";
@@ -66,7 +64,7 @@ export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
   }
   const version = item ? { id: item.id, revision: item.revision } : undefined;
   const targets = shared
-    ? (groups.find((g) => g.id === group)?.name ?? "Server default")
+    ? "all profiles"
     : members
         .filter((m) => selected.includes(m.id))
         .map((m) => m.username)
@@ -98,21 +96,52 @@ export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
             Close
           </button>
         </div>
+        {(busy || notice) && <p role="status">{busy ? "Updating…" : notice}</p>}
         <fieldset disabled={busy}>
-          <label>
-            Template
-            <select
-              value={item?.id ?? 0}
-              onChange={(e) => edit(items.find((i) => i.id === Number(e.target.value)))}
-            >
-              <option value="0">New template</option>
-              {items.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="saved-templates">
+            <div className="bar">
+              <h3>Saved templates</h3>
+              <button type="button" onClick={() => edit()}>
+                New template
+              </button>
+            </div>
+            {!items.length && !busy && <p>No saved templates yet.</p>}
+            {items.map((row) => (
+              <div key={row.id} className="saved-template">
+                <button type="button" aria-pressed={row.id === item?.id} onClick={() => edit(row)}>
+                  {row.name}
+                </button>
+                <button
+                  type="button"
+                  className="danger"
+                  aria-label={"Delete " + row.name}
+                  onClick={() => {
+                    if (
+                      !confirm(
+                        "Delete " +
+                          row.name +
+                          "? Settings already applied to profiles will stay in place.",
+                      )
+                    )
+                      return;
+                    void run(async () => {
+                      await api(path, "POST", {
+                        action: "delete",
+                        id: row.id,
+                        revision: row.revision,
+                      });
+                      if (row.id === item?.id) edit();
+                      setItems((current) => current.filter((t) => t.id !== row.id));
+                      setNotice("Deleted " + row.name + ".");
+                    });
+                  }}
+                >
+                  Delete
+                </button>
+              </div>
+            ))}
+          </div>
+          <h3>{item ? "Edit template" : "Create a template"}</h3>
           <label>
             Name
             <input value={title} maxLength={48} onChange={(e) => setTitle(e.target.value)} />
@@ -228,19 +257,6 @@ export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
                 >
                   Duplicate
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (confirm("Delete " + item.name + "?"))
-                      void run(async () => {
-                        await api(path, "POST", { action: "delete", ...version });
-                        edit();
-                        setItems(await api<Item[]>(path));
-                      });
-                  }}
-                >
-                  Delete
-                </button>
               </>
             )}
           </div>
@@ -276,20 +292,7 @@ export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
                       : " · All locks in these categories will be released.")}
                 </label>
               )}
-              {shared ? (
-                <select
-                  aria-label="Default for"
-                  value={group}
-                  onChange={(e) => setGroup(Number(e.target.value))}
-                >
-                  <option value={0}>Server default</option>
-                  {groups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
-              ) : (
+              {!shared &&
                 members.map((m) => (
                   <label key={m.id}>
                     <input
@@ -305,8 +308,7 @@ export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
                     />
                     {m.username}
                   </label>
-                ))
-              )}
+                ))}
               <p>
                 {actions[action]} · {targets}
               </p>
@@ -328,7 +330,7 @@ export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
                       await api(path, "POST", {
                         ...version,
                         action,
-                        ...(shared ? { group: group || null } : { members: selected, whole }),
+                        ...(shared ? { group: null } : { members: selected, whole }),
                       });
                       setNotice("Settings updated.");
                     });
@@ -339,7 +341,6 @@ export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
             </>
           )}
         </fieldset>
-        <p role="status">{busy ? "Updating…" : notice}</p>
       </dialog>
     </>
   );

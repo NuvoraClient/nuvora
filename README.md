@@ -86,7 +86,7 @@ From **Home**, open **Settings**, then **Nuvora Addons**. Connected libraries re
 3. Choose a title, then an episode or **Find sources**. Review the provider and media host. If offered, choose **Addon subtitles** before selecting a stream. Choose **Player defaults** to use the normal track settings. If a link expires, go back and refresh the source list.
 4. To change priority, open an addon and choose **Move up** or **Move down**. Earlier enabled addons supply metadata and stream choices first. Use **Check for updates** to refresh the manifest or **Change configuration URL** for the same addon and host. You can disable or remove personal installations. **Clear addon progress** clears this library’s addon resume positions on this device.
 
-In **Nuvora Dashboard → Addons**, administrators can require addons, allow or block hosts, restrict unlisted hosts and move required addons up. Enter the public origin only, such as `https://addons.example.org`. Required hosts must serve `/manifest.json`. Saving stops connected addon playback on the next authorization check. See [provider requirements](docs/providers.md#android-addon-compatibility) and [privacy](SECURITY.md#nuvora-addons).
+To share a configured manifest with selected profiles, use **Dashboard → Connections → Add connection → Streaming addon**. In **Nuvora Dashboard → Addon policy**, administrators can require addons, allow or block hosts, restrict unlisted hosts and move required addons up. Enter the public origin only, such as `https://addons.example.org`. Required hosts must serve `/manifest.json`. Saving stops connected addon playback on the next authorization check. See [provider requirements](docs/providers.md#android-addon-compatibility) and [privacy](SECURITY.md#nuvora-addons).
 
 ### Watch a media server on Android
 
@@ -333,7 +333,7 @@ The live player retries I/O failures after one and three seconds. If playback st
 
 ### Record and rewind live TV on Android
 
-Use an [authorized HLS channel](docs/providers.md#recording-permission). Both recording and timeshift require `nuvora-record="true"` in the imported M3U. Refresh after changing a list. Standalone libraries upgrade to SQLite 17. In connected mode update Nuvora Server to migration 28 and enable **Allow recording and timeshift** on the member in Nuvora Dashboard.
+Use an [authorized HLS channel](docs/providers.md#recording-permission). Both recording and timeshift require `nuvora-record="true"` in the imported M3U. Refresh after changing a list. Standalone libraries upgrade to SQLite 17. For connected profiles upgrade Nuvora Server through migration 36. In **Dashboard → Profiles**, select the profile, open **Access** and enable **Record & timeshift** for the relevant user.
 
 - While watching, select **Playback options → Start timeshift**. The player reopens the channel and builds a temporary buffer. Pause, rewind, seek forward or choose **Go to live edge**. The oldest segments expire as the buffer fills. A paused channel keeps its connection. Changing channels, closing playback or stopping the player discards the buffer.
 - Choose **Playback options → Record now**, select a duration from 15 minutes to 3 hours and confirm. Nuvora closes live playback to free its slot. Capture starts with the latest available segments. Earlier timeshift video stays out of the recording.
@@ -458,13 +458,13 @@ For the deployment database integration test, set `NUVORA_TEST_DATABASE_URL` to 
 
 Open the local address and create the administrator. Choose **Dashboard → Users → Add user** to create a login. Sign in as that user, select **Import playlist** and choose an authorized M3U file. Select a channel or movie. The server stores VOD progress every five seconds and on pause. Sign in through another browser profile and select **Continue watching** to resume. The selected profile owns its imports.
 
-The Dashboard opens on **Users**. Select a row to see its profile grants, personal profile controls and account actions. Open **Profiles** to set PINs, grant access and manage profile settings. Open **Connections** to share a provider. On narrow screens the menu beside **Connections** opens the customization and server tools.
+The web client is still in development. Use Android for the full viewing experience. The Dashboard opens on **Users**. Select a row to manage devices, reset a password or disable a login. Open **Profiles** to set PINs, grant access and manage profile settings. Open **Connections** to share a provider. On narrow screens the menu beside **Connections** opens the customization and server tools.
 
 Open **Dashboard → Overview** to check server resources, accounts, signed-in devices and library counts. Choose **Refresh** for a new reading. Devices include idle sessions. CPU and memory describe the server process. Local disk space refers to the filesystem holding `NUVORA_HOME`. A separate PostgreSQL server may use different storage.
 
-In **Dashboard → Users**, search by part of a username. Filter by enabled or disabled accounts, blocked playlist imports or locked themes. Sort by creation order or username and use the arrows to see ten accounts at a time. **Theme templates** searches all regular accounts independently of these filters.
+In **Dashboard → Users**, search by part of a username. Filter by account status, sort by creation order or username and use the arrows to see ten accounts at a time.
 
-Open **Dashboard → Audit log** to review administrative changes, newest first. Each row shows the action, the actor and target, and the time in your browser’s time zone. Choose **Show older changes** for earlier events.
+Open **Dashboard → Audit log** to review administrative changes, newest first. Changes are grouped by local date. Search the loaded entries by action, actor or target and filter by event type. Choose **Show older changes** to include earlier events or **Refresh** to return to the newest page.
 
 To replace a regular user’s password, open **Dashboard → Users → select a user → Reset password**. Confirm your administrator password and enter the new user password twice. The user must sign in again on each device. Their library, settings and playback progress remain available. For a lost administrator password use [local owner recovery](docs/deployment.md#recover-the-owner-password).
 
@@ -504,17 +504,7 @@ Use [offline addon inspection](docs/providers.md) for manifest and catalog fixtu
 
 Open **Appearance** in the browser or **Settings → Appearance** on Android. Choose Dark, Light, OLED or inheritance for the active profile.
 
-Choose the default under **Dashboard → Server theme**. Use **Groups** to create, edit or remove appearance groups and **Appearance group** to assign each member to at most one group. Removing a group preserves personal choices.
-
-**Theme policy** locks a theme across all devices. **User choice** releases the lock and restores saved choices. **Reset theme choices** removes the lock and saved choices after confirmation. The member keeps their group.
-
-### Apply a theme to multiple members
-
-In **Dashboard → Theme templates**, choose **New template**. Pick **Account preference** to set a personal theme or return to inheritance. Pick **Administrator lock** to enforce a theme or release a lock.
-
-Choose **Apply**, search for members and select up to 100. **Select shown** adds the visible matches. Selections persist across searches. Review the full list and confirm. Each application is a one-time change. Editing or deleting a template leaves previous changes in place.
-
-With at least two regular accounts, use **Theme templates → Copy from member** to copy a saved account preference once. If the source inherits its theme, recipients follow their own group or server default. Locks, device choices, permissions and group assignments stay with their original accounts.
+Choose the default under **Dashboard → Server theme**. To set a preference or lock for one profile, open **Dashboard → Profiles**, choose the profile and select **Settings → Theme**. To release a lock, choose **Enforce value**, check **Remove this lock** and confirm. Clearing a preference returns it to inheritance.
 
 ## Customize Android
 
@@ -526,11 +516,11 @@ Open **Settings** from Home. Existing accounts keep their row and tab order. In 
 - **Live TV and guide** controls programme cells, time scale, channel labels, artwork, starting group or station and switching behavior. The default opens the guide. Artwork previews use programme images. No extra stream is opened.
 - **Remote control** assigns taps and holds for Home, TV guide and each fullscreen player. D-pad shortcuts only apply in fullscreen playback with the controls hidden. Hold **Back for five seconds** in the app to clear this profile’s mappings. You can also reset a single screen in the editor.
 
-In Dashboard open **Settings templates**. Choose the settings to include or copy saved values from a member. Save a template, review the recipients and apply once. You can also enforce or release locks, clear saved choices or set server or group defaults. Changes to a saved template take effect on the next application. Recipients need their own access to the referenced sources.
+In Dashboard open **Settings templates**. Choose settings or copy saved values from a profile. Save the template, review the recipients and apply once. You can also enforce or release locks, clear saved choices or set server defaults. Select **Delete** next to a saved template to remove it. Previously applied settings stay in place. Recipients need their own access to the referenced sources.
 
 ## Synchronization on Android
 
-Upgrade Nuvora Server through migration 35. In Settings open **System → Synchronization** to see last contact and pending edits or choose **Sync now**. Open **Home screen** or **Navigation** to edit your [layout](#customize-android). In Dashboard open **Synchronization** to review signed-in devices and lock playback choices per member. Offline mode has its own layout and settings.
+Upgrade Nuvora Server through migration 36. In Settings open **System → Synchronization** to see last contact and pending edits or choose **Sync now**. Open **Home screen** or **Navigation** to edit your [layout](#customize-android). In Dashboard open **Synchronization** for device contact times. Manage playback preferences and locks in **Profiles → Settings**. Offline mode has its own layout and settings.
 
 On connected Android installations, the last accepted edit wins for each ordinary preference. Decoder, display and channel format choices follow the profile. File grants stay local. Managed playback still needs authorization. Cold starts require server access to confirm the profile grant and PIN requirements. Pending changes resume on reconnect.
 

@@ -17,7 +17,7 @@ const params = contract.schema(contract.id);
 const itemId = (req: FastifyRequest) => contract.id.parse(req.params).id;
 // A shared URL must allow capture in every enabled membership. Reuse this
 // predicate at review, reservation and renewal so publication can revoke access.
-const captureAllowed = `m.visible AND m.kind='live' AND (a.admin OR a.can_record)
+const captureAllowed = `m.visible AND m.kind='live' AND EXISTS (SELECT 1 FROM profile_access x WHERE x.account=a.id AND x.profile=m.owner AND x.can_record)
   AND (SELECT bool_and(i.recordable AND i.kind='live') FROM playlist_items i
        JOIN playlists l ON l.id=i.playlist WHERE l.enabled AND i.media=m.id)`;
 const deadline = "statement_timestamp() + interval '45 seconds'";

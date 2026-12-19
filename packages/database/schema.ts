@@ -317,4 +317,7 @@ CREATE TABLE profile_connections (
 ALTER TABLE playlists ADD COLUMN connection integer REFERENCES connections ON DELETE RESTRICT;
 CREATE UNIQUE INDEX service_playlist ON playlists(owner,connection) WHERE connection IS NOT NULL;
 ALTER TABLE playbacks ADD COLUMN connection integer REFERENCES connections ON DELETE CASCADE;`,
+  `ALTER TABLE profile_access ADD COLUMN can_record boolean NOT NULL DEFAULT false;
+UPDATE profile_access x SET can_record=a.admin OR a.can_record FROM accounts a WHERE a.id=x.account;
+ALTER TABLE audit ADD COLUMN resource integer;`,
 ];

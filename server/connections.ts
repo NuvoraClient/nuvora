@@ -193,7 +193,7 @@ export function registerConnections(
               );
             }
             await updateVisibility(q, saved.id);
-            await audit(q, user.userId ?? user.id, "connection_changed");
+            await audit(q, user.userId ?? user.id, "connection_changed", saved.id);
             return saved;
           });
         },
@@ -260,7 +260,7 @@ export function registerConnections(
       if (!data.success || !owner || !(await matches(data.data.password, owner.password)))
         throw new Failure(403, "Confirm administrator password");
       const service = await load(db.query, id, box.open);
-      await audit(db.query, actor.id, "connection_reveal");
+      await audit(db.query, actor.id, "connection_reveal", id);
       return service.endpoint;
     },
   );
@@ -283,7 +283,7 @@ export function registerConnections(
         await q("DELETE FROM playbacks WHERE connection=$1", [id]);
         await detach(q, id, []);
         await q("DELETE FROM connections WHERE id=$1", [id]);
-        await audit(q, actor.userId ?? actor.id, "connection_removed");
+        await audit(q, actor.userId ?? actor.id, "connection_removed", id);
         return { removed: true };
       });
     });

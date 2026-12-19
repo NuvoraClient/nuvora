@@ -1,11 +1,10 @@
-type Access = { account: number; settings: boolean; sources: boolean };
+type Access = { account: number; settings: boolean; sources: boolean; record: boolean };
 export type Profile = {
   id: number;
   revision: number;
   name: string;
   avatar: string;
   protected: boolean;
-  group: number | null;
   access: Access[];
 };
 export const single = (form: FormData, key: string) => String(form.get(key) ?? "").trim();

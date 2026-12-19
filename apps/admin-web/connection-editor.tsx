@@ -128,6 +128,12 @@ export function ConnectionEditor({
               </select>
             </label>
           </div>
+          {kind === "addon" && (
+            <p>
+              Use the full manifest URL, including any configuration. Assign it to profiles below.
+              Server-wide host rules live in Addon policy.
+            </p>
+          )}
           {service && (
             <label>
               <input

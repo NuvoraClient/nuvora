@@ -4,8 +4,8 @@ Run the built server from the repository root. Read the generated request schema
 
 ## Profile scope
 
-- `GET /profiles` lists granted profiles. `POST /profiles/{id}/unlock` takes an optional string PIN and selects a profile. `POST /profiles/lock` ends its playback reservations. Inspect profileId, profileName, profileCount, canEdit and canImport on `GET /me`. Include `X-Nuvora-Profile` on scoped requests to reject stale operations.
-- Dashboard uses `GET` and `POST /admin/profiles`, `PUT /admin/profiles/{id}` and `PUT /admin/profiles/{id}/access`. Grant writes include revision, account, watch, settings and sources. `GET /admin/profiles/{id}/settings` returns allowlisted settings, defaults and locks. `PUT /admin/settings` accepts name, value, mode (value, default or lock) and optional profile or group. Null clears an override.
+- `GET /profiles` lists granted profiles. `POST /profiles/{id}/unlock` takes an optional string PIN and selects a profile. `POST /profiles/lock` ends its playback reservations. Inspect profileId, profileName, profileCount, canEdit, canImport and canRecord on `GET /me`. Include `X-Nuvora-Profile` on scoped requests to reject stale operations.
+- Dashboard uses `GET` and `POST /admin/profiles`, `PUT /admin/profiles/{id}` and `PUT /admin/profiles/{id}/access`. Grant writes include revision, account, watch, settings, sources and optional record. Omitting record preserves an existing grant or defaults to false on a new one. `GET /admin/profiles/{id}/settings` returns allowlisted settings, defaults and locks. `PUT /admin/settings` accepts name, value, mode (value, default or lock) and optional profile or group. Null clears an override.
 - Use `/admin/connections` for administrator operations and `/connections` for scoped assignments. Create by POST, replace by PUT with revision, remove by DELETE with a revision query. POST to the ID followed by /test, /refresh or /reveal. Refresh and password-confirmed reveal require administrator access. PUT to /connections/{id}/enabled changes profile visibility.
 - The [provider coverage table](family.md) describes the playback paths. Addon selection uses POST /connections/{id}/streams then POST /connections/playback. Approved direct client access uses POST /connections/{id}/direct and /direct-playback. Metadata lookup uses GET /metadata/{imdb}. Treat returned selections, tokens and /relay/ URLs as private.
 
@@ -13,7 +13,7 @@ Run the built server from the repository root. Read the generated request schema
 
 - `GET /status` indicates whether to create the administrator. `POST /setup` accepts username, password and optional setup code once. Usernames are case insensitive. Passwords require 12–256 characters.
 - `POST /login` issues an access cookie and a rotating refresh cookie. `GET /me` reads current permissions. `POST /logout` revokes this session.
-- Administrators list and create regular users at `GET /users` and `POST /users`. `PUT /users/{id}` accepts both `disabled` and `canImport` booleans. Disabling an account revokes its sessions. The administrator-only `GET /audit` returns up to 50 administrative changes, newest first. Use `?before={id}` with the last event ID for an older page. Each entry includes `id`, `created`, `actor` (null for local recovery), subject `username`, display `target`, `description` and validated `action`. Unrecognized payloads return `unknown`.
+- Administrators list and create regular users at `GET /users` and `POST /users`. `PUT /users/{id}` requires a `disabled` boolean. Omit the optional legacy `canImport` and `canRecord` fields to leave primary profile permissions unchanged. Disabling an account revokes its sessions. The administrator-only `GET /audit` returns up to 50 administrative changes, newest first. Use `?before={id}` with the last event ID for an older page. Each entry includes `id`, `created`, `actor` (null for local recovery or scheduled backups), subject `username`, display `target`, `description` and validated `action`. Unrecognized payloads return `unknown`.
 - Administrator-only `GET /overview` returns `sampledAt` (UTC), `uptimeSeconds`, `cpuPercent` (one core equals 100%), `memoryBytes` (resident memory), `databaseBytes` and `storage` (`totalBytes` and `availableBytes` for the server home filesystem, or null). The `accounts` object includes `total`, `disabled`, `signedIn` (distinct accounts) and `devices` (unexpired sessions on enabled accounts). The `library` object counts `live`, `vod`, `episode` and `radio` entries across all accounts.
 - Administrator-only `GET /users/page` returns `{ items, page, total }` with ten accounts per page. Use `q` for a literal, case-insensitive username substring (up to 48 characters), `status` for `all` (default), `enabled`, `disabled`, `restricted` (playlist imports blocked) or `locked` (theme locked). Sort with `sort=newest` (default), `oldest`, `name` (A–Z) or `reverse` (Z–A). Page numbers start at 1. An out-of-range page returns the first page.
 - `PUT /users/{id}/password` requires an administrator session and JSON fields `adminPassword` and `newPassword`, each 12–256 characters. The two values must differ. Success returns 204, invalidates the member’s sessions and pending codes, and records `password_reset`. A wrong administrator password returns 403. The owner and nonexistent targets return 404 after reauthentication.
@@ -42,7 +42,7 @@ To switch, release the existing reservation and send the neighbor's title and pl
 
 ## Recording authorization
 
-Migration 28 adds `canRecord` to accounts. An owner can set the optional boolean in `PUT /users/{id}` alongside `canImport` and `disabled`. Omitting it preserves the existing choice. Members default to blocked. The owner still needs an [eligible channel](providers.md#recording-permission).
+Migration 36 moves recording access to each profile grant and preserves existing permissions. Set `record` on `PUT /admin/profiles/{id}/access`. Everyone needs an [eligible channel](providers.md#recording-permission).
 
 - `GET /media/{id}/capture` returns `{"allowed":true}` or false for review. It grants no slot or URL.
 - `POST /media/{id}/capture` reserves a live input for timeshift or recording. It returns the playback fields with `recordable` set to true. A normal playback response can advertise the same capability. Use the capture endpoint to start saving video.
@@ -105,7 +105,9 @@ Send an optional `X-Nuvora-Installation` header on login or pairing redemption w
 
 The browser refreshes account policy on focus and every ten seconds while visible. Enforcement on new API requests is immediate. The current implementation has no push notifications or offline managed cache.
 
-### Appearance templates
+### Legacy appearance templates
+
+Groups and appearance templates are retained for server compatibility. The Dashboard uses profile preferences and settings templates.
 
 All routes require administrator access. Use `GET /appearance-templates` to list saved templates. Create one with `POST /appearance-templates` and `{ "name": "Evening", "mode": "lock", "theme": "oled" }`. Names follow the group naming rules. A template starts at revision 1. Mode `preference` replaces the account preference and `lock` replaces the enforced theme. A null theme clears only the selected field.
 

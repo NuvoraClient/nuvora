@@ -443,28 +443,33 @@ export async function createApp(
     });
     return reply.code(201).send(user);
   });
-  app.put("/api/users/:id", { schema: { params, ...body(contract.policy) } }, async (req) => {
-    const actor = await current(req, true);
-    const { canImport, canRecord, disabled } = contract.policy.parse(req.body);
-    return db.transaction(async (q) => {
-      const [user] = await q<Account>(
-        `UPDATE accounts SET can_import=$1, disabled=$2, can_record=coalesce($4,can_record) WHERE id=$3 AND NOT admin RETURNING ${accountFields}`,
-        [canImport, disabled, itemId(req), canRecord ?? null],
-      );
-      if (!user) throw new Failure(404, "User not found");
-      await q("UPDATE profile_access SET sources=$1 WHERE profile=$2 AND account=$2", [
-        canImport,
-        user.id,
-      ]);
-      if (disabled) await q("DELETE FROM sessions WHERE account=$1", [user.id]);
-      await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
-        actor.id,
-        JSON.stringify({ canImport, canRecord, disabled }),
-        user.id,
-      ]);
-      return user;
-    });
-  });
+  app.put(
+    "/api/users/:id",
+    { schema: { params, ...body(contract.accountUpdate) } },
+    async (req) => {
+      const actor = await current(req, true);
+      const { canImport, canRecord, disabled } = contract.accountUpdate.parse(req.body);
+      return db.transaction(async (q) => {
+        const [user] = await q<Account>(
+          `UPDATE accounts SET can_import=coalesce($1,can_import), disabled=$2, can_record=coalesce($4,can_record) WHERE id=$3 AND NOT admin RETURNING ${accountFields}`,
+          [canImport ?? null, disabled, itemId(req), canRecord ?? null],
+        );
+        if (!user) throw new Failure(404, "User not found");
+        if (canImport !== undefined || canRecord !== undefined)
+          await q(
+            "UPDATE profile_access SET sources=coalesce($1,sources),can_record=coalesce($3,can_record) WHERE profile=$2 AND account=$2",
+            [canImport ?? null, user.id, canRecord ?? null],
+          );
+        if (disabled) await q("DELETE FROM sessions WHERE account=$1", [user.id]);
+        await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
+          actor.id,
+          JSON.stringify({ canImport, canRecord, disabled }),
+          user.id,
+        ]);
+        return user;
+      });
+    },
+  );
   app.get(
     "/api/audit",
     { schema: { querystring: contract.schema(contract.audit) } },
@@ -472,7 +477,11 @@ export async function createApp(
       await current(req, true);
       const { before } = contract.audit.parse(req.query);
       const rows = await db.query<AuditRow>(
-        `SELECT e.id,e.created,e.action,u.username,a.username AS actor
+        `SELECT e.id,e.created,e.action,u.username,a.username AS actor,
+       CASE WHEN e.action IN ('profile_created','profile_access','profile_changed','profile_settings') THEN
+         (SELECT 'Profile ' || name FROM profiles WHERE id=e.resource)
+       WHEN e.action IN ('connection_changed','connection_reveal','connection_removed') THEN
+         'Connection #' || e.resource::text END AS resource
        FROM audit e JOIN accounts u ON e.subject=u.id
        LEFT JOIN accounts a ON e.actor=a.id
        WHERE ($1::integer IS NULL OR e.id < $1) ORDER BY e.id DESC LIMIT 50`,

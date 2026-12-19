@@ -37,18 +37,22 @@ export function Addons() {
           void load();
         }}
       >
-        <Puzzle /> Addons
+        <Puzzle /> Addon policy
       </button>
-      <dialog ref={modal} className="overview" aria-label="Nuvora Addons">
+      <dialog ref={modal} className="overview" aria-label="Addon policy">
         <div className="bar">
-          <h2>Nuvora Addons</h2>
+          <h2>Addon policy</h2>
           <button type="button" aria-label="Close addons" onClick={() => modal.current?.close()}>
             <X />
           </button>
         </div>
         <p>
-          Required hosts install /manifest.json on Android in the order shown. Allowed hosts accept
-          personal installations. Blocked hosts cannot supply addons.
+          These rules apply to everyone. Enter only the public host address here. To share a
+          configured addon with specific profiles, add its full manifest URL in Connections.
+        </p>
+        <p>
+          Required hosts install /manifest.json on Android. Allowed hosts accept personal
+          installations. Blocked hosts cannot supply addons.
         </p>
         {policy && (
           <>

@@ -27,7 +27,10 @@ export async function provision(q: Query, user: Account) {
     "INSERT INTO profiles(id,name) VALUES($1::integer,CASE WHEN EXISTS(SELECT 1 FROM profiles WHERE lower(name)=lower($2)) THEN left($2,36)||' · '||($1::integer)::text ELSE $2 END)",
     [user.id, user.username],
   );
-  await q("INSERT INTO profile_access VALUES($1,$1,true,true)", [user.id]);
+  await q(
+    "INSERT INTO profile_access(account,profile,settings,sources,can_record) VALUES($1,$1,true,true,$2)",
+    [user.id, user.canRecord],
+  );
 }
 export async function profileInfo(db: Database, user: Account, access: string) {
   const [active] = await db.query<{
@@ -35,6 +38,7 @@ export async function profileInfo(db: Database, user: Account, access: string) {
     profileName?: string;
     canEdit: boolean;
     canImport: boolean;
+    canRecord: boolean;
     profileCount: number;
     groupId: number | null;
     preferredTheme: Account["theme"] | null;
@@ -42,7 +46,7 @@ export async function profileInfo(db: Database, user: Account, access: string) {
     groupTheme: Account["theme"] | null;
   }>(
     `SELECT p.id AS "profileId",p.name AS "profileName",coalesce(x.settings,false) AS "canEdit",
- coalesce(x.sources,false) AS "canImport",p.appearance_group AS "groupId",p.preferred_theme AS "preferredTheme",
+ coalesce(x.can_record,false) AS "canRecord",coalesce(x.sources,false) AS "canImport",p.appearance_group AS "groupId",p.preferred_theme AS "preferredTheme",
  coalesce(v.enforced->>'theme',l.data#>>'{}',p.locked_theme,g.enforced->>'theme') AS "lockedTheme",coalesce(g.preferences->>'theme',g.theme,v.preferences->>'theme') AS "groupTheme" ,
  (SELECT count(*)::int FROM profile_access WHERE account=s.account) AS "profileCount"
  FROM sessions s CROSS JOIN server_settings v LEFT JOIN profile_access x ON x.account=s.account AND x.profile=s.profile
@@ -69,8 +73,19 @@ export async function release(q: Query, profile: number, account: number | null 
     args,
   );
 }
-export async function audit(q: Query, actor: number, action: string) {
-  await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$1)", [actor, action]);
+export async function audit(
+  q: Query,
+  actor: number,
+  action: string,
+  resource: number | null,
+  subject = actor,
+) {
+  await q("INSERT INTO audit(actor,action,resource,subject) VALUES($1,$2,$3,$4)", [
+    actor,
+    action,
+    resource,
+    subject,
+  ]);
 }
 export async function policy(q: Query, id: number) {
   const [row] = await q<{ locks: Record<string, unknown>; defaults: Record<string, unknown> }>(
@@ -130,19 +145,19 @@ export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth)
   app.get("/api/admin/profiles", async (req) => {
     await auth(req, true);
     return db.query(`SELECT p.id,p.name,p.avatar,p.revision,p.appearance_group AS "group",p.pin IS NOT NULL AS protected,
- coalesce((SELECT json_agg(json_build_object('account',x.account,'settings',x.settings,'sources',x.sources) ORDER BY account) FROM profile_access x WHERE profile=p.id),'[]') AS access FROM profiles p ORDER BY id`);
+ coalesce((SELECT json_agg(json_build_object('account',x.account,'settings',x.settings,'sources',x.sources,'record',x.can_record) ORDER BY account) FROM profile_access x WHERE profile=p.id),'[]') AS access FROM profiles p ORDER BY id`);
   });
   app.post("/api/admin/profiles", async (req) => {
     const actor = await auth(req, true),
       v = parse(profile, req.body);
     const secret = v.pin ? await hash(v.pin) : null;
     return db.transaction(async (q) => {
-      const [row] = await q(
+      const [row] = await q<{ id: number }>(
         "INSERT INTO profiles(name,avatar,pin,appearance_group) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id,name,avatar,revision",
         [v.name, v.avatar, secret, v.group ?? null],
       );
       if (!row) throw new Failure(409, "Choose a different profile name");
-      await audit(q, actor.id, "profile_created");
+      await audit(q, actor.id, "profile_created", row.id);
       return row;
     });
   });
@@ -168,7 +183,7 @@ export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth)
       );
       if (!row) throw new Failure(409, "Reload profile");
       if (v.pin !== undefined) await release(q, id);
-      await audit(q, actor.id, "profile_changed");
+      await audit(q, actor.id, "profile_changed", id);
       return row;
     });
   });
@@ -181,6 +196,7 @@ export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth)
         watch: z.boolean(),
         settings: z.boolean(),
         sources: z.boolean(),
+        record: z.boolean().optional(),
         revision: number,
       }),
       req.body,
@@ -192,15 +208,18 @@ export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth)
       );
       if (!row) throw new Failure(409, "Reload profiles and users");
       if (id === v.account)
-        await q("UPDATE accounts SET can_import=$1 WHERE id=$2", [v.watch && v.sources, id]);
+        await q(
+          "UPDATE accounts SET can_import=$1,can_record=coalesce($3,can_record) WHERE id=$2",
+          [v.watch && v.sources, id, v.watch ? (v.record ?? null) : false],
+        );
       if (v.watch)
         await q(
-          "INSERT INTO profile_access VALUES($1,$2,$3,$4) ON CONFLICT(account,profile) DO UPDATE SET settings=$3,sources=$4",
-          [v.account, id, v.settings, v.sources],
+          "INSERT INTO profile_access(account,profile,settings,sources,can_record) VALUES($1,$2,$3,$4,coalesce($5,false)) ON CONFLICT(account,profile) DO UPDATE SET settings=$3,sources=$4,can_record=coalesce($5,profile_access.can_record)",
+          [v.account, id, v.settings, v.sources, v.record ?? null],
         );
       else await q("DELETE FROM profile_access WHERE account=$1 AND profile=$2", [v.account, id]);
       await release(q, id, v.account);
-      await audit(q, actor.id, "profile_access");
+      await audit(q, actor.id, "profile_access", id, v.account);
       return row;
     });
   });
@@ -212,8 +231,22 @@ export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth)
        UNION ALL SELECT 'theme',to_jsonb(preferred_theme) FROM profiles WHERE id=$1 AND preferred_theme IS NOT NULL`,
       [id, Object.keys(portable)],
     );
+    const effective = await policy(db.query, id);
+    // Include existing appearance overrides when reviewing a profile provisioned by an older Dashboard.
+    const [theme] = await db.query<{ base: string; enforced: string | null }>(
+      `
+      SELECT coalesce(g.preferences->>'theme',g.theme,v.preferences->>'theme',v.default_theme,'dark') AS base,
+             coalesce(v.enforced->>'theme',l.data#>>'{}',p.locked_theme,g.enforced->>'theme') AS enforced
+      FROM profiles p CROSS JOIN server_settings v LEFT JOIN appearance_groups g ON g.id=p.appearance_group
+      LEFT JOIN sync_policy l ON l.owner=p.id AND l.name='theme' WHERE p.id=$1`,
+      [id],
+    );
+    if (theme) {
+      effective.defaults.theme = theme.base;
+      if (theme.enforced) effective.locks.theme = theme.enforced;
+    }
     return {
-      ...(await policy(db.query, id)),
+      ...effective,
       values: Object.fromEntries(rows.map((r) => [r.name, r.data])),
     };
   });
@@ -243,6 +276,10 @@ export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth)
         if (!(await q("SELECT id FROM profiles WHERE id=$1 FOR UPDATE", [id])).length)
           throw new Failure(404, "Unknown profile");
         if (v.mode === "lock") {
+          if (name === "theme") {
+            await q("UPDATE profiles SET locked_theme=NULL WHERE id=$1", [id]);
+            await q("UPDATE accounts SET locked_theme=NULL WHERE id=$1", [id]);
+          }
           if (value === null)
             await q("DELETE FROM sync_policy WHERE owner=$1 AND name=$2", [id, name]);
           else
@@ -272,7 +309,7 @@ export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth)
         )
           throw new Failure(404, "Unknown group");
       }
-      await audit(q, actor.id, "profile_settings");
+      await audit(q, actor.id, "profile_settings", id ?? null);
       return { saved: true };
     });
   });

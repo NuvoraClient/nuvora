@@ -90,14 +90,20 @@ try {
   await capture(admin, "setup");
   await account(admin, "owner", "Create administrator");
   await admin.getByText("Dashboard", { exact: true }).click();
-  const log = admin.getByRole("dialog", { name: "Audit log" });
+  const log = admin.getByRole("region", { name: "Audit log" });
+  const usersPage = admin.getByRole("button", { name: "Users", exact: true });
+  const tools = admin.getByRole("button", { name: "More tools" });
+  const profilesPage = admin.getByRole("button", { name: "Profiles", exact: true });
+  await admin.getByText("The web version is still in development.").waitFor();
+  assert.equal(await admin.getByRole("button", { name: /^Groups$|^Theme templates$/ }).count(), 0);
   const auditButton = admin.getByRole("button", { name: "Audit log" });
   await auditButton.click();
   await log.getByText("No administrative changes yet.").waitFor();
-  await log.getByLabel("Close audit log").click();
+  await usersPage.click();
   await admin.getByRole("button", { name: "Synchronization", exact: true }).click();
   const sync = admin.getByRole("dialog", { name: "Synchronization" });
   await sync.getByText("Waiting for first sync").first().waitFor();
+  assert.equal(await sync.getByRole("combobox").count(), 0);
   await sync.getByLabel("Close synchronization").click();
   await admin.getByRole("button", { name: "Settings templates", exact: true }).click();
   const custom = admin.getByRole("dialog", { name: "Settings templates" });
@@ -111,17 +117,47 @@ try {
   await custom.getByRole("button", { name: "Confirm change" }).click();
   await custom.getByText("Settings updated.").waitFor();
   await custom.getByRole("button", { name: "Close", exact: true }).click();
+  await admin.getByRole("button", { name: "Settings templates", exact: true }).click();
+  const deleteTemplate = custom.getByRole("button", { name: "Delete Night mode" });
+  admin.once("dialog", (d) => d.dismiss());
+  await deleteTemplate.click();
+  admin.once("dialog", (d) => d.accept());
+  await deleteTemplate.click();
+  await custom.getByText("Deleted Night mode.").waitFor();
+  await admin.keyboard.press("Escape");
+  await admin.getByRole("button", { name: "Settings templates", exact: true }).click();
+  await custom.getByText("No saved templates yet.").waitFor();
+  await admin.keyboard.press("Escape");
   await admin.getByRole("button", { name: "Backups", exact: true }).click();
-  const backups = admin.getByRole("dialog", { name: "Backups" });
+  const backups = admin.getByRole("region", { name: "Backups" });
   await backups.getByText("No backups yet").waitFor();
-  await backups.getByLabel("Archive passphrase", { exact: false }).fill(token());
-  assert.equal(
-    await backups.getByRole("button", { name: "Create and download" }).isEnabled(),
-    true,
-  );
-  await backups.getByLabel("Close backups").click();
-  const addons = admin.getByRole("dialog", { name: "Nuvora Addons" });
-  const openAddons = admin.getByRole("button", { name: "Addons", exact: true });
+  await backups.getByRole("button", { name: "Create backup" }).click();
+  const archivePass = token();
+  const passphrase = admin.getByLabel("Archive passphrase");
+  await passphrase.fill(archivePass);
+  const download = admin.waitForEvent("download");
+  await admin.getByRole("button", { name: "Create and download" }).click();
+  assert.match((await download).suggestedFilename(), /^manual-.*\.nuvora$/);
+  await backups.getByText("Encrypted backup created.").waitFor();
+  await backups.getByRole("button", { name: "Restore", exact: true }).click();
+  await passphrase.fill(archivePass);
+  await admin.getByRole("button", { name: "Preview import" }).click();
+  await admin.getByText(/Existing profile/).waitFor();
+  await admin.keyboard.press("Escape");
+  await backups.getByRole("button", { name: "Set schedule" }).click();
+  await passphrase.fill(archivePass);
+  await admin.getByLabel("Keep copies").fill("3");
+  await admin.getByRole("button", { name: "Save schedule" }).click();
+  await backups.getByText(/Daily · Keep 3/).waitFor();
+  await capture(admin, "backups");
+  await backups.getByRole("button", { name: "Edit schedule" }).click();
+  assert.equal(await admin.getByLabel("Keep copies").inputValue(), "3");
+  admin.once("dialog", (d) => d.accept());
+  await admin.getByRole("button", { name: "Turn off" }).click();
+  await backups.getByRole("button", { name: "Set schedule" }).waitFor();
+  await usersPage.click();
+  const addons = admin.getByRole("dialog", { name: "Addon policy" });
+  const openAddons = admin.getByRole("button", { name: "Addon policy", exact: true });
   await openAddons.click();
   await addons.getByLabel("Public HTTPS origin").fill("https://addon.invalid");
   await addons.getByText("Add host").click();
@@ -136,21 +172,28 @@ try {
   await addons.getByLabel("Close addons").click();
   await admin.getByRole("button", { name: "Add user" }).click();
   await account(admin, "viewer", "Create user");
-  const permission = admin.getByLabel("Allow playlist imports");
-  await permission.waitFor();
-  const recording = admin.getByLabel("Allow recording and timeshift");
-  assert.equal(await recording.isChecked(), false);
+  const family = admin.getByRole("dialog", { name: "Profiles", exact: true });
+  const viewerRow = admin.getByRole("button", { name: "Manage viewer", exact: true });
+  await admin.getByRole("button", { name: "Devices for viewer" }).waitFor();
+  assert.equal(
+    await admin.locator(".user-editor input:visible,.user-editor select:visible").count(),
+    0,
+  );
+  const viewerGrant = family.locator("form.grant").filter({ hasText: "viewer" });
+  const openViewer = async () => {
+    await profilesPage.click();
+    await viewerRow.click();
+    await family.getByRole("button", { name: "Access", exact: true }).click();
+  };
   for (const enabled of [true, false]) {
-    const saved = admin.waitForResponse(
-      (response) =>
-        response.request().method() === "PUT" && /\/api\/users\/\d+$/.test(response.url()),
-    );
+    await openViewer();
+    const recording = viewerGrant.getByLabel(/Record & timeshift/);
+    assert.equal(await recording.isChecked(), !enabled);
     await recording.click();
-    assert.equal((await (await saved).json()).canRecord, enabled);
-    await admin
-      .locator(`input[type="checkbox"]${enabled ? ":checked" : ":not(:checked)"}`)
-      .and(recording)
-      .waitFor();
+    await viewerGrant.getByRole("button", { name: "Apply", exact: true }).click();
+    await family.getByText("Access updated").waitFor();
+    await admin.keyboard.press("Escape");
+    await usersPage.click();
   }
   await capture(admin, "accounts");
   const playerSettings = admin.getByRole("dialog", { name: "Devices for viewer" });
@@ -374,37 +417,24 @@ try {
   await second.getByText("Light", { exact: true }).click();
   await second.locator('html[data-theme="light"]').waitFor();
   await second.getByLabel("Close appearance").click();
-  await admin.getByRole("button", { name: "Groups", exact: true }).click();
-  const groups = admin.getByRole("dialog", { name: "Appearance groups" });
-  await groups.getByLabel("Group name").fill("Family");
-  await groups.getByLabel("Group theme").selectOption("dark");
-  await groups.getByText("Create group", { exact: true }).click();
-  await groups.getByText("Family", { exact: true }).waitFor();
-  await capture(admin, "groups");
-  await groups.getByLabel("Close groups").click();
-  const assigned = admin.waitForResponse((r) => r.url().endsWith("/group") && r.ok());
-  await admin.getByRole("combobox", { name: "Appearance group" }).selectOption({ label: "Family" });
-  await assigned;
-  await second.reload();
-  await second.getByRole("button", { name: "Appearance", exact: true }).click();
-  await second.getByRole("button", { name: "Group default", exact: true }).click();
-  await second.locator('html[data-theme="dark"]').waitFor();
-  await second.getByText("Light", { exact: true }).click();
-  await second.locator('html[data-theme="light"]').waitFor();
-  await capture(second, "profile-theme");
-  await first.reload();
-  await first.getByText("Test pattern", { exact: true }).waitFor();
-  await first.locator('html[data-theme="light"]').waitFor();
-  await second.reload();
-  await second.locator('html[data-theme="light"]').waitFor();
-  const lock = admin.waitForResponse((r) => r.url().endsWith("/appearance") && r.ok());
-  await admin.getByLabel("Theme policy").selectOption("oled");
-  await lock;
-  await first.reload();
-  await first.locator('html[data-theme="oled"]').waitFor();
-  await permission.click();
-  await admin.locator("input[type=checkbox]:not(:checked)").and(permission).waitFor();
-  await second.reload();
+  await openViewer();
+  await viewerGrant.getByLabel("Manage sources").uncheck();
+  await viewerGrant.getByRole("button", { name: "Apply", exact: true }).click();
+  await family.getByText("Access updated").waitFor();
+  const openSettings = async () => {
+    await family.getByRole("button", { name: "Settings", exact: true }).click();
+    await family.getByLabel("Setting", { exact: true }).selectOption("theme");
+    await family.getByLabel("Action", { exact: true }).selectOption("lock");
+  };
+  await openSettings();
+  await family.getByLabel("Value", { exact: true }).selectOption({ label: "oled" });
+  await family.getByRole("button", { name: "Apply setting" }).click();
+  await family.getByText("Setting updated").waitFor();
+  for (const page of [first, second]) {
+    await page.reload();
+    await page.getByRole("button", { name: "viewer", exact: true }).click();
+    await page.locator('html[data-theme="oled"]').waitFor();
+  }
   await second.getByText(/Imports managed/).waitFor();
   assert.equal(await second.getByLabel("Playlist file").count(), 0);
   await capture(second, "restricted");
@@ -418,15 +448,16 @@ try {
   await first.getByText("Revoke", { exact: true }).waitFor({ state: "detached" });
   await second.reload();
   await second.getByText("Welcome back", { exact: true }).waitFor();
-  const resetAppearance = admin.waitForResponse(
-    (r) => r.url().endsWith("/appearance") && r.request().method() === "DELETE" && r.ok(),
-  );
-  admin.once("dialog", (d) => d.accept());
-  await admin.getByLabel("Theme policy").selectOption("reset");
-  await resetAppearance;
+  await family.getByLabel("Remove this lock").check();
+  const unlocked = admin.waitForResponse((r) => r.url().endsWith("/admin/settings") && r.ok());
+  await family.getByRole("button", { name: "Confirm removal" }).click();
+  await unlocked;
+  await family.getByLabel("Remove this lock").waitFor();
+  await admin.keyboard.press("Escape");
+  await usersPage.click();
   await first.reload();
   await first.getByText("Test pattern", { exact: true }).waitFor();
-  await first.locator('html[data-theme="dark"]').waitFor();
+  await first.locator('html[data-theme="light"]').waitFor();
   await admin.getByRole("button", { name: "Reset password", exact: true }).click();
   const dialog = admin.getByRole("dialog", { name: "Reset user password" });
   await admin.setViewportSize({ width: 375, height: 720 });
@@ -507,10 +538,15 @@ try {
   await log.getByText("Set device limit to 1").waitFor();
   await log.getByText("Reset password and signed out devices").waitFor();
   await log.getByText("owner → viewer").first().waitFor();
-  await log.getByText("owner → Server").waitFor();
+  await log.getByText("owner → Server").first().waitFor();
+  await log.getByLabel("Filter events").selectOption("Settings");
+  await log.getByText("Deleted settings template").waitFor();
+  await log.getByLabel("Search loaded changes").fill("no matching change");
+  await log.getByText("No matching changes in the loaded entries.").waitFor();
+  await log.getByRole("button", { name: "Clear filters" }).click();
   assert.ok(await log.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await capture(admin, "audit");
-  await log.getByLabel("Close audit log").click();
+  await usersPage.click();
   await first.reload();
   await first.getByText("Welcome back", { exact: true }).waitFor();
   await first.getByLabel("Username").fill("viewer");
@@ -600,106 +636,18 @@ try {
   await admin.getByLabel("Password", { exact: true }).fill(password);
   await admin.getByRole("button", { name: "Create user" }).click();
   await admin.getByRole("button", { name: "Manage guest" }).waitFor();
-  const templates = admin.getByRole("dialog", { name: "Appearance templates" });
-  const manage = admin.getByRole("button", { name: "Theme templates", exact: true });
-  await admin.route(
-    "**/api/appearance-templates",
-    (route) =>
-      route.fulfill({
-        status: 503,
-        json: { error: "Could not load templates" },
-      }),
-    { times: 1 },
+  await tools.click();
+  await admin.getByRole("button", { name: "Backups", exact: true }).click();
+  await backups.getByText("Manual backup").waitFor();
+  await capture(admin, "backups-mobile");
+  await backups.getByRole("button", { name: "Restore from file" }).click();
+  assert.ok(
+    await admin
+      .getByRole("dialog", { name: "Restore backup" })
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
   );
-  await manage.click();
-  await templates.getByRole("button", { name: "Reload templates" }).click();
-  await templates.getByText("No saved templates yet.").waitFor();
-  await templates.getByText("New template", { exact: true }).click();
-  await templates.getByLabel("Template name").fill("Evening");
-  await templates.getByRole("combobox", { name: "Change" }).selectOption("lock");
-  await templates.getByRole("combobox", { name: "Theme" }).selectOption("oled");
-  await templates.getByText("Save template").click();
-  await templates.getByText("Saved Evening.").waitFor();
-  await templates.getByText("Apply", { exact: true }).click();
-  const review = templates.getByText("Review changes");
-  assert.ok(await review.isDisabled());
-  assert.equal(await templates.getByRole("checkbox", { name: "owner" }).count(), 0);
-  const search = templates.getByLabel("Find members");
-  await search.fill("nobody");
-  await templates.getByText("No matching members.").waitFor();
-  await search.fill("VIEW");
-  await templates.getByText("Select shown").click();
-  await search.fill("guest");
-  await templates.getByRole("checkbox", { name: "guest" }).check();
-  await review.click();
-  assert.equal(await templates.getByRole("checkbox").count(), 2);
-  assert.ok(await templates.evaluate((el) => el.scrollWidth <= el.clientWidth));
-  await capture(admin, "template-review");
-  await templates.getByText("Back", { exact: true }).click();
-  await review.click();
-  await templates.getByText("Confirm changes").click();
-  await templates.getByText("Applied Evening to 2 members.").waitFor();
-  await first.reload();
-  await first.locator('html[data-theme="oled"]').waitFor();
-  await templates.getByText("Edit", { exact: true }).click();
-  await templates.getByRole("combobox", { name: "Theme" }).selectOption("");
-  await templates.getByText("Save template").click();
-  await templates.getByText("Release theme lock").waitFor();
-  await templates.getByText("Apply", { exact: true }).click();
-  await templates.getByText("Select shown").click();
-  await review.click();
-  await templates.getByText("Confirm changes").click();
-  await templates.getByText("Applied Evening to 2 members.").waitFor();
-  await first.reload();
-  await first.getByText("Test pattern", { exact: true }).waitFor();
-  await first.locator('html[data-theme="dark"]').waitFor();
-  admin.once("dialog", (d) => d.accept());
-  await templates.getByText("Delete", { exact: true }).click();
-  await templates.getByText("No saved templates yet.").waitFor();
-  await templates.getByLabel("Close templates").click();
-  await auditButton.click();
-  await log
-    .getByText(/v1 · Lock to OLED/)
-    .first()
-    .waitFor();
-  await log.getByLabel("Close audit log").click();
-  await first.getByRole("button", { name: "Appearance", exact: true }).click();
-  await first.getByRole("button", { name: "Light", exact: true }).click();
-  await first.locator('html[data-theme="light"]').waitFor();
-  await first.getByLabel("Close appearance").click();
-  const guest = await open();
-  await account(guest, "guest", "Sign in");
-  await guest.locator('html[data-theme="oled"]').waitFor();
-  await manage.click();
-  const copy = templates.getByRole("button", { name: "Copy from member" });
-  await copy.click();
-  const source = templates.getByRole("combobox", { name: "Copy from" });
-  await source.selectOption({ label: "viewer · Light" });
-  assert.equal(await templates.getByRole("checkbox", { name: "viewer" }).count(), 0);
-  await templates.getByRole("checkbox", { name: "guest" }).check();
-  await review.click();
-  await first.getByRole("button", { name: "Appearance", exact: true }).click();
-  await first.getByRole("button", { name: "Dark", exact: true }).click();
-  await first.locator('html[data-theme="dark"]').waitFor();
-  await templates.getByText("Confirm changes").click();
-  await templates.getByText(/source preference changed/).waitFor();
-  await templates.getByRole("button", { name: "Reload templates" }).click();
-  await copy.click();
-  await source.selectOption({ label: "viewer · Dark" });
-  await templates.getByRole("checkbox", { name: "guest" }).check();
-  await review.click();
-  await capture(admin, "copy-review");
-  await templates.getByText("Confirm changes").click();
-  await templates.getByText("Copied the preference from viewer to 1 member.").waitFor();
-  await templates.getByLabel("Close templates").click();
-  await guest.reload();
-  await guest.getByRole("button", { name: "Appearance", exact: true }).click();
-  await guest.locator('html[data-theme="dark"]').waitFor();
-  assert.equal(
-    await guest.getByRole("button", { name: "Dark", exact: true }).getAttribute("aria-pressed"),
-    "true",
-  );
-  await guest.close();
+  await admin.keyboard.press("Escape");
+  await usersPage.click();
   await db.query(
     `INSERT INTO accounts(username,password,disabled,can_import)
      SELECT 'team_'||n,'unused',n=11,n<>12 FROM generate_series(10,21) n`,
@@ -738,13 +686,12 @@ try {
   await admin.getByRole("button", { name: "Manage team_11" }).click();
   await admin.getByRole("button", { name: "Enable", exact: true }).click();
   await admin.getByText("No matching accounts.").waitFor();
-  await filter.selectOption("restricted");
+  assert.equal(
+    await filter.locator('option[value="restricted"],option[value="locked"]').count(),
+    0,
+  );
+  await filter.selectOption("enabled");
   await admin.getByText("team_12", { exact: true }).waitFor();
-  await manage.click();
-  await copy.click();
-  await source.selectOption({ label: "viewer · Dark" });
-  assert.equal(await templates.getByRole("checkbox", { name: "guest", exact: true }).count(), 1);
-  await templates.getByLabel("Close templates").click();
   await admin.getByRole("button", { name: "Clear filters" }).click();
   await admin.getByText("15 accounts", { exact: true }).waitFor();
   await admin.route(
@@ -752,6 +699,7 @@ try {
     (route) => route.fulfill({ status: 503, json: { error: "Statistics unavailable" } }),
     { times: 1 },
   );
+  await tools.click();
   await admin.getByRole("button", { name: "Overview", exact: true }).click();
   const overview = admin.getByRole("dialog", { name: "Server overview" });
   await overview.getByRole("button", { name: "Retry" }).click();
@@ -782,7 +730,7 @@ try {
   await capture(admin, "directory");
   await admin.getByRole("button", { name: "Profiles", exact: true }).click();
   await admin.getByRole("button", { name: "Add profile" }).click();
-  const family = admin.getByRole("dialog", { name: "Profiles", exact: true });
+
   await family.locator("input[name=name]").fill("Kids");
   await family.locator("input[name=pin]").fill("0432");
   await family.getByRole("button", { name: "Create profile" }).click();
@@ -854,7 +802,6 @@ try {
   await admin.getByRole("button", { name: "Switch profile" }).waitFor();
   await admin.reload();
   await admin.getByText("Who’s watching?").waitFor();
-  await first.getByLabel("Close appearance").click();
   await first.getByRole("button", { name: "Sign out", exact: true }).click();
   await first.getByText("Welcome back", { exact: true }).waitFor();
   assert.ok(!(await context.cookies()).some((c) => c.name.startsWith("nuvora")));

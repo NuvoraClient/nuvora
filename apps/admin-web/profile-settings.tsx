@@ -151,18 +151,11 @@ export function Policy({
                 }
                 if (
                   target !== "profile" &&
-                  !window.confirm(
-                    "Change " +
-                      settingName(key) +
-                      " for " +
-                      (target === "all" ? "all profiles" : "this profile group") +
-                      "?",
-                  )
+                  !window.confirm("Change " + settingName(key) + " for all profiles?")
                 )
                   return;
                 await api("admin/settings", "PUT", {
                   profile: target === "profile" ? profile.id : undefined,
-                  group: target === "group" ? profile.group : undefined,
                   name: key,
                   mode,
                   value,
@@ -186,13 +179,13 @@ export function Policy({
                   }}
                 >
                   <option value="profile">{profile.name}</option>
-                  {profile.group && <option value="group">Profile group</option>}
                   <option value="all">All profiles</option>
                 </select>
               </label>
               <label>
                 Action
                 <select
+                  aria-label="Action"
                   name="mode"
                   value={enforce ? "lock" : target === "profile" ? "value" : "default"}
                   onChange={(e) => {

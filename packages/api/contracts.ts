@@ -16,6 +16,7 @@ export const policy = z.strictObject({
   canRecord: z.boolean().optional(),
   disabled: z.boolean(),
 });
+export const accountUpdate = policy.partial({ canImport: true });
 export const favorite = z.strictObject({ favorite: z.boolean() });
 export const position = z.strictObject({
   watched: z.boolean().optional(),

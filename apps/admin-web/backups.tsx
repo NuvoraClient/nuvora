@@ -1,5 +1,14 @@
-import { Archive, X } from "lucide-react";
-import { useRef, useState } from "react";
+import {
+  Archive,
+  CalendarClock,
+  Download,
+  FileLock2,
+  Plus,
+  RotateCcw,
+  Upload,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, message } from "../../packages/api/client.ts";
 
 type Status = {
@@ -20,112 +29,409 @@ type Preview = {
   created: string;
   accounts: { name: string; exists: boolean; records: number; media: number }[];
 };
-const all = ["settings", "lists", "activity", "providers", "library"];
-export function Backups() {
-  const modal = useRef<HTMLDialogElement>(null);
-  const [busy, setBusy] = useState(false),
-    [notice, setNotice] = useState(""),
-    [status, setStatus] = useState<Status>();
-  const [sections, setSections] = useState(all),
-    [secrets, setSecrets] = useState(false);
-  const [username, user] = useState(""),
-    [password, pass] = useState("");
-  const [days, interval] = useState(1),
-    [keep, retain] = useState(7);
-  const [file, select] = useState(""),
-    [preview, show] = useState<Preview>(),
-    [replace, setReplace] = useState(false);
-  const config = {
-    password,
-    sections,
-    secrets,
-    username: username.trim().toLowerCase() || undefined,
+const labels: Record<string, string> = {
+  settings: "Settings",
+  lists: "Lists",
+  activity: "Watch progress and history",
+  providers: "Providers",
+  library: "Library",
+};
+const all = Object.keys(labels);
+const titles = {
+  manual: "Create backup",
+  schedule: "Automatic backups",
+  restore: "Restore backup",
+};
+type Task = keyof typeof titles;
+function fileDetails(name: string) {
+  const [kind, time] = name.split("-");
+  return {
+    type: kind === "auto" ? "Automatic" : kind === "manual" ? "Manual" : "Recovery",
+    date: new Date(Number(time)).toLocaleString(),
   };
-  const [visible, setVisible] = useState(false);
-  function reset() {
-    show(undefined);
-    pass("");
-    select("");
-    setReplace(false);
-    setSecrets(false);
-    setSections(all);
-    user("");
-    setNotice("");
-  }
-  async function run(task: () => Promise<void>) {
+}
+async function archive(name: string) {
+  return (await api<{ file: string }>("backups/" + name)).file;
+}
+async function download(name: string) {
+  const data = await archive(name);
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+export function Backups() {
+  const [status, setStatus] = useState<Status>();
+  const [task, setTask] = useState<{ mode: Task; file?: string }>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const refresh = useCallback(async () => {
+    setError("");
     setBusy(true);
-    setNotice("");
     try {
-      await task();
+      setStatus(await api<Status>("backups"));
     } catch (e) {
-      setNotice(message(e));
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  function open(mode: Task, file?: string) {
+    setNotice("");
+    setError("");
+    setTask({ mode, file });
+  }
+  async function get(name: string) {
+    setBusy(true);
+    setError("");
+    try {
+      await download(name);
+    } catch (e) {
+      setError(message(e));
     } finally {
       setBusy(false);
     }
   }
-  async function refresh() {
-    const data = await api<Status>("backups");
-    setStatus(data);
-    interval(data.schedule?.days ?? 1);
-    retain(data.schedule?.keep ?? 7);
-  }
-  async function download(name: string) {
-    const data = await api<{ file: string }>("backups/" + name);
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([data.file], { type: "application/octet-stream" }));
-    link.download = name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-  }
+  const plan = status?.schedule;
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => {
-          reset();
-          setVisible(true);
-          modal.current?.showModal();
-          void run(refresh);
-        }}
-      >
-        <Archive /> Backups
-      </button>
-      <dialog
-        ref={modal}
-        className="overview"
-        aria-label="Backups"
-        onClose={() => {
-          reset();
-          setVisible(false);
-        }}
-      >
-        <div className="bar">
-          <h2>Backups</h2>
-          <button type="button" aria-label="Close backups" onClick={() => modal.current?.close()}>
-            <X />
+    <section aria-label="Backups">
+      <div className="page-heading">
+        <h1>Backups</h1>
+        <button
+          type="button"
+          className="primary"
+          onClick={() => open("manual")}
+          disabled={busy || !status}
+        >
+          <Plus />
+          Create backup
+        </button>
+        <p>
+          Save encrypted copies on this server. Keep a download and its passphrase in separate safe
+          places.
+        </p>
+      </div>
+      {notice && <p role="status">{notice}</p>}
+      {error && (
+        <p role="alert">
+          {error}
+          <button type="button" onClick={refresh}>
+            Retry
           </button>
-        </div>
-        {busy && <p role="status">Working…</p>}
-        {notice && <p role="status">{notice}</p>}
-        {visible && (
-          <fieldset disabled={busy}>
+        </p>
+      )}
+      {busy && <p role="status">Loading…</p>}
+      {status && (
+        <>
+          <section className="roster backup-plan">
+            <span className="dash-avatar">
+              <CalendarClock />
+            </span>
+            <div>
+              <h2>Automatic backups</h2>
+              <p>
+                {plan
+                  ? (plan.days === 1 ? "Daily" : "Every " + plan.days + " days") +
+                    " · Keep " +
+                    plan.keep +
+                    " · All profiles"
+                  : "Off · Set a schedule to back up all profiles."}
+              </p>
+              {plan &&
+                (plan.failed ? (
+                  <p role="alert">Last backup failed. Check server storage and try again.</p>
+                ) : (
+                  <small>
+                    {plan.last
+                      ? "Last successful backup " + new Date(plan.last).toLocaleString()
+                      : "Waiting for first backup"}
+                  </small>
+                ))}
+            </div>
+            <button
+              type="button"
+              className="outline-action"
+              disabled={busy}
+              onClick={() => open("schedule")}
+            >
+              {plan ? "Edit schedule" : "Set schedule"}
+            </button>
+          </section>
+          <div className="bar backup-heading">
+            <h2>Saved backups</h2>
+            <button
+              type="button"
+              disabled={busy}
+              className="outline-action"
+              onClick={() => open("restore")}
+            >
+              <Upload />
+              Restore from file
+            </button>
+          </div>
+          {status.files.length ? (
+            <ul className="roster backup-files">
+              {status.files.map((name) => {
+                const { type, date } = fileDetails(name);
+                return (
+                  <li key={name}>
+                    <span className="dash-avatar">
+                      <FileLock2 />
+                    </span>
+                    <div>
+                      <strong>{type} backup</strong>
+                      <small>{date}</small>
+                    </div>
+                    <div className="file-actions">
+                      <button type="button" disabled={busy} onClick={() => get(name)}>
+                        <Download />
+                        Download
+                      </button>
+                      <button type="button" disabled={busy} onClick={() => open("restore", name)}>
+                        <RotateCcw />
+                        Restore
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <div className="empty-directory">
+              <Archive />
+              <h2>No backups yet</h2>
+              <p>Create a backup or restore a .nuvora file from another server.</p>
+            </div>
+          )}
+          {task && (
+            <BackupEditor
+              mode={task.mode}
+              saved={task.file}
+              plan={status.schedule}
+              close={(result) => {
+                setTask(undefined);
+                if (result) {
+                  setNotice(result);
+                  void refresh();
+                }
+              }}
+            />
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function BackupEditor({
+  mode,
+  saved,
+  plan,
+  close,
+}: {
+  mode: Task;
+  saved?: string;
+  plan: Status["schedule"];
+  close: (result?: string) => void;
+}) {
+  const modal = useRef<HTMLDialogElement>(null);
+  const schedule = mode === "schedule";
+  const restore = mode === "restore";
+  const [profiles, setProfiles] = useState<{ name: string }[]>();
+  const [sections, setSections] = useState(schedule && plan ? plan.sections : all);
+  const [password, pass] = useState("");
+  const [file, select] = useState<File>();
+  const [review, show] = useState<{ file: string; preview: Preview }>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [replace, setReplace] = useState(false);
+  useEffect(() => {
+    modal.current?.showModal();
+    if (mode === "manual")
+      api<{ name: string }[]>("admin/profiles")
+        .then(setProfiles)
+        .catch((e) => setError(message(e)));
+  }, [mode]);
+  async function run(task: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try {
+      await task();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const preview = review?.preview;
+  async function submit(data: FormData) {
+    if (restore) {
+      if (!review) {
+        const content = saved ? await archive(saved) : await file?.text();
+        if (!content) {
+          setError("Select a non-empty .nuvora file.");
+          return;
+        }
+        const preview = await api<Preview>("backups/preview", "POST", { file: content, password });
+        show({ file: content, preview });
+        setSections(preview.sections);
+        return;
+      }
+      if (!window.confirm("Restore these profiles and stop active players?")) return;
+      await api("backups/restore", "POST", {
+        file: review.file,
+        password,
+        review: review.preview.review,
+        sections,
+        replace,
+      });
+      close("Restore completed. Reload the Dashboard to review the updated profiles.");
+      return;
+    }
+    const config = { sections, password, secrets: data.has("secrets") };
+    if (schedule) {
+      await api("backups/schedule", "PUT", {
+        ...config,
+        days: Number(data.get("days")),
+        keep: Number(data.get("keep")),
+      });
+      close("Schedule saved for all profiles.");
+    } else {
+      const username = String(data.get("profile") ?? "").toLowerCase() || undefined;
+      const { name } = await api<{ name: string }>("backups", "POST", { ...config, username });
+      try {
+        await download(name);
+      } catch {
+        close("Backup saved. Download failed. Try Download under Saved backups.");
+        return;
+      }
+      close("Encrypted backup created.");
+    }
+  }
+  const invalid =
+    restore && !preview
+      ? !saved && !file
+      : !sections.length || preview?.accounts.some((a) => !a.exists);
+  return (
+    <dialog
+      ref={modal}
+      className="overview backup-editor"
+      aria-label={titles[mode]}
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
+      onClose={() => close()}
+    >
+      <div className="bar">
+        <h2>{titles[mode]}</h2>
+        <button
+          type="button"
+          aria-label="Close backup editor"
+          disabled={busy}
+          onClick={() => modal.current?.close()}
+        >
+          <X />
+        </button>
+      </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const data = new FormData(e.currentTarget);
+          void run(() => submit(data));
+        }}
+      >
+        <fieldset disabled={busy}>
+          {mode === "manual" && (
             <label>
-              Archive passphrase (12 or more characters)
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={password}
-                maxLength={256}
-                onChange={(e) => {
-                  pass(e.target.value);
-                  show(undefined);
-                }}
-              />
+              Profiles
+              <select name="profile" disabled={!profiles}>
+                <option value="">All profiles</option>
+                {profiles?.map((p) => (
+                  <option key={p.name}>{p.name}</option>
+                ))}
+              </select>
             </label>
-            <p>Keep this passphrase separately. You need it to restore the file.</p>
-            <div className="template-actions">
+          )}
+          {schedule && (
+            <>
+              <p>
+                Save the first copy now, then back up all profiles on this schedule. Only automatic
+                copies count toward this limit.
+              </p>
+              <div className="family-grid">
+                <label>
+                  Every (days)
+                  <input
+                    name="days"
+                    type="number"
+                    min={1}
+                    max={30}
+                    required
+                    defaultValue={plan?.days ?? 1}
+                  />
+                </label>
+                <label>
+                  Keep copies
+                  <input
+                    name="keep"
+                    type="number"
+                    required
+                    min={1}
+                    max={90}
+                    defaultValue={plan?.keep ?? 7}
+                  />
+                </label>
+              </div>
+            </>
+          )}
+          {restore &&
+            !preview &&
+            (saved ? (
+              <p>
+                {fileDetails(saved).type} backup · {fileDetails(saved).date}
+              </p>
+            ) : (
+              <label>
+                Select backup
+                <input
+                  type="file"
+                  accept=".nuvora"
+                  required
+                  onChange={(e) => {
+                    const item = e.target.files?.[0];
+                    const tooBig = item && item.size > 128 * 1024 * 1024;
+                    setError(tooBig ? "Choose a backup smaller than 128 MiB." : "");
+                    select(tooBig ? undefined : item);
+                  }}
+                />
+              </label>
+            ))}
+          {preview && (
+            <>
+              <p>
+                {new Date(preview.created).toLocaleString()} ·{" "}
+                {preview.secrets
+                  ? "Includes private links"
+                  : "Sources need relinking on a clean server"}
+              </p>
+              {preview.accounts.map((a) => (
+                <div key={a.name}>
+                  <strong>{a.name}</strong> · {a.records} records · {a.media} titles ·{" "}
+                  {a.exists ? "Existing profile" : "Create this profile first"}
+                </div>
+              ))}
+            </>
+          )}
+          {(!restore || preview) && (
+            <fieldset className="backup-sections">
+              <legend>{restore ? "Restore sections" : "Include in backup"}</legend>
               {(preview?.sections ?? all).map((key) => (
-                <label key={key} className="account-import">
+                <label key={key}>
                   <input
                     type="checkbox"
                     checked={sections.includes(key)}
@@ -135,203 +441,90 @@ export function Backups() {
                       )
                     }
                   />
-                  {key[0]?.toUpperCase() + key.slice(1)}
+                  {labels[key]}
                 </label>
               ))}
+            </fieldset>
+          )}
+          {!restore && (
+            <div className="secret-option">
+              <label>
+                <input name="secrets" type="checkbox" defaultChecked={schedule && plan?.secrets} />
+                Include private media links and the provider vault
+              </label>
+              <small>
+                Leave off to exclude credentials. You’ll need to reconnect sources on a clean
+                server.
+              </small>
             </div>
-            {!preview && (
-              <>
-                <label>
-                  Profile name (leave blank for all profiles)
-                  <input value={username} maxLength={48} onChange={(e) => user(e.target.value)} />
-                </label>
-                <label className="account-import">
-                  <input
-                    type="checkbox"
-                    checked={secrets}
-                    onChange={(e) => setSecrets(e.target.checked)}
-                  />
-                  Include private media links and the encrypted provider vault
-                </label>
-                <p>Without private links you must relink sources on a clean server.</p>
-                <button
-                  type="button"
-                  disabled={!sections.length || password.length < 12}
-                  onClick={() =>
-                    void run(async () => {
-                      const result = await api<{ name: string }>("backups", "POST", config);
-                      pass("");
-                      await refresh();
-                      await download(result.name);
-                      setNotice("Encrypted backup created.");
-                    })
-                  }
-                >
-                  Create and download
-                </button>
-                <h3>Automatic backups</h3>
-                <p>
-                  {status?.schedule
-                    ? status.schedule.failed
-                      ? "Last backup failed"
-                      : "Last backup " + new Date(status.schedule.last).toLocaleString()
-                    : "Off"}
-                </p>
-                <div className="template-actions">
-                  <label>
-                    Every (days)
-                    <input
-                      type="number"
-                      min={1}
-                      max={30}
-                      value={days}
-                      onChange={(e) => interval(e.target.valueAsNumber)}
-                    />
-                  </label>
-                  <label>
-                    Keep copies
-                    <input
-                      type="number"
-                      min={1}
-                      max={90}
-                      value={keep}
-                      onChange={(e) => retain(e.target.valueAsNumber)}
-                    />
-                  </label>
-                </div>
-                <button
-                  type="button"
-                  disabled={!sections.length || password.length < 12 || !!config.username}
-                  onClick={() =>
-                    void run(async () => {
-                      await api("backups/schedule", "PUT", { ...config, days, keep });
-                      pass("");
-                      await refresh();
-                      setNotice("Schedule saved for all profiles.");
-                    })
-                  }
-                >
-                  Schedule selected sections
-                </button>
-                {status?.schedule && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void run(async () => {
-                        await api("backups/schedule", "PUT", { enabled: false });
-                        await refresh();
-                      })
-                    }
-                  >
-                    Turn off
-                  </button>
-                )}
-              </>
-            )}
-            <h3>Restore</h3>
-            {!preview && (
-              <>
+          )}
+          {preview ? (
+            <div className="secret-option">
+              <label>
                 <input
-                  aria-label="Select backup"
-                  type="file"
-                  accept=".nuvora"
-                  onChange={(e) => {
-                    const item = e.target.files?.[0];
-                    select("");
-                    if (item)
-                      void run(async () => {
-                        if (item.size > 128 * 1024 * 1024) throw Error("File too large");
-                        select(await item.text());
-                      });
-                  }}
+                  type="checkbox"
+                  checked={replace}
+                  onChange={(e) => setReplace(e.target.checked)}
                 />
-                <button
-                  type="button"
-                  disabled={!file || password.length < 12}
-                  onClick={() =>
+                Replace selected sections instead of merging
+              </label>
+              <small>
+                Matching settings use the backup values. Nuvora saves a recovery copy with the same
+                passphrase first.
+              </small>
+            </div>
+          ) : (
+            <label>
+              Archive passphrase
+              <input
+                type="password"
+                autoComplete={restore ? "off" : "new-password"}
+                required
+                minLength={12}
+                maxLength={256}
+                placeholder={restore ? "Enter the original passphrase" : "At least 12 characters"}
+                value={password}
+                onChange={(e) => pass(e.target.value)}
+              />
+              {!restore && (
+                <small>Keep this passphrase separately. You need it to restore these files.</small>
+              )}
+            </label>
+          )}
+          {error && <p role="alert">{error}</p>}
+          {busy && <p role="status">Working…</p>}
+          <div className="bar">
+            {schedule && plan && (
+              <button
+                type="button"
+                className="danger"
+                onClick={() => {
+                  if (window.confirm("Turn off automatic backups? Saved files will be kept."))
                     void run(async () => {
-                      const summary = await api<Preview>("backups/preview", "POST", {
-                        file,
-                        password,
-                      });
-                      show(summary);
-                      setSections(summary.sections);
-                    })
-                  }
-                >
-                  Preview import
-                </button>
-              </>
+                      await api("backups/schedule", "PUT", { enabled: false });
+                      close("Automatic backups are off.");
+                    });
+                }}
+              >
+                Turn off
+              </button>
             )}
-            {preview && (
-              <>
-                <p>
-                  {new Date(preview.created).toLocaleString()} ·{" "}
-                  {preview.secrets
-                    ? "Includes private links"
-                    : "Sources need relinking on a clean server"}
-                </p>
-                {preview.accounts.map((a) => (
-                  <p key={a.name}>
-                    {a.name} · {a.records} records · {a.media} titles ·{" "}
-                    {a.exists ? "Existing profile" : "Create this profile first"}
-                  </p>
-                ))}
-                <label className="account-import">
-                  <input
-                    type="checkbox"
-                    checked={replace}
-                    onChange={(e) => setReplace(e.target.checked)}
-                  />
-                  Replace selected sections instead of merging
-                </label>
-                <p>
-                  Matching preferences use the file’s values. A recovery copy will be saved with the
-                  entered passphrase before restoring.
-                </p>
-                <button
-                  type="button"
-                  disabled={!sections.length || preview.accounts.some((a) => !a.exists)}
-                  onClick={() => {
-                    if (window.confirm("Restore these profiles and stop active players?"))
-                      void run(async () => {
-                        await api("backups/restore", "POST", {
-                          file,
-                          password,
-                          review: preview.review,
-                          sections,
-                          replace,
-                        });
-                        reset();
-                        await refresh();
-                        setNotice(
-                          "Restore completed. Reload Dashboard to review the updated profiles.",
-                        );
-                      });
-                  }}
-                >
-                  Confirm restore
-                </button>
-                <button type="button" onClick={reset}>
-                  Cancel
-                </button>
-              </>
-            )}
-            <h3>Saved files</h3>
-            {!status?.files.length && <p>No backups yet</p>}
-            {status?.files.map((f) => (
-              <div key={f} className="bar">
-                <span>
-                  {f.split("-")[0]} · {new Date(Number(f.split("-")[1])).toLocaleString()}
-                </span>
-                <button type="button" onClick={() => void run(() => download(f))}>
-                  Download
-                </button>
-              </div>
-            ))}
-          </fieldset>
-        )}
-      </dialog>
-    </>
+            <button
+              type="submit"
+              className="primary"
+              disabled={!!invalid || password.length < 12 || (mode === "manual" && !profiles)}
+            >
+              {restore
+                ? preview
+                  ? "Confirm restore"
+                  : "Preview import"
+                : schedule
+                  ? "Save schedule"
+                  : "Create and download"}
+            </button>
+          </div>
+        </fieldset>
+      </form>
+    </dialog>
   );
 }

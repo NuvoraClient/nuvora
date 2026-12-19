@@ -802,13 +802,21 @@ Verified on Node 24 with 80 passing tests in npm run check and the Chrome workfl
 
 Android debug build and lint succeeded with five warnings and zero errors. JVM ran 338 tests with 322 passing and 16 conditional skips. All six HTTPS fixture contracts passed separately. The isolated SHIELD sync phases passed Offline and connected switching, wrong and correct PINs, watch-only rights, independent profile settings and returning to the original profile. No regular APK installation. Full TV regression, physical phone and tablet checks, external PostgreSQL, live provider accounts and production proxy load remain unverified.
 
-Scope still open under section 29 includes complete parity for managed debrid providers and media-server features, fully device-direct IPTV indexing, managed artwork, provider-specific redirects, local-only Android sources and file-backed settings. Managed refresh uses each profile's own index. Verify memory, performance and connection limits with large authorized lists. Check remapping of saved stream preferences across server restores. Native device integrations are separate and have no automatic credential migration. The old Dashboard account controls remain shortcuts for the primary profile. Use Profiles for the full grant matrix.
+Scope still open under section 29 includes complete parity for managed debrid providers and media-server features, fully device-direct IPTV indexing, managed artwork, provider-specific redirects, local-only Android sources and file-backed settings. Managed refresh uses each profile's own index. Verify memory, performance and connection limits with large authorized lists. Check remapping of saved stream preferences across server restores. Native device integrations are separate and have no automatic credential migration. The subsequent Dashboard update moved the primary profile shortcuts into Profiles.
 
 ## 2026-12-19 · Dashboard navigation and family support
 
 Separated Users, Profiles and Connections into searchable directories with focused editors. Desktop navigation groups customization and server tools. Narrow screens expose them in the menu beside Connections. Profile settings group choices by category and display saved, default and effective values. Connection forms adapt to providers, explain private addresses and routing, and warn before removing assignments. No server API or Android changes.
 
 Node 24 passed npm run check with 80 tests. The Chrome workflow passed with disposable accounts and media, including account and device support, mobile server tools, PIN setup, grants, profile settings, provider switching, saved credential preservation in the edit form and cancelling profile removal from a connection. Inspected dark, light and OLED layouts with phone and desktop viewports. No physical mobile browser, production deployment or real provider credentials were tested for this change.
+
+## 2026-12-19 · Dashboard profile controls and server tools
+
+Moved profile permissions and preferences into Profiles. Users retains account and device actions. Synchronization shows device status. Migration 36 preserves recording and timeshift permissions per profile grant. The Dashboard separates configured addon connections from server-wide Addon policy. Removed appearance groups and appearance templates from the interface, retaining stored rules and compatibility endpoints. Saved settings templates now have individual delete actions.
+
+Backups and Audit log have dedicated pages with schedule summaries, restore previews, dated events and filters. Web screens share outer spacing and a notice about unfinished browser support.
+
+Node 24 passed npm run check with 81 tests, including a schema 35 upgrade using embedded PostgreSQL and profile recording checks. Chrome passed the browser workflow. Verified template deletion after reopening, encrypted backup creation, restore preview, scheduling, audit filters and desktop and phone layouts with synthetic data. No production deployment, external PostgreSQL upgrade, physical phone browser or live provider tests.
 
 ## Resume here
 

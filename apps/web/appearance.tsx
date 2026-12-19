@@ -10,7 +10,7 @@ export function Appearance({ user, saved }: { user: Account; saved: (account: Ac
   const [saving, setSaving] = useState(false);
   const base = user.groupTheme ?? user.defaultTheme;
   const selected = user.preferredTheme;
-  const label = user.groupTheme ? "Group default" : "Server default";
+  const label = user.groupTheme ? "Use default" : "Server default";
   return (
     <>
       <button

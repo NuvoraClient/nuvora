@@ -1,4 +1,4 @@
-import { LibraryBig, Lock, LogOut, Users } from "lucide-react";
+import { Info, LibraryBig, Lock, LogOut, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Account } from "../../core/media.ts";
@@ -13,6 +13,17 @@ import "../../packages/design-system/style.css";
 import "../../packages/design-system/dashboard.css";
 
 type Status = { setupRequired: boolean; codeRequired: boolean };
+function WebNotice() {
+  return (
+    <div className="web-notice">
+      <Info aria-hidden="true" />
+      <span>
+        <strong>The web version is still in development.</strong> Use the Android app for the full
+        viewing experience.
+      </span>
+    </div>
+  );
+}
 function Brand() {
   return (
     <div className="brand">
@@ -209,7 +220,9 @@ function App() {
               </>
             )}
           </div>
-          <footer>Your entertainment. Your universe.</footer>
+          <footer>
+            <WebNotice />
+          </footer>
         </main>
       </div>
     );
@@ -235,7 +248,9 @@ function App() {
               Switch profile
             </button>
           ) : null}
-          {user.profileId && user.canEdit ? <Appearance user={user} saved={setUser} /> : null}
+          {!dashboard && user.profileId && user.canEdit ? (
+            <Appearance user={user} saved={setUser} />
+          ) : null}
           <Devices>
             {user.deviceLimit && (
               <p>
@@ -275,6 +290,7 @@ function App() {
           </button>
         </nav>
       </header>
+      <WebNotice />
       {user.admin && dashboard ? (
         <Dashboard owner={user} saved={setUser} />
       ) : user.profileId ? (

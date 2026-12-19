@@ -2,7 +2,6 @@ import { Cable, LockKeyhole, LockKeyholeOpen } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Connection } from "../../core/connections.ts";
 import type { Account } from "../../core/media.ts";
-import type { AppearanceGroup } from "../../core/settings.ts";
 
 import { api, message } from "../../packages/api/client.ts";
 import { ConnectionEditor, providers, routes } from "./connection-editor.tsx";
@@ -18,7 +17,7 @@ import { type Profile, type Run, single } from "./family-fields.ts";
 import { Policy } from "./profile-settings.tsx";
 
 const label = (v: string) => v.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
-export function Family({ groups, services }: { groups: AppearanceGroup[]; services: boolean }) {
+export function Family({ services }: { services: boolean }) {
   const modal = useRef<HTMLDialogElement>(null);
   const [query, search] = useState("");
   const [tab, setTab] = useState("Details");
@@ -96,7 +95,13 @@ export function Family({ groups, services }: { groups: AppearanceGroup[]; servic
             key={p.id}
             name={p.name}
             accessLabel="Users"
-            detail={groups.find((g) => g.id === p.group)?.name ?? "Server defaults"}
+            detail={
+              p.access.length === 0
+                ? "Unassigned"
+                : p.access.length === 1
+                  ? "1 user"
+                  : p.access.length + " users"
+            }
             avatar={<Avatar name={p.name} color={p.avatar} />}
             access={names(
               users.filter((u) => p.access.some((a) => a.account === u.id)).map((u) => u.username),
@@ -251,7 +256,6 @@ export function Family({ groups, services }: { groups: AppearanceGroup[]; servic
                             name: single(data, "name"),
                             avatar: single(data, "avatar"),
                             revision: profile?.revision,
-                            group: Number(data.get("group")) || null,
                             pin: data.has("remove") ? null : pin || undefined,
                           },
                         );
@@ -276,17 +280,6 @@ export function Family({ groups, services }: { groups: AppearanceGroup[]; servic
                           {["violet", "sky", "rose", "amber", "mint", "blue"].map((a) => (
                             <option key={a} value={a}>
                               {label(a)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        Profile group
-                        <select name="group" defaultValue={profile?.group ?? 0}>
-                          <option value="0">Server defaults</option>
-                          {groups.map((g) => (
-                            <option key={g.id} value={g.id}>
-                              {g.name}
                             </option>
                           ))}
                         </select>
@@ -318,8 +311,9 @@ export function Family({ groups, services }: { groups: AppearanceGroup[]; servic
                   <>
                     <h3>Who has access?</h3>
                     <p>
-                      Watch gives access to this profile. Apply each user’s changes separately. This
-                      signs them out of the profile.
+                      Watch grants entry. Manage sources includes playlist imports. Recording also
+                      requires permission from the playlist. Applying changes signs that user out of
+                      this profile.
                     </p>
                     {users.map((user) => (
                       <Grant
@@ -366,18 +360,19 @@ function Grant({
 }: {
   profile: Profile;
   user: Account;
-  save: (data: { watch: boolean; settings: boolean; sources: boolean }) => void;
+  save: (data: { watch: boolean; settings: boolean; sources: boolean; record: boolean }) => void;
 }) {
   const grant = profile.access.find((a) => a.account === user.id);
   const [watch, setWatch] = useState(!!grant);
   const [settings, setSettings] = useState(!!grant?.settings);
+  const [record, setRecord] = useState(!!grant?.record);
   const [sources, setSources] = useState(!!grant?.sources);
   return (
     <form
       className="grant"
       onSubmit={(e) => {
         e.preventDefault();
-        save({ watch, settings, sources });
+        save({ watch, settings, sources, record });
       }}
     >
       <strong>{user.username}</strong>
@@ -391,6 +386,7 @@ function Grant({
             if (!e.target.checked) {
               setSettings(false);
               setSources(false);
+              setRecord(false);
             }
           }}
         />
@@ -416,10 +412,22 @@ function Grant({
         />
         Manage sources
       </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={record}
+          disabled={!watch}
+          onChange={(e) => setRecord(e.target.checked)}
+        />
+        Record &amp; timeshift
+      </label>
       <button
         type="submit"
         disabled={
-          watch === !!grant && settings === !!grant?.settings && sources === !!grant?.sources
+          watch === !!grant &&
+          settings === !!grant?.settings &&
+          sources === !!grant?.sources &&
+          record === !!grant?.record
         }
       >
         Apply
