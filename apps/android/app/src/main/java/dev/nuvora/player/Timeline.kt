@@ -172,6 +172,17 @@ internal fun timelineView(
             }
         } else {
             val scope=MainScope()
+            if(state.page.items.none { it.guide.isNotEmpty() }) {
+                val status=line(13,true).apply { setTextColor(accent); visibility=View.GONE }
+                stack(status,4)
+                scope.launch {
+                    model.guideStatus.collect { value ->
+                        val message=value?.takeIf { pos.playlist==null || it.first==pos.playlist }?.second
+                        if(message!=null) status.setText(message)
+                        status.visibility=if(message==null) View.GONE else View.VISIBLE
+                    }
+                }
+            }
             val poster=android.widget.ImageView(context).apply {
                 scaleType=android.widget.ImageView.ScaleType.CENTER_CROP
                 visibility=View.GONE

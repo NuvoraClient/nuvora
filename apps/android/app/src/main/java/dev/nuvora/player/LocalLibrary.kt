@@ -288,11 +288,12 @@ internal class LocalLibrary(
     }
 
     private fun ingest(input: InputStream, target: Int?, report: (Int) -> Unit, checkActive: () -> Unit,
-                       portal: Boolean = false, parts: Int = 15, append: Boolean = false): ImportSummary {
+                       portal: Boolean = false, parts: Int = 15, append: Boolean = false, reused:()->Unit={}): ImportSummary {
         val db = writableDatabase
         val secret = key
         val digest = MessageDigest.getInstance("SHA-256")
         val batch = mutableListOf<LocalEntry>()
+        val groups=mutableSetOf<Pair<String,String>>()
         var committed = 0
         fun flush() {
             if (batch.isEmpty()) return
@@ -300,54 +301,50 @@ internal class LocalLibrary(
                 val playlist = target ?: quick(this)
                 val previous = compileStatement("SELECT last_id FROM media_sequence").use { it.simpleQueryForLong() }
                 var lastId = previous
-                for ((index,item) in batch.withIndex()) {
-                    checkActive()
-                    if (target != null && !append) execSQL("INSERT OR IGNORE INTO group_order VALUES(?,?,?,?)",
-                        arrayOf<Any>(playlist,item.kind,item.group,item.groupOrder ?: (10001L+committed+index)))
-                    if (item.show != null) {
-                        if (target == null || append) throw InvalidPlaylist()
-                        val poster = item.logo?.let { Envelope.encrypt(secret,it.toByteArray(),"show:$playlist:${item.show}".toByteArray()) }
-                        execSQL("INSERT OR REPLACE INTO playlist_shows VALUES(?,?,?,?,?,?)",
-                            arrayOf(playlist,item.show,item.title,item.code,item.group,poster))
-                        continue
-                    }
-                    if (append && item.kind != "episode") throw InvalidPlaylist()
-                    val bytes = item.url.toByteArray()
-                    val hash = Base64.encodeToString(digest.digest(bytes), Base64.NO_WRAP)
-                    // A named import reconciles shared URLs once, after all batches.
-                    // Quick imports commit each batch and still update media immediately.
-                    val existing = android.database.DatabaseUtils.longForQuery(this,
-                        "SELECT coalesce((SELECT id FROM media WHERE fingerprint=?),0)", arrayOf(hash))
-                    val id = if (existing != 0L) existing else {
-                        if (lastId >= Int.MAX_VALUE) throw PlaylistTooLarge()
-                        ++lastId
-                    }
-                    if (existing == 0L || target == null) {
-                        val values = ContentValues().apply {
-                            put("visible", 1)
-                            put("title", item.title)
-                            put("category", item.group)
-                            put("provider", item.provider)
-                            put("kind", item.kind)
-                            put("duration", item.duration)
+                compileStatement("SELECT coalesce((SELECT id FROM media WHERE fingerprint=?),0)").use { lookup ->
+                    for ((index,item) in batch.withIndex()) {
+                        checkActive()
+                        if (target != null && !append && (groups.size>=10000 || groups.add(item.kind to item.group))) execSQL("INSERT OR IGNORE INTO group_order VALUES(?,?,?,?)",
+                            arrayOf<Any>(playlist,item.kind,item.group,item.groupOrder ?: (10001L+committed+index)))
+                        if (item.show != null) {
+                            if (target == null || append) throw InvalidPlaylist()
+                            val poster = item.logo?.let { Envelope.encrypt(secret,it.toByteArray(),"show:$playlist:${item.show}".toByteArray()) }
+                            execSQL("INSERT OR REPLACE INTO playlist_shows VALUES(?,?,?,?,?,?)",
+                                arrayOf(playlist,item.show,item.title,item.code,item.group,poster))
+                            continue
                         }
+                        if (append && item.kind != "episode") throw InvalidPlaylist()
+                        val bytes = item.url.toByteArray()
+                        val hash = Base64.encodeToString(digest.digest(bytes), Base64.NO_WRAP)
+                        // A named import reconciles shared URLs once, after all batches.
+                        // Quick imports commit each batch and still update media immediately.
+                        lookup.bindString(1,hash)
+                        val existing = lookup.simpleQueryForLong()
+                        if(existing!=0L) reused()
+                        val id = if (existing != 0L) existing else {
+                            if (lastId >= Int.MAX_VALUE) throw PlaylistTooLarge()
+                            ++lastId
+                        }
+                        if (append) execSQL("INSERT OR IGNORE INTO affected VALUES(?)", arrayOf(id))
                         if (existing == 0L) {
-                            values.put("id", id)
-                            values.put("fingerprint", hash)
-                            values.put("address", Envelope.encrypt(secret, bytes, hash.toByteArray()))
-                            insertOrThrow("media", null, values)
-                        } else update("media", values, "id=?", arrayOf(id.toString()))
+                            execSQL("""INSERT INTO media(id,fingerprint,address,title,category,provider,kind,duration)
+                                VALUES(?,?,?,?,?,?,?,?)""",arrayOf(id,hash,Envelope.encrypt(secret,bytes,hash.toByteArray()),
+                                    item.title,item.group,item.provider,item.kind,item.duration))
+                        } else if(target==null) {
+                            execSQL("""UPDATE media SET visible=1,title=?,category=?,provider=?,kind=?,duration=? WHERE id=?""",
+                                arrayOf<Any?>(item.title,item.group,item.provider,item.kind,item.duration,id))
+                        }
+                        val logo = item.logo?.let {
+                            Envelope.encrypt(secret, it.toByteArray(), "logo:$playlist:$hash".toByteArray())
+                        }
+                        if (target != null) execSQL("INSERT OR REPLACE INTO lineup VALUES(?,?,?,?,?)",
+                            arrayOf<Any>(playlist,id,item.kind,item.code,item.group))
+                        execSQL("INSERT OR REPLACE INTO playlist_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
+                            arrayOf<Any?>(playlist, id, item.title, item.kind, item.group, item.provider,
+                                item.duration, logo, item.archiveDays, item.archiveZone,
+                                item.series?.let { Base64.encodeToString(digest.digest(it.toByteArray()), Base64.NO_WRAP) },
+                                item.ordinal, item.connections, if (item.recordable) 1 else 0))
                     }
-                    val logo = item.logo?.let {
-                        Envelope.encrypt(secret, it.toByteArray(), "logo:$playlist:$hash".toByteArray())
-                    }
-                    if (target != null) execSQL("INSERT OR REPLACE INTO lineup VALUES(?,?,?,?,?)",
-                        arrayOf<Any>(playlist,id,item.kind,item.code,item.group))
-                    execSQL("INSERT OR REPLACE INTO playlist_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
-                        arrayOf<Any?>(playlist, id, item.title, item.kind, item.group, item.provider,
-                            item.duration, logo, item.archiveDays, item.archiveZone,
-                            item.series?.let { Base64.encodeToString(digest.digest(it.toByteArray()), Base64.NO_WRAP) },
-                            item.ordinal, item.connections, if (item.recordable) 1 else 0))
                 }
                 if (lastId != previous) execSQL("UPDATE media_sequence SET last_id=?", arrayOf(lastId))
                 checkActive()
@@ -514,25 +511,36 @@ internal class LocalLibrary(
         }
         // Each batch joins this outer transaction. A late read or parse failure rolls back the replacement.
         execSQL("UPDATE playlists SET parts=? WHERE id=?",arrayOf(target.parts,id))
-        val result = ingest(input, id, report, checkActive, target.portal,target.parts,target.append)
-        applyLineup(id)
+        var shared=false
+        val result = ingest(input, id, report, checkActive, target.portal,target.parts,target.append) { shared=true }
         if (target.automatic && result.skipped != 0) throw InvalidPlaylist()
-        execSQL("""DELETE FROM guide_settings WHERE playlist=? AND NOT EXISTS(
+        // A new list of unique addresses already has the correct metadata and visibility.
+        if(previous==null && !shared) {
+            execSQL("DROP TABLE affected")
+            checkActive()
+            return@transaction Published(handle,result)
+        }
+        applyLineup(id,onlyAffected=target.append)
+        if(!target.append) execSQL("""DELETE FROM guide_settings WHERE playlist=? AND NOT EXISTS(
             SELECT 1 FROM playlist_items i WHERE i.playlist=guide_settings.playlist
             AND i.media=guide_settings.media AND i.kind='live')""", arrayOf(id))
-        execSQL("INSERT OR IGNORE INTO affected SELECT media FROM playlist_items WHERE playlist=?", arrayOf(id))
+        if(!target.append) execSQL("INSERT OR IGNORE INTO affected SELECT media FROM playlist_items WHERE playlist=?", arrayOf(id))
         reconcile()
         checkActive()
         Published(handle, result)
     }
 
+    internal fun hasGuide(id:Int)=readableDatabase.rawQuery("SELECT 1 FROM programmes WHERE playlist=? LIMIT 1",
+        arrayOf(id.toString())).use { it.moveToFirst() }
+
     override fun importGuide(row: Playlist, input: InputStream, report: (Int) -> Unit,
-                             checkActive: () -> Unit, keepUnmatched: Boolean): ImportSummary = writableDatabase.transaction {
+                             checkActive: () -> Unit, keepUnmatched: Boolean, automatic:Boolean): ImportSummary = writableDatabase.transaction(exclusive=false) {
         val id = row.id.toString()
         val updated = update("playlists", ContentValues().apply { put("revision", row.revision + 1) },
             "id=? AND revision=?", arrayOf(id, row.revision.toString()))
         if (updated != 1) throw ServerError(409)
         delete("programmes", "playlist=?", arrayOf(id))
+        val aliases=if(automatic) GuideAliases(this,row.id) else null
         var saved = 0
         val total = compileStatement("""INSERT OR IGNORE INTO programmes
             SELECT ?1,?2,?3,?4,?5,?6 WHERE ?7 OR EXISTS(SELECT 1 FROM playlist_items
@@ -540,7 +548,9 @@ internal class LocalLibrary(
                 SELECT 1 FROM guide_settings WHERE playlist=?1 AND channel=?2)""").use { insert ->
             insert.bindLong(1, row.id.toLong())
             insert.bindLong(7, if (keepUnmatched) 1L else 0L)
-            readGuide(input, checkActive, report) { channel, show, artwork ->
+            readGuide(input, checkActive, report, automatic=automatic,
+                displayName={ channel,name -> aliases?.register(channel,name) }) { raw, show, artwork ->
+                val channel=aliases?.resolve(raw) ?: raw
                 insert.bindString(2, channel)
                 insert.bindLong(3, show.start)
                 insert.bindLong(4, show.stop)
@@ -971,7 +981,7 @@ internal class LocalLibrary(
         }
     }
 
-    override fun guideGroups(request: GuideRequest, after: String?): GuidePage<String> {
+    override fun guideGroups(request: GuideRequest, after: String?, query: String): GuidePage<String> {
         val scope = if (request.playlist != null) "p.id=?" else "m.kind=i.kind AND m.category=i.category"
         val favorites = if (request.favorites) "AND m.favorite=1" else ""
         val sql = """SELECT i.category FROM playlists p JOIN playlist_items i ON i.playlist=p.id
@@ -988,7 +998,7 @@ internal class LocalLibrary(
             while (groups.size <= GUIDE_RESULTS && rows.moveToNext()) {
                 val name = rows.getString(0)
                 if (!seen.add(name)) continue
-                if (ready) groups.add(name) else if (name == after) ready = true
+                if (!ready) ready = name == after else if (name.contains(query,ignoreCase=true)) groups.add(name)
             }
             GuidePage(groups.take(GUIDE_RESULTS), groups.size > GUIDE_RESULTS)
         }

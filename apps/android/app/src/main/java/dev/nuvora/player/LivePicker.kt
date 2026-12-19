@@ -21,10 +21,13 @@ internal fun Design.livePicker(anchor:View,model:LibraryModel,state:Screen.Timel
         body.stack(button(name,active,action).apply { gravity=Gravity.START or Gravity.CENTER_VERTICAL },4)
     }
     var task:Job?=null
+    var filterTask:Job?=null
     fun show(id:Int?,name:String?) {
         task?.cancel()
+        filterTask?.cancel()
         body.removeAllViews()
-        body.stack(text(name ?: "Live TV",21,true),0)
+        val header=text(name ?: "Live TV",21,true)
+        body.stack(header,0)
         if(id!=null) entry("‹  Playlists") { show(null,null) }
         entry("All channels",id==position.playlist && position.group==null && !position.favorites) { tune(id) }
         entry("Favorites",id==position.playlist && position.favorites) { tune(id,favorites=true) }
@@ -32,31 +35,73 @@ internal fun Design.livePicker(anchor:View,model:LibraryModel,state:Screen.Timel
             entry("Recently watched") { panel.dismiss(); model.recentChannels() }
             entry("My groups") { panel.dismiss(); model.chooseGuideGroup() }
         }
-        task=scope.launch {
-            try {
-                if(id==null) {
-                    val lists=model.liveLists()
-                    if(lists.isNotEmpty()) body.stack(text("Playlists",15,true))
-                    for(row in lists) entry(row.name,row.id==position.playlist) { show(row.id,row.name) }
-                }
+        val listsBox=column()
+        val field=input(R.string.search_hint,limit=120).apply { hint="Filter groups" }
+        val groupsBox=column()
+        body.stack(field)
+        body.stack(listsBox,0)
+        body.stack(groupsBox,0)
+        fun filter(query:String) {
+            filterTask?.cancel()
+            groupsBox.removeAllViews()
+            listsBox.visibility=if(query.isEmpty()) View.VISIBLE else View.GONE
+            val rows=column()
+            groupsBox.stack(rows,0)
+            filterTask=scope.launch {
+                val waiting=skeleton(lines=true)
+                rows.stack(waiting)
                 suspend fun append(after:String?) {
-                    val groups=model.liveGroups(id,after)
-                    if(after==null && groups.items.isNotEmpty()) body.stack(text("Groups",15,true))
-                    for(group in groups.items) entry(groupName(context,group),position.group==group && position.playlist==id) { tune(id,group) }
-                    if(groups.more && groups.items.isNotEmpty()) loadMore(body) { append(groups.items.last()) }
+                    val groups=model.liveGroups(id,after,query)
+                    currentCoroutineContext().ensureActive()
+                    if(after==null) {
+                        rows.removeView(waiting)
+                        rows.stack(text(if(groups.items.isEmpty()) "No matching groups" else "Groups",15,true))
+                    }
+                    for(group in groups.items) {
+                        val active=position.group==group && position.playlist==id
+                        val item=button(groupName(context,group),active) { tune(id,group) }.apply {
+                            gravity=Gravity.START or Gravity.CENTER_VERTICAL
+                        }
+                        rows.stack(item,4)
+                        if(tv && active && query.isEmpty()) item.post {
+                            if(item.isAttachedToWindow && body.getChildAt(1).hasFocus()) item.requestFocus()
+                        }
+                    }
+                    if(groups.more && groups.items.isNotEmpty()) loadMore(rows) { append(groups.items.last()) }
                 }
-                append(null)
+                try { append(null) } catch (_:Exception) {
+                    ensureActive()
+                    rows.removeView(waiting)
+                    rows.stack(button("Couldn’t load · Retry") { filter(query) })
+                }
+            }
+        }
+        field.searchOnPause(::filter)
+        filter("")
+        if(id==null || name==null) task=scope.launch {
+            try {
+                val lists=model.liveLists()
+                if(id!=null) {
+                    header.text=lists.firstOrNull { it.id==id }?.name ?: context.getString(R.string.live_tv)
+                    return@launch
+                }
+                if(lists.isNotEmpty()) listsBox.stack(text("Playlists",15,true))
+                for(row in lists) listsBox.stack(button(row.name,row.id==position.playlist) {
+                    show(row.id,row.name)
+                }.apply { gravity=Gravity.START or Gravity.CENTER_VERTICAL },4)
             } catch (_:Exception) {
                 ensureActive()
                 entry("Couldn’t load · Retry") { show(id,name) }
             }
         }
-        body.getChildAt(1).requestFocus()
+        val initial=if(id==position.playlist && position.group==null)
+            (if(id==null) 1 else 2)+(if(position.favorites) 1 else 0) else 1
+        body.getChildAt(initial).requestFocus()
     }
     panel.setContentView(scroll(body))
     panel.setOnDismissListener { scope.cancel() }
     panel.setOnKeyListener { _,key,event ->
-        if(key==KeyEvent.KEYCODE_DPAD_RIGHT) {
+        if(key==KeyEvent.KEYCODE_DPAD_RIGHT && panel.currentFocus !is android.widget.EditText) {
             if(event.action==KeyEvent.ACTION_UP) panel.dismiss()
             true
         } else false
@@ -68,5 +113,5 @@ internal fun Design.livePicker(anchor:View,model:LibraryModel,state:Screen.Timel
         setLayout(minOf(dp(308),context.resources.displayMetrics.widthPixels),MATCH)
         setDimAmount(.3f)
     }
-    show(null,null)
+    show(position.playlist,null)
 }

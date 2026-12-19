@@ -747,6 +747,26 @@ class LocalLibraryTest {
         assertThrows(UnsupportedStream::class.java) { playlistUrl("https://a:b@server.invalid/test") }
     }
 
+    @Test fun namedImportPublishesUniqueChannelsWithoutRebuildingUnrelatedGroups() {
+        val count=if(System.getenv("NUVORA_LOCAL_BENCH")=="1") 100_000 else 1000
+        fun stations()=PlaylistStream(sequence {
+            for(n in 1..count) yield(("#EXTINF:-1 tvg-id=\"$n\" group-title=\"Group ${n%100}\",Station $n\n"+
+                "https://media.invalid/live/$n\n").toByteArray())
+        }.iterator())
+        library().use { local ->
+            val start=System.nanoTime()
+            val result=local.publish(PlaylistTarget("Stations"),stations(),{}, {})
+            val elapsed=(System.nanoTime()-start)/1000000
+            println("Named playlist with $count unique channels imported in $elapsed ms")
+            assertEquals(ImportSummary(count,0),result.result)
+            val row=local.playlists().single()
+            assertEquals(count,row.entries)
+            val request=GuideRequest(System.currentTimeMillis()/1000,playlist=row.id)
+            assertEquals("Group 1",local.guideGroups(request,null).items.first())
+            assertEquals("Station $count",local.timeline(request.copy(anchor=count)).items.first().title)
+        }
+    }
+
     @Test fun streamLargeLibraryAndSearchTheFinalBatch() {
         val count = if (System.getenv("NUVORA_LOCAL_BENCH") == "1") 100_000 else 1000
         val chunks = object : java.util.Enumeration<java.io.InputStream> {

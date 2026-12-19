@@ -38,7 +38,7 @@ data class RefreshStatus(
 internal data class RefreshPlan(
     val scope: String, val id: Int, val revision: Int, val handle: String, val enabled: Boolean,
     val playlist: RefreshStatus = RefreshStatus(), val guide: RefreshStatus = RefreshStatus(),
-    val encrypted: String? = null, val keep: Boolean = false
+    val encrypted: String? = null, val keep: Boolean = false, val discovered: Boolean = false
 ) {
     val key get() = "$scope:$id"
     val active get() = enabled && (playlist.hours > 0 || guide.hours > 0)
@@ -50,13 +50,13 @@ internal data class RefreshPlan(
 
     fun encode(): String = JSONObject().put("scope", scope).put("id", id).put("revision", revision)
         .put("handle", handle).put("enabled", enabled).put("playlist", playlist.json())
-        .put("guide", guide.json()).put("encrypted", encrypted).put("keep", keep).toString()
+        .put("guide", guide.json()).put("encrypted", encrypted).put("keep", keep).put("discovered",discovered).toString()
 
     companion object {
         fun decode(json: JSONObject) = RefreshPlan(json.getString("scope"), json.getInt("id"),
             json.getInt("revision"), json.getString("handle"), json.getBoolean("enabled"),
             RefreshStatus.read(json.getJSONObject("playlist")), RefreshStatus.read(json.getJSONObject("guide")),
-            if (json.isNull("encrypted")) null else json.getString("encrypted"), json.getBoolean("keep"))
+            if (json.isNull("encrypted")) null else json.getString("encrypted"), json.getBoolean("keep"), json.optBoolean("discovered"))
     }
 }
 
@@ -148,6 +148,15 @@ internal class RefreshStore(private val context: Context, private val secret: ()
         return playlistUrl(String(Envelope.decrypt(secret(), data, binding(plan.key, plan.keep)), Charsets.UTF_8))
     }
 
+    // Save before the first network request, including when a provider is temporarily offline.
+    fun queueGuide(scope:String, row:Playlist, url:String) = synchronized(Companion) {
+        val current=plan(scope,row)
+        if(current.encrypted!=null && !current.discovered) return@synchronized
+        val bytes=Envelope.encrypt(secret(),playlistUrl(url).toByteArray(),binding(current.key,false))
+        put(current.key,current.copy(encrypted=Base64.encodeToString(bytes,Base64.NO_WRAP),
+            keep=false,discovered=true,guide=RefreshStatus(hours=12)))
+    }
+
     fun importedGuide(scope: String, row: Playlist, url: String?, keep: Boolean) = synchronized(Companion) {
         val current = plan(scope, row)
         val encrypted = url?.let {
@@ -155,7 +164,7 @@ internal class RefreshStore(private val context: Context, private val secret: ()
             Base64.encodeToString(bytes, Base64.NO_WRAP)
         }
         put(current.key, current.copy(revision = row.revision + 1, encrypted = encrypted,
-            keep = keep, guide = RefreshStatus()))
+            keep = keep, guide = RefreshStatus(), discovered = false))
     }
 
     fun advance(scope: String, id: Int, revision: Int, handle: String? = null,

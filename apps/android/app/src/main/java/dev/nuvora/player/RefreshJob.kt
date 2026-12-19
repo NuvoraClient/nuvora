@@ -58,6 +58,17 @@ internal class RefreshWorker(
     private val store = RefreshStore(context, key)
     private class Superseded : Exception()
 
+    private companion object {
+        val running=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    }
+
+    fun guide(id:String,api:LibrarySource,checkActive:()->Unit) {
+        // Keep the UI connection pool available even for reads requiring its primary connection.
+        if(api is LocalLibrary) LocalLibrary(context,localKey).use {
+            refresh(id,it,refreshTime(),checkActive,onlyGuide=true)
+        } else refresh(id,api,refreshTime(),checkActive,onlyGuide=true)
+    }
+
     fun run(now: Long = refreshTime(), checkActive: () -> Unit = {}) {
         val due = store.plans().filter { it.due(now) }
         if (due.any { it.scope == "local" }) {
@@ -76,10 +87,16 @@ internal class RefreshWorker(
         managed.forEach { refresh(it.key, api, now, checkActive) }
     }
 
-    private fun refresh(id: String, api: LibrarySource, now: Long, checkActive: () -> Unit) {
+    private fun refresh(id: String, api: LibrarySource, now: Long, checkActive: () -> Unit, onlyGuide:Boolean=false) {
+        if(!running.add(id)) return
+        try { execute(id,api,now,checkActive,onlyGuide) } finally { running.remove(id) }
+    }
+
+    private fun execute(id:String, api:LibrarySource, now:Long, checkActive:()->Unit, onlyGuide:Boolean) {
         // A successful playlist publication rotates its handle and advances the
         // revision. Read that committed state before independently refreshing XMLTV.
         for (xml in listOf(false, true)) {
+            if(onlyGuide && !xml) continue
             checkActive()
             val plan = store.read(id) ?: return
             if (!plan.enabled || !plan.status(xml).due(now)) continue
@@ -129,7 +146,7 @@ internal class RefreshWorker(
         download(url) { input ->
             check()
             if (xml) {
-                api.importGuide(row, input, {}, ::check, plan.keep)
+                api.importGuide(row, input, {}, ::check, plan.keep, plan.discovered)
                 store.finish(plan, true, RefreshResult.UPDATED, now)
             } else {
                 val target = PlaylistTarget(row.name, row, automatic = true)

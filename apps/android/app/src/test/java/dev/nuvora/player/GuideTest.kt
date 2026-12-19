@@ -189,6 +189,8 @@ https://media.invalid/live/${group.substringAfterLast(' ')}"""
             val scope = GuideRequest(now,playlist=id)
             val first = db.guideGroups(scope,null)
             assertEquals(names.take(50), first.items)
+            assertEquals(listOf("Group 2"),db.guideGroups(scope,null,"GROUP 2").items.takeLast(1))
+            assertEquals(listOf("Group 1"),db.guideGroups(scope,"Group 2","Group 1").items)
             assertEquals(names.drop(50),db.guideGroups(scope,first.items.last()).items)
             assertEquals(names.take(50),db.sections(id,"live","",0).items.map { it.name })
             publish(names.reversed())

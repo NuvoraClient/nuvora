@@ -39,16 +39,19 @@ internal const val selectedGroup = """(NOT EXISTS(SELECT 1 FROM lineup_selection
     WHERE s.playlist=g.playlist AND s.kind=g.kind AND s.code='') OR EXISTS(SELECT 1 FROM lineup_selection s
     WHERE s.playlist=g.playlist AND s.kind=g.kind AND s.code=g.code))"""
 
-internal fun SQLiteDatabase.applyLineup(id: Int) {
+internal fun SQLiteDatabase.applyLineup(id: Int, onlyAffected:Boolean=false) {
+    val subset=if(onlyAffected) "AND g.media IN (SELECT media FROM affected)" else ""
+    val affected=if(onlyAffected) "AND media IN (SELECT media FROM affected)" else ""
     execSQL("""CREATE TEMP TABLE picks(media INTEGER PRIMARY KEY, category TEXT, position INTEGER)""")
     // SQLite takes the bare category from the row with the smallest position.
     execSQL("""INSERT INTO picks SELECT g.media,g.category,min(coalesce(o.position,i.rowid)) FROM lineup g
         JOIN playlist_items i USING(playlist,media,kind)
         LEFT JOIN group_order o ON o.playlist=g.playlist AND o.kind=g.kind AND o.category=g.category
-        WHERE g.playlist=? AND $selectedGroup GROUP BY g.media""", arrayOf(id))
+        WHERE g.playlist=? $subset AND $selectedGroup GROUP BY g.media""", arrayOf(id))
     execSQL("""UPDATE playlist_items SET usable=media IN (SELECT media FROM picks),
         category=coalesce((SELECT p.category FROM picks p WHERE p.media=playlist_items.media),category)
-        WHERE playlist=?""", arrayOf(id))
+        WHERE playlist=? $affected AND (usable IS NOT (media IN (SELECT media FROM picks)) OR
+            category IS NOT coalesce((SELECT category FROM picks WHERE media=playlist_items.media),category))""", arrayOf(id))
     execSQL("DROP TABLE picks")
 }
 

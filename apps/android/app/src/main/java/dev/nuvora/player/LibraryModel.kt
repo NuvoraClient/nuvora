@@ -79,11 +79,12 @@ sealed interface Screen {
     ) : Screen
     data class GuideLookup(
         val guide: Timeline,
-        val query: String? = null,
+        var query: String? = null,
         var groups: GuidePage<String> = GuidePage(),
         var hits: GuidePage<ProgrammeHit> = GuidePage(),
         val groupCursors: List<String> = emptyList(),
         val hitCursors: List<ProgrammeCursor> = emptyList(),
+        var groupFilter: String = "",
         val loading: Boolean = false
     ) : Screen
     data class Playlists(
@@ -169,7 +170,7 @@ class LibraryModel @JvmOverloads internal constructor(
     private val io = Dispatchers.IO.limitedParallelism(1)
     private val state = MutableStateFlow<Screen>(Screen.Working)
     val screen = state.asStateFlow()
-    private var source: LibrarySource? = null
+    @Volatile private var source: LibrarySource? = null
     private val client get() = source as? Connect
     val standalone get() = source is LocalLibrary
     private var progress: ProgressWriter? = null
@@ -241,6 +242,8 @@ class LibraryModel @JvmOverloads internal constructor(
         timeline = null
         source = null
         atHome = true
+        checkedGuides.clear()
+        guideMessage.value=null
         homeFocus = null
         homeOffset = 0
         focusSearch = false
@@ -603,8 +606,8 @@ class LibraryModel @JvmOverloads internal constructor(
     private var guideParent:Int?=null
 
     internal suspend fun liveLists() = withContext(io) { requireNotNull(source).guidePlaylists() }
-    internal suspend fun liveGroups(id:Int?,after:String?) = withContext(io) {
-        requireNotNull(source).guideGroups(GuideRequest(System.currentTimeMillis()/1000,playlist=id),after)
+    internal suspend fun liveGroups(id:Int?,after:String?,query:String="") = withContext(io) {
+        requireNotNull(source).guideGroups(GuideRequest(System.currentTimeMillis()/1000,playlist=id),after,query)
     }
     internal fun recentChannels() {
         timeline=null
@@ -628,6 +631,82 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
+    private val guideMessage=MutableStateFlow<Pair<Int,Int>?>(null)
+    internal val guideStatus=guideMessage.asStateFlow()
+    private val guideWorker=Dispatchers.IO.limitedParallelism(1)
+
+    private fun syncGuide(api:LibrarySource,scope:String,id:Int) {
+        viewModelScope.launch(guideWorker) {
+            if(source!==api) return@launch
+            val worker=RefreshWorker(getApplication(),store,playlistKey,localKey)
+            guideMessage.value=id to R.string.guide_updating
+            try {
+                worker.guide("$scope:$id",api) {
+                    ensureActive()
+                    if(source!==api) throw CancellationException()
+                }
+                val message=when(refresh.read("$scope:$id")?.guide?.result) {
+                    RefreshResult.RETRY -> R.string.guide_retrying
+                    RefreshResult.DENIED -> R.string.guide_check_access
+                    RefreshResult.FAILED -> R.string.guide_check_feed
+                    else -> null
+                }
+                withContext(Dispatchers.Main) {
+                    if(source!==api) return@withContext
+                    guideMessage.value=message?.let { id to it }
+                    when(val page=state.value) {
+                        is Screen.Timeline -> refreshGuide(page) { true }
+                        is Screen.Playlists -> {
+                            val rows=withContext(io) { refresh.decorate(scope,links(api,page.member).list(api.playlists(),emptySet())) }
+                            state.compareAndSet(page,page.copy(rows=rows,focusId=id))
+                        }
+                        else -> Unit
+                    }
+                }
+            } catch (e:CancellationException) { throw e }
+            catch (_:Exception) { if(source===api) guideMessage.value=id to R.string.guide_check_feed }
+        }
+    }
+
+    // Older versions lost the XMLTV address if the first download failed.
+    private val checkedGuides=mutableSetOf<String>()
+    private fun recoverGuides(api:LibrarySource, page:Screen.Timeline) {
+        if(!page.member.canImport || page.page.items.isEmpty() || page.page.items.any { it.guide.isNotEmpty() }) return
+        val scope=libraryScope(api.origin,page.member)
+        if(!checkedGuides.add("$scope:${page.position.playlist}")) return
+        viewModelScope.launch(guideWorker) {
+            try {
+                val links=links(api,page.member)
+                val lists=links.list(api.playlists(),emptySet())
+                for(row in lists) {
+                    ensureActive()
+                    if(source!==api) return@launch
+                    if(!row.enabled || row.radioOnly || !row.parts.includes("live") ||
+                        page.position.playlist?.let { it!=row.id }==true) continue
+                    val plan=refresh.read("$scope:${row.id}")
+                    if(plan?.matches(row)==true && plan.encrypted!=null) {
+                        if(plan.guide.due(refreshTime())) syncGuide(api,scope,row.id)
+                        continue
+                    }
+                    if(api !is LocalLibrary || api.hasGuide(row.id)) continue
+                    val url=try {
+                        when {
+                            row.xtream -> (links.account(row).first as Xtream).guideUrl
+                            row.remotePlaylist -> downloadPlaylist(links.read(row.handle)) {
+                                guideFromHeader(String(it.readNBytesCompat(16384)).substringBefore('\n'))
+                            }
+                            else -> null
+                        }
+                    } catch (_:Exception) { ensureActive(); null } ?: continue
+                    if(source!==api) return@launch
+                    refresh.queueGuide(scope,row,url)
+                    syncGuide(api,scope,row.id)
+                }
+            } catch (e:CancellationException) { throw e }
+            catch (_:Exception) { /* Guide access remains available during a provider outage. */ }
+        }
+    }
+
     fun openGuide(row: Playlist? = null) {
         if (row == null && state.value !is Screen.Home) return
         if (row != null && (!row.enabled || (state.value as? Screen.Playlists)?.rows?.contains(row) != true)) return
@@ -641,6 +720,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val snapshot = position.copy()
         val result = withContext(io) { api.guidePage(snapshot, member ?: api.me()) }
         timeline = result.position
+        recoverGuides(api,result)
         return result
     }
 
@@ -1194,7 +1274,7 @@ class LibraryModel @JvmOverloads internal constructor(
             withContext(io) {
                 if (request.query == null)
                     request.copy(groups = api.guideGroups(scope, request.groupCursors.lastOrNull()))
-                else request.copy(hits = api.searchGuide(scope, request.query, request.hitCursors.lastOrNull()))
+                else request.copy(hits = api.searchGuide(scope, requireNotNull(request.query), request.hitCursors.lastOrNull()))
             }
         }
     }
@@ -2307,7 +2387,7 @@ class LibraryModel @JvmOverloads internal constructor(
                     refresh.read("$scope:${row.id}")?.takeIf { it.matches(row) } ?: throw ServerError(409)
                     else null
                 fun guide(input: InputStream) = api.importGuide(row, input, ::report,
-                    { job.ensureActive() }, saved?.keep ?: target.keepUnmatched)
+                    { job.ensureActive() }, saved?.keep ?: target.keepUnmatched, saved?.discovered==true)
                 val result = if (file != null) requireNotNull(file()).use(::guide)
                     else downloadPlaylist(url ?: refresh.guideUrl(requireNotNull(saved)), ::guide)
                 if (saved != null) refresh.advance(scope, row.id, row.revision)
@@ -2323,8 +2403,7 @@ class LibraryModel @JvmOverloads internal constructor(
                     reader.mark(32768)
                     val header = String(reader.readNBytesCompat(16384)).substringBefore('\n')
                     reader.reset()
-                    val value = Regex("""(?i)(?:url-tvg|x-tvg-url)="([^"]+)"""").find(header)?.groupValues?.get(1)
-                    if (value!=null) guideUrl=runCatching { playlistUrl(value.substringBefore(',').trim()) }.getOrNull()
+                    guideUrl=guideFromHeader(header)
                 }
                 return api.publish(target.copy(portal = isPortal), reader, ::report) { job.ensureActive() }
             }
@@ -2333,7 +2412,7 @@ class LibraryModel @JvmOverloads internal constructor(
                 selected != null || isPortal || (row?.xtream == true && url == null) -> {
                     val (account, original) = selected ?: links.account(requireNotNull(row))
                     val choice = if (expand) Choice(Catalog.LIVE,target.name,"all",target.parts) else original
-                    if (account is Xtream && choice.id=="all" && target.parts.includes("live")) guideUrl = account.guideUrl
+                    if (account is Xtream && choice.kind==Catalog.LIVE && target.parts.includes("live")) guideUrl = account.guideUrl
                     if (selected == null) account.test()
                     account.playlist(choice, { job.ensureActive() }, ::publish).also {
                         links.save(it.handle, account.serialized(choice), xtream = !isPortal, portal = isPortal)
@@ -2347,17 +2426,18 @@ class LibraryModel @JvmOverloads internal constructor(
 
             if (row != null) refresh.advance(scope, row.id, row.revision, handle = result.handle,
                 remove = url != null || file != null)
-            if (guideUrl!=null && (row==null || expand && row.guideRefresh==null)) {
-                val fresh = api.playlists().singleOrNull { it.handle==result.handle }
-                if (fresh!=null && fresh.enabled && !fresh.radioOnly) try {
-                    val guide = requireNotNull(guideUrl)
-                    downloadPlaylist(guide) { api.importGuide(fresh,it,::report,{ job.ensureActive() },false) }
-                    refresh.importedGuide(scope,fresh,guide,false)
-                    refresh.configure(scope,fresh.copy(revision=fresh.revision+1),true,12)
-                } catch (e: Exception) {
-                    if (e is CancellationException || e is ServerError && e.status==401) throw e
-                    // The playlist has already committed. Leave playback available on guide failure.
-                    withContext(Dispatchers.Main) { Toast.makeText(getApplication(),"Playlist saved. Guide unavailable.",Toast.LENGTH_LONG).show() }
+            if (guideUrl!=null && (row==null || row.guideRefresh==null || url!=null || file!=null)) {
+                val fresh=api.playlists().singleOrNull { it.handle==result.handle }
+                if(fresh!=null && fresh.enabled && !fresh.radioOnly) {
+                    try {
+                        refresh.queueGuide(scope,fresh,requireNotNull(guideUrl))
+                        syncGuide(api,scope,fresh.id)
+                    } catch (_:Exception) {
+                        job.ensureActive()
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(getApplication(),"Playlist saved. Check guide settings.",Toast.LENGTH_LONG).show()
+                        }
+                    }
                 }
             }
             result.result

@@ -205,7 +205,7 @@ internal fun copyPlaylist(input: InputStream, output: OutputStream, limit: Int =
 interface LibrarySource {
     val origin: String?
     fun importGuide(row: Playlist, input: InputStream, report: (Int) -> Unit, checkActive: () -> Unit,
-                    keepUnmatched: Boolean = false): ImportSummary
+                    keepUnmatched: Boolean = false, automatic:Boolean=false): ImportSummary
     fun programmeArtwork(media: Int, playlist: Int?, show: Programme): String?
     fun guideSettings(playlist: Int, media: Int, query: String = "", after: String? = null): GuideSettings
     fun saveGuideSettings(playlist: Int, media: Int, revision: Int, channel: String?, minutes: Int)
@@ -238,7 +238,7 @@ interface LibrarySource {
     fun createChannelGroup(name: String, media: Int?): Int
     fun changeChannelGroup(group: ChannelGroup, name: String?)
     fun setChannelGroup(group: ChannelGroup, media: Int, member: Boolean)
-    fun guideGroups(request: GuideRequest, after: String?): GuidePage<String>
+    fun guideGroups(request: GuideRequest, after: String?, query: String = ""): GuidePage<String>
     fun searchGuide(request: GuideRequest, query: String, after: ProgrammeCursor?): GuidePage<ProgrammeHit>
     fun replay(id: Int, request: Replay): Stream
     fun episode(item: Title, playlist: Int?, from: EpisodeStep? = null): Stream
@@ -435,14 +435,14 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     }
 
     override fun importGuide(row: Playlist, input: InputStream, report: (Int) -> Unit,
-                             checkActive: () -> Unit, keepUnmatched: Boolean): ImportSummary {
+                             checkActive: () -> Unit, keepUnmatched: Boolean, automatic:Boolean): ImportSummary {
         // Older servers strictly reject unknown record fields. Preserve their text imports.
         if (guideArtwork == null) me()
         val includeArt = guideArtwork == true
         val path = "playlists/${row.id}/guide?revision=${row.revision}&keepUnmatched=$keepUnmatched"
         val result = request(origin, path, "PUT", null, session) { output ->
             val writer = output.bufferedWriter()
-            val count = readGuide(input, checkActive, report) { channel, programme, artwork ->
+            val count = readGuide(input, checkActive, report, automatic=automatic) { channel, programme, artwork ->
                 val record = programme.json(channel)
                 if (includeArt && artwork != null) record.put("artwork", artwork)
                 val line = record.toString()
@@ -644,9 +644,10 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             JSONObject().put("revision", group.revision).put("member", member))
     }
 
-    override fun guideGroups(request: GuideRequest, after: String?): GuidePage<String> {
+    override fun guideGroups(request: GuideRequest, after: String?, query: String): GuidePage<String> {
         val cursor = after?.let { "&afterGroup=${encoded(it)}" }.orEmpty()
-        val json = call("guide/groups?${request.scope(false)}$cursor")
+        val term = if (query.isBlank()) "" else "&q=${encoded(query)}"
+        val json = call("guide/groups?${request.scope(false)}$cursor$term")
         val groups = json.getJSONArray("groups")
         require(groups.length() <= GUIDE_RESULTS)
         return GuidePage(List(groups.length()) { groups.getString(it) }, json.getBoolean("more"))

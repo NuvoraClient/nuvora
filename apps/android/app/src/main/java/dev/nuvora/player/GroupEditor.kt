@@ -79,7 +79,7 @@ internal fun groupEditor(design: Design, playlist: Playlist, model: LibraryModel
                 append(page.items,0)
                 for(start in 50..offset step 50) append(model.sourceGroups(playlist,kind,term,start).items,start)
                 if (page.items.isEmpty()) rows.stack(text("No matching groups"))
-                if (tv) target.requestFocus()
+                if (tv && !query.hasFocus()) target.requestFocus()
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
                 rows.removeAllViews()
@@ -92,11 +92,15 @@ internal fun groupEditor(design: Design, playlist: Playlist, model: LibraryModel
         query.setText("")
         load()
     }
+    query.hint="Filter groups"
+    query.searchOnPause {
+        scope.launch {
+            job?.join()
+            if(query.text.toString().trim()==it) load()
+        }
+    }
     body.stack(name)
-    body.stack(row().apply {
-        flex(query)
-        addView(button("Search") { load() })
-    })
+    body.stack(query)
     body.stack(rows)
     AlertDialog.Builder(context).setTitle(playlist.name).setView(scroll(body))
         .setPositiveButton("Done",null).presentEditor().setOnDismissListener {

@@ -27,6 +27,27 @@ class RefreshTest {
     private val m3u = "#EXTM3U\n#EXTINF:-1 tvg-id=\"one\",Station\nhttps://media.invalid/channel"
     private fun library() = LocalLibrary(app) { key }
 
+    @Test fun queuedGuideSurvivesFirstFailureAndMatchesProviderNames() {
+        assertEquals(guide,guideFromHeader("#EXTM3U x-tvg-url = 'http://rejected.invalid,$guide'"))
+        library().use { db ->
+            db.publish(PlaylistTarget("Stations"),m3u.replace("one","123").replace("Station","News").byteInputStream(),{}, {})
+            val row=db.playlists().single()
+            store.queueGuide("local",row,guide)
+            val plan=store.plans().single()
+            assertTrue(plan.discovered && plan.due(now))
+            assertFalse(plan.encode().contains("hidden"))
+            worker { throw IOException() }.guide(plan.key,db) {}
+            val retry=store.plans().single()
+            assertEquals(RefreshResult.RETRY,retry.guide.result)
+            val xml=String(fixtureGuide("regional",now,false))
+                .replace("<tv>","""<tv><programme channel="bad"><title>Missing time</title></programme>""")
+            worker { url -> assertEquals(guide,url); xml.byteInputStream() }.run(retry.guide.next)
+            assertEquals(RefreshResult.UPDATED,store.plans().single().guide.result)
+            assertEquals("News & sport",db.timeline(GuideRequest(now)).items.single().programmeAt(now)?.title)
+            assertEquals(2,db.home().recent.single().guide.size)
+        }
+    }
+
     private fun create(): Playlist = library().use { db ->
         val created = db.publish(PlaylistTarget("Demo"), m3u.byteInputStream(), {}, {})
         links.save(created.handle, source)

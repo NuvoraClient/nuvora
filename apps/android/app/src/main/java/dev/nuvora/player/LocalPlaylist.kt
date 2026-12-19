@@ -14,6 +14,7 @@ internal class LocalEntry(
 internal class InvalidPlaylist : Exception()
 internal class PlaylistTooLarge : Exception()
 
+private val categoryId=Regex("[0-9]{1,18}")
 private val attributes = Regex("""(?:^|\s)([\w-]+)="([^"]*)"""")
 private val seconds = Regex("""\d+(?:\.\d+)?""")
 private val seriesId = Regex("[a-zA-Z0-9._-]{1,128}")
@@ -42,10 +43,10 @@ private fun metadata(line: String): Metadata? {
 }
 
 private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
-    val id = info?.tags?.get("nuvora-category")?.takeIf { it.matches(Regex("[0-9]{1,18}")) }
+    val id = info?.tags?.get("nuvora-category")?.takeIf { categoryId.matches(it) }
     val order = info?.tags?.get("nuvora-order")?.toIntOrNull()?.takeIf { it in 0..9999 }
     if (line.startsWith("nuvora-show:") && info != null && id != null) {
-        val ref = line.removePrefix("nuvora-show:").takeIf { it.matches(Regex("[0-9]{1,18}")) } ?: return null
+        val ref = line.removePrefix("nuvora-show:").takeIf { categoryId.matches(it) } ?: return null
         return LocalEntry(line, info.title.take(512), info.tags["group-title"].orEmpty().take(256), "", "episode", null,
             logoLink(info.tags["tvg-logo"]), code="i:$id", show=ref, groupOrder=order)
     }
@@ -65,7 +66,9 @@ private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
     val runtime = duration.toInt().takeIf { it in 1..31536000 && kind in listOf("vod", "episode") }
     val title = info?.title.orEmpty().ifEmpty { uri.host }
     val category = info?.tags?.get("group-title").orEmpty().ifEmpty { group }
-    val provider = info?.tags?.get("tvg-id").orEmpty()
+    val provider = info?.tags?.get("tvg-id").orEmpty().trim().ifBlank {
+        if(kind=="live") info?.tags?.get("tvg-name").orEmpty().trim() else ""
+    }
     if (listOf(title, category, provider).any { '\u0000' in it }) return null
     val tags = info?.tags.orEmpty()
     val days = tags["catchup-days"]?.takeIf { it.length in 1..3 && it.all(Char::isDigit) }?.toIntOrNull()

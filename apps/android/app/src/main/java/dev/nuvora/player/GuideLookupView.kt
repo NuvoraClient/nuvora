@@ -13,6 +13,9 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import androidx.core.graphics.drawable.toDrawable
+import androidx.core.view.doOnDetach
+import androidx.core.view.isVisible
+import kotlinx.coroutines.*
 
 internal fun groupName(context: Context, group: String) = group.ifBlank { context.getString(R.string.ungrouped) }
 
@@ -25,7 +28,8 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
     val resultCount = if (search) state.hits.items.size else state.groups.items.size
     val back = button(context.getString(R.string.back), click = model::leaveLookup)
     val field = input(R.string.programme_hint, limit = 120).apply {
-        setText(state.query)
+        if(!search) hint="Filter groups"
+        setText(state.query ?: state.groupFilter)
         setSelection(text.length)
         imeOptions = EditorInfo.IME_ACTION_SEARCH
     }
@@ -98,6 +102,7 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
                 model.openChannelGroups()
             }.apply { isEnabled = !state.loading }, gap = if (wide) 0 else 8)
         }, 6)
+        if (!search) stack(field)
         if (search) stack(row().apply {
             flex(field)
             addView(button(context.getString(R.string.search), true, ::submit),
@@ -112,24 +117,58 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(accent)
         }, 4)
-        if (state.loading || resultCount == 0) {
-            val message = when {
-                state.loading -> R.string.guide_lookup_loading
-                !search && pos.favorites -> R.string.guide_no_favorites
-                !search -> R.string.guide_empty
-                state.query.isNullOrEmpty() -> R.string.programme_prompt
-                else -> R.string.no_programmes
+        val empty=text(context.getString(when {
+            state.loading -> R.string.guide_lookup_loading
+            !search && pos.favorites -> R.string.guide_no_favorites
+            !search -> R.string.guide_empty
+            state.query.isNullOrEmpty() -> R.string.programme_prompt
+            else -> R.string.no_programmes
+        })).apply { gravity=Gravity.CENTER; isVisible=state.loading || resultCount==0 }
+        flex(empty)
+        list.isVisible=!empty.isVisible
+        flex(list,gap=12)
+        val lifetime=MainScope()
+        doOnDetach { lifetime.cancel() }
+        var task: Job?=null
+        if(!state.loading) field.searchOnPause { query ->
+            task?.cancel()
+            task=lifetime.launch {
+                list.isVisible=false
+                empty.isVisible=true
+                empty.setText(R.string.guide_lookup_loading)
+                try {
+                    if(search) {
+                        state.hits=if(query.none(Char::isLetterOrDigit)) GuidePage()
+                            else model.readMore(state) { it.searchGuide(pos.request,query,null) }
+                        state.query=query
+                        empty.setText(if(query.isBlank()) R.string.programme_prompt else R.string.no_programmes)
+                    } else {
+                        state.groups=model.readMore(state) { it.guideGroups(pos.request,null,query) }
+                        state.groupFilter=query
+                        empty.setText(R.string.no_matching_groups)
+                    }
+                    (list.adapter as BaseAdapter).notifyDataSetChanged()
+                    list.setSelection(0)
+                    list.isVisible=list.adapter.count>0
+                    empty.isVisible=!list.isVisible
+                } catch (_:Exception) {
+                    ensureActive()
+                    empty.setText(R.string.search_unavailable)
+                }
             }
-            flex(text(context.getString(message)).apply { gravity = Gravity.CENTER })
-        } else flex(list, gap = 12)
+        }
         if (!state.loading) list.loadOnScroll({ if (search) state.hits.more else state.groups.more }) {
             if (search) {
                 val hits = state.hits.items
-                val next = model.readMore(state) { it.searchGuide(pos.request,requireNotNull(state.query),hits.last().cursor) }
+                val query=requireNotNull(state.query)
+                val next = model.readMore(state) { it.searchGuide(pos.request,query,hits.last().cursor) }
+                if(query!=state.query) return@loadOnScroll
                 state.hits = next.copy(items=hits+next.items)
             } else {
                 val groups = state.groups.items
-                val next = model.readMore(state) { it.guideGroups(pos.request,groups.last()) }
+                val query=state.groupFilter
+                val next = model.readMore(state) { it.guideGroups(pos.request,groups.last(),query) }
+                if(query!=state.groupFilter) return@loadOnScroll
                 state.groups = next.copy(items=groups+next.items)
             }
         }
