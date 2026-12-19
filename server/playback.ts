@@ -4,9 +4,12 @@ import type { Account, Source } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { portalReference } from "../packages/iptv/m3u.ts";
+import { decrypt } from "./connections.ts";
 import { episodes } from "./episodes.ts";
 import { Failure } from "./failure.ts";
 import { replayZone } from "./guide.ts";
+import { directService, selection } from "./managed-streams.ts";
+import type { Relay } from "./relay.ts";
 import { digest } from "./security.ts";
 import { session } from "./sessions.ts";
 
@@ -118,6 +121,7 @@ export function registerPlayback(
   db: Database,
   current: (req: FastifyRequest, admin?: boolean) => Promise<Account>,
   open: (address: string) => string,
+  relay: Relay,
 ) {
   const activity = contract.schema(contract.playbackActivity);
   app.post(
@@ -158,9 +162,9 @@ export function registerPlayback(
   app.get("/api/media/:id/capture", { schema: { params } }, async (req) => {
     const user = await current(req);
     const [row] = await db.query(
-      `SELECT 1 FROM media m JOIN accounts a ON a.id=m.owner
-       WHERE m.id=$1 AND a.id=$2 AND NOT a.disabled AND ${captureAllowed}`,
-      [itemId(req), user.id],
+      `SELECT 1 FROM media m JOIN accounts a ON a.id=$3
+       WHERE m.id=$1 AND m.owner=$2 AND NOT a.disabled AND ${captureAllowed}`,
+      [itemId(req), user.id, user.userId],
     );
     return { allowed: Boolean(row) };
   });
@@ -216,7 +220,7 @@ export function registerPlayback(
       const { id } = await current(req);
       const slot = await db.transaction(async (q) => {
         const { account, device } = await lockPlayer(q, id, session(req));
-        await checkCapacity(q, id, account.playback_limit);
+        await checkCapacity(q, account.id, account.playback_limit);
         return reserve(q, id, device.id, null, null, null, false);
       });
       return reply.code(201).send({ playbackId: slot.id });
@@ -245,7 +249,7 @@ export function registerPlayback(
             )
               throw new Failure(403, "Review addon access");
           }
-          await checkCapacity(q, id, account.playback_limit);
+          await checkCapacity(q, account.id, account.playback_limit);
           return reserve(
             q,
             id,
@@ -261,6 +265,48 @@ export function registerPlayback(
       },
     );
   }
+
+  app.post("/api/connections/:id/direct-playback", { schema: { params } }, async (req, reply) => {
+    const user = await current(req);
+    const result = await db.transaction(async (q) => {
+      const { account, device } = await lockPlayer(q, user.id, session(req));
+      const service = await directService(q, user.id, itemId(req), open, true);
+      if (service.revision !== (req.body as { revision?: number } | null)?.revision)
+        throw new Failure(409, "Reload connection");
+      await checkCapacity(q, account.id, account.playback_limit);
+      await connectionCapacity(q, service.id, service.capacity);
+      const slot = await reserve(
+        q,
+        user.id,
+        device.id,
+        null,
+        null,
+        null,
+        false,
+        service.kind === "addon",
+      );
+      await q("UPDATE playbacks SET connection=$1 WHERE id=$2", [service.id, slot.id]);
+      return { playbackId: slot.id };
+    });
+    return reply.code(201).send(result);
+  });
+
+  app.post("/api/connections/playback", async (req, reply) => {
+    const user = await current(req);
+    const result = await db.transaction(async (q) => {
+      const { account, device } = await lockPlayer(q, user.id, session(req));
+      const { provider, url } = await selection(q, user.id, req.body, open);
+      await checkCapacity(q, account.id, account.playback_limit);
+      await connectionCapacity(q, provider.id, provider.capacity);
+      const slot = await reserve(q, user.id, device.id, null, null, null, false, true);
+      await q("UPDATE playbacks SET connection=$1 WHERE id=$2", [provider.id, slot.id]);
+      return {
+        playbackId: slot.id,
+        url: provider.mode === "full" ? relay(slot.id, provider, url) : url,
+      };
+    });
+    return reply.code(201).send(result);
+  });
 
   async function start(
     req: FastifyRequest,
@@ -287,14 +333,14 @@ export function registerPlayback(
           ORDER BY l.quick DESC,l.id LIMIT 1) AS handle,
          (SELECT min(i.connections) FROM playlist_items i JOIN playlists l ON l.id=i.playlist
           WHERE i.media=m.id AND l.enabled) AS connections
-         FROM media m JOIN accounts a ON a.id=m.owner WHERE m.id=$1 AND m.owner=$2 AND m.visible`,
-        [itemId(req), user.id],
+         FROM media m JOIN accounts a ON a.id=$3 WHERE m.id=$1 AND m.owner=$2 AND m.visible`,
+        [itemId(req), user.id, user.userId],
       );
       if (!media) throw new Failure(404, "Media not found");
       if (purpose && !media.allowed) throw new Failure(403, "Recording is unavailable");
       const navigation = episode ? await episodes(q, user.id, itemId(req), episode) : undefined;
       const zone = replay ? await replayZone(q, user.id, itemId(req), replay) : undefined;
-      await checkCapacity(q, user.id, account.playback_limit);
+      await checkCapacity(q, account.id, account.playback_limit);
       // A local recording consumes an account slot but opens no provider connection.
       if (purpose === "recording-playback") {
         const [slot] = await q<{ id: number }>(
@@ -315,6 +361,26 @@ export function registerPlayback(
         JSON.stringify([user.id, portal ? "portal" : new URL(address).origin]),
       );
       const connections = portal ? 1 : media.connections;
+      const [service] = await q<{
+        id: number;
+        mode: string;
+        capacity: number | null;
+        kind: string;
+        secret: string;
+        lan: boolean;
+        expose: boolean;
+        enabled: boolean;
+      }>(
+        `SELECT c.id,c.mode,c.capacity,c.kind,c.secret,c.lan,c.expose,coalesce(x.enabled,false) AS enabled FROM playlist_items i JOIN playlists p ON p.id=i.playlist
+        JOIN connections c ON c.id=p.connection LEFT JOIN profile_connections x ON x.profile=p.owner AND x.connection=c.id
+        WHERE i.media=$1 AND p.owner=$2 ORDER BY p.id LIMIT 1 FOR UPDATE OF c`,
+        [itemId(req), user.id],
+      );
+      if (service) {
+        if (!service.enabled || (service.mode !== "full" && !service.expose))
+          throw new Failure(403, "Connection unavailable");
+        await connectionCapacity(q, service.id, service.capacity, connections);
+      }
       const lease = await reserve(
         q,
         user.id,
@@ -324,6 +390,85 @@ export function registerPlayback(
         connections,
         !!purpose,
       );
+      if (service) {
+        await q("UPDATE playbacks SET connection=$1 WHERE id=$2", [service.id, lease.id]);
+        if (service.mode === "full") {
+          if (portal)
+            throw new Failure(422, "This playback type is unavailable through this connection");
+          const endpoint = decrypt(service.secret, open);
+          const wrap = (v: string) =>
+            relay(lease.id, { kind: service.kind, lan: service.lan, endpoint }, v);
+          if (zone && replay) {
+            const target = new URL(address);
+            const route = /^\/live\/([^/]+\/[^/]+)\/(\d+\.(?:ts|m3u8))$/.exec(target.pathname);
+            if (!route || target.search) throw new Failure(422, "Unsupported replay address");
+            const date = new Intl.DateTimeFormat("en-GB", {
+              timeZone: zone,
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+              hourCycle: "h23",
+            });
+            const fields = Object.fromEntries(
+              date.formatToParts(replay.start * 1000).map((p) => [p.type, p.value]),
+            );
+            const minutes = Math.ceil(replay.stop / 60) - Math.floor(replay.start / 60);
+            const time =
+              fields.year +
+              "-" +
+              fields.month +
+              "-" +
+              fields.day +
+              ":" +
+              fields.hour +
+              "-" +
+              fields.minute;
+            target.pathname =
+              "/timeshift/" + route[1] + "/" + minutes + "/" + time + "/" + route[2];
+            return { playbackId: lease.id, url: wrap(target.href) };
+          }
+          return {
+            playbackId: lease.id,
+            url: wrap(address),
+            seconds: media.seconds,
+            revision: media.revision,
+            watched: media.completed,
+            navigation,
+            ...(media.allowed ? { recordable: true } : {}),
+            ...(formats
+              ? {
+                  formats: Object.fromEntries(
+                    Object.entries(formats).map(([k, v]) => [
+                      k,
+                      typeof v === "string" ? wrap(v) : v,
+                    ]),
+                  ),
+                }
+              : {}),
+          };
+        }
+        if (["jellyfin", "emby", "plex"].includes(service.kind)) {
+          const endpoint = decrypt(service.secret, open);
+          const target = new URL(address);
+          if (target.origin !== new URL(endpoint.url).origin || target.protocol !== "https:")
+            throw new Failure(422, "Use Full proxy for this endpoint");
+          if (endpoint.key)
+            target.searchParams.set(
+              service.kind === "plex" ? "X-Plex-Token" : "api_key",
+              endpoint.key,
+            );
+          return {
+            playbackId: lease.id,
+            url: target.href,
+            seconds: media.seconds,
+            revision: media.revision,
+            watched: media.completed,
+            navigation,
+          };
+        }
+      }
       if (zone) return { playbackId: lease.id, liveUrl: address, zone };
       let source: { url: string } | { portal: string; handle: string } = { url: address };
       if (portalReference.test(address)) {
@@ -355,10 +500,10 @@ export function registerPlayback(
     const { id } = await current(req);
     await db.transaction(async (q) => {
       // Serialize starts and clears per account. A retry must never undo a clear.
-      await q("SELECT id FROM accounts WHERE id=$1 FOR UPDATE", [id]);
+      await q("SELECT id FROM profiles WHERE id=$1 FOR UPDATE", [id]);
       const [slot] = await q<{ media: number; reported: boolean }>(
         `SELECT p.media,p.reported FROM playbacks p JOIN sessions s ON s.id=p.device
-         WHERE p.id=$1 AND s.digest=$2 AND s.account=$3 AND p.expires>statement_timestamp()
+         WHERE p.id=$1 AND s.digest=$2 AND s.profile=$3 AND p.expires>statement_timestamp()
          AND s.expires>statement_timestamp() AND s.access_expires>statement_timestamp()
          AND EXISTS (SELECT 1 FROM active_items i JOIN playlists l ON l.id=i.playlist
            WHERE i.media=p.media AND i.kind='live' AND l.owner=$3 AND l.enabled)
@@ -381,7 +526,7 @@ export function registerPlayback(
   app.delete("/api/live-history", async (req, reply) => {
     const { id } = await current(req);
     await db.transaction(async (q) => {
-      await q("SELECT id FROM accounts WHERE id=$1 FOR UPDATE", [id]);
+      await q("SELECT id FROM profiles WHERE id=$1 FOR UPDATE", [id]);
       await q("UPDATE media SET live_watched=NULL WHERE owner=$1 AND live_watched IS NOT NULL", [
         id,
       ]);
@@ -396,8 +541,8 @@ export function registerPlayback(
       `UPDATE playbacks p SET expires=${deadline} FROM sessions s
        WHERE p.id=$1 AND p.device=s.id AND s.digest=$2 AND p.expires>statement_timestamp()
        AND s.expires>statement_timestamp() AND s.access_expires>statement_timestamp()
-       AND (NOT p.capture OR EXISTS (SELECT 1 FROM media m JOIN accounts a ON a.id=m.owner
-            WHERE m.id=p.media AND a.id=s.account AND ${captureAllowed})) RETURNING p.id`,
+       AND (NOT p.capture OR EXISTS (SELECT 1 FROM media m JOIN accounts a ON a.id=s.account
+            WHERE m.id=p.media AND m.owner=s.profile AND ${captureAllowed})) RETURNING p.id`,
       [itemId(req), session(req)],
     );
     if (!updated.length)
@@ -416,12 +561,12 @@ export function registerPlayback(
 
 async function lockPlayer(q: Query, owner: number, access: string) {
   // Count in a fresh statement after competing starts and policy edits commit.
-  const [account] = await q<{ playback_limit: number | null }>(
-    "SELECT playback_limit FROM accounts WHERE id=$1 AND NOT disabled FOR UPDATE",
-    [owner],
+  const [account] = await q<{ id: number; playback_limit: number | null }>(
+    "SELECT id,playback_limit FROM accounts WHERE id=(SELECT account FROM sessions WHERE profile=$1 AND digest=$2) AND NOT disabled FOR UPDATE",
+    [owner, access],
   );
   const [device] = await q<{ id: number }>(
-    `SELECT id FROM sessions WHERE account=$1 AND digest=$2
+    `SELECT id FROM sessions WHERE profile=$1 AND digest=$2
          AND expires>statement_timestamp() AND access_expires>statement_timestamp() FOR SHARE`,
     [owner, access],
   );
@@ -455,7 +600,7 @@ async function reserve(
   const [usage] = await q<{ total: number; cap: number | null }>(
     `SELECT count(*)::int AS total, min(p.connections) AS cap
          FROM playbacks p JOIN sessions s ON p.device=s.id
-         WHERE s.account=$1 AND s.expires>statement_timestamp() AND p.expires>statement_timestamp()
+         WHERE s.profile=$1 AND s.expires>statement_timestamp() AND p.expires>statement_timestamp()
          AND p.provider_key=$2`,
     [owner, provider],
   );
@@ -468,4 +613,18 @@ async function reserve(
   );
   if (!lease) throw Error("Missing playback reservation");
   return lease;
+}
+
+async function connectionCapacity(
+  q: Query,
+  id: number,
+  capacity: number | null,
+  limit?: number | null,
+) {
+  const [count] = await q<{ total: number }>(
+    "SELECT count(*)::int AS total FROM playbacks WHERE connection=$1 AND expires>now()",
+    [id],
+  );
+  if (!count || count.total >= Math.min(capacity ?? Infinity, limit ?? Infinity))
+    throw new Failure(409, "Provider connection limit reached");
 }

@@ -29,6 +29,11 @@ export interface Entry
   watched?: boolean;
 }
 export interface Account {
+  userId?: number;
+  profileId?: number | null;
+  profileName?: string;
+  canEdit?: boolean;
+  profileCount?: number;
   id: number;
   username: string;
   admin: boolean;

@@ -33,7 +33,7 @@ export function registerSettings(
     const target = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
     if (!target.success) throw new Failure(400, "Invalid member");
     const rows = await db.query<{ name: string; data: unknown }>(
-      "SELECT name,data FROM sync_records JOIN accounts ON owner=id WHERE NOT admin AND owner=$1 AND data IS NOT NULL AND name=ANY($2::text[])",
+      "SELECT name,data FROM sync_records WHERE owner=$1 AND data IS NOT NULL AND name=ANY($2::text[])",
       [target.data.id, configurable],
     );
     return Object.fromEntries(
@@ -98,7 +98,7 @@ export function registerSettings(
         if (!item) throw stale;
         if ("members" in op) {
           const members = await q<{ id: number }>(
-            "SELECT id FROM accounts WHERE NOT admin AND id=ANY($1::integer[]) ORDER BY id FOR UPDATE",
+            "SELECT id FROM profiles WHERE id=ANY($1::integer[]) ORDER BY id FOR UPDATE",
             [op.members],
           );
           if (members.length !== op.members.length)
@@ -127,7 +127,7 @@ export function registerSettings(
                   [owner, name, op.action === "reset" ? null : JSON.stringify(value)],
                 );
             }
-            await audit(id, revision, owner);
+            await audit(id, revision);
           }
           return { count: members.length };
         }

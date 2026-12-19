@@ -2139,61 +2139,58 @@ https://media.invalid/manifest
       await api("PUT", defaults, 200, owner, { defaultTheme: "dark" });
     },
   );
-  await t.test(
-    "group and device themes respect membership, account isolation, lock and reset",
-    async () => {
-      const install = token().slice(0, 32);
-      const signIn = async () =>
-        `nuvora=${(await api("POST", "login", 200, "", credentials, install)).cookies[0]?.value}`;
-      const a = await signIn();
-      const b = await auth(credentials);
-      const me = async (cookie: string) => (await api("GET", "me", 200, cookie)).json();
-      const group = { name: "Family", theme: "light" };
-      const member = `${policy}/group`;
-      const lock = `${policy}/appearance`;
-      const device = "settings/device/appearance";
-      await api("GET", "groups", 403, a);
-      await api("POST", "groups", 403, a, group);
-      await api("POST", "groups", 400, owner, { ...group, name: "   " });
-      const { id } = (await api("POST", "groups", 201, owner, group)).json();
-      await api("POST", "groups", 409, owner, { ...group, name: "family" });
-      await api("PUT", member, 403, a, { groupId: id });
-      await api("PUT", member, 404, owner, { groupId: id + 1 });
-      await api("PUT", member, 400, owner, { groupId: 0 });
-      await api("PUT", member, 200, owner, { groupId: id });
-      assert.equal((await me(a)).theme, "light");
-      await api("PUT", `groups/${id}`, 200, owner, { ...group, theme: "oled" });
-      assert.equal((await me(b)).theme, "oled");
-      await api("PUT", "settings/appearance", 200, b, { theme: "light" });
-      await api("PUT", device, 400, a, { theme: "dark", account: 1 });
-      await api("PUT", device, 200, a, { theme: "dark" });
-      assert.equal((await me(a)).theme, "dark");
-      assert.equal((await me(b)).theme, "light");
-      await api("POST", "logout", 204, a);
-      const restored = await signIn();
-      assert.equal((await me(restored)).deviceTheme, "dark");
-      const pairing = (await api("POST", "pairing", 200, owner)).json();
-      const different = (await api("POST", "pairing/redeem", 200, "", pairing, install)).json();
-      assert.equal(different.deviceTheme, null);
-      await api("PUT", lock, 200, owner, { lockedTheme: "oled" });
-      await api("PUT", device, 403, restored, { theme: null });
-      await api("PUT", device, 403, b, { theme: "light" });
-      assert.equal((await me(restored)).theme, "oled");
-      await api("PUT", lock, 200, owner, { lockedTheme: null });
-      assert.equal((await me(restored)).theme, "dark");
-      await api("PUT", device, 200, b, { theme: "dark" });
-      await api("DELETE", lock, 200, owner);
-      assert.equal((await me(b)).deviceTheme, null);
-      assert.equal((await me(restored)).theme, "oled");
-      await api("PUT", member, 200, owner, { groupId: null });
-      assert.equal((await me(b)).theme, "dark");
-      await api("PUT", member, 200, owner, { groupId: id });
-      await api("DELETE", `groups/${id}`, 403, b);
-      await api("DELETE", `groups/${id}`, 204, owner);
-      assert.equal((await me(b)).groupId, null);
-      assert.equal((await me(b)).theme, "dark");
-    },
-  );
+  await t.test("profile theme follows group, lock and reset across devices", async () => {
+    const install = token().slice(0, 32);
+    const signIn = async () =>
+      `nuvora=${(await api("POST", "login", 200, "", credentials, install)).cookies[0]?.value}`;
+    const a = await signIn();
+    const b = await auth(credentials);
+    const me = async (cookie: string) => (await api("GET", "me", 200, cookie)).json();
+    const group = { name: "Family", theme: "light" };
+    const member = `${policy}/group`;
+    const lock = `${policy}/appearance`;
+    const device = "settings/appearance";
+    await api("GET", "groups", 403, a);
+    await api("POST", "groups", 403, a, group);
+    await api("POST", "groups", 400, owner, { ...group, name: "   " });
+    const { id } = (await api("POST", "groups", 201, owner, group)).json();
+    await api("POST", "groups", 409, owner, { ...group, name: "family" });
+    await api("PUT", member, 403, a, { groupId: id });
+    await api("PUT", member, 404, owner, { groupId: id + 1 });
+    await api("PUT", member, 400, owner, { groupId: 0 });
+    await api("PUT", member, 200, owner, { groupId: id });
+    assert.equal((await me(a)).theme, "light");
+    await api("PUT", `groups/${id}`, 200, owner, { ...group, theme: "oled" });
+    assert.equal((await me(b)).theme, "oled");
+    await api("PUT", "settings/appearance", 200, b, { theme: "light" });
+    await api("PUT", device, 400, a, { theme: "dark", account: 1 });
+    await api("PUT", device, 200, a, { theme: "dark" });
+    assert.equal((await me(a)).theme, "dark");
+    assert.equal((await me(b)).theme, "dark");
+    await api("POST", "logout", 204, a);
+    const restored = await signIn();
+    assert.equal((await me(restored)).theme, "dark");
+    const pairing = (await api("POST", "pairing", 200, owner)).json();
+    const different = (await api("POST", "pairing/redeem", 200, "", pairing, install)).json();
+    assert.equal(different.deviceTheme, undefined);
+    await api("PUT", lock, 200, owner, { lockedTheme: "oled" });
+    await api("PUT", device, 403, restored, { theme: null });
+    await api("PUT", device, 403, b, { theme: "light" });
+    assert.equal((await me(restored)).theme, "oled");
+    await api("PUT", lock, 200, owner, { lockedTheme: null });
+    assert.equal((await me(restored)).theme, "dark");
+    await api("PUT", device, 200, b, { theme: "dark" });
+    await api("DELETE", lock, 200, owner);
+    assert.equal((await me(b)).deviceTheme, undefined);
+    assert.equal((await me(restored)).theme, "oled");
+    await api("PUT", member, 200, owner, { groupId: null });
+    assert.equal((await me(b)).theme, "dark");
+    await api("PUT", member, 200, owner, { groupId: id });
+    await api("DELETE", `groups/${id}`, 403, b);
+    await api("DELETE", `groups/${id}`, 204, owner);
+    assert.equal((await me(b)).groupId, null);
+    assert.equal((await me(b)).theme, "dark");
+  });
   await t.test(
     "a locked theme wins across logins without destroying the user preference",
     async () => {
@@ -2304,88 +2301,84 @@ https://media.invalid/manifest
   assert.equal((await api("GET", "me", 200, again)).json().playbackLimit, 1);
   await api("POST", "playlist", 403, again, playlist);
   assert.equal((await api("GET", "me", 200, again)).json().theme, "light");
-  await t.test(
-    "templates survive restart, apply atomically and preserve device choices",
-    async () => {
-      assert.deepEqual((await api("GET", templates, 200, owner)).json(), [initial]);
-      const path = `${templates}/${initial.id}`;
-      const second = (
-        await api("POST", "users", 201, owner, { username: "template-target", password: token() })
-      ).json();
-      const adminId = (await api("GET", "me", 200, owner)).json().id;
-      const members = [second.id, user.id];
-      const batch = { revision: 1, members };
-      const endpoint = `${path}/apply`;
-      const me = async () => (await api("GET", "me", 200, again)).json();
-      await api("GET", templates, 401);
-      await api("GET", templates, 403, again);
-      await api("POST", templates, 403, again, night);
-      await api("PUT", path, 403, again, { ...night, revision: 1 });
-      await api("DELETE", `${path}?revision=1`, 403, again);
-      await api("POST", endpoint, 403, again, batch);
-      await api("POST", templates, 409, owner, { ...night, name: "night" });
-      await api("POST", templates, 400, owner, { ...night, mode: "admin" });
-      await api("POST", templates, 400, owner, { ...night, name: "   " });
-      await api("POST", endpoint, 400, owner, { ...batch, canImport: true });
-      for (const ids of [[], [0], [user.id, user.id], Array.from({ length: 101 }, (_, i) => i + 1)])
-        await api("POST", endpoint, 400, owner, { ...batch, members: ids });
-      for (const id of [adminId, 2147483647])
-        await api("POST", endpoint, 404, owner, { ...batch, members: [user.id, id] });
+  await t.test("templates survive restart and apply atomically across devices", async () => {
+    assert.deepEqual((await api("GET", templates, 200, owner)).json(), [initial]);
+    const path = `${templates}/${initial.id}`;
+    const second = (
+      await api("POST", "users", 201, owner, { username: "template-target", password: token() })
+    ).json();
+    const adminId = (await api("GET", "me", 200, owner)).json().id;
+    const members = [second.id, user.id];
+    const batch = { revision: 1, members };
+    const endpoint = `${path}/apply`;
+    const me = async () => (await api("GET", "me", 200, again)).json();
+    await api("GET", templates, 401);
+    await api("GET", templates, 403, again);
+    await api("POST", templates, 403, again, night);
+    await api("PUT", path, 403, again, { ...night, revision: 1 });
+    await api("DELETE", `${path}?revision=1`, 403, again);
+    await api("POST", endpoint, 403, again, batch);
+    await api("POST", templates, 409, owner, { ...night, name: "night" });
+    await api("POST", templates, 400, owner, { ...night, mode: "admin" });
+    await api("POST", templates, 400, owner, { ...night, name: "   " });
+    await api("POST", endpoint, 400, owner, { ...batch, canImport: true });
+    for (const ids of [[], [0], [user.id, user.id], Array.from({ length: 101 }, (_, i) => i + 1)])
+      await api("POST", endpoint, 400, owner, { ...batch, members: ids });
+    for (const id of [adminId, 2147483647])
+      await api("POST", endpoint, 404, owner, { ...batch, members: [user.id, id] });
+    assert.equal((await me()).lockedTheme, null);
+    await api("PUT", "settings/device/appearance", 404, again, { theme: "dark" });
+    // Reject the last audit insert and require rollback of the whole batch.
+    await reopened.query(
+      `ALTER TABLE audit ADD CONSTRAINT test_batch CHECK(subject<>${second.id} OR action NOT LIKE '%"applied"%')`,
+    );
+    try {
+      await api("POST", endpoint, 500, owner, batch);
       assert.equal((await me()).lockedTheme, null);
-      await api("PUT", "settings/device/appearance", 200, again, { theme: "dark" });
-      // Reject the last audit insert and require rollback of the whole batch.
-      await reopened.query(
-        `ALTER TABLE audit ADD CONSTRAINT test_batch CHECK(subject<>${second.id} OR action NOT LIKE '%"applied"%')`,
+      assert.equal(
+        (await api("GET", "users", 200, owner))
+          .json()
+          .find((u: { id: number }) => u.id === second.id).lockedTheme,
+        null,
       );
-      try {
-        await api("POST", endpoint, 500, owner, batch);
-        assert.equal((await me()).lockedTheme, null);
-        assert.equal(
-          (await api("GET", "users", 200, owner))
-            .json()
-            .find((u: { id: number }) => u.id === second.id).lockedTheme,
-          null,
-        );
-        assert.ok(!(await api("GET", "audit", 200, owner)).body.includes("applied"));
-      } finally {
-        await reopened.query("ALTER TABLE audit DROP CONSTRAINT test_batch");
-      }
-      const result = await api("POST", endpoint, 200, owner, batch);
-      assert.ok(!result.body.includes("password"));
-      assert.deepEqual(
-        result.json().map((r: { lockedTheme: string }) => r.lockedTheme),
-        ["oled", "oled"],
-      );
-      const events = (await api("GET", "audit", 200, owner)).json().slice(0, 2);
-      assert.deepEqual(
-        events.map((e: { username: string }) => e.username),
-        [second.username, user.username],
-      );
-      assert.match(events[0].description, /Lock to OLED/);
-      assert.equal((await me()).theme, "oled");
-      assert.equal((await me()).preferredTheme, "light");
-      await api("PUT", "settings/appearance", 403, again, { theme: "dark" });
-      const preference = { name: "Reading", mode: "preference", theme: "oled" };
-      const changed = (await api("PUT", path, 200, owner, { ...preference, revision: 1 })).json();
-      assert.equal(changed.revision, 2);
-      assert.equal((await me()).lockedTheme, "oled");
-      await api("PUT", path, 409, owner, { ...night, revision: 1 });
-      await api("POST", endpoint, 409, owner, batch);
-      await api("DELETE", `${path}?revision=1`, 409, owner);
-      await api("POST", endpoint, 200, owner, { members, revision: 2 });
-      assert.equal((await me()).preferredTheme, "oled");
-      assert.equal((await me()).lockedTheme, "oled");
-      await api("PUT", path, 200, owner, { ...night, theme: null, revision: 2 });
-      await api("POST", endpoint, 200, owner, { members, revision: 3 });
-      assert.equal((await me()).theme, "dark");
-      assert.equal((await me()).lockedTheme, null);
-      await api("DELETE", `${path}?revision=3`, 204, owner);
-      await api("POST", endpoint, 409, owner, { members, revision: 3 });
-      await api("PUT", "settings/device/appearance", 200, again, { theme: null });
-      assert.equal((await me()).theme, "oled");
-      await api("PUT", "settings/appearance", 200, again, { theme: "light" });
-    },
-  );
+      assert.ok(!(await api("GET", "audit", 200, owner)).body.includes("applied"));
+    } finally {
+      await reopened.query("ALTER TABLE audit DROP CONSTRAINT test_batch");
+    }
+    const result = await api("POST", endpoint, 200, owner, batch);
+    assert.ok(!result.body.includes("password"));
+    assert.deepEqual(
+      result.json().map((r: { lockedTheme: string }) => r.lockedTheme),
+      ["oled", "oled"],
+    );
+    const events = (await api("GET", "audit", 200, owner)).json().slice(0, 2);
+    assert.deepEqual(
+      events.map((e: { username: string }) => e.username),
+      [second.username, user.username],
+    );
+    assert.match(events[0].description, /Lock to OLED/);
+    assert.equal((await me()).theme, "oled");
+    assert.equal((await me()).preferredTheme, "light");
+    await api("PUT", "settings/appearance", 403, again, { theme: "dark" });
+    const preference = { name: "Reading", mode: "preference", theme: "oled" };
+    const changed = (await api("PUT", path, 200, owner, { ...preference, revision: 1 })).json();
+    assert.equal(changed.revision, 2);
+    assert.equal((await me()).lockedTheme, "oled");
+    await api("PUT", path, 409, owner, { ...night, revision: 1 });
+    await api("POST", endpoint, 409, owner, batch);
+    await api("DELETE", `${path}?revision=1`, 409, owner);
+    await api("POST", endpoint, 200, owner, { members, revision: 2 });
+    assert.equal((await me()).preferredTheme, "oled");
+    assert.equal((await me()).lockedTheme, "oled");
+    await api("PUT", path, 200, owner, { ...night, theme: null, revision: 2 });
+    await api("POST", endpoint, 200, owner, { members, revision: 3 });
+    assert.equal((await me()).theme, "oled");
+    assert.equal((await me()).lockedTheme, null);
+    await api("DELETE", `${path}?revision=3`, 204, owner);
+    await api("POST", endpoint, 409, owner, { members, revision: 3 });
+    assert.equal((await me()).theme, "oled");
+    await api("PUT", "settings/appearance", 200, again, { theme: "light" });
+  });
   await t.test(
     "copying a preference checks the source and preserves target policy and devices",
     async () => {
@@ -2404,7 +2397,7 @@ https://media.invalid/manifest
       await api("POST", `users/${adminId}/appearance/copy`, 404, owner, request);
       await api("POST", sourcePath, 409, owner, { ...request, preferredTheme: null });
       await api("PUT", `${targetPath}/appearance`, 200, owner, { lockedTheme: "oled" });
-      await api("PUT", "settings/device/appearance", 200, again, { theme: "dark" });
+      await api("PUT", "settings/device/appearance", 404, again, { theme: "dark" });
       const [changed] = (await api("POST", sourcePath, 200, owner, request)).json();
       assert.equal(changed.preferredTheme, "light");
       assert.equal(changed.theme, "oled");
@@ -2424,12 +2417,11 @@ https://media.invalid/manifest
         preferredTheme: "light",
       });
       const copied = await me();
-      assert.equal(copied.theme, "dark");
+      assert.equal(copied.theme, "light");
       assert.equal(copied.preferredTheme, "light");
       assert.equal(copied.groupId, groupId);
       assert.equal(copied.lockedTheme, null);
       assert.equal(copied.canImport, false);
-      await api("PUT", "settings/device/appearance", 200, again, { theme: null });
       await api("PUT", `${policy}/group`, 200, owner, { groupId: null });
       await api("PUT", "settings/appearance", 200, again, { theme: null });
       const [inherited] = (

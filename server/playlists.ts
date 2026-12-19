@@ -121,16 +121,31 @@ type Change =
   | { revision: number; name: string; enabled: boolean }
   | { revision: number };
 
-function change(db: Database, owner: number, id: number | undefined, edit: Change) {
+export function change(
+  db: Database,
+  owner: number,
+  id: number | undefined,
+  edit: Change,
+  connection?: number,
+) {
   return db.transaction(async (q) => {
     await lockLibrary(q, owner);
+    if (
+      connection &&
+      !(
+        await q("SELECT 1 FROM profile_connections WHERE profile=$1 AND connection=$2 FOR SHARE", [
+          owner,
+          connection,
+        ])
+      ).length
+    )
+      throw new Failure(409, "Connection removed");
     await q("CREATE TEMP TABLE affected(media integer PRIMARY KEY) ON COMMIT DROP");
     if ("revision" in edit) {
-      const [row] = await q("SELECT id FROM playlists WHERE id=$1 AND owner=$2 AND revision=$3", [
-        id,
-        owner,
-        edit.revision,
-      ]);
+      const [row] = await q(
+        "SELECT id FROM playlists WHERE id=$1 AND owner=$2 AND revision=$3 AND connection IS NOT DISTINCT FROM $4",
+        [id, owner, edit.revision, connection ?? null],
+      );
       if (!row) throw new Failure(409, "Playlists changed. Review them again.");
       await q("INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1", [id]);
       if ("upload" in edit && edit.append) {
@@ -150,8 +165,8 @@ function change(db: Database, owner: number, id: number | undefined, edit: Chang
       }
     } else {
       const [created] = await q<{ id: number }>(
-        "INSERT INTO playlists(owner,name) VALUES($1,$2) RETURNING id",
-        [owner, edit.name],
+        "INSERT INTO playlists(owner,name,connection) VALUES($1,$2,$3) RETURNING id",
+        [owner, edit.name, connection ?? null],
       );
       if (!created) throw Error("Missing playlist");
       id = created.id;
@@ -161,6 +176,11 @@ function change(db: Database, owner: number, id: number | undefined, edit: Chang
       if (edit.parts) await q("UPDATE playlists SET parts=$2 WHERE id=$1", [id, edit.parts]);
       await publish(q, owner, id, edit.upload, "append" in edit && edit.append);
     }
+    if (connection)
+      await q(
+        "UPDATE playlists SET enabled=(SELECT enabled FROM profile_connections WHERE profile=$1 AND connection=$2) WHERE id=$3",
+        [owner, connection, id],
+      );
     await reconcile(q);
     // Match bulk quick imports. Without fresh statistics a title search can
     // scan every live channel instead of just the ones with personal labels.

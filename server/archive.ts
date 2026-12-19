@@ -2,8 +2,9 @@ import { createCipheriv, createDecipheriv, pbkdf2, randomBytes } from "node:cryp
 import { promisify } from "node:util";
 import { z } from "zod";
 import { validOrigin } from "../core/addons.ts";
+import { connection, endpoint } from "../core/connections.ts";
 import { themes } from "../core/settings.ts";
-import { portable, settingsMap, settingsTemplate, validRecord } from "../core/sync.ts";
+import { portable, settingsTemplate, validRecord } from "../core/sync.ts";
 import { addonPolicy } from "../packages/api/contracts.ts";
 import type { Query } from "../packages/database/index.ts";
 import { portalReference } from "../packages/iptv/m3u.ts";
@@ -35,10 +36,7 @@ export const selection = z.array(sections).min(1).max(5);
 export const options = z.strictObject({
   sections: selection,
   secrets: z.boolean(),
-  username: z
-    .string()
-    .regex(/^[A-Za-z0-9._-]{3,48}$/)
-    .optional(),
+  username: z.string().min(1).max(48).optional(),
 });
 export type Selection = z.infer<typeof options>;
 const preference = z.enum(themes).nullable();
@@ -46,9 +44,18 @@ const record = z
   .strictObject({ name: z.string(), data: z.json() })
   .refine((r) => validRecord(r.name, r.data));
 const groupName = z.string().min(1).max(48);
+const preferences = z
+  .record(z.string(), z.json())
+  .refine((values) =>
+    Object.entries(values).every(
+      ([name, value]) =>
+        Object.hasOwn(portable, name) && value !== null && validRecord(name, value),
+    ),
+  );
 const group = z.strictObject({
   name: groupName,
-  preferences: settingsMap.optional(),
+  enforced: preferences.optional(),
+  preferences: preferences.optional(),
   theme: z.enum(themes),
 });
 const template = z.strictObject({
@@ -56,19 +63,23 @@ const template = z.strictObject({
   mode: z.enum(["preference", "lock"]),
   theme: preference,
 });
+const storedConnection = connection.omit({ profiles: true, revision: true }).extend({
+  id: z.int().positive(),
+  identity: z.uuid(),
+  enabled: z.boolean(),
+  personal: z.boolean(),
+  endpoint,
+});
 const account = z.strictObject({
+  avatar: z.string().max(24).optional(),
+  connections: z.array(storedConnection).optional(),
   appearance: groupName.nullable().optional(),
-  username: z.string().regex(/^[A-Za-z0-9._-]{3,48}$/),
+  username: z.string().min(1).max(48),
   preferred_theme: preference,
   locked_theme: preference,
-  can_import: z.boolean(),
-  can_record: z.boolean(),
-  device_limit: z.int().nullable(),
-  playback_limit: z.int().nullable(),
+
   records: z.array(record),
-  locks: z
-    .array(record)
-    .refine((rows) => rows.every((r) => Object.hasOwn(portable, r.name) && r.name !== "theme")),
+  locks: z.array(record).refine((rows) => rows.every((r) => Object.hasOwn(portable, r.name))),
   tables: z.record(
     z.string(),
     z.array(z.record(z.string(), z.union([z.string(), z.boolean(), z.number(), z.null()]))),
@@ -78,18 +89,19 @@ const archive = options.extend({
   version: z.literal(1),
   kind: z.literal("server"),
   created: z.string(),
+  enforced: preferences.optional(),
   defaultTheme: z.enum(themes).optional(),
   addons: addonPolicy.optional(),
   groups: z.array(group).optional(),
   templates: z.array(template).optional(),
-  preferences: settingsMap.optional(),
+  preferences: preferences.optional(),
   settingsTemplates: z.array(settingsTemplate).optional(),
   accounts: z.array(account).min(1),
 });
 export type Archive = z.infer<typeof archive>;
 type Table = Record<string, string | number | null | boolean>;
 const tables = {
-  playlists: "id name enabled quick revision handle display_position parts",
+  playlists: "id name enabled quick revision handle display_position parts connection",
   media:
     "id fingerprint address title kind category provider duration visible channel_name channel_number channel_position favorite seconds completed progress_updated live_watched",
   channel_groups: "id name",
@@ -138,6 +150,10 @@ function validate(data: unknown) {
     if (names.has(member.username) || member.records.some((row) => !allowed(row.name, result)))
       throw Error();
     names.add(member.username);
+    if (!result.secrets && member.connections?.length) throw Error();
+    for (const service of member.connections ?? []) {
+      if (service.mode !== "full" && !service.expose) throw Error();
+    }
     if (result.username && member.username !== result.username) throw Error();
     if (result.sections.includes("library") && Object.keys(tables).some((t) => !member.tables[t]))
       throw Error();
@@ -159,7 +175,18 @@ function validate(data: unknown) {
           const address = String(row.address);
           if (portalReference.test(address)) continue;
           const url = new URL(address.startsWith("{") ? JSON.parse(address).url : address);
-          if (url.protocol !== "https:" || url.username || url.password) throw Error();
+          if (
+            (url.protocol !== "https:" &&
+              !(
+                url.protocol === "http:" &&
+                member.connections?.some(
+                  (c) => c.lan && new URL(c.endpoint.url).origin === url.origin,
+                )
+              )) ||
+            url.username ||
+            url.password
+          )
+            throw Error();
         }
       }
     }
@@ -185,13 +212,27 @@ export async function decodeArchive(encoded: string, password: string) {
 export async function collect(q: Query, config: Selection, secret: string): Promise<Archive> {
   const addresses = vault(secret);
   const accounts = await q<z.infer<typeof account> & { id?: number }>(
-    `SELECT id,username,(SELECT name FROM appearance_groups WHERE id=appearance_group) AS appearance,preferred_theme,locked_theme,can_import,can_record,device_limit,playback_limit FROM accounts WHERE ($1::text IS NULL OR username=$1) ORDER BY id FOR UPDATE`,
+    `SELECT p.id,p.avatar,lower(p.name) AS username,(SELECT name FROM appearance_groups WHERE id=p.appearance_group) AS appearance,p.preferred_theme,p.locked_theme FROM profiles p WHERE ($1::text IS NULL OR lower(p.name)=$1) ORDER BY p.id FOR UPDATE OF p`,
     [config.username ?? null],
   );
-  if (!accounts.length) throw new Failure(404, "Account not found");
+  if (!accounts.length) throw new Failure(404, "Profile not found");
   for (const member of accounts) {
     const owner = member.id;
     delete member.id;
+    if (
+      config.secrets &&
+      (config.sections.includes("providers") || config.sections.includes("library"))
+    ) {
+      const rows = await q<z.infer<typeof storedConnection> & { secret: string }>(
+        `SELECT c.id,c.identity,c.label,c.kind,c.mode,c.capacity,c.hours,c.guide_hours AS "guideHours",c.lan,c.expose,c.owner IS NOT NULL AS personal,c.secret,x.enabled
+      FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id`,
+        [owner],
+      );
+      member.connections = rows.map(({ secret, ...rest }) => ({
+        ...rest,
+        endpoint: endpoint.parse(JSON.parse(addresses.open(secret))),
+      }));
+    }
     member.records = (
       await q<z.infer<typeof record>>(
         "SELECT name,data FROM sync_records WHERE owner=$1 AND data IS NOT NULL ORDER BY revision",
@@ -245,11 +286,16 @@ export async function collect(q: Query, config: Selection, secret: string): Prom
     accounts,
   };
   if (config.sections.includes("settings") && !config.username) {
+    result.enforced = (
+      await q<{ enforced: Archive["enforced"] }>("SELECT enforced FROM server_settings")
+    )[0]?.enforced;
     result.preferences = (
       await q<{ preferences: Archive["preferences"] }>("SELECT preferences FROM server_settings")
     )[0]?.preferences;
     result.settingsTemplates = await q("SELECT name,settings FROM settings_templates ORDER BY id");
-    result.groups = await q("SELECT name,theme,preferences FROM appearance_groups ORDER BY id");
+    result.groups = await q(
+      "SELECT name,theme,preferences,enforced FROM appearance_groups ORDER BY id",
+    );
     result.templates = await q("SELECT name,mode,theme FROM appearance_templates ORDER BY id");
     result.defaultTheme = (
       await q<{ default_theme: Archive["defaultTheme"] }>(
@@ -276,10 +322,12 @@ export async function restore(
   if (use("settings") && data.defaultTheme)
     await q("UPDATE server_settings SET default_theme=$1", [data.defaultTheme]);
   if (use("settings")) {
+    if (data.enforced)
+      await q("UPDATE server_settings SET enforced=$1", [JSON.stringify(data.enforced)]);
     for (const entry of data.groups ?? [])
       await q(
-        "INSERT INTO appearance_groups(name,theme) VALUES($1,$2) ON CONFLICT(lower(name)) DO UPDATE SET theme=excluded.theme",
-        [entry.name, entry.theme],
+        "INSERT INTO appearance_groups(name,theme,enforced) VALUES($1,$2,$3) ON CONFLICT(lower(name)) DO UPDATE SET theme=excluded.theme,enforced=excluded.enforced",
+        [entry.name, entry.theme, JSON.stringify(entry.enforced ?? {})],
       );
     if (data.preferences)
       await q("UPDATE server_settings SET preferences=$1", [JSON.stringify(data.preferences)]);
@@ -309,39 +357,54 @@ export async function restore(
     await q("DELETE FROM playbacks WHERE addon");
   }
   for (const member of data.accounts) {
-    const [target] = await q<{ id: number; admin: boolean }>(
-      "SELECT id,admin FROM accounts WHERE username=$1 FOR UPDATE",
+    const [target] = await q<{ id: number }>(
+      "SELECT p.id FROM profiles p WHERE lower(p.name)=$1 FOR UPDATE OF p",
       [member.username],
     );
-    if (!target) throw new Failure(409, "Create matching accounts before restoring this backup");
+    if (!target) throw new Failure(409, "Create matching profiles before restoring this backup");
     const owner = target.id;
-    if (use("settings")) {
-      await q("UPDATE accounts SET preferred_theme=$1 WHERE id=$2", [
-        member.preferred_theme,
-        owner,
-      ]);
-      if (!target.admin)
-        await q(
-          "UPDATE accounts SET locked_theme=$1,can_import=$2,can_record=$3,device_limit=$4,playback_limit=$5 WHERE id=$6",
+    const services = new Map<number, number>();
+    if (use("providers") || use("library")) {
+      for (const row of member.connections ?? []) {
+        const [service] = await q<{ id: number; owner: number | null }>(
+          `INSERT INTO connections(identity,label,kind,secret,mode,expose,lan,capacity,owner,hours,guide_hours)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+          ON CONFLICT(identity) DO UPDATE SET identity=excluded.identity RETURNING id,owner`,
           [
-            member.locked_theme,
-            member.can_import,
-            member.can_record,
-            member.device_limit,
-            member.playback_limit,
-            owner,
+            row.identity,
+            row.label,
+            row.kind,
+            addresses.seal(JSON.stringify(row.endpoint)),
+            row.mode,
+            row.expose,
+            row.lan,
+            row.capacity,
+            row.personal ? owner : null,
+            row.hours,
+            row.guideHours,
           ],
         );
-      if (!target.admin && member.appearance !== undefined) {
-        if (member.appearance === null && replace)
-          await q("UPDATE accounts SET appearance_group=NULL WHERE id=$1", [owner]);
-        if (member.appearance)
-          await q(
-            `UPDATE accounts SET appearance_group=g.id FROM appearance_groups g
-           WHERE accounts.id=$1 AND lower(g.name)=lower($2)`,
-            [owner, member.appearance],
-          );
+        if (!service || service.owner !== (row.personal ? owner : null))
+          throw new Failure(409, "Restore connection owner mismatch");
+        services.set(row.id, service.id);
+        await q(
+          "INSERT INTO profile_connections VALUES($1,$2,$3) ON CONFLICT(profile,connection) DO UPDATE SET enabled=excluded.enabled",
+          [owner, service.id, row.enabled],
+        );
       }
+    }
+    if (member.avatar && use("settings"))
+      await q("UPDATE profiles SET avatar=$1 WHERE id=$2", [member.avatar, owner]);
+    if (use("settings")) {
+      await q(
+        "UPDATE profiles SET preferred_theme=$1,locked_theme=$2,appearance_group=(SELECT id FROM appearance_groups WHERE lower(name)=lower($3)) WHERE id=$4",
+        [member.preferred_theme, member.locked_theme, member.appearance ?? null, owner],
+      );
+      // Restoring profile preferences must never edit login permissions or limits.
+      await q(
+        "UPDATE accounts SET preferred_theme=$1,locked_theme=$2,appearance_group=(SELECT appearance_group FROM profiles WHERE id=$3) WHERE id=$3",
+        [member.preferred_theme, member.locked_theme, owner],
+      );
     }
     const media = new Map<number, number>(),
       lists = new Map<number, number>(),
@@ -361,6 +424,14 @@ export async function restore(
       for (const table of ["hidden_channels", "channel_groups", "playlists", "media"])
         await q("DELETE FROM " + table + " WHERE owner=$1", [owner]);
     }
+    const managed = new Map<number, number>();
+    for (const row of member.tables.playlists ?? [])
+      if (row.connection != null) managed.set(Number(row.id), Number(row.connection));
+    const links = new Map<number, number>();
+    for (const row of member.tables.playlist_items ?? []) {
+      const connection = managed.get(Number(row.playlist));
+      if (connection) links.set(Number(row.media), connection);
+    }
     for (const [table, fields] of Object.entries(tables)) {
       if (!rebuild && table !== "media") continue;
       if (!use("library") && !use("activity")) continue;
@@ -369,7 +440,10 @@ export async function restore(
         const id = Number(row.id);
         delete row.id;
         if (table === "media") {
-          const fingerprint = row.address ? digest(owner + "|" + row.address) : row.fingerprint;
+          const service = services.get(links.get(id) ?? 0);
+          const fingerprint = row.address
+            ? digest(owner + "|" + (service ? service + "|" : "") + row.address)
+            : row.fingerprint;
           const [found] = await q<{ id: number }>(
             "SELECT id FROM media WHERE fingerprint=$1 AND owner=$2",
             [fingerprint, owner],
@@ -388,6 +462,11 @@ export async function restore(
           row.fingerprint = fingerprint;
           row.address = addresses.seal(String(row.address));
           if (!use("activity")) for (const name of activity) delete row[name];
+        }
+        if (table === "playlists" && row.connection != null) {
+          const mapped = services.get(Number(row.connection));
+          if (!mapped) throw new Failure(409, "Missing managed connection");
+          row.connection = mapped;
         }
         if (table === "playlists" || table === "channel_groups") {
           const [found] = await q<{ id: number }>(
@@ -497,7 +576,7 @@ export async function restore(
         [owner, name, JSON.stringify(value)],
       );
     }
-    await q("DELETE FROM playbacks WHERE device IN (SELECT id FROM sessions WHERE account=$1)", [
+    await q("DELETE FROM playbacks WHERE device IN (SELECT id FROM sessions WHERE profile=$1)", [
       owner,
     ]);
   }

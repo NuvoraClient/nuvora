@@ -77,6 +77,13 @@ export function sessions(db: Database, secure: boolean) {
           preferenceKey,
         ],
       );
+      await q(
+        `UPDATE sessions SET profile=(
+        SELECT CASE WHEN count(*)=1 AND count(p.pin)=0 THEN min(p.id) END
+        FROM profile_access x JOIN profiles p ON p.id=x.profile WHERE x.account=$1
+      ) WHERE digest=$2`,
+        [user.id, digest(access)],
+      );
       return true;
     });
     if (!created) return false;

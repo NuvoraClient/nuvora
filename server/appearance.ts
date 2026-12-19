@@ -4,7 +4,6 @@ import type { AppearanceGroup } from "../core/settings.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database } from "../packages/database/index.ts";
 import { Failure } from "./failure.ts";
-import { session } from "./sessions.ts";
 
 const defaultThemeSql = "(SELECT default_theme FROM server_settings)";
 const groupThemeSql = "(SELECT theme FROM appearance_groups WHERE id=appearance_group)";
@@ -41,12 +40,18 @@ export function registerAppearance(
   app.put("/api/settings/appearance", { schema: body(contract.appearance) }, async (req) => {
     const actor = await current(req);
     const { theme } = contract.appearance.parse(req.body);
-    const [account] = await db.query<Account>(
-      `UPDATE accounts SET preferred_theme=$1
-      WHERE id=$2 AND locked_theme IS NULL AND NOT disabled RETURNING ${accountFields}`,
-      [theme, actor.id],
-    );
-    if (!account) throw new Failure(403, "Appearance is managed by your administrator");
+    const expected = req.headers["x-nuvora-profile"];
+    if (
+      (expected && expected !== String(actor.profileId)) ||
+      !actor.canEdit ||
+      !actor.profileId ||
+      actor.lockedTheme
+    )
+      throw new Failure(403, "Appearance is managed by your administrator");
+    await db.transaction(async (q) => {
+      await q("UPDATE profiles SET preferred_theme=$1 WHERE id=$2", [theme, actor.profileId]);
+      await q("UPDATE accounts SET preferred_theme=$1 WHERE id=$2", [theme, actor.profileId]);
+    });
     return current(req);
   });
   app.put(
@@ -62,6 +67,11 @@ export function registerAppearance(
           [lockedTheme, itemId(req)],
         );
         if (!account) throw new Failure(404, "User not found");
+        await q("UPDATE profiles SET locked_theme=$1, preferred_theme=$2 WHERE id=$3", [
+          account.lockedTheme,
+          account.preferredTheme,
+          account.id,
+        ]);
         await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
           actor.id,
           JSON.stringify({ lockedTheme }),
@@ -80,6 +90,11 @@ export function registerAppearance(
         [itemId(req)],
       );
       if (!account) throw new Failure(404, "User not found");
+      await q("UPDATE profiles SET locked_theme=$1, preferred_theme=$2 WHERE id=$3", [
+        account.lockedTheme,
+        account.preferredTheme,
+        account.id,
+      ]);
       await q("DELETE FROM device_preferences WHERE account=$1", [account.id]);
       await q("INSERT INTO audit(actor,action,subject) VALUES($1,'appearance_reset',$2)", [
         actor.id,
@@ -88,36 +103,6 @@ export function registerAppearance(
       return account;
     });
   });
-  app.put("/api/settings/device/appearance", { schema: body(contract.appearance) }, async (req) => {
-    const actor = await current(req);
-    const { theme } = contract.appearance.parse(req.body);
-    await db.transaction(async (q) => {
-      // Serialize against policy changes and administrative resets.
-      const [device] = await q<{ key: string; temporary: number | null }>(
-        `SELECT coalesce(s.preference_key,s.id::text) AS key,
-         CASE WHEN s.preference_key IS NULL THEN s.id END AS temporary
-         FROM accounts a JOIN sessions s ON a.id=s.account
-         WHERE a.id=$1 AND s.digest=$2 AND a.locked_theme IS NULL AND NOT a.disabled
-           AND s.expires>now() AND s.access_expires>now() FOR UPDATE OF a,s`,
-        [actor.id, session(req)],
-      );
-      if (!device) throw new Failure(403, "Device unavailable or appearance locked");
-      if (theme === null) {
-        await q("DELETE FROM device_preferences WHERE account=$1 AND preference_key=$2", [
-          actor.id,
-          device.key,
-        ]);
-      } else {
-        await q(
-          `INSERT INTO device_preferences(account,preference_key,temporary_session,theme)
-          VALUES($1,$2,$3,$4) ON CONFLICT(account,preference_key) DO UPDATE SET theme=excluded.theme`,
-          [actor.id, device.key, device.temporary, theme],
-        );
-      }
-    });
-    return current(req);
-  });
-
   app.get("/api/groups", async (req) => {
     await current(req, true);
     return db.query<AppearanceGroup>(
@@ -188,6 +173,7 @@ export function registerAppearance(
           [groupId, itemId(req)],
         );
         if (!user) throw new Failure(404, "User not found");
+        await q("UPDATE profiles SET appearance_group=$1 WHERE id=$2", [groupId, user.id]);
         await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
           actor.id,
           JSON.stringify({ groupId }),

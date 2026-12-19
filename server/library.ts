@@ -8,10 +8,7 @@ import { shownChannels } from "./hidden-channels.ts";
 import { digest } from "./security.ts";
 
 export async function lockLibrary(q: Query, owner: number) {
-  const [allowed] = await q(
-    "SELECT id FROM accounts WHERE id=$1 AND can_import AND NOT disabled FOR UPDATE",
-    [owner],
-  );
+  const [allowed] = await q("SELECT id FROM profiles WHERE id=$1 FOR UPDATE", [owner]);
   if (!allowed) throw new Failure(403, "Playlist imports are restricted");
 }
 
@@ -23,6 +20,7 @@ export async function ingest(
   upload?: string,
   portal = false,
   parts = 15,
+  connection?: number,
 ) {
   const stats = { skipped: 0, processed: 0 };
   const batch = new Map<string, Omit<Source, "url"> & { address: string; fingerprint: string }>();
@@ -70,7 +68,7 @@ export async function ingest(
     if (!(parts & { live: 1, vod: 2, episode: 4, radio: 8 }[item.kind])) continue;
     // Keep alternative URLs inside the encrypted address, including during staged imports.
     const address = formats ? JSON.stringify({ url, formats }) : url;
-    const fingerprint = digest(`${owner}|${address}`);
+    const fingerprint = digest(`${owner}|${connection ? connection + "|" : ""}${address}`);
     batch.set(
       upload
         ? JSON.stringify([fingerprint, item.kind, item.categoryId ?? item.group])
@@ -80,7 +78,7 @@ export async function ingest(
         ...(item.series ? { series: digest(`${String(owner)}|${item.series}`) } : {}),
         fingerprint,
         address: seal(address),
-        ...(logo ? { logo: seal(`logo:${logo}`) } : {}),
+        ...(logo && !connection ? { logo: seal(`logo:${logo}`) } : {}),
       },
     );
     if (batch.size === 250) await flush();

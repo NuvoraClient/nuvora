@@ -74,10 +74,7 @@ export function registerChannelLogos(
       const { id } = contract.id.parse(req.params);
       const { revision, pixels, playlist } = contract.logoEdit.parse(req.body);
       await db.transaction(async (q) => {
-        const [active] = await q(
-          "SELECT id FROM accounts WHERE id=$1 AND NOT disabled FOR UPDATE",
-          [owner],
-        );
+        const [active] = await q("SELECT id FROM profiles WHERE id=$1 FOR UPDATE", [owner]);
         if (!active) throw new Failure(401, "Sign in to continue");
         const previous = await readLogo(q, owner, id, playlist);
         if (previous.revision !== revision)

@@ -11,6 +11,30 @@ const order = (ids: string[]) =>
 const interval = z.literal([5, 10, 15, 20, 30, 60]);
 export const portable = {
   ...customization,
+  small: z.boolean(),
+  language: z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/),
+  remote: z.partialRecord(
+    z.enum(["Home", "TV guide", "Live player", "Movie or episode"]),
+    z.record(z.string().regex(/^[0-9]{1,3}\+?$/), z.string().max(48)),
+  ),
+  channelFormats: z.record(z.string().regex(/^[1-9]\d{0,9}$/), z.enum(["HLS", "TS", "DASH"])),
+  backupChannels: z.record(
+    z.string().regex(/^[1-9]\d{0,9}$/),
+    z.strictObject({
+      id: z.int().positive(),
+      playlist: z.int().nonnegative().optional(),
+      group: z.string().max(256).optional(),
+      favorites: z.boolean().optional(),
+    }),
+  ),
+  audioDelay: z.int().min(-1000).max(1000).multipleOf(50),
+  subtitleDelay: z.int().min(-5000).max(5000).multipleOf(100),
+  zoom: z.int().min(100).max(200).multipleOf(10),
+  crop: z.boolean(),
+  ratio: z.enum(["SOURCE", "STANDARD", "WIDE", "CINEMA"]),
+  matchDisplay: z.enum(["SEAMLESS", "RATE", "SOURCE", "OFF"]),
+  decoder: z.enum(["AUTO", "HARDWARE", "SOFTWARE"]),
+  passthrough: z.boolean(),
   theme: z.enum(themes),
   audio: language,
   subtitles: z.union([language, z.enum(["forced", "off"])]),
@@ -79,8 +103,7 @@ export function validRecord(name: string, value: unknown) {
       episode: z.boolean(),
       value: z.string().max(100),
     });
-  if (name === "language") rule = z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/);
-  if (name === "small") rule = z.boolean();
+
   if (/^favorite:[1-9][0-9]{0,8}$/.test(name)) rule = z.boolean();
   if (/^progress:[1-9][0-9]{0,8}$/.test(name))
     rule = z.strictObject({

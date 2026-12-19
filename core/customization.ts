@@ -155,6 +155,17 @@ export const customization = {
 };
 export const sections: Record<string, string[]> = {
   ...Object.fromEntries(Object.entries(categories).map(([k, v]) => [k, Object.keys(v)])),
+  Controls: ["remote", "channelFormats", "backupChannels"],
+  Output: [
+    "matchDisplay",
+    "decoder",
+    "passthrough",
+    "audioDelay",
+    "subtitleDelay",
+    "ratio",
+    "crop",
+    "zoom",
+  ],
   Playback: ["audio", "subtitles", "autoplay", "forward", "rewind", "buffer", "size", "style"],
 };
 export const configurable = Object.values(sections).flat();

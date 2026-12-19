@@ -57,10 +57,7 @@ export function registerChannelLabels(
       if (name === "") throw new Failure(400, "Enter a channel name or use null");
       await db.transaction(async (q) => {
         // Share the account lock with refreshes, without requiring playlist import permission.
-        const [active] = await q(
-          "SELECT id FROM accounts WHERE id=$1 AND NOT disabled FOR UPDATE",
-          [owner],
-        );
+        const [active] = await q("SELECT id FROM profiles WHERE id=$1 FOR UPDATE", [owner]);
         if (!active) throw new Failure(401, "Sign in to continue");
         const channel = await readLabel(q, owner, id, edit.playlist);
         if (channel.revision !== edit.revision)

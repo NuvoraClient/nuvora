@@ -75,7 +75,7 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   assert.equal((await api(guest, "media/" + media?.id)).seconds, 0);
   await db.query("INSERT INTO appearance_groups(name,theme) VALUES('Family','light')");
   await db.query(
-    "UPDATE accounts SET appearance_group=(SELECT id FROM appearance_groups) WHERE NOT admin",
+    "UPDATE profiles SET appearance_group=(SELECT id FROM appearance_groups) WHERE id IN (SELECT id FROM accounts WHERE NOT admin)",
   );
   await db.query(
     "INSERT INTO appearance_templates(name,mode,theme) VALUES('Night','preference','oled')",
@@ -105,6 +105,13 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
     edits: initial.map((e) => ({ ...e, id: crypto.randomUUID(), base: 0 })),
   });
   const [source] = await db.query<{ handle: string }>("SELECT handle FROM playlists");
+  const endpoint = { url: "https://fixture.invalid/manifest.json", key: token() };
+  const service = await api(owner, "admin/connections", {
+    label: "Family",
+    kind: "addon",
+    profiles: [(await api(guest, "me")).profileId],
+    endpoint,
+  });
   const config = {
     password: token(),
     secrets: false,
@@ -117,7 +124,15 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   const { file } = await api(owner, "backups/" + name);
   await api(guest, "backups/" + name, undefined, 403);
   const cleared = JSON.stringify(await decodeArchive(file, config.password));
-  for (const forbidden of [url, member.password, config.password, "refresh_digest", "password"])
+  for (const forbidden of [
+    endpoint.url,
+    endpoint.key,
+    url,
+    member.password,
+    config.password,
+    "refresh_digest",
+    "password",
+  ])
     assert.ok(!cleared.includes(forbidden));
   await api(owner, "backups/preview", { file, password: token() }, 400);
   const details = {
@@ -133,11 +148,11 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   assert.equal(preview.accounts[1].media, 1);
   const restore = { ...details, sections: config.sections, replace: true, review: preview.review };
   await api(owner, "backups/restore", { ...restore, review: token() }, 409);
-  await db.query("UPDATE accounts SET username='Other' WHERE username='guest'");
+  await db.query("UPDATE profiles SET name='Other' WHERE name='guest'");
   await db.query("UPDATE server_settings SET default_theme='oled'");
   await api(owner, "backups/restore", restore, 409);
   assert.equal((await api(owner, "me")).defaultTheme, "oled");
-  await db.query("UPDATE accounts SET username='guest' WHERE username='Other'");
+  await db.query("UPDATE profiles SET name='guest' WHERE name='Other'");
   await db.query("UPDATE media SET favorite=true");
   await api(owner, "backups/restore", { ...restore, sections: ["library"] }, 409);
   await db.query("DELETE FROM appearance_groups");
@@ -146,7 +161,14 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   await db.query("UPDATE server_settings SET preferences='{}'");
   await db.query("DELETE FROM sync_records");
   await db.query("DELETE FROM media");
+  await db.query("DELETE FROM connections WHERE id=$1", [service.id]);
   const result = await api(owner, "backups/restore", restore);
+  const links = (await api(guest, "connections")).items;
+  assert.equal(links.length, 1);
+  assert.deepEqual(
+    await api(owner, "admin/connections/" + links[0].id + "/reveal", { password: admin.password }),
+    endpoint,
+  );
   assert.ok(result.recovery);
   assert.equal((await api(guest, "me")).groupTheme, "light");
   assert.deepEqual(await db.query("SELECT theme FROM appearance_templates"), [{ theme: "oled" }]);

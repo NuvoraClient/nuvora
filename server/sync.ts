@@ -5,6 +5,7 @@ import type { Account } from "../core/media.ts";
 import { portable, push, validRecord } from "../core/sync.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { Failure } from "./failure.ts";
+import { policy as effectivePolicy } from "./profiles.ts";
 import { digest } from "./security.ts";
 import { session } from "./sessions.ts";
 import { registerSettings } from "./settings.ts";
@@ -29,8 +30,13 @@ async function policy(q: Query, owner: number) {
   );
 }
 async function authorize(q: Query, owner: number, req: FastifyRequest) {
-  const [account] = await q<{ locked_theme: string | null; can_import: boolean; id: number }>(
-    `SELECT locked_theme,can_import,s.id FROM accounts a JOIN sessions s ON a.id=s.account WHERE a.id=$1 AND s.digest=$2 AND NOT disabled AND access_expires>now() AND expires>now() FOR UPDATE OF a,s`,
+  const [account] = await q<{
+    locked_theme: string | null;
+    can_import: boolean;
+    settings: boolean;
+    id: number;
+  }>(
+    `SELECT p.locked_theme,x.sources AS can_import,x.settings,s.id FROM accounts a JOIN sessions s ON a.id=s.account JOIN profiles p ON p.id=s.profile JOIN profile_access x ON x.account=a.id AND x.profile=p.id WHERE p.id=$1 AND s.digest=$2 AND NOT disabled AND access_expires>now() AND expires>now() FOR UPDATE OF p,s,x`,
     [owner, session(req)],
   );
   if (!account) throw new Failure(401, "Sign in to continue");
@@ -52,7 +58,7 @@ export function registerSync(app: FastifyInstance, db: Database, current: Auth, 
     try {
       const access = digest(app.parseCookie(req.headers.cookie ?? "").nuvora ?? "");
       const [row] = await db.query<{ owner: number }>(
-        "SELECT account AS owner FROM sessions JOIN accounts ON accounts.id=account WHERE digest=$1 AND NOT disabled AND expires>now() AND access_expires>now()",
+        "SELECT profile AS owner FROM sessions JOIN accounts ON accounts.id=account WHERE digest=$1 AND profile IS NOT NULL AND NOT disabled AND expires>now() AND access_expires>now()",
         [access],
       );
       if (!row) return socket.destroy();
@@ -74,7 +80,7 @@ export function registerSync(app: FastifyInstance, db: Database, current: Auth, 
     for (const [client, info] of sockets) {
       if (owner !== undefined && info.owner !== owner) continue;
       const [valid] = await db.query(
-        "SELECT 1 FROM sessions WHERE digest=$1 AND account=$2 AND expires>now() AND access_expires>now()",
+        "SELECT 1 FROM sessions WHERE digest=$1 AND profile=$2 AND expires>now() AND access_expires>now()",
         [info.access, info.owner],
       );
       if (!valid) client.terminate();
@@ -91,11 +97,11 @@ export function registerSync(app: FastifyInstance, db: Database, current: Auth, 
     )
       return;
     const [actor] = await db.query<{ account: number }>(
-      "SELECT account FROM sessions WHERE digest=$1",
+      "SELECT profile AS account FROM sessions WHERE digest=$1",
       [session(req)],
     );
     const global =
-      /^\/api\/(users|groups|settings\/defaults|appearance-templates|settings-templates|addons|backups)/.test(
+      /^\/api\/(admin|profiles|users|groups|settings\/defaults|appearance-templates|settings-templates|addons|backups)/.test(
         req.url,
       );
     await signal(global ? undefined : actor?.account);
@@ -128,14 +134,7 @@ export function registerSync(app: FastifyInstance, db: Database, current: Auth, 
           cursor: more ? records.at(-1)?.revision : state.cursor,
           records,
           more,
-          locks: await policy(q, id),
-          defaults:
-            (
-              await q<{ preferences: unknown }>(
-                `SELECT s.preferences || coalesce(g.preferences,'{}'::jsonb) AS preferences FROM accounts a CROSS JOIN server_settings s LEFT JOIN appearance_groups g ON a.appearance_group=g.id WHERE a.id=$1`,
-                [id],
-              )
-            )[0]?.preferences ?? {},
+          ...(await effectivePolicy(q, id)),
         };
       });
     });
@@ -149,7 +148,7 @@ export function registerSync(app: FastifyInstance, db: Database, current: Auth, 
       const account = await authorize(q, id, req);
       const state = await head(q, id);
       if (epoch !== state.epoch) throw new Failure(409, "Reload snapshot");
-      const locks = await policy(q, id);
+      const { locks } = await effectivePolicy(q, id);
       const results = [];
       for (const edit of edits) {
         const { name, value, base } = edit;
@@ -167,7 +166,15 @@ export function registerSync(app: FastifyInstance, db: Database, current: Auth, 
         );
         let status = "ok",
           revision = old?.revision ?? 0;
-        if (Object.hasOwn(locks, name) || (name === "theme" && account.locked_theme))
+        if (
+          (["providers", "vault"].includes(name) && !account.can_import) ||
+          (!account.settings &&
+            !/^(watch:|episode:|pick:|collection:|favorite:|progress:|providers$|vault$|refresh:)/.test(
+              name,
+            )) ||
+          Object.hasOwn(locks, name) ||
+          (name === "theme" && account.locked_theme)
+        )
           status = "locked";
         else if (
           name.startsWith("refresh:") &&
@@ -232,7 +239,7 @@ export function registerSync(app: FastifyInstance, db: Database, current: Auth, 
           } else status = "stale";
         } else {
           if (name === "theme")
-            await q("UPDATE accounts SET preferred_theme=$1 WHERE id=$2", [value, id]);
+            await q("UPDATE profiles SET preferred_theme=$1 WHERE id=$2", [value, id]);
           if (value === null && name.startsWith("collection:")) {
             // The collection tombstone also tells existing clients to drop its members.
             await q("DELETE FROM sync_records WHERE owner=$1 AND name LIKE $2", [

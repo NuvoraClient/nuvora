@@ -12,6 +12,13 @@ import {
 } from "../packages/api/contracts.ts";
 
 const actions = new Map([
+  ["profile_created", "Created profile"],
+  ["profile_changed", "Changed profile"],
+  ["profile_access", "Changed profile access"],
+  ["profile_settings", "Changed profile settings"],
+  ["connection_reveal", "Revealed provider credential"],
+  ["connection_removed", "Removed provider connection"],
+  ["connection_changed", "Changed provider connection"],
   ["backup_restore", "Restored a backup"],
   ["backup_created", "Created a backup"],
   ["backup_schedule", "Changed automatic backups"],

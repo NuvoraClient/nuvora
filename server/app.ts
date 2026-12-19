@@ -16,6 +16,7 @@ import { channelGroupFilter, registerChannelGroups } from "./channel-groups.ts";
 import { channelTitle, registerChannelLabels } from "./channel-labels.ts";
 import { registerChannelLogos } from "./channel-logos.ts";
 import { channelPosition, registerChannelOrder } from "./channel-order.ts";
+import { registerConnections } from "./connections.ts";
 import { Failure } from "./failure.ts";
 import {
   attachGuide,
@@ -26,9 +27,12 @@ import {
 } from "./guide.ts";
 import { registerHiddenChannels, shownChannels } from "./hidden-channels.ts";
 import { home, ingest } from "./library.ts";
+import { registerManagedStreams } from "./managed-streams.ts";
 import { overviewReader } from "./overview.ts";
 import { listDevices, registerPlayback, signOutOthers } from "./playback.ts";
 import { limitedPlaylist, registerPlaylists } from "./playlists.ts";
+import { profileInfo, provision, registerProfiles } from "./profiles.ts";
+import { registerRelay } from "./relay.ts";
 import { digest, hash, matches, token, vault } from "./security.ts";
 import { session, sessions } from "./sessions.ts";
 import { registerSync } from "./sync.ts";
@@ -101,15 +105,13 @@ export async function createApp(
   const devices = sessions(db, options.secure ?? false);
   async function signedIn(access: string) {
     const [user] = await db.query<Account>(
-      `SELECT a.${accountFields}, dp.theme AS "deviceTheme"
+      `SELECT a.${accountFields}
        FROM accounts a JOIN sessions s ON a.id=s.account
-       LEFT JOIN device_preferences dp ON dp.account=a.id AND dp.preference_key=coalesce(s.preference_key,s.id::text)
        WHERE s.digest=$1 AND s.expires>now() AND s.access_expires>now() AND NOT a.disabled`,
       [access],
     );
     if (!user) throw new SessionRequired(401, "Sign in to continue");
-    user.theme = user.lockedTheme ?? user.deviceTheme ?? user.theme;
-    return user;
+    return profileInfo(db, user, access);
   }
   async function current(req: FastifyRequest, admin = false) {
     const user = await signedIn(session(req));
@@ -119,8 +121,26 @@ export async function createApp(
     if (admin && !user.admin) throw new Failure(403, "Administrator access required");
     return user;
   }
+  registerProfiles(app, db, current);
+  async function scoped(req: FastifyRequest, admin = false) {
+    const user = await current(req, admin);
+    if (admin || req.url.startsWith("/api/devices/")) return user;
+    const id = user.profileId;
+    if (!id || (req.headers["x-nuvora-profile"] && req.headers["x-nuvora-profile"] !== String(id)))
+      throw new Failure(403, "Choose a profile");
+    return { ...user, userId: user.id, id };
+  }
+  async function editProfile(req: FastifyRequest) {
+    const user = await scoped(req);
+    if (req.method !== "GET" && !user.canEdit)
+      throw new Failure(403, "Settings are managed by your administrator");
+    return user;
+  }
+  registerManagedStreams(app, db.query, scoped, addresses);
+  registerConnections(app, db, current, scoped, addresses);
+  const relay = registerRelay(app, db, options.origin);
   const overview = overviewReader(db, options.home);
-  registerSync(app, db, current, options.origin);
+  registerSync(app, db, scoped, options.origin);
   registerBackups(app, db, current, options.key, options.home);
   app.get("/api/overview", async (req) => {
     await current(req, true);
@@ -141,11 +161,15 @@ export async function createApp(
     async (req, reply) => {
       const { username, password, code } = contract.setup.parse(req.body);
       if (options.code && code !== options.code) throw new Failure(403, "Invalid setup code");
-      const [user] = await db.query(
-        `INSERT INTO accounts(username,password,admin) VALUES($1,$2,true) ON CONFLICT DO NOTHING RETURNING ${accountFields}`,
-        [username.toLowerCase(), await hash(password)],
-      );
-      if (!user) throw new Failure(409, "Server already configured");
+      const user = await db.transaction(async (q) => {
+        const [user] = await q<Account>(
+          `INSERT INTO accounts(username,password,admin) VALUES($1,$2,true) ON CONFLICT DO NOTHING RETURNING ${accountFields}`,
+          [username.toLowerCase(), await hash(password)],
+        );
+        if (!user) throw new Failure(409, "Server already configured");
+        await provision(q, user);
+        return user;
+      });
       return reply.code(201).send(user);
     },
   );
@@ -414,6 +438,7 @@ export async function createApp(
         actor.id,
         created.id,
       ]);
+      await provision(q, created);
       return created;
     });
     return reply.code(201).send(user);
@@ -427,6 +452,10 @@ export async function createApp(
         [canImport, disabled, itemId(req), canRecord ?? null],
       );
       if (!user) throw new Failure(404, "User not found");
+      await q("UPDATE profile_access SET sources=$1 WHERE profile=$2 AND account=$2", [
+        canImport,
+        user.id,
+      ]);
       if (disabled) await q("DELETE FROM sessions WHERE account=$1", [user.id]);
       await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
         actor.id,
@@ -452,12 +481,12 @@ export async function createApp(
       return rows.map(auditEntry);
     },
   );
-  registerPlaylists(app, db, current, addresses.seal, addresses.open);
-  registerChannelGroups(app, db, current);
-  registerChannelLabels(app, db, current);
-  registerChannelLogos(app, db, current, addresses.open);
-  registerChannelOrder(app, db, current);
-  registerHiddenChannels(app, db, current);
+  registerPlaylists(app, db, scoped, addresses.seal, addresses.open);
+  registerChannelGroups(app, db, editProfile);
+  registerChannelLabels(app, db, editProfile);
+  registerChannelLogos(app, db, editProfile, addresses.open);
+  registerChannelOrder(app, db, editProfile);
+  registerHiddenChannels(app, db, editProfile);
   app.addContentTypeParser("text/plain", (_req, stream, done) => done(null, stream));
   app.post(
     "/api/playlist",
@@ -469,7 +498,7 @@ export async function createApp(
       },
     },
     async (req) => {
-      const user = await current(req);
+      const user = await scoped(req);
       if (!user.canImport)
         throw new Failure(403, "Playlist imports are managed by your administrator");
       return ingest(db, user.id, limitedPlaylist(req), addresses.seal);
@@ -479,7 +508,7 @@ export async function createApp(
     "/api/media/:id/episodes",
     { schema: { params, querystring: contract.schema(contract.episodeCursor) } },
     async (req) => {
-      const owner = (await current(req)).id;
+      const owner = (await scoped(req)).id;
       const { playlist, after } = contract.episodeCursor.parse(req.query);
       const items = await db.query(
         `SELECT DISTINCT ON(i.season,i.episode) i.media AS id,i.playlist,i.title,i.season,i.episode,
@@ -500,7 +529,7 @@ export async function createApp(
     "/api/library/versions",
     { schema: { querystring: contract.schema(contract.catalogCursor) } },
     async (req) => {
-      const owner = (await current(req)).id;
+      const owner = (await scoped(req)).id;
       const { after, word, providers } = contract.catalogCursor.parse(req.query);
       // One playable version per address. Resolve the same membership as episode playback.
       const items = await db.query(
@@ -522,17 +551,17 @@ export async function createApp(
   app.get(
     "/api/library",
     { schema: { querystring: contract.schema(contract.filters) } },
-    async (req) => libraryPage((await current(req)).id, contract.filters.parse(req.query)),
+    async (req) => libraryPage((await scoped(req)).id, contract.filters.parse(req.query)),
   );
   app.get(
     "/api/guide/groups",
     { schema: { querystring: contract.schema(contract.guideGroups) } },
-    async (req) => guideGroups(db, (await current(req)).id, contract.guideGroups.parse(req.query)),
+    async (req) => guideGroups(db, (await scoped(req)).id, contract.guideGroups.parse(req.query)),
   );
   app.get(
     "/api/guide/search",
     { schema: { querystring: contract.schema(contract.guideSearch) } },
-    async (req) => searchGuide(db, (await current(req)).id, contract.guideSearch.parse(req.query)),
+    async (req) => searchGuide(db, (await scoped(req)).id, contract.guideSearch.parse(req.query)),
   );
   app.get(
     "/api/guide/artwork",
@@ -540,7 +569,7 @@ export async function createApp(
     async (req) =>
       programmeArtwork(
         db,
-        (await current(req)).id,
+        (await scoped(req)).id,
         contract.guideArtwork.parse(req.query),
         addresses.open,
       ),
@@ -549,7 +578,7 @@ export async function createApp(
     "/api/guide/channel",
     { schema: { querystring: contract.schema(contract.guideChannel) } },
     async (req) => {
-      const owner = (await current(req)).id;
+      const owner = (await scoped(req)).id;
       const scope = contract.guideChannel.parse(req.query);
       return libraryPage(
         owner,
@@ -564,7 +593,7 @@ export async function createApp(
     "/api/guide/number",
     { schema: { querystring: contract.schema(contract.guideNumber) } },
     async (req) => {
-      const owner = (await current(req)).id;
+      const owner = (await scoped(req)).id;
       const scope = contract.guideNumber.parse(req.query);
       return libraryPage(
         owner,
@@ -582,7 +611,7 @@ export async function createApp(
     "/api/guide",
     { schema: { querystring: contract.schema(contract.guideWindow) } },
     async (req) => {
-      const owner = (await current(req)).id;
+      const owner = (await scoped(req)).id;
       const window = contract.guideWindow.parse(req.query);
       return libraryPage(
         owner,
@@ -668,14 +697,14 @@ export async function createApp(
   }
 
   app.get("/api/home", async (req) => {
-    const owner = (await current(req)).id;
+    const owner = (await scoped(req)).id;
     const shelves = await home(db, owner);
     if (shelves) await attachGuide(db, owner, Object.values(shelves).flat());
     return shelves;
   });
-  registerPlayback(app, db, current, addresses.open);
+  registerPlayback(app, db, scoped, addresses.open, relay);
   app.get("/api/media/:id", { schema: { params } }, async (req) => {
-    const user = await current(req);
+    const user = await scoped(req);
     const [row] = await db.query<{ seconds: number; revision: number }>(
       "SELECT seconds,revision FROM media WHERE id=$1 AND owner=$2 AND visible",
       [itemId(req), user.id],
@@ -687,7 +716,7 @@ export async function createApp(
     "/api/media/:id/favorite",
     { schema: { params, ...body(contract.favorite) } },
     async (req) => {
-      const user = await current(req);
+      const user = await scoped(req);
       const [row] = await db.query(
         "UPDATE media SET favorite=$1 WHERE id=$2 AND owner=$3 AND visible RETURNING favorite",
         [contract.favorite.parse(req.body).favorite, itemId(req), user.id],
@@ -700,7 +729,7 @@ export async function createApp(
     "/api/media/:id/progress",
     { schema: { params, ...body(contract.position) } },
     async (req) => {
-      const user = await current(req);
+      const user = await scoped(req);
       const { seconds, revision, watched = false } = contract.position.parse(req.body);
       if (watched && seconds !== 0) throw new Failure(400, "A watched title has no resume point");
       const [saved] = await db.query(

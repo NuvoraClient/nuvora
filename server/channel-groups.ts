@@ -55,9 +55,7 @@ export function registerChannelGroups(
   async function write<T>(req: FastifyRequest, edit: (q: Query, owner: number) => Promise<T>) {
     const { id } = await current(req);
     return db.transaction(async (q) => {
-      const [active] = await q("SELECT id FROM accounts WHERE id=$1 AND NOT disabled FOR UPDATE", [
-        id,
-      ]);
+      const [active] = await q("SELECT id FROM profiles WHERE id=$1 FOR UPDATE", [id]);
       if (!active) throw new Failure(401, "Sign in to continue");
       return edit(q, id);
     });

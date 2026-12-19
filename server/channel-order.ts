@@ -21,10 +21,7 @@ export function registerChannelOrder(
       if (source.id === target.id || source.position === target.position)
         throw new Failure(400, "Choose two different channels");
       await db.transaction(async (q) => {
-        const [active] = await q(
-          "SELECT id FROM accounts WHERE id=$1 AND NOT disabled FOR UPDATE",
-          [owner],
-        );
+        const [active] = await q("SELECT id FROM profiles WHERE id=$1 FOR UPDATE", [owner]);
         if (!active) throw new Failure(401, "Sign in to continue");
         const labels = playlist ? "i." : "m.";
         const args = [owner, source.id, source.position, target.id, target.position];

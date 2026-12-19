@@ -204,7 +204,7 @@ export function registerBackups(
     if (!parsed.success) throw new Failure(400, "Invalid backup");
     const data = await decodeArchive(parsed.data.file, parsed.data.password);
     const existing = new Set(
-      (await db.query<{ username: string }>("SELECT username FROM accounts")).map(
+      (await db.query<{ username: string }>("SELECT lower(name) AS username FROM profiles")).map(
         (row) => row.username,
       ),
     );
