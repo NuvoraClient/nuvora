@@ -91,6 +91,14 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
     { name: "audio", value: "en" },
     { name: "collection:" + crypto.randomUUID(), value: "Saved" },
     { name: "refresh:" + playlist, value: { playlist: 2, guide: 4 } },
+    { name: "startChannel", value: { playlist, channel: media?.id, identity: "a".repeat(64) } },
+    {
+      name: "navigation",
+      value: [
+        { id: "home", page: "home", title: "Home" },
+        { id: "guide", page: "group", title: "Sports", scope: { playlist, group: "Sports" } },
+      ],
+    },
   ];
   await api(guest, "sync/push", {
     epoch,
@@ -148,13 +156,16 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   );
   assert.equal(restored?.handle, source?.handle);
   const records = (await api(guest, "sync/snapshot")).records;
-  assert.equal(records.length, 3);
+  assert.equal(records.length, 5);
   assert.deepEqual((await api(owner, "settings-templates"))[0].settings, { hero: false });
   assert.deepEqual((await api(guest, "sync/snapshot")).defaults, { side: "Right", radius: 12 });
   assert.equal(records[0].value, "en");
   assert.equal(records[1].value, "Saved");
   assert.equal(records[2].name, "refresh:" + restored?.id);
-  const [row] = await db.query<{ address: string }>("SELECT address FROM media");
+  const [row] = await db.query<{ id: number; address: string }>("SELECT id,address FROM media");
+  assert.equal(records[3].value.channel, row?.id);
+  assert.equal(records[3].value.playlist, restored?.id);
+  assert.deepEqual(records[4].value[1].scope, { playlist: restored?.id, group: "Sports" });
   assert.equal(vault(key).open(row?.address ?? ""), url);
   assert.equal((await api(owner, "me")).defaultTheme, "dark");
   await api(owner, "backups/schedule", { ...config, days: 1, keep: 7 }, 200, "PUT");

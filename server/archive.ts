@@ -342,12 +342,6 @@ export async function restore(
             [owner, member.appearance],
           );
       }
-      if (replace) await q("DELETE FROM sync_policy WHERE owner=$1", [owner]);
-      for (const row of member.locks)
-        await q(
-          "INSERT INTO sync_policy VALUES($1,$2,$3) ON CONFLICT(owner,name) DO UPDATE SET data=excluded.data",
-          [owner, row.name, JSON.stringify(row.data)],
-        );
     }
     const media = new Map<number, number>(),
       lists = new Map<number, number>(),
@@ -434,6 +428,41 @@ export async function restore(
           (table === "playlists" ? lists : table === "media" ? media : groups).set(id, saved.id);
       }
     }
+    // A rebuilt library gets new SQL IDs. Never retarget a missing shortcut
+    // to another playlist with the old ID.
+    function remap(
+      name: string,
+      value: z.infer<typeof record>["data"],
+    ): z.infer<typeof record>["data"] {
+      if (!rebuild || !value || typeof value !== "object") return value;
+      if (name === "navigation" && Array.isArray(value)) {
+        return value.map((tab) => {
+          if (!tab || typeof tab !== "object" || Array.isArray(tab) || !tab.scope) return tab;
+          return { ...tab, scope: remap("startGroup", tab.scope) };
+        });
+      }
+      if ((name !== "startGroup" && name !== "startChannel") || Array.isArray(value)) return value;
+      const scope = { ...value };
+      if (scope.playlist) {
+        const playlist = lists.get(Number(scope.playlist));
+        if (!playlist) return name === "startGroup" ? {} : null;
+        scope.playlist = playlist;
+      }
+      if (scope.channel) {
+        const channel = media.get(Number(scope.channel));
+        if (!channel) return null;
+        scope.channel = channel;
+      }
+      return scope;
+    }
+    if (use("settings")) {
+      if (replace) await q("DELETE FROM sync_policy WHERE owner=$1", [owner]);
+      for (const row of member.locks)
+        await q(
+          "INSERT INTO sync_policy VALUES($1,$2,$3) ON CONFLICT(owner,name) DO UPDATE SET data=excluded.data",
+          [owner, row.name, JSON.stringify(remap(row.name, row.data))],
+        );
+    }
     await q(
       "INSERT INTO sync_state(owner) VALUES($1) ON CONFLICT(owner) DO UPDATE SET epoch=gen_random_uuid()",
       [owner],
@@ -449,6 +478,7 @@ export async function restore(
     for (const record of member.records) {
       let { name, data: value } = record;
       if (!use(category(name))) continue;
+      value = remap(name, value);
       if (name.startsWith("refresh:")) {
         const mapped = lists.get(Number(name.slice(8)));
         if (!mapped) continue;
