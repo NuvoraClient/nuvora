@@ -406,7 +406,7 @@ class MainActivity : ComponentActivity() {
         if (channelPad?.handle(event) == true) return true
         val guide = miniGuide
         if (guide!=null && event.keyCode==KeyEvent.KEYCODE_DPAD_LEFT && !guide.isVisible &&
-            info?.isVisible!=true && (liveSurfaceFocused?.invoke() ?: (video?.view?.hasFocus()==true)) &&
+            info?.isVisible!=true && (video?.view?.hasFocus()==true || currentFocus===broadcastTap) &&
             (video?.view as? PlayerView)?.isControllerFullyVisible!=true) {
             if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0) guide.show()
             return true
@@ -420,7 +420,7 @@ class MainActivity : ComponentActivity() {
             return true
         }
         if(event.keyCode==KeyEvent.KEYCODE_DPAD_UP || event.keyCode==KeyEvent.KEYCODE_DPAD_DOWN) {
-            if(liveSurfaceFocused?.invoke()!=true || info?.isVisible==true ||
+            if(broadcastTap==null || currentFocus!==broadcastTap || info?.isVisible==true ||
                 guide?.isVisible==true || channelPad?.isVisible==true || multi?.showing==true) return false
             if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount%3==0)
                 model.switchChannel(if(event.keyCode==KeyEvent.KEYCODE_DPAD_UP) ChannelAction.UP else ChannelAction.DOWN)
@@ -467,10 +467,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private var dismissControls:(()->Boolean)?=null
-    private var liveSurfaceFocused: (() -> Boolean)? = null
+    private var broadcastTap:View?=null
     private var immersive=false
     private fun render(state: Screen) {
-        liveSurfaceFocused=null
+        broadcastTap=null
         immersive=state is Screen.Playing && state.title?.kind!="radio"
         WindowCompat.getInsetsController(window,root).apply {
             systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -632,47 +632,32 @@ class MainActivity : ComponentActivity() {
             }
             val strip=row().apply { addView(pause); flex(label,gap=12) }
             header.stack(strip,6)
-            val tap=LiveSurface(context,dp(60),model::switchChannel).apply {
-                isFocusable=true
-                contentDescription=station.title
-            }
-            fun canFocusCard() = tv && !isInPictureInPictureMode && multi?.showing!=true &&
-                miniGuide?.isVisible!=true && channelPad?.isVisible!=true && channelInfo?.isVisible!=true
             val hide=Runnable {
                 header.isVisible=false
-                if(canFocusCard()) {
-                    viewport.descendantFocusability=ViewGroup.FOCUS_AFTER_DESCENDANTS
-                    tap.requestFocus()
-                }
-            }
-            fun resetTimeout() {
-                header.removeCallbacks(hide)
-                if(video.engine.playWhenReady) header.postDelayed(hide,4200)
+                if(!isInPictureInPictureMode && tv && multi?.showing!=true && miniGuide?.isVisible!=true && channelPad?.isVisible!=true && channelInfo?.isVisible!=true) broadcastTap?.requestFocus()
             }
             fun reveal() {
+                header.removeCallbacks(hide)
                 header.isVisible=true
-                if(tv) {
-                    // Keep directional focus on the controls, away from the channel shortcuts underneath.
-                    viewport.descendantFocusability=ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                    if(!header.isAttachedToWindow) pause.post {
-                        if(pause.isShown && canFocusCard()) pause.requestFocusFromTouch()
-                    } else if(!header.hasFocus() && canFocusCard()) pause.requestFocusFromTouch()
-                }
-                resetTimeout()
+                if(video.engine.playWhenReady) header.postDelayed(hide,4200)
             }
             dismissControls={
                 val visible=header.isVisible
-                if(visible) {
-                    header.removeCallbacks(hide)
-                    hide.run()
-                }
+                if(visible) hide.run()
                 visible
             }
-            tap.setOnClickListener {
-                if(header.isVisible && !tv) dismissControls?.invoke() else reveal()
+            val tap=LiveSurface(context,dp(60),model::switchChannel).apply {
+                isFocusable=true
+                contentDescription=station.title
+                setOnClickListener {
+                    if(header.isVisible && !tv) hide.run() else {
+                        reveal()
+                        if(tv) pause.post { if(header.isVisible) pause.requestFocus() }
+                    }
+                }
             }
-            liveSurfaceFocused={ !header.isVisible && tap.hasFocus() }
-            showBroadcast=::reveal
+            broadcastTap=tap
+            showBroadcast={ reveal(); tap.requestFocus() }
             viewport.addView(tap,MATCH,MATCH)
             val listener=object: Player.Listener {
                 override fun onPlayWhenReadyChanged(playWhenReady:Boolean,reason:Int) {
@@ -708,16 +693,17 @@ class MainActivity : ComponentActivity() {
             }
             player.doOnAttach { player.doOnDetach { header.removeCallbacks(hide); update.cancel(); video.engine.removeListener(listener) } }
             val focus=android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _,_ ->
-                if(header.hasFocus() && !isInPictureInPictureMode) resetTimeout()
+                if(header.hasFocus() && !isInPictureInPictureMode) reveal()
             }
             player.doOnAttach {
                 player.viewTreeObserver.addOnGlobalFocusChangeListener(focus)
                 player.doOnDetach { player.viewTreeObserver.removeOnGlobalFocusChangeListener(focus) }
             }
-            if(state.quietTune) {
-                header.isVisible=false
-                tap.post { if(tap.isShown && !header.isVisible && canFocusCard()) tap.requestFocusFromTouch() }
-            } else reveal()
+            tap.post {
+                if (tv && !state.quietTune && header.isShown) pause.requestFocus()
+                else tap.requestFocus()
+            }
+            if(state.quietTune) hide.run() else reveal()
         } else {
             if(state.timeshift) header.stack(text("Time shift",14,true))
             video.view.setControllerAnimationEnabled(false)
@@ -839,7 +825,7 @@ class MainActivity : ComponentActivity() {
                     else ViewGroup.FOCUS_AFTER_DESCENDANTS
                 video.view.useController = !open && !broadcast
                 if (!open) {
-                    if (broadcast) showBroadcast()
+                    if(broadcast) showBroadcast()
                     if (previous?.requestFocus()!=true && !broadcast) video.view.requestFocus()
                     previous = null
                 }

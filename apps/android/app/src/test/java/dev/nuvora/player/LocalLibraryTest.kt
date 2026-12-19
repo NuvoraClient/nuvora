@@ -1541,7 +1541,7 @@ class LocalLibraryTest {
     }
 
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
-    fun liveCardOwnsTheRemoteUntilDismissedAndShowsTheSelectedPlaylist() {
+    fun liveCardGetsInitialFocusWithoutBlockingTheVideoOrChangingQuietTuning() {
         val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
         library().use { writer ->
             val list = (1..2).joinToString("\n") {
@@ -1561,6 +1561,7 @@ class LocalLibraryTest {
             val root = activity.findViewById<ViewGroup>(android.R.id.content)
             val main = shadowOf(Looper.getMainLooper())
             fun key(code: Int) {
+                shadowOf(activity).setCurrentFocus(root.findFocus())
                 val handled = root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
                 if (!handled) {
                     val direction = if (code == KeyEvent.KEYCODE_DPAD_UP) View.FOCUS_UP else View.FOCUS_DOWN
@@ -1579,6 +1580,8 @@ class LocalLibraryTest {
             val playing = await<Screen.Playing>(model)
             main.idleFor(80, TimeUnit.MILLISECONDS)
             assertEquals("Pause", (root.findFocus() as? Button)?.text)
+            val surface = root.descendants.filterIsInstance<LiveSurface>().single()
+            assertNotEquals(ViewGroup.FOCUS_BLOCK_DESCENDANTS, (surface.parent as ViewGroup).descendantFocusability)
             assertEquals("Matchday · Sports", root.findViewWithTag<android.widget.TextView>("live-source").text)
             key(KeyEvent.KEYCODE_DPAD_UP)
             assertTrue(root.findViewWithTag<ViewGroup>("player-actions").hasFocus())

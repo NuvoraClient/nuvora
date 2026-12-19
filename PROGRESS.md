@@ -742,7 +742,13 @@ Android debug assembly, 309 JVM tests and six HTTPS tests passed. Sixteen condit
 
 Android shows the playlist and group above the channel name. Offline and connected guide reads return the selected source name even when there are no listings. Older servers can omit the name. On TV the card opens with Pause focused. Up and Down navigate the card until Back or the timeout returns focus to the video. Channel changes from the hidden controls keep the card closed.
 
-The debug APK built. All 77 repository tests, 310 Android JVM tests and six HTTPS tests passed. The regular Android run skipped 16 conditional tests. Lint reported five warnings and no errors. Robolectric covered shared channels, remote navigation, Back, tuning, reopening and timeout. The updated isolated TV checks compiled. Physical remote verification and installation on SHIELD remain pending.
+The debug APK built. All 77 repository tests, 310 Android JVM tests and six HTTPS tests passed. The regular Android run skipped 16 conditional tests. Lint reported five warnings and no errors. Robolectric covered shared channels, remote navigation, Back, tuning, reopening and timeout. The updated isolated TV checks compiled. The first build was installed on the SHIELD.
+
+### Follow-up · Initial focus only
+
+Restored the original live channel shortcuts, control timeout, panel dismissal and focus traversal. When the card is visible on a normal TV tune, its Pause button gets initial focus. Quiet channel changes still go straight to the video. The playlist and group stay on the card.
+
+The corrected debug APK built, 310 Android JVM tests passed and 16 conditional tests skipped. Lint reported five warnings and no errors. The focus regression test also checks that the video remains eligible for focus. Installed in place on the SHIELD and verified the APK hash and retained data directories. Physical D-pad behavior still needs a hands-on check.
 
 ## Resume here
 
