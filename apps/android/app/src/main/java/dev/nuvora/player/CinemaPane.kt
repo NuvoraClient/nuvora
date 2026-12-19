@@ -32,6 +32,27 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     private var spotlight:Job?=null
     private var refreshList:(()->Unit)?=null
     private var resume=emptyList<ContinueItem>()
+    private val movieBars=mutableMapOf<String,Float>()
+
+    private suspend fun loadMovieBars(films:List<Film>) {
+        val ids=films.filterNot { it.series }.map { it.id }
+        if(ids.isEmpty())return
+        val saved=withContext(Dispatchers.IO) {
+            runCatching { cinema.index.movieProgress(ids) }.getOrDefault(emptyMap())
+        }
+        ids.forEach { movieBars.remove(it) }
+        movieBars.putAll(saved)
+    }
+
+    private fun movieFraction(film:Film):Float? {
+        if(film.series)return null
+        return resume.firstOrNull { it.play.film.id==film.id }?.fraction ?: movieBars[film.id]
+    }
+
+    private fun LinearLayout.bindProgress(title:String,fraction:Float?) {
+        getChildAt(1).showFraction(fraction)
+        contentDescription=title+fraction.watchLabel()
+    }
     private val route get()=model.cinemaRoute
     private val year=java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
     private val hero get()=if(d.tv) pinned else catalog
@@ -60,6 +81,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                     resume=withContext(Dispatchers.IO) { cinema.index.continuing() }.filter { row ->
                         row.media==0 || home.shelves.ongoing.any { it.id==row.media }
                     }
+                    route.film?.let { loadMovieBars(listOf(it)) }
                     show(route)
                 } catch (_:Exception) {
                     ensureActive()
@@ -146,9 +168,9 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val artwork=card.getChildAt(0) as ImageView
         if(card.tag==film) return@with
         card.tag=film
-        card.contentDescription=film.title
-        (card.getChildAt(1) as TextView).text=film.title
-        if(search) (card.getChildAt(2) as TextView).text=listOfNotNull(
+        card.bindProgress(film.title,movieFraction(film))
+        (card.getChildAt(2) as TextView).text=film.title
+        if(search) (card.getChildAt(3) as TextView).text=listOfNotNull(
             if(film.series) "Series" else "Movie",film.year).joinToString(" · ")
         artwork.scaleType=ImageView.ScaleType.CENTER
         artwork.setImageDrawable(icon(if(film.series) R.drawable.ic_episode else R.drawable.ic_movie,secondary,28))
@@ -164,6 +186,10 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 background=control()
                 clipToOutline=true
             },MATCH,when(shape){"Landscape" -> width*9/16; "Square" -> width; else -> width*3/2})
+            // Overlay the lower edge so recycled posters keep the same height.
+            addView(watchMeter(null),LinearLayout.LayoutParams(MATCH,dp(4)).apply {
+                if(shape!="Compact")topMargin=-dp(4)
+            })
             stack(text("",13,true).apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END },0)
             if(search) stack(text("",12).apply { maxLines=1; setPadding(0,0,0,0) },0)
         }
@@ -183,6 +209,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val heading=copy(if(wide) 32 else 26,if(tv && !detail) 1 else 2,true)
         val specs=copy(13,if(tv && !detail) 1 else 2,true).apply { setTextColor(context.getColor(R.color.highlight)) }
         val plot=copy(14,if(detail) 5 else 2)
+        val meter=watchMeter(null)
         var current=initial
         fun progress()=resume.firstOrNull { it.play.film.id==current.id }
         val primary=button("Watch",true) {
@@ -233,6 +260,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             stack(heading,0)
             stack(specs,0)
             stack(plot,2)
+            addView(meter,LinearLayout.LayoutParams(MATCH,dp(4)).apply { topMargin=dp(6) })
             stack(row().apply {
                 addView(primary)
                 addView(save,LinearLayout.LayoutParams(WRAP,WRAP).apply { marginStart=dp(8) })
@@ -272,6 +300,9 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 film.runtime,film.genres).filter(String::isNotBlank).joinToString("   ·   ")
             plot.text=film.description
             primary.text=progress()?.action ?: if(film.series) "Episodes" else "▶  Watch"
+            val fraction=movieFraction(film)
+            meter.showFraction(fraction)
+            primary.contentDescription=primary.text.toString()+fraction.watchLabel()
             backdrop.setImageDrawable(null)
             image(backdrop,film.background.ifBlank { film.poster },1200)
             save.setText(R.string.save_short)
@@ -316,8 +347,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 }
                 line.addView(tile,LinearLayout.LayoutParams(width+dp(8),WRAP).apply { marginEnd=dp(6) })
                 if(!keepRail && tv && route.shelf==title && film.id==route.focus) tile.post { tile.requestFocus() }
-                tile.contentDescription=film.title
-                (tile.getChildAt(1) as TextView).text=film.title
+                tile.bindProgress(film.title,movieFraction(film))
+                (tile.getChildAt(2) as TextView).text=film.title
                 tile.whenVisible { poster(tile,film) }
             }
         }
@@ -330,6 +361,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 if(items.size>12) batch(items.drop(12),offset,hasMore)
                 else if(hasMore) load(box) {
                     val page=more(offset+step)
+                    loadMovieBars(page.films)
                     batch(page.films,offset+step,page.more)
                 }
             }
@@ -463,6 +495,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                                 return@launch
                             }
                         ensureActive()
+                        loadMovieBars(batch.tiles.mapNotNull { it.film })
                         if(page==0) {
                             slot.removeView(waiting)
                             if(batch.tiles.isEmpty() && !batch.more) {
@@ -485,13 +518,13 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                                 val tile=card(width,true,shape)
                                 val art=tile.getChildAt(0) as ImageView
                                 if(shape=="Compact")art.visibility=View.GONE
-                                (tile.getChildAt(1) as TextView).text=item.title
+                                (tile.getChildAt(2) as TextView).text=item.title
                                 val badge=if(options.optBoolean("quality",true))Regex("(?i)\\b(4K|2160p|1080p|720p|UHD)\\b").find(item.title)?.value else null
-                                (tile.getChildAt(2) as TextView).text=listOfNotNull(
+                                (tile.getChildAt(3) as TextView).text=listOfNotNull(
                                     "✓".takeIf { station?.watched==true && options.optBoolean("watched",true) },
                                     badge,film?.rating?.takeIf { it.isNotBlank() && options.optBoolean("ratings",true) }?.let { "★ $it" },
                                     film?.year?.toString(),item.detail.takeIf(String::isNotBlank)).joinToString(" · ")
-                                tile.contentDescription=item.title
+                                tile.bindProgress(item.title,film?.let(::movieFraction) ?: station?.movieFraction)
                                 tile.isFocusable=true
                                 val target=route.copy(focus=item.id,shelf=id,offset=page)
                                 tile.setOnClickListener {
@@ -559,9 +592,10 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val loading=skeleton(hero=true)
         box.stack(loading,0)
         var select:((Film)->Unit)?=null
-        fun shelf(slot:Int,title:String,page:CinemaNetwork.CatalogPage,step:Int,
+        suspend fun shelf(slot:Int,title:String,page:CinemaNetwork.CatalogPage,step:Int,
                   more:suspend (Int)->CinemaNetwork.CatalogPage) {
             if(page.films.isEmpty()) return
+            loadMovieBars(page.films)
             if(select==null) {
                 box.removeView(loading)
                 select=if(options.optBoolean("hero",true)) banner(hero,resume.firstOrNull()?.play?.film ?: page.films.first(),false) else ({ _:Film -> })
@@ -720,6 +754,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 }
                 if(!page.more || list.isEmpty() && page.films.isNotEmpty()) pending.remove(isShow)
             }
+            loadMovieBars(added)
             if(wait!=null) results.removeView(wait)
             films.addAll(added)
             repeat(added.size) { offsets.add(offset) }

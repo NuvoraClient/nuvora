@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Android movie posters and details now show playback progress. Completed movies keep a full bar after leaving Continue Watching.
+
 - Android now supports editable Home rows and navigation shortcuts, custom themes, programme artwork previews and per-screen remote controls. Connected users can keep an independent layout on each device.
 - Dashboard administrators can apply saved settings templates once, lock settings and manage inherited defaults. Upgrade Nuvora Server through migration 33 for customization sync.
 - Restoring a server library updates saved guide shortcuts and startup channel references to use the restored IDs.

@@ -134,9 +134,28 @@ class CinemaTest {
             waitFor { model.screen.value is Screen.Playing }
             model.checkpoint(35000)
             waitFor { cinema.index.continuing().singleOrNull()?.action=="Resume · 00:35" }
-            UnifiedStore(app){ key }.use { assertTrue(it.library("other").continuing().isEmpty()) }
+            val ids=listOf(film.id)
+            assertEquals(35f/90f,cinema.index.movieProgress(ids)[film.id])
+            UnifiedStore(app){ key }.use {
+                assertTrue(it.library("other").continuing().isEmpty())
+                assertTrue(it.library("other").movieProgress(ids).isEmpty())
+            }
             model.checkpoint(0,true)
             waitFor { cinema.index.continuing().isEmpty() }
+            UnifiedStore(app){ key }.use {
+                val index=it.library("local")
+                assertEquals(1f,index.movieProgress(ids)[film.id])
+                val point=ContinueItem(CatalogPlay(film,null),20,duration=80)
+                index.progress(point)
+                assertEquals(.25f,index.movieProgress(ids)[film.id])
+                index.progress(point.copy(seconds=0))
+                assertTrue(index.movieProgress(ids).isEmpty())
+                index.progress(point.copy(duration=0))
+                assertTrue(index.movieProgress(ids).isEmpty())
+                index.progress(point)
+                index.clearProgress()
+                assertTrue(index.movieProgress(ids).isEmpty())
+            }
         }
         model.exitLocal()
     }
@@ -335,6 +354,8 @@ class CinemaTest {
             val index=store.library("local")
             fun put(url:String,data:String)=index.cacheFeed(positionDigest(url),data.toByteArray())
             fun film(i:Int) = """{"id":"tt${1234567+i}","name":"Movie $i","type":"movie","poster":"$poster"}"""
+            index.progress(ContinueItem(CatalogPlay(Film("tt1234567","Movie 0",false),null),0),watched=true)
+            index.progress(ContinueItem(CatalogPlay(Film("tt1234617","Movie 50",false),null),30,duration=120))
             put(Cinemeta.page(false),"""{"metas":[${(0..49).joinToString(","){ film(it) }}]}""")
             put(Cinemeta.page(false,offset=50),"""{"metas":[${film(49)},${film(50)}]}""")
             put(Cinemeta.details(Film("tt1234617","Movie 50",false)),"""{"meta":${film(50)}}""")
@@ -357,15 +378,79 @@ class CinemaTest {
             assertTrue(root.descendants.filterIsInstance<Button>().none {
                 it.text in setOf("In library","Library","Next","Previous")
             })
+            val first=list.getChildAt(0) as ViewGroup
+            assertEquals("Movie 0 · 100% watched",first.contentDescription)
+            assertEquals(10000,first.getChildAt(1).foreground.level)
             list.requestFocus()
             list.setSelection(49)
             waitFor { list.count==51 }
             assertSame(list,grid())
             assertEquals(49,list.selectedItemPosition)
-            list.performItemClick(list.getChildAt(50-list.firstVisiblePosition),50,50L)
+            waitFor { list.lastVisiblePosition==50 }
+            val last=list.getChildAt(50-list.firstVisiblePosition) as ViewGroup
+            assertEquals("Movie 50 · 25% watched",last.contentDescription)
+            assertEquals(2500,last.getChildAt(1).foreground.level)
+            val previous=list.getChildAt(49-list.firstVisiblePosition) as ViewGroup
+            assertEquals(android.view.View.GONE,previous.getChildAt(1).visibility)
+            list.performItemClick(last,50,50L)
             waitFor { model.cinemaRoute.film?.title=="Movie 50" }
+            val resume=root.descendants.filterIsInstance<Button>().single { it.text=="Resume · 00:30" }
+            assertEquals("Resume · 00:30 · 25% watched",resume.contentDescription)
+            val overlay=resume.parent.parent as ViewGroup
+            val meter=overlay.getChildAt(overlay.indexOfChild(resume.parent as android.view.View)-1)
+            assertEquals(android.view.View.VISIBLE,meter.visibility)
+            assertEquals(2500,meter.foreground.level)
             assertTrue(model.cinemaBack!!.invoke())
             waitFor { grid()?.selectedItemPosition==50 }
+        }
+        model.exitLocal()
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun phoneMovieProgressFollowsCustomRowsAndVisibilitySetting() {
+        CinemaNetwork.clear()
+        val state=home()
+        val film=Film("tt3214567","Harbour Lights",false,2024)
+        val metadata="""{"id":"tt3214567","name":"Harbour Lights","type":"movie","releaseInfo":"2024",
+            "description":"A little harbour on the Atlantic coast."}"""
+        val index=runBlocking { model.cinema(state) }.index
+        index.progress(ContinueItem(CatalogPlay(film,null),30,duration=120))
+        index.cacheFeed(positionDigest(Cinemeta.page(false)),"""{"metas":[$metadata]}""".toByteArray())
+        index.cacheFeed(positionDigest(Cinemeta.details(film)),"""{"meta":$metadata}""".toByteArray())
+        val options=JSONObject("""{"continueRow":false,"shelves":[{"id":"one","title":"Films","source":"movies"}]}""")
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity=controller.get()
+            for(enabled in listOf(true,false)) {
+                model.cinemaRoute=CinemaRoute()
+                val design=Design(activity,"dark",options.put("progressBars",enabled))
+                val root=Screens(activity,model) {}.home(state,design) as ViewGroup
+                activity.setContentView(root)
+                fun poster()=root.descendants.filterIsInstance<ViewGroup>().firstOrNull {
+                    it.contentDescription=="Harbour Lights · 25% watched"
+                }
+                waitFor { poster()!=null }
+                val tile=requireNotNull(poster())
+                val expected=if(enabled)android.view.View.VISIBLE else android.view.View.GONE
+                assertEquals(expected,tile.getChildAt(1).visibility)
+                tile.performClick()
+                waitFor { root.descendants.filterIsInstance<Button>().any { it.text=="Resume · 00:30" && it.width>0 } }
+                val resume=root.descendants.filterIsInstance<Button>().single { it.text=="Resume · 00:30" }
+                val overlay=resume.parent.parent as ViewGroup
+                val bar=overlay.getChildAt(overlay.indexOfChild(resume.parent as android.view.View)-1)
+                assertEquals(expected,bar.visibility)
+                if(enabled) {
+                    assertTrue(bar.width>0 && bar.height>0)
+                    assertTrue(bar.bottom<(resume.parent as android.view.View).top)
+                    System.getenv("NUVORA_SCREENSHOTS")?.let { dir ->
+                        val bitmap=Bitmap.createBitmap(root.width,root.height,Bitmap.Config.ARGB_8888)
+                        val canvas=Canvas(bitmap)
+                        canvas.drawColor(design.background)
+                        root.draw(canvas)
+                        File(dir).mkdirs()
+                        File(dir,"movie-progress.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
+                    }
+                }
+            }
         }
         model.exitLocal()
     }

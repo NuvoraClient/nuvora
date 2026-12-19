@@ -260,8 +260,8 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
             }
         }
 
-        // Home has one card per show. Keep compact episode fractions separately
-        // so starting the next episode leaves the earlier cards intact.
+        // Continue Watching drops finished titles and keeps only one episode per show.
+        // Keep a compact fraction per playable ID so completed cards still show a full bar.
         fun progress(item: ContinueItem, watched: Boolean = false, remote:Boolean=false,episodeOnly:Boolean=false) = db.transaction {
             if(!remote && scope!="local") {
                 val value=JSONObject(String(item.encode())).put("watched",watched)
@@ -274,14 +274,15 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
                 journal.edit("watch:"+syncHash(item.play.film.id),value)
             }
             val id=positionDigest(scope,item.play.film.id)
-            item.play.episode?.let { episode ->
-                val key = positionDigest(id, episode.id)
+            val playable = item.play.episode?.id ?: item.play.film.id.takeUnless { item.play.film.series }
+            if (playable != null) {
+                val key = positionDigest(id, playable)
                 val fraction = if (watched) 1f else item.fraction
                 if (fraction != null) {
-                    val data = JSONObject().put("id", episode.id).put("fraction", fraction.toDouble())
+                    val data = JSONObject().put("id", playable).put("fraction", fraction.toDouble())
                     execSQL("INSERT OR REPLACE INTO episode_progress VALUES(?,?,?,?)",
                         arrayOf(scope, id, key, seal(data.toString().toByteArray(), "episode:$key")))
-                } else if (item.seconds <= 0) {
+                } else if (item.seconds <= 0 || !item.play.film.series) {
                     delete("episode_progress", "scope=? AND work=? AND episode=?", arrayOf(scope, id, key))
                 }
             }
@@ -295,6 +296,23 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
             arrayOf(scope)).use { rows ->
             buildList {
                 while(rows.moveToNext()) add(ContinueItem.decode(JSONObject(read(rows.getBlob(1),"continue:"+rows.getString(0)))))
+            }
+        }
+
+        // Read a page of posters together, off the UI thread. Older installations
+        // only have resume points, which CinemaPane also uses for the Resume action.
+        fun movieProgress(ids: Collection<String>): Map<String, Float> = buildMap {
+            for (batch in ids.distinct().chunked(100)) {
+                val works = batch.map { positionDigest(scope, it) }
+                val marks = works.joinToString(",") { "?" }
+                db.rawQuery("SELECT episode,data FROM episode_progress WHERE scope=? AND work IN ($marks)",
+                    (listOf(scope) + works).toTypedArray()).use { rows ->
+                    while (rows.moveToNext()) {
+                        val point = JSONObject(read(rows.getBlob(1), "episode:" + rows.getString(0)))
+                        val id = point.getString("id")
+                        if (id in batch) put(id, point.getDouble("fraction").toFloat())
+                    }
+                }
             }
         }
 

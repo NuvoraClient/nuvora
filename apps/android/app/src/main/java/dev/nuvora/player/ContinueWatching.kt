@@ -14,6 +14,9 @@ internal fun watchFraction(position: Double, duration: Long, watched: Boolean = 
     else -> (position / duration).toFloat().coerceIn(0f, 1f)
 }
 
+internal val Title.movieFraction: Float?
+    get() = if (kind == "vod") watchFraction(seconds, duration?.toLong() ?: 0L, watched) else null
+
 // Use the actual image width, including when a card has padding or is resized.
 internal fun Design.watchMeter(fraction: Float?) = View(context).apply {
     setBackgroundColor(0x55ffffff)

@@ -786,6 +786,14 @@ The [isolated SHIELD checks](docs/platforms.md#android-customization-checks) pas
 
 Median software draw time over seven warm draws was 32.33 ms on default Home and 4.86 ms with one shelf and no backdrop. The two-channel guide measured 1.95 ms with default styling and 1.58 ms in compact mode. These samples cover different content and exclude loading, decoding and hardware composition. Full-library performance, live provider combinations, physical touch devices, Android 12+ wallpaper blur and a production upgrade remain unverified.
 
+### Follow-up · Movie progress bars
+
+The Goal 13 APK was installed in place on SHIELD. The installed hash matched and the app data directories were retained. The subsequent movie bar build is local only.
+
+Android now displays the same progress bar on movie posters, custom rows, Home features and movie details. The existing progress bar setting controls visibility. A finished movie keeps its full bar without a resume action. A partial bar requires a known runtime. The encrypted per-library fraction store also covers movies, with page-sized reads off the UI thread. Older resume entries still supply partial progress. Previously discarded completion records cannot be reconstructed locally.
+
+The debug build, 77 repository tests, 321 Android JVM tests and six separate Android HTTPS contracts passed. Sixteen conditional tests skipped. Lint reported five warnings and no errors. Checks covered movie completion, resets, library isolation, recycled TV cards, phone visibility settings and two-client sync. Reviewed the simulated phone detail view. Physical devices were not tested for this change.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.

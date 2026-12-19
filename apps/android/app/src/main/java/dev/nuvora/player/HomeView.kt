@@ -73,7 +73,9 @@ private fun Design.tile(item: Title, click: () -> Unit): LinearLayout {
             linesAtMost(1)
             setPadding(0,0,0,0)
         }, 3)
-        contentDescription = listOf(item.title, category(item), caption).distinct().joinToString(", ")
+        val fraction = item.movieFraction
+        if (fraction != null) addView(watchMeter(fraction), MATCH, dp(4))
+        contentDescription = listOf(item.title, category(item), caption).distinct().joinToString(", ") + fraction.watchLabel()
     }
 }
 
