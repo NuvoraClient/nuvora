@@ -7,6 +7,7 @@ export class ApiError extends Error {
 }
 
 // Never resubmit a pending change to a different account after a tab switch.
+let selected: number | undefined;
 let account: number | undefined;
 let renewal: Promise<boolean> | undefined;
 const sessionChanges = ["login", "pairing/preview", "pairing/redeem", "logout"];
@@ -64,6 +65,7 @@ export async function api<T>(
   const upload = data instanceof File;
   const changesSession = sessionChanges.includes(path);
   const expected = account;
+  const profile = selected;
   const send = () =>
     fetch(`/api/${path}`, {
       method,
@@ -75,6 +77,7 @@ export async function api<T>(
         ...(path === "login" || path === "pairing/redeem"
           ? { "X-Nuvora-Installation": installation() }
           : {}),
+        ...(profile && !changesSession ? { "X-Nuvora-Profile": String(profile) } : {}),
         ...(expected && !changesSession ? { "X-Nuvora-Account": String(expected) } : {}),
         ...(data ? { "Content-Type": upload ? "text/plain" : "application/json" } : {}),
       },
@@ -99,6 +102,9 @@ export async function api<T>(
   }
   if (path === "login" || path === "pairing/redeem" || (path === "me" && !expected))
     account = result.id;
+  if (["login", "pairing/redeem", "me"].includes(path) || path.endsWith("/unlock"))
+    selected = result.profileId;
+  if (path === "profiles/lock") selected = undefined;
   return result;
 }
 export function message(e: unknown) {

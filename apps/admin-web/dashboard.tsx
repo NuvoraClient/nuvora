@@ -10,6 +10,7 @@ import { Addons } from "./addons.tsx";
 import { AuditLog } from "./audit-log.tsx";
 import { Backups } from "./backups.tsx";
 import { DeviceLimit } from "./device-limit.tsx";
+import { Family } from "./family.tsx";
 import { Groups } from "./groups.tsx";
 import { Overview } from "./overview.tsx";
 import { PasswordReset } from "./password-reset.tsx";
@@ -80,6 +81,7 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
         <h1>Nuvora Dashboard</h1>
         <div className="template-actions">
           <Overview />
+          <Family groups={groups} />
           <Synchronization />
           <SettingsTemplates groups={groups} />
           <Backups />

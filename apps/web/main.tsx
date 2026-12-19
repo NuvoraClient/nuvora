@@ -20,6 +20,67 @@ function Brand() {
     </div>
   );
 }
+type Viewer = { id: number; name: string; protected: boolean };
+function ChooseViewer({ open }: { open: (account: Account) => void }) {
+  const [profiles, show] = useState<Viewer[]>();
+  const [selected, select] = useState<Viewer>();
+  const [error, report] = useState("");
+  useEffect(() => {
+    void api<Viewer[]>("profiles")
+      .then(show)
+      .catch((e) => report(message(e)));
+  }, []);
+  async function unlock(viewer: Viewer, pin?: string) {
+    try {
+      open(await api<Account>("profiles/" + viewer.id + "/unlock", "POST", { pin }));
+    } catch (e) {
+      report(message(e));
+    }
+  }
+  return (
+    <main>
+      <h1>Who’s watching?</h1>
+      {error && <p role="alert">{error}</p>}
+      {profiles?.length === 0 && <p>Ask your administrator to assign you a profile.</p>}
+      {profiles?.map((v) => (
+        <button
+          type="button"
+          key={v.id}
+          onClick={() => {
+            report("");
+            if (v.protected) select(v);
+            else void unlock(v);
+          }}
+        >
+          {v.protected && <Lock />}
+          {v.name}
+        </button>
+      ))}
+      {selected && (
+        <form
+          key={selected.id}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void unlock(selected, String(new FormData(e.currentTarget).get("pin")));
+          }}
+        >
+          <label>
+            PIN for {selected.name}
+            <input
+              type="password"
+              autoComplete="off"
+              inputMode="numeric"
+              name="pin"
+              required
+              pattern="[0-9]{4,6}"
+            />
+          </label>
+          <button type="submit">Unlock</button>
+        </form>
+      )}
+    </main>
+  );
+}
 function App() {
   const [pairing, setPairing] = useState<string>();
   const [user, setUser] = useState<Account>();
@@ -45,7 +106,15 @@ function App() {
         const result = await api<Status>("status");
         if (!result.setupRequired)
           try {
-            setUser(await api<Account>("me"));
+            const restored = await api<Account>("me");
+            if (restored.profileId) {
+              const profiles = await api<Viewer[]>("profiles");
+              if (profiles.length !== 1 || profiles[0]?.protected) {
+                await api("profiles/lock", "POST");
+                restored.profileId = null;
+              }
+            }
+            setUser(restored);
             setPairing(undefined);
           } catch (e) {
             if (!(e instanceof ApiError && e.status === 401)) throw e;
@@ -149,7 +218,23 @@ function App() {
       <header>
         <Brand />
         <nav>
-          <Appearance user={user} saved={setUser} />
+          {user.profileId && (user.profileCount ?? 0) > 1 ? (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await api("profiles/lock", "POST");
+                  setUser(await api<Account>("me"));
+                  setDashboard(false);
+                } catch (e) {
+                  setError(message(e));
+                }
+              }}
+            >
+              Switch profile
+            </button>
+          ) : null}
+          {user.profileId && user.canEdit ? <Appearance user={user} saved={setUser} /> : null}
           <Devices>
             {user.deviceLimit && (
               <p>
@@ -191,8 +276,10 @@ function App() {
       </header>
       {user.admin && dashboard ? (
         <Dashboard owner={user} saved={setUser} />
+      ) : user.profileId ? (
+        <Library key={user.profileId} user={user} />
       ) : (
-        <Library key={user.id} user={user} />
+        <ChooseViewer open={setUser} />
       )}
     </>
   );

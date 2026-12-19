@@ -142,7 +142,7 @@ export function Backups() {
             {!preview && (
               <>
                 <label>
-                  Account name (leave blank for all accounts)
+                  Profile name (leave blank for all profiles)
                   <input value={username} maxLength={48} onChange={(e) => user(e.target.value)} />
                 </label>
                 <label className="account-import">
@@ -207,7 +207,7 @@ export function Backups() {
                       await api("backups/schedule", "PUT", { ...config, days, keep });
                       pass("");
                       await refresh();
-                      setNotice("Schedule saved for all accounts.");
+                      setNotice("Schedule saved for all profiles.");
                     })
                   }
                 >
@@ -274,7 +274,7 @@ export function Backups() {
                 {preview.accounts.map((a) => (
                   <p key={a.name}>
                     {a.name} · {a.records} records · {a.media} titles ·{" "}
-                    {a.exists ? "Existing account" : "Create this account first"}
+                    {a.exists ? "Existing profile" : "Create this profile first"}
                   </p>
                 ))}
                 <label className="account-import">
@@ -293,7 +293,7 @@ export function Backups() {
                   type="button"
                   disabled={!sections.length || preview.accounts.some((a) => !a.exists)}
                   onClick={() => {
-                    if (window.confirm("Restore these accounts and stop active players?"))
+                    if (window.confirm("Restore these profiles and stop active players?"))
                       void run(async () => {
                         await api("backups/restore", "POST", {
                           file,
@@ -305,7 +305,7 @@ export function Backups() {
                         reset();
                         await refresh();
                         setNotice(
-                          "Restore completed. Reload Dashboard to review the updated accounts.",
+                          "Restore completed. Reload Dashboard to review the updated profiles.",
                         );
                       });
                   }}

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { User } from "../../core/accounts.ts";
+
 import { sections } from "../../core/customization.ts";
 import type { AppearanceGroup } from "../../core/settings.ts";
 import { portable } from "../../core/sync.ts";
@@ -8,10 +8,10 @@ import { api, message } from "../../packages/api/client.ts";
 type Values = Record<string, unknown>;
 type Item = { id: number; revision: number; name: string; settings: Values };
 const actions = {
-  preference: "Set account choices",
+  preference: "Set profile choices",
   lock: "Enforce values",
   release: "Release locks",
-  reset: "Clear account choices",
+  reset: "Clear profile choices",
   default: "Set inherited defaults",
   inherit: "Clear inherited defaults",
 };
@@ -25,7 +25,7 @@ const path = "settings-templates";
 export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [items, setItems] = useState<Item[]>([]);
-  const [members, setMembers] = useState<User[]>([]);
+  const [members, setMembers] = useState<{ id: number; username: string }[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
   const [item, setItem] = useState<Item>();
   const [title, setTitle] = useState("");
@@ -80,7 +80,12 @@ export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
           edit();
           void run(async () => {
             setItems(await api<Item[]>(path));
-            setMembers((await api<User[]>("users")).filter((m) => !m.admin));
+            setMembers(
+              (await api<{ id: number; name: string }[]>("admin/profiles")).map((m) => ({
+                id: m.id,
+                username: m.name,
+              })),
+            );
           });
         }}
       >
@@ -130,7 +135,7 @@ export function SettingsTemplates({ groups }: { groups: AppearanceGroup[] }) {
             </select>
           </label>
           <p>
-            Only included settings change. Copy a member’s saved configuration to include their
+            Only included settings change. Copy a profile’s saved configuration to include their
             custom rows, shortcuts or themes.
           </p>
           {Object.entries(sections).map(([section, keys]) => (

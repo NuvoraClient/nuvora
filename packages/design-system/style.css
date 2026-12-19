@@ -763,3 +763,36 @@ form select,
     display: none;
   }
 }
+
+.family fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+}
+.family label,
+.family .template-actions {
+  margin-block: 10px;
+}
+.family .template-actions {
+  gap: 12px;
+}
+.family .template-actions strong {
+  min-width: 110px;
+}
+.family-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 0 16px;
+}
+.family pre,
+.family p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.family form {
+  border-top: 1px solid var(--edge);
+  padding-block: 10px;
+}
+.family [role="status"] {
+  color: var(--highlight);
+}
