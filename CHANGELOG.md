@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- Added catalog browsing on Android phones, tablets and TV with key-free Cinemeta, Series, watchlists, automatic indexing, on-demand source selection and a Settings menu. TMDB remains optional.
+- Fixed Home posters and backdrops on Android. Browsing opens the metadata catalog and lists load more on scroll. Removed the library tab, library filter and login link player. Added a gear icon and renamed standalone access to Offline mode.
+- Live TV and group settings follow playlist order. Connected mode needs Nuvora Server migration 31. Offline mode upgrades to SQLite 19. Refresh existing playlists once to capture provider order.
+
+- Added catalog browsing on Android phones, tablets and TV with key-free Cinemeta, Series, watchlists, on-demand indexing and source selection and a Settings menu. TMDB remains optional.
 - Added whole-playlist imports with content choices, reversible group visibility and lazy Xtream episodes. Update Nuvora Server for migration 30. Standalone Android upgrades to schema 18 and the device index to schema 3.
 - Live TV opens the guide with a playlist sidebar and automatic artwork. Supported imports can discover XMLTV. Current programmes tune fullscreen. Playback controls hide over the picture and statistics identify Dolby Vision when signalled.
 

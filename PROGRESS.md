@@ -632,6 +632,14 @@ Repository checks passed all 73 tests. The Android debug build and JVM suite pas
 
 Live account credentials, full-size provider throughput, physical phones and tablets, supported Dolby Vision media and production addon and cloud results remain unverified. Catalog sorting is per page. Cloud discovery stops after 100 pages per account and reports partial results. A duplicate stream can belong to multiple groups and shows one enabled label at a time.
 
+## Android catalog artwork, scrolling and playlist order
+
+Home artwork stalled behind startup indexing and MetaHub’s new image redirect. Browsing now loads catalog art independently of source scans, and the image client accepts the same resource on the expected HTTPS host. Watch and manual refresh still check sources. Movies, Series and Search use the provider catalog. Settings holds Playback sources, Radio and Collections. The login screen offers Offline mode alongside sign-in and pairing. Lists append as touch or TV focus approaches the end, preserving the current selection. Guide updates retain listings across batches.
+
+Live TV and group settings follow first appearance in M3U and provider category order in Xtream and portal playlists. Offline mode upgrades to SQLite 19. Connected mode needs Nuvora Server migration 31. Refresh existing playlists once to capture explicit provider positions. No production server was deployed.
+
+Passed 73 repository tests, 270 Android JVM tests and five separate HTTPS tests. Fifteen conditional cases were skipped in the regular Android run. Debug build and lint succeeded with five version warnings. Synthetic checks covered nonalphabetical groups across batches, refresh, visibility and catalog scrolling. On an Android 11 SHIELD, verified real Home posters and backdrop, D-pad navigation past 50 series, episode details and Back focus. Installed the final debug APK in place, verified its checksum against the build and checked login and Home again. Physical phone and tablet, authenticated provider feeds and the separate isolated TV automation suite were not exercised in this pass.
+
 ## Resume here
 
 [Goal 11](docs/goals.md#goal-11--discovery-and-interface) has implementation and fixture coverage with live verification outstanding. [Goal 12 · Synchronization and backups](docs/goals.md#goal-12--synchronization-and-backups) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.

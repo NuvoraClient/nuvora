@@ -27,7 +27,7 @@ Discovery runs on request. UDP broadcasts use port 7359 and wait up to two secon
 
 Browse movies and individual episodes in pages of 40. Plex supports movie and show sections. Android selects the first compatible media source or first Plex version. Multipart Plex videos and non-video libraries are outside this adapter. Each library can save up to 32 connections. Metadata responses are limited to 4 MiB each. Direct video needs range support for seeking. Transcoding requests HLS and requires provider permission, working server codecs and any subscription required by that provider. If playback fails, go back and choose the other method.
 
-Progress belongs to the provider. Android reads it again when selecting a title and sends updates during playback, on pause and on exit. Server thresholds can ignore short clips and early stops or mark a nearly finished title watched. The client does not queue offline reports. Provider titles appear in **Media servers** and, after refresh, **Unified library**. They remain outside Nuvora playlist search, history and Home shelves.
+Progress belongs to the provider. Android reads it again when selecting a title and sends updates during playback, on pause and on exit. Server thresholds can ignore short clips and early stops or mark a nearly finished title watched. The client does not queue offline reports. Provider titles appear in **Media servers** and, after refresh, **Playback sources**. They remain outside Nuvora playlist search, history and Home shelves.
 
 ## Direct media
 
@@ -159,7 +159,7 @@ Each scan accepts up to one million entries, 8,192 characters per document ID or
 
 ## Android video metadata
 
-[Unified library](../README.md#choose-a-version-on-android) matches movies separately from episodes. A recognized external ID from a provider, M3U `tvg-id` or filename tag such as `[tt1234567]` takes precedence. Use individual episode IDs for IMDb and TVDB. A series ID reused on several episodes can group the wrong files. Use **Correct match** to fix the affected versions.
+[Playback sources](../README.md#choose-a-version-on-android) matches movies separately from episodes. A recognized external ID from a provider, M3U `tvg-id` or filename tag such as `[tt1234567]` takes precedence. Use individual episode IDs for IMDb and TVDB. A series ID reused on several episodes can group the wrong files. Use **Correct match** to fix the affected versions.
 
 Without such an ID, automatic grouping requires a normalized title and release year. Episodes also need a series year, season and episode number. For example, `Harbour (2024) S02E03` and `Harbour.2024.S2E3.mkv` match. Different years, missing years and unrecognized words after the year stay separate. Distinct works sharing the same normalized name and year can require a manual split. Android does not translate between ID systems. Assign a common ID to connect different identifiers or to replace a name match. Custom labels only group items locally.
 
@@ -180,12 +180,12 @@ Jellyfin, Emby and Plex versions use the file IDs returned with each library ite
 
 ## Android discovery
 
-The default Android catalog reads [Cinemeta](https://v3-cinemeta.strem.io/manifest.json) directly. Catalog filters, typed searches and title IDs go to Cinemeta. Images load from MetaHub and TMDB. Device addresses are visible to these providers. The app allows only the expected catalog CDN redirect and the episode image redirect to the TMDB image host. A managed addon policy can restrict access. Responses are cached by library for three hours and artwork for one day, subject to size limits and eviction.
+The default Android catalog reads [Cinemeta](https://v3-cinemeta.strem.io/manifest.json) directly. Catalog filters, typed searches and title IDs go to Cinemeta. Images load from MetaHub and TMDB. Device addresses are visible to these providers. The app accepts the expected catalog CDN redirect, an HTTPS redirect from `images.metahub.space` to the identical resource on `live.metahub.space`, and the episode image redirect to the TMDB image host. A managed addon policy can restrict access. Responses are cached by library for three hours and artwork for one day, subject to size limits and eviction.
 
 Watch checks for exact provider IDs or normalized title and year, with season and episode coordinates for series. It sends the video ID to compatible enabled streaming addons and reads the linked, enabled cloud libraries. Each cloud search stops after 100 pages and marks an incomplete lookup. Provider accounts and playback links remain under their existing authorization rules. A title without a year or matching ID may need a manual correction. Use the individual source browsers for ambiguous titles.
 
 
-[Discover](../README.md#discover-on-android) uses the same account and provider configuration as Unified library. Opening a chart reads the first page of TMDB’s [weekly movies](https://developer.themoviedb.org/reference/trending-movies), [weekly TV](https://developer.themoviedb.org/reference/trending-tv), [popular movies](https://developer.themoviedb.org/reference/movie-popular-list) or [popular TV](https://developer.themoviedb.org/reference/tv-series-popular-list). Up to 20 distinct entries remain in memory during navigation. Returning from a title reuses that chart. Reopen the chart to refresh it.
+[Discover](../README.md#discover-on-android) uses the same account and provider configuration as Playback sources. Opening a chart reads the first page of TMDB’s [weekly movies](https://developer.themoviedb.org/reference/trending-movies), [weekly TV](https://developer.themoviedb.org/reference/trending-tv), [popular movies](https://developer.themoviedb.org/reference/movie-popular-list) or [popular TV](https://developer.themoviedb.org/reference/tv-series-popular-list). Up to 20 distinct entries remain in memory during navigation. Returning from a title reuses that chart. Reopen the chart to refresh it.
 
 TMDB movie, series, [season](https://developer.themoviedb.org/reference/tv-season-details) and episode details request [credits and videos together](https://developer.themoviedb.org/docs/append-to-response). The app shows available dates, ratings, runtime, genres, up to 12 cast members, eight crew credits and one YouTube trailer. An official trailer takes precedence. Missing fields are omitted. Available seasons and episodes come from indexed versions. Refresh metadata on older cached titles to add credits. The existing per-library lookup interval also applies to charts.
 

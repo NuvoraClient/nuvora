@@ -18,17 +18,16 @@ See [Android session goals](docs/goals.md) for 14 numbered goals, copyable `/goa
 
 ### Standalone Android
 
-Choose **Open local library** while signed out. You can browse movies and series immediately. To add your own sources, open **Settings → Playlists**. Use **Settings → Import M3U** for the older quick import into **Imported files**. Select an authorized UTF-8 M3U or M3U8 channel list up to 512 MiB with absolute HTTPS media URLs. To open an HLS stream directly, use **Play a direct link**.
+Choose **Offline mode** while signed out. Your settings and sources stay on this device without a Nuvora Server account. The online catalog, artwork and remote streams still require a network connection. To add your own sources, open **Settings → Playlists**. Use **Settings → Import M3U** for the older quick import into **Imported files**. Select an authorized UTF-8 M3U or M3U8 channel list up to 512 MiB with absolute HTTPS media URLs.
 
 ### Discover on Android
 
-**Home**, **Movies**, **Series** and **Search** use [Cinemeta](docs/providers.md#android-discovery) by default. TV focus updates the Home backdrop. On a phone, tap a poster to open its details. Use **In library** to browse the local index and imported shows. Browse the online catalog by genre or year and sort the current page. **+ List** saves a title on this device. **Library → Browse all media** opens the original library, including unmatched titles and radio.
+**Home**, **Movies**, **Series** and **Search** use [Cinemeta](docs/providers.md#android-discovery) by default. TV focus updates the Home backdrop. On a phone, tap a poster to open its details. Browse by genre or year and sort each batch. Scroll or move focus toward the end to load more. **+ List** saves a title on this device.
 
-Select **Watch** or an episode to check versions in your library, enabled streaming addons and linked cloud libraries. Choose a result to start playback. A partial lookup offers **Retry**. If no version matches, check the year or provider ID in **Settings → Unified library**. Catalog listings and artwork do not grant playback rights.
+Select **Watch** or an episode to check indexed versions, enabled streaming addons and linked cloud libraries. Choose a result to start playback. A partial lookup offers **Retry**. If no version matches, check the year or provider ID in **Settings → Playback sources**. Catalog listings and artwork do not grant playback rights.
 
-**Library → My list and collections** opens Discover. The first index refresh may take time. **Refresh** here rescans sources manually.
+**Settings → Collections** opens your collections, watchlist, recommendations and optional TMDB charts. Use **Settings → Playback sources → Refresh** before searching newly added sources manually. For unmatched playlist entries, open the saved playlist in **Settings → Playlists** and choose **Browse titles**.
 
-- **Movies** and **TV shows** open your catalog. Choose a show, a season or Specials, then an episode. **Browse all videos** also includes episodes without enough information to group. Choose automatic playback or a specific version. Back returns to the same selection.
 - **Advanced search** combines up to 12 whole words with type, source, year, minimum resolution and sort order. Tap a filter or press Select to cycle through its options. Words can match the title, source label or cached title, credits and genres. Year and resolution use the indexed source information. Unknown values do not pass an explicit filter. The details page shows all matching versions, including alternatives outside the filters.
 - On a title, choose **Add to watchlist** or **Add to collection**. You can create, rename and delete collections from **Collections**. Deleting a collection keeps your videos. A saved title without a playable version stays on the list. Add the source back and refresh to restore the same match.
 - **Recommended for you** finds other episodes of saved shows and related titles based on shared metadata or release year. Save some titles first. Lists and suggestions stay on this device, separately for the standalone library and each connected account.
@@ -37,7 +36,7 @@ For weekly trending and popular movies and shows, configure a [TMDB read access 
 
 ### Choose a version on Android
 
-From **Home**, open **Settings**, then **Unified library → Refresh**. Connected accounts need the current Nuvora Server. Refresh reads your enabled movie and episode playlists, scanned media folders and available media server libraries. For cloud files and addon videos, open the individual selection and choose **Add to unified library**. Refresh again after changing a playlist, folder scan or server library.
+From **Home**, open **Settings**, then **Playback sources → Refresh**. Connected accounts need the current Nuvora Server. Refresh reads your enabled movie and episode playlists, scanned media folders and available media server libraries. For cloud files and addon videos, open the individual selection and choose **Link for playback**. Refresh again after changing a playlist, folder scan or server library.
 
 - Open a title to compare versions. **Play automatically** prefers the highest known resolution. Select the resolution preference to switch to lower quality, or choose **Play** beside a specific source. If playback fails, choose another version. Each source keeps its own resume rules.
 - Choose **Correct match** on a version to assign a provider ID or group copies with the same label, such as `custom:holiday`. **Keep separate** splits one version out. **Reset** on this screen restores automatic matching. **Remove this link** unpins an addon or cloud selection without deleting the original.
@@ -92,13 +91,15 @@ From **Home**, open **Settings** and choose **Media servers**. Use a personal ac
 
 Choose a library, then a movie or episode. **Direct play** opens the original video. Use **Transcode on server** if your device cannot decode it and your server allows transcoding. Both use the server’s resume point. To restart, choose **Play from beginning** or **Transcode from beginning**. Back returns to the current page. Use **Refresh** to pick up changes from another device.
 
-Select a saved connection to browse again or remove it from this device. Removing it keeps the server library and history intact. Revoke the session at the provider to invalidate its token. Connections are separate for each Nuvora account and the local library. Connected playback needs the updated Nuvora Server and counts against its playback limit. See [supported configurations and limits](docs/providers.md#android-media-servers).
+Select a saved connection to browse again or remove it from this device. Removing it keeps the server library and history intact. Revoke the session at the provider to invalidate its token. Connections are separate for each Nuvora account and Offline mode. Connected playback needs the updated Nuvora Server and counts against its playback limit. See [supported configurations and limits](docs/providers.md#android-media-servers).
 
 ### Manage playlists on Android
 
 From Home open **Settings → Playlists**. Choose **Add file** or **Add URL**, enter a display name and select an authorized file or direct HTTPS playlist URL. Links that redirect require the final address. Android saves the refresh URL encrypted on this device. Connected imports upload the playlist contents, including media links, to the displayed server. Members need import permission.
 
 Choose **Channels**, **Movies**, **Series** and **Radio** before import. Unchecked types are skipped. A single named playlist holds all included groups. Open **Manage groups** and switch content type to choose which groups appear. Turning off a group hides those entries immediately, including from the guide. Turn it back on without refreshing. A stream shared with another enabled group remains accessible. **All groups** includes new groups after refresh. A custom selection keeps new groups off until you enable them.
+
+Live TV and Manage groups follow the first appearance of each group in an M3U file or the provider’s category order. Update Nuvora Server through migration 31 for connected accounts. Refresh older playlists once to store the original order, especially for Xtream and portal imports.
 
 Select a playlist to rename it, disable or enable it, refresh a saved URL, replace its contents from a file or URL, or remove it. On another device use **Replace from URL** to supply the address again. Unsupported entries are skipped, so a replacement keeps only the accepted entries. Matching media URLs share favorites and progress. Removing a title from its final playlist deletes that data. Use **Disable** to hide titles temporarily.
 
@@ -125,16 +126,16 @@ In **Playlists**, select an enabled source and choose **Automatic playlist refre
 ### Xtream Codes on Android
 
 1. Open **Playlists → Xtream Codes**. Enter the provider’s HTTPS origin (for example, `https://media.example:8443`), username and password. Choose **Test connection**. Omit paths and query strings.
-2. Name the playlist, check the desired content types and select **Import playlist**. Series import saves show titles first. Open **Series → In library** on the importing device to load a show’s seasons and episodes. Opening a matching catalog series or checking an episode also triggers this lookup. The episodes stay cached until playlist replacement.
+2. Name the playlist, check the desired content types and select **Import playlist**. Series import saves show titles first. Open a matching catalog series or check an episode on the importing device to load its seasons and episodes. The episodes stay cached until playlist replacement.
 3. Choose **Manage groups** on the saved playlist. Use **Import complete playlist / edit content** to change the imported types or expand an old category import. **Refresh** keeps the saved scope. **Browse individual categories** is still available for legacy imports.
 
-**Connected imports send playback links containing your provider username and password to Nuvora Server.** Only use a trusted server and devices. Choose the local library to keep the import on this device.
+**Connected imports send playback links containing your provider username and password to Nuvora Server.** Only use a trusted server and devices. Choose Offline mode to keep the import on this device.
 
 ### Radio on Android
 
 For a legacy category import choose **Browse individual categories → Radio** after testing an Xtream connection. Select a category to import just its stations. **Live TV** imports the whole category, including any marked radio stations. The Radio list can take longer to open because Android checks the [provider’s live catalog](docs/providers.md#xtream-radio) for station flags. Refresh an older Xtream playlist to pick up those flags.
 
-In **Library → Browse all media**, filter by **Radio**, search for a station and choose **Listen**. Use **Pause** or the remote’s play/pause button. If a stream stops, choose **Try again**. Back returns to the list. Stations support favorites. They stay out of the TV guide, Recent channels and Continue watching.
+Open **Settings → Radio**, search for a station and choose **Listen**. Use **Pause** or the remote’s play/pause button. If a stream stops, choose **Try again**. Back returns to the list. Stations support favorites. They stay out of the TV guide, Recent channels and Continue watching.
 
 Choose [Background audio](#advanced-live-tv-on-android) to keep listening while using other apps. In connected mode a pause releases the playback slot. Listening again opens a new stream and may jump to the live broadcast.
 
@@ -213,11 +214,11 @@ Tap the video or use the TV remote to show the player controls. The arrows besid
 
 On phones and tablets, double-tap the left half of the video to rewind or the right half to fast-forward by those same intervals. A single tap toggles the controls. When touch exploration is active, use the accessible player buttons instead.
 
-The player disables unavailable actions on streams that cannot seek. These settings stay on the device, separately for the local library and each connected account. Live TV, radio, catch-up and direct links keep their existing controls.
+The player disables unavailable actions on streams that cannot seek. These settings stay on the device, separately for Offline mode and each connected account. Live TV, radio, catch-up and direct links keep their existing controls.
 
 ### Adjust picture and timing on Android
 
-While watching video, select **⋯** in the top bar to open **Playback options**. On TV, use the D-pad and OK. Changes apply immediately and stay on this device for the local library or the current server account. Direct links share the local settings.
+While watching video, select **⋯** in the top bar to open **Playback options**. On TV, use the D-pad and OK. Changes apply immediately and stay on this device for Offline mode or the current server account. Direct links share the local settings.
 
 - **Audio delay** adjusts sound relative to the picture by up to one second in 50 ms steps. If sound arrives early, press **+**. If it arrives late, press **−**.
 - **Subtitle delay** adjusts captions relative to the picture by up to five seconds in 100 ms steps. Positive values show captions later. Use **Tracks** to select a track first. Burned-in captions cannot move.
@@ -262,7 +263,7 @@ From **Home**, select **Settings**, then **Playback defaults**. Choose an audio 
 - Choose a subtitle language to request captions in that language. If it’s missing, you may still see forced translations for the audio language. Missing preferred audio falls back to an available track.
 - **Forced only** shows tracks marked as forced for the current audio language, such as translations of foreign dialogue. **Off** disables all automatic subtitles, including forced tracks.
 
-These choices stay on this Android device. The local library and signed-out direct links share one set. Each account on each server has its own set, retained across sign-out. Results depend on the stream’s language and forced-track labels.
+These choices stay on this Android device. Offline mode has its own set. Each account on each server has its own set, retained across sign-out. Results depend on the stream’s language and forced-track labels.
 
 While watching video, open **Tracks**. Select an audio track or subtitle language, or choose **Off** under **Subtitles**. A check mark shows each current choice. On TV, use the D-pad and OK. **Back** closes the menu without changing playback. Captions and Audio Track keys also open the menu when Android forwards them.
 
@@ -350,7 +351,7 @@ Only confirmed numbers trigger a lookup. The current stream keeps playing if the
 
 During live playback, choose **Guide** or press the remote’s Guide key if Android forwards it. The video stays visible beside the channel list on wide screens and above it on portrait phones.
 
-- Browse with the D-pad or scroll by touch. **Previous** and **Next** page through the filtered channel list. **Playing** marks the current station.
+- Browse with the D-pad or scroll by touch. More channels load as you approach the end of the filtered list. **Playing** marks the current station.
 - **Now** and **Next** use the current time, even when you started from another day in the full guide. Channels without listings are still selectable.
 - Select a station to switch. **Back**, **Close** or selecting the playing station closes the panel and keeps the same stream. Press **Back** again to leave playback.
 
