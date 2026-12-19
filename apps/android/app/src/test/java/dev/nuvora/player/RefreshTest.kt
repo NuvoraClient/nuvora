@@ -53,13 +53,34 @@ class RefreshTest {
         links.save(created.handle, source)
         val row = db.playlists().single()
         db.importGuide(row, fixtureGuide("one", now).inputStream(), {}, {}, true)
-        store.importedGuide("local", row, guide, true)
+        store.importedGuide("local", row, guide, true, now)
         rows().single()
     }
 
     private fun rows() = library().use { store.decorate("local", links.list(it.playlists())) }
     private fun worker(load: (String) -> InputStream) =
         RefreshWorker(app, key = { key }, localKey = { key }) { url, consume -> load(url).use(consume) }
+
+    @Test fun foregroundChecksLastSuccessPerFeedEvenAfterDisablingAndReopening() {
+        val row = create()
+        store.published("local", row, now)
+        store.configure("local", row, false, 1, now + 600)
+        store.configure("local", row, true, 2, now + 600)
+        store.configure("local", row, false, 0)
+        store.configure("local", row, false, 1, now + 900)
+        val calls = mutableListOf<String>()
+        val run = worker { url -> calls.add(url); m3u.byteInputStream() }
+        library().use { db ->
+            run.catchUp("other", db, now + 3600) {}
+            run.catchUp("local", db, now + 3599) {}
+            assertTrue(calls.isEmpty())
+            run.catchUp("local", db, now + 3600) {}
+            run.catchUp("local", db, now + 3610) {}
+            assertEquals(listOf(source), calls)
+            assertEquals(now + 3600, rows().single().refresh.updated)
+            assertEquals(now, rows().single().guideRefresh?.updated)
+        }
+    }
 
     @Test fun everyHourThroughOneDayCanBeScheduledIndependently() {
         val row=create()

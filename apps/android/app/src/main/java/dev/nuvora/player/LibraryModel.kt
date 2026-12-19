@@ -640,6 +640,21 @@ class LibraryModel @JvmOverloads internal constructor(
     internal val guideStatus=guideMessage.asStateFlow()
     private val guideWorker=Dispatchers.IO.limitedParallelism(1)
 
+    internal fun refreshDue() {
+        val api = source ?: return
+        val scope = recordingScope() ?: return
+        viewModelScope.launch(guideWorker) {
+            try {
+                RefreshWorker(getApplication(), store, playlistKey, localKey).catchUp(scope, api) {
+                    ensureActive()
+                    if (source !== api || recordingScope() != scope) throw CancellationException()
+                }
+            } catch (_: Exception) {
+                ensureActive() // Scheduling remains armed if storage is temporarily unavailable.
+            }
+        }
+    }
+
     private fun syncGuide(api:LibrarySource,scope:String,id:Int) {
         viewModelScope.launch(guideWorker) {
             if(source!==api) return@launch
@@ -763,10 +778,16 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
+    private var pendingGuide: GuidePosition? = null
+
     // Keep the grid visible during a page turn. A newer in-grid move wins over a late page.
     fun moveGuide(position: GuidePosition) {
         val visible = state.value as? Screen.Timeline ?: return
         val api = source ?: return
+        // Held D-pad events can arrive faster than a page read. Let the identical
+        // request finish. A change of direction or window still supersedes it.
+        if (action?.isActive == true && pendingGuide == position) return
+        pendingGuide = position
         val snapshot = visible.position.copy()
         runAction(visible) {
             val result = try {
@@ -2434,7 +2455,7 @@ class LibraryModel @JvmOverloads internal constructor(
                     { job.ensureActive() }, saved?.keep ?: target.keepUnmatched, saved?.discovered==true)
                 val result = if (file != null) requireNotNull(file()).use(::guide)
                     else downloadPlaylist(url ?: refresh.guideUrl(requireNotNull(saved)), ::guide)
-                if (saved != null) refresh.advance(scope, row.id, row.revision)
+                if (saved != null) refresh.finish(saved, true, RefreshResult.UPDATED, refreshTime())
                 else refresh.importedGuide(scope, row, url, target.keepUnmatched)
                 return result
             }
@@ -2470,8 +2491,9 @@ class LibraryModel @JvmOverloads internal constructor(
 
             if (row != null) refresh.advance(scope, row.id, row.revision, handle = result.handle,
                 remove = url != null || file != null)
+            val fresh=api.playlists().singleOrNull { it.handle==result.handle }
+            if(fresh!=null && file==null) refresh.published(scope,fresh)
             if (guideUrl!=null && (row==null || row.guideRefresh==null || url!=null || file!=null)) {
-                val fresh=api.playlists().singleOrNull { it.handle==result.handle }
                 if(fresh!=null && fresh.enabled && !fresh.radioOnly) {
                     try {
                         refresh.queueGuide(scope,fresh,requireNotNull(guideUrl))

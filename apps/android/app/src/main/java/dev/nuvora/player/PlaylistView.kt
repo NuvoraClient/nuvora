@@ -23,7 +23,9 @@ internal fun Design.refreshDetail(status: RefreshStatus, enabled: Boolean): Stri
         RefreshResult.DENIED -> context.getString(R.string.auto_denied)
         RefreshResult.CHANGED -> context.getString(R.string.auto_changed)
     }
-    return listOfNotNull(result, context.getString(R.string.auto_next, date(status.next))).joinToString("  ·  ")
+    val previous = status.updated.takeIf { it > 0 && status.result != RefreshResult.UPDATED }
+        ?.let { context.getString(R.string.auto_updated, date(it)) }
+    return listOfNotNull(result, previous, context.getString(R.string.auto_next, date(status.next))).joinToString("  ·  ")
 }
 
 internal fun playlistView(
@@ -102,6 +104,8 @@ internal fun playlistView(
             flex(button(context.getString(R.string.import_m3u), click=quick), gap=8)
             flex(button(context.getString(R.string.add_file)) { add(false) }, gap = 10)
         })
+        stack(text("Import M3U merges into Imported files. Add file creates a separate named playlist.", 13)
+            .apply { setTextColor(secondary) }, 5)
         stack(row().apply {
             flex(button(context.getString(R.string.xtream), click = xtream))
             flex(button(context.getString(R.string.portal), click = portal), gap = 10)

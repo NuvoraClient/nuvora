@@ -15,21 +15,23 @@ enum class RefreshResult { WAITING, UPDATED, RETRY, FAILED, DENIED, CHANGED }
 
 data class RefreshStatus(
     val hours: Int = 0, val next: Long = 0, val attempted: Long = 0,
-    val result: RefreshResult = RefreshResult.WAITING
+    val result: RefreshResult = RefreshResult.WAITING, val updated: Long = 0
 ) {
     internal fun due(now: Long) = hours > 0 && next <= now
 
     internal fun finished(time: Long, outcome: RefreshResult): RefreshStatus {
         val delay = if (outcome == RefreshResult.RETRY) 1 else hours
-        return copy(next = time + delay * 3600, attempted = time, result = outcome)
+        return copy(next = time + delay * 3600, attempted = time, result = outcome,
+            updated = if (outcome == RefreshResult.UPDATED) time else updated)
     }
 
     internal fun json() = JSONObject().put("hours", hours).put("next", next)
-        .put("attempted", attempted).put("result", result.name)
+        .put("updated", updated).put("attempted", attempted).put("result", result.name)
 
     internal companion object {
         fun read(data: JSONObject) = RefreshStatus(data.getInt("hours"), data.getLong("next"),
-            data.getLong("attempted"), RefreshResult.valueOf(data.getString("result")))
+            data.getLong("attempted"), RefreshResult.valueOf(data.getString("result")),
+            data.optLong("updated", if (data.getString("result") == "UPDATED") data.getLong("attempted") else 0L))
     }
 }
 
@@ -132,12 +134,14 @@ internal class RefreshStore(private val context: Context, private val secret: ()
             require(hours in 0..24 && (hours == 0 || row.enabled))
             if (hours == 0) {
                 val current = read("$scope:${row.id}") ?: return@synchronized
-                put(current.key, current.status(xml, RefreshStatus()))
+                put(current.key, current.status(xml, RefreshStatus(updated = current.status(xml).updated)))
                 return@synchronized
             }
             val current = plan(scope, row)
             require(if (xml) current.encrypted != null else row.linked)
-            val status = RefreshStatus(hours, now + hours * 3600)
+            val last = current.status(xml).updated
+            val base = last.takeIf { it in 1..now } ?: now
+            val status = RefreshStatus(hours, base + hours * 3600, updated = last)
             put(current.key, current.status(xml, status))
         }
 
@@ -157,14 +161,19 @@ internal class RefreshStore(private val context: Context, private val secret: ()
             keep=false,discovered=true,guide=RefreshStatus(hours=12)))
     }
 
-    fun importedGuide(scope: String, row: Playlist, url: String?, keep: Boolean) = synchronized(Companion) {
+    fun importedGuide(scope: String, row: Playlist, url: String?, keep: Boolean, now: Long = refreshTime()) = synchronized(Companion) {
         val current = plan(scope, row)
         val encrypted = url?.let {
             val bytes = Envelope.encrypt(secret(), playlistUrl(it).toByteArray(), binding(current.key, keep))
             Base64.encodeToString(bytes, Base64.NO_WRAP)
         }
         put(current.key, current.copy(revision = row.revision + 1, encrypted = encrypted,
-            keep = keep, guide = RefreshStatus(), discovered = false))
+            keep = keep, guide = RefreshStatus(updated = now), discovered = false))
+    }
+
+    fun published(scope: String, row: Playlist, now: Long = refreshTime()) = synchronized(Companion) {
+        val current = plan(scope, row)
+        put(current.key, current.copy(playlist = current.playlist.finished(now, RefreshResult.UPDATED)))
     }
 
     fun advance(scope: String, id: Int, revision: Int, handle: String? = null,

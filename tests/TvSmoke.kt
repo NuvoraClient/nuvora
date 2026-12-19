@@ -2135,6 +2135,15 @@ class TvSmoke : Instrumentation() {
             if (ui { current()?.position?.row != GUIDE_ROWS - 1 }) key(KeyEvent.KEYCODE_PAGE_DOWN)
         }
         await("end of first page") { focused("Original 12,") }
+        fun hold(direction: Int) = ui {
+            val now = SystemClock.uptimeMillis()
+            repeat(40) { root.dispatchKeyEvent(KeyEvent(now,now,KeyEvent.ACTION_DOWN,direction,it)) }
+            root.dispatchKeyEvent(KeyEvent(now,now,KeyEvent.ACTION_UP,direction,0))
+        }
+        hold(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("held Down crosses the page boundary") { focused("Original 13,") }
+        hold(KeyEvent.KEYCODE_DPAD_UP)
+        await("held Up crosses the page boundary") { focused("Original 12,") }
         val started = SystemClock.elapsedRealtime()
         publish("Updated", source()) {
             // Turn the page while replacement is in flight, before the writer can commit.

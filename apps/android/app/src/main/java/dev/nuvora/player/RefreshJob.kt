@@ -69,6 +69,15 @@ internal class RefreshWorker(
         } else refresh(id,api,refreshTime(),checkActive,onlyGuide=true)
     }
 
+    fun catchUp(scope: String, api: LibrarySource, now: Long = refreshTime(), checkActive: () -> Unit) {
+        val due = store.plans().filter { it.scope == scope && it.due(now) }
+        if (due.isEmpty()) return
+        fun update(source: LibrarySource) {
+            for (plan in due) refresh(plan.key, source, now, checkActive)
+        }
+        if (api is LocalLibrary) LocalLibrary(context, localKey).use(::update) else update(api)
+    }
+
     fun run(now: Long = refreshTime(), checkActive: () -> Unit = {}) {
         val due = store.plans().filter { it.due(now) }
         if (due.any { it.scope == "local" }) {

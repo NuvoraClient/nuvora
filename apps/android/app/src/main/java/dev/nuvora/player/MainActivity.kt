@@ -510,7 +510,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Debrid -> screens.debrid(state, design)
             is Screen.Addons -> screens.addons(state, design)
             is Screen.Servers -> screens.servers(state, design)
-            is Screen.Home -> screens.home(state, design)
+            is Screen.Home -> screens.home(state, design).also { model.refreshDue() }
             is Screen.Timeline -> screens.timeline(state, design)
             is Screen.ChannelGroups -> screens.channelGroups(state, design)
             is Screen.ChannelMove -> channelMoveView(design, state, model)
@@ -815,6 +815,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() {
+        if (stopped) model.refreshDue()
         val retained = playback
         if (stopped && retained != null && audio != null) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
