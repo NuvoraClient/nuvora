@@ -24,6 +24,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 sealed interface Screen {
+    data class Profiles(val viewers:List<Viewer>,val offline:Boolean,val error:String?=null):Screen
     data class Welcome(val message: Int? = null) : Screen
     data object Working : Screen
     data class Importing(val committed: Int = 0, val named: Boolean = false, val guide: Boolean = false) : Screen
@@ -39,7 +40,7 @@ sealed interface Screen {
     class Debrid internal constructor(internal var browser: DebridBrowser, val loading: Boolean = false) : Screen
     class Addons internal constructor(internal var browser: AddonBrowser, val loading: Boolean = false) : Screen
     class Servers internal constructor(internal var browser: ServerBrowser, val loading: Boolean = false) : Screen
-    data class Home(val member: Member, val shelves: Shelves, val origin: String?,val layout:Int=0) : Screen
+    data class Home(val member: Member, val shelves: Shelves, val origin: String?,val layout:Int=0,val settingsPage:String?=null,val focusTile:String?=null) : Screen
     data class Library(
         val member: Member, var page: Page, val filter: Filter, val pageNumber: Int, val origin: String?,
         val playlistName: String? = null, val pageStarts: MutableMap<Int, Int> = mutableMapOf(0 to filter.after)
@@ -155,31 +156,49 @@ class LibraryModel @JvmOverloads internal constructor(
     metadataKey: () -> SecretKey = { keystoreKey("nuvora.unified.v1") },
     cloudEndpoint: (DebridService) -> String = { it.origin }
 ) : AndroidViewModel(application) {
+    private val offlineProfiles=LocalProfiles(application)
+    private val localScope get()=(source as? LocalLibrary)?.localScope ?: "local"
     internal val recordings = Recordings(application)
     private val refresh = RefreshStore(application, playlistKey)
     internal val trackPreferences = TrackPreferences(application)
     internal fun saveVideoSettings(playing: Screen.Playing, video: VideoSettings) {
         if (state.value !== playing) return
         val connected = client
-        val scope = if (connected == null) "local" else connected.accountScope ?: return
-        trackPreferences.save(scope, trackPreferences.read(scope).copy(video = video))
+        val scope = if (connected == null) localScope else connected.accountScope ?: return
+        saveTracks(scope, trackPreferences.read(scope).copy(video = video))
     }
 
     internal fun trackDefaults(): TrackDefaults {
-        val connected = client ?: return trackPreferences.read("local")
+        val connected = client ?: return trackPreferences.read(localScope)
         return connected.accountScope?.let(trackPreferences::read) ?: TrackDefaults()
     }
 
     internal val custom=Customization(application)
-    internal val uiScope get()=client?.accountScope ?: if(standalone)"local" else "guest"
+    internal val uiScope get()=client?.accountScope ?: if(standalone)localScope else "guest"
     internal val style get()=custom.effective(uiScope)
+    internal fun setProfileOption(key:String,value:Any?):Boolean {
+        val scope=uiScope
+        if(scope=="guest" || client?.profile?.optBoolean("canEdit",true)==false || custom.locks(scope).has(key))return false
+        custom.save(scope,org.json.JSONObject().put(key,value),listOf(key)) { name,v->queuePreference(name,v) }
+        return true
+    }
     internal fun customize(values:org.json.JSONObject,keys:Collection<String>) {
         val scope=uiScope
-        if(scope=="guest")return
+        if(scope=="guest" || client?.profile?.optBoolean("canEdit",true)==false)return
         custom.save(scope,values,keys) { key,value ->
             if((client?.profile?.optInt("syncVersion") ?: 0)>=2)queuePreference(key,value)
         }
         redrawHome()
+    }
+    internal fun settings(page:String?,focus:String?=null) {
+        val home=state.value as? Screen.Home ?: return
+        state.value=home.copy(settingsPage=page,focusTile=focus)
+    }
+    fun settingsBack():Boolean {
+        val home=state.value as? Screen.Home ?: return false
+        val page=home.settingsPage ?: return false
+        settings(if(page.isEmpty())null else "",page)
+        return true
     }
     internal fun redrawHome() {
         val screen=state.value as? Screen.Home ?: return
@@ -193,10 +212,10 @@ class LibraryModel @JvmOverloads internal constructor(
     private var disconnected=false
     internal val syncStatus=MutableStateFlow("Connecting…")
     internal fun syncNow() { syncWake.trySend(Unit) }
-    internal fun order(name:String)=layouts.order(client?.accountScope ?: "local",name)
+    internal fun order(name:String)=layouts.order(client?.accountScope ?: localScope,name)
 
     internal fun saveLayout(name:String,order:List<String>) {
-        val scope=client?.accountScope ?: if(standalone)"local" else return
+        val scope=client?.accountScope ?: if(standalone)localScope else return
         layouts.save(scope,name,order)
         queuePreference(name,org.json.JSONArray(order))
         val screen=state.value as? Screen.Home ?: return
@@ -213,6 +232,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     internal fun saveTracks(scope:String,value:TrackDefaults) {
+        if(client?.profile?.optBoolean("canEdit",true)==false)return
         val previous=trackPreferences.read(scope).portable()
         trackPreferences.save(scope,value)
         for((name,v) in value.portable())if(previous[name]!=v)queuePreference(name,v)
@@ -224,6 +244,18 @@ class LibraryModel @JvmOverloads internal constructor(
     internal var providerSummary="No shared providers"
         private set
     private val worker=kotlinx.coroutines.sync.Mutex()
+    internal fun services(id:Int?,operation:String?,data:org.json.JSONObject?,result:(List<org.json.JSONObject>?)->Unit){
+        val api=client ?: return
+        val current=uiScope
+        viewModelScope.launch {
+            val rows=try{withContext(io) {
+                if(operation!=null)api.service(id,operation,data)
+                api.services()
+            }}catch(e:Exception){if(e is CancellationException)throw e;null}
+            if(api===client && current==uiScope)result(rows)
+        }
+    }
+
     internal fun vault(action:String,password:String,complete:(String)->Unit) {
         val api=client ?: return
         viewModelScope.launch {
@@ -298,6 +330,10 @@ class LibraryModel @JvmOverloads internal constructor(
                 if(api!=null && api.supportsSync && api.recordingScope!=null) {
                     try {
                         val remote=withContext(Dispatchers.IO) { api.me() }
+                        if(api.profile?.has("profileId")==true && remote.profileId==0) {
+                            if(state.value !is Screen.Profiles) switchProfiles()
+                            continue
+                        }
                         if(client!==api)continue
                         events.connect(api.session)
                         val scope=requireNotNull(api.accountScope)
@@ -334,6 +370,12 @@ class LibraryModel @JvmOverloads internal constructor(
                         val pending=withContext(io) {
                             val locks=journal.state().getJSONObject("locks")
                             custom.sync(scope,journal,changes)
+                            for (name in listOf("small","language")) {
+                                if (name in changes || changes.any { it in setOf("locks","defaults","reset","rejected") }) {
+                                    val value=locks.opt(name) ?: journal.get(name) ?: journal.state().optJSONObject("defaults")?.opt(name)
+                                    index.applySynced(name,value)
+                                }
+                            }
                             val playbackLocks=locks.copyKeys(TrackDefaults().portable().keys.toList())
                             for(key in playbackLocks.keys())if(playbackLocks.isNull(key))playbackLocks.put(key,
                                 journal.state().optJSONObject("defaults")?.opt(key) ?: TrackDefaults().portable()[key])
@@ -348,7 +390,7 @@ class LibraryModel @JvmOverloads internal constructor(
                             })
                             for(name in listOf("rows","tabs")) {
                                 if("reset" in changes)layouts.reset(scope,name)
-                                layouts.apply(scope,name,(locks.opt(name) ?: journal.get(name)) as? org.json.JSONArray)
+                                layouts.apply(scope,name,(locks.opt(name) ?: journal.get(name) ?: inherited?.opt(name)) as? org.json.JSONArray)
                             }
                             journal.count()
                         }
@@ -436,7 +478,7 @@ class LibraryModel @JvmOverloads internal constructor(
                     // Android may have removed jobs after a force stop.
                     runCatching { refresh.rearm() }
                     viewModelScope.launch(Dispatchers.IO) {
-                        runCatching { OfflineBackups(application).apply { arm() }.due() }
+                        runCatching { offlineProfiles.list().forEach { OfflineBackups(application,it.id).apply { arm() }.due() } }
                     }
                     runCatching { recordings.rearm() }
                     store.client()
@@ -448,7 +490,13 @@ class LibraryModel @JvmOverloads internal constructor(
             if (session == null) state.value = Screen.Welcome()
             else {
                 source = session
-                reload()
+                runAction {
+                    val current=withContext(io) { session.me() }
+                    if(session.profile?.has("profileId")==true && (session.profile?.optInt("profileCount")!=1 || current.profileId==0 ||
+                        withContext(io) { session.viewers().singleOrNull()?.protected==true })) {
+                        withContext(io) { session.lockViewer();Screen.Profiles(session.viewers(),false) }
+                    } else load(session)
+                }
             }
         }
     }
@@ -604,8 +652,53 @@ class LibraryModel @JvmOverloads internal constructor(
 
     fun openLocal() {
         if (state.value !is Screen.Welcome || source != null) return
-        source = LocalLibrary(getApplication(), localKey)
-        reload()
+        val viewers=offlineProfiles.list()
+        val only=viewers.singleOrNull()
+        if(only==null || only.protected)state.value=Screen.Profiles(viewers,true)
+        else { source=LocalLibrary(getApplication(),only.id,localKey);reload() }
+    }
+
+    fun switchProfiles() {
+        val api=client
+        if(standalone) {
+            closeLocal()
+            state.value=Screen.Profiles(offlineProfiles.list(),true)
+        } else if(api!=null) {
+            synchronize(false)
+            reset()
+            source=api
+            runAction { withContext(io){api.lockViewer();Screen.Profiles(api.viewers(),false)} }
+        }
+    }
+
+    fun leaveProfiles(){
+        if(client!=null)disconnect() else state.value=Screen.Welcome()
+    }
+
+    fun saveLocalProfile(name:String,pin:String?,existing:Boolean) {
+        val id=if(existing && standalone)localScope else null
+        if(existing && id==null || !existing && (state.value as? Screen.Profiles)?.offline!=true)return
+        runAction {
+            withContext(io){offlineProfiles.save(id,name,pin)}
+            if(existing)closeLocal()
+            Screen.Profiles(offlineProfiles.list(),true)
+        }
+    }
+
+    fun selectViewer(page:Screen.Profiles,viewer:Viewer,pin:String){
+        if(state.value!==page || viewer !in page.viewers)return
+        runAction {
+            val api=client
+            val allowed=withContext(io){
+                if(page.offline)offlineProfiles.unlock(viewer.id,pin) else try {
+                    requireNotNull(api).unlockViewer(viewer.id,pin);true
+                } catch(e:ServerError){ if(e.status==401)throw e;false }
+            }
+            if(!allowed)return@runAction page.copy(error="Check the PIN or profile access. Too many attempts? Wait a minute.")
+            if(page.offline)source=LocalLibrary(getApplication(),viewer.id,localKey)
+            if(api!=null)synchronize(true)
+            load(requireNotNull(source))
+        }
     }
 
     private fun closeLocal() {
@@ -619,10 +712,10 @@ class LibraryModel @JvmOverloads internal constructor(
         val library = source as? LocalLibrary ?: return
         if (state.value is Screen.Home) update {
             library.clearHistory()
-            runCatching { catalog.library("local").clearProgress() }
-            addonStore.clearPositions("local")
-            cloudStore.positions.clear("local")
-            folderStore.positions.clear("local")
+            runCatching { catalog.library(localScope).clearProgress() }
+            addonStore.clearPositions(localScope)
+            cloudStore.positions.clear(localScope)
+            folderStore.positions.clear(localScope)
         }
     }
 
@@ -697,6 +790,8 @@ class LibraryModel @JvmOverloads internal constructor(
         return withContext(io) {
             try {
                 val member = api.me()
+                if(api is Connect && api.profile?.has("profileId")==true && member.profileId==0)
+                    return@withContext Screen.Profiles(api.viewers(),false)
                 if (home) Screen.Home(member, api.home(), api.origin).also {
                     if(api is Connect && api.supportsSync) { store.remember(api);syncNow() }
                 } else Screen.Library(member, api.library(request), request, number, api.origin, scope)
@@ -822,13 +917,16 @@ class LibraryModel @JvmOverloads internal constructor(
         channels = LiveChannels()
         val entry = Reminders.find(getApplication(), id)
         val visible = state.value
-        if (entry == null || (entry.scope == "local") != (client == null) ||
+        if (entry == null || (entry.scope.offlineScope()) != (client == null) ||
             (source == null && visible !is Screen.Welcome)) {
             android.widget.Toast.makeText(getApplication(), R.string.reminder_unavailable,
                 android.widget.Toast.LENGTH_LONG).show()
             return
         }
-        if (source == null) source = LocalLibrary(getApplication(), localKey)
+        if (source == null) {
+            if(offlineProfiles.list().none { it.id==entry.scope && !it.protected }) {openLocal();return}
+            source = LocalLibrary(getApplication(),entry.scope,localKey)
+        }
         val api = source ?: return
         activeStream?.let(::releasePlayback)
         returnToFolder = null
@@ -1672,6 +1770,34 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
+    internal fun watchManaged(selection:String,play:CatalogPlay,scope:String,resume:Screen.Playing?=null) {
+        val api=client ?: return
+        if(scope!=recordingScope())return
+        if(resume==null) {
+            val home=state.value as? Screen.Home ?: return
+            returnToUnified=UnifiedBrowser(home.member,scope,fromCatalog=true,playing=play)
+        }
+        activeStream?.let(::releasePlayback)
+        progress=null
+        runAction(Screen.OpeningPlayback) {
+            opening.withLock {
+                var stream:Stream?=null
+                try {
+                    val opened=withContext(io) {
+                        val position=Position(catalogPosition(scope,0L)/1000.0,0)
+                        api.managedPlayback(selection,position).also { stream=it }
+                    }
+                    activeStream=opened
+                    Screen.Playing(opened,Title(0,play.label,"Addon","vod",opened.position.seconds,false),false,tracks=resume?.tracks)
+                        .also { it.speed=resume?.speed ?: 1f }
+                } catch(e:Exception){
+                    stream?.let(::releasePlayback)
+                    throw e
+                }
+            }
+        }
+    }
+
     internal fun watchAddon(link:AddonLink,view:AddonBrowser,play:CatalogPlay) {
         val home=state.value as? Screen.Home ?: return
         if(view.scope!=recordingScope()) return
@@ -2018,7 +2144,7 @@ class LibraryModel @JvmOverloads internal constructor(
 
     private fun catalogPosition(scope:String,local:Long):Long {
         val play=returnToUnified?.playing ?: return local
-        if(scope=="local")return local
+        if(scope.offlineScope())return local
         val name=play.episode?.let { "episode:"+syncHash(it.id) } ?: "watch:"+syncHash(play.film.id)
         val value=catalog.library(scope).journal.get(name) as? org.json.JSONObject ?: return local
         return value.getLong("seconds").coerceIn(0,31536000)*1000
@@ -2234,7 +2360,7 @@ class LibraryModel @JvmOverloads internal constructor(
                         }
                         val key = view.key(addonStore)
                         val ms = withContext(io) {
-                            if (api != null) slot = api.reserveAddon(view, link)
+                            if (api != null) slot = view.service?.let(api::reserveDirect) ?: api.reserveAddon(view, link)
                             if (restart || item.type == "tv") 0L else catalogPosition(view.scope,addonStore.position(key))
                         }
                         val position = Position(ms / 1000.0, 0)
@@ -2289,6 +2415,24 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
+    internal fun browseDirect(row:org.json.JSONObject) {
+        val home=state.value as? Screen.Home ?: return
+        val api=client ?: return
+        val scope=recordingScope() ?: return
+        val id=row.getInt("id")
+        runAction {
+            withContext(serverIo) {
+                val data=api.directService(id)
+                val system=MediaSystem.valueOf(row.getString("kind").uppercase())
+                val account=ServerAccount(system,data.getString("url"),row.getString("label"),
+                    if(system==MediaSystem.PLEX)"plex" else data.getString("username"),data.getString("key"),
+                    service=id to data.getInt("revision"))
+                val libraries=account.api.libraries()
+                Screen.Servers(ServerBrowser(home.member,scope,account=account,libraries=libraries))
+            }
+        }
+    }
+
     internal fun mediaServers() {
         val home = state.value as? Screen.Home ?: return
         servers.open(ServerBrowser(home.member, recordingScope() ?: return))
@@ -2322,7 +2466,7 @@ class LibraryModel @JvmOverloads internal constructor(
                         val remote = withContext(serverIo) {
                             account.api.resolve(library, video.id, transcode, video.selectedCut).also { opened = it }
                         }
-                        if (api != null) withContext(io) { slot = api.reserveServer(account.origin) }
+                        if (api != null) withContext(io) { slot = account.service?.let(api::reserveDirect) ?: api.reserveServer(account.origin) }
                         val old = resume?.stream?.external
                         val start = when {
                             restart || old?.finished == true -> 0L
@@ -2489,7 +2633,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     private fun links(api: LibrarySource, member: Member) =
-        PlaylistLinks(getApplication(), api.origin, member.name, playlistKey)
+        PlaylistLinks(getApplication(), api.origin, member.storageId, playlistKey)
 
     private fun managePlaylists(
         focusId: Int?, importing: Boolean = false, guide: Boolean = false,
@@ -3171,7 +3315,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     private fun backupKey(id: Int): String? {
-        val scope = if (standalone) "local" else client?.accountScope ?: return null
+        val scope = if (standalone) localScope else client?.accountScope ?: return null
         return "backup:$scope:$id"
     }
 
@@ -3179,6 +3323,7 @@ class LibraryModel @JvmOverloads internal constructor(
 
     internal fun backup(playing: Screen.Playing): Int? {
         val key = backupKey(playing.title?.id ?: return null) ?: return null
+        if(client?.profile?.has("profileId")==true)return style.optJSONObject("backupChannels")?.optJSONObject(playing.title.id.toString())?.optInt("id")?.takeIf { it>0 }
         return backups.getInt(key, 0).takeIf { it > 0 }
     }
 
@@ -3189,6 +3334,12 @@ class LibraryModel @JvmOverloads internal constructor(
     // Zero is an explicit choice of all playlists, independent of the primary filter.
     internal fun backupSelection(playing: Screen.Playing): GuideRequest? {
         val key = backupKey(playing.title?.id ?: return null) ?: return null
+        if(client?.profile?.has("profileId")==true){
+            val entry=style.optJSONObject("backupChannels")?.optJSONObject(playing.title.id.toString()) ?: return null
+            if(!entry.has("playlist"))return null
+            return GuideRequest(System.currentTimeMillis()/1000,playlist=entry.optInt("playlist").takeIf {it>0},
+                group=entry.optString("group").takeIf {it.isNotBlank()},favorites=entry.optBoolean("favorites"))
+        }
         val playlist = backups.getInt("$key:playlist", -1)
         if (playlist < 0) return null
         return GuideRequest(System.currentTimeMillis() / 1000, playlist = playlist.takeIf { it > 0 },
@@ -3207,6 +3358,13 @@ class LibraryModel @JvmOverloads internal constructor(
     internal fun setBackup(playing: Screen.Playing, id: Int?, selection: GuideRequest? = null): Boolean {
         if (state.value !== playing || playing.title?.kind != "live" || playing.title.id == id) return false
         val key = backupKey(playing.title.id) ?: return false
+        if(client?.profile?.has("profileId")==true){
+            val choices=style.optJSONObject("backupChannels") ?: org.json.JSONObject()
+            choices.put(playing.title.id.toString(),id?.let {org.json.JSONObject().put("id",it).apply {
+                if(selection!=null)put("playlist",selection.playlist ?: 0).put("group",selection.group).put("favorites",selection.favorites)
+            }})
+            return setProfileOption("backupChannels",choices)
+        }
         backups.edit {
             if (id == null) remove(key) else putInt(key, id)
             if (id != null && selection != null) {
@@ -3287,23 +3445,28 @@ class LibraryModel @JvmOverloads internal constructor(
     private val formatPrefs = application.getSharedPreferences("channel-formats", android.content.Context.MODE_PRIVATE)
 
     private fun formatKey(api: LibrarySource, id: Int): String? {
-        val scope = if (api is LocalLibrary) "local" else (api as? Connect)?.accountScope ?: return null
+        val scope = if (api is LocalLibrary) localScope else (api as? Connect)?.accountScope ?: return null
         return "$scope:$id"
     }
 
     internal fun rememberFormat(playing: Screen.Playing, choice: Delivery?) {
         if (state.value !== playing || playing.title?.kind != "live" || playing.timeshift) return
         val key = formatKey(source ?: return, playing.title.id) ?: return
+        if(client?.profile?.has("profileId")==true){
+            val values=style.optJSONObject("channelFormats") ?: org.json.JSONObject()
+            setProfileOption("channelFormats",values.put(playing.title.id.toString(),choice?.name))
+            return
+        }
         formatPrefs.edit { if (choice == null) remove(key) else putString(key, choice.name) }
     }
 
     private fun loadFormats(api: LibrarySource, id: Int, stream: Stream, main: Boolean) {
         val formats = stream.formats
         val key = formatKey(api, id) ?: return
-        val wanted = formatPrefs.getString(key, null)
+        val wanted = if(api is Connect && api.profile?.has("profileId")==true)style.optJSONObject("channelFormats")?.optString(id.toString()) else formatPrefs.getString(key, null)
         if (formats.primary != null) {
             val handle = if (api is LocalLibrary) api.liveHandle(id) else stream.liveHandle
-            val member = if (api is LocalLibrary) "local" else (api as? Connect)?.playlistMember
+            val member = if (api is LocalLibrary) localScope else (api as? Connect)?.playlistMember
             if (handle != null && member != null) {
                 val now = SystemClock.elapsedRealtime()
                 try {
@@ -3422,6 +3585,10 @@ class LibraryModel @JvmOverloads internal constructor(
 
     fun reopen(playing: Screen.Playing) {
         if (state.value !== playing) return
+        playing.stream.managed?.let {
+            watchManaged(it,playing.catalogPlay ?: return,recordingScope() ?: return,playing)
+            return
+        }
         if (playing.stream.folder != null) {
             playFile(resume = playing)
             return
@@ -3518,7 +3685,7 @@ class LibraryModel @JvmOverloads internal constructor(
         start(item, false, episodePlaylist = target.playlist, from = EpisodeStep(playing.title.id, order.playlist, next))
     }
 
-    internal fun recordingScope(): String? = if (standalone) "local" else client?.recordingScope
+    internal fun recordingScope(): String? = if (standalone) localScope else client?.recordingScope
 
     internal fun timeshiftFailed(playing: Screen.Playing, reason: RecordingStatus) {
         if (state.value !== playing || !playing.timeshift) return
@@ -3617,7 +3784,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     fun markPlayed(playing: Screen.Playing) {
-        if (playing.stream.folder != null || playing.stream.cloud != null || playing.stream.addon != null || playing.stream.external != null || playing.replay != null || playing.recording != null) return
+        if (playing.stream.managed != null || playing.stream.folder != null || playing.stream.cloud != null || playing.stream.addon != null || playing.stream.external != null || playing.replay != null || playing.recording != null) return
         val title = playing.title ?: return
         if (state.value !== playing) return
         if (title.kind == "live") {

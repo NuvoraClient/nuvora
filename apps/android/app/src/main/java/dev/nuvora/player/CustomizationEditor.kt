@@ -91,18 +91,10 @@ internal class CustomizationEditor(
             }
         }
         fun finish() {
-            if(keys==navigationKeys || keys==homeKeys) {
-                if(scope!="local")entry(if(device)"Use account layout" else "Use an independent layout on this device") {
-                    present(alert().setTitle("Switch Home and navigation layout?")
-                        .setMessage("Both layouts remain saved. Apply pending changes before switching.")
-                        .setPositiveButton("Switch"){_,_-> if(current()){model.custom.toggle(scope,!device,model.defaultRows(),model.defaultNavigation());model.redrawHome()} }
-                        .setNegativeButton("Cancel"){_,_->again()})
-                }
-            }
             val subtitle=when {
-                scope=="local" -> "Offline mode"
+                scope.offlineScope() -> "Offline mode"
                 device && (keys==homeKeys || keys==navigationKeys) -> "This device"
-                else -> "My account"
+                else -> "Profile"
             }
             val dialog=present(alert().setTitle("$title · $subtitle")
                 .setItems(options.map { it.first }.toTypedArray()) { _,i ->

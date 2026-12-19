@@ -68,7 +68,7 @@ class RecordingJob : JobService() {
 internal class RecordingWorker(
     private val context: Context,
     private val open: (String) -> LibrarySource? = {
-        if (it == "local") LocalLibrary(context) else SessionStore(context).client()
+        if (it.offlineScope()) LocalLibrary(context,it) else SessionStore(context).client()
     },
     private val sliceMs: Long = 360000,
     private val reader: (CaptureFiles) -> HlsCapture = { HlsCapture(it) }

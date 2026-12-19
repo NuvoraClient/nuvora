@@ -13,8 +13,8 @@ import javax.crypto.SecretKey
 import javax.net.ssl.HttpsURLConnection
 
 internal fun libraryScope(origin: String?, member: Member): String {
-    if (origin == null) return "local"
-    return MessageDigest.getInstance("SHA-256").digest("$origin\u0000${member.name}".toByteArray())
+    if (origin == null) return member.localScope
+    return MessageDigest.getInstance("SHA-256").digest("$origin\u0000${member.storageId}".toByteArray())
         .joinToString("") { "%02x".format(it) }
 }
 
@@ -36,7 +36,7 @@ internal val playlistName = Regex("""[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'()-]{0,47}"
 // silently reusing this device's old URL. Never return the link in screen state.
 internal class PlaylistLinks(context: Context, origin: String?, member: String,
                              private val key: () -> SecretKey) {
-    private val scope = if (origin == null) "local" else "$origin\n$member"
+    private val scope = if (origin == null) member.takeIf { it.offlineScope() } ?: "local" else "$origin\n$member"
     private val digest = MessageDigest.getInstance("SHA-256").digest(scope.toByteArray())
     private val prefs = context.getSharedPreferences(
         "playlist-" + Base64.encodeToString(digest, Base64.NO_WRAP or Base64.URL_SAFE), Context.MODE_PRIVATE)

@@ -13,7 +13,7 @@ internal fun deviceId() = UUID.randomUUID().toString().replace("-", "")
 
 internal class ServerAccount(
     val system: MediaSystem, address: String, val label: String, val user: String,
-    val token: String, val device: String = deviceId()
+    val token: String, val device: String = deviceId(),val service:Pair<Int,Int>?=null
 ) {
     val origin = mediaOrigin(address)
     init {

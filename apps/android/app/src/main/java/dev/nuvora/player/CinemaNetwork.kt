@@ -7,7 +7,7 @@ import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-internal class CinemaNetwork(private val index:UnifiedStore.Index, private val policy:AddonPolicy) {
+internal class CinemaNetwork(private val index:UnifiedStore.Index, private val policy:AddonPolicy, private val api:Connect?=null) {
     companion object {
         private val workers=Dispatchers.IO.limitedParallelism(3)
         private val bitmaps=object: LruCache<String,Bitmap>(16*1024*1024) {
@@ -100,6 +100,7 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val p
         return cached(details,index.scope+url) {
             requireNotNull(Cinemeta.parse(json(url).getJSONObject("meta")))
                 .also { require(it.id==item.id && it.type==item.type) }
+                .let { film -> runCatching { api?.enrich(film) ?: film }.getOrElse { currentCoroutineContext().ensureActive();film } }
         }
     }
 

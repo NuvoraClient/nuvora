@@ -64,7 +64,7 @@ internal class RefreshWorker(
 
     fun guide(id:String,api:LibrarySource,checkActive:()->Unit) {
         // Keep the UI connection pool available even for reads requiring its primary connection.
-        if(api is LocalLibrary) LocalLibrary(context,localKey).use {
+        if(api is LocalLibrary) LocalLibrary(context,api.localScope,localKey).use {
             refresh(id,it,refreshTime(),checkActive,onlyGuide=true)
         } else refresh(id,api,refreshTime(),checkActive,onlyGuide=true)
     }
@@ -75,17 +75,17 @@ internal class RefreshWorker(
         fun update(source: LibrarySource) {
             for (plan in due) refresh(plan.key, source, now, checkActive)
         }
-        if (api is LocalLibrary) LocalLibrary(context, localKey).use(::update) else update(api)
+        if (api is LocalLibrary) LocalLibrary(context, api.localScope,localKey).use(::update) else update(api)
     }
 
     fun run(now: Long = refreshTime(), checkActive: () -> Unit = {}) {
         val due = store.plans().filter { it.due(now) }
-        if (due.any { it.scope == "local" }) {
-            LocalLibrary(context, localKey).use { local ->
-                due.filter { it.scope == "local" }.forEach { refresh(it.key, local, now, checkActive) }
+        for((id,plans) in due.filter { it.scope.offlineScope() }.groupBy { it.scope }) {
+            LocalLibrary(context, id,localKey).use { local ->
+                plans.forEach { refresh(it.key, local, now, checkActive) }
             }
         }
-        val managed = due.filter { it.scope != "local" }
+        val managed = due.filter { !it.scope.offlineScope() }
         if (managed.isEmpty()) return
         checkActive()
         val api = session.client()
@@ -161,7 +161,7 @@ internal class RefreshWorker(
         if (!member.canImport || libraryScope(api.origin, member) != plan.scope) throw ServerError(403)
         val row = api.playlists().firstOrNull { it.id == plan.id }
         if (row == null || !row.enabled || !plan.matches(row)) throw ServerError(409)
-        val links = PlaylistLinks(context, api.origin, member.name, key)
+        val links = PlaylistLinks(context, api.origin, member.storageId, key)
         val linked=links.list(listOf(row), emptySet()).single()
         if (!xml && (linked.xtream || linked.portal)) {
             val (account,choice)=links.account(linked)

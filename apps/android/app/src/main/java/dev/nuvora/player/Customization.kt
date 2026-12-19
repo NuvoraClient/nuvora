@@ -9,7 +9,7 @@ internal val appearanceKeys="accent canvas panel ink focusColor font fontScale u
 internal val homeKeys=listOf("hero","heroRow","continueRow","shelves")
 internal val navigationKeys=listOf("navigation","startup","side","expand")
 internal val guideKeys="guideLayout rowHeight timeline channelLogos logoSize channelNumbers channelNames programmeColor selectedColor nowColor guideOpacity guideInfo previewArt liveStart startGroup startChannel lastAction reverse wrap".split(" ")
-internal val styleKeys=appearanceKeys+homeKeys+navigationKeys+guideKeys
+internal val styleKeys=appearanceKeys+homeKeys+navigationKeys+guideKeys+listOf("remote","channelFormats","backupChannels")
 internal fun JSONObject.copyKeys(names:List<String>)=JSONObject(this,names.toTypedArray())
 internal fun JSONObject.merge(other:JSONObject):JSONObject {
     for(key in other.keys())put(key,other.get(key))
@@ -79,9 +79,10 @@ internal class Customization(context:Context) {
             for(key in homeKeys+navigationKeys)base.remove(key)
             base.merge(read(scope,"layout"))
         }
+        base.merge(device(scope))
         val enforced=locks(scope)
         for(key in enforced.keys())base.put(key,if(enforced.isNull(key))defaults.opt(key) else enforced.get(key))
-        return base.merge(device(scope))
+        return base
     }
     @Synchronized fun save(scope:String,values:JSONObject,keys:Collection<String>,publish:(String,Any?)->Unit) {
         val local=independent(scope)
@@ -113,9 +114,9 @@ internal class Customization(context:Context) {
                 snapshot.optJSONObject(name)?.copyKeys(styleKeys)?.toString() ?: "{}")
         }
     }
-    fun restore(data:JSONObject,replace:Boolean) {
-        val base=if(replace)JSONObject() else account("local")
-        prefs.edit { putString("local.account",base.merge(data.copyKeys(styleKeys)).toString()) }
+    fun restore(data:JSONObject,replace:Boolean,scope:String="local") {
+        val base=if(replace)JSONObject() else account(scope)
+        prefs.edit { putString("$scope.account",base.merge(data.copyKeys(styleKeys)).toString()) }
     }
 }
 internal fun LibraryModel.defaultRows()=JSONArray().apply {

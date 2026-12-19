@@ -126,7 +126,7 @@ internal fun LocalLibrary.restoreLibrary(tables:JSONObject,rebuild:Boolean,activ
 }
 
 internal fun UnifiedStore.Index.savedLists():JSONArray {
-    require(scope=="local")
+    require(scope.offlineScope())
     val rows=JSONArray()
     for(list in listOf(CollectionName(WATCHLIST,""))+discover.collections()) {
         val cards=JSONArray()
@@ -140,7 +140,7 @@ internal fun UnifiedStore.Index.savedLists():JSONArray {
 }
 
 internal fun UnifiedStore.Index.loadLists(rows:JSONArray) {
-    require(scope=="local")
+    require(scope.offlineScope())
     for(row in rows.objectsList()) {
         val name=row.getString("name")
         val id=if(row.getString("id")==WATCHLIST)WATCHLIST else

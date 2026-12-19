@@ -23,11 +23,11 @@ import java.util.UUID
 
 private const val JOB=4207
 private val writing=Mutex()
-internal class OfflineBackups(private val context:Context) {
-    private val prefs=context.getSharedPreferences("offline-backups",Context.MODE_PRIVATE)
+internal class OfflineBackups(private val context:Context,private val profileScope:String="local") {
+    private val prefs=context.getSharedPreferences(if(profileScope=="local")"offline-backups" else "offline-backups-$profileScope",Context.MODE_PRIVATE)
     private val resolver=context.contentResolver
     private val folder get()=prefs.getString("directory",null)?.toUri()
-    private val local get()=File(context.noBackupFilesDir,"archives").apply { mkdirs() }
+    private val local get()=File(context.noBackupFilesDir,if(profileScope=="local")"archives" else "archives-$profileScope").apply { mkdirs() }
     val automatic get()=prefs.contains("material")
     val days get()=prefs.getInt("days",1)
     val keep get()=prefs.getInt("keep",7)
@@ -103,11 +103,11 @@ internal class OfflineBackups(private val context:Context) {
     private val settings get()=TrackPreferences(context)
     private val layouts get()=LayoutSettings(context)
     private suspend fun <T> stores(action:suspend(LocalLibrary,UnifiedStore,ProviderTransfer)->T):T {
-        return LocalLibrary(context).use { local ->
+        return LocalLibrary(context,profileScope).use { local ->
             UnifiedStore(context){ keystoreKey("nuvora.unified.v1") }.use { catalog ->
                 FolderStore(context){ keystoreKey("nuvora.folders.v1") }.use { folders ->
                     val providers=ProviderTransfer(context,AddonStore(context),DebridStore(context){ keystoreKey("nuvora.debrid.v1") },
-                        ServerAccounts(context),folders,RefreshStore(context),PlaylistLinks(context,null,"",::playlistKey),catalog.library("local"))
+                        ServerAccounts(context),folders,RefreshStore(context),PlaylistLinks(context,null,profileScope,::playlistKey),catalog.library(profileScope))
                     action(local,catalog,providers)
                 }
             }
@@ -115,13 +115,13 @@ internal class OfflineBackups(private val context:Context) {
     }
 
     private suspend fun collect(parts:Set<String>,secrets:Boolean)=stores { local,store,providers ->
-        val index=store.library("local")
+        val index=store.library(profileScope)
         val data=JSONObject().put("version",1).put("kind","offline").put("created",System.currentTimeMillis())
             .put("parts",JSONArray(parts.toList())).put("secrets",secrets)
-        if("Settings" in parts)data.put("theme",local.me().theme).put("tracks",JSONObject(settings.raw("local").portable()))
+        if("Settings" in parts)data.put("theme",local.me().theme).put("tracks",JSONObject(settings.raw(profileScope).portable()))
             .put("catalog",JSONObject(index.settings(),arrayOf("language","small")))
-            .put("customization",Customization(context).account("local"))
-            .put("tabs",JSONArray(layouts.order("local","tabs"))).put("rows",JSONArray(layouts.order("local","rows")))
+            .put("customization",Customization(context).account(profileScope))
+            .put("tabs",JSONArray(layouts.order(profileScope,"tabs"))).put("rows",JSONArray(layouts.order(profileScope,"rows")))
         if("Lists" in parts)data.put("lists",index.savedLists())
         if("Activity" in parts)data.put("episodes",index.savedEpisodes()).put("resume",JSONArray(index.continuing().map { item ->
             JSONObject(String(item.encode())).also { row -> listOf("poster","image","art","description").forEach { row.remove(it) } }
@@ -130,7 +130,7 @@ internal class OfflineBackups(private val context:Context) {
             local.exportLibrary(secrets,"Activity" in parts,"Library" in parts))
         if("Providers" in parts) {
             data.put("providers",providers.descriptions())
-            if(secrets)data.put("credentials",providers.export(local.playlists(),"local"))
+            if(secrets)data.put("credentials",providers.export(local.playlists(),profileScope))
         }
         data
     }
@@ -182,7 +182,7 @@ internal class OfflineBackups(private val context:Context) {
         val before=collect(backupParts.toSet(),secrets)
         write("recovery",PortableArchive.derive(password).encrypt(before))
         stores { local,store,providers ->
-            val index=store.library("local")
+            val index=store.library(profileScope)
             val rebuild=replace && secrets && "Library" in parts
             val activity="Activity" in parts
             val incoming=if("Providers" in parts)data.getJSONArray("providers") else null
@@ -193,7 +193,7 @@ internal class OfflineBackups(private val context:Context) {
                 if(data.has("customization"))validateCustomization(data.getJSONObject("customization"))
                 for(name in listOf("rows","tabs")) {
                     val order=data.getJSONArray(name)
-                    val current=layouts.order("local",name)
+                    val current=layouts.order(profileScope,name)
                     require(order.length()==current.size && (0 until order.length()).map { i->order.getString(i) }.toSet()==current.toSet())
                 }
             } else null
@@ -203,7 +203,7 @@ internal class OfflineBackups(private val context:Context) {
                     if(theme!=null)local.setTheme(theme)
                     store.writableDatabase.transaction {
                         if("Lists" in parts) {
-                            if(replace)for(table in listOf("collections","picks"))delete(table,"scope=?",arrayOf("local"))
+                            if(replace)for(table in listOf("collections","picks"))delete(table,"scope=?",arrayOf(profileScope))
                             index.loadLists(data.getJSONArray("lists"))
                         }
                         if(activity) {
@@ -219,18 +219,18 @@ internal class OfflineBackups(private val context:Context) {
                             index.configure(fields)
                         }
                         if(incoming!=null)providers.applyOrder(incoming)
-                        if(rebuild && credentials!=null)providers.restoreLinks(credentials,local.playlists(),"local")
+                        if(rebuild && credentials!=null)providers.restoreLinks(credentials,local.playlists(),profileScope)
                     }
                 }
             }
             if(credentials!=null) {
-                providers.import(credentials,if(rebuild)emptyList() else local.playlists(),"local",AddonPolicy(),::commit) {}
+                providers.import(credentials,if(rebuild)emptyList() else local.playlists(),profileScope,AddonPolicy(),::commit) {}
             } else commit {}
             if("Settings" in parts) {
                 val track=data.getJSONObject("tracks")
-                settings.save("local",settings.raw("local").overlay { track.opt(it) })
-                Customization(context).restore(data.optJSONObject("customization") ?: JSONObject(),replace)
-                for(name in listOf("rows","tabs"))layouts.apply("local",name,data.getJSONArray(name))
+                settings.save(profileScope,settings.raw(profileScope).overlay { track.opt(it) })
+                Customization(context).restore(data.optJSONObject("customization") ?: JSONObject(),replace,profileScope)
+                for(name in listOf("rows","tabs"))layouts.apply(profileScope,name,data.getJSONArray(name))
             }
         }
     }
@@ -241,7 +241,7 @@ class BackupJob:JobService() {
     private var running:Job?=null
     override fun onStartJob(params:JobParameters):Boolean {
         running=scope.launch {
-            val retry=runCatching { OfflineBackups(applicationContext).due() }.isFailure
+            val retry=runCatching { LocalProfiles(applicationContext).list().forEach { OfflineBackups(applicationContext,it.id).due() } }.isFailure
             ensureActive()
             jobFinished(params,retry)
         }

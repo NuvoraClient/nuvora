@@ -33,7 +33,7 @@ internal class SyncJournal(private val db:SQLiteDatabase, private val scope:Stri
         .use { it.moveToFirst();it.getInt(0) }
 
     fun edit(name:String,value:Any?,seed:Boolean=false) {
-        if(scope=="local")return
+        if(scope.offlineScope())return
         db.transaction {
             if(state().optJSONObject("locks")?.has(name)==true)return@transaction
             val previous=row(name)

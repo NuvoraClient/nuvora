@@ -130,7 +130,7 @@ class MainActivity : ComponentActivity() {
 
     private val backupFolder=registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if(uri!=null && model.standalone) {
-            val result=runCatching { OfflineBackups(this).directory(uri) }
+            val result=runCatching { OfflineBackups(this,model.uiScope).directory(uri) }
             Toast.makeText(this,if(result.isSuccess)"Backup folder saved" else "Folder access unavailable",Toast.LENGTH_LONG).show()
         }
     }
@@ -369,11 +369,12 @@ class MainActivity : ComponentActivity() {
                 return@addCallback
             }
             when (model.screen.value) {
+                is Screen.Profiles -> model.leaveProfiles()
                 is Screen.Playing, is Screen.Tuning, Screen.OpeningPlayback -> leavePlayer()
                 is Screen.Pairing, is Screen.Issuing -> model.hideCode()
                 is Screen.ConfirmPair, Screen.CheckingCode -> model.dismissReview()
                 is Screen.Importing -> model.cancelImport()
-                is Screen.Home -> if (model.cinemaBack?.invoke()!=true) { if (model.standalone) model.exitLocal() else finish() }
+                is Screen.Home -> if (!model.settingsBack() && model.cinemaBack?.invoke()!=true) { if (model.standalone) model.exitLocal() else finish() }
                 is Screen.Unified -> model.unifiedBack()
                 is Screen.Folders -> model.folderBack()
                 is Screen.Debrid -> model.debridBack()
@@ -506,7 +507,7 @@ class MainActivity : ComponentActivity() {
             return false
         val video=playback
         val screen=when(val state=model.screen.value){
-            is Screen.Home -> "Home"
+            is Screen.Home -> if((model.screen.value as? Screen.Home)?.settingsPage==null)"Home" else null
             is Screen.Timeline -> if(currentFocus is GuideGrid)"TV guide" else null
             is Screen.Playing -> when {
                 miniGuide?.isVisible==true || multi?.showing==true || channelInfo?.isVisible==true || channelPad?.isVisible==true -> null
@@ -636,7 +637,7 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
-        val sensitive = state is Screen.Unified && state.browser.settings || state is Screen.Folders && state.browser.form != null ||
+        val sensitive = state is Screen.Profiles || state is Screen.Unified && state.browser.settings || state is Screen.Folders && state.browser.form != null ||
             state is Screen.Pairing || state is Screen.Debrid && state.browser.linking != null ||
             state is Screen.Addons && state.browser.form || state is Screen.Servers && state.browser.system != null
         if (sensitive) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -668,6 +669,7 @@ class MainActivity : ComponentActivity() {
         root.setBackgroundColor(design.background)
         if(state is Screen.Home || state is Screen.Timeline)backdrop(design)
         val content = when (state) {
+            is Screen.Profiles -> screens.profiles(state,design)
             is Screen.Welcome -> screens.welcome(state.message)
             is Screen.ConfirmPair -> screens.confirmPair(state)
             is Screen.Unified -> unifiedView(design, state, model)

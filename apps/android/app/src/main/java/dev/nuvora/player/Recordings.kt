@@ -10,7 +10,7 @@ import org.json.JSONObject
 internal fun epochSeconds() = System.currentTimeMillis() / 1000
 
 internal fun recordingScope(origin: String?, member: Member) =
-    if (origin == null) "local" else "${libraryScope(origin, member)}-${member.accountId}"
+    if (origin == null) member.localScope else "${libraryScope(origin, member)}-${member.profileId.takeIf { it>0 } ?: member.accountId}"
 
 internal enum class RecordingStatus(val label: Int) {
     PLANNED(R.string.rec_planned), RUNNING(R.string.rec_running), COMPLETE(R.string.rec_complete),
@@ -139,7 +139,7 @@ internal class Recordings(private val context: Context) {
     }
 
     fun signOut() = synchronized(lock) {
-        all().filter { it.scope != "local" && it.pending }.forEach {
+        all().filter { !it.scope.offlineScope() && it.pending }.forEach {
             if (it.status == RecordingStatus.RUNNING) stopping.add(it.id)
             else {
                 scheduler.cancel(it.id)

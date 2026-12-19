@@ -177,40 +177,80 @@ internal class Screens(
             .setNegativeButton(android.R.string.cancel, null).present()
     }
 
-    private fun vaultDialog() {
-        val options=arrayOf("Unlock","Save or replace","Reset")
-        AlertDialog.Builder(context).setTitle("Provider transfer").setItems(options) { _,choice ->
-            val action=options[choice]
-            val password=android.widget.EditText(context).apply {
-                inputType=SECRET
-                hint="Separate passphrase · 12+ characters"
-                isSaveEnabled=false
+    private fun connections(design:Design,member:Member) {
+        val waiting=AlertDialog.Builder(context).setTitle("Server connections").setMessage("Checking assignments…").setNegativeButton("Cancel",null).present()
+        val kinds=listOf("m3u","xtream","jellyfin","emby","plex","webdav","addon","debrid","metadata")
+        fun form(kind:String,previous:org.json.JSONObject?=null)=with(design){
+            val column=column().apply { setPadding(dp(18),0,dp(18),dp(10)) }
+            fun field(title:String,secret:Boolean=false)=input(R.string.server,if(secret)SECRET else URL_TYPE,8192).apply {
+                hint=title;column.stack(this)
             }
-            val dialog=AlertDialog.Builder(context).setTitle("$action provider vault")
-                .setMessage(when(choice) {
-                    0 -> "Use your transfer passphrase to link saved sources. This contacts providers and scans network shares."
-                    1 -> "Replace the shared vault with eligible playlist links, addons, API keys and network shares from this device. Save your passphrase separately."
-                    else -> "Delete the shared credential vault? Devices keep their existing local access."
-                }).setNegativeButton("Cancel",null).setPositiveButton(action,null)
-            if(choice!=2)dialog.setView(password)
-            val window=dialog.present()
-            window.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-            window.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val secret=password.text.toString()
-                if(choice!=2 && secret.length !in 12..256) {
-                    password.error="Enter 12–256 characters"
-                    return@setOnClickListener
+            val name=field("Name").apply {setText(previous?.optString("label").orEmpty())}
+            val address=field("Service or playlist URL",true)
+            val username=field("Username or media user ID")
+            val password=field("Password",true)
+            val key=field("API key or token",true)
+            val guide=field("XMLTV URL",true)
+            column.stack(text("Saved for this profile on Nuvora Server. The administrator can view these credentials."))
+            val panel=AlertDialog.Builder(context).setTitle(kind.uppercase()+" · Full proxy").setView(scroll(column)).setPositiveButton("Save",null).setNegativeButton("Cancel",null).present()
+            panel.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            panel.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { button->
+                val endpoint=org.json.JSONObject().put("url",address.text.toString().trim())
+                for((id,value) in mapOf("username" to username,"password" to password,"key" to key,"guide" to guide))
+                    if(value.text.isNotBlank())endpoint.put(id,value.text.toString())
+                val data=org.json.JSONObject().put("label",name.text.toString()).put("kind",kind).put("endpoint",endpoint).put("revision",previous?.getInt("revision"))
+                button.isEnabled=false
+                model.services(previous?.getInt("id"),"save",data){result->
+                    if(panel.isShowing){
+                        button.isEnabled=true
+                        if(result==null)address.error="Check the URL, access and connection"
+                        else connections(design,member)
+                    }
                 }
-                password.text.clear()
-                val busy=AlertDialog.Builder(context).setTitle("Provider transfer").setMessage("Working…").present()
-                model.vault(action,secret) { result -> if(busy.isShowing)busy.setMessage(result) }
             }
-        }.setNegativeButton("Close",null).present()
+        }
+        model.services(null,null,null){rows->
+            if(!waiting.isShowing)return@services
+            if(rows==null){waiting.setMessage("Could not load connections");return@services}
+            val options=rows.map { row->
+                val route=when(row.getString("mode")){"full"->"Full proxy";"api"->"API proxy";else->"Direct"}
+                row.getString("label")+" · "+route+if(!row.optBoolean("enabled"))" · Off" else if(!row.isNull("error"))" · Refresh failed" else ""
+            } + if(member.canImport)listOf("Add profile connection") else emptyList()
+            if(options.isEmpty()){waiting.setMessage("No assigned connections");return@services}
+            AlertDialog.Builder(context).setTitle("Server connections").setItems(options.toTypedArray()){_,index->
+                if(index==rows.size){
+                    AlertDialog.Builder(context).setTitle("Provider").setItems(kinds.toTypedArray()){_,i->form(kinds[i])}.present()
+                }else{
+                    val row=rows[index]
+                    val actions=buildList {
+                        add("Test connection")
+                        if(row.optBoolean("enabled") && row.optString("mode")=="direct" &&
+                            row.getString("kind") in setOf("plex","jellyfin","emby")) add("Browse directly")
+                        if(member.canEdit)add(if(row.optBoolean("enabled"))"Disable" else "Enable")
+                        if(member.canImport && row.optBoolean("personal")){add("Replace credentials");add("Remove connection")}
+                    }
+                    AlertDialog.Builder(context).setTitle(options[index]).setItems(actions.toTypedArray()){_,i->
+                        if(actions[i]=="Browse directly")model.browseDirect(row)
+                        else if(actions[i]=="Remove connection") {
+                            AlertDialog.Builder(context).setMessage("Remove this connection and its indexed titles?")
+                                .setPositiveButton("Remove"){_,_->model.services(row.getInt("id"),"remove",row){connections(design,member)}}
+                                .setNegativeButton("Cancel",null).present()
+                        } else if(actions[i]=="Replace credentials")form(row.getString("kind"),row)
+                        else{
+                            val busy=AlertDialog.Builder(context).setMessage("Contacting server…").setNegativeButton("Close",null).present()
+                            model.services(row.getInt("id"),if(i==0)"test" else "enabled",org.json.JSONObject().put("enabled",!row.optBoolean("enabled"))){result->
+                                if(busy.isShowing)if(result==null)busy.setMessage("Connection unavailable") else if(i==0)busy.setMessage("Endpoint reachable")else connections(design,member)
+                            }
+                        }
+                    }.present()
+                }
+            }.setNegativeButton("Close",null).present()
+        }
     }
 
     private fun syncDialog() {
         val dialog=AlertDialog.Builder(context).setTitle("Synchronization").setMessage(model.syncStatus.value)
-            .setPositiveButton("Sync now",null).setNeutralButton("Provider transfer") { _,_ -> vaultDialog() }
+            .setPositiveButton("Sync now",null)
             .setNegativeButton("Close",null).present()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             dialog.setMessage("Syncing…")
@@ -773,78 +813,15 @@ internal class Screens(
 
     fun servers(state: Screen.Servers, design: Design) = serverView(design, state, model) { present() }
 
-    fun home(state: Screen.Home, design: Design) =
-        homeView(design, state, model, { titleActions(it, design) }, { recordings(design).list() }) {
-            val member = state.member
-            val options = buildList {
-                add(R.string.appearance)
-                add(R.string.track_defaults)
-                add(R.string.recordings)
-                add(R.string.custom_style)
-                add(R.string.custom_background)
-                add(R.string.custom_home)
-                add(R.string.custom_nav)
-                add(R.string.custom_live)
-                add(R.string.custom_remote)
-                if(state.origin!=null)add(R.string.sync_settings)
-                if (state.member.canImport) add(R.string.playlists)
-                add(R.string.media_servers)
-                add(R.string.addons)
-                add(R.string.debrid)
-                add(R.string.folders)
-                add(R.string.unified)
-                add(R.string.metadata_settings)
-                if(state.origin!=null) add(R.string.devices)
-                if (state.origin == null) {
-                    add(R.string.local_backups)
-                    add(R.string.clear_history)
-                    add(R.string.exit_local)
-                } else add(R.string.logout)
-            }
-            val sections=mapOf(
-                R.string.appearance to "Interface and playback",
-                R.string.playlists to "Live TV and playlists",
-                R.string.media_servers to "Video sources",
-                R.string.unified to "Source matching",
-                R.string.devices to "Account",
-                R.string.clear_history to "On this device",
-                R.string.exit_local to "On this device"
-            )
-            val menu=object:BaseAdapter() {
-                override fun getCount()=options.size
-                override fun getItem(position:Int)=string(options[position])
-                override fun getItemId(position:Int)=options[position].toLong()
-                override fun getView(position:Int,convertView:View?,parent:ViewGroup):View=with(design) {
-                    val key=options[position]
-                    column().apply {
-                        setPadding(dp(20),0,dp(18),0)
-                        sections[key]?.takeUnless { position>0 && sections[options[position-1]]==it }?.let {
-                            stack(text(it,12,true).apply { setTextColor(accent) },6)
-                        }
-                        val label=text(getItem(position),16,true).apply {
-                            minHeight=dp(48)
-                            gravity=Gravity.CENTER_VERTICAL
-                            compoundDrawablePadding=dp(12)
-                            val glyph=when(key) {
-                                R.string.playlists -> R.drawable.ic_playlists
-                                R.string.devices -> R.drawable.ic_devices
-                                R.string.recordings -> R.drawable.ic_history
-                                R.string.track_defaults -> R.drawable.ic_play
-                                R.string.appearance -> R.drawable.ic_home
-                                R.string.exit_local,R.string.logout -> R.drawable.ic_account
-                                R.string.metadata_settings -> R.drawable.ic_discover
-                                else -> R.drawable.ic_library
-                            }
-                            setCompoundDrawablesRelative(icon(glyph,accent),null,null,null)
-                        }
-                        stack(label,0)
-                    }
-                }
-            }
-            AlertDialog.Builder(context).setTitle("Settings · "+member.name)
-                .setAdapter(menu) { _, choice ->
+    fun home(state: Screen.Home, design: Design):View {
+        if(state.settingsPage==null)return homeView(design, state, model, { titleActions(it, design) }, { recordings(design).list() }) { model.settings("") }
+        val member=state.member
+        return settingsPage(design,state,model) { choice ->
                     val editor=CustomizationEditor(design,model,state){ it.present() }
-                    when (options[choice]) {
+                    when (choice) {
+                        SERVICES -> connections(design,member)
+                        SWITCH_PROFILE -> model.switchProfiles()
+                        EDIT_PROFILE -> profileForm(design,member.profileName)
                         R.string.custom_style -> editor.appearance()
                         R.string.custom_background -> editor.menu("Background · This device",listOf("Choose image","Remove image")) { index->
                             (context as? MainActivity)?.chooseBackground(index==1)
@@ -856,7 +833,7 @@ internal class Screens(
                         R.string.sync_settings -> syncDialog()
                         R.string.playlists -> model.playlists()
                         R.string.devices -> model.devices()
-                        R.string.appearance -> chooseTheme(member, member.deviceTheme != null)
+                        R.string.appearance -> chooseTheme(member)
                         R.string.folders -> model.openFolders()
                         R.string.unified -> model.openUnified()
                         R.string.metadata_settings -> model.metadataMenu()
@@ -876,17 +853,68 @@ internal class Screens(
                         R.string.exit_local -> model.exitLocal()
                         R.string.logout -> confirmLogout()
                     }
-                }.setNegativeButton(android.R.string.cancel, null).present().also { panel ->
-                    panel.listView.setBackgroundColor(design.background)
-                    panel.listView.dividerHeight=0
-                    panel.listView.selector=design.control(Color.TRANSPARENT)
-                    panel.listView.setDrawSelectorOnTop(true)
-                    if(design.wide) panel.window?.apply {
-                        setGravity(Gravity.START)
-                        setLayout(design.dp(378),MATCH)
+        }
+    }
+
+    private fun profileForm(design:Design,existing:String?=null)=with(design){
+        val name=input(R.string.device_name,limit=48).apply { hint="Profile name";setText(existing.orEmpty()) }
+        val pin=input(R.string.password,InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,6).apply { hint=if(existing==null)"Optional PIN" else "New PIN (blank keeps current)" }
+        val form=column().apply { setPadding(dp(18),0,dp(18),0);stack(name);stack(pin) }
+        val dialog=AlertDialog.Builder(context).setTitle(if(existing==null)"Add profile" else "Edit profile").setView(form)
+            .setPositiveButton("Save",null).setNegativeButton("Cancel",null).apply {
+                if(existing!=null)setNeutralButton("Remove PIN"){_,_->model.saveLocalProfile(existing,"",true)}
+            }.present()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val value=pin.text.toString()
+            if(name.text.isBlank())name.error="Enter a name"
+            else if(value.isNotEmpty()&&!value.matches(Regex("[0-9]{4,6}")))pin.error="Use 4 to 6 digits"
+            else {dialog.dismiss();model.saveLocalProfile(name.text.toString(),value.ifEmpty { null },existing!=null)}
+        }
+    }
+
+    fun profiles(state:Screen.Profiles,design:Design):View=with(design) {
+        val body=column().apply {
+            gravity=Gravity.CENTER
+            setPadding(dp(20),dp(26),dp(20),dp(26))
+            addView(brand())
+            addView(text("Who’s watching?",28,true))
+            state.error?.let { addView(text(it)) }
+            if(state.viewers.isEmpty())addView(text("Ask your administrator to assign a profile."))
+        }
+        for(group in state.viewers.chunked(if(wide)5 else 2))body.stack(row().apply {
+            gravity=Gravity.CENTER
+            for(viewer in group) {
+                val tile=column().apply {
+                    isFocusable=true
+                    gravity=Gravity.CENTER
+                    background=control(Color.TRANSPARENT)
+                    setPadding(dp(6),dp(10),dp(6),dp(10))
+                    val shade=when(viewer.avatar){
+                        "mint"->0xff157668; "rose"->0xffb33e67; "amber"->0xffa35723; "sky"->0xff177592; "blue"->0xff3559aa;else->0xff6844b5
+                    }.toInt()
+                    addView(text(viewer.name.take(1).uppercase(),32,true).apply {
+                        background=android.graphics.drawable.GradientDrawable().apply { cornerRadius=dp(21).toFloat();setColor(shade) }
+                        setTextColor(Color.WHITE);gravity=Gravity.CENTER
+                    },dp(86),dp(86))
+                    addView(text(viewer.name,15,true).apply{maxLines=2;gravity=Gravity.CENTER})
+                    addView(text(if(viewer.protected)"PIN required" else " ",12))
+                    setOnClickListener {
+                        if(!viewer.protected)model.selectViewer(state,viewer,"")
+                        else {
+                            val pin=input(R.string.password,InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,6).apply { hint="PIN" }
+                            AlertDialog.Builder(context).setTitle(viewer.name).setView(pin).setPositiveButton("Unlock"){_,_->
+                                model.selectViewer(state,viewer,pin.text.toString())
+                            }.setNegativeButton("Cancel",null).present()
+                        }
                     }
                 }
-        }
+                addView(tile,dp(if(wide)144 else 126),WRAP)
+            }
+        })
+        if(state.offline)body.addView(button("Add profile"){profileForm(design)})
+        body.addView(button(if(state.offline)"Exit Offline mode" else "Sign out"){model.leaveProfiles()})
+        scroll(body)
+    }
 
     private fun confirmClearHistory() {
         AlertDialog.Builder(context).setMessage(R.string.clear_history_prompt)

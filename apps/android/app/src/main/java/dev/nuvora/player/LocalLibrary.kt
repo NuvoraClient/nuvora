@@ -24,8 +24,11 @@ internal fun libraryKey() = keystoreKey("nuvora.library.v1")
 // Each worker has its own helper. WAL keeps reads available during a background replacement.
 internal class LocalLibrary(
     private val context: Context,
+    val localScope:String="local",
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, "standalone.db", null, 20), LibrarySource {
+) : SQLiteOpenHelper(context, if(localScope=="local")"standalone.db" else "standalone-$localScope.db", null, 20), LibrarySource {
+    constructor(context:Context,wrappingKey:()->SecretKey):this(context,"local",wrappingKey)
+    private val viewer by lazy { LocalProfiles(context).list().find { it.id==localScope } }
     init { setWriteAheadLoggingEnabled(true) }
     override val origin: String? = null
 
@@ -269,7 +272,7 @@ internal class LocalLibrary(
 
     override fun me() = readableDatabase.rawQuery("SELECT theme FROM settings", null).use {
         check(it.moveToFirst())
-        Member(context.getString(R.string.local_device), it.getString(0), false, true)
+        Member(context.getString(R.string.local_device), it.getString(0), false, true,profileName=viewer?.name,localScope=localScope)
     }
 
     override fun setTheme(theme: String?, device: Boolean): Member {

@@ -186,6 +186,8 @@ async function test(port: number, issueCode: () => Promise<string>) {
         );
         console.log(output);
         assert.match(output, /INSTRUMENTATION_CODE: -1/);
+        if (phase === "connected-sync")
+          await db.query("DELETE FROM profiles WHERE name='TV guest'");
         if (phase.endsWith("-radio")) {
           assert.ok(denied > 0);
           assert.ok(radioRequests >= (focusedAccount ? 2 : 1));
@@ -946,6 +948,16 @@ try {
         snapshot.records.find((row: { name: string }) => row.name === "hero")?.value,
         false,
       );
+      const profile = (
+        await post("admin/profiles", { name: "TV guest", pin: "1492" }, admin)
+      ).json();
+      const access = await app.inject({
+        method: "PUT",
+        url: "/api/admin/profiles/" + profile.id + "/access",
+        headers: { cookie: admin, "x-nuvora": "1" },
+        payload: { account: user.id, revision: 1, watch: true, settings: false, sources: false },
+      });
+      assert.equal(access.statusCode, 200);
       await post(
         "sync/push",
         {

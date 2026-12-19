@@ -18,6 +18,7 @@ internal data class AddonBrowser(
     val page: AddonPage? = null, val item: AddonItem? = null, val video: AddonVideo? = null,
     val streams: List<AddonLink> = emptyList(), val captions: List<AddonLink> = emptyList(),
     val caption: AddonLink? = null, val progress: Long = 0,
+    val service:Pair<Int,Int>?=null,
     val focus: Int = 0, val notice: Int? = null, val issues: List<String> = emptyList()
 ) {
     val active get() = rows.filter { it.enabled && policy.permits(it.addon.origin) }.map { it.addon }

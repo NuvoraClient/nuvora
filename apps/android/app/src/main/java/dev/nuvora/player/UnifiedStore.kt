@@ -263,7 +263,7 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
         // Continue Watching drops finished titles and keeps only one episode per show.
         // Keep a compact fraction per playable ID so completed cards still show a full bar.
         fun progress(item: ContinueItem, watched: Boolean = false, remote:Boolean=false,episodeOnly:Boolean=false) = db.transaction {
-            if(!remote && scope!="local") {
+            if(!remote && !scope.offlineScope()) {
                 val value=JSONObject(String(item.encode())).put("watched",watched)
                 for(field in listOf("poster","art","description","image"))value.remove(field)
                 value.put("title",item.play.film.title.take(512))
@@ -330,7 +330,7 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
         }
 
         fun savedEpisodes():JSONArray {
-            require(scope=="local")
+            require(scope.offlineScope())
             return db.rawQuery("SELECT work,episode,data FROM episode_progress WHERE scope=?",arrayOf(scope)).use { rows ->
                 val result=JSONArray()
                 while(rows.moveToNext()) {
@@ -342,7 +342,7 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
         }
 
         fun loadEpisodes(items:JSONArray) {
-            require(scope=="local")
+            require(scope.offlineScope())
             for(row in items.objectsList()) {
                 val work=row.getString("work")
                 val id=row.getString("id")

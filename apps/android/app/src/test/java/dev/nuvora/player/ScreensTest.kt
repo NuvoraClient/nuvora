@@ -577,9 +577,12 @@ class ScreensTest {
             main.idle()
             capture(available, if (tv) "empty-tv" else "empty-phone")
             assertTrue(available.button("Series").isEnabled)
-            available.button("Settings").performClick()
-            assertTrue(ShadowAlertDialog.getLatestAlertDialog().isShowing)
-            screens.dismissDialog()
+            val settings=screens.home(empty.copy(settingsPage=""),Design(activity)) as ViewGroup
+            activity.setContentView(settings)
+            main.idle()
+            assertTrue(settings.descendants.any { it.contentDescription=="Profiles" })
+            assertTrue(settings.descendants.any { it.contentDescription=="Playback" })
+            capture(settings,if(tv)"settings-tv" else "settings-phone")
         }
     }
 
@@ -1728,8 +1731,9 @@ class ScreensTest {
                 main.idle()
             }
             fun open() {
-                root.button("Settings").performClick()
-                choose("Playback defaults")
+                val page=screens.home(home.copy(settingsPage="Playback"),Design(activity)) as ViewGroup
+                activity.setContentView(page)
+                page.button("Playback defaults").performClick()
             }
             open()
             val audio = panel().button("Audio · Automatic")

@@ -13,14 +13,24 @@ internal val navTabs=linkedMapOf("home" to "Home","movies" to "Movies","series" 
 
 internal fun TrackDefaults.portable()=mapOf("audio" to audio,"subtitles" to subtitles,
     "size" to appearance.size.name,"style" to appearance.style.name,"rewind" to rewindSeconds,
-    "forward" to forwardSeconds,"autoplay" to autoplay,"buffer" to buffer.name)
+    "forward" to forwardSeconds,"autoplay" to autoplay,"buffer" to buffer.name,
+    "audioDelay" to video.audioMs,"subtitleDelay" to video.subtitleMs,"ratio" to video.ratio.name,
+    "crop" to video.crop,"zoom" to video.zoom,"matchDisplay" to output.match.name,
+    "decoder" to output.decoder.name,"passthrough" to output.passthrough)
 
 internal fun TrackDefaults.overlay(read:(String)->Any?)=copy(
     audio=read("audio") as? String ?: audio, subtitles=read("subtitles") as? String ?: subtitles,
     appearance=SubtitleAppearance(SubtitleSize.entries.find { it.name==read("size") } ?: appearance.size,
         SubtitleStyle.entries.find { it.name==read("style") } ?: appearance.style),
     rewindSeconds=read("rewind") as? Int ?: rewindSeconds, forwardSeconds=read("forward") as? Int ?: forwardSeconds,
-    autoplay=read("autoplay") as? Int ?: autoplay, buffer=LiveBuffer.entries.find { it.name==read("buffer") } ?: buffer)
+    autoplay=read("autoplay") as? Int ?: autoplay, buffer=LiveBuffer.entries.find { it.name==read("buffer") } ?: buffer,
+    video=video.copy(audioMs=(read("audioDelay") as? Int)?.takeIf { it in VideoSettings.audioRange } ?: video.audioMs,
+        subtitleMs=(read("subtitleDelay") as? Int)?.takeIf {it in VideoSettings.subtitleRange} ?: video.subtitleMs,
+        ratio=VideoRatio.entries.find { it.name==read("ratio") } ?: video.ratio,crop=read("crop") as? Boolean ?: video.crop,
+        zoom=(read("zoom") as? Int)?.takeIf {it in VideoSettings.zoomRange} ?: video.zoom),
+    output=output.copy(match=DisplayMatch.entries.find {it.name==read("matchDisplay")} ?: output.match,
+        decoder=Decoder.entries.find {it.name==read("decoder")} ?: output.decoder,
+        passthrough=read("passthrough") as? Boolean ?: output.passthrough))
 
 internal class LayoutSettings(context:Context) {
     private val prefs=context.getSharedPreferences("layout",Context.MODE_PRIVATE)

@@ -24,10 +24,10 @@ internal fun mappable(screen:String,code:Int):Boolean {
 private fun keyName(code:Int)=KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_").replace('_',' ')
 internal fun CustomizationEditor.remoteEditor() {
     val scope=model.uiScope
-    val keys=model.custom.device(scope).optJSONObject("remote") ?: JSONObject()
+    val keys=model.style.optJSONObject("remote") ?: JSONObject()
     val pages=remoteActions.keys.toList()
     fun save(){
-        if(scope==model.uiScope)model.custom.saveDevice(scope,model.custom.device(scope).put("remote",keys))
+        if(scope==model.uiScope)model.setProfileOption("remote",keys)
     }
     fun screen(name:String){
         val bindings=keys.optJSONObject(name) ?: JSONObject()
@@ -77,9 +77,7 @@ internal fun CustomizationEditor.remoteEditor() {
     }
     menu("Remote · Hold Back for 5 seconds to reset",pages+"Reset all mappings"){i->
         if(i<pages.size)screen(pages[i]) else {
-            val device=model.custom.device(scope)
-            device.remove("remote")
-            model.custom.saveDevice(scope,device)
+            model.setProfileOption("remote",null)
             toast("Default controls restored")
         }
     }
@@ -106,7 +104,7 @@ internal class RemoteControl(private val root:View,private val model:LibraryMode
         if(event.action!=KeyEvent.ACTION_DOWN || event.repeatCount!=0)return false
         cancel()
         val scope=model.uiScope
-        val maps=model.custom.device(scope).optJSONObject("remote") ?: return false
+        val maps=model.style.optJSONObject("remote") ?: return false
         val current=model.screen.value
         val key=event.keyCode
         if(key==KeyEvent.KEYCODE_BACK) {
@@ -118,6 +116,7 @@ internal class RemoteControl(private val root:View,private val model:LibraryMode
                 val prefs=model.custom.device(scope)
                 prefs.remove("remote")
                 model.custom.saveDevice(scope,prefs)
+                model.setProfileOption("remote",null)
                 android.widget.Toast.makeText(root.context,"Default controls restored",android.widget.Toast.LENGTH_SHORT).show()
             }
         } else {

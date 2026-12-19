@@ -38,6 +38,7 @@ fun playbackUrl(value: String): String = try {
 
 // Avoid generated toString methods for secrets and playable URLs.
 class Session(address: String, val token: String, val refresh: String? = null) {
+    @Volatile internal var selected=0
     val origin = serverOrigin(address)
     init {
         val format = Regex("[a-f0-9]{64}")
@@ -50,8 +51,11 @@ data class Member(
     val defaultTheme: String? = null, val preferredTheme: String? = theme,
     val groupTheme: String? = null, val deviceTheme: String? = null,
     val supportsDeviceTheme: Boolean = false, val deviceLimit: Int? = null,
-    val playbackLimit: Int? = null, val accountId: Int = 0, val canRecord: Boolean = false
-)
+    val playbackLimit: Int? = null, val accountId: Int = 0, val canRecord: Boolean = false,
+    val profileId:Int=0,val profileName:String?=null,val canEdit:Boolean=true,val localScope:String="local"
+) {
+    val storageId get()=if(profileId>0)"profile-$profileId" else if(localScope!="local")localScope else name
+}
 data class Device(
     val id: Int, val description: String, val current: Boolean, val started: String,
     val activePlaybacks: Int, val lastPlaybackId: Int?, val name: String? = null, val signOutReview: String? = null
@@ -93,6 +97,7 @@ class Stream(val url: String, val position: Position, val playbackId: Int? = nul
         liveHandle = json.optString("liveHandle").takeIf { it.isNotBlank() }
         return this
     }
+    internal var managed:String?=null
     internal var folder: FolderPlayback? = null
     internal var cloud: CloudSelection? = null
     internal var addon: AddonLink? = null
@@ -108,7 +113,7 @@ internal fun JSONObject.member() = Member(
     if (isNull("groupTheme")) null else getString("groupTheme"),
     if (isNull("deviceTheme")) null else getString("deviceTheme"),
     has("deviceTheme"), if (isNull("deviceLimit")) null else getInt("deviceLimit"),
-    if (isNull("playbackLimit")) null else getInt("playbackLimit"), optInt("id"), optBoolean("canRecord")
+    if (isNull("playbackLimit")) null else getInt("playbackLimit"), optInt("id"), optBoolean("canRecord"),optInt("profileId"),if(isNull("profileName"))null else getString("profileName"),optBoolean("canEdit",true)
 )
 
 private class Response(val body: String, private val cookies: List<String>) {
@@ -149,6 +154,7 @@ private fun request(
             }
             if (session != null) {
                 require(session.origin == origin)
+                if(session.selected>0)setRequestProperty("X-Nuvora-Profile",session.selected.toString())
                 val renewal = if (session.refresh != null && path in listOf("refresh", "logout"))
                     "; nuvora_refresh=${session.refresh}" else ""
                 setRequestProperty("Cookie", "nuvora=${session.token}$renewal")
@@ -298,6 +304,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         if (session !== previous) return
         val next = request(previous.origin, "refresh", "POST", null, previous)
             .session(previous.origin, rotating = true)
+        next.selected=previous.selected
         try {
             persist(next)
         } catch (_: Exception) {
@@ -381,11 +388,66 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         private set
 
     internal var profile:JSONObject?=null
+    internal fun directService(id:Int)=call("connections/$id/direct","POST")
+    internal fun reserveDirect(service:Pair<Int,Int>)=call("connections/"+service.first+"/direct-playback","POST",
+        JSONObject().put("revision",service.second)).getInt("playbackId")
+    internal fun managedStreams(id:Int, type:String,video:String)=
+        call("connections/$id/streams","POST",JSONObject().put("type",type).put("video",video))
+            .getJSONArray("items").objectsList()
+
+    internal fun managedPlayback(selection:String,position:Position):Stream {
+        val data=call("connections/playback","POST",JSONObject().put("selection",selection))
+        val slot=data.getInt("playbackId")
+        return try {
+            Stream(playbackUrl(data.getString("url")),position,slot).also { it.managed=selection }
+        } catch(e:Exception) {
+            runCatching { releasePlayback(slot) }
+            throw e
+        }
+    }
+
+    internal fun enrich(film:Film):Film {
+        if(!film.id.matches(Regex("tt[0-9]{7,10}")))return film
+        val data=call("metadata/"+film.id).optJSONObject(film.type) ?: return film
+        fun image(field:String,previous:String):String {
+            if(data.isNull(field))return previous
+            return Cinemeta.art("https://image.tmdb.org/t/p/w780"+data.getString(field)).ifBlank { previous }
+        }
+        return film.copy(tmdb=data.getInt("id"),poster=image("poster_path",film.poster),
+            background=image("backdrop_path",film.background),
+            description=if(data.isNull("overview"))film.description else data.getString("overview").ifBlank { film.description })
+    }
+
+    internal fun services()=call("connections").getJSONArray("items").objectsList()
+    internal fun service(id:Int?,operation:String,body:JSONObject?=null) {
+        val path=if(id==null)"connections" else "connections/$id"
+        when(operation) {
+            "remove" -> call("$path?revision="+requireNotNull(body).getInt("revision"),"DELETE")
+            "test" -> call("$path/test","POST")
+            "enabled" -> call("$path/enabled","PUT",body)
+            "save" -> call(path,if(id==null)"POST" else "PUT",body)
+            else -> error("Unknown operation")
+        }
+    }
+    internal fun viewers():List<Viewer> {
+        val array=exchange("profiles").let { org.json.JSONArray(it.body) }
+        return List(array.length()) { i->array.getJSONObject(i).let { Viewer(it.getInt("id").toString(),it.getString("name"),it.getString("avatar"),it.getBoolean("protected")) } }
+    }
+    internal fun lockViewer(){
+        call("profiles/lock","POST")
+        profile=null;session.selected=0;accountScope=null;recordingScope=null;playlistMember=null;shelves=null
+    }
+    internal fun unlockViewer(id:String,pin:String){
+        call("profiles/$id/unlock","POST",JSONObject().apply { if(pin.isNotEmpty())put("pin",pin) })
+        session.selected=id.toInt()
+    }
     override fun me(): Member = bind(call("me"))
     internal fun bind(data:JSONObject):Member = data.also { profile=it; guideArtwork = it.optBoolean("guideArtwork"); supportsSync=it.optInt("syncVersion")>=1 }.member().also {
-        playlistMember = it.name
-        recordingScope = recordingScope(origin, it)
-        if (accountScope == null) accountScope = libraryScope(origin, it)
+        session.selected=it.profileId
+        val selected=!data.has("profileId") || it.profileId>0
+        playlistMember = it.storageId.takeIf { selected }
+        recordingScope = if(selected)recordingScope(origin, it) else null
+        accountScope = if(selected)libraryScope(origin, it) else null
     }
     @Synchronized fun logout() { request(session.origin, "logout", "POST", null, session) }
     override fun setTheme(theme: String?, device: Boolean) = call(
@@ -782,6 +844,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             .put("start", show.start).put("stop", show.stop).put("title", show.title))
         val playbackId = json.getInt("playbackId")
         try {
+            if(json.has("url")) return Stream(playbackUrl(json.getString("url")),Position(0.0,0),playbackId)
             return request.timeshift(json.getString("liveUrl"), json.getString("zone"), playbackId)
         } catch (e: Exception) {
             runCatching { releasePlayback(playbackId) }

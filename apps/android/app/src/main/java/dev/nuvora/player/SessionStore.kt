@@ -71,7 +71,9 @@ class SessionStore private constructor(context: Context, private val key: () -> 
     internal fun cached(api:Connect)=synchronized(Companion) {
         if(active.get()!==api || !cache.baseFile.exists())return@synchronized null
         val data=org.json.JSONObject(String(Envelope.decrypt(key(),cache.readFully(),api.session.token.toByteArray())))
-        Screen.Home(api.bind(data.getJSONObject("member")),api.decodeHome(data.getJSONObject("home")),api.origin)
+        val member=data.getJSONObject("member")
+        if(member.has("profileId") && (api.session.selected==0 || api.session.selected!=member.optInt("profileId")))return@synchronized null
+        Screen.Home(api.bind(member),api.decodeHome(data.getJSONObject("home")),api.origin)
     }
     // A worker and the activity must share a single rotating token chain. The lock
     // protects only local state and disk writes, never an HTTP request.

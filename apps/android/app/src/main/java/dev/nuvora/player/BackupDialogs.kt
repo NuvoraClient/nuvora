@@ -17,7 +17,7 @@ import java.util.Date
 internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDialog.Builder)->AlertDialog) {
     val activity=context as? MainActivity ?: return
     if(!model.standalone)return
-    val backups=OfflineBackups(activity)
+    val backups=OfflineBackups(activity,model.uiScope)
     fun message(text:String) {
         present(AlertDialog.Builder(activity).setTitle("Offline backups").setMessage(text).setPositiveButton("Close",null))
     }

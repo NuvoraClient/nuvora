@@ -110,7 +110,7 @@ internal class RefreshStore(private val context: Context, private val secret: ()
     }
 
     fun signOut() = synchronized(Companion) {
-        prefs.edit { prefs.all.keys.filterNot { it.startsWith("local:") }.forEach { remove(it) } }
+        prefs.edit { prefs.all.keys.filterNot { it.substringBefore(":").offlineScope() }.forEach { remove(it) } }
         version++
         runCatching { schedule() }
         Unit

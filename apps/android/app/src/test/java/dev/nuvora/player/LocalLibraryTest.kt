@@ -127,6 +127,24 @@ internal fun legacyPlaylists(db: SQLiteDatabase) {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class LocalLibraryTest {
+    @Test fun offlineProfilesKeepPinsAndLibrariesSeparateAcrossRestarts() {
+        val profiles = LocalProfiles(app)
+        profiles.save(null, "Den", "0432")
+        val viewer = LocalProfiles(app).list().single { it.name == "Den" }
+        assertTrue(viewer.protected)
+        assertFalse(profiles.unlock(viewer.id, "4320"))
+        assertTrue(profiles.unlock(viewer.id, "0432"))
+        LocalLibrary(app, viewer.id) { secret }.use {
+            it.importPlaylist(one.byteInputStream(), {}, {})
+        }
+        library().use { assertTrue(it.playlists().isEmpty()) }
+        LocalLibrary(app, viewer.id) { secret }.use { assertEquals(1, it.playlists().size) }
+        profiles.save(viewer.id, "Den renamed", null)
+        assertFalse(profiles.unlock(viewer.id, ""))
+        profiles.save(viewer.id, "Den renamed", "")
+        assertTrue(LocalProfiles(app).unlock(viewer.id, ""))
+    }
+
     @Test fun wholePlaylistSelectsGroupsAndCachesShowsSeparately() {
         library().use { db ->
             fun load(groups: List<String>) {
@@ -1105,10 +1123,9 @@ class LocalLibraryTest {
             click("Offline mode")
             await<Screen.Home>(model)
             click("Settings")
-            val menu=ShadowAlertDialog.getLatestAlertDialog().listView
-            assertFalse((0 until menu.count).any { menu.adapter.getItem(it) in listOf("Import M3U","Collections","Radio") })
-            val index=(0 until menu.count).single { menu.adapter.getItem(it)=="Playlists" }
-            menu.performItemClick(menu.getChildAt(index),index,index.toLong())
+            assertFalse(root.descendants.filterIsInstance<Button>().any { it.text in listOf("Import M3U","Collections","Radio") })
+            root.descendants.single { it.contentDescription=="Live TV" }.performClick()
+            click("Playlists")
             await<Screen.Playlists>(model)
             click("Import M3U")
             respond(DialogInterface.BUTTON_POSITIVE)
@@ -1143,11 +1160,11 @@ class LocalLibraryTest {
             model.home()
             assertTrue(await<Screen.Home>(model).shelves.history.single().favorite)
             fun clear(button: Int) {
-                click("Settings")
-                val list = ShadowAlertDialog.getLatestAlertDialog().listView
-                val index = (0 until list.count).single { list.adapter.getItem(it) == "Clear history" }
-                list.performItemClick(list.getChildAt(index), index, index.toLong())
-                idle()
+                if((model.screen.value as Screen.Home).settingsPage==null){
+                    click("Settings")
+                    root.descendants.single { it.contentDescription=="System" }.performClick()
+                }
+                click("Clear history")
                 respond(button)
             }
             clear(DialogInterface.BUTTON_NEGATIVE)

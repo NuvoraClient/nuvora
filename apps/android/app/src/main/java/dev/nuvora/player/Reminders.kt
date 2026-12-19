@@ -98,7 +98,7 @@ internal object Reminders {
 
     @Synchronized fun signOut(context: Context) {
         prefs(context).edit {
-            for (entry in read(context)) if (entry.scope != "local") {
+            for (entry in read(context)) if (!entry.scope.offlineScope()) {
                 remove(entry.id)
                 manager(context).cancel(entry.id, 0)
             }

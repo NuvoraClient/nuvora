@@ -137,7 +137,7 @@ internal fun homeView(
     }
     val search = nav(R.string.search,R.drawable.ic_search) { pane.go("Search") }
     val settings = nav(R.string.settings,R.drawable.ic_settings,go=account).apply {
-        contentDescription=context.getString(R.string.account_menu,state.member.name)
+        contentDescription=context.getString(R.string.account_menu,state.member.profileName ?: state.member.name)
     }
     if (side) {
         rail.stack(brand(),0)

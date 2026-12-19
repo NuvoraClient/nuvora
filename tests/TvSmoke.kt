@@ -158,9 +158,7 @@ class TvSmoke : Instrumentation() {
                 }?.requestFocus() == true
             }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("open account menu") { !activity.hasWindowFocus() }
-            repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            chooseSetting("Recordings",R.string.recordings)
             fun focusedButton() = android.view.inspector.WindowInspector.getGlobalWindowViews()
                 .firstOrNull { it.hasWindowFocus() }?.findFocus() as? Button
             await("saved recording takes focus") {
@@ -206,6 +204,28 @@ class TvSmoke : Instrumentation() {
                 java.net.URL("$origin/fixture/synchronize").openStream().close()
                 await("Remote update applied") { model.trackDefaults().rewindSeconds==60 && model.style.optString("side")=="Right" }
                 results.appendLine("Remote update ms "+(SystemClock.elapsedRealtime()-before))
+                ui { model.switchProfiles() }
+                await("Connected picker lists both grants") { (model.screen.value as? Screen.Profiles)?.viewers?.size==2 }
+                fun unlock(pin:String)=ui{
+                    val page=model.screen.value as Screen.Profiles
+                    model.selectViewer(page,page.viewers.single { it.name=="TV guest" },pin)
+                }
+                unlock("1234")
+                await("Server rejects incorrect PIN") { (model.screen.value as? Screen.Profiles)?.error!=null }
+                unlock("1492")
+                await("Connected watch-only profile") {
+                    (model.screen.value as? Screen.Home)?.member?.let { it.profileName=="TV guest" && !it.canEdit && !it.canImport }==true
+                }
+                check(model.recordingScope()!=recordingScope(home.origin,home.member))
+                check(model.trackDefaults().rewindSeconds!=60)
+                check(!model.style.has("side"))
+                ui { model.switchProfiles() }
+                await("Switch back to first profile") { model.screen.value is Screen.Profiles }
+                ui {
+                    val page=model.screen.value as Screen.Profiles
+                    model.selectViewer(page,page.viewers.single { !it.protected },"")
+                }
+                await("Original profile settings restored") { model.screen.value is Screen.Home && model.trackDefaults().rewindSeconds==60 && model.style.optString("side")=="Right" }
                 ui { model.disconnect() }
             } else {
                 await("Default Home shelf") {
@@ -258,7 +278,27 @@ class TvSmoke : Instrumentation() {
                 }
                 check(model.trackDefaults().rewindSeconds==5)
                 results.appendLine("Encrypted local settings restored")
+                ui { model.settings("") }
+                await("Settings tiles") { root.descendants.any { it.contentDescription=="Profiles" } }
+                ui { root.descendants.first { it.contentDescription=="Profiles" }.performClick() }
+                await("Switch profile option") { root.descendants.filterIsInstance<Button>().any {it.text=="Switch profile"} }
+                ui { model.switchProfiles() }
+                await("Offline picker") { model.screen.value is Screen.Profiles }
+                ui { model.saveLocalProfile("Test profile","2491",false) }
+                await("Added PIN profile") { (model.screen.value as? Screen.Profiles)?.viewers?.size==2 }
+                fun select(pin:String) = ui {
+                    val page=model.screen.value as Screen.Profiles
+                    model.selectViewer(page,page.viewers.single { it.protected },pin)
+                }
+                select("1234")
+                await("Incorrect PIN stays in picker") { (model.screen.value as? Screen.Profiles)?.error!=null }
+                select("2491")
+                await("Independent empty profile") { (model.screen.value as? Screen.Home)?.member?.profileName=="Test profile" }
+                check(!model.style.has("accent"))
+                check((model.screen.value as Screen.Home).shelves.favorites.isEmpty())
+                results.appendLine("Settings, PIN and isolated profile verified")
                 ui { model.exitLocal() }
+                targetContext.getSharedPreferences("offline-profiles",0).edit().clear().apply()
             }
             await("Left test account") { model.screen.value is Screen.Welcome }
             return
@@ -757,6 +797,16 @@ class TvSmoke : Instrumentation() {
 
     private val seekDefaults = TrackDefaults(rewindSeconds = 10, forwardSeconds = 30)
 
+    private fun chooseSetting(category:String, label:Int) {
+        await("Focus $category tile") { root.descendants.firstOrNull { it.contentDescription==category }?.requestFocus()==true }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Focus setting") {
+            root.descendants.filterIsInstance<Button>().firstOrNull { it.text==activity.getString(label) }?.requestFocus()==true
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Open settings dialog") { !activity.hasWindowFocus() }
+    }
+
     private fun editDefaults(reset: Boolean, forced: Boolean = false, seek: Boolean = false) {
         val home = model.screen.value as Screen.Home
         ui {
@@ -765,9 +815,7 @@ class TvSmoke : Instrumentation() {
             }.requestFocus()
         }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("account menu") { !activity.hasWindowFocus() }
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        chooseSetting("Playback",R.string.track_defaults)
         fun press(label: Int) {
             val text = activity.getString(label)
             step = text
@@ -809,6 +857,7 @@ class TvSmoke : Instrumentation() {
             else -> styledTracks
         }
         await("saved playback defaults") { activity.hasWindowFocus() && model.trackDefaults() == expected }
+        while((model.screen.value as? Screen.Home)?.settingsPage!=null)ui { model.settingsBack() }
     }
 
     // Draw only the app's subtitle layer. This checks rendered text independently
