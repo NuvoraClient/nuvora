@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added Android loading placeholders, search after typing, group filters, sidebar focus restoration and horizontal season and episode rows. Season 0 is hidden from the public catalog.
+- Watch now shows individual source checks and playable matches immediately, with a 15-second deadline. Update Nuvora Server for connected group and version filters.
+- Optimized standalone playlist import and episode updates. Discovered guides load in the background and retain retry schedules after an initial network error.
+- Added a live playback card, D-pad and swipe channel switching and Back to hide playback controls.
+
 - Fixed Home posters and backdrops on Android. Browsing opens the metadata catalog and lists load more on scroll. Removed the library tab, library filter and login link player. Added a gear icon and renamed standalone access to Offline mode.
 - Live TV and group settings follow playlist order. Connected mode needs Nuvora Server migration 31. Offline mode upgrades to SQLite 19. Refresh existing playlists once to capture provider order.
 

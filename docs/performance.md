@@ -109,3 +109,7 @@ With `NUVORA_LOCAL_BENCH=1`, run `./gradlew :app:testDebugUnitTest --rerun --tes
 The same 100,000-version test now builds the discovery indexes and checks search, the Movies view and recommendations. On the host with Robolectric API 34, one run took 7,976 ms to index, 6.08 ms for the first unified page, 3.16 ms for a selective word search and 5.43 ms for the first Movies page. Saving a title and reading suggestions together took 7.53 ms. The earlier indexing measurement above predates the additional word and series indexes.
 
 An initial recommendation query repeatedly scored the whole catalog. The run was stopped after more than a minute. The replacement bounds candidates per saved signal and uses indexed lookups. This workload used a single year and two copies per title. Broad searches, large show lists, many saved titles and real flash storage still need device measurements.
+
+## Android named playlist import
+
+With `NUVORA_LOCAL_BENCH=1`, run `./gradlew :app:testDebugUnitTest --tests '*LocalLibraryTest.namedImportPublishesUniqueChannelsWithoutRebuildingUnrelatedGroups'` from `apps/android`. The development host took 5,458 ms to publish 100,000 unique synthetic live streams in 100 groups using Robolectric. The measurement includes generation, parsing, encryption and SQLite publication. It excludes network transfers, guide data, artwork, overlap with existing sources and physical TV storage costs.

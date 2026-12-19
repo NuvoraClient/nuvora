@@ -22,9 +22,9 @@ Choose **Offline mode** while signed out. Your settings and sources stay on this
 
 ### Discover on Android
 
-**Home**, **Movies**, **Series** and **Search** use [Cinemeta](docs/providers.md#android-discovery) by default. TV focus updates the Home backdrop. On a phone, tap a poster to open its details. Browse by genre or year and sort each batch. Scroll or move focus toward the end to load more. **+ List** saves a title on this device.
+**Home**, **Movies**, **Series** and **Search** use [Cinemeta](docs/providers.md#android-discovery) by default. TV focus updates the Home backdrop. On a phone, tap a poster to open its details. Browse by genre or year and sort each batch. Scroll or move focus toward the end to load more. Search updates shortly after you stop typing. On TV, press Left at the edge of a row to return to the current sidebar tab. Open a series to browse horizontal season and episode rows. The catalog skips season 0. **+ List** saves a title on this device.
 
-Select **Watch** or an episode to check indexed versions, enabled streaming addons and linked cloud libraries. Choose a result to start playback. A partial lookup offers **Retry**. If no version matches, check the year or provider ID in **Settings → Playback sources**. Catalog listings and artwork do not grant playback rights.
+Select **Watch** or an episode to check indexed versions, enabled streaming addons and linked cloud libraries. The source picker shows progress by source. You can play a match while the other checks continue. After 15 seconds, any outstanding checks show a timeout and **Retry**. Update Nuvora Server for connected playlist lookups and filtered guide groups. If no version matches, check the year or provider ID in **Settings → Playback sources**. Catalog listings and artwork do not grant playback rights.
 
 **Settings → Collections** opens your collections, watchlist, recommendations and optional TMDB charts. Use **Settings → Playback sources → Refresh** before searching newly added sources manually. For unmatched playlist entries, open the saved playlist in **Settings → Playlists** and choose **Browse titles**.
 
@@ -149,9 +149,9 @@ Only the importing device can resolve these channels. In connected mode update N
 
 ### Add a TV guide
 
-New named M3U imports check the first HTTPS guide link in the `url-tvg` or `x-tvg-url` header. Whole Xtream imports with channels try the provider’s XMLTV endpoint. A successful automatic guide import schedules updates every 12 hours. No public guide service is queried. To override the feed, open **Settings → Playlists**, select a playlist with live channels and choose **Import TV guide**. Choose a UTF-8 XMLTV file (plain or gzip) or enter a direct HTTPS link. Connected libraries require server migration 14 and import permission.
+Named M3U imports check the first usable HTTPS guide link in the `url-tvg`, `x-tvg-url` or `tvg-url` header. Xtream imports with channels try the provider’s XMLTV endpoint. Nuvora saves the playlist first and loads the guide in the background. Discovered feeds refresh every 12 hours and network errors retry after an hour. Opening Live TV in Offline mode can recover a missing guide from a linked playlist. No public guide service is queried. To override the feed, open **Settings → Playlists**, select a playlist with live channels and choose **Import TV guide**. Choose a UTF-8 XMLTV file (plain or gzip) or enter a direct HTTPS link. Connected libraries require server migration 14 and import permission.
 
-Open **Browse titles → Live TV** to see what’s on now and next. Select a channel for programme times and descriptions. By default, the XMLTV `channel` must match the playlist’s channel ID or a manual assignment exactly. Without a match, the existing schedule stays intact.
+Open **Browse titles → Live TV** to see what’s on now and next. Select a channel for programme times and descriptions. By default, the XMLTV `channel` must match the playlist’s channel ID or a manual assignment exactly. For automatically discovered feeds, Offline mode can also match differences in ID capitalization and unique XMLTV display names. If no listings match, the existing schedule stays intact. Event channels can lack listings.
 
 ### Correct a channel or programme time
 
@@ -163,7 +163,7 @@ When the correct ID is missing, import again with **Keep unmatched IDs** enabled
 
 ### Browse and search the schedule
 
-Choose **Live TV** to open the guide. Open **All groups** to switch playlists or groups in the sidebar. Press Right or Back to dismiss it. OK or a tap on a current programme tunes fullscreen. Use Info or a long press for channel settings, logo corrections and recording actions. Earlier and later programmes open their details. Back from playback restores your selection.
+Choose **Live TV** to open the guide. Open **All groups** to switch playlists or groups in the sidebar. Type in **Filter groups** to narrow the results in playlist order. Press Right or Back to dismiss it. OK or a tap on a current programme tunes fullscreen. Use Info or a long press for channel settings, logo corrections and recording actions. Earlier and later programmes open their details. Back from playback restores your selection.
 
 Playback fits the whole picture by default. Use **⋯ → Crop to fill** to fill the screen. Tap or press OK to reveal controls. Live channels show a live indicator and available programme information. Press Left with the controls hidden for the mini guide. Time shift retains seeking. **⋯ → Playback statistics** identifies the stream format separately from display and decoder capabilities.
 
@@ -218,7 +218,7 @@ The player disables unavailable actions on streams that cannot seek. These setti
 
 ### Adjust picture and timing on Android
 
-While watching video, select **⋯** in the top bar to open **Playback options**. On TV, use the D-pad and OK. Changes apply immediately and stay on this device for Offline mode or the current server account. Direct links share the local settings.
+While watching video, select **⋯** in the controls to open **Playback options**. On TV, use the D-pad and OK. Changes apply immediately and stay on this device for Offline mode or the current server account. Direct links share the local settings.
 
 - **Audio delay** adjusts sound relative to the picture by up to one second in 50 ms steps. If sound arrives early, press **+**. If it arrives late, press **−**.
 - **Subtitle delay** adjusts captions relative to the picture by up to five seconds in 100 ms steps. Positive values show captions later. Use **Tracks** to select a track first. Burned-in captions cannot move.
@@ -321,7 +321,7 @@ Keep the device powered and online. Android can delay or interrupt jobs. A chang
 
 ### Switch live channels on Android
 
-While watching live TV, select **CH +** for the next channel in guide order or **CH −** for the preceding one. The matching remote keys also work. **Last** switches between the two most recent channels that started playing. Leaving the player clears this shortcut.
+During fullscreen live playback, press **Up** for the next channel in guide order or **Down** for the previous one. On touchscreens swipe vertically in the same direction. Channel keys still work. Press OK to focus the controls. The live card shows the station, group and available guide information and stays visible while paused. Press **Back** to close the controls, then again to exit playback. **Last** switches between the two most recent channels that started playing. Leaving the player clears this shortcut.
 
 Starting from the guide keeps the playlist, group and Favorites filters. Hidden channels stay out of the rotation. The controls stop at either end. **Back** returns to the guide at the last channel that played and the time you were browsing.
 

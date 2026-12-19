@@ -640,6 +640,14 @@ Live TV and group settings follow first appearance in M3U and provider category 
 
 Passed 73 repository tests, 270 Android JVM tests and five separate HTTPS tests. Fifteen conditional cases were skipped in the regular Android run. Debug build and lint succeeded with five version warnings. Synthetic checks covered nonalphabetical groups across batches, refresh, visibility and catalog scrolling. On an Android 11 SHIELD, verified real Home posters and backdrop, D-pad navigation past 50 series, episode details and Back focus. Installed the final debug APK in place, verified its checksum against the build and checked login and Home again. Physical phone and tablet, authenticated provider feeds and the separate isolated TV automation suite were not exercised in this pass.
 
+## Android browsing, playback and guide recovery
+
+Android shows loading placeholders, searches after a pause in typing, filters playlist groups and restores sidebar focus. Series uses horizontal season and episode rows and skips season zero. Watch shows each source's progress and playable matches as they arrive, with a 15-second limit and retry. Connected group filtering and narrower playback lookups require the updated Nuvora Server. No production server was deployed.
+
+Offline mode imports new playlists with fewer database operations and recovers missing linked guides in the background. The [named playlist benchmark](docs/performance.md#android-named-playlist-import) imported 100,000 synthetic channels in 5.46 seconds on the host, excluding downloads and guide processing. On an Android 11 SHIELD, confirmed that an existing playlist recovered programme titles, times and descriptions for multiple channels. Some channels still lacked listings. Watch offered a matching playlist source within three seconds without starting playback.
+
+Passed 73 repository tests, 274 Android JVM tests and five separate HTTPS tests. Fifteen conditional cases were skipped in the regular Android run. Debug build and lint succeeded with five version warnings. The isolated SHIELD guide checks passed in Offline and connected modes, including episode navigation, sidebar focus, guide refresh, the paused channel and group card, Back dismissal and D-pad tuning past a hidden channel. Installed the final debug APK in place and verified its checksum. Touch swipes were tested with synthetic input. Physical phones and tablets and authenticated addon and debrid playback remain unverified.
+
 ## Resume here
 
 [Goal 11](docs/goals.md#goal-11--discovery-and-interface) has implementation and fixture coverage with live verification outstanding. [Goal 12 · Synchronization and backups](docs/goals.md#goal-12--synchronization-and-backups) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.

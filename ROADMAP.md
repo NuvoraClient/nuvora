@@ -2,7 +2,7 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
-The Android redesign before Goal 12 spans phases 3–7. Verify catalog artwork before adding sources, focus across scrolling lists, on-demand playback, provider group order, reversible lineup selection and the fullscreen guide in Offline mode and connected accounts. See [verification status](PROGRESS.md#android-catalog-and-live-tv).
+The Android redesign before Goal 12 spans phases 3–7. Verify catalog artwork before adding sources, focus across scrolling lists, bounded playback checks, group filtering in provider order, background XMLTV recovery, reversible lineup selection and remote and touch playback controls in Offline mode and connected accounts. See [verification status](PROGRESS.md#android-catalog-and-live-tv).
 
 | Phase                     | Acceptance gate                                                                                                                                                              |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
