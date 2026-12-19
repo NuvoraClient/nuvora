@@ -3,6 +3,7 @@ package dev.nuvora.player
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.core.view.isNotEmpty
 
@@ -102,28 +103,33 @@ internal fun playerHeader(
 }
 
 
+internal fun Design.streamStatus() = text(context.getString(R.string.loading)).apply {
+    accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+}
+
 internal fun tuningView(design: Design, state: Screen.Tuning, model: LibraryModel, back: () -> Unit) =
     with(design) {
+        // Match the player's loading overlay. Only a failed tune needs focusable actions.
+        if (state.error == null) return@with FrameLayout(context).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            addView(streamStatus(), FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+        }
         val exit = button(context.getString(R.string.back), click = back)
         val retry = button(context.getString(R.string.retry_channel)) { model.play(state.title) }
         val previous = button(context.getString(R.string.previous_channel), true) {
             model.switchChannel(ChannelAction.LAST)
         }
-        val offerLast = state.error != null && model.hasLast(state.title)
-        val focus: View = when {
-            offerLast -> previous
-            state.error != null -> retry
-            else -> exit
-        }
+        val offerLast = model.hasLast(state.title)
+        val focus = if (offerLast) previous else retry
         if (tv) focus.post {
             if (focus.isInTouchMode) focus.requestFocusFromTouch() else focus.requestFocus()
         }
         scroll(column().apply {
             gravity = Gravity.CENTER_VERTICAL
             stack(text(state.title.title, 20, true))
-            stack(text(context.getString(state.error ?: R.string.loading)))
+            stack(text(context.getString(state.error)))
             if (offerLast) stack(previous)
-            if (state.error != null) stack(retry)
+            stack(retry)
             stack(exit)
         })
     }

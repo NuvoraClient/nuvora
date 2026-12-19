@@ -750,6 +750,12 @@ Restored the original live channel shortcuts, control timeout, panel dismissal a
 
 The corrected debug APK built, 310 Android JVM tests passed and 16 conditional tests skipped. Lint reported five warnings and no errors. The focus regression test also checks that the video remains eligible for focus. Installed in place on the SHIELD and verified the APK hash and retained data directories. Physical D-pad behavior still needs a hands-on check.
 
+### Follow-up · Fullscreen live loading
+
+Removed the intermediate channel title and on-screen exit button during live tuning. The fullscreen player and pending tune now share the centered opening message. Remote Back still cancels. Recovery controls appear only on failure. The info card keeps initial focus on Pause.
+
+The Android regression test failed on the old loading controls and passed after the change. Debug assembly and 310 JVM tests passed, with 16 conditional skips. Lint reported five warnings and no errors. Installed on the SHIELD and verified the APK hash and retained app data directories. Live playback with the physical remote was not exercised.
+
 ## Resume here
 
 [Goal 12](docs/goals.md#goal-12--synchronization-and-backups) has implementation and focused verification. [Goal 13 · Customization](docs/goals.md#goal-13--customization) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.

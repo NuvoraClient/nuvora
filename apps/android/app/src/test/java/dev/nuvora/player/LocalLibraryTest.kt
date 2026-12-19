@@ -1576,6 +1576,10 @@ class LocalLibraryTest {
             model.playlists()
             model.openGuide(await<Screen.Playlists>(model).rows.single { it.name == "Matchday" })
             val stations = await<Screen.Timeline>(model).page.items
+            val pending = tuningView(Design(activity), Screen.Tuning(stations.first()), model) {}
+            assertFalse(pending.hasFocusable())
+            assertEquals(listOf(activity.getString(R.string.loading)),
+                pending.descendants.filterIsInstance<android.widget.TextView>().map { it.text.toString() }.toList())
             model.play(stations.first())
             val playing = await<Screen.Playing>(model)
             main.idleFor(80, TimeUnit.MILLISECONDS)

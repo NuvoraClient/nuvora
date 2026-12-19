@@ -471,7 +471,8 @@ class MainActivity : ComponentActivity() {
     private var immersive=false
     private fun render(state: Screen) {
         broadcastTap=null
-        immersive=state is Screen.Playing && state.title?.kind!="radio"
+        val openingChannel = state is Screen.Tuning && state.error == null
+        immersive = openingChannel || (state is Screen.Playing && state.title?.kind != "radio")
         WindowCompat.getInsetsController(window,root).apply {
             systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (immersive) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
@@ -548,7 +549,7 @@ class MainActivity : ComponentActivity() {
             Screen.CheckingCode, is Screen.Issuing, Screen.OpeningPlayback ->
                 design.text(getString(R.string.working)).apply { gravity = Gravity.CENTER }
         }
-        val gutter = if (state is Screen.Playing || state is Screen.Home) 0 else design.dp(if (design.tv) 32 else 16)
+        val gutter = if (openingChannel || state is Screen.Playing || state is Screen.Home) 0 else design.dp(if (design.tv) 32 else 16)
         root.addView(content, FrameLayout.LayoutParams(MATCH, MATCH).apply {
             setMargins(gutter, gutter / 2, gutter, gutter / 2)
         })
@@ -557,9 +558,7 @@ class MainActivity : ComponentActivity() {
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun player(state: Screen.Playing, design: Design): View = with(design) {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val status = text(getString(R.string.loading)).apply {
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
+        val status = streamStatus()
         val video = Playback(design, state, model) { message ->
             status.visibility = if (message == null) View.GONE else View.VISIBLE
             if (message != null) status.setText(message)
