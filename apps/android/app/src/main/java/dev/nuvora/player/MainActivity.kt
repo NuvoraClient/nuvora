@@ -751,16 +751,16 @@ class MainActivity : ComponentActivity() {
         }
         if (isInPictureInPictureMode) pipChrome?.invoke(true)
         val multiviewScope = PlayerScope(model)
+        val backupScope = PlayerScope(model, model.backupSelection(state))
         fun picker(purpose: Int) {
             model.cancelChannelLookup()
-            val pickerScope = if (purpose == R.string.multiview) multiviewScope else PlayerScope(model)
+            val pickerScope = if (purpose == R.string.multiview) multiviewScope else backupScope
             quick = QuickChannels(design, lifecycleScope, purpose, state.title.id, model.backup(state),
                 { after -> model.miniGuidePage(state, after,selection=pickerScope.selection) }) { item ->
                 when (purpose) {
                     R.string.backup_choose -> {
-                        val match = model.miniGuidePage(state, anchor = item.id)?.items?.firstOrNull()
-                        if (match?.id != item.id) false else {
-                            model.setBackup(state, item.id)
+                        val match = model.chooseBackup(state, item.id, pickerScope.selection)
+                        if (match == null) false else {
                             Toast.makeText(context, getString(R.string.backup_saved, match.title), Toast.LENGTH_SHORT).show()
                             true
                         }
@@ -780,7 +780,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }.also {
-                if(purpose==R.string.multiview) it.scopes(pickerScope)
+                it.scopes(pickerScope)
                 it.show()
             }
         }

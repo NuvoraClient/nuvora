@@ -168,8 +168,8 @@ private fun Design.livePicker(anchor:View,model:LibraryModel,position:GuidePosit
     show(position.playlist,null)
 }
 
-internal class PlayerScope(private val model:LibraryModel) {
-    var selection:GuideRequest?=null
+internal class PlayerScope(private val model: LibraryModel, initial: GuideRequest? = null) {
+    var selection: GuideRequest? = initial
         private set
 
     private var caption = "Playlists and groups"

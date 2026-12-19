@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Choose backup stream** can now browse other playlists, groups and favorites. A saved backup can take over from a different playlist if the primary channel fails.
+
 - Android player info cards show the color format beside the codec for movies, episodes and live TV.
 
 - Android playback statistics separate stream type, container, video codec and video format. Dolby Vision and HDR10+ profiles appear when reported. Network speed and HDR capability labels distinguish them from the playing video.

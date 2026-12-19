@@ -809,6 +809,29 @@ class ServerContractTest {
         model.reload()
         assertEquals(numbered, await<Screen.Timeline>(model).position.channel)
         assertEquals(0, slots())
+
+        // Choosing a feed outside the active playlist must not reserve a second slot.
+        val backupFile = "#EXTINF:-1 group-title=\"Sports & news\",Alternate\nhttps://media.invalid/live/spare"
+        api.publish(PlaylistTarget("Alternate feeds"), backupFile.byteInputStream(), {}, {})
+        val spare = api.playlists().single { it.name == "Alternate feeds" }
+        val selection = GuideRequest(0, playlist = spare.id, group = "Sports & news")
+        model.play(rows.first())
+        val primary = started(0)
+        val alternate = kotlinx.coroutines.runBlocking {
+            val channel = requireNotNull(model.miniGuidePage(primary, 0, selection = selection)).items.single()
+            assertNull(model.chooseBackup(primary, channel.id, null))
+            requireNotNull(model.chooseBackup(primary, channel.id, selection))
+        }
+        assertSame(primary, model.screen.value)
+        assertEquals(1, slots())
+        model.liveFailed(primary)
+        val fallback = await<Screen.Playing>(model) { it.title?.id == alternate.id }
+        assertTrue(fallback.backupAttempt)
+        assertEquals(1, slots())
+        model.reload()
+        assertEquals(spare.id, await<Screen.Timeline>(model).position.playlist)
+        assertEquals(0, slots())
+        api.changePlaylist(spare, null, false)
     }
 
     private fun checkChannelOrder(model: LibraryModel, api: Connect) {

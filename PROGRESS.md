@@ -732,6 +732,12 @@ Android debug assembly, 306 JVM tests and 77 repository tests passed. Sixteen co
 
 Live and on-demand cards show the source color format next to the codec, using the same metadata and SDR fallback as statistics. The card omits profile details. Debug assembly and 307 Android JVM tests passed, with 16 conditional skips. Lint reported five version warnings and no errors. This card change has not been installed or tested on physical devices.
 
+## 2026-12-19 · Live backup selection across playlists
+
+Choose backup stream now uses the shared playlist and group browser. The backup picker remembers its own selection independently from Multiview and the mini guide. Saving a backup leaves playback and the guide unchanged. A successful switch follows the saved selection after rechecking visibility and authorization.
+
+Android debug assembly, 309 JVM tests and six HTTPS tests passed. Sixteen conditional tests skipped in the regular run. Lint reported five version warnings and no errors. Robolectric verified the TV picker, check mark and focus restoration in group 74. Offline checks rejected a disabled playlist even when another list shared the feed. A connected account switched across playlists with a one-stream limit. Physical device verification of this change is pending.
+
 ## Resume here
 
 [Goal 12](docs/goals.md#goal-12--synchronization-and-backups) has implementation and focused verification. [Goal 13 · Customization](docs/goals.md#goal-13--customization) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.

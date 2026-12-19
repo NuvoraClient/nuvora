@@ -3016,8 +3016,7 @@ class LibraryModel @JvmOverloads internal constructor(
         // A refresh, group edit or hide may have removed the selected row while browsing.
         val page = miniGuidePage(playing, anchor = id,selection=selection) ?: return false
         val match = page.items.firstOrNull()?.takeIf { it.id == id } ?: return false
-        if(selection!=null) timeline=GuidePosition(playlist=selection.playlist,group=selection.group,
-            favorites=selection.favorites,channel=id,anchor=id)
+        if (selection != null) timeline = selection.atChannel(id)
         play(match)
         return true
     }
@@ -3089,12 +3088,44 @@ class LibraryModel @JvmOverloads internal constructor(
         return backups.getInt(key, 0).takeIf { it > 0 }
     }
 
-    internal fun setBackup(playing: Screen.Playing, id: Int?) {
-        if (state.value !== playing || playing.title?.kind != "live" || playing.title.id == id) return
-        val key = backupKey(playing.title.id) ?: return
+    private fun GuideRequest.atChannel(id: Int) = GuidePosition(playlist = playlist, group = group,
+        favorites = favorites, channel = id, anchor = id)
+
+    // No saved scope means the original guide, including backups from older builds.
+    // Zero is an explicit choice of all playlists, independent of the primary filter.
+    internal fun backupSelection(playing: Screen.Playing): GuideRequest? {
+        val key = backupKey(playing.title?.id ?: return null) ?: return null
+        val playlist = backups.getInt("$key:playlist", -1)
+        if (playlist < 0) return null
+        return GuideRequest(System.currentTimeMillis() / 1000, playlist = playlist.takeIf { it > 0 },
+            group = backups.getString("$key:group", null), favorites = backups.getBoolean("$key:favorites", false))
+    }
+
+    internal suspend fun chooseBackup(playing: Screen.Playing, id: Int, selection: GuideRequest?): Title? {
+        if (playing.title?.id == id) return null
+        val match = readLiveGuide(playing) { api, request ->
+            api.channelInfo(selection?.copy(start = request.start) ?: request, id)
+        } ?: return null
+        if (match.id != id || match.kind != "live") return null
+        return match.takeIf { setBackup(playing, id, selection) }
+    }
+
+    internal fun setBackup(playing: Screen.Playing, id: Int?, selection: GuideRequest? = null): Boolean {
+        if (state.value !== playing || playing.title?.kind != "live" || playing.title.id == id) return false
+        val key = backupKey(playing.title.id) ?: return false
         backups.edit {
             if (id == null) remove(key) else putInt(key, id)
+            if (id != null && selection != null) {
+                putInt("$key:playlist", selection.playlist ?: 0)
+                putString("$key:group", selection.group)
+                putBoolean("$key:favorites", selection.favorites)
+            } else {
+                remove("$key:playlist")
+                remove("$key:group")
+                remove("$key:favorites")
+            }
         }
+        return true
     }
 
     internal suspend fun addChannel(playing: Screen.Playing, item: Title, selection:GuideRequest?=null): Stream? {
@@ -3139,7 +3170,8 @@ class LibraryModel @JvmOverloads internal constructor(
         }
         cancelChannelLookup()
         val api = source ?: return
-        val scope = liveScope().copy(start = System.currentTimeMillis() / 1000)
+        val selection = backupSelection(playing)
+        val scope = selection ?: liveScope().copy(start = System.currentTimeMillis() / 1000)
         runAction(Screen.Tuning(title)) {
             val (stream, alternate) = try {
                 openStream(api, title.copy(id = backup), scope, null, null, null)
@@ -3148,6 +3180,7 @@ class LibraryModel @JvmOverloads internal constructor(
                 throw e
             } ?: return@runAction Screen.Tuning(title, R.string.failed)
             activeStream = stream
+            if (selection != null) timeline = selection.atChannel(alternate.id)
             Toast.makeText(getApplication(), getApplication<Application>().getString(
                 R.string.backup_start, alternate.title), Toast.LENGTH_SHORT).show()
             Screen.Playing(stream, alternate).also { it.backupAttempt = true }

@@ -16,6 +16,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import org.robolectric.Robolectric
 import org.robolectric.shadows.ShadowAlertDialog
+import org.robolectric.shadows.ShadowDialog
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -1536,6 +1537,138 @@ class LocalLibraryTest {
             assertTrue(local.stream(id).canShareWith(second))
             assertFalse(local.stream(id).canShareWith(Stream(link, Position(0.0, 0))))
         }
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun backupPickerRemembersItsGroupWithoutChangingThePlayingChannel() {
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        library().use { writer ->
+            writer.publish(PlaylistTarget("Main"), "https://media.invalid/live/1".byteInputStream(), {}, {})
+            val stations = (1..80).joinToString("\n") {
+                "#EXTINF:-1 group-title=\"Group $it\",Spare $it\nhttps://media.invalid/live/other$it"
+            }
+            writer.publish(PlaylistTarget("Alternates"), stations.byteInputStream(), {}, {})
+        }
+        Robolectric.buildActivity(MainActivity::class.java).create().use { controller ->
+            val activity = controller.get()
+            ViewModelProvider(activity, viewModelFactory { initializer { model } })[LibraryModel::class.java]
+            controller.start().resume().visible()
+            val root = activity.findViewById<ViewGroup>(android.R.id.content)
+            await<Screen.Welcome>(model)
+            model.openLocal()
+            await<Screen.Home>(model)
+            model.playlists()
+            val primary = await<Screen.Playlists>(model).rows.single { it.name == "Main" }
+            model.openGuide(primary)
+            model.play(await<Screen.Timeline>(model).page.items.single())
+            val playing = await<Screen.Playing>(model)
+            val main = shadowOf(Looper.getMainLooper())
+            fun panel() = ShadowDialog.getShownDialogs().lastOrNull { it.isShowing }
+            fun button(label: String): Button {
+                repeat(300) {
+                    main.idle()
+                    val dialog = panel()?.window?.decorView as? ViewGroup
+                    dialog?.descendants?.filterIsInstance<Button>()?.firstOrNull {
+                        it.text == label && it.isEnabled
+                    }?.let { return it }
+                    Thread.sleep(5)
+                }
+                error("Missing backup picker button $label")
+            }
+            fun open() {
+                root.descendants.filterIsInstance<Button>().single {
+                    it.contentDescription == activity.getString(R.string.player_options)
+                }.performClick()
+                button("Choose backup stream").performClick()
+            }
+            open()
+            button("Playlists and groups").performClick()
+            button("‹  Playlists").performClick()
+            button("Alternates").performClick()
+            button("Group 74").performClick()
+            button("Spare 74").performClick()
+            for (attempt in 1..300) {
+                main.idle()
+                if (panel() == null) break
+                Thread.sleep(5)
+            }
+            assertNotNull(model.backup(playing))
+            assertSame(playing, model.screen.value)
+            assertEquals(primary.id, model.liveScope().playlist)
+            open()
+            assertNotNull(button("Spare 74").compoundDrawablesRelative[2])
+            button("Alternates · Group 74").performClick()
+            val group = button("Group 74")
+            main.idle()
+            assertTrue(group.hasFocus())
+            panel()!!.dismiss()
+            main.idle()
+            panel()!!.dismiss()
+        }
+    }
+
+    @Test fun backupRechecksItsOwnPlaylistAndGroupOnlyWhenNeeded() {
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        await<Screen.Welcome>(model)
+        library().use { writer ->
+            val primary = "#EXTINF:-1 group-title=\"Sports\",One\nhttps://media.invalid/live/1"
+            val other = "#EXTINF:-1 group-title=\"News\",Two\nhttps://media.invalid/live/2"
+            writer.publish(PlaylistTarget("Primary"), primary.byteInputStream(), {}, {})
+            writer.publish(PlaylistTarget("Spare"), other.byteInputStream(), {}, {})
+            writer.publish(PlaylistTarget("Shared"), other.byteInputStream(), {}, {})
+            model.openLocal()
+            await<Screen.Home>(model)
+            model.playlists()
+            val lists = await<Screen.Playlists>(model).rows.associateBy { it.name }
+            val spare = lists.getValue("Spare")
+            val scope = GuideRequest(0, playlist = spare.id, group = "News")
+            val backup = writer.timeline(scope).items.single()
+            fun watch(): Screen.Playing {
+                model.openGuide(lists.getValue("Primary"))
+                model.play(await<Screen.Timeline>(model).page.items.single())
+                return await(model)
+            }
+            val original = watch()
+            runBlocking {
+                assertNull(model.chooseBackup(original, original.title!!.id, GuideRequest(0)))
+                assertNull(model.chooseBackup(original, backup.id, null))
+                assertNull(model.chooseBackup(original, backup.id, scope.copy(group = "Sports")))
+                assertNotNull(model.chooseBackup(original, backup.id, GuideRequest(0)))
+                assertNotNull(model.backupSelection(original))
+                assertNull(model.backupSelection(original)?.playlist)
+                model.setBackup(original, null)
+                assertNull(model.backup(original))
+                assertNull(model.backupSelection(original))
+                assertEquals(backup.id, model.chooseBackup(original, backup.id, scope)?.id)
+            }
+            assertSame(original, model.screen.value)
+            assertEquals(lists.getValue("Primary").id, model.liveScope().playlist)
+            model.liveFailed(original)
+            val alternate = await<Screen.Playing>(model)
+            assertEquals(backup.id, alternate.title?.id)
+            assertEquals(spare.id, model.liveScope().playlist)
+            assertEquals("News", model.liveScope().group)
+            assertEquals(backup.id, runBlocking { model.channelInfo(alternate) }?.id)
+            model.reload()
+            await<Screen.Timeline>(model)
+            model.closeGuide()
+            await<Screen.Playlists>(model)
+            val again = watch()
+            assertEquals(backup.id, model.backup(again))
+            assertEquals("News", model.backupSelection(again)?.group)
+            writer.changePlaylist(spare, spare.name, false)
+            assertNotNull(writer.channelInfo(GuideRequest(0), backup.id))
+            assertNull(runBlocking { model.chooseBackup(again, backup.id, scope) })
+            model.liveFailed(again)
+            for (attempt in 1..200) {
+                shadowOf(Looper.getMainLooper()).idle()
+                if ((model.screen.value as? Screen.Tuning)?.error != null) break
+                Thread.sleep(5)
+            }
+            assertEquals(R.string.failed, (model.screen.value as? Screen.Tuning)?.error)
+            assertEquals(lists.getValue("Primary").id, model.liveScope().playlist)
+        }
+        model.exitLocal()
     }
 
     @Test fun fallbackRechecksVisibilityAndCannotCycle() {
