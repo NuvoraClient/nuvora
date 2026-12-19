@@ -187,12 +187,12 @@ class TvSmoke : Instrumentation() {
                 root.descendants.filterIsInstance<Button>().singleOrNull { it.text=="Series" }?.requestFocus()==true
             }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
+            fun posterGrid()=root.descendants.filterIsInstance<android.widget.GridView>().singleOrNull()
             await("series poster") {
-                model.cinemaRoute.page=="Series" && root.descendants.firstOrNull {
-                    it.isShown && it.isClickable && it.contentDescription=="Westward"
-                }?.requestFocus()==true
+                val grid=posterGrid()
+                grid!=null && grid.getChildAt(0)?.contentDescription=="Westward" && grid.requestFocus()
             }
-            await("poster focus") { activity.currentFocus?.contentDescription=="Westward" }
+            await("poster focus") { posterGrid()?.hasFocus()==true && posterGrid()?.selectedItemPosition==0 }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("series details") { model.cinemaRoute.film?.id=="tt1234567" }
             await("season and episode") {
@@ -213,7 +213,11 @@ class TvSmoke : Instrumentation() {
                     .any { panel -> panel.hasWindowFocus() && panel.descendants.filterIsInstance<TextView>()
                         .any { it.text=="Unavailable in your sources" } }
             }
-            repeat(3) { key(KeyEvent.KEYCODE_BACK) }
+            repeat(2) { key(KeyEvent.KEYCODE_BACK) }
+            await("series grid returns") { posterGrid()?.hasFocus()==true }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("sidebar returns to Series") { (activity.currentFocus as? Button)?.text=="Series" }
+            key(KeyEvent.KEYCODE_BACK)
             await("Back restores Home") { model.cinemaRoute.page=="Home" && model.cinemaRoute.film==null }
         }
         if (phase == "connected-lifecycle") return playbackLifecycle(origin)
@@ -2071,7 +2075,23 @@ class TvSmoke : Instrumentation() {
         await("remote reveals live controls") {
             root.descendants.filterIsInstance<Button>().any { it.text=="Pause" && it.isShown }
         }
-        val player = ui { requireNotNull(engine) }
+        val originalPlayer = ui { requireNotNull(engine) }
+        await("pause action focused") { (activity.currentFocus as? Button)?.text=="Pause" }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("paused info card shows channel and group") {
+            val labels=root.descendants.filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
+            !originalPlayer.playWhenReady && "Updated 13" in labels && "News" in labels && "Play" in labels
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("Back hides controls without leaving the station") {
+            originalPlayer===engine && !originalPlayer.playWhenReady && root.descendants.filterIsInstance<Button>().none { it.text=="Tracks" && it.isShown }
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("play action focused") { (activity.currentFocus as? Button)?.text=="Play" }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("resumed station") { engine?.isPlaying==true }
+        val player=ui { requireNotNull(engine) }
+        if(ui { root.descendants.filterIsInstance<Button>().any { it.text=="Tracks" && it.isShown } }) key(KeyEvent.KEYCODE_BACK)
         val before = ui { player.currentPosition }
         publish("Final", source())
         listings("Sport")
@@ -2087,6 +2107,19 @@ class TvSmoke : Instrumentation() {
         await("hidden channel refuses stale Play and explains new selection") {
             current()?.notice == R.string.guide_selection_lost && focused("Final 14,") && engine == null
         }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        frames("last station starts")
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("D-pad down skips the hidden station") { model.liveTitle?.title=="Final 12" && engine!=null }
+        frames("previous station decodes")
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        await("D-pad up returns to the last station") { model.liveTitle?.title=="Final 14" && engine!=null }
+        frames("next station decodes")
+        await("live card auto hides") {
+            root.descendants.filterIsInstance<Button>().none { it.text=="Tracks" && it.isShown }
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("guide after channel switching") { current()!=null && engine==null }
         writer.changePlaylist(source(), null, false)
     }
 

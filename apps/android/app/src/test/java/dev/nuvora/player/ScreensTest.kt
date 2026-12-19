@@ -1578,13 +1578,15 @@ class ScreensTest {
             activity.setContentView(root)
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals("Tune by channel number", root.button("123").contentDescription)
-            for (name in listOf("⋯", "Tracks", "Info", "Guide", "123", "CH −", "CH +", "Last")) {
+            for (name in listOf("⋯", "Tracks", "Info", "Guide", "123", "Last")) {
                 val control = root.button(name)
                 assertTrue(control.width > 0 && control.lineCount == 1)
                 assertTrue(control.performClick())
             }
-            assertEquals(listOf(ChannelAction.DOWN, ChannelAction.UP, ChannelAction.LAST), actions)
-            if (tv) root.button("CH +").requestFocus()
+            assertEquals(listOf(ChannelAction.LAST), actions)
+            assertFalse(root.descendants.filterIsInstance<Button>().any { it.text.startsWith("CH ") })
+            for(label in listOf(live.title,live.group)) assertTrue(root.descendants.filterIsInstance<TextView>().any { it.text==label })
+            if (tv) root.button("Guide").requestFocus()
             capture(root, if (tv) "live-tv" else "live-phone")
         }
     }

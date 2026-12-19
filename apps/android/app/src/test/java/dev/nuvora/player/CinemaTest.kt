@@ -50,6 +50,56 @@ class CinemaTest {
         return model.screen.value as Screen.Home
     }
 
+    @Test fun liveSwipeIgnoresHorizontalDragsAndPreservesTaps() {
+        val actions=mutableListOf<ChannelAction>()
+        val surface=LiveSurface(app,60,actions::add)
+        var taps=0
+        surface.setOnClickListener { taps++ }
+        fun drag(x:Float,y:Float) {
+            fun event(action:Int,x:Float,y:Float)=android.view.MotionEvent.obtain(0,0,action,x,y,0).also {
+                surface.onTouchEvent(it)
+                it.recycle()
+            }
+            event(0,100f,100f)
+            event(1,x,y)
+        }
+        drag(100f,10f)
+        drag(90f,200f)
+        drag(220f,101f)
+        drag(100f,100f)
+        assertEquals(listOf(ChannelAction.UP,ChannelAction.DOWN),actions)
+        assertEquals(1,taps)
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun typingSearchesBothCatalogsWithoutMovingFocusOrSubmitting() {
+        val state=home()
+        UnifiedStore(app){ key }.use { store ->
+            val index=store.library("local")
+            for(show in listOf(true,false)) index.cacheFeed(positionDigest(Cinemeta.page(show,"West")),
+                """{"metas":[$series]}""".toByteArray())
+        }
+        model.cinemaRoute=CinemaRoute("Search")
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity=controller.get()
+            val root=Screens(activity,model) {}.home(state,Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            fun input()=root.descendants.filterIsInstance<android.widget.EditText>().firstOrNull()
+            waitFor { input()?.hasFocus()==true }
+            val field=requireNotNull(input())
+            field.setText("We")
+            shadowOf(Looper.getMainLooper()).idleFor(160,java.util.concurrent.TimeUnit.MILLISECONDS)
+            field.append("st")
+            assertEquals("",model.cinemaRoute.query)
+            waitFor { root.descendants.any { it.contentDescription=="Westward" } }
+            assertSame(field,input())
+            assertTrue(field.hasFocus())
+            field.setText("")
+            waitFor { root.descendants.none { it.contentDescription=="Westward" } }
+        }
+        model.exitLocal()
+    }
+
     @Test fun codecUsesActiveFormatOnly() {
         assertEquals("Dolby Vision",streamCodec("video/hevc","dvhe.05.06"))
         assertEquals("Dolby Vision",streamCodec("video/dolby-vision",null))

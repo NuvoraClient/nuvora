@@ -27,31 +27,34 @@ internal fun playerHeader(
                 marginStart = dp(gap)
             }) else flex(control, gap = gap)
         }
-        fun channel(label: Int, description: Int, command: ChannelAction) =
-            action(label, description) { switch(command) }
-
         action(R.string.mini_guide_short, R.string.mini_guide, true, guide)
         action(R.string.tune_keypad, R.string.tune_open, click = keypad)
 
-        channel(R.string.ch_down, R.string.channel_down, ChannelAction.DOWN)
-        channel(R.string.ch_up, R.string.channel_up, ChannelAction.UP)
-        channel(R.string.channel_last, R.string.previous_channel, ChannelAction.LAST)
+        action(R.string.channel_last, R.string.previous_channel) { switch(ChannelAction.LAST) }
     }
     column().apply {
         val config = context.resources.configuration
         val stacked = (speed != null || live) && !wide && config.screenWidthDp < 320 * config.fontScale
-        val compact = live && wide && config.screenWidthDp < 780 * config.fontScale
+        if (live) {
+            stack(text(requireNotNull(title).group.ifBlank { context.getString(R.string.live_tv) },13,true).apply {
+                setTextColor(accent)
+                maxLines=1
+                ellipsize=TextUtils.TruncateAt.END
+            },0)
+            stack(text(title.title,22,true).apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END },0)
+        }
+        val compact = live && wide && config.screenWidthDp < 670 * config.fontScale
         val heading = text(title?.title ?: context.getString(R.string.player), 16, true).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        addView(row().apply {
+        stack(row().apply {
             val exit = button(context.getString(R.string.back), click = back)
             exit.minWidth = dp(48)
             if (!wide) exit.setPadding(dp(6), dp(6), dp(6), dp(6))
-            if (stacked) flex(exit) else {
+            if (stacked || live && !wide) flex(exit) else {
                 addView(exit)
-                flex(heading, gap = 12)
+                if(live) flex(android.widget.Space(context)) else flex(heading, gap = 12)
             }
             addView(button("⋯", click = options).apply {
                 contentDescription = context.getString(R.string.player_options)
@@ -72,8 +75,8 @@ internal fun playerHeader(
                 if (!wide) setPadding(dp(6), dp(6), dp(6), dp(6))
             }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })
             if (live && wide && !compact) addView(controls())
-        })
-        if (stacked) addView(heading)
+        },0)
+        if (stacked && !live) addView(heading)
         if (live && (!wide || compact)) stack(controls(), 6)
     }
 }
@@ -103,3 +106,33 @@ internal fun tuningView(design: Design, state: Screen.Tuning, model: LibraryMode
             stack(exit)
         })
     }
+
+// This surface sits behind the controls so gestures never intercept a button or the guide.
+@android.annotation.SuppressLint("ViewConstructor")
+internal class LiveSurface(context: android.content.Context, private val distance:Int,
+    private val switch:(ChannelAction)->Unit):View(context) {
+    private var startX=0f
+    private var startY=0f
+    private var single=false
+    override fun performClick()=super.performClick()
+    override fun onTouchEvent(event:android.view.MotionEvent):Boolean {
+        when(event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                startX=event.x
+                startY=event.y
+                single=true
+            }
+            android.view.MotionEvent.ACTION_CANCEL, android.view.MotionEvent.ACTION_POINTER_DOWN -> single=false
+            android.view.MotionEvent.ACTION_UP -> if(single) {
+                single=false
+                val dx=kotlin.math.abs(event.x-startX)
+                val dy=event.y-startY
+                val vertical=kotlin.math.abs(dy)
+                if(vertical>=distance && vertical>dx*1.5f)
+                    switch(if(dy<0) ChannelAction.UP else ChannelAction.DOWN)
+                else if(maxOf(dx,vertical)<android.view.ViewConfiguration.get(context).scaledTouchSlop) performClick()
+            }
+        }
+        return true
+    }
+}

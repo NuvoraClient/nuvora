@@ -296,6 +296,7 @@ class MainActivity : ComponentActivity() {
                 guide.hide()
                 return@addCallback
             }
+            if (dismissControls?.invoke()==true) return@addCallback
             if (multi?.showing == true) {
                 multi?.hide()
                 return@addCallback
@@ -405,6 +406,13 @@ class MainActivity : ComponentActivity() {
             }
             return true
         }
+        if(event.keyCode==KeyEvent.KEYCODE_DPAD_UP || event.keyCode==KeyEvent.KEYCODE_DPAD_DOWN) {
+            if(broadcastTap==null || currentFocus!==broadcastTap || info?.isVisible==true ||
+                guide?.isVisible==true || channelPad?.isVisible==true || multi?.showing==true) return false
+            if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount%3==0)
+                model.switchChannel(if(event.keyCode==KeyEvent.KEYCODE_DPAD_UP) ChannelAction.UP else ChannelAction.DOWN)
+            return true
+        }
         val command = when (event.keyCode) {
             KeyEvent.KEYCODE_CHANNEL_UP -> ChannelAction.UP
             KeyEvent.KEYCODE_CHANNEL_DOWN -> ChannelAction.DOWN
@@ -426,6 +434,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun release() {
+        dismissControls=null
         quick?.dismiss()
         quick = null
         multi?.hide()
@@ -444,6 +453,7 @@ class MainActivity : ComponentActivity() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    private var dismissControls:(()->Boolean)?=null
     private var broadcastTap:View?=null
     private var immersive=false
     private fun render(state: Screen) {
@@ -521,7 +531,8 @@ class MainActivity : ComponentActivity() {
             is Screen.Importing -> screens.importStatus(null, state.committed, state.named, state.guide)
             is Screen.Imported -> screens.importStatus(state.result)
             is Screen.Pairing -> pairingView(design, state, model)
-            Screen.CheckingCode, is Screen.Issuing, Screen.Working, Screen.OpeningPlayback ->
+            Screen.Working -> design.skeleton(lines=true)
+            Screen.CheckingCode, is Screen.Issuing, Screen.OpeningPlayback ->
                 design.text(getString(R.string.working)).apply { gravity = Gravity.CENTER }
         }
         val gutter = if (state is Screen.Playing || state is Screen.Home) 0 else design.dp(if (design.tv) 32 else 16)
@@ -567,9 +578,15 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(android.graphics.Color.BLACK)
             addView(area,MATCH,MATCH)
             addView(status,FrameLayout.LayoutParams(WRAP,WRAP,Gravity.CENTER))
-            header.setBackgroundColor(design.background)
-            header.setPadding(dp(12),dp(8),dp(12),dp(8))
-            addView(header,FrameLayout.LayoutParams(MATCH,WRAP,Gravity.TOP))
+            header.background=android.graphics.drawable.GradientDrawable().apply {
+                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(design.background,240))
+                cornerRadius=dp(18).toFloat()
+            }
+            header.setPadding(dp(if(wide) 20 else 12),dp(10),dp(if(wide) 20 else 12),dp(12))
+            val margin=dp(if(wide) 24 else 10)
+            addView(header,FrameLayout.LayoutParams(MATCH,WRAP,if(broadcast) Gravity.BOTTOM else Gravity.TOP).apply {
+                setMargins(margin,margin,margin,margin)
+            })
             video.view.requestFocus()
         }
         var showBroadcast:()->Unit={}
@@ -587,26 +604,39 @@ class MainActivity : ComponentActivity() {
             header.stack(strip,6)
             val hide=Runnable {
                 header.isVisible=false
-                if(!isInPictureInPictureMode && player.hasFocus()) broadcastTap?.requestFocus()
+                if(!isInPictureInPictureMode && tv && miniGuide?.isVisible!=true && channelPad?.isVisible!=true && channelInfo?.isVisible!=true) broadcastTap?.requestFocus()
             }
             fun reveal() {
                 header.removeCallbacks(hide)
                 header.isVisible=true
-                header.postDelayed(hide,4200)
+                if(video.engine.playWhenReady) header.postDelayed(hide,4200)
             }
-            val tap=View(context).apply {
+            dismissControls={
+                val visible=header.isVisible
+                if(visible) hide.run()
+                visible
+            }
+            val tap=LiveSurface(context,dp(60),model::switchChannel).apply {
                 isFocusable=true
                 contentDescription=station.title
                 setOnClickListener {
                     if(header.isVisible && !tv) hide.run() else {
                         reveal()
-                        if(tv) pause.requestFocus()
+                        if(tv) pause.post { if(header.isVisible) pause.requestFocus() }
                     }
                 }
             }
             broadcastTap=tap
             showBroadcast={ reveal(); tap.requestFocus() }
             viewport.addView(tap,MATCH,MATCH)
+            val listener=object: Player.Listener {
+                override fun onPlayWhenReadyChanged(playWhenReady:Boolean,reason:Int) {
+                    pause.text=if(playWhenReady) "Pause" else "Play"
+                    if(!isInPictureInPictureMode && miniGuide?.isVisible!=true &&
+                        channelPad?.isVisible!=true && channelInfo?.isVisible!=true) reveal()
+                }
+            }
+            video.engine.addListener(listener)
             val update=lifecycleScope.launch {
                 while(true) {
                     val guide=model.channelInfo(state) ?: station
@@ -627,7 +657,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            player.doOnAttach { player.doOnDetach { header.removeCallbacks(hide); update.cancel() } }
+            player.doOnAttach { player.doOnDetach { header.removeCallbacks(hide); update.cancel(); video.engine.removeListener(listener) } }
             val focus=android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _,_ ->
                 if(header.hasFocus() && !isInPictureInPictureMode) reveal()
             }
@@ -644,6 +674,15 @@ class MainActivity : ComponentActivity() {
                 header.isVisible=it==View.VISIBLE
             })
             header.isVisible=video.view.isControllerFullyVisible
+            dismissControls={
+                val visible=header.isVisible || video.view.isControllerFullyVisible
+                if(visible) {
+                    video.view.hideController()
+                    header.isVisible=false
+                    video.view.requestFocus()
+                }
+                visible
+            }
         }
         if (state.title?.kind != "live") return@with player
         pipChrome = { pip ->

@@ -2,10 +2,6 @@
     <string name="player">Nuvora Player</string>
     <string name="play">Play</string>
     <string name="invalid">Enter an HTTPS address without embedded credentials.</string>
-    <string name="ch_down">CH −</string>
-    <string name="ch_up">CH +</string>
-    <string name="channel_down">Channel down</string>
-    <string name="channel_up">Channel up</string>
     <string name="channel_last">Last</string>
     <string name="previous_channel">Previous channel</string>
     <string name="retry_channel">Try again</string>
