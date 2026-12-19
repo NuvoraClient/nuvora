@@ -1,0 +1,90 @@
+package dev.nuvora.player
+
+import android.content.Context
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Timeline
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsManifest
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ForwardingTimeline
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.WrappingMediaSource
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.toResponseBody
+
+// Media3 reads error bodies to EOF before reporting the HTTP status. Some
+// live endpoints keep a chunked error open indefinitely. Close that body
+// immediately, preserving status and headers for Media3's bounded retries.
+private val liveHttp by lazy {
+    OkHttpClient.Builder()
+        .followSslRedirects(false)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            if (!chain.request().url.isHttps) throw IOException("HTTPS required")
+            val response = chain.proceed(chain.request())
+            if (response.isSuccessful) response else {
+                response.close()
+                response.newBuilder().body(ByteArray(0).toResponseBody()).build()
+            }
+        }.build()
+}
+
+// More load capacity alone cannot help when the player starts just a few
+// seconds behind the newest segment. Leave at least a third of the window
+// behind the chosen segment, so an advancing playlist won't evict it mid-load.
+internal fun LiveBuffer.startPositionUs(durationUs: Long, originalUs: Long): Long {
+    if (durationUs <= 0 || originalUs !in 0..durationUs) return originalUs
+    val reserveUs = when (this) {
+        LiveBuffer.QUICK -> return originalUs
+        LiveBuffer.AUTO -> 20_000_000L
+        LiveBuffer.STEADY -> 30_000_000L
+    }
+    return minOf(originalUs, maxOf(durationUs / 3, durationUs - reserveUs))
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun ExoPlayer.setLiveChannel(context: Context, item: MediaItem, buffer: LiveBuffer) {
+    val hls = item.localConfiguration?.uri?.lastPathSegment?.endsWith(".m3u8", true) == true
+    if (!hls) {
+        setMediaItem(item)
+        return
+    }
+    val data = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(liveHttp))
+    val source = DefaultMediaSourceFactory(data).createMediaSource(item)
+    setMediaSource(if (buffer == LiveBuffer.QUICK) source else LiveWindow(source, buffer))
+}
+
+// Adjust only the default tune/reconnect position. A moving window never
+// seeks an already playing channel. Preserve explicit starts and low-latency HLS.
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private class LiveWindow(source: MediaSource, private val buffer: LiveBuffer) : WrappingMediaSource(source) {
+    override fun onChildSourceInfoRefreshed(timeline: Timeline) {
+        refreshSourceInfo(object : ForwardingTimeline(timeline) {
+            override fun getWindow(index: Int, window: Timeline.Window, projectionUs: Long): Timeline.Window {
+                super.getWindow(index, window, projectionUs)
+                val config = window.liveConfiguration ?: return window
+                val playlist = (window.manifest as? HlsManifest)?.mediaPlaylist ?: return window
+                if (!window.isDynamic || !window.isSeekable || playlist.hasEndTag ||
+                    playlist.startOffsetUs != C.TIME_UNSET || playlist.partTargetDurationUs != C.TIME_UNSET) return window
+                val original = window.defaultPositionUs
+                val desired = buffer.startPositionUs(window.durationUs, original)
+                if (desired >= original) return window
+                val start = playlist.segments.firstOrNull { it.relativeStartTimeUs >= desired }?.relativeStartTimeUs
+                    ?: return window
+                if (start >= original) return window
+                window.defaultPositionUs = start
+                if (config.targetOffsetMs != C.TIME_UNSET) {
+                    window.liveConfiguration = config.buildUpon()
+                        .setTargetOffsetMs(config.targetOffsetMs + (original - start) / 1000).build()
+                }
+                return window
+            }
+        })
+    }
+}

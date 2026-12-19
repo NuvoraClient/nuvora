@@ -1273,6 +1273,11 @@ internal class LocalLibrary(
             adjacent(current, item.id, false), adjacent(current, item.id, true)))
     }
 
+    internal fun liveHandle(id: Int): String? = readableDatabase.rawQuery(
+        """SELECT p.handle FROM active_items i JOIN playlists p ON p.id=i.playlist
+            WHERE i.media=? AND p.enabled=1 AND i.kind='live' ORDER BY p.quick DESC,p.id LIMIT 1""",
+        arrayOf(id.toString())).use { if (it.moveToFirst()) it.getString(0) else null }
+
     override fun stream(id: Int, resolve: (String, String) -> String): Stream {
         val sql = "SELECT address,fingerprint,seconds,revision,id IN (SELECT media FROM completed) FROM media WHERE id=? AND visible=1"
         val (address, position) = readableDatabase.rawQuery(sql, arrayOf(id.toString())).use {

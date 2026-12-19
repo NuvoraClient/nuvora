@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Automatic live playback in Offline mode can use continuous MPEG-TS on supported Xtream subscriptions and fall back to the saved HLS channel.
+- Android Live TV now keeps more video in reserve on rolling HLS channels to reduce freezes when segments arrive late. Failed segment requests can retry without waiting for a long error response to finish. Quick start keeps the lower-delay tuning behavior.
+
 - Android Offline mode skips rebuilding identical named playlists and TV guides after the first successful import. Changed guides retain matching listings. Playlist metadata and guide search indexing now use batch writes.
 
 - Android shows per-episode progress below thumbnails on series pages and in the player. Update Nuvora Server for saved progress on connected playlist episodes.

@@ -2887,6 +2887,30 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
+    // Accessed only from the serialized opening path. Cache capabilities,
+    // never account details or playback URLs. Refresh rotates the handle.
+    private val tsSupport = mutableMapOf<String, Pair<Long,Boolean>>()
+
+    private fun liveTs(api: LocalLibrary, id: Int, address: String): String? {
+        if (!address.endsWith(".m3u8") || trackPreferences.read("local").buffer != LiveBuffer.AUTO) return null
+        val handle = api.liveHandle(id) ?: return null
+        val now = SystemClock.elapsedRealtime()
+        return try {
+            val account = links(api, api.me()).xtream(handle) ?: return null
+            val alternative = account.transportStream(address) ?: return null
+            val supported = tsSupport[handle]?.takeIf { it.first > now }?.second ?: account.supportsTs().also {
+                if (tsSupport.size >= 32) tsSupport.clear()
+                tsSupport[handle] = (now + 900_000L) to it
+            }
+            alternative.takeIf { supported }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            tsSupport[handle] = (now + 60_000L) to false
+            null
+        }
+    }
+
     // Cancellation can arrive after the server granted a slot but before dispatch
     // back to Main. Finish releasing that slot before another start can run.
     private suspend fun openStream(api: LibrarySource, item: Title,
@@ -2933,7 +2957,11 @@ class LibraryModel @JvmOverloads internal constructor(
                         if (e is CancellationException || e is ProviderDenied || e is ProviderExpired) throw e
                         throw PortalUnavailable()
                     }
-                }.also { acquired = it } to selected
+                }.also { stream ->
+                    acquired = stream
+                    if (api is LocalLibrary && primary == null && selected.kind == "live" && !stream.portal)
+                        stream.liveTs = liveTs(api, selected.id, stream.url)
+                } to selected
             }
             if (api is LocalLibrary && result != null) LocalStreams.acquire(result.first)
             return@withLock result

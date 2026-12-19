@@ -27,13 +27,14 @@ import kotlinx.coroutines.withContext
 // Use the same increments for PlayerView buttons and remote media keys.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun playbackEngine(context: Context, title: Title?, defaults: TrackDefaults,
-                            timing: VideoTiming = VideoTiming(defaults.video)): ExoPlayer =
+                            timing: VideoTiming = VideoTiming(defaults.video),
+                            liveChannel: Boolean = title?.kind == "live"): ExoPlayer =
     ExoPlayer.Builder(context, timing.factory(context, defaults.output)).apply {
         setVideoChangeFrameRateStrategy(if (defaults.output.match == DisplayMatch.OFF)
             C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
         setBandwidthMeter(androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context).build())
         if (title?.kind == "live" || title?.kind == "radio") {
-            defaults.buffer.loadControl()?.let { setLoadControl(it) }
+            defaults.buffer.loadControl(liveChannel)?.let { setLoadControl(it) }
             setAudioAttributes(AudioAttributes.DEFAULT, true)
             setHandleAudioBecomingNoisy(true)
         }
@@ -57,7 +58,8 @@ internal class Playback(
 ) : Player.Listener {
     private val defaults = model.trackDefaults()
     private val timing = VideoTiming(defaults.video).apply { decodeForSpeed=state.speed!=1f }
-    val engine = playbackEngine(design.context, state.title, defaults, timing)
+    private val broadcast = state.title?.kind in setOf("live", "tv") && !state.timeshift && state.replay == null
+    val engine = playbackEngine(design.context, state.title, defaults, timing, liveChannel = broadcast)
     private val info = PlaybackInfo(state.title?.kind in setOf("live","tv") && !state.timeshift)
     private val matching = (design.context as? Activity)?.let { DisplayMatching(it, engine, defaults.output.match) }
     val view: View = if (state.title?.kind == "radio") {
@@ -127,6 +129,7 @@ internal class Playback(
     fun controlsInset(pixels:Int) { skip?.aboveControls(pixels) }
 
     private var pendingRestart = state.restart || state.title?.canResume == true && state.stream.position.watched
+    private var tryingTs = broadcast && state.stream.liveTs != null
     private var ready = false
     private var recorded = false
     private var ended = false
@@ -157,7 +160,6 @@ internal class Playback(
             view.player = engine
         }
     }
-    private val broadcast = state.title?.kind in setOf("live", "tv") && !state.timeshift && state.replay == null
     private val stalled = Runnable {
         if (model.screen.value === state && engine.playbackState == Player.STATE_BUFFERING &&
             engine.playWhenReady && reservation?.closed != true) {
@@ -178,6 +180,8 @@ internal class Playback(
     }
 
     private fun scheduleReconnect(wait: Long) {
+        // A retry always uses the canonical provider URL. Never loop between formats.
+        tryingTs = false
         reconnecting = true
         status(R.string.reconnecting)
         view.removeCallbacks(reconnect)
@@ -236,6 +240,7 @@ internal class Playback(
                 androidx.media3.common.MimeTypes.APPLICATION_M3U8).build() else item
             engine.setMediaSource(subtitle?.merge(view.context, video, factory) ?: factory.createMediaSource(video), start)
         } else if (subtitle != null) engine.setMediaSource(subtitle.merge(view.context, item), start)
+        else if (broadcast) engine.setLiveChannel(view.context, item, defaults.buffer)
         else if (start > 0) engine.setMediaItem(item, start) else engine.setMediaItem(item)
     }
 
@@ -258,7 +263,8 @@ internal class Playback(
             else -> 0L
         }
         if (state.timeshift) startTimeshift() else {
-            prepare(MediaItem.fromUri(state.stream.url), start)
+            val url = if (tryingTs) requireNotNull(state.stream.liveTs) else state.stream.url
+            prepare(MediaItem.fromUri(url), start)
             engine.prepare()
             engine.play()
         }
@@ -390,6 +396,10 @@ internal class Playback(
 
     override fun onPlayerError(error: PlaybackException) {
         view.removeCallbacks(stalled)
+        if (tryingTs && engine.playWhenReady) {
+            scheduleReconnect(0)
+            return
+        }
         // An extensionless addon entry can resolve to HLS. Media3 selected its
         // extractor before it had the final address or the response headers.
         if (!usingHls && addonMedia?.playlist == true && !recorded) {
@@ -448,6 +458,10 @@ internal class Playback(
             Player.STATE_READY -> { ready = true; showTrackStatus(engine.currentTracks) }
             Player.STATE_ENDED -> {
                 if (ended || model.screen.value !== state) return
+                if (tryingTs && engine.playWhenReady) {
+                    scheduleReconnect(0)
+                    return
+                }
                 ended = true
                 if (!recorded) model.liveFailed(state)
                 if (!recorded || pendingRestart) return

@@ -14,10 +14,15 @@ internal enum class LiveBuffer(val label: Int) {
     AUTO(R.string.track_auto), QUICK(R.string.buffer_fast), STEADY(R.string.buffer_stable);
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    fun loadControl(): DefaultLoadControl? {
+    fun loadControl(liveChannel: Boolean = true): DefaultLoadControl? {
         val builder = DefaultLoadControl.Builder()
         return when (this) {
-            AUTO -> null
+            // Keep normal tuning fast. After a stall, one late segment may
+            // arrive on its own. Wait for more before resuming the channel.
+            AUTO -> if (!liveChannel) null else builder.setBufferDurationsMsForStreaming(
+                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS, 5000
+            ).build()
             QUICK -> builder.setBufferDurationsMsForStreaming(3000, 8000, 500, 1000).build()
             STEADY -> builder.setBufferDurationsMsForStreaming(20000, 45000, 2500, 5000).build()
         }

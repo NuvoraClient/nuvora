@@ -12,7 +12,7 @@ The Android redesign before Goal 12 spans phases 3–7. Check independent episod
 | 4 · IPTV                  | Stream M3U, Xtream, Stalker and XMLTV imports. Verify unchanged and rolling refreshes preserve favorites. Benchmark section 12 datasets and navigate the virtualized guide while importing.           |
 | 5 · Providers and addons  | Validate documented addon contracts, media servers, debrid, local and network sources against authorized fixtures. Isolate provider failures.                                |
 | 6 · Unified library       | Merge metadata without losing source choices. Verify search, recommendations, collections, favorites and watchlists.                                                         |
-| 7 · Playback              | Measure startup and recovery on hardware. Record codecs, subtitles, audio, HDR, multiview, catch-up and recording capabilities per platform.                                 |
+| 7 · Playback              | Measure startup and recovery from delayed live segments on hardware. Record codecs, subtitles, audio, HDR, multiview, catch-up and recording capabilities per platform.                                 |
 | 8 · Synchronization       | Reconcile offline edits and intentional resets across two devices. Enforce settings and export restrictions. Rehearse versioned backup rollback.                             |
 | 9 · Customization         | Persist and reset themes, home layouts, navigation, remote mappings and device preferences under policy.                                                                     |
 | 10 · Release              | Pass security, accessibility, localization and section 24 performance checks. Test installers, upgrades and restores. Publish compatibility, licensing and release evidence. |

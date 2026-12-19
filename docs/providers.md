@@ -87,6 +87,10 @@ Android generates the three attributes for Xtream seasons from the subscription 
 
 The Android player reads visible Media3 chapters. It recognizes the English chapter titles `Intro`, `Opening credits`, `Opening titles`, `Credits`, `End credits` and `Closing credits`, ignoring letter case. Use the chapter end or a following chapter start to delimit each section. Final credits may end at the known media duration. An intro never skips to the end of the video. Ambiguous names, hidden markers and unusable ranges do not generate buttons.
 
+## Xtream live playback
+
+With Automatic selected in Offline mode, the main live player can use continuous MPEG-TS when the saved provider account lists `ts` in `allowed_output_formats`. This avoids separate requests for each HLS segment. The first tune checks format support with 1.5-second connect and read timeouts. Successful checks are reused for 15 minutes. A failed check keeps the saved format and can retry after one minute. Refreshing the playlist clears this choice by rotating its handle. The player can fall back to HLS on the same channel without changing its saved URL, history or provider connection limit. Select Steady or Quick start to keep the original playlist format.
+
 ## Xtream radio
 
 The Android adapter recognizes [`stream_type: radio_streams` in `get_live_streams`](https://github.com/Dispatcharr/Dispatcharr/releases). It also accepts `stream_type` set to `radio` or an explicit `is_radio` or `radio` flag set to `1` or `true`. Channel and group names alone never establish the type. The Radio browser needs an unfiltered live catalog and matching numeric category IDs in `get_live_categories`. Missing markers or unmatched categories can leave it empty.

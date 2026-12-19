@@ -103,14 +103,14 @@ npm run test:tv -- guide-refresh connected
 | `tracks` | Restore subtitle appearance and language defaults, check rendered captions, switch AAC tracks, test SRT and WebVTT files, forced and unavailable captions, resume and reset | Both |
 | `lifecycle` | Release and resume a movie, revoke while stopped and during live playback | Connected |
 | `devices` | Cancel review, pair during review, reject stale sign-out and preserve the current session | Connected |
-| `catalog` | Cancel a 10,000-channel Xtream refresh and play a favorite through the retry | Both |
+| `catalog` | Cancel a 10,000-channel Xtream refresh, play through the retry and test delayed HLS segments in Offline mode | Both |
 | `radio` | Xtream radio selection, import, search, retry, AAC decoding, pause, resume and refresh | Both |
 | `catchup` | Xtream archive availability, replay, pause, resume and guide focus | Both |
 | `artwork` | XMLTV images, rejected redirects, focus and credential isolation | Both |
 | `guide-refresh` | Time local import, unchanged refresh, XMLTV changes and removal, toggle groups, check stream details and mini guide selection, restore focus and reject a hidden station | Both |
 | `live` | Channel order, logos, switching, overlays, number entry and recent channels | Both |
 | `guide` | Portal, XMLTV, search, filters, channel edits and reminders | Standalone |
-| `xtream` | Browse, import, play and refresh a movie source | Standalone |
+| `xtream` | Browse, import and refresh a movie source, then verify automatic live MPEG-TS and HLS fallback | Standalone |
 | `all` | Full regression including refresh, pairing, playback failure and restart checks | Both |
 
 Append `standalone` or `connected` to limit a run. The older `NUVORA_TV_SUITE=standalone` and `NUVORA_TV_SUITE=connected` settings still select that mode and run its regression checks if no feature is specified. Unset the variable to restore the default help screen. Each run uses a fresh test application.
@@ -151,7 +151,7 @@ Use `npm run test:tv -- lifecycle` to exercise real Android stop and start callb
 
 Use `npm run test:tv -- devices` for the connected device review. It pairs a second synthetic Android session while the review is open, reserves playback and issues a code. The test verifies both survive a stale confirmation and that the server removes both after a fresh confirmation. In `all`, this runs last because it signs out the fixture account that issued the pairing codes.
 
-Use `npm run test:tv -- catalog` to check background replacement with synthetic HLS. The test cancels halfway through a refresh, plays the original favorite, verifies that the same player advances during and after a second refresh, then checks the updated title and stable ID. For full-size imports, see the [workstation benchmark](performance.md#android-xtream-catalogs).
+Use `npm run test:tv -- catalog` to check background replacement with synthetic HLS. The test cancels halfway through a refresh, plays the original favorite, verifies that the same player advances during and after a second refresh, then checks the updated title and stable ID. The standalone run returns one HTTP 503 with a slow chunked body, then accepts the segment retry. Verify playback continues while the error is handled. It also delays two adjacent segments by 5.7 seconds each in rolling 24-second and 10-second windows. Check uninterrupted video on the longer playlist and recovery without repeated stalls on the shorter one. For full-size imports, see the [workstation benchmark](performance.md#android-xtream-catalogs).
 
 Use `npm run test:tv -- radio` to exercise a synthetic mixed category and silent AAC over HLS. The station starts offline. The fixture enables the stream once the retry control has focus. Verify decoding and playback position before and after pause. Check sound, audio focus interruptions and live-edge behavior separately with an authorized station.
 

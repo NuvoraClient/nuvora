@@ -625,6 +625,46 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_BACK)
         await("updated favorite after refresh") { favorite()?.title == "Updated 1" }
         writer.changePlaylist(source(), null, false)
+        if (writer is LocalLibrary) {
+            liveJitter(writer, origin, "error")
+            liveJitter(writer, origin, "jitter")
+            liveJitter(writer, origin, "recovery")
+        }
+    }
+
+    private fun liveJitter(writer: LocalLibrary, origin: String, scenario: String) {
+        val file = "#EXTINF:-1,Delayed segments\n$origin/rolling/$scenario.m3u8"
+        writer.publish(PlaylistTarget("Jitter"),file.byteInputStream(),{}, {})
+        val playlist = writer.playlists().single { it.name == "Jitter" }
+        val channel = writer.library(Filter(playlist = playlist.id)).items.single()
+        ui { model.play(channel) }
+        frames("rolling stream started")
+        val player = ui { requireNotNull(engine) }
+        var stalls = 0
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_BUFFERING) stalls++
+            }
+        }
+        val before = ui {
+            player.addListener(listener)
+            results.appendLine("Initial live reserve ${player.duration-player.currentPosition} ms, buffered ${player.totalBufferedDuration} ms")
+            requireNotNull(player.videoDecoderCounters).renderedOutputBufferCount
+        }
+        step = "delayed HLS segments ($scenario)"
+        val duration = if (scenario == "error") 17500L else 15000L
+        SystemClock.sleep(duration)
+        ui {
+            player.removeListener(listener)
+            val frames = requireNotNull(player.videoDecoderCounters).renderedOutputBufferCount - before
+            results.appendLine("$scenario recorded $stalls stalls and $frames frames in $duration ms")
+            check(engine === player && player.isPlaying)
+            if (scenario != "recovery") check(stalls == 0 && frames >= 315)
+            else check(stalls <= 1 && frames >= 140)
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("jitter stream closed") { engine == null }
+        writer.changePlaylist(playlist, null, false)
     }
 
     private val styledTracks = TrackDefaults("de", "en",
@@ -2918,6 +2958,10 @@ class TvSmoke : Instrumentation() {
         val originalCount = (model.screen.value as Screen.Playlists).rows.size
         val origin = "https://127.0.0.1:${args.getString("port")}"
         ui { model.testProvider(Xtream(origin, "test user", "sample+pass&key")) }
+        await("open individual Xtream categories") {
+            model.screen.value is Screen.Provider && root.descendants.filterIsInstance<Button>()
+                .firstOrNull { it.text == "Browse individual categories" }?.performClick() == true
+        }
         await("provider connection") {
             model.screen.value is Screen.Provider && (activity.currentFocus as? ListView)?.count == 4
         }
@@ -2947,6 +2991,7 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         frames("Xtream movie playback")
         key(KeyEvent.KEYCODE_BACK)
+        if (ui { engine != null }) key(KeyEvent.KEYCODE_BACK)
         await("return to movie source") { (model.screen.value as? Screen.Library)?.filter?.playlist == saved.id }
         key(KeyEvent.KEYCODE_BACK)
         await("provider list restored") { model.screen.value is Screen.Playlists }
@@ -2957,6 +3002,27 @@ class TvSmoke : Instrumentation() {
         val updated = (model.screen.value as Screen.Playlists).rows.first()
         ui { model.changePlaylist(updated, null, false) }
         await("provider removed") { (model.screen.value as? Screen.Playlists)?.rows?.size == originalCount }
+        LocalLibrary(targetContext).use { db ->
+            val account = Xtream(origin, "test user", "sample+pass&key")
+            val file = (20..21).joinToString("\n") {
+                "#EXTINF:-1,Station $it\n$origin/live/test%20user/sample%2Bpass%26key/$it.m3u8"
+            }
+            val savedLive = db.publish(PlaylistTarget("Sports"), file.byteInputStream(), {}, {})
+            val links = PlaylistLinks(targetContext, null, "local", ::playlistKey)
+            links.save(savedLive.handle, account.serialized(Choice(Catalog.LIVE, "Sports", "5")), xtream = true)
+            val live = db.playlists().single { it.handle == savedLive.handle }
+            for ((index, channel) in db.library(Filter(playlist = live.id)).items.withIndex()) {
+                ui { model.play(channel) }
+                frames(if (index == 0) "automatic MPEG-TS playback" else "HLS fallback after unavailable TS")
+                val extension = if (index == 0) ".ts" else ".m3u8"
+                check(ui { engine?.currentMediaItem?.localConfiguration?.uri?.lastPathSegment?.endsWith(extension) == true })
+                check(db.stream(channel.id).url.endsWith(".m3u8"))
+                key(KeyEvent.KEYCODE_BACK)
+                await("back from Xtream live channel") { engine == null }
+            }
+            db.changePlaylist(live, null, false)
+            links.forget(savedLive.handle)
+        }
     }
 
     private fun pair() {

@@ -8,6 +8,33 @@ class LiveChannelsTest {
     private fun title(id: Int, slot: Int) = Title(id, "Station $id", "Sports", "live", 0.0, true,
         channelPosition = slot)
 
+    @Test fun automaticLiveReserveScalesToTheWindowAndNeverMovesCloserToTheEdge() {
+        val second = 1_000_000L
+        fun start(window: Long, original: Long, buffer: LiveBuffer = LiveBuffer.AUTO) =
+            buffer.startPositionUs(window * second, original * second) / second
+        assertEquals(8L, start(24,18))
+        assertEquals(28L, start(48,32))
+        assertEquals(18L, start(48,32,LiveBuffer.STEADY))
+        assertEquals(32L, start(48,32,LiveBuffer.QUICK))
+        assertEquals(3L, start(9,6))
+        assertEquals(2L, start(9,2))
+        assertEquals(0L, start(9,0))
+        assertEquals(10L, start(48,10))
+        assertEquals(-1L, start(-1,-1))
+    }
+
+    @Test fun transportAlternativesRequireAnExactXtreamLiveAddress() {
+        val account = Xtream("https://tv.invalid","viewer","secret")
+        val prefix = "https://tv.invalid/live/viewer/secret/42"
+        assertEquals("$prefix.ts",account.transportStream("$prefix.m3u8"))
+        for (invalid in listOf(prefix.replace("tv.invalid","other.invalid"),prefix.replace("live","movie"),
+            prefix.replace("viewer","else"),prefix.replace("secret","no"),"$prefix/1","${prefix}a")) {
+            assertNull(account.transportStream("$invalid.m3u8"))
+        }
+        assertNull(account.transportStream("$prefix.m3u8?token=test"))
+        assertNull(account.transportStream("$prefix.ts"))
+    }
+
     @Test fun networkRetriesBackOffAndResetOnlyAfterStablePlayback() {
         val retry = LiveRetries()
         val network = androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED

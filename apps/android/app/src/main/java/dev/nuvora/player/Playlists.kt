@@ -73,6 +73,9 @@ internal class PlaylistLinks(context: Context, origin: String?, member: String,
     fun account(row: Playlist, fresh: Boolean = false): Pair<CatalogAccount, Choice> =
         if (row.portal) Portal.restore(read(row.handle), fresh) else Xtream.restore(read(row.handle))
 
+    fun xtream(handle: String): Xtream? =
+        if (prefs.getString(handle, null)?.startsWith("xc:") == true) Xtream.restore(read(handle)).first else null
+
     fun resolve(handle: String, reference: String): String {
         if (prefs.getString(handle, null)?.startsWith("mag:") != true) throw PortalUnavailable()
         val (portal, category) = Portal.restore(read(handle))

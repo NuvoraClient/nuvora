@@ -176,15 +176,35 @@ internal class Xtream(address: String, private val username: String, private val
         })
     }
 
-    private fun <T> request(action: String, read: (JsonReader) -> T): T {
+    private fun <T> request(action: String, tuning: Boolean = false, read: (JsonReader) -> T): T {
         val endpoint = "$origin/player_api.php?username=$user&password=$secret$action"
-        return downloadPlaylist(endpoint) { input ->
+        return providerRequest(endpoint, {
+            if (tuning) {
+                connectTimeout = 1500
+                readTimeout = 1500
+            }
+        }) { input ->
             JsonReader(input.reader(Charsets.UTF_8)).use(read)
         }
     }
 
     override fun test() {
-        request("") { json ->
+        checkAccount(false)
+    }
+
+    // Only the provider's own generated live URL can have a TS alternative.
+    // Preserve the saved HLS identity for history, catch-up and recording.
+    fun transportStream(address: String): String? {
+        val prefix = "$origin/live/$user/$secret/"
+        if (!address.startsWith(prefix) || !address.endsWith(".m3u8")) return null
+        val id = address.removePrefix(prefix).removeSuffix(".m3u8")
+        return if (number.matches(id)) "$prefix$id.ts" else null
+    }
+
+    fun supportsTs() = checkAccount(true)
+
+    private fun checkAccount(tuning: Boolean): Boolean {
+        return request("", tuning) { json ->
             var auth = false
             var status = ""
             var expiry = 0L
@@ -223,6 +243,7 @@ internal class Xtream(address: String, private val username: String, private val
                 throw ProviderExpired()
             if (!auth || (status.isNotBlank() && !status.equals("Active", true))) throw ProviderDenied()
             liveFormat = if ("m3u8" in formats) "m3u8" else "ts"
+            "ts" in formats
         }
     }
 

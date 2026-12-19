@@ -680,6 +680,14 @@ SQLite schema 20 stores feed fingerprints and counts in the publication transact
 
 Passed 73 repository tests, 292 regular Android JVM tests and five HTTPS tests. Fifteen conditional tests were skipped in the regular run. Android debug build and lint passed with five version warnings. Verified rollback, duplicate listings, search, manual mapping changes, changed content types, group choices, progress and favorites. The Android 11 SHIELD passed standalone `guide-refresh` and `catalog` with active playback, cancellation and synthetic feeds. See [measurements](docs/performance.md#offline-playlist-and-xmltv-refresh). A separate disposable hardware benchmark exercised a large authorized provider feed before the final metadata batching change. The installed debug APK checksum matched the build. Large changed catalogs, low-storage behavior and phone and tablet timings still need hardware coverage.
 
+## Android · Live HLS buffering
+
+Reproduced repeated pauses with two adjacent late segments on a synthetic rolling channel. The main player and Multiview now choose a segment farther from the live edge where the window permits. Automatic keeps the normal startup threshold and refills more after a stall. Quick start retains the original positioning. See the [SHIELD measurements](docs/performance.md#android-live-playback-under-delayed-hls-delivery) for delay and recovery tradeoffs.
+
+Automatic now prefers continuous MPEG-TS for the primary player on supported, linked Offline Xtream channels. Verified the alternative against an authorized feed and tested automatic HLS fallback when a synthetic provider rejected TS. Existing saved URLs remain unchanged.
+
+Passed 73 repository tests, 294 regular Android JVM tests and five HTTPS tests. Fifteen conditional JVM cases were skipped. Android debug build and lint passed with five version warnings. Standalone SHIELD `catalog`, `xtream` and `advanced` passed during development, including delayed HLS delivery, reconnect, fallback, dual video and background audio. A later authorized channel test captured a stalled segment loader reading a chunked HTTP error while the manifest kept advancing. Direct HLS now closes failed response bodies before Media3 retries. The synthetic hardware test covers that failure separately from delivery delays. Connected and mobile hardware coverage remains outstanding.
+
 ## Resume here
 
 [Goal 11](docs/goals.md#goal-11--discovery-and-interface) has implementation and fixture coverage with live verification outstanding. [Goal 12 · Synchronization and backups](docs/goals.md#goal-12--synchronization-and-backups) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.

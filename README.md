@@ -305,9 +305,15 @@ While watching live TV, select **Playback options** for these actions.
 
 Multiview needs two available decoders and two authorized connections. Each player takes a separate account slot, including during buffering. For two channels on the same origin, both must declare capacity for at least two streams. Only one portal channel can be open. A denied second start leaves the original playing. Picture-in-picture and background listening use one player.
 
-From **Home → Settings**, choose **Playback defaults → Live buffer**. **Quick start** targets up to 8 seconds of media and **Steady** up to 45 seconds. **Automatic** uses Media3 defaults. Save for the next channel or radio station. The buffer depends on the network and available live segments. It does not provide timeshift.
+From **Home → Settings**, choose **Playback defaults → Live buffer**. Save for the next channel or radio station.
 
-The live player retries I/O failures after one and three seconds. If playback stalls for 12 seconds or never starts within 20 seconds, the player uses the same retry limit and reconnects at the live edge. If the primary still fails, Nuvora releases its slot before trying the saved backup. A failed secondary channel leaves the primary available. A lost server authorization stops playback. Reopen the channel when the server is available again.
+In Offline mode, **Automatic** prefers continuous MPEG-TS for the main live player when the saved Xtream provider advertises it for your account. If the alternative fails, the player switches to the saved HLS stream. No playlist refresh is needed. **Quick start** and **Steady** use the saved format.
+
+On ordinary live HLS channels, **Automatic** aims to start about 20 seconds behind the newest available video so delayed segments are less likely to interrupt playback. **Steady** aims for about 30 seconds and buffers up to 45 seconds. **Quick start** keeps the provider’s normal starting position and buffers up to 8 seconds. Choose it for less delay when watching sports. Short playlists limit the available reserve. Explicit provider start positions and low-latency HLS keep their original starting point. The buffer does not provide timeshift.
+
+After a stall, **Automatic** aims to refill up to five seconds of video before resuming so one late segment is less likely to trigger repeated pauses. This does not change the initial playback threshold.
+
+The live player retries I/O failures after one and three seconds. If playback stalls for 12 seconds or never starts within 20 seconds, the player uses the same retry limit and reconnects using the selected live buffer setting. If the primary still fails, Nuvora releases its slot before trying the saved backup. A failed secondary channel leaves the primary available. A lost server authorization stops playback. Reopen the channel when the server is available again.
 
 ### Record and rewind live TV on Android
 

@@ -128,3 +128,16 @@ Run `npm run test:tv -- guide-refresh standalone` on an idle authorized TV. The 
 | 10,000 listings across 1,000 channels | 846 ms | 24 ms | 608 ms |
 
 Changing only the last title exercises replay after a matching prefix. Deleting the sole playlist together with its 10,000 listings took 196 ms. Earlier removal timings above excluded the guide. These samples exclude downloads, provider conversion and image fetching. The first refresh of an existing installation must populate the fingerprints. Changed named playlists still reconcile full membership. Measure real provider latency separately.
+
+### Android live playback under delayed HLS delivery
+
+Run `npm run test:tv -- catalog standalone` on an idle authorized TV. After the catalog checks, the HTTPS fixture serves rolling playlists of two-second video segments. It delays each of the next two segments by 5.7 seconds without closing the connection. The test counts transitions back to buffering and rendered frames during 15 seconds of playback after the first 24 frames.
+
+| Android 11 SHIELD, 24 fps | Original behavior | Updated Automatic setting |
+| --- | --- | --- |
+| 24-second window | 2 stalls, 227 frames | 0 stalls, 360 frames |
+| 10-second window | 2 stalls, 226 frames | 1 stall, 177 frames |
+
+A separate synthetic segment request returned HTTP 503 with a body that continued for 18 seconds. Reading that body before retrying caused one stall and 359 rendered frames over 17.5 seconds. Closing the failed response immediately allowed Media3 to retry before the reserve ran out, rendering 420 frames with no stall.
+
+The longer window allowed a 16-second starting reserve. The shorter window kept its six-second starting reserve. Waiting for more data before resuming on the short window reduced repeated stops at the cost of a longer pause. These are individual synthetic runs. They do not measure provider reliability, total sports broadcast delay or a sustained bandwidth shortage.

@@ -76,7 +76,7 @@ internal class Multiview(
             video.player = player
             listen(false)
             player.addListener(secondary)
-            player.setMediaItem(MediaItem.fromUri(stream.url))
+            player.setLiveChannel(design.context, MediaItem.fromUri(stream.url), defaults.buffer)
             player.prepare()
             player.play()
         } catch (_: RuntimeException) {

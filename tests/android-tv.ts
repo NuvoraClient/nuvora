@@ -595,13 +595,51 @@ try {
       if (addonFixture(req, res, true)) return;
       if (debridFixture(req, res)) return;
       if (personal(req, res)) return;
+      // An error may have a chunked body that keeps the socket busy. A retry
+      // can retrieve the segment immediately after the failed request.
+      if (req.url === "/rolling/error12.ts") {
+        if (!started.has(req.url)) {
+          started.set(req.url, Date.now());
+          res.writeHead(503, { "content-type": "text/plain" });
+          res.write("busy");
+          const timer = setInterval(() => res.write("."), 250);
+          const stop = setTimeout(() => res.end(), 18000);
+          res.on("close", () => {
+            clearInterval(timer);
+            clearTimeout(stop);
+          });
+          return;
+        }
+        req.url = "/live12.ts";
+      }
+      // Two late segments in a rolling live window. The connection stays open
+      // and the remainder arrives quickly, so average throughput is sufficient.
+      if (req.url && /^\/rolling\/late\d+\.ts$/.test(req.url)) {
+        req.url = req.url.replace("/rolling/late", "/live");
+        setTimeout(() => app.routing(req, res), 5700);
+        return;
+      }
       if (req.url?.startsWith("/rolling/")) {
         assert.ok(!req.headers.cookie && !req.headers.authorization && !req.headers["x-nuvora"]);
         if (!started.has(req.url)) started.set(req.url, Date.now());
-        const end = Math.min(22, 5 + Math.floor((Date.now() - (started.get(req.url) ?? 0)) / 2000));
-        const first = end - 5;
+        const jitter = req.url === "/rolling/jitter.m3u8" || req.url === "/rolling/recovery.m3u8";
+        const failing = req.url === "/rolling/error.m3u8";
+        const size = req.url === "/rolling/jitter.m3u8" || failing ? 12 : 5;
+        const end = Math.min(
+          22,
+          size + Math.floor((Date.now() - (started.get(req.url) ?? 0)) / 2000),
+        );
+        const first = end - size;
         let body = `#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:${first}\n`;
-        for (let i = first; i < end; i++) body += `#EXTINF:2,\n/live${i}.ts\n`;
+        for (let i = first; i < end; i++) {
+          const prefix =
+            failing && i === size
+              ? "/rolling/error"
+              : jitter && (i === size || i === size + 1)
+                ? "/rolling/late"
+                : "/live";
+          body += `#EXTINF:2,\n${prefix}${i}.ts\n`;
+        }
         res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end(body);
         return;
       }
@@ -653,6 +691,15 @@ try {
         if (req.headers.cookie || req.headers.authorization || req.headers["x-nuvora"])
           res.writeHead(403).end();
         else res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end(archive);
+        return;
+      }
+      if (req.url === "/live/test%20user/sample%2Bpass%26key/20.ts") req.url = "/live0.ts";
+      if (req.url === "/live/test%20user/sample%2Bpass%26key/21.ts") {
+        res.writeHead(503).end();
+        return;
+      }
+      if (req.url === "/live/test%20user/sample%2Bpass%26key/21.m3u8") {
+        res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end(archive);
         return;
       }
       if (portalFixture(req, res) || xtreamFixture(req, res)) return;

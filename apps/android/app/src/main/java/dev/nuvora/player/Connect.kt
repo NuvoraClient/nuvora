@@ -84,6 +84,7 @@ data class Episodes(val playlist: Int, val previous: Episode?, val next: Episode
 data class EpisodeStep(val id: Int, val playlist: Int, val next: Boolean)
 class Stream(val url: String, val position: Position, val playbackId: Int? = null, val episodes: Episodes? = null,
              val connections: Int? = null, val portal: Boolean = false, val recordable: Boolean = false) {
+    internal var liveTs: String? = null
     internal var folder: FolderPlayback? = null
     internal var cloud: CloudSelection? = null
     internal var addon: AddonLink? = null
