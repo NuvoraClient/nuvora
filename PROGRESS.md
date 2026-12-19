@@ -648,6 +648,16 @@ Offline mode imports new playlists with fewer database operations and recovers m
 
 Passed 73 repository tests, 274 Android JVM tests and five separate HTTPS tests. Fifteen conditional cases were skipped in the regular Android run. Debug build and lint succeeded with five version warnings. The isolated SHIELD guide checks passed in Offline and connected modes, including episode navigation, sidebar focus, guide refresh, the paused channel and group card, Back dismissal and D-pad tuning past a hidden channel. Installed the final debug APK in place and verified its checksum. Touch swipes were tested with synthetic input. Physical phones and tablets and authenticated addon and debrid playback remain unverified.
 
+## 2026-12-19 · Android playback, resume and playlist management
+
+Continue watching leads Home with episode stills where available. Selecting a card opens catalog details at the saved season. New checkpoints are encrypted per library. Older playlist entries can recover details from an exact title and year. Watch groups matches by source. Linked debrid accounts check personal files, and additional streaming sources use separately installed addons. Upgrades remove provider IDs and usernames from account records and rebuild old cloud labels and search terms.
+
+Compact bottom controls show the active stream formats. Catalog episodes reopen source selection and playlist episodes use the new scoped episode query. The mini guide and Multiview can browse other playlists and groups. Guide totals reflect active filters. Update Nuvora Server for the connected API changes. Playlist and guide schedules support independent 1–24 hour intervals where a link is available. The [playlist benchmark](docs/performance.md#android-named-playlist-import) covers local import and removal with synthetic data.
+
+Passed 73 repository tests, 281 regular Android JVM tests and five separate HTTPS tests. Fifteen conditional cases were skipped in the regular run. Debug build and lint succeeded with five existing version warnings. On the Android 11 SHIELD, isolated Offline and connected runs verified playback speed against the media clock, season selection, episode completion, guide refresh, D-pad switching, mini guide selection and live stream details. Both modes also passed Multiview selection, two simultaneous decoders, audio switching, recovery and backup playback. The local editor persisted individual and All groups changes across 1,000 channels. The reported group error could not be reproduced with these fixtures. Installed the standard debug APK in place, verified the installed SHA-256 checksum and confirmed that the welcome screen loaded.
+
+Physical phone and tablet checks, real provider credentials, third-party addon playback, HDMI passthrough speed changes and real multi-hour background scheduling remain unverified. Goal 12 remains separate.
+
 ## Resume here
 
 [Goal 11](docs/goals.md#goal-11--discovery-and-interface) has implementation and fixture coverage with live verification outstanding. [Goal 12 · Synchronization and backups](docs/goals.md#goal-12--synchronization-and-backups) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.

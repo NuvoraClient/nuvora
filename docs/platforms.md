@@ -95,7 +95,7 @@ npm run test:tv -- guide-refresh connected
 | `servers` | Jellyfin, Plex and Emby library access, direct MP4, HLS, resume and revocation with fixtures | Both |
 | `recording` | Live pause, rewind, instant capture, guide scheduling, restart and recorded playback | Both |
 | `output` | Startup, mode changes, hardware codecs, fallback and audio routing | Both |
-| `advanced` | HLS recovery, two players, slot limits, quick tuning, audio and fallback | Both |
+| `advanced` | HLS recovery, two players, slot limits, playlist selection and D-pad tuning, audio and fallback | Both |
 | `series` | Episode order, autoplay, watched status, chapter skips and resume | Both |
 | `controls` | Timing, picture, chapter jumps, diagnostics, restart and reset | Both |
 | `seek` | Save rewind and fast-forward intervals, restart, seek while paused, resume, check both bounds and reset | Both |
@@ -107,7 +107,7 @@ npm run test:tv -- guide-refresh connected
 | `radio` | Xtream radio selection, import, search, retry, AAC decoding, pause, resume and refresh | Both |
 | `catchup` | Xtream archive availability, replay, pause, resume and guide focus | Both |
 | `artwork` | XMLTV images, rejected redirects, focus and credential isolation | Both |
-| `guide-refresh` | Turn a page during playlist replacement, refresh XMLTV, keep video playing, restore focus and reject a hidden station | Both |
+| `guide-refresh` | Time local import and removal, toggle groups, refresh XMLTV, check stream details and mini guide selection, restore focus and reject a hidden station | Both |
 | `live` | Channel order, logos, switching, overlays, number entry and recent channels | Both |
 | `guide` | Portal, XMLTV, search, filters, channel edits and reminders | Standalone |
 | `xtream` | Browse, import, play and refresh a movie source | Standalone |
@@ -119,9 +119,9 @@ Run `npm run test:tv -- recording` on an authorized idle Android 10 or later TV.
 
 On phones and tablets, repeat with touch, including a manual date and time. On each device check an actual reboot, low free space, a provider outage, sleep and a long programme across multiple Android jobs. Verify timing and audio separately with authorized material. The automated test uses short synthetic H.264 video.
 
-Run `npm run test:tv -- advanced` on Android 10 or later. A synthetic HTTPS server drops requests until the player reports reconnection. A second channel with a one-stream limit must be refused. Two authorized channels should decode simultaneously. Switch sound and close just the second player, then reopen multiview and exit both. Check the server reports zero players. A failed secondary should leave one player active. Tune using the quick list and switch to another app with background audio enabled. Only audio should stay selected. Return to the same player and verify the video track. A separate 404 tests an explicitly selected backup. In connected mode the server then stops background playback and checks for zero slots in use.
+Run `npm run test:tv -- advanced` on Android 10 or later. A synthetic HTTPS server drops requests until the player reports reconnection. A second channel with a one-stream limit must be refused. Two authorized channels should decode simultaneously. Switch sound and close just the second player, then reopen multiview and exit both. Check the server reports zero players. A failed secondary should leave one player active. Close the failed pane and tune with D-pad Up and switch to another app with background audio enabled. Only audio should stay selected. Return to the same player and verify the video track. A separate 404 tests an explicitly selected backup. In connected mode the server then stops background playback and checks for zero slots in use.
 
-On a supported phone or tablet, try **⋯ → Picture-in-picture** in each mode. Verify the same player survives entry and expansion, controls disappear in the small window, closing releases the slot, and a remote stop or sign-out removes the video. Repeat with PiP disabled in system settings. Test rotation, portrait multiview, the audio notification, a real headset disconnect and a full network outage. Try a source with no audio, a device with only one available decoder and a provider with a known limit. Test sound with authorized audible media.
+On a supported phone or tablet, try **Playback options → Picture-in-picture** in each mode. Verify the same player survives entry and expansion, controls disappear in the small window, closing releases the slot, and a remote stop or sign-out removes the video. Repeat with PiP disabled in system settings. Test rotation, portrait multiview, the audio notification, a real headset disconnect and a full network outage. Try a source with no audio, a device with only one available decoder and a provider with a known limit. Test sound with authorized audible media.
 
 Run `npm run test:tv -- series` on Android 10 or later. Two synthetic episodes arrive in reverse order. The first includes intro, story and end-credit chapters. The second has no chapters. Check both skip buttons, Cancel focus, manual navigation across seasons, countdown expiry, resume and the final episode. Verify both watched flags, manual reset, restart from a saved point and autoplay off.
 

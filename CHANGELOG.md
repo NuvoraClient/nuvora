@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Android now puts Continue watching first, links episode cards to series details and groups playable matches by source. Debrid profiles omit account IDs and usernames.
+- Added compact bottom controls, stream and track details, episode selection and decoded audio for speed changes. Live TV includes programme details and playlist and group selection in the mini guide and Multiview.
+- Batched playlist writes, reduced work during group edits and deletion, added independent 1–24 hour refresh intervals and kept provider errors in the setup form. Update Nuvora Server for filtered channel counts and connected episode lists.
+
 - Added Android loading placeholders, search after typing, group filters, sidebar focus restoration and horizontal season and episode rows. Season 0 is hidden from the public catalog.
 - Watch now shows individual source checks and playable matches immediately, with a 15-second deadline. Update Nuvora Server for connected group and version filters.
 - Optimized standalone playlist import and episode updates. Discovered guides load in the background and retain retry schedules after an initial network error.

@@ -18,15 +18,17 @@ See [Android session goals](docs/goals.md) for 14 numbered goals, copyable `/goa
 
 ### Standalone Android
 
-Choose **Offline mode** while signed out. Your settings and sources stay on this device without a Nuvora Server account. The online catalog, artwork and remote streams still require a network connection. To add your own sources, open **Settings → Playlists**. Use **Settings → Import M3U** for the older quick import into **Imported files**. Select an authorized UTF-8 M3U or M3U8 channel list up to 512 MiB with absolute HTTPS media URLs.
+Choose **Offline mode** while signed out. Your settings and sources stay on this device without a Nuvora Server account. The online catalog, artwork and remote streams still require a network connection. To add your own sources, open **Settings → Playlists**. Use **Settings → Playlists → Import M3U** for the older quick import into **Imported files**. Select an authorized UTF-8 M3U or M3U8 channel list up to 512 MiB with absolute HTTPS media URLs.
 
 ### Discover on Android
 
 **Home**, **Movies**, **Series** and **Search** use [Cinemeta](docs/providers.md#android-discovery) by default. TV focus updates the Home backdrop. On a phone, tap a poster to open its details. Browse by genre or year and sort each batch. Scroll or move focus toward the end to load more. Search updates shortly after you stop typing. On TV, press Left at the edge of a row to return to the current sidebar tab. Open a series to browse horizontal season and episode rows. The catalog skips season 0. **+ List** saves a title on this device.
 
-Select **Watch** or an episode to check indexed versions, enabled streaming addons and linked cloud libraries. The source picker shows progress by source. You can play a match while the other checks continue. After 15 seconds, any outstanding checks show a timeout and **Retry**. Update Nuvora Server for connected playlist lookups and filtered guide groups. If no version matches, check the year or provider ID in **Settings → Playback sources**. Catalog listings and artwork do not grant playback rights.
+**Continue watching** appears above the other Home rows for partially watched movies and episodes. Choose an episode card to open the series on its saved season. Look for **Resume** on the title page. The selected playback source supplies its own saved position. Older entries without an unambiguous catalog match can still open directly.
 
-**Settings → Collections** opens your collections, watchlist, recommendations and optional TMDB charts. Use **Settings → Playback sources → Refresh** before searching newly added sources manually. For unmatched playlist entries, open the saved playlist in **Settings → Playlists** and choose **Browse titles**.
+Select **Watch** or an episode to check indexed versions, enabled streaming addons and linked cloud libraries. The picker groups matches by playlist, addon, media server, debrid service or folder. Debrid searches files already in your linked cloud. Install a separate authorized streaming addon for additional direct HTTPS sources. You can play a match while the other checks continue. After 15 seconds, any outstanding checks show a timeout and **Retry**. Update Nuvora Server for connected playlist lookups and filtered guide groups. If no version matches, check the year or provider ID in **Settings → Playback sources**. Catalog listings and artwork do not grant playback rights.
+
+Use **Settings → Playback sources → Refresh** before searching newly added sources manually. Open a saved playlist in **Settings → Playlists** to manage its groups.
 
 - **Advanced search** combines up to 12 whole words with type, source, year, minimum resolution and sort order. Tap a filter or press Select to cycle through its options. Words can match the title, source label or cached title, credits and genres. Year and resolution use the indexed source information. Unknown values do not pass an explicit filter. The details page shows all matching versions, including alternatives outside the filters.
 - On a title, choose **Add to watchlist** or **Add to collection**. You can create, rename and delete collections from **Collections**. Deleting a collection keeps your videos. A saved title without a playable version stays on the list. Add the source back and refresh to restore the same match.
@@ -95,7 +97,7 @@ Select a saved connection to browse again or remove it from this device. Removin
 
 ### Manage playlists on Android
 
-From Home open **Settings → Playlists**. Choose **Add file** or **Add URL**, enter a display name and select an authorized file or direct HTTPS playlist URL. Links that redirect require the final address. Android saves the refresh URL encrypted on this device. Connected imports upload the playlist contents, including media links, to the displayed server. Members need import permission.
+From Home open **Settings → Playlists**. Choose **Add file** or **Add M3U URL**, enter a display name and select an authorized file or direct HTTPS playlist URL. Links that redirect require the final address. Android saves the refresh URL encrypted on this device. Connected imports upload the playlist contents, including media links, to the displayed server. Members need import permission.
 
 Choose **Channels**, **Movies**, **Series** and **Radio** before import. Unchecked types are skipped. A single named playlist holds all included groups. Open **Manage groups** and switch content type to choose which groups appear. Turning off a group hides those entries immediately, including from the guide. Turn it back on without refreshing. A stream shared with another enabled group remains accessible. **All groups** includes new groups after refresh. A custom selection keeps new groups off until you enable them.
 
@@ -103,7 +105,7 @@ Live TV and Manage groups follow the first appearance of each group in an M3U fi
 
 Select a playlist to rename it, disable or enable it, refresh a saved URL, replace its contents from a file or URL, or remove it. On another device use **Replace from URL** to supply the address again. Unsupported entries are skipped, so a replacement keeps only the accepted entries. Matching media URLs share favorites and progress. Removing a title from its final playlist deletes that data. Use **Disable** to hide titles temporarily.
 
-Use **Browse titles** on any enabled playlist to search within it. Back from its first page returns to Playlists.
+Choose **Browse titles** on an enabled live playlist to open the guide scoped to that playlist. The guide shows the selected channel’s position and the filtered total. Radio-only playlists and playlists imported without channels open their titles instead.
 
 ### Reorder playlists
 
@@ -117,15 +119,15 @@ New playlists appear first. Reordering includes disabled playlists and **Importe
 
 ### Schedule playlist and guide updates
 
-In **Playlists**, select an enabled source and choose **Automatic playlist refresh** or **Automatic guide refresh**. Each has its own setting on this device. Choose **Off** or every **6**, **12** or **24 hours**. The first update becomes due after that interval. Android checks roughly hourly while online and may delay background work. Reopen the menu to see the last outcome and next due time.
+In **Playlists**, select an enabled source and choose **Automatic playlist refresh** or **Automatic guide refresh**. Each has its own setting on this device. Choose **Off** or any whole interval from **1 to 24 hours**. The first update becomes due after that interval. Android checks roughly hourly while online and may delay background work. Reopen the menu to see the last outcome and next due time.
 
-- Playlist scheduling requires a saved HTTPS M3U link. Guide scheduling requires an HTTPS XMLTV import on this device, including for channels from other providers. Files, Xtream and portal catalogs still refresh manually.
+- Playlist scheduling uses an M3U URL, Xtream or portal connection saved on this device. Guide scheduling uses a saved or automatically discovered XMLTV URL. Reimport files manually.
 - Disabling a playlist pauses both schedules. Replacing it from a new file or URL clears both schedules and the saved guide link. Reimport a guide to change its link. Changes on another device can invalidate schedules, so review them after editing elsewhere. Signing out clears connected schedules and saved guide links.
 - A failed download or invalid import leaves the previous data for that source in place. Network failures retry after about an hour. Automatic M3U refresh rejects skipped entries. A successful replacement can remove titles and their viewing data. The playlist and guide update independently.
 
 ### Xtream Codes on Android
 
-1. Open **Playlists → Xtream Codes**. Enter the provider’s HTTPS origin (for example, `https://media.example:8443`), username and password. Choose **Test connection**. Omit paths and query strings.
+1. Open **Playlists → Xtream Codes**. Enter the provider’s HTTPS origin (for example, `https://media.example:8443`), username and password. Choose **Connect and browse**. Connection errors appear inside the form so you can edit the details and retry. Omit paths and query strings.
 2. Name the playlist, check the desired content types and select **Import playlist**. Series import saves show titles first. Open a matching catalog series or check an episode on the importing device to load its seasons and episodes. The episodes stay cached until playlist replacement.
 3. Choose **Manage groups** on the saved playlist. Use **Import complete playlist / edit content** to change the imported types or expand an old category import. **Refresh** keeps the saved scope. **Browse individual categories** is still available for legacy imports.
 
@@ -135,14 +137,14 @@ In **Playlists**, select an enabled source and choose **Automatic playlist refre
 
 For a legacy category import choose **Browse individual categories → Radio** after testing an Xtream connection. Select a category to import just its stations. **Live TV** imports the whole category, including any marked radio stations. The Radio list can take longer to open because Android checks the [provider’s live catalog](docs/providers.md#xtream-radio) for station flags. Refresh an older Xtream playlist to pick up those flags.
 
-Open **Settings → Radio**, search for a station and choose **Listen**. Use **Pause** or the remote’s play/pause button. If a stream stops, choose **Try again**. Back returns to the list. Stations support favorites. They stay out of the TV guide, Recent channels and Continue watching.
+Choose **Browse titles** on a radio playlist and select **Listen**. Use **Pause** or the remote’s play/pause button. If a stream stops, choose **Try again**. Back returns to the list. Stations support favorites. They stay out of the TV guide, Recent channels and Continue watching.
 
 Choose [Background audio](#advanced-live-tv-on-android) to keep listening while using other apps. In connected mode a pause releases the playback slot. Listening again opens a new stream and may jump to the live broadcast.
 
 ### Stalker / MAG live TV on Android
 
 1. Confirm that your provider authorizes this Android device and third-party playback. Open **Playlists → Stalker / MAG**.
-2. Enter the full HTTPS endpoint ending in `/portal.php` or `/server/load.php` and the MAC address registered for this device. Choose **Test connection**.
+2. Enter the full HTTPS endpoint ending in `/portal.php` or `/server/load.php` and the MAC address registered for this device. Choose **Connect and browse**. Connection errors appear inside the form so you can edit the details and retry.
 3. Name the playlist, review the destination and select **Import playlist** for the live catalog. Open **Browse titles** to play. Use **Refresh** to update channels or **Browse provider** to add another category.
 
 Only the importing device can resolve these channels. In connected mode update Nuvora Server first. It receives channel metadata and references. Android retains the encrypted portal registration. See [portal compatibility](docs/providers.md#stalker--mag-live-tv) for requirements and limits.
@@ -155,7 +157,7 @@ Open **Browse titles → Live TV** to see what’s on now and next. Select a cha
 
 ### Correct a channel or programme time
 
-1. Open **Playlists**, choose an enabled playlist, then **TV guide**. Open a channel’s details and choose **Edit channel guide**. You can edit channels without listings. This action is available in the playlist’s own guide with import permission.
+1. Open **Playlists**, choose an enabled live playlist, then **Browse titles**. Open a channel’s details and choose **Edit channel guide**. You can edit channels without listings. This action is available in the playlist’s own guide with import permission.
 2. Select an imported XMLTV ID or enter one directly. Type part of an ID and use **Find IDs** to narrow the list. Clear the field to use the automatic ID. If you know the ID, you can save it before importing the guide.
 3. Enter a signed offset in minutes from −1440 to 1440. For a schedule running an hour late, use `-60`. Choose **Save**. **Reset** clears both fields to their defaults and takes effect when you save.
 
@@ -165,7 +167,7 @@ When the correct ID is missing, import again with **Keep unmatched IDs** enabled
 
 Choose **Live TV** to open the guide. Open **All groups** to switch playlists or groups in the sidebar. Type in **Filter groups** to narrow the results in playlist order. Press Right or Back to dismiss it. OK or a tap on a current programme tunes fullscreen. Use Info or a long press for channel settings, logo corrections and recording actions. Earlier and later programmes open their details. Back from playback restores your selection.
 
-Playback fits the whole picture by default. Use **⋯ → Crop to fill** to fill the screen. Tap or press OK to reveal controls. Live channels show a live indicator and available programme information. Press Left with the controls hidden for the mini guide. Time shift retains seeking. **⋯ → Playback statistics** identifies the stream format separately from display and decoder capabilities.
+Playback fits the whole picture by default. Use **Playback options → Crop to fill** to fill the screen. Tap or press OK to reveal controls. Live channels show a live indicator and available programme information. Press Left with the controls hidden for the mini guide. Time shift retains seeking. **Playback options → Playback statistics** identifies the stream format separately from display and decoder capabilities.
 
 While you browse, Android checks the open guide for published changes every ten seconds. It keeps your channel, time and filters as listings change. If the channel leaves this view, a notice explains the change and you can choose another station. Playback continues through updates. **Back** loads the latest schedule. A temporary connection failure leaves the last page visible while Android retries.
 
@@ -195,7 +197,8 @@ Refresh or reimport your XMLTV guide once to pick up [programme icons](docs/prov
 
 Update Nuvora Server to migration 26 before using connected episode playback. Standalone libraries upgrade automatically. Refresh older Xtream seasons or reimport playlists with [episode identifiers](docs/providers.md#episode-order). The player follows season and episode numbers across enabled playlists from the same series. If some episodes are missing, it offers the next imported number.
 
-- Open **⋯** during playback to see **Next episode** or **Previous episode** with the number and title. Only available neighbors appear. If the order changes while the player is open, reload the library. Back returns to the original browsing view.
+- Select the episode icon in the bottom controls to browse seasons and episodes. For catalog shows, selecting another episode opens the source picker. Update Nuvora Server for the picker on connected playlist episodes.
+- Open **Playback options** during playback to see **Next episode** or **Previous episode** with the number and title. Only available neighbors appear. If the order changes while the player is open, reload the library. Back returns to the original browsing view.
 - When an episode ends, choose **Play now** to continue immediately or **Cancel** or Back to stay on the finished episode. The countdown starts at 10 seconds by default. The last episode and titles without ordering data have no countdown.
 - In **Home → Settings**, choose **Playback defaults → Autoplay next episode**. Choose **Off**, **5**, **10** or **15 seconds** and save. This preference stays on this device for that library or server account. Reset restores 10 seconds. Manual navigation also works with autoplay off.
 - Select **Skip intro** or **Skip credits** when the button appears on a seekable movie or episode. The player uses [named chapters](docs/providers.md#playback-markers) and preserves separately marked scenes after the credits. A video without recognized markers plays normally.
@@ -218,7 +221,7 @@ The player disables unavailable actions on streams that cannot seek. These setti
 
 ### Adjust picture and timing on Android
 
-While watching video, select **⋯** in the controls to open **Playback options**. On TV, use the D-pad and OK. Changes apply immediately and stay on this device for Offline mode or the current server account. Direct links share the local settings.
+While watching video, select the gear in the bottom controls to open **Playback options**. On TV, use the D-pad and OK. Changes apply immediately and stay on this device for Offline mode or the current server account. Direct links share the local settings.
 
 - **Audio delay** adjusts sound relative to the picture by up to one second in 50 ms steps. If sound arrives early, press **+**. If it arrives late, press **−**.
 - **Subtitle delay** adjusts captions relative to the picture by up to five seconds in 100 ms steps. Positive values show captions later. Use **Tracks** to select a track first. Burned-in captions cannot move.
@@ -229,7 +232,7 @@ Use **Reset picture and delays** for the original picture and zero delays. Langu
 
 ### Jump to a chapter
 
-Open **⋯ → Chapters** and select a chapter by title or time. The list highlights the current chapter. A paused video stays paused. **Back** returns to the options. **No chapters** means Media3 found no usable chapter markers. The player disables jumps while seeking is unavailable.
+Open **Playback options → Chapters** and select a chapter by title or time. The list highlights the current chapter. A paused video stays paused. **Back** returns to the options. **No chapters** means Media3 found no usable chapter markers. The player disables jumps while seeking is unavailable.
 
 ### Match the display and choose decoders on Android
 
@@ -239,11 +242,11 @@ From **Home**, open **Settings**, then **Playback defaults**. Scroll to **Video 
 - **Video decoder** follows the platform order by default. Try **Prefer hardware** or **Prefer software** if playback is unreliable. Nuvora can try another available decoder when initialization fails. If the device has no compatible video track, choose another version of the title.
 - **Audio passthrough** starts on **Automatic**. Media3 can send encoded sound to a compatible audio output. Try **Off** if your receiver is silent or unreliable. This requires an audio track the device can decode to PCM. If video plays without sound, check **Tracks** for another language or format.
 
-Only the primary video requests a display mode. Android decides which mode to use. If playback relies on encoded audio with no suitable alternative, Nuvora skips disruptive switches to protect sound. An HDMI change can briefly interrupt sound. If the player loses its selected audio track for four seconds without finding a replacement, it withdraws the mode request for that play. Keep **Seamless only** if your receiver has trouble switching. Check **⋯ → Playback statistics** during playback to see the active mode, decoder and audio output. The display and decoder can report different HDR formats. Neither list confirms that the current picture is HDR.
+Only the primary video requests a display mode. Android decides which mode to use. If playback relies on encoded audio with no suitable alternative, Nuvora skips disruptive switches to protect sound. An HDMI change can briefly interrupt sound. If the player loses its selected audio track for four seconds without finding a replacement, it withdraws the mode request for that play. Keep **Seamless only** if your receiver has trouble switching. Check **Playback options → Playback statistics** during playback to see the active mode, decoder and audio output. The display and decoder can report different HDR formats. Neither list confirms that the current picture is HDR.
 
 ### Check playback statistics
 
-Select **⋯ → Playback statistics** or use **Playback statistics** in the radio player. The panel updates once per second while open. It shows playback state, position, speed, available video and audio codecs, source dimensions and frame rate, rendered and dropped frames, audio channels and sample rate, and buffered time.
+Select **Playback options → Playback statistics** or use **Playback statistics** in the radio player. The panel updates once per second while open. It shows playback state, position, speed, available video and audio codecs, source dimensions and frame rate, rendered and dropped frames, audio channels and sample rate, and buffered time.
 
 **Player startup** measures the time from the new player’s setup to its first playing event. It excludes library lookup, server authorization and any later display switch. **Audio output** shows the encoding passed to Android. A receiver can process that signal further.
 
@@ -253,7 +256,7 @@ Select **⋯ → Playback statistics** or use **Playback statistics** in the rad
 
 While watching a movie or episode, select **1×** beside **Tracks**. Choose a speed from 0.25× to 2× in 0.25× steps. The button shows the current speed. On TV, press Left from **Tracks**, then OK. The menu opens on the selected speed. **Back** cancels the change. Choose **1× · Normal** to reset.
 
-The speed stays with the open video through pause, resume and app switches while Nuvora retains the player screen. Opening a title from the library always starts at normal speed, even when resuming from a saved position. The control is disabled when the player cannot change speed. Live TV, radio, catch-up and direct links keep their existing controls.
+If HDMI passthrough prevents speed changes, the player switches to decoded audio for the rest of that play. This requires a compatible decoder. The speed stays with the open video through pause, resume and app switches while Nuvora retains the player screen. Opening a title from the library always starts at normal speed, even when resuming from a saved position. The control is disabled when the player cannot change speed. Live TV, radio, catch-up and direct links keep their existing controls.
 
 ### Choose audio and subtitles on Android
 
@@ -291,10 +294,9 @@ Custom styles replace formatting supplied by text tracks. An explicit size overr
 
 Update Nuvora Server to migration 27. Standalone Android upgrades to SQLite 16 automatically. Refresh your Xtream playlists or reimport [lists with provider limits](docs/providers.md#provider-connections) to pick up connection counts.
 
-While watching live TV, select **⋯** for these actions.
+While watching live TV, select **Playback options** for these actions.
 
-- **Quick channel list** opens a compact, paged list starting at the first channel in the current guide filters. Choose a channel to tune. Back keeps the current stream.
-- **Multiview** adds a second channel alongside the first or below it on a phone. Choose **Listen to** to change the audible channel. **Close multiview** or remote Back releases the second player. The player’s main **Back** button closes both. Pausing the primary, switching channels or opening a docked guide or keypad also ends multiview.
+- **Multiview** adds a second channel alongside the first or below it on a phone. Choose **Listen to** to change the audible channel. **Close multiview** or remote Back releases the second player. Pausing the primary, switching channels or opening a docked guide or keypad also ends multiview.
 - **Picture-in-picture** puts the current channel in a floating window on supported Android 8 or newer phones and tablets. Use Android’s window controls to expand or close it. Android TV uses in-app multiview.
 - **Background audio** keeps the audio playing when you leave the app. It requires an active audio track. Radio has its own **Background audio** button. Reopen Nuvora to return to the player. Use the system playback controls to stop listening or choose **Turn off background audio** in Nuvora before leaving. The choice lasts for this play only. Closing the task ends playback.
 - **Choose backup stream** lets you identify a second authorized feed for the current channel. Nuvora saves the choice on this device for the current library or account. **Remove backup stream** clears it. A backup must still be visible in the active guide filters. Each failure can trigger one switch, even when two channels point to each other.
@@ -309,9 +311,9 @@ After Media3’s own recovery, the live player retries I/O failures after one an
 
 Use an [authorized HLS channel](docs/providers.md#recording-permission). Both recording and timeshift require `nuvora-record="true"` in the imported M3U. Refresh after changing a list. Standalone libraries upgrade to SQLite 17. In connected mode update Nuvora Server to migration 28 and enable **Allow recording and timeshift** on the member in Nuvora Dashboard.
 
-- While watching, select **⋯ → Start timeshift**. The player reopens the channel and builds a temporary buffer. Pause, rewind, seek forward or choose **Go to live edge**. The oldest segments expire as the buffer fills. A paused channel keeps its connection. Changing channels, closing playback or stopping the player discards the buffer.
-- Choose **⋯ → Record now**, select a duration from 15 minutes to 3 hours and confirm. Nuvora closes live playback to free its slot. Capture starts with the latest available segments. Earlier timeshift video stays out of the recording.
-- Use **⋯ → Schedule a recording** to pick a date, local time and duration. In **TV guide**, open a current or future listing and choose **Record programme**. Confirm the title and end time. With no listing, choose **Schedule a recording** to set the time yourself.
+- While watching, select **Playback options → Start timeshift**. The player reopens the channel and builds a temporary buffer. Pause, rewind, seek forward or choose **Go to live edge**. The oldest segments expire as the buffer fills. A paused channel keeps its connection. Changing channels, closing playback or stopping the player discards the buffer.
+- Choose **Playback options → Record now**, select a duration from 15 minutes to 3 hours and confirm. Nuvora closes live playback to free its slot. Capture starts with the latest available segments. Earlier timeshift video stays out of the recording.
+- Use **Playback options → Schedule a recording** to pick a date, local time and duration. In **TV guide**, open a current or future listing and choose **Record programme**. Confirm the title and end time. With no listing, choose **Schedule a recording** to set the time yourself.
 - Open **Home → Settings**, then **Recordings**. Choose **Refresh** for current status. Select a row to cancel a booking, stop a capture, play saved video or delete it. Stopping keeps complete segments. Interrupted recordings may still play. Deletion frees space on this device.
 - In **Recordings → Storage limits**, press each setting to cycle through the choices and select **OK**. The default timeshift limit is 256 MiB (64–1,024 MiB) with at most 720 segments. The separate recording budget starts at 2,048 MiB (512–16,384 MiB). Settings follow the current library or account on this device. Stop recording before changing limits. Delete saved video before reducing the budget below current usage.
 
@@ -329,7 +331,7 @@ If a stream fails, choose **Try again**, **Previous channel** when available, or
 
 ### Check what’s playing
 
-During live playback, choose **Info** or press the remote’s Info key if Android forwards it. The overlay shows the channel name, personal number and saved logo, the current programme’s time range, progress and minutes left, and the next scheduled programme. Progress follows the broadcast schedule. The overlay uses the current time even if you started from another day in the guide.
+The bottom panel includes channel, group and available programme details. Both players show resolution, video and audio formats and frame rate when known. Live playback also shows bitrate, with an ≈ for estimates. **Tracks** includes reported channel layouts and subtitle formats. For more programme information, press the remote’s Info key if Android forwards it. The overlay shows the channel name, personal number and saved logo, the current programme’s time range, progress and minutes left, and the next scheduled programme. Progress follows the broadcast schedule. The overlay uses the current time even if you started from another day in the guide.
 
 A schedule gap can still show the next listing. If the lookup fails, choose **Reload guide**. Use **Close**, **Back**, the Info key or a tap outside the card to dismiss it. The same stream continues playing. The mini guide and number pad replace the overlay when opened.
 
@@ -351,9 +353,10 @@ Only confirmed numbers trigger a lookup. The current stream keeps playing if the
 
 During live playback, choose **Guide** or press the remote’s Guide key if Android forwards it. The video stays visible beside the channel list on wide screens and above it on portrait phones.
 
+- Choose **Playlists and groups** in the mini guide or Multiview to browse other playlists and groups while the original channel keeps playing.
 - Browse with the D-pad or scroll by touch. More channels load as you approach the end of the filtered list. **Playing** marks the current station.
 - **Now** and **Next** use the current time, even when you started from another day in the full guide. Channels without listings are still selectable.
-- Select a station to switch. **Back**, **Close** or selecting the playing station closes the panel and keeps the same stream. Press **Back** again to leave playback.
+- Select a station to switch. **Back**, **Close** or selecting the playing station closes the panel and keeps the same stream. Back also hides visible controls before leaving playback.
 
 Update Nuvora Server for the compact current and next listings. Older versions can omit programmes beyond their three-hour guide window. No database migration is needed for this feature.
 
