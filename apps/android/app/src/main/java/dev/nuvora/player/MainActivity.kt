@@ -568,14 +568,12 @@ class MainActivity : ComponentActivity() {
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun player(state: Screen.Playing, design: Design): View = with(design) {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val broadcast=state.title?.kind in setOf("live","tv") && !state.timeshift && state.replay == null
-        val status = text(if (broadcast) "" else getString(R.string.loading)).apply {
-            if (broadcast) visibility = View.GONE
+        val status = text(getString(R.string.loading)).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         val video = Playback(design, state, model) { message ->
-            status.isVisible = message != null && !(broadcast && message == R.string.loading)
-            if (message != null && status.isVisible) status.setText(message)
+            status.visibility = if (message == null) View.GONE else View.VISIBLE
+            if (message != null) status.setText(message)
         }
         playback = video
         if (video.view !is PlayerView) return@with column().apply {
@@ -616,6 +614,7 @@ class MainActivity : ComponentActivity() {
                 if (wide) 0 else MATCH, if (wide) MATCH else 0, weight))
         }
         dock(viewport, if (wide) 1.4f else .65f)
+        val broadcast=state.title?.kind in setOf("live","tv") && !state.timeshift
         val player = FrameLayout(context).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
             addView(area,MATCH,MATCH)

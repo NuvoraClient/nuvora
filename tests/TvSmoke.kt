@@ -2443,6 +2443,9 @@ class TvSmoke : Instrumentation() {
             WHEN new.media=${first.id} BEGIN SELECT RAISE(ABORT, 'fixture history failure'); END""")
         // Inspect even a screen that is replaced before the next frame is drawn.
         val transitions = mutableListOf<String>()
+        fun openingText(views: Sequence<View>) = views.any {
+            it is TextView && it.visibility == View.VISIBLE && it.text == activity.getString(R.string.loading)
+        }
         val container = ui {
             val content = activity.findViewById<ViewGroup>(android.R.id.content)
             (content.getChildAt(0) as ViewGroup).apply {
@@ -2451,10 +2454,9 @@ class TvSmoke : Instrumentation() {
                     override fun onChildViewAdded(parent: View, child: View) {
                         val views = (child as? ViewGroup)?.descendants ?: emptySequence()
                         transitions.add(when {
-                            views.any { it is TextView && it.visibility == View.VISIBLE &&
-                                it.text == activity.getString(R.string.loading) } -> "Opening stream"
-                            views.any { it is PlayerView } -> "player"
-                            else -> "intermediate screen"
+                            views.none { it is PlayerView } -> "intermediate screen"
+                            openingText(views) -> "player with opening text"
+                            else -> "player missing opening text"
                         })
                     }
                 })
@@ -2465,7 +2467,7 @@ class TvSmoke : Instrumentation() {
             await("initial live card focus") { (activity.currentFocus as? Button)?.text == "Pause" }
             ui {
                 results.appendLine("Guide to player: $transitions")
-                check(transitions == listOf("player"))
+                check(transitions == listOf("player with opening text"))
             }
             key(KeyEvent.KEYCODE_DPAD_UP)
             await("Up focuses the actions on the same station") {
@@ -2473,6 +2475,7 @@ class TvSmoke : Instrumentation() {
                     (model.screen.value as? Screen.Playing)?.title?.id == first.id
             }
             frames("first channel renders")
+            await("opening text clears on playback") { !openingText(root.descendants) }
             val player = ui { requireNotNull(engine) }
             val position = ui { player.currentPosition }
             await("playback advances ten seconds despite failed history write") {
@@ -2489,7 +2492,8 @@ class TvSmoke : Instrumentation() {
             ui {
                 container.setOnHierarchyChangeListener(null)
                 results.appendLine("Channel switch: $transitions")
-                check(transitions == listOf("player", "player"))
+                check(transitions == List(2) { "player with opening text" })
+                check(!openingText(root.descendants))
             }
             check(db.home().liveHistory.first().title == "Station 2")
             key(KeyEvent.KEYCODE_BACK)

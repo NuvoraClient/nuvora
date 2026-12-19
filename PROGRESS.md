@@ -766,9 +766,13 @@ The debug APK built. All 77 repository tests, 311 Android JVM tests and six HTTP
 
 ### Follow-up · Open live TV directly
 
-The previous restoration still displayed a separate opening page. Android now keeps the guide visible while resolving a channel and skips the startup message in the live player. A failed tune still offers recovery controls. The decoder releases on channel changes, and the initial card focus and quiet switching behavior remain unchanged.
+The previous restoration still displayed a separate opening page. Removing it kept the guide visible while resolving a channel but also hid the usual player text. The follow-up below restores that text. A failed tune still offers recovery controls. The decoder releases on channel changes, and the initial card focus and quiet switching behavior remain unchanged.
 
 The extended `live-focus` check failed on the previous build. On SHIELD it now observed only the player when opening and switching synthetic channels, verified the card and D-pad behavior, and returned to the guide. The debug build, 77 repository tests and 311 Android JVM tests passed. Sixteen conditional tests skipped. Lint reported five warnings and no errors. Installed the APK in place and verified the installed hash and retained app data directories. Personal streams and physical touch devices were not tested.
+
+### Follow-up · Restore the normal player text
+
+Restored the original centered “Opening stream…” status inside the player. The separate tuning page stays removed. The isolated SHIELD `live-focus` check verified the text appeared inside the player and cleared on playback for both synthetic stations. It also checked the direct transitions, initial card focus and quiet switching. The debug build, 77 repository tests and 311 Android JVM tests passed. Sixteen conditional tests skipped. Lint reported five warnings and no errors. Updated the regular SHIELD app in place and verified the APK hash and retained data directories. Personal channels and physical touch devices were not tested.
 
 ## Resume here
 
