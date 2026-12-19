@@ -3542,8 +3542,9 @@ class LibraryModel @JvmOverloads internal constructor(
                     else if (api is Connect) playing.stream.playbackId?.let(api::liveStarted)
                 }
             } catch (e: Exception) {
-                // Older servers lack the endpoint. A missed history write must not interrupt video.
-                if (state.value === playing && (api is LocalLibrary || e is SessionStorageError ||
+                if (e is CancellationException) throw e
+                // Recent channels is best-effort in both modes. Keep session failures fatal.
+                if (state.value === playing && ((!live && api is LocalLibrary) || e is SessionStorageError ||
                     e is ServerError && e.status == 401)) handle(e)
             }
         }

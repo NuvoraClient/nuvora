@@ -302,6 +302,7 @@ class TvSmoke : Instrumentation() {
             "catchup" -> catchup(origin)
             "artwork" -> artwork(origin)
             "live" -> channelOrder()
+            "live-focus" -> liveFocus(origin)
             "guide" -> guide()
             "xtream" -> xtream()
             "guide-refresh", "catalog" -> {
@@ -2429,6 +2430,48 @@ class TvSmoke : Instrumentation() {
         writer.changePlaylist(source(), null, false)
     }
 
+    private fun liveFocus(origin: String) = LocalLibrary(targetContext).use { db ->
+        val file = (1..2).joinToString("\n") { "#EXTINF:-1,Station $it\n$origin/live.m3u8?station=$it" }
+        ui { model.publishPlaylist(PlaylistTarget("Focus"), file = { file.byteInputStream() }) }
+        fun fixture() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == "Focus" }
+        await("test playlist published") { fixture() != null }
+        val playlist = requireNotNull(fixture())
+        ui { model.openGuide(playlist) }
+        await("guide ready") { activity.currentFocus is GuideGrid }
+        val first = (model.screen.value as Screen.Timeline).page.items.first()
+        db.writableDatabase.execSQL("""CREATE TRIGGER fail_visit BEFORE INSERT ON live_history
+            WHEN new.media=${first.id} BEGIN SELECT RAISE(ABORT, 'fixture history failure'); END""")
+        try {
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("initial live card focus") { (activity.currentFocus as? Button)?.text == "Pause" }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Up focuses the actions on the same station") {
+                root.findViewWithTag<ViewGroup>("player-actions")?.hasFocus() == true &&
+                    (model.screen.value as? Screen.Playing)?.title?.id == first.id
+            }
+            frames("first channel renders")
+            val player = ui { requireNotNull(engine) }
+            val position = ui { player.currentPosition }
+            await("playback advances ten seconds despite failed history write") {
+                engine === player && player.isPlaying && player.currentPosition >= position + 10000 &&
+                    activity.currentFocus is LiveSurface
+            }
+            check(db.home().liveHistory.none { it.id == first.id })
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Up tunes silently after the card hides") {
+                (model.screen.value as? Screen.Playing)?.title?.title == "Station 2" &&
+                    activity.currentFocus is LiveSurface
+            }
+            frames("second channel renders")
+            check(db.home().liveHistory.first().title == "Station 2")
+            key(KeyEvent.KEYCODE_BACK)
+            await("returned to guide") { activity.currentFocus is GuideGrid }
+        } finally {
+            db.writableDatabase.execSQL("DROP TRIGGER fail_visit")
+        }
+        db.changePlaylist(playlist, null, false)
+    }
+
     private fun channelOrder() {
         val originalCount = (model.screen.value as Screen.Playlists).rows.size
         val name = "Temporary stations"
@@ -3505,7 +3548,7 @@ class TvSmoke : Instrumentation() {
             when (val phase = args.getString("phase")) {
                 "local", "local-restore" -> local(phase == "local-restore")
                 "pair" -> pair()
-                "local-guide", "local-xtream", "local-live", "connected-live",
+                "local-guide", "local-xtream", "local-live", "local-live-focus", "connected-live",
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
                 "local-controls", "connected-controls", "local-controls-restore", "connected-controls-restore",
                 "local-seek-defaults", "connected-seek-defaults", "local-seek", "connected-seek",

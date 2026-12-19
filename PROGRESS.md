@@ -756,6 +756,14 @@ Removed the intermediate channel title and on-screen exit button during live tun
 
 The Android regression test failed on the old loading controls and passed after the change. Debug assembly and 310 JVM tests passed, with 16 conditional skips. Lint reported five warnings and no errors. Installed on the SHIELD and verified the APK hash and retained app data directories. Live playback with the physical remote was not exercised.
 
+### Follow-up · Restore live tuning and keep playback running
+
+Restored the original loading view, layout and system bar behavior. A normal TV tune gives the visible card initial focus on Pause. Quiet switching and the original timeout are unchanged. The playlist and group label remains.
+
+A forced SQLite failure while saving Recent channels reproduced the reported Offline mode error even after restoring the loading view. Live history write failures now leave playback running. Session failures still terminate playback. The original exception on the personal playlist was not captured.
+
+The debug APK built. All 77 repository tests, 311 Android JVM tests and six HTTPS tests passed. The regular Android run skipped 16 conditional tests. Lint reported five warnings and no errors. The broader standalone live TV suite stopped in its logo and channel order setup before playback. The separate `npm run test:tv -- live-focus standalone` check passed on SHIELD using a disposable library. It verified Pause focus, Up within controls, ten seconds of video after a forced history write failure, automatic dismissal, quiet switching and history on the second station. Installed the regular APK in place, verified its hash and retained the existing data directories. Personal streams were not tested.
+
 ## Resume here
 
 [Goal 12](docs/goals.md#goal-12--synchronization-and-backups) has implementation and focused verification. [Goal 13 · Customization](docs/goals.md#goal-13--customization) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.

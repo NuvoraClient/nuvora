@@ -100,6 +100,7 @@ npm run test:tv -- guide-refresh connected
 | `servers` | Jellyfin, Plex and Emby library access, direct MP4, HLS, resume and revocation with fixtures | Both |
 | `recording` | Live pause, rewind, instant capture, guide scheduling, restart and recorded playback | Both |
 | `output` | Startup, mode changes, hardware codecs, fallback and audio routing | Both |
+| `live-focus` | Initial card focus, uninterrupted playback for ten seconds after a simulated Recent channels write failure, then quiet D-pad switching | Offline |
 | `advanced` | HLS recovery, two players, slot limits, playlist selection and D-pad tuning, audio and fallback | Both |
 | `series` | Episode order, autoplay, watched status, chapter skips and resume | Both |
 | `controls` | Timing, picture, chapter jumps, diagnostics, restart and reset | Both |

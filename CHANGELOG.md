@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Live channels load fullscreen without a separate page of controls. The live TV info card shows the playlist and group. On Android TV, the card opens with **Pause** focused. Channel shortcuts and the auto-hide timer work as before.
+- The live TV info card shows the playlist and group. On Android TV, the card opens with **Pause** focused. Channel loading, shortcuts and the auto-hide timer work as before.
+- A failed save to Recent channels in Offline mode no longer interrupts live playback.
 
 - **Choose backup stream** can now browse other playlists, groups and favorites. A saved backup can take over from a different playlist if the primary channel fails.
 

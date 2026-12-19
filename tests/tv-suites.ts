@@ -20,6 +20,7 @@ export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
   catchup        Replay an archived Xtream programme and return to the guide
   artwork        Programme images, fallback and guide focus
   guide-refresh  Page through live updates and return from playback
+  live-focus     Live card focus and playback after a failed history write (standalone)
   live           Channel order, logos, switching, overlays and history
   guide          Portal, XMLTV, filters and reminders (standalone)
   xtream         Provider import, refresh and movie playback (standalone)
@@ -39,6 +40,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
     case "lifecycle":
       if (!connected) throw new Error(tvHelp);
       return [`connected-${suite}`];
+    case "live-focus":
     case "guide":
     case "xtream":
       if (!local) throw new Error(tvHelp);

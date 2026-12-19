@@ -1540,6 +1540,36 @@ class LocalLibraryTest {
         }
     }
 
+    @Test fun liveHistoryWriteFailureDoesNotReplacePlayingWithOfflineModeError() {
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        await<Screen.Welcome>(model)
+        library().use { writer ->
+            writer.publish(PlaylistTarget("Live"), "https://media.invalid/live/1".byteInputStream(), {}, {})
+            model.openLocal()
+            await<Screen.Home>(model)
+            model.openGuide()
+            model.play(await<Screen.Timeline>(model).page.items.single())
+            val playing = await<Screen.Playing>(model)
+            writer.writableDatabase.execSQL("""CREATE TRIGGER fail_visit BEFORE INSERT ON live_history
+                BEGIN SELECT RAISE(ABORT, 'history write failed'); END""")
+            model.markPlayed(playing)
+            // Wait behind the history write on the model's serial database dispatcher.
+            runBlocking { model.channelInfo(playing) }
+            shadowOf(Looper.getMainLooper()).idle()
+            val problem = model.screen.value as? Screen.Problem
+            assertNull(problem?.let { app.getString(it.message) })
+            assertSame(playing, model.screen.value)
+            assertTrue(writer.home().liveHistory.isEmpty())
+            writer.writableDatabase.execSQL("DROP TRIGGER fail_visit")
+            model.markPlayed(playing)
+            runBlocking { model.channelInfo(playing) }
+            assertEquals(playing.title?.id, writer.home().liveHistory.single().id)
+            model.reload()
+            await<Screen.Timeline>(model)
+            model.exitLocal()
+        }
+    }
+
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun liveCardGetsInitialFocusWithoutBlockingTheVideoOrChangingQuietTuning() {
         val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
@@ -1576,10 +1606,6 @@ class LocalLibraryTest {
             model.playlists()
             model.openGuide(await<Screen.Playlists>(model).rows.single { it.name == "Matchday" })
             val stations = await<Screen.Timeline>(model).page.items
-            val pending = tuningView(Design(activity), Screen.Tuning(stations.first()), model) {}
-            assertFalse(pending.hasFocusable())
-            assertEquals(listOf(activity.getString(R.string.loading)),
-                pending.descendants.filterIsInstance<android.widget.TextView>().map { it.text.toString() }.toList())
             model.play(stations.first())
             val playing = await<Screen.Playing>(model)
             main.idleFor(80, TimeUnit.MILLISECONDS)
