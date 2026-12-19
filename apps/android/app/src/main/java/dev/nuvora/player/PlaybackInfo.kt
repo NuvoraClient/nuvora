@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.extractor.metadata.Chapter
 
 internal fun streamCodec(mime:String?,codecs:String?):String? {
@@ -85,10 +86,25 @@ internal class PlaybackInfo(private val broadcast:Boolean=false) : AnalyticsList
     private var bytes=0L
     private var samplePosition=C.TIME_UNSET
     private var measuredMbps:Double?=null
+    private var continuous: ContinuousBitrate? = null
+
+    fun beginLiveSource(hls: Boolean): ContinuousBitrate? {
+        // Reconnecting and switching to HLS reuse this player. Detach the old counter.
+        continuous = if (hls) null else ContinuousBitrate()
+        measuredMbps = null
+        bytes = 0
+        samplePosition = C.TIME_UNSET
+        networkMbps = null
+        estimateMbps = null
+        return continuous
+    }
+
+    private fun measuredRate(player: ExoPlayer) = continuous?.read(player) ?: measuredMbps
+
     fun summary(player:ExoPlayer, fps:Float?):String {
         val video=player.videoFormat ?: player.currentTracks.active(C.TRACK_TYPE_VIDEO)
         val audio=player.audioFormat ?: player.currentTracks.active(C.TRACK_TYPE_AUDIO)
-        return streamSummary(video,audio,broadcast,measuredMbps,fps)
+        return streamSummary(video,audio,broadcast,measuredRate(player),fps)
     }
 
     override fun onIsPlayingChanged(eventTime: AnalyticsListener.EventTime, isPlaying: Boolean) {
@@ -119,7 +135,7 @@ internal class PlaybackInfo(private val broadcast:Boolean=false) : AnalyticsList
     override fun onLoadCompleted(eventTime:AnalyticsListener.EventTime,
         loadEventInfo:androidx.media3.exoplayer.source.LoadEventInfo,
         mediaLoadData:androidx.media3.exoplayer.source.MediaLoadData) {
-        if(!broadcast || mediaLoadData.dataType!=C.DATA_TYPE_MEDIA || loadEventInfo.bytesLoaded<=0 ||
+        if(!broadcast || continuous != null || mediaLoadData.dataType!=C.DATA_TYPE_MEDIA || loadEventInfo.bytesLoaded<=0 ||
             mediaLoadData.mediaStartTimeMs<0 || mediaLoadData.mediaEndTimeMs<=mediaLoadData.mediaStartTimeMs) return
         val duration=mediaLoadData.mediaEndTimeMs-mediaLoadData.mediaStartTimeMs
         measuredMbps=loadEventInfo.bytesLoaded*.008/duration
@@ -133,7 +149,7 @@ internal class PlaybackInfo(private val broadcast:Boolean=false) : AnalyticsList
     ) {
         if (totalLoadTimeMs <= 0 || totalBytesLoaded <= 0) return
         // Divide bytes by buffered media time, not by transfer time on a bursty connection.
-        if(broadcast) {
+        if(broadcast && continuous == null) {
             val end=eventTime.currentPlaybackPositionMs+eventTime.totalBufferedDurationMs
             if(samplePosition==C.TIME_UNSET || end<samplePosition) { samplePosition=end; bytes=0 }
             else {
@@ -182,6 +198,12 @@ internal class PlaybackInfo(private val broadcast:Boolean=false) : AnalyticsList
         buildList {
             add(R.string.stats_playback to if(broadcast) "Live · "+getString(state) else getString(R.string.stats_progress,
                 getString(state), time, player.playbackParameters.speed))
+            val active = player.currentMediaItem?.localConfiguration
+            val container = video?.containerMimeType ?: audio?.containerMimeType
+            add(R.string.stats_stream_type to (streamType(active?.uri, active?.mimeType, container,
+                player.currentManifest is HlsManifest) ?: missing))
+            val bitrate = streamBitrate(video, audio, measuredRate(player))
+            if (broadcast || bitrate != null) add(R.string.stats_bitrate to (bitrate ?: missing))
             add(R.string.stats_video to codec(video))
             if (video != null && video.width > 0 && video.height > 0) {
                 val size = "${video.width} × ${video.height}"

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Android playback statistics show the active stream type and bitrate. Continuous MPEG-TS channels now show a bitrate estimate in the live controls and statistics while the connection stays open.
+
 - Automatic live playback in Offline mode can use continuous MPEG-TS on supported Xtream subscriptions and fall back to the saved HLS channel.
 - Android Live TV now keeps more video in reserve on rolling HLS channels to reduce freezes when segments arrive late. Failed segment requests can retry without waiting for a long error response to finish. Quick start keeps the lower-delay tuning behavior.
 

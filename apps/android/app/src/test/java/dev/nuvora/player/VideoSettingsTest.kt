@@ -83,6 +83,27 @@ class VideoSettingsTest {
         }
     }
 
+    @Test fun streamTypeUsesActiveManifestOrContainerWithoutPrintingTheUrl() {
+        val uri = android.net.Uri.parse("https://example.test/secret/movie.ts?token=hidden")
+        assertEquals("HLS", streamType(uri, null, "video/mp2t", true))
+        assertEquals("HLS", streamType(uri, MimeTypes.APPLICATION_M3U8, null, false))
+        assertEquals("MPEG-TS", streamType(uri, null, null, false))
+        assertEquals("MP4", streamType(uri, null, "video/mp4", false))
+        assertEquals("MPEG-TS", streamType(android.net.Uri.EMPTY, null, "video/mp2t", false))
+        assertNull(streamType(android.net.Uri.EMPTY, null, null, false))
+    }
+
+    @Test fun continuousBitrateUsesBufferedMediaTimeAndRetainsLastSampleDuringStalls() {
+        val rate = ContinuousBitrate()
+        assertNull(rate.sample(100_000, 200))
+        assertEquals(4.0, rate.sample(2_000_000, 4_000))
+        assertEquals(4.0, rate.sample(2_500_000, 4_000))
+        assertEquals(2.0, rate.sample(3_000_000, 8_000))
+        assertEquals(2.0, rate.sample(3_000_000, 8_000))
+        assertNull(rate.sample(3_500_000, 0))
+        assertEquals(3.0, rate.sample(5_000_000, 4_000))
+    }
+
     private fun chapterTracks(): Tracks {
         fun point(start: Long, name: String, hidden: Boolean = false) =
             Chapter.Builder().setStartTimeMs(start).setHidden(hidden).setTitle(Label(null, name)).build()

@@ -2990,6 +2990,7 @@ class TvSmoke : Instrumentation() {
         await("provider title actions") { !activity.hasWindowFocus() }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         frames("Xtream movie playback")
+        check("Stream type\nMP4" in outputStats()) { "Incorrect movie stream type" }
         key(KeyEvent.KEYCODE_BACK)
         if (ui { engine != null }) key(KeyEvent.KEYCODE_BACK)
         await("return to movie source") { (model.screen.value as? Screen.Library)?.filter?.playlist == saved.id }
@@ -3017,7 +3018,19 @@ class TvSmoke : Instrumentation() {
                 val extension = if (index == 0) ".ts" else ".m3u8"
                 check(ui { engine?.currentMediaItem?.localConfiguration?.uri?.lastPathSegment?.endsWith(extension) == true })
                 check(db.stream(channel.id).url.endsWith(".m3u8"))
+                val type = if (index == 0) "MPEG-TS" else "HLS"
+                key(KeyEvent.KEYCODE_DPAD_CENTER)
+                await("$type bitrate in live controls") {
+                    val details = root.findViewWithTag<TextView>("stream-details")
+                    details.isShown && "Mbps" in details.text
+                }
+                val stats = outputStats()
+                check("Stream type\n$type" in stats) { "Incorrect active stream type for $type" }
+                val rate = Regex("""Stream bitrate\n≈ ([0-9.,]+) Mbps""").find(stats)?.groupValues?.get(1)
+                check(rate != null && rate.replace(',', '.').toDouble() in 0.8..3.0) { "Missing or implausible $type bitrate" }
+                results.appendLine("$type ≈ $rate Mbps")
                 key(KeyEvent.KEYCODE_BACK)
+                if (ui { engine != null }) key(KeyEvent.KEYCODE_BACK)
                 await("back from Xtream live channel") { engine == null }
             }
             db.changePlaylist(live, null, false)

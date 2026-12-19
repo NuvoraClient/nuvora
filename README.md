@@ -250,6 +250,8 @@ Only the primary video requests a display mode. Android decides which mode to us
 
 Select **Playback options → Playback statistics** or use **Playback statistics** in the radio player. The panel updates once per second while open. It shows playback state, position, speed, available video and audio codecs, source dimensions and frame rate, rendered and dropped frames, audio channels and sample rate, and buffered time.
 
+**Stream type** shows the active format, such as **MPEG-TS**, **HLS** or **MP4**. When the player switches from MPEG-TS to HLS, this label follows the switch. **Stream bitrate** shows the reported video bitrate, or the audio bitrate for audio-only playback. An **≈** marks a live estimate. A continuous MPEG-TS stream needs about four seconds of media before the first estimate, which includes audio and container overhead. Streams that supply too little information may show **Unavailable**.
+
 **Player startup** measures the time from the new player’s setup to its first playing event. It excludes library lookup, server authorization and any later display switch. **Audio output** shows the encoding passed to Android. A receiver can process that signal further.
 
 **Last transfer** measures the latest network sample. **Estimated bandwidth** is the player's estimate for stream selection. Values can stay unchanged while buffered media plays. These readings describe the current player and may be unavailable until data arrives. Closing the panel stops the updates.

@@ -688,6 +688,12 @@ Automatic now prefers continuous MPEG-TS for the primary player on supported, li
 
 Passed 73 repository tests, 294 regular Android JVM tests and five HTTPS tests. Fifteen conditional JVM cases were skipped. Android debug build and lint passed with five version warnings. Standalone SHIELD `catalog`, `xtream` and `advanced` passed during development, including delayed HLS delivery, reconnect, fallback, dual video and background audio. A later authorized channel test captured a stalled segment loader reading a chunked HTTP error while the manifest kept advancing. Direct HLS now closes failed response bodies before Media3 retries. The synthetic hardware test covers that failure separately from delivery delays. Connected and mobile hardware coverage remains outstanding.
 
+## Android · Stream type and continuous live bitrate
+
+Playback statistics show the active stream type and reported or estimated bitrate. The live controls use the same bitrate reading. On Android 11 SHIELD, the standalone `xtream` suite identified MP4 and showed approximately 1.84 Mbps on an open synthetic MPEG-TS response and 1.82 Mbps after a rejected TS request fell back to HLS. Both live readings appeared in the controls and statistics. The debug update launched and its installed checksum matched the build.
+
+Passed 73 repository tests, 296 regular Android JVM tests and five HTTPS tests. Fifteen conditional JVM cases were skipped. Debug build and lint passed with five version warnings. Real provider bitrate accuracy, connected playback and physical phones and tablets remain unverified for this change.
+
 ## Resume here
 
 [Goal 11](docs/goals.md#goal-11--discovery-and-interface) has implementation and fixture coverage with live verification outstanding. [Goal 12 · Synchronization and backups](docs/goals.md#goal-12--synchronization-and-backups) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.

@@ -240,7 +240,7 @@ internal class Playback(
                 androidx.media3.common.MimeTypes.APPLICATION_M3U8).build() else item
             engine.setMediaSource(subtitle?.merge(view.context, video, factory) ?: factory.createMediaSource(video), start)
         } else if (subtitle != null) engine.setMediaSource(subtitle.merge(view.context, item), start)
-        else if (broadcast) engine.setLiveChannel(view.context, item, defaults.buffer)
+        else if (broadcast) engine.setLiveChannel(view.context, item, defaults.buffer, info)
         else if (start > 0) engine.setMediaItem(item, start) else engine.setMediaItem(item)
     }
 

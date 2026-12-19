@@ -37,6 +37,8 @@
     <string name="stats_playing">Playing</string>
     <string name="stats_playback">Playback</string>
     <string name="stats_progress">%1$s · %2$s · %3$.2f×</string>
+    <string name="stats_stream_type">Stream type</string>
+    <string name="stats_bitrate">Stream bitrate</string>
     <string name="stats_video">Video codec</string>
     <string name="stats_picture">Source video</string>
     <string name="stats_fps">%1$s · %2$.2f fps</string>

@@ -509,6 +509,12 @@ try {
     "image2pipe",
     "pipe:1",
   ]);
+  // Keep the transfer open while statistics are sampled, as on a continuous TV feed.
+  const continuous = phases.some((phase) => phase.endsWith("-xtream"))
+    ? Buffer.concat(
+        await Promise.all(Array.from({ length: 10 }, (_, i) => readFile(join(web, `live${i}.ts`)))),
+      )
+    : null;
   let station = "";
   if (phases.some((phase) => phase.endsWith("-radio"))) {
     execFileSync("ffmpeg", [
@@ -693,7 +699,11 @@ try {
         else res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end(archive);
         return;
       }
-      if (req.url === "/live/test%20user/sample%2Bpass%26key/20.ts") req.url = "/live0.ts";
+      if (continuous && req.url === "/live/test%20user/sample%2Bpass%26key/20.ts") {
+        res.writeHead(200, { "content-type": "video/mp2t" });
+        res.write(continuous);
+        return;
+      }
       if (req.url === "/live/test%20user/sample%2Bpass%26key/21.ts") {
         res.writeHead(503).end();
         return;

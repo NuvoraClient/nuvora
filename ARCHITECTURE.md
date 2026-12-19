@@ -92,6 +92,8 @@ Media3 normally uses the audio sink as its clock. A [forwarding renderer](https:
 
 The chapter list reads [Media3 chapter entries](https://developer.android.com/reference/androidx/media3/extractor/metadata/Chapter) from track metadata. It adds the current period's position in the window, filters hidden and out-of-range markers, merges duplicate times and recycles visible rows. Selection rechecks both metadata and seek availability before calling the player.
 
+Playback statistics identify HLS from the active manifest or media item before considering the track container. A direct live source has a per-tune transfer listener. The loader counts bytes atomically and the player thread divides the change by at least four seconds of new media, measured at the buffered end. Replacing the source detaches the old counter, including when switching to HLS. These readings stay in memory.
+
 Each engine has its own bandwidth meter. [Bandwidth samples](https://developer.android.com/reference/androidx/media3/exoplayer/analytics/AnalyticsListener) supply transfer bytes, elapsed time and the player's estimate. The statistics screen reads active formats, video counters and buffered duration every second while visible. No stream addresses, diagnostic logs or account data are collected or transmitted by this feature.
 
 ## Android display and decoder selection

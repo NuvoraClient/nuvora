@@ -1,9 +1,46 @@
 package dev.nuvora.player
 
+import android.net.Uri
 import androidx.media3.common.C
+import androidx.media3.common.FileTypes
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Format
 import androidx.media3.common.Tracks
 import java.util.Locale
+
+// A transport stream inside an HLS playlist is still delivered over HLS.
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun streamType(uri: Uri?, mime: String?, container: String?, hls: Boolean): String? {
+    if (hls || mime == MimeTypes.APPLICATION_M3U8 || uri?.lastPathSegment?.endsWith(".m3u8", true) == true)
+        return "HLS"
+    val type = FileTypes.inferFileTypeFromMimeType(container)
+        .takeUnless { it == FileTypes.UNKNOWN } ?: FileTypes.inferFileTypeFromMimeType(mime)
+        .takeUnless { it == FileTypes.UNKNOWN } ?: uri?.let(FileTypes::inferFileTypeFromUri)
+    return when (type) {
+        FileTypes.TS -> "MPEG-TS"
+        FileTypes.PS -> "MPEG-PS"
+        FileTypes.MP4 -> "MP4"
+        FileTypes.MATROSKA -> if (container?.endsWith("/webm") == true) "WebM" else "Matroska"
+        FileTypes.AVI -> "AVI"
+        FileTypes.FLV -> "FLV"
+        FileTypes.MP3 -> "MP3"
+        FileTypes.ADTS -> "AAC (ADTS)"
+        FileTypes.FLAC -> "FLAC"
+        FileTypes.OGG -> "Ogg"
+        FileTypes.WAV -> "WAV"
+        else -> null
+    }
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun streamBitrate(video: Format?, audio: Format?, estimated: Double?): String? {
+    val declared = (video ?: audio)?.bitrate ?: -1
+    return when {
+        declared > 0 -> "%.2f Mbps".format(Locale.ROOT, declared / 1e6)
+        estimated != null -> "≈ %.2f Mbps".format(Locale.ROOT, estimated)
+        else -> null
+    }
+}
 
 internal fun Tracks.active(type:Int):Format? = groups.firstNotNullOfOrNull { group ->
     if(group.type!=type) null else (0 until group.length).firstOrNull { group.isTrackSelected(it) }
@@ -48,9 +85,5 @@ internal fun streamSummary(video:Format?,audio:Format?,live:Boolean,estimated:Do
         if(rate!=null && rate>0) add("%.2f".format(Locale.ROOT,rate).removeSuffix(".00")+" fps")
     }
     if(audio!=null) add(audio.trackDetails())
-    if(live) {
-        val bitrate=video?.bitrate ?: -1
-        if(bitrate>0) add("%.2f Mbps".format(Locale.ROOT,bitrate/1e6))
-        else if(estimated!=null) add("≈ %.2f Mbps".format(Locale.ROOT,estimated))
-    }
+    if (live) streamBitrate(video, audio, estimated)?.let { add(it) }
 }.filter(String::isNotBlank).joinToString("   ·   ")

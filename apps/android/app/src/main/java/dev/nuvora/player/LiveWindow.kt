@@ -4,7 +4,10 @@ import android.content.Context
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Timeline
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsManifest
@@ -14,6 +17,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.WrappingMediaSource
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody.Companion.toResponseBody
 
@@ -49,10 +53,47 @@ internal fun LiveBuffer.startPositionUs(durationUs: Long, originalUs: Long): Lon
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal fun ExoPlayer.setLiveChannel(context: Context, item: MediaItem, buffer: LiveBuffer) {
+internal class ContinuousBitrate : TransferListener {
+    // The loader writes bytes. Only the player thread reads the media timeline.
+    private val total = AtomicLong()
+    private var lastBytes = 0L
+    private var lastEndMs = 0L
+    private var mbps: Double? = null
+
+    override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+    override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+    override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+    override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+        if (isNetwork) total.addAndGet(bytesTransferred.toLong())
+    }
+
+    fun read(player: ExoPlayer) = sample(total.get(), player.currentPosition + player.totalBufferedDuration)
+
+    fun sample(bytes: Long, endMs: Long): Double? {
+        val duration = endMs - lastEndMs
+        if (duration < 0 || bytes < lastBytes) {
+            mbps = null
+        } else {
+            if (duration < 4000 || bytes == lastBytes) return mbps
+            mbps = (bytes - lastBytes) * .008 / duration
+        }
+        lastBytes = bytes
+        lastEndMs = endMs
+        return mbps
+    }
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun ExoPlayer.setLiveChannel(context: Context, item: MediaItem, buffer: LiveBuffer,
+                                     info: PlaybackInfo? = null) {
     val hls = item.localConfiguration?.uri?.lastPathSegment?.endsWith(".m3u8", true) == true
+    val meter = info?.beginLiveSource(hls)
     if (!hls) {
-        setMediaItem(item)
+        if (meter == null) setMediaItem(item)
+        else {
+            val data = DefaultDataSource.Factory(context).setTransferListener(meter)
+            setMediaSource(DefaultMediaSourceFactory(data).createMediaSource(item))
+        }
         return
     }
     val data = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(liveHttp))
