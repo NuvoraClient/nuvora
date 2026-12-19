@@ -35,7 +35,7 @@ Phase 2 now supports one-time code pairing, revocation, per-user appearance over
 
 Phases 4–6 have initial source classification, offline manifest checks and scoped identifier handling. The 100,000-channel benchmark passed. Full-scale physical-device testing and testing with production providers remain open.
 
-Phase 9 includes dark, light and OLED themes. Custom accents, layout editing, remote controls and additional device preferences remain open.
+Phase 9 includes built-in and custom Android themes, layout editors, remote controls, guide preferences and Dashboard templates. See the [Goal 13 verification checklist](docs/platforms.md#android-customization-checks).
 
 ## Phase 3 · Home and title details
 
@@ -92,3 +92,7 @@ Android now navigates imported episodes, resumes across seasons and offers cance
 ## Goal 12 · Synchronization
 
 [Goal 12](docs/goals.md#goal-12--synchronization-and-backups) covers account changes, playback locks, layout order, provider transfer, activity, refresh coordination and durable Android retries. Both Offline mode and Dashboard support selective encrypted backups, scheduling and recovery. [Isolated Android checks](docs/platforms.md#android-synchronization-checks) and disposable database tests cover the principal flows. Folder retention on physical devices, live credentials and production migrations remain open. Goal 13 covers full customization editors.
+
+## Goal 13 · Customization
+
+[Goal 13](docs/goals.md#goal-13--customization) extends layout order into Home and navigation editors with account and independent device layouts. Android customization, guide controls, remote recovery and Dashboard templates have focused verification. Physical touch devices, production upgrades, live provider combinations and extended performance checks remain open for [Goal 14](docs/goals.md#goal-14--production-readiness).

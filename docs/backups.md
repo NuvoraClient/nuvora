@@ -31,3 +31,9 @@ Open **Settings → Backups and restore** while using Offline mode. Connected us
 ## Server migration details
 
 All-account settings include the server theme, appearance groups and templates, addon policy and member settings. Groups and templates match by name. Create the corresponding group first for an individual account migration. Restoring settings can also change permissions and limits. Include activity to replace playlists containing favorites or progress. A new sync epoch makes connected devices discard unsent edits and reload the restored state. Sync all devices before starting. Keep a separate database copy for full installation recovery.
+
+## Customization
+
+Settings include saved custom themes, Home rows, navigation and guide preferences. A server backup covering all accounts also includes the settings templates and inherited defaults. Rebuilding the server library remaps member shortcuts and startup channels to restored playlist and media IDs. Verify source availability after restoring. A saved row cannot grant provider access.
+
+Earlier backups without custom layouts still use the saved row and tab order. Independent device layouts, background images, last tuned stations and remote assignments stay on the original device.

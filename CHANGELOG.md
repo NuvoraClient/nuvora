@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Android now supports editable Home rows and navigation shortcuts, custom themes, programme artwork previews and per-screen remote controls. Connected users can keep an independent layout on each device.
+- Dashboard administrators can apply saved settings templates once, lock settings and manage inherited defaults. Upgrade Nuvora Server through migration 33 for customization sync.
+- Restoring a server library updates saved guide shortcuts and startup channel references to use the restored IDs.
+
 - The live TV info card shows the playlist and group. On Android TV, the card opens with **Pause** focused. Opening or switching channels goes straight to the player, where “Opening stream…” appears until playback starts.
 - A failed save to Recent channels in Offline mode no longer interrupts live playback.
 

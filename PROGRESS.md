@@ -774,13 +774,25 @@ The extended `live-focus` check failed on the previous build. On SHIELD it now o
 
 Restored the original centered “Opening stream…” status inside the player. The separate tuning page stays removed. The isolated SHIELD `live-focus` check verified the text appeared inside the player and cleared on playback for both synthetic stations. It also checked the direct transitions, initial card focus and quiet switching. The debug build, 77 repository tests and 311 Android JVM tests passed. Sixteen conditional tests skipped. Lint reported five warnings and no errors. Updated the regular SHIELD app in place and verified the APK hash and retained data directories. Personal channels and physical touch devices were not tested.
 
+## Goal 13 · Customization
+
+Android now offers saved themes, personal backgrounds, editable Home and navigation, guide preferences and screen-specific remote mappings. Connected devices follow the account layout or keep an independent copy. Offline settings are isolated. Existing row order remains the starting point. Continue Watching stays first when enabled. See [Customize Android](README.md#customize-android) for controls, limits and recovery.
+
+Nuvora Server migration 33 provides versioned Dashboard settings templates, group and server defaults and sync version 2. Administrator locks override device layouts. A server library rebuild remaps member shortcuts and startup channel IDs. Template operations, conflicts, permissions, backup restore, account isolation and policy changes have automated coverage.
+
+The debug APK built. All 77 repository tests passed, with 320 Android JVM tests passed and 16 conditional skips. Six Android HTTPS contracts passed separately. Lint reported five toolchain and dependency warnings and no errors. The Chrome Dashboard run included creating and applying a template. Editor tests exercised Apply, Cancel and Reset on simulated phone, tablet and TV layouts.
+
+The [isolated SHIELD checks](docs/platforms.md#android-customization-checks) passed for Offline and connected sync, a custom catalog row, mapped red key, five-second Back recovery and encrypted restore. A second session changed sidebar position and playback preferences in 124 ms including the fixture request. The Live TV check retained the in-player opening text, initial info card focus and quiet switching. The disposable package was removed. The regular APK and personal playlists were left alone.
+
+Median software draw time over seven warm draws was 32.33 ms on default Home and 4.86 ms with one shelf and no backdrop. The two-channel guide measured 1.95 ms with default styling and 1.58 ms in compact mode. These samples cover different content and exclude loading, decoding and hardware composition. Full-library performance, live provider combinations, physical touch devices, Android 12+ wallpaper blur and a production upgrade remain unverified.
+
 ## Resume here
 
-[Goal 12](docs/goals.md#goal-12--synchronization-and-backups) has implementation and focused verification. [Goal 13 · Customization](docs/goals.md#goal-13--customization) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.
+[Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness) is the next independent development task. See the [goal index](docs/goals.md) for all 14 goals.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
 1. With authorized credentials, follow the [metadata checklist](docs/platforms.md#android-unified-library-checks) for one movie, a remake and one episode. Verify the licensed IMDb gateway separately. Keep live debrid checks separate.
 2. With authorized TMDB access, follow the [Discover checklist](docs/platforms.md#android-discovery-checks). Keep this separate from synchronization development.
-3. Follow the [Goal 12 device checklist](docs/platforms.md#android-synchronization-checks) with disposable credentials and storage before release. Preserve the existing layout order, account locks and Offline isolation in Goal 13.
+3. Follow the [Goal 12 device checklist](docs/platforms.md#android-synchronization-checks) with disposable credentials and storage before release. Follow the [customization checklist](docs/platforms.md#android-customization-checks) on target hardware and rehearse a migration from schema 32 to 33.
 4. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.

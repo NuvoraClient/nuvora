@@ -510,9 +510,21 @@ Choose **Apply**, search for members and select up to 100. **Select shown** adds
 
 With at least two regular accounts, use **Templates → Copy from member** to copy a saved account preference once. If the source inherits its theme, recipients follow their own group or server default. Locks, device choices, permissions and group assignments stay with their original accounts.
 
+## Customize Android
+
+Open **Settings** from Home. Existing accounts keep their row and tab order. In each editor, **Apply** saves your edits, **Cancel** discards them and **Reset** prepares the category defaults for review. Managed choices show a lock.
+
+- **Appearance** selects a built-in theme. **Themes and styling** lets you preview colors and typography, save up to 12 named themes and adjust spacing, motion and badges under **Advanced options**. Choose **Background image** for a device-local wallpaper. Blur requires Android 12 or later.
+- **Home screen** controls the backdrop and featured row. Continue Watching stays first when enabled. Choose **Add row** for a catalog, saved list, addon, media server, playlist or guide feed. Open a row to rename, move, hide, duplicate or filter it. Up to 40 rows can be saved. Source selection supports up to 12 feeds of the chosen kind. Sorting applies to each combined page as it loads.
+- **Navigation** sets the startup page, sidebar position on wide screens and shortcuts, including groups and addon catalogs. Home, Search and Settings remain available. On a connected account, **Use an independent layout on this device** copies Home and navigation the first time. Switch back to the account layout at any time. Both versions remain saved. Apply pending edits before switching.
+- **Live TV and guide** controls programme cells, time scale, channel labels, artwork, starting group or station and switching behavior. The default opens the guide. Artwork previews use programme images. No extra stream is opened.
+- **Remote control** assigns taps and holds for Home, TV guide and each fullscreen player. D-pad shortcuts only apply in fullscreen playback with the controls hidden. Hold **Back for five seconds** in the app to clear this account’s mappings on this device. You can also reset a single screen in the editor.
+
+In Dashboard open **Settings templates**. Choose the settings to include or copy saved values from a member. Save a template, review the recipients and apply once. You can also enforce or release locks, clear saved choices or set server or group defaults. Changes to a saved template take effect on the next application. Recipients need their own access to the referenced sources.
+
 ## Synchronization on Android
 
-Upgrade Nuvora Server through migration 32. In Settings open **Synchronization** to see last contact and pending edits or choose **Sync now**. Settings → Layout reorders Home shelves or the four navigation destinations. Continue Watching stays above the shelves. Settings and Search remain reachable. In Dashboard open **Synchronization** to review signed-in devices and lock playback choices per member. Offline mode has its own layout and settings.
+Upgrade Nuvora Server through migration 33. In Settings open **Synchronization** to see last contact and pending edits or choose **Sync now**. Open **Home screen** or **Navigation** to edit your [layout](#customize-android). In Dashboard open **Synchronization** to review signed-in devices and lock playback choices per member. Offline mode has its own layout and settings.
 
 On connected Android installations, the last accepted edit wins for each ordinary preference. Decoder, display, storage and channel format choices remain local. Managed playback still needs authorization. When the server is unreachable, the last signed-in Home and cached policies support preference edits. Pending changes resume on reconnect.
 

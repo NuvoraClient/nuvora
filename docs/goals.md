@@ -163,7 +163,7 @@ See [Android synchronization](../README.md#synchronization-on-android), [backup 
 - Expand themes and custom accents. Add Home and navigation editors, custom rows and layouts, remote button mapping and IPTV appearance controls.
 - Extend device-specific preferences and administrative settings templates.
 
-**Verify** persistence, reset, account switching, policy changes and recovery from a remote mapping that makes navigation difficult.
+**Verify** persistence, reset, account switching, policy changes and recovery from a remote mapping that makes navigation difficult. See the [editor guide](../README.md#customize-android) and [customization checks](platforms.md#android-customization-checks).
 
 ## Goal 14 · Production readiness
 

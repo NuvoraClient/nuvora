@@ -266,6 +266,17 @@ These rules govern addon origins. The media origin is used for capacity accounti
 
 ## Synchronization
 
-Check syncVersion 1 on GET /me. GET /sync/snapshot returns epoch, cursor, locks, records and more. Page GET /sync/changes?epoch=UUID&after=CURSOR until more is false. Use POST /sync/push with epoch and up to 50 edits containing id (UUID), name, base revision, value and optional seed. Handle ok, stale and locked results separately. HTTP 409 requires a fresh snapshot. Authenticated WebSocket /sync/events sends a sync hint. Forward Upgrade and Connection through the proxy. POST /sync/lease claims or finishes a playlist or guide refresh. Dashboard uses GET /sync/devices and GET or PUT /users/{id}/sync. All paths use the /api prefix.
+Check for syncVersion 1 or higher on GET /me. GET /sync/snapshot returns epoch, cursor, locks, records and more. Page GET /sync/changes?epoch=UUID&after=CURSOR until more is false. Use POST /sync/push with epoch and up to 50 edits containing id (UUID), name, base revision, value and optional seed. Handle ok, stale and locked results separately. HTTP 409 requires a fresh snapshot. Authenticated WebSocket /sync/events sends a sync hint. Forward Upgrade and Connection through the proxy. POST /sync/lease claims or finishes a playlist or guide refresh. Dashboard uses GET /sync/devices and GET or PUT /users/{id}/sync. All paths use the /api prefix.
 
 Administrator routes include GET and POST /backups, GET /backups/{name}, PUT /backups/schedule and POST /backups/preview and /backups/restore. Supply the encrypted file and passphrase for preview. Confirm with the same file, session-bound review digest, selected sections and replace flag. See [backup operations](backups.md).
+
+## Settings templates and customization
+
+With `syncVersion` 2, both snapshot and change pages include `defaults` in addition to `locks`. Apply group defaults over server values and use the member’s choices where present. Locks always win. A null lock uses the inherited value or built-in default. A null preference clears that choice. See [the portable schemas](../core/customization.ts) for supported settings and limits. Rows and navigation are separate ordered arrays. Clients without that data can use the earlier `rows` and `tabs` order.
+
+Administrator routes use the following operations.
+
+- `GET /api/settings-templates` lists saved templates and revisions. `GET /api/settings-templates/member/{id}` reads the eligible saved settings for a regular member.
+- `POST /api/settings-templates` with `action` set to `save` takes `name`, a nonempty `settings` object and optionally `version` containing the existing `id` and `revision`.
+- Other POST actions take top-level `id` and `revision`. Use `delete` to remove a template. Send `members` with 1–100 distinct regular account IDs for `preference`, `reset`, `lock` or `release`. For locks and releases, `whole: true` covers every key in the included categories.
+- For `default` or `inherit`, send the appearance group ID as `group` or null for server defaults. Only keys in the reviewed template are added or removed. Reload and review on a 409 conflict. Applying a template is transactional and creates audit entries.

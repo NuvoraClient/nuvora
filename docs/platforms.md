@@ -312,3 +312,15 @@ For live verification, configure an authorized TMDB read access token in a test 
 Use `npm run test:android` for two separately persisted Android client databases and a disposable HTTPS account. Check conflicting edits, reconnect after reopening, saved collections, stale checkpoints, episode progress, provider vault and manual matches. Run `npm run test:tv -- sync` with the [isolated TV setup](#android-tv-hardware-test). The Offline case restores encrypted settings, a synthetic media URL and favorite. The connected case sends a local preference, then changes another value from a second test session. Its reported elapsed time includes the fixture request.
 
 On physical phones and tablets, grant a dedicated backup folder, configure a short retention count and verify later scheduled copies after device restart. Revoke and regrant folder access, verify earlier copies survive failure and rehearse a restore on another device. Test provider unlock only with authorized test accounts. Separate live deployment and wide-area network checks from the disposable fixtures.
+
+## Android customization checks
+
+Run the Android JVM suite for editor Apply, Cancel and Reset on phone, tablet and TV configurations, account isolation, lock precedence, contrast fallback, short and long presses, and merged playlist rows. Run `npm run test:android` for two Android journals on fixture HTTPS. Run `npm run check` for the template API, permissions, revision conflicts, restore and inheritance. Use `npm run e2e` for the Dashboard workflow.
+
+On an authorized idle SHIELD use the [isolated package](#android-tv-hardware-test).
+
+- `npm run test:tv -- sync` opens default and custom Home rows, sends a mapped red key, holds Back for five seconds to recover, restores encrypted Offline settings and changes sidebar and playback choices through a second connected session.
+- `npm run test:tv -- live-focus standalone` compares default and compact guide drawing on a two-channel fixture. Check that the normal player text clears, Up stays on the channel while the card has focus, and Up tunes quietly once it hides.
+- Timings are the median of seven software draws after warmup. The Home runs intentionally draw different content. These numbers exclude loading and hardware composition. Use larger, equivalent selections on target devices for release budgets.
+
+Before release, test custom colors and enlarged fonts with a physical remote and touch input. Check image selection, Android 12+ blur, rotation and system animation preferences. Try multiple authorized catalogs, missing providers, revoked access, offline changes during policy updates and a second physical device. Rehearse upgrades and restores on disposable copies first.
