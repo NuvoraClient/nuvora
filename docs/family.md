@@ -1,6 +1,6 @@
 # Family setup
 
-Use server schema 38 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
+Use server schema 39 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
 
 ## Dashboard navigation
 
@@ -39,7 +39,7 @@ Choose **Dashboard → Connections → Add connection**. Choose the provider fir
 
 On connected Android devices, **Settings → Sources → Server connections → Add profile connection** groups services by purpose. Choose **Settings → Metadata → Server metadata** for just the metadata providers. Android uses Full proxy for new profile connections. For private addresses, ask the administrator to configure LAN access from the Dashboard. Entries marked **On this device** use the separate Android integration. Offline mode has only device integrations.
 
-Provider credentials are encrypted with the server media key. Only the administrator has an explicit reveal action. It requires the administrator password, records an audit event and clears the displayed value after 30 seconds. To change assignments and routing, open a connection and select **Edit connection**. Select **Replace address and credentials** only when replacing all saved credential fields. Removing an assignment removes that profile's managed index and associated progress. Back up before unassigning or deleting.
+Provider credentials are encrypted with the server media key. Only the administrator has an explicit reveal action. It requires the administrator password, records an audit event and clears the displayed value after 30 seconds. To change assignments and routing, open a connection and select **Edit connection**. Select **Replace address and credentials** only when replacing all saved credential fields. Removing an assignment removes access and the indexed titles. Newly indexed sources keep activity separately on removal. An unambiguous match can recover progress and favorites.
 
 | Mode | Data path |
 | --- | --- |

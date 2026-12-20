@@ -4,8 +4,9 @@ import { join } from "node:path";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Account } from "../core/media.ts";
-import type { Database } from "../packages/database/index.ts";
+import type { Database, Query } from "../packages/database/index.ts";
 import {
+  type Archive,
   archiveKey,
   collect,
   decodeArchive,
@@ -16,7 +17,8 @@ import {
   selection,
 } from "./archive.ts";
 import { Failure } from "./failure.ts";
-import { digest, vault } from "./security.ts";
+import { audit, inheritConnections, lockAssignments, release } from "./profiles.ts";
+import { digest, hash, vault } from "./security.ts";
 import { session } from "./sessions.ts";
 
 const password = z.string().min(12).max(256);
@@ -31,6 +33,18 @@ const upload = z.strictObject({
 });
 const apply = upload.extend({
   review: z.string().length(64),
+  family: z
+    .array(
+      z.strictObject({
+        pin: z
+          .string()
+          .regex(/^[0-9]{4,6}$/)
+          .optional(),
+        create: z.boolean().optional(),
+        map: z.array(z.int().positive().nullable()).optional(),
+      }),
+    )
+    .optional(),
   replace: z.boolean(),
   sections: selection,
 });
@@ -215,41 +229,76 @@ export function registerBackups(
     },
     bodyLimit: 129 * 1024 * 1024,
   };
+
+  async function review(q: Query, access: string, file: string, data: Archive, lock = false) {
+    const logins = await q<{ id: number; username: string }>(
+      "SELECT id,username FROM accounts ORDER BY id" + (lock ? " FOR SHARE" : ""),
+    );
+    const profiles = await q<{
+      identity: string;
+      name: string;
+      revision: number;
+      id: number;
+      protected: boolean;
+    }>(
+      "SELECT identity,lower(name) AS name,revision,id,pin IS NOT NULL AS protected FROM profiles ORDER BY id" +
+        (lock ? " FOR UPDATE" : ""),
+    );
+    const accounts = data.accounts.map((a) => {
+      const profile =
+        profiles.find((p) => p.identity === a.identity) ??
+        profiles.find((p) => p.name === a.username);
+      return {
+        name: a.display ?? a.username,
+        target: profile?.name,
+        exists: !!profile,
+        protected: !!a.protected && !profile?.protected,
+        records: a.records.length,
+        media: a.tables.media?.length ?? 0,
+        grants: a.grants ?? [],
+      };
+    });
+    return {
+      review: digest(access + file + JSON.stringify([profiles, logins])),
+      sections: data.sections,
+      secrets: data.secrets,
+      created: data.created,
+      accounts,
+      logins,
+    };
+  }
   app.post("/api/backups/preview", limits, async (req) => {
     await current(req, true);
     const parsed = upload.safeParse(req.body);
     if (!parsed.success) throw new Failure(400, "Invalid backup");
     const data = await decodeArchive(parsed.data.file, parsed.data.password);
-    const existing = new Set(
-      (await db.query<{ username: string }>("SELECT lower(name) AS username FROM profiles")).map(
-        (row) => row.username,
-      ),
-    );
-    return {
-      review: digest(session(req) + parsed.data.file),
-      sections: data.sections,
-      secrets: data.secrets,
-      created: data.created,
-      accounts: data.accounts.map((a) => ({
-        name: a.username,
-        exists: existing.has(a.username),
-        records: a.records.length,
-        media: a.tables.media?.length ?? 0,
-      })),
-    };
+    return review(db.query, session(req), parsed.data.file, data);
   });
   app.post("/api/backups/restore", limits, async (req) => {
     const owner = await current(req, true);
     const parsed = apply.safeParse(req.body);
-    if (!parsed.success || parsed.data.review !== digest(session(req) + parsed.data.file))
-      throw new Failure(409, "Preview the backup again");
+    if (!parsed.success) throw new Failure(409, "Preview the backup again");
     const { password, file, sections, replace } = parsed.data;
     const data = await decodeArchive(file, password);
     if (!sections.every((s) => data.sections.includes(s)))
       throw new Failure(400, "Unavailable backup section");
+    const preview = await review(db.query, session(req), file, data);
+    if (preview.review !== parsed.data.review)
+      throw new Failure(409, "The family changed. Preview the backup again.");
+    const choices = parsed.data.family ?? [];
+    const pins = new Map<number, string>();
+    for (const [i, row] of preview.accounts.entries()) {
+      const choice = choices[i];
+      if (!row.exists && !choice?.create)
+        throw new Failure(409, "Confirm creation of missing profiles");
+      if (row.protected) {
+        if (!choice?.pin) throw new Failure(400, "Enter a new PIN for protected profiles");
+        pins.set(i, await hash(choice.pin));
+      }
+    }
     const recovery = await make(
       "recovery",
-      { ...all, username: data.username, secrets: data.secrets },
+      { ...all, secrets: data.secrets },
       await archiveKey(password),
       owner.id,
     );
@@ -263,6 +312,54 @@ export function registerBackups(
         ).length
       )
         throw new Failure(403, "Administrator access required");
+      await lockAssignments(q);
+      if ((await review(q, session(req), file, data, true)).review !== parsed.data.review)
+        throw new Failure(409, "The family changed. Preview the backup again.");
+      const used = new Set<number>();
+      for (const [i, entry] of data.accounts.entries()) {
+        const row = preview.accounts[i]!;
+        const choice = choices[i];
+        let id: number;
+        if (!row.exists) {
+          const [created] = await q<{ id: number }>(
+            "INSERT INTO profiles(identity,name,pin) VALUES(coalesce($1::uuid,gen_random_uuid()),$2,$3) RETURNING id",
+            [entry.identity ?? null, row.name, pins.get(i) ?? null],
+          );
+          id = created!.id;
+          await inheritConnections(q, id);
+          await audit(q, owner.id, "profile_created", id);
+        } else {
+          entry.username = row.target!;
+          const [profile] = await q<{ id: number }>(
+            "UPDATE profiles SET pin=coalesce($2,pin),revision=revision+1 WHERE lower(name)=$1 RETURNING id",
+            [entry.username, pins.get(i) ?? null],
+          );
+          id = profile!.id;
+          if (pins.has(i)) await release(q, id);
+        }
+        if (used.has(id)) throw new Failure(409, "Ambiguous target profile");
+        used.add(id);
+        const recipients = new Set<number>();
+        for (const [index, account] of (choice?.map ?? []).entries()) {
+          if (account === null) continue;
+          const grant = row.grants[index];
+          if (
+            !sections.includes("settings") ||
+            !grant ||
+            recipients.has(account) ||
+            !preview.logins.some((u) => u.id === account)
+          )
+            throw new Failure(400, "Review the login mapping");
+          recipients.add(account);
+          await q(
+            `INSERT INTO profile_access(account,profile,settings,sources,can_record) VALUES($1,$2,$3,$4,$5)
+          ON CONFLICT(account,profile) DO UPDATE SET settings=excluded.settings,sources=excluded.sources,can_record=excluded.can_record`,
+            [account, id, grant.settings, grant.sources, grant.record],
+          );
+          await release(q, id, account);
+          await audit(q, owner.id, "profile_access", id, account);
+        }
+      }
       await restore(q, data, sections, replace, key);
       await q("INSERT INTO audit(actor,action,subject) VALUES($1,'backup_restore',$1)", [owner.id]);
     });

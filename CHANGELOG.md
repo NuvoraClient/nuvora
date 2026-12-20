@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added reviewed profile creation and grant mapping during server restore. Preserve matching managed activity after removing a connection.
+
 - Added optional profile creation and existing profile assignment when creating a login. Users without access can retry the profile picker.
 
 - Added separate user and profile deletion with confirmation, session revocation and retained audit events. Deleting a login keeps every profile.

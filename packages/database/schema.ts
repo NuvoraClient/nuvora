@@ -326,4 +326,12 @@ DROP TABLE addon_policy;`,
   `ALTER TABLE profiles ADD COLUMN identity uuid UNIQUE NOT NULL DEFAULT gen_random_uuid();
 ALTER TABLE profiles ADD COLUMN created_for integer UNIQUE REFERENCES accounts ON DELETE SET NULL;
 UPDATE profiles p SET created_for=x.account FROM profile_access x WHERE x.profile=p.id AND x.account=p.id;`,
+  `ALTER TABLE media ADD COLUMN content_ref text;
+CREATE INDEX media_identity ON media(owner,content_ref) WHERE content_ref IS NOT NULL;
+CREATE TABLE retained_activity(
+ owner integer REFERENCES profiles ON DELETE CASCADE,
+ content_ref text NOT NULL, title text NOT NULL, kind text NOT NULL,
+ favorite boolean NOT NULL, seconds double precision NOT NULL, completed boolean NOT NULL,
+ progress_updated timestamptz, live_watched integer, PRIMARY KEY(owner,content_ref)
+);`,
 ];

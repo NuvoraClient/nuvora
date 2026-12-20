@@ -99,7 +99,7 @@ export function ConnectionEditor({
                 !allProfiles &&
                 service.profiles.some((id) => !assigned.includes(id)) &&
                 !window.confirm(
-                  "Unassigning a profile removes its indexed titles and progress for this connection. Continue?",
+                  "Unassigning a profile removes its access. Progress and favorites are kept for matching titles. Continue?",
                 )
               )
                 return;

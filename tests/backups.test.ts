@@ -222,4 +222,39 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   await api(owner, "backups/" + name, undefined, 200, "DELETE");
   await api(owner, "backups/" + name, undefined, 404, "DELETE");
   await api(owner, "backups/" + name, undefined, 404);
+  const family = await api(owner, "admin/profiles", { name: "PIN test", pin: "5681" });
+  const login = (await api(guest, "me")).id;
+  await api(
+    owner,
+    "admin/profiles/" + family.id + "/access",
+    { revision: 1, account: login, watch: true, settings: true, sources: false },
+    200,
+    "PUT",
+  );
+  const protectedFile = await api(
+    owner,
+    "backups/" + (await api(owner, "backups", { ...config, username: "pin test" })).name,
+  );
+  await api(owner, "admin/profiles/" + family.id + "?revision=2", undefined, 200, "DELETE");
+  const request = { ...protectedFile, password: config.password };
+  const verified = await api(owner, "backups/preview", request);
+  assert.equal(verified.accounts[0].protected, true);
+  assert.equal(verified.accounts[0].exists, false);
+  const approved = {
+    ...request,
+    review: verified.review,
+    sections: config.sections,
+    replace: false,
+  };
+  await api(owner, "backups/restore", { ...approved, family: [{ create: true }] }, 400);
+  await api(owner, "backups/restore", {
+    ...approved,
+    family: [{ create: true, pin: "7541", map: [login] }],
+  });
+  const restoredProfile = (await api(guest, "profiles")).find(
+    (p: { name: string }) => p.name === "PIN test",
+  );
+  assert.ok(restoredProfile.settings && !restoredProfile.sources);
+  await api(guest, "profiles/" + restoredProfile.id + "/unlock", { pin: "5681" }, 403);
+  await api(guest, "profiles/" + restoredProfile.id + "/unlock", { pin: "7541" });
 });

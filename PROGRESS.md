@@ -850,6 +850,10 @@ Physical Android storage grants, live provider accounts, the SHIELD and an upgra
 
 Dashboard user creation can grant Watch on existing profiles, create a profile with optional PIN, or omit profile access. Schema 38 associates legacy preference writes explicitly. All 90 Node tests passed with no-access and stale-grant rollback checks. Hardware validation remains open.
 
+## 2026-12-20 · Goal 13.5 · Family recovery
+
+New encrypted server backups include profile UUIDs, PIN requirements and grant descriptions. Reviewed mappings use existing logins. Migration 39 retains detached managed activity by content reference. All 14 focused server checks passed with PIN replacement and reassignment and reconnecting a cloud file. Production recovery remains unverified.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Finish the family integration and coverage checks above before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.

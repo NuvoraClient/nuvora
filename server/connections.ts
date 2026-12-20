@@ -25,7 +25,7 @@ import {
 } from "../packages/providers/transport.ts";
 import { Failure } from "./failure.ts";
 import { publishGuide } from "./guide.ts";
-import { ingest } from "./library.ts";
+import { ingest, retainActivity } from "./library.ts";
 import { change } from "./playlists.ts";
 import { plexEndpoint, registerPlex } from "./plex.ts";
 import { type Auth, audit, lockAssignments } from "./profiles.ts";
@@ -436,6 +436,14 @@ async function detach(q: Query, id: number, keep: number[]) {
   );
   if (!removed.length) return;
   const ids = removed.map((row) => row.id);
+  const old = await q<{ media: number }>(
+    "SELECT i.media FROM playlist_items i JOIN media m ON m.id=i.media WHERE i.playlist=ANY($1::int[]) AND (m.favorite OR m.seconds>0 OR m.completed OR m.live_watched IS NOT NULL) FOR UPDATE OF m",
+    [ids],
+  );
+  await retainActivity(
+    q,
+    old.map((r) => r.media),
+  );
   await q(
     `DELETE FROM media m WHERE m.id IN(SELECT media FROM playlist_items WHERE playlist=ANY($1::int[]))
     AND NOT EXISTS(SELECT 1 FROM playlist_items i WHERE i.media=m.id AND NOT(i.playlist=ANY($1::int[])))`,

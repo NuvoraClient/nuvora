@@ -28,7 +28,16 @@ type Preview = {
   sections: string[];
   secrets: boolean;
   created: string;
-  accounts: { name: string; exists: boolean; records: number; media: number }[];
+  logins: { id: number; username: string }[];
+  accounts: {
+    name: string;
+    target?: string;
+    exists: boolean;
+    protected: boolean;
+    grants: { login: string; settings: boolean; sources: boolean; record: boolean }[];
+    records: number;
+    media: number;
+  }[];
 };
 const labels: Record<string, string> = {
   settings: "Settings",
@@ -321,6 +330,13 @@ function BackupEditor({
         file: review.file,
         password,
         review: review.preview.review,
+        family: review.preview.accounts.map((row, i) => ({
+          create: data.has("create-" + i),
+          pin: data.get("pin-" + i) || undefined,
+          map: sections.includes("settings")
+            ? row.grants.map((_, j) => Number(data.get("grant-" + i + "-" + j)) || null)
+            : [],
+        })),
         sections,
         replace,
       });
@@ -347,10 +363,7 @@ function BackupEditor({
       close("Encrypted backup created.");
     }
   }
-  const invalid =
-    restore && !preview
-      ? !saved && !file
-      : !sections.length || preview?.accounts.some((a) => !a.exists);
+  const invalid = restore && !preview ? !saved && !file : !sections.length;
   return (
     <dialog
       ref={modal}
@@ -453,11 +466,57 @@ function BackupEditor({
                   ? "Includes private links"
                   : "Sources need relinking on a clean server"}
               </p>
-              {preview.accounts.map((a) => (
-                <div key={a.name}>
-                  <strong>{a.name}</strong> · {a.records} records · {a.media} titles ·{" "}
-                  {a.exists ? "Existing profile" : "Create this profile first"}
-                </div>
+              {preview.accounts.map((a, i) => (
+                <fieldset key={a.name}>
+                  <legend>{a.name}</legend>
+                  <small>
+                    {a.records} records · {a.media} titles
+                  </small>
+                  {a.exists ? (
+                    <p>Existing profile · {a.target}</p>
+                  ) : (
+                    <label>
+                      <input required name={"create-" + i} type="checkbox" />
+                      Create this profile
+                    </label>
+                  )}
+                  {a.protected && (
+                    <label>
+                      New PIN for {a.name}
+                      <input
+                        required
+                        name={"pin-" + i}
+                        type="password"
+                        autoComplete="new-password"
+                        pattern="[0-9]{4,6}"
+                        inputMode="numeric"
+                      />
+                    </label>
+                  )}
+                  {sections.includes("settings") && a.grants.length > 0 && (
+                    <>
+                      <p>
+                        Choose a login to grant these rights. Existing permissions for that login
+                        will be replaced.
+                      </p>
+                      {a.grants.map((g, j) => (
+                        <label key={g.login}>
+                          {g.login} · Watch{g.settings ? " · Settings" : ""}
+                          {g.sources ? " · Sources" : ""}
+                          {g.record ? " · Record" : ""}
+                          <select name={"grant-" + i + "-" + j}>
+                            <option value="">Skip access changes</option>
+                            {preview.logins.map((user) => (
+                              <option key={user.id} value={user.id}>
+                                {user.username}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ))}
+                    </>
+                  )}
+                </fieldset>
               ))}
             </>
           )}

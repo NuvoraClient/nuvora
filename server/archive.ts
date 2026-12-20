@@ -71,6 +71,33 @@ const storedConnection = connection.omit({ profiles: true, revision: true }).ext
   endpoint,
 });
 const account = z.strictObject({
+  identity: z.uuid().optional(),
+  display: z.string().min(1).max(48).optional(),
+  protected: z.boolean().optional(),
+  grants: z
+    .array(
+      z.strictObject({
+        login: z.string().max(48),
+        settings: z.boolean(),
+        sources: z.boolean(),
+        record: z.boolean(),
+      }),
+    )
+    .optional(),
+  retained: z
+    .array(
+      z.strictObject({
+        content_ref: z.string().regex(/^[a-f0-9]{64}$/),
+        title: z.string(),
+        kind: z.string(),
+        favorite: z.boolean(),
+        seconds: z.number(),
+        completed: z.boolean(),
+        progress_updated: z.string().nullable(),
+        live_watched: z.int().nullable(),
+      }),
+    )
+    .optional(),
   avatar: z.string().max(24).optional(),
   connections: z.array(storedConnection).optional(),
   appearance: groupName.nullable().optional(),
@@ -86,7 +113,7 @@ const account = z.strictObject({
   ),
 });
 const archive = options.extend({
-  version: z.literal(1),
+  version: z.literal([1, 2]),
   kind: z.literal("server"),
   created: z.string(),
   enforced: preferences.optional(),
@@ -104,7 +131,7 @@ type Table = Record<string, string | number | null | boolean>;
 const tables = {
   playlists: "id name enabled quick revision handle display_position parts connection",
   media:
-    "id fingerprint address title kind category provider duration visible channel_name channel_number channel_position favorite seconds completed progress_updated live_watched",
+    "id fingerprint address content_ref title kind category provider duration visible channel_name channel_number channel_position favorite seconds completed progress_updated live_watched",
   channel_groups: "id name",
   playlist_items:
     "playlist media title kind category provider duration logo archive_days archive_zone series season episode connections recordable usable",
@@ -148,6 +175,7 @@ function validate(data: unknown) {
   delete result.addons;
   const names = new Set<string>();
   for (const member of result.accounts) {
+    if (member.display && member.display.toLowerCase() !== member.username) throw Error();
     if (names.has(member.username) || member.records.some((row) => !allowed(row.name, result)))
       throw Error();
     names.add(member.username);
@@ -226,13 +254,23 @@ export async function decodeArchive(encoded: string, password: string) {
 export async function collect(q: Query, config: Selection, secret: string): Promise<Archive> {
   const addresses = vault(secret);
   const accounts = await q<z.infer<typeof account> & { id?: number }>(
-    `SELECT p.id,p.avatar,lower(p.name) AS username,(SELECT name FROM appearance_groups WHERE id=p.appearance_group) AS appearance,p.preferred_theme,p.locked_theme FROM profiles p WHERE ($1::text IS NULL OR lower(p.name)=$1) ORDER BY p.id FOR UPDATE OF p`,
+    `SELECT p.id,p.identity,p.name AS display,p.pin IS NOT NULL AS protected,p.avatar,lower(p.name) AS username,(SELECT name FROM appearance_groups WHERE id=p.appearance_group) AS appearance,p.preferred_theme,p.locked_theme FROM profiles p WHERE ($1::text IS NULL OR lower(p.name)=$1) ORDER BY p.id FOR UPDATE OF p`,
     [config.username ?? null],
   );
   if (!accounts.length) throw new Failure(404, "Profile not found");
   for (const member of accounts) {
     const owner = member.id;
     delete member.id;
+    if (config.sections.includes("settings"))
+      member.grants = await q(
+        `SELECT a.username AS login,x.settings,x.sources,x.can_record AS record FROM profile_access x JOIN accounts a ON x.account=a.id WHERE x.profile=$1 ORDER BY a.id`,
+        [owner],
+      );
+    if (config.sections.includes("activity"))
+      member.retained = await q(
+        `SELECT content_ref,title,kind,favorite,seconds,completed,progress_updated::text,live_watched FROM retained_activity WHERE owner=$1`,
+        [owner],
+      );
     if (
       config.secrets &&
       (config.sections.includes("providers") || config.sections.includes("library"))
@@ -294,7 +332,7 @@ export async function collect(q: Query, config: Selection, secret: string): Prom
   }
   const result: Archive = {
     ...config,
-    version: 1,
+    version: 2,
     kind: "server",
     created: new Date().toISOString(),
     accounts,
@@ -369,6 +407,15 @@ export async function restore(
     if (!target) throw new Failure(409, "Create matching profiles before restoring this backup");
     const owner = target.id;
     const services = new Map<number, number>();
+    if (use("activity")) {
+      if (replace) await q("DELETE FROM retained_activity WHERE owner=$1", [owner]);
+      if (member.retained?.length)
+        await q(
+          `INSERT INTO retained_activity(owner,content_ref,title,kind,favorite,seconds,completed,progress_updated,live_watched)
+      SELECT $1,content_ref,title,kind,favorite,seconds,completed,progress_updated,live_watched FROM jsonb_populate_recordset(NULL::retained_activity,$2::jsonb) ON CONFLICT DO NOTHING`,
+          [owner, JSON.stringify(member.retained)],
+        );
+    }
     if (use("providers") || use("library")) {
       for (const row of member.connections ?? []) {
         const [service] = await q<{ id: number; owner: number | null }>(
@@ -526,6 +573,21 @@ export async function restore(
       value: z.infer<typeof record>["data"],
     ): z.infer<typeof record>["data"] {
       if (!rebuild || !value || typeof value !== "object") return value;
+      if ((name === "channelFormats" || name === "backupChannels") && !Array.isArray(value)) {
+        const mapped: Record<string, z.infer<typeof record>["data"]> = {};
+        for (const [key, entry] of Object.entries(value)) {
+          const id = media.get(Number(key));
+          if (!id) continue;
+          if (name === "channelFormats") mapped[id] = entry;
+          else if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+            const target = media.get(Number(entry.id));
+            const list = entry.playlist ? lists.get(Number(entry.playlist)) : 0;
+            if (target && list !== undefined)
+              mapped[id] = { ...entry, id: target, ...(entry.playlist ? { playlist: list } : {}) };
+          }
+        }
+        return mapped;
+      }
       if (name === "navigation" && Array.isArray(value)) {
         return value.map((tab) => {
           if (!tab || typeof tab !== "object" || Array.isArray(tab) || !tab.scope) return tab;

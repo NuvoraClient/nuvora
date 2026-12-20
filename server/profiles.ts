@@ -26,7 +26,7 @@ function parse<T>(schema: z.ZodType<T>, raw: unknown) {
 export async function lockAssignments(q: Query) {
   await q("SELECT singleton FROM server_settings WHERE singleton FOR UPDATE");
 }
-async function inheritConnections(q: Query, profile: number) {
+export async function inheritConnections(q: Query, profile: number) {
   await q(
     `INSERT INTO profile_connections(profile,connection)
     SELECT $1,id FROM connections WHERE all_profiles ON CONFLICT DO NOTHING`,

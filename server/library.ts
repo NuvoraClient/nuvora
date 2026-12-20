@@ -22,8 +22,16 @@ export async function ingest(
   parts = 15,
   connection?: number,
 ) {
+  const provider = connection
+    ? (
+        await db.query<{ kind: string }>("SELECT kind FROM connections WHERE id=$1", [connection])
+      )[0]?.kind
+    : undefined;
   const stats = { skipped: 0, processed: 0 };
-  const batch = new Map<string, Omit<Source, "url"> & { address: string; fingerprint: string }>();
+  const batch = new Map<
+    string,
+    Omit<Source, "url"> & { address: string; fingerprint: string; contentRef?: string }
+  >();
   async function flush() {
     if (!batch.size) return;
     const data = JSON.stringify([...batch.values()]);
@@ -78,6 +86,7 @@ export async function ingest(
         ...item,
         ...(item.series ? { series: digest(`${String(owner)}|${item.series}`) } : {}),
         fingerprint,
+        ...(provider ? { contentRef: sourceKey(provider, url, item) } : {}),
         address: seal(address),
         ...(logo && !connection ? { logo: seal(`logo:${logo}`) } : {}),
       },
@@ -109,4 +118,51 @@ export async function home(db: Database, owner: number) {
     [owner],
   );
   return result;
+}
+
+// Do not persist a provider URL in retained activity. Only reconnect unambiguous records.
+function sourceKey(provider: string, url: string, item: Omit<Source, "url">) {
+  const target = URL.parse(url);
+  const title = item.title.normalize("NFC").trim().toLowerCase();
+  const path = target?.pathname.replace(/^\/(live|movie|series)\/[^/]+\/[^/]+\//, "/$1/");
+  const resource = target?.hostname ? [target.origin, path] : url;
+  return digest(
+    JSON.stringify([
+      provider,
+      resource,
+      item.kind,
+      item.providerId,
+      title,
+      item.season,
+      item.episode,
+    ]),
+  );
+}
+
+export async function retainActivity(q: Query, ids: number[]) {
+  if (!ids.length) return;
+  await q(
+    `INSERT INTO retained_activity(owner,content_ref,title,kind,favorite,seconds,completed,progress_updated,live_watched)
+ SELECT m.owner,m.content_ref,m.title,m.kind,m.favorite,m.seconds,m.completed,m.progress_updated,m.live_watched
+ FROM media m WHERE m.id=ANY($1::int[]) AND m.content_ref IS NOT NULL
+ AND (m.favorite OR m.progress_updated IS NOT NULL OR m.seconds>0 OR m.completed OR m.live_watched IS NOT NULL)
+ AND NOT EXISTS(SELECT 1 FROM media other WHERE other.owner=m.owner AND other.content_ref=m.content_ref AND other.id<>m.id)
+ ON CONFLICT(owner,content_ref) DO UPDATE SET favorite=excluded.favorite,seconds=excluded.seconds,completed=excluded.completed,progress_updated=excluded.progress_updated,live_watched=excluded.live_watched`,
+    [ids],
+  );
+}
+
+export async function reconnectActivity(q: Query, owner: number) {
+  await q(
+    `WITH matched AS (
+ SELECT a.*,m.id FROM retained_activity a JOIN media m USING(owner,content_ref)
+ WHERE a.owner=$1 AND m.progress_updated IS NULL AND NOT m.favorite AND m.live_watched IS NULL
+ AND NOT EXISTS (SELECT 1 FROM media other WHERE other.owner=m.owner AND other.content_ref=m.content_ref AND other.id<>m.id)
+ ), updated AS (
+ UPDATE media m SET favorite=a.favorite,seconds=a.seconds,completed=a.completed,progress_updated=a.progress_updated,
+ live_watched=CASE WHEN NOT EXISTS (SELECT 1 FROM media b WHERE b.owner=$1 AND b.live_watched=a.live_watched) THEN a.live_watched END,
+ revision=m.revision+1 FROM matched a WHERE m.id=a.id RETURNING m.content_ref)
+ DELETE FROM retained_activity WHERE owner=$1 AND content_ref IN (SELECT content_ref FROM updated)`,
+    [owner],
+  );
 }

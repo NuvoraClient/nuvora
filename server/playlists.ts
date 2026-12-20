@@ -4,7 +4,7 @@ import * as contract from "../packages/api/contracts.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { Failure } from "./failure.ts";
 import { guideSettings, publishGuide, saveGuideSettings } from "./guide.ts";
-import { ingest, lockLibrary } from "./library.ts";
+import { ingest, lockLibrary, reconnectActivity, retainActivity } from "./library.ts";
 import { token } from "./security.ts";
 
 export async function* limitedPlaylist(req: FastifyRequest) {
@@ -58,8 +58,8 @@ async function publish(q: Query, owner: number, id: number, upload: string, appe
   );
   if (!valid) throw new Failure(409, "Choose the playlist again");
   await q(
-    `INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,duration)
-    SELECT $1,fingerprint,address,metadata->>'title',metadata->>'kind',metadata->>'group',
+    `INSERT INTO media(owner,fingerprint,address,content_ref,title,kind,category,provider,duration)
+    SELECT $1,fingerprint,address,metadata->>'contentRef',metadata->>'title',metadata->>'kind',metadata->>'group',
     metadata->>'providerId',(metadata->>'duration')::integer FROM playlist_stage
     WHERE upload=$2 AND NOT (metadata ? 'showRef') ORDER BY seq ON CONFLICT(owner,fingerprint) DO NOTHING`,
     [owner, upload],
@@ -181,7 +181,19 @@ export function change(
         "UPDATE playlists SET enabled=(SELECT enabled FROM profile_connections WHERE profile=$1 AND connection=$2) WHERE id=$3",
         [owner, connection, id],
       );
+    if (connection) {
+      const lost = await q<{ id: number }>(
+        `SELECT m.id FROM affected a JOIN media m ON m.id=a.media WHERE m.owner=$1 AND m.content_ref IS NOT NULL AND (m.favorite OR m.seconds>0 OR m.completed OR m.live_watched IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM playlist_items i WHERE i.media=m.id)`,
+        [owner],
+      );
+      await retainActivity(
+        q,
+        lost.map((r) => r.id),
+      );
+    }
     await reconcile(q);
+    if (connection) await reconnectActivity(q, owner);
     // Match bulk quick imports. Without fresh statistics a title search can
     // scan every live channel instead of just the ones with personal labels.
     if ("upload" in edit && (await q("SELECT 1 FROM affected LIMIT 1 OFFSET 4999")).length)

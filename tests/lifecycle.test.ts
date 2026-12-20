@@ -213,4 +213,21 @@ test("account, profile and shared provider lifetimes are independent", async (t)
     existing,
   );
   assert.equal((await call(b.cookie, "library")).items.length, 0);
+  const before = (await call(newest.cookie, "library")).items[0];
+  await call(
+    newest.cookie,
+    "media/" + before.id + "/progress",
+    { seconds: 32, revision: 0 },
+    200,
+    "PUT",
+  );
+  await call(newest.cookie, "media/" + before.id + "/favorite", { favorite: true }, 200, "PUT");
+  await drop(admin, "admin/connections/" + feed.id + "?revision=1");
+  assert.equal((await call(newest.cookie, "library")).items.length, 0);
+  const readded = await call(admin, "admin/connections", { ...source, allProfiles: true });
+  await call(admin, "admin/connections/" + readded.id + "/refresh", {});
+  const resumed = (await call(newest.cookie, "library")).items[0];
+  assert.equal(resumed.seconds, 32);
+  assert.equal(resumed.favorite, true);
+  assert.equal((await call(later.cookie, "library")).items[0].seconds, 0);
 });

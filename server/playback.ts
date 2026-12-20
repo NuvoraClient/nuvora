@@ -556,6 +556,7 @@ export function registerPlayback(
     const { id } = await current(req);
     await db.transaction(async (q) => {
       await q("SELECT id FROM profiles WHERE id=$1 FOR UPDATE", [id]);
+      await q("UPDATE retained_activity SET live_watched=NULL WHERE owner=$1", [id]);
       await q("UPDATE media SET live_watched=NULL WHERE owner=$1 AND live_watched IS NOT NULL", [
         id,
       ]);
