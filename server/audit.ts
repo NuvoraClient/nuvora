@@ -12,6 +12,9 @@ import {
 } from "../packages/api/contracts.ts";
 
 const actions = new Map([
+  ["account_removed", "Deleted user"],
+  ["profile_removed", "Deleted profile"],
+  ["backup_removed", "Deleted backup"],
   ["profile_created", "Created profile"],
   ["profile_changed", "Changed profile"],
   ["profile_access", "Changed profile access"],

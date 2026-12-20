@@ -320,4 +320,7 @@ ALTER TABLE playbacks ADD COLUMN connection integer REFERENCES connections ON DE
   `ALTER TABLE profile_access ADD COLUMN can_record boolean NOT NULL DEFAULT false;
 UPDATE profile_access x SET can_record=a.admin OR a.can_record FROM accounts a WHERE a.id=x.account;
 ALTER TABLE audit ADD COLUMN resource integer;`,
+  `ALTER TABLE connections ADD COLUMN all_profiles boolean NOT NULL DEFAULT false CHECK (NOT all_profiles OR owner IS NULL);
+ALTER TABLE audit ADD COLUMN removed_actor integer, ADD COLUMN removed_subject integer;
+DROP TABLE addon_policy;`,
 ];

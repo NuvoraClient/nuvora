@@ -836,6 +836,16 @@ Node 24 passed all 89 tests with npm run check. Chrome passed the Dashboard work
 
 Live provider credentials, large production cloud libraries, real service quotas, physical Android devices and deployment remain unverified. Real-Debrid and custom feed links still depend on refresh. See [managed connections](docs/family.md#managed-connections) and [managed downloads](docs/providers.md#managed-downloads).
 
+## 2026-12-20 · Removing users, profiles and backups
+
+Migration 37 and the Dashboard add separate deletion for regular accounts, profiles and stored backups. Removing a login revokes its sessions and leaves its profiles available for reassignment. Removing a profile ends its playback and removes profile data and profile-only connections. Audit entries retain numeric references after deletion. The current administrator must transfer ownership before removal.
+
+Shared services can include all current and future profiles. Each assignment retains its own visibility. The updater can populate a new index without refreshing existing copies. Full provider backups preserve the assignment mode, and a single-profile restore cannot expand access. Addon host rules are retired. Older Android clients can still read an empty list. Android Settings supports removing an unlocked Offline profile, deleting an individual backup and switching back to app storage.
+
+Node 24 passed all 90 tests with npm run check. The Chrome workflow passed at desktop and mobile widths, including confirmation cancellation, retained profiles, assignment scope and backup removal. Android assembled a debug APK. 328 JVM tests passed with 16 conditional skips, all six local HTTPS contract tests passed separately, and lint reported zero errors and five existing target and dependency warnings. Synthetic checks covered revoked login sessions, preserved progress and favorites, stale revisions, independent visibility, restore scope, missing indexes and isolation of local profiles.
+
+Physical Android storage grants, live provider accounts, the SHIELD and an upgrade of a populated production server remain untested. No deployment or device installation was performed. Before release, rehearse deletion and restore with disposable data and check shared folders on a device using the [family guide](docs/family.md).
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Finish the family integration and coverage checks above before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.

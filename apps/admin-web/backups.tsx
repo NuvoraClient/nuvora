@@ -5,6 +5,7 @@ import {
   FileLock2,
   Plus,
   RotateCcw,
+  Trash2,
   Upload,
   X,
 } from "lucide-react";
@@ -85,6 +86,30 @@ export function Backups() {
     setNotice("");
     setError("");
     setTask({ mode, file });
+  }
+  async function remove(name: string) {
+    const { type, date } = fileDetails(name);
+    if (
+      !window.confirm(
+        `Permanently delete the ${type.toLowerCase()} backup from ${date} on this server? Downloaded copies will be kept.`,
+      )
+    )
+      return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await api("backups/" + name, "DELETE");
+      setStatus(
+        (current) =>
+          current && { ...current, files: current.files.filter((item) => item !== name) },
+      );
+      setNotice("Backup deleted.");
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
   }
   async function get(name: string) {
     setBusy(true);
@@ -195,6 +220,15 @@ export function Backups() {
                       <button type="button" disabled={busy} onClick={() => open("restore", name)}>
                         <RotateCcw />
                         Restore
+                      </button>
+                      <button
+                        type="button"
+                        className="danger"
+                        aria-label={`Delete ${type.toLowerCase()} backup from ${date}`}
+                        disabled={busy}
+                        onClick={() => void remove(name)}
+                      >
+                        <Trash2 /> Delete
                       </button>
                     </div>
                   </li>

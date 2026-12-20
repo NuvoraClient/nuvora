@@ -73,7 +73,9 @@ export function Family({ services }: { services: boolean }) {
   const matches = (value: string) => value.toLowerCase().includes(query.trim().toLowerCase());
   const rows = services
     ? connections
-        .filter((c) => matches(c.label + " " + providers[c.kind]))
+        .filter((c) =>
+          matches(c.label + " " + providers[c.kind] + (c.allProfiles ? " All profiles" : "")),
+        )
         .map((c) => (
           <DirectoryRow
             key={c.id}
@@ -84,7 +86,11 @@ export function Family({ services }: { services: boolean }) {
                 <ProviderIcon kind={c.kind} />
               </span>
             }
-            access={names(profiles.filter((p) => c.profiles.includes(p.id)).map((p) => p.name))}
+            access={
+              c.allProfiles
+                ? "All profiles"
+                : names(profiles.filter((p) => c.profiles.includes(p.id)).map((p) => p.name))
+            }
             status={isMetadata(c.kind) ? "Server only" : routes[c.mode]}
             onClick={() => start(c.id)}
           />
@@ -303,9 +309,36 @@ export function Family({ services }: { services: boolean }) {
                         Remove PIN
                       </label>
                     )}
-                    <button type="submit" className="primary">
-                      {id ? "Save profile" : "Create profile"}
-                    </button>
+                    <div className="template-actions">
+                      <button type="submit" className="primary">
+                        {id ? "Save profile" : "Create profile"}
+                      </button>
+                      {profile && (
+                        <button
+                          type="button"
+                          className="danger"
+                          onClick={() => {
+                            if (
+                              !window.confirm(
+                                `Delete profile “${profile.name}” for everyone? This permanently removes its settings, history, lists, favorites and profile-only connections. Users and shared connections will be kept.`,
+                              )
+                            )
+                              return;
+                            run(async () => {
+                              await api(
+                                "admin/profiles/" + profile.id + "?revision=" + profile.revision,
+                                "DELETE",
+                              );
+                              modal.current?.close();
+                              choose(0);
+                              await reload();
+                            });
+                          }}
+                        >
+                          Delete profile
+                        </button>
+                      )}
+                    </div>
                   </form>
                 )}
                 {profile && tab === "Access" && (

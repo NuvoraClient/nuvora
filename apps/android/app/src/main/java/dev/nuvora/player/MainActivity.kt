@@ -33,6 +33,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -130,8 +132,11 @@ class MainActivity : ComponentActivity() {
 
     private val backupFolder=registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if(uri!=null && model.standalone) {
-            val result=runCatching { OfflineBackups(this,model.uiScope).directory(uri) }
-            Toast.makeText(this,if(result.isSuccess)"Backup folder saved" else "Folder access unavailable",Toast.LENGTH_LONG).show()
+            val backups=OfflineBackups(this,model.uiScope)
+            lifecycleScope.launch {
+                val result=runCatching { withContext(Dispatchers.IO) { backups.directory(uri) } }
+                Toast.makeText(this@MainActivity,if(result.isSuccess)"Backup folder saved" else "Folder access unavailable",Toast.LENGTH_LONG).show()
+            }
         }
     }
     internal fun chooseBackupFolder() {

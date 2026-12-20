@@ -1,6 +1,5 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { type AddonPolicy, permitsAddon } from "../core/addons.ts";
 import { type Connection, metadataKinds } from "../core/connections.ts";
 import type { Query } from "../packages/database/index.ts";
 import { enrich } from "../packages/providers/metadata.ts";
@@ -41,10 +40,6 @@ async function assigned(q: Query, profile: number, id: number, open: Vault["open
   );
   if (!row || row.kind !== "addon" || (row.mode !== "full" && !row.expose)) throw missing();
   const endpoint = decrypt(row.secret, open);
-  const [policy] = await q<AddonPolicy>(
-    "SELECT personal,rules FROM addon_policy" + (lock ? " FOR SHARE" : ""),
-  );
-  if (!policy || !permitsAddon(policy, new URL(endpoint.url).origin)) throw missing();
   return { ...row, endpoint };
 }
 

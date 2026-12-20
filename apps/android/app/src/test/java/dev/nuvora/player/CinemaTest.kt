@@ -191,20 +191,20 @@ class CinemaTest {
         model.exitLocal()
     }
 
-    @Test fun parsedCatalogSurvivesNavigationButStillChecksScopeAndPolicy() = runBlocking {
+    @Test fun parsedCatalogSurvivesNavigationButStillChecksScopeAndConnectivity() = runBlocking {
         UnifiedStore(app){ key }.use { store ->
             val url = positionDigest(Cinemeta.page(true))
             val local = store.library("local")
             local.cacheFeed(url, """{"metas":[$series]}""".toByteArray())
-            val first = CinemaNetwork(local, AddonPolicy()).page(true)
+            val first = CinemaNetwork(local, true).page(true)
             assertEquals("Westward", first.films.single().title)
-            val another = CinemaNetwork(local, AddonPolicy())
+            val another = CinemaNetwork(local, true)
             assertSame(first, another.page(true))
-            val blocked = CinemaNetwork(local, AddonPolicy(personal = false))
+            val blocked = CinemaNetwork(local, false)
             assertTrue(runCatching { blocked.page(true) }.isFailure)
             val account = store.library("other")
             account.cacheFeed(url, """{"metas":[]}""".toByteArray())
-            assertTrue(CinemaNetwork(account, AddonPolicy()).page(true).films.isEmpty())
+            assertTrue(CinemaNetwork(account, true).page(true).films.isEmpty())
             CinemaNetwork.clear()
             assertNotSame(first, another.page(true))
         }
@@ -315,6 +315,8 @@ class CinemaTest {
         val poster="https://images.metahub.space/poster/small/tt1234567/img"
         val live=poster.replace("images.","live.")
         assertEquals(live,Cinemeta.redirect(poster,live))
+        val catalog="https://cinemeta-catalogs.strem.io/top/catalog/movie/top.json"
+        assertEquals(catalog,Cinemeta.redirect(Cinemeta.page(false),catalog))
         for (invalid in listOf(live+"?other",live.replace("live.","else."),live.replace("https:","http:")))
             assertThrows(IllegalArgumentException::class.java) { Cinemeta.redirect(poster,invalid) }
         assertTrue(Cinemeta.page(false,"One & Two").endsWith("search=One%20%26%20Two.json"))

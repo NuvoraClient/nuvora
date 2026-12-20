@@ -190,7 +190,7 @@ class UnifiedTest {
             val row = index.page(0).single()
             assertEquals(2, row.count)
             val preferred = index.versions(row.version.group, 0, false).first()
-            val folder = (sources.resolve(view, preferred, library, AddonPolicy()) as ChoiceOfVersion.Folder).view
+            val folder = (sources.resolve(view, preferred, library) as ChoiceOfVersion.Folder).view
             val fileKey = folder.file!!.key("local", root)
             folders.positions.record(fileKey, Position(7.0, 0))
             index.correct(row.version, "tmdb:42")
@@ -198,15 +198,15 @@ class UnifiedTest {
             assertTrue(sources.refresh(index, library) {})
             assertEquals(2, index.page(0).size)
             val edited = index.page(0).single { it.version.match == "tmdb:42" }.version
-            val checked = sources.resolve(view, edited, library, AddonPolicy()) as ChoiceOfVersion.Playlist
+            val checked = sources.resolve(view, edited, library) as ChoiceOfVersion.Playlist
             assertEquals(12.0, checked.item.seconds, 0.0)
             assertEquals(7000L, folders.positions.position(fileKey))
             library.changePlaylist(library.playlists().single(), null, false)
             assertTrue(sources.refresh(index, library) {})
             assertEquals(Origin.FOLDER, index.page(0).single().version.source)
-            assertTrue(runCatching { sources.resolve(view, edited, library, AddonPolicy()) }.isFailure)
+            assertTrue(runCatching { sources.resolve(view, edited, library) }.isFailure)
             folders.remove("local", root)
-            sources.reconcile(index, AddonPolicy())
+            sources.reconcile(index)
             assertTrue(index.page(0).isEmpty())
         }
         folders.close()

@@ -235,7 +235,7 @@ The real-server Shield runs used a temporary variant of the focused harness with
 
 ## Android addon checks
 
-Run `npm run test:android` for the HTTPS contracts. The addon tests exercise failed and oversized manifests, unsafe redirects, timeout, configuration identity, required and blocked hosts, filtering, pagination, series IDs, unavailable handlers, fallback, captions and resume. To check a synthetic addon served by the official SDK, install the test dependency in a temporary directory outside the repository.
+Run `npm run test:android` for the HTTPS contracts. The addon tests exercise failed and oversized manifests, unsafe redirects, timeout, configuration identity, filtering, pagination, series IDs, unavailable handlers, fallback, captions and resume. To check a synthetic addon served by the official SDK, install the test dependency in a temporary directory outside the repository.
 
 ```sh
 sdk_dir=$(mktemp -d)
@@ -247,7 +247,7 @@ The SDK run passed the manifest, a catalog with an encoded search and skip, meta
 
 On an idle, authorized Shield with the [hardware setup](#android-tv-hardware-test), run `npm run test:tv -- addons`. The focused test submits fixture addresses through the model and uses injected D-pad input to install both addons. One returns HTTP 503 for resource requests. Both standalone and connected runs on the Android 11 Shield restored the saved order, opened the working catalog, loaded metadata, selected an English WebVTT track, rendered synthetic H.264 MP4 and delivered the expected cue. Pause, seek, connected reauthorization under a one-slot limit, resume from the source list and Back focus passed. The test removes its own app and forwarding rule.
 
-For manual checks enter a configured URL with a physical remote and on touch devices. Verify masked entry, large text, process restart, an authorized publisher update, unavailable subtitles and a changed Dashboard policy during playback. Production addon variants, physical phones, tablets, remote buttons and audible playback remain unverified.
+For manual checks enter a configured URL with a physical remote and on touch devices. Verify masked entry, large text, process restart, an authorized publisher update, unavailable subtitles and removal of a personal installation. Test a managed connection with two profiles, hide it in one and check visibility from a newly created third profile. Delete the login and verify profile data remains. Delete the profile separately and check that its sessions return to the picker. In Offline mode test separate backup folders, deleting a single file and removing an unlocked profile. Production addon variants, physical phones, tablets, remote buttons and audible playback remain unverified.
 
 ## Android debrid checks
 

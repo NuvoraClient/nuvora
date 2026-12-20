@@ -224,12 +224,7 @@ export const accountSearch = z.strictObject({
   page: id.shape.id.optional(),
 });
 
-export const addonPolicy = z.strictObject({
-  revision: id.shape.id,
-  personal: z.boolean(),
-  rules: z.array(mediaServer.extend({ mode: z.enum(["required", "allowed", "blocked"]) })).max(12),
-});
 export const addonPlayback = mediaServer.extend({
-  revision: id.shape.id,
+  revision: id.shape.id.optional(),
   addons: z.array(mediaServer.shape.origin).min(1).max(4),
 });

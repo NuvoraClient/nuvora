@@ -194,53 +194,45 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
         source != null -> {
             val row = view.rows.first { it.addon == source }
             val index = view.rows.indexOf(row)
-            val allowed = view.policy.permits(source.origin)
             about(source)
             note(context.getString(R.string.addon_order, index + 1) + " · " +
                 context.getString(R.string.addon_last, DateFormat.getDateTimeInstance().format(Date(row.success))))
-            if (row.managed) note(label(R.string.addon_required))
-            if (!allowed) note(label(R.string.addon_blocked))
             if (row.failed) note(label(R.string.addon_network))
-            if (allowed && row.enabled) {
+            if (row.enabled) {
                 if (source.catalogs.isEmpty()) note(label(R.string.addon_no_catalog))
                 choices(source.catalogs.size, R.drawable.ic_library, { index ->
                     val entry = source.catalogs[index]
                     "${entry.name} · ${entry.type}"
                 }) { actions.choose(source.catalogs[it]) }
             }
-            if (allowed) action(label(R.string.addon_update)) { actions.edit(AddonActions.Edit.UPDATE) }
-            if (!row.managed) {
-                if (allowed) action(label(R.string.addon_edit)) { actions.form() }
-                if (allowed) action(label(if (row.enabled) R.string.playlist_disable else R.string.playlist_enable)) {
-                    actions.edit(AddonActions.Edit.TOGGLE)
-                }
-                if (view.rows.getOrNull(index - 1)?.managed == false)
-                    action(label(R.string.addon_up)) { actions.edit(AddonActions.Edit.UP) }
-                if (index < view.rows.lastIndex)
-                    action(label(R.string.addon_down)) { actions.edit(AddonActions.Edit.DOWN) }
-                action(label(R.string.playlist_remove)) {
-                    AlertDialog.Builder(context).setMessage(context.getString(R.string.addon_remove, source.name))
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton(R.string.playlist_remove) { _, _ -> actions.edit(AddonActions.Edit.REMOVE) }.present()
-                }
+            action(label(R.string.addon_update)) { actions.edit(AddonActions.Edit.UPDATE) }
+            action(label(R.string.addon_edit)) { actions.form() }
+            action(label(if (row.enabled) R.string.playlist_disable else R.string.playlist_enable)) {
+                actions.edit(AddonActions.Edit.TOGGLE)
+            }
+            if (index > 0)
+                action(label(R.string.addon_up)) { actions.edit(AddonActions.Edit.UP) }
+            if (index < view.rows.lastIndex)
+                action(label(R.string.addon_down)) { actions.edit(AddonActions.Edit.DOWN) }
+            action(label(R.string.playlist_remove)) {
+                AlertDialog.Builder(context).setMessage(context.getString(R.string.addon_remove, source.name))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.playlist_remove) { _, _ -> actions.edit(AddonActions.Edit.REMOVE) }.present()
             }
         }
         else -> {
             note(label(R.string.addon_intro))
             if (view.rows.isEmpty()) note(label(R.string.addon_empty), true)
-            for (address in view.missing) note(context.getString(R.string.addon_missing, addonOrigin(address)))
             choices(view.rows.size, R.drawable.ic_library, { index ->
                 val row = view.rows[index]
                 val status = when {
-                    !view.policy.permits(row.addon.origin) -> R.string.addon_blocked
-                    row.managed -> R.string.addon_required
                     row.enabled -> R.string.addon_on
                     else -> R.string.addon_off
                 }
                 val failed = if (row.failed) " · " + label(R.string.addon_warning) else ""
                 "${index + 1}   ${row.addon.name} · ${label(status)}$failed\n${row.addon.origin}"
             }) { actions.manage(view.rows[it].addon) }
-            if (view.rows.count { !it.managed } < 12 && (view.policy.personal || view.policy.rules.containsValue("allowed")))
+            if (view.rows.size < 12)
                 action(label(R.string.addon_enter), true) { actions.form() }
             action(label(R.string.refresh)) { actions.open(view.root()) }
             action(label(R.string.addon_clear)) {

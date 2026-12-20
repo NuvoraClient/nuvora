@@ -446,6 +446,32 @@ export async function createApp(
     });
     return reply.code(201).send(user);
   });
+  app.delete("/api/users/:id", { schema: { params } }, async (req) => {
+    const actor = await current(req, true);
+    const id = itemId(req);
+    return db.transaction(async (q) => {
+      const [member] = await q<{ admin: boolean }>(
+        "SELECT admin FROM accounts WHERE id=$1 FOR UPDATE",
+        [id],
+      );
+      if (!member) throw new Failure(404, "User not found");
+      if (member.admin || actor.id === id)
+        throw new Failure(403, "Transfer ownership before deleting the administrator.");
+      await q(
+        "UPDATE profiles SET revision=revision+1 WHERE id IN (SELECT profile FROM profile_access WHERE account=$1)",
+        [id],
+      );
+      // Preserve audit events under a non-reusable number when a name becomes available again.
+      await q("INSERT INTO audit(actor,action,subject) VALUES($1,'account_removed',$2)", [
+        actor.id,
+        id,
+      ]);
+      await q("UPDATE audit SET removed_actor=actor,actor=null WHERE actor=$1", [id]);
+      await q("UPDATE audit SET removed_subject=subject,subject=null WHERE subject=$1", [id]);
+      await q("DELETE FROM accounts WHERE id=$1", [id]);
+      return { removed: true };
+    });
+  });
   app.put(
     "/api/users/:id",
     { schema: { params, ...body(contract.accountUpdate) } },
@@ -480,12 +506,13 @@ export async function createApp(
       await current(req, true);
       const { before } = contract.audit.parse(req.query);
       const rows = await db.query<AuditRow>(
-        `SELECT e.id,e.created,e.action,u.username,a.username AS actor,
-       CASE WHEN e.action IN ('profile_created','profile_access','profile_changed','profile_settings') THEN
-         (SELECT 'Profile ' || name FROM profiles WHERE id=e.resource)
+        `SELECT e.id,e.created,e.action,coalesce(u.username,'Deleted user #'||e.removed_subject::text) AS username,
+       coalesce(a.username,'Deleted user #'||e.removed_actor::text) AS actor,
+       CASE WHEN e.action IN ('profile_created','profile_access','profile_changed','profile_settings','profile_removed') THEN
+         coalesce((SELECT 'Profile ' || name FROM profiles WHERE id=e.resource),'Deleted profile #' || e.resource::text)
        WHEN e.action IN ('connection_changed','connection_reveal','connection_removed') THEN
          'Connection #' || e.resource::text END AS resource
-       FROM audit e JOIN accounts u ON e.subject=u.id
+       FROM audit e LEFT JOIN accounts u ON e.subject=u.id
        LEFT JOIN accounts a ON e.actor=a.id
        WHERE ($1::integer IS NULL OR e.id < $1) ORDER BY e.id DESC LIMIT 50`,
         [before ?? null],

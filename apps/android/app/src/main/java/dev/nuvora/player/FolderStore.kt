@@ -1,6 +1,7 @@
 package dev.nuvora.player
 
 import android.content.Context
+import androidx.core.net.toUri
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.util.Base64
@@ -35,7 +36,7 @@ private val extensions = videoExtensions + setOf("m4a",
     "mp3", "aac", "flac", "wav", "ogg", "opus")
 
 // Only hashed keys, sizes of the collections and ordering are needed outside the encrypted records.
-internal class FolderStore(context: Context, private val master: () -> SecretKey) :
+internal class FolderStore(private val context: Context, private val master: () -> SecretKey) :
     SQLiteOpenHelper(context, "folders.db", null, 1) {
     val positions = DevicePositions(context, "folder-positions")
 
@@ -75,8 +76,19 @@ internal class FolderStore(context: Context, private val master: () -> SecretKey
         }
     }
 
-    fun references(access: FolderAccess) = readableDatabase.rawQuery(
+    fun references(access: FolderAccess) =
+        (access.kind==FolderKind.DEVICE && LocalProfiles(context).list().any {
+            OfflineBackups(context,it.id).uses(access.address.toUri())
+        }) || readableDatabase.rawQuery(
         "SELECT 1 FROM roots WHERE identity=? LIMIT 1", arrayOf(access.identity)).use { it.moveToFirst() }
+
+    fun removeProfile(scope:String) {
+        writableDatabase.transaction {
+            delete("entries","root IN (SELECT id FROM roots WHERE scope=?)",arrayOf(scope))
+            delete("roots","scope=?",arrayOf(scope))
+        }
+        positions.clear(scope)
+    }
 
     fun remove(scope: String, root: MediaFolder) {
         writableDatabase.transaction {

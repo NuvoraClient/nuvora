@@ -28,10 +28,8 @@ class AddonTest {
 
     @Test fun selectedStreamOnlyFollowsBoundedPermittedHttpsRedirects() {
         val cdn = "https://cdn.invalid"
-        val stream = AddonMedia("https://source.invalid", AddonPolicy(personal = false,
-            rules = mapOf(cdn to "allowed", "https://blocked.invalid" to "blocked")))
-        for (url in listOf("http://cdn.invalid/a", "https://token@cdn.invalid/a", "https://cdn.invalid/a#b",
-                "https://unknown.invalid/a", "https://blocked.invalid/a")) {
+        val stream = AddonMedia("https://source.invalid")
+        for (url in listOf("http://cdn.invalid/a", "https://token@cdn.invalid/a", "https://cdn.invalid/a#b")) {
             assertTrue(runCatching { stream.connect(url, 1) }.isFailure)
         }
         assertTrue(runCatching { stream.connect("$cdn/a", 0) }.isFailure)
@@ -91,20 +89,15 @@ class AddonTest {
         assertTrue(runCatching { store.read("member") }.isFailure)
     }
 
-    @Test fun changesPersistAndCannotOverrideManagedPriority() {
+    @Test fun changesPersistAndAllInstallationsCanBeRemoved() {
         val first = sampleAddon()
         val second = sampleAddon("Events", "https://second.invalid/manifest.json")
         val third = sampleAddon("Festival", "https://third.invalid/manifest.json")
-        val policy = AddonPolicy(1, false, mapOf(first.origin to "required", second.origin to "allowed",
-            third.origin to "allowed"))
-        var state = AddonBrowser(Member("User", "dark", false, false), "local", policy,
-            listOf(Installation(first, managed = true), Installation(second), Installation(third)))
+        var state = AddonBrowser(Member("User", "dark", false, false), "local",
+            listOf(Installation(first), Installation(second), Installation(third)))
         val actions = AddonActions(store, { state }, { state = it }) { _, call ->
-            state = runBlocking { call(policy) }
+            state = runBlocking { call() }
         }
-        actions.manage(first)
-        actions.edit(AddonActions.Edit.REMOVE)
-        assertEquals(3, state.rows.size)
         actions.manage(third)
         actions.edit(AddonActions.Edit.UP)
         assertEquals(listOf(first, third, second), state.active)
@@ -113,6 +106,8 @@ class AddonTest {
         assertFalse(store.read("local")[1].enabled)
         actions.edit(AddonActions.Edit.REMOVE)
         assertEquals(listOf(first.id, second.id), store.read("local").map { it.addon.id })
-        assertTrue(state.copy(policy = AddonPolicy(2, false)).active.isEmpty())
+        actions.manage(first)
+        actions.edit(AddonActions.Edit.REMOVE)
+        assertEquals(listOf(second.id), store.read("local").map { it.addon.id })
     }
 }

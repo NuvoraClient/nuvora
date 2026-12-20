@@ -190,7 +190,7 @@ internal class Screens(
             val options=rows.map { row->
                 val route=when(row.getString("mode")){"full"->"Full proxy";"api"->"API proxy";else->"Direct"}
                 val provider=managedProviders.find { it.kind==row.getString("kind") }
-                val detail=if(provider?.metadata==true)"Server only" else route
+                val detail=(if(provider?.metadata==true)"Server only" else route) + if(row.optBoolean("allProfiles"))" · All profiles" else ""
                 row.getString("label")+" · "+(provider?.label ?: row.getString("kind"))+" · "+detail+if(!row.optBoolean("enabled"))" · Off" else if(!row.isNull("error"))" · Refresh failed" else ""
             } + if(member.canImport)listOf(if(metadataOnly)"Add metadata provider" else "Add profile connection") else emptyList()
             if(options.isEmpty()){waiting.setMessage("No assigned connections");return@services}
@@ -800,6 +800,17 @@ internal class Screens(
                         MANAGED_METADATA -> connections(design,member,true)
                         SWITCH_PROFILE -> model.switchProfiles()
                         EDIT_PROFILE -> profileForm(design,member.profileName)
+                        DELETE_PROFILE -> {
+                            val scope=model.uiScope
+                            if(model.recordings.list(scope).isNotEmpty()) {
+                                AlertDialog.Builder(context).setTitle("Recordings and schedules")
+                                    .setMessage("Remove this profile’s recordings and schedules in Settings before deleting the profile.")
+                                    .setPositiveButton("Close",null).present()
+                            } else AlertDialog.Builder(context).setTitle("Delete ${member.profileName ?: member.name}?")
+                                .setMessage("Permanently delete this offline profile, its saved connections, settings, history, lists and backups in app storage? Original media and backups in a chosen folder are kept.")
+                                .setNegativeButton("Cancel",null)
+                                .setPositiveButton("Delete profile"){_,_->model.deleteLocalProfile(scope)}.present()
+                        }
                         R.string.custom_style -> editor.appearance()
                         R.string.custom_background -> editor.menu("Background · This device",listOf("Choose image","Remove image")) { index->
                             (context as? MainActivity)?.chooseBackground(index==1)
@@ -857,7 +868,7 @@ internal class Screens(
             addView(brand())
             addView(text("Who’s watching?",28,true))
             state.error?.let { addView(text(it)) }
-            if(state.viewers.isEmpty())addView(text("Ask your administrator to assign a profile."))
+            if(state.viewers.isEmpty())addView(text(if(state.offline)"Add a profile to use Offline mode." else "Ask your administrator to assign a profile."))
         }
         for(group in state.viewers.chunked(if(wide)5 else 2))body.stack(row().apply {
             gravity=Gravity.CENTER

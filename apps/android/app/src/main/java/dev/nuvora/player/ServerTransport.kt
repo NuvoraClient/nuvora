@@ -141,13 +141,12 @@ internal class ServerDataSource(private val transport: ServerTransport, private 
 
 // One selected stream only. No account headers, no inherited authentication,
 // and adaptive stream children must belong to the initial or a successfully resolved origin.
-internal class AddonMedia(origin: String, private val policy: AddonPolicy) {
+internal class AddonMedia(origin: String) {
     private val hosts = mutableSetOf(origin)
 
     @Synchronized fun connect(url: String, hops: Int): HttpsURLConnection {
         val origin = addonOrigin(url)
-        require(hops in 0..4 && (origin in hosts || hops > 0 && policy.permits(origin)))
-        require(policy.rules[origin] != "blocked")
+        require(hops in 0..4 && (origin in hosts || hops > 0))
         return ServerTransport(origin, emptyMap()).connection(url)
     }
 

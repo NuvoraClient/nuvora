@@ -104,24 +104,6 @@ try {
   const server = createServer(
     { key: await readFile(key), cert: await readFile(cert) },
     (req, res) => {
-      if (req.url === "/manifest.json") req.url = "/addon/required/manifest.json";
-      if (req.url === "/fixture/addons-required" || req.url === "/fixture/addons-reset") {
-        const required = req.url.endsWith("-required");
-        void app
-          .inject({
-            url: "/api/addons",
-            method: "PUT",
-            headers: { cookie: admin, "x-nuvora": "1" },
-            payload: {
-              revision: required ? 1 : 2,
-              personal: !required,
-              rules: required ? [{ origin: `https://${req.headers.host}`, mode: "required" }] : [],
-            },
-          })
-          .then((result) => res.writeHead(result.statusCode === 200 ? 204 : 500).end())
-          .catch(() => res.writeHead(500).end());
-        return;
-      }
       if (metadataFixture(req, res)) return;
       if (sdk?.(req, res)) return;
       if (addonFixture(req, res)) return;

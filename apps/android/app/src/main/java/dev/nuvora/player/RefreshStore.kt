@@ -109,6 +109,10 @@ internal class RefreshStore(private val context: Context, private val secret: ()
         }
     }
 
+    fun removeProfile(scope:String) = synchronized(Companion) {
+        plans().filter { it.scope==scope }.forEach { put(it.key,null) }
+    }
+
     fun signOut() = synchronized(Companion) {
         prefs.edit { prefs.all.keys.filterNot { it.substringBefore(":").offlineScope() }.forEach { remove(it) } }
         version++

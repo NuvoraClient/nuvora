@@ -7,7 +7,6 @@ import { api, message } from "../../packages/api/client.ts";
 import { Credentials } from "../web/credentials.tsx";
 import { Devices } from "../web/devices.tsx";
 import { AccountDirectory } from "./account-directory.tsx";
-import { Addons } from "./addons.tsx";
 import { AuditLog } from "./audit-log.tsx";
 import { Backups } from "./backups.tsx";
 import { DeviceLimit } from "./device-limit.tsx";
@@ -29,6 +28,25 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
     setError("");
     try {
       saved(await api<Account>("settings/defaults/appearance", "PUT", { defaultTheme }));
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function removeUser(user: User) {
+    if (
+      !window.confirm(
+        `Delete user “${user.username}” and sign out all their devices? All profiles, sources and viewing data will be kept. This cannot be undone.`,
+      )
+    )
+      return;
+    setBusy(true);
+    setError("");
+    try {
+      await api("users/" + user.id, "DELETE");
+      expand(undefined);
+      refreshAccounts();
     } catch (e) {
       setError(message(e));
     } finally {
@@ -102,7 +120,6 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
           <div className="dash-label">Server</div>
           <Overview />
           <Synchronization />
-          <Addons />
           {(
             [
               ["Backups", Archive],
@@ -196,6 +213,14 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
                           }}
                         >
                           {user.disabled ? "Enable" : "Disable"}
+                        </button>
+                        <button
+                          type="button"
+                          className="danger"
+                          disabled={busy}
+                          onClick={() => void removeUser(user)}
+                        >
+                          Delete user
                         </button>
                       </div>
                     )}

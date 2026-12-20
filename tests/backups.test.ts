@@ -22,7 +22,7 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
     path: string,
     body?: object | string,
     status = 200,
-    method: "POST" | "PUT" | "GET" = body ? "POST" : "GET",
+    method: "POST" | "PUT" | "GET" | "DELETE" = body ? "POST" : "GET",
   ) {
     const res = await app.inject({
       method,
@@ -217,4 +217,9 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   assert.ok(rotated.files.includes(name) && rotated.files.includes(result.recovery));
   await api(owner, "backups/schedule", { enabled: false }, 200, "PUT");
   assert.equal((await api(owner, "backups")).schedule, null);
+  await api(guest, "backups/" + name, undefined, 403, "DELETE");
+  await api(owner, "backups/schedule.json", undefined, 404, "DELETE");
+  await api(owner, "backups/" + name, undefined, 200, "DELETE");
+  await api(owner, "backups/" + name, undefined, 404, "DELETE");
+  await api(owner, "backups/" + name, undefined, 404);
 });

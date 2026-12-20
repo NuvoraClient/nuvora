@@ -1,15 +1,14 @@
 import { createCipheriv, createDecipheriv, pbkdf2, randomBytes } from "node:crypto";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { validOrigin } from "../core/addons.ts";
 import { connection, endpoint, endpointProblem, proxyOnly } from "../core/connections.ts";
 import { themes } from "../core/settings.ts";
 import { portable, settingsTemplate, validRecord } from "../core/sync.ts";
-import { addonPolicy } from "../packages/api/contracts.ts";
 import type { Query } from "../packages/database/index.ts";
 import { portalReference } from "../packages/iptv/m3u.ts";
 import { cloudPrefix, readCloudAddress } from "../packages/providers/cloud.ts";
 import { Failure } from "./failure.ts";
+import { lockAssignments } from "./profiles.ts";
 import { digest, vault } from "./security.ts";
 
 const derive = promisify(pbkdf2);
@@ -92,7 +91,8 @@ const archive = options.extend({
   created: z.string(),
   enforced: preferences.optional(),
   defaultTheme: z.enum(themes).optional(),
-  addons: addonPolicy.optional(),
+  // Accept older encrypted archives without applying their retired addon rules.
+  addons: z.unknown().optional(),
   groups: z.array(group).optional(),
   templates: z.array(template).optional(),
   preferences: preferences.optional(),
@@ -145,7 +145,7 @@ function validate(data: unknown) {
       result.addons)
   )
     throw Error();
-  if (result.addons && !result.addons.rules.every((row) => validOrigin(row.origin))) throw Error();
+  delete result.addons;
   const names = new Set<string>();
   for (const member of result.accounts) {
     if (names.has(member.username) || member.records.some((row) => !allowed(row.name, result)))
@@ -153,6 +153,7 @@ function validate(data: unknown) {
     names.add(member.username);
     if (!result.secrets && member.connections?.length) throw Error();
     for (const service of member.connections ?? []) {
+      if (service.allProfiles && (service.personal || result.username)) throw Error();
       if (service.mode !== "full" && !service.expose) throw Error();
       if (
         (proxyOnly(service.kind) && service.mode !== "full") ||
@@ -237,9 +238,9 @@ export async function collect(q: Query, config: Selection, secret: string): Prom
       (config.sections.includes("providers") || config.sections.includes("library"))
     ) {
       const rows = await q<z.infer<typeof storedConnection> & { secret: string }>(
-        `SELECT c.id,c.identity,c.label,c.kind,c.mode,c.capacity,c.hours,c.guide_hours AS "guideHours",c.lan,c.expose,c.owner IS NOT NULL AS personal,c.secret,x.enabled
+        `SELECT c.id,c.identity,c.label,c.kind,c.mode,c.capacity,(c.all_profiles AND $2) AS "allProfiles",c.hours,c.guide_hours AS "guideHours",c.lan,c.expose,c.owner IS NOT NULL AS personal,c.secret,x.enabled
       FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id`,
-        [owner],
+        [owner, !config.username],
       );
       member.connections = rows.map(({ secret, ...rest }) => ({
         ...rest,
@@ -315,9 +316,6 @@ export async function collect(q: Query, config: Selection, secret: string): Prom
         "SELECT default_theme FROM server_settings",
       )
     )[0]?.default_theme;
-    result.addons = (
-      await q<Archive["addons"]>("SELECT revision,personal,rules FROM addon_policy")
-    )[0];
   }
   return result;
 }
@@ -332,6 +330,7 @@ export async function restore(
   const addresses = vault(secret);
   const use = (part: Selection["sections"][number]) =>
     selected.includes(part) && data.sections.includes(part);
+  if (use("providers") || use("library")) await lockAssignments(q);
   if (use("settings") && data.defaultTheme)
     await q("UPDATE server_settings SET default_theme=$1", [data.defaultTheme]);
   if (use("settings")) {
@@ -362,13 +361,6 @@ export async function restore(
         [entry.name, entry.mode, entry.theme],
       );
   }
-  if (use("settings") && data.addons) {
-    await q("UPDATE addon_policy SET personal=$1,rules=$2,revision=revision+1", [
-      data.addons.personal,
-      JSON.stringify(data.addons.rules),
-    ]);
-    await q("DELETE FROM playbacks WHERE addon");
-  }
   for (const member of data.accounts) {
     const [target] = await q<{ id: number }>(
       "SELECT p.id FROM profiles p WHERE lower(p.name)=$1 FOR UPDATE OF p",
@@ -380,8 +372,8 @@ export async function restore(
     if (use("providers") || use("library")) {
       for (const row of member.connections ?? []) {
         const [service] = await q<{ id: number; owner: number | null }>(
-          `INSERT INTO connections(identity,label,kind,secret,mode,expose,lan,capacity,owner,hours,guide_hours)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+          `INSERT INTO connections(identity,label,kind,secret,mode,expose,lan,capacity,owner,hours,guide_hours,all_profiles)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
           ON CONFLICT(identity) DO UPDATE SET identity=excluded.identity RETURNING id,owner`,
           [
             row.identity,
@@ -395,11 +387,18 @@ export async function restore(
             row.personal ? owner : null,
             row.hours,
             row.guideHours,
+            row.allProfiles,
           ],
         );
         if (!service || service.owner !== (row.personal ? owner : null))
           throw new Failure(409, "Restore connection owner mismatch");
         services.set(row.id, service.id);
+        if (row.allProfiles)
+          await q(
+            `INSERT INTO profile_connections(profile,connection)
+          SELECT p.id,c.id FROM profiles p CROSS JOIN connections c WHERE c.id=$1 AND c.all_profiles ON CONFLICT DO NOTHING`,
+            [service.id],
+          );
         await q(
           "INSERT INTO profile_connections VALUES($1,$2,$3) ON CONFLICT(profile,connection) DO UPDATE SET enabled=excluded.enabled",
           [owner, service.id, row.enabled],

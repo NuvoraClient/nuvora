@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added separate user and profile deletion with confirmation, session revocation and retained audit events. Deleting a login keeps every profile.
+- Added shared connections for all current and future profiles with independent visibility. Server migration 37 removes addon host rules. Use Connections to share a configured addon.
+- Added deletion of saved backups in the Dashboard and Android Offline mode. Android also supports removing an unlocked Offline profile and detaching its backup folder.
+
 - Added Jellyfin and Emby password sign-in, Plex approval and server selection, and advanced token setup to managed connections.
 - Added managed AllDebrid, Premiumize and TorBox downloads plus TheTVDB, licensed IMDb gateways, OMDb and Fanart.tv metadata.
 - Android now groups profile connections by provider, offers a server metadata shortcut and supports OMDb for local lookups.

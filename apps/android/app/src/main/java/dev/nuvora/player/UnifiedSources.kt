@@ -47,12 +47,12 @@ internal sealed interface ChoiceOfVersion {
 internal class UnifiedSources(private val folders: FolderStore, private val servers: ServerAccounts,
     private val clouds: DebridStore, private val addons: AddonStore) {
 
-    fun reconcile(index: UnifiedStore.Index, policy: AddonPolicy) {
+    fun reconcile(index: UnifiedStore.Index) {
         val scope = index.scope
         index.retain(Origin.FOLDER, folders.roots(scope).map { it.id }.toSet())
         index.retain(Origin.SERVER, servers.read(scope).map { it.identity() }.toSet())
         index.retain(Origin.CLOUD, clouds.profiles(scope).filter { it.enabled }.map { it.prefix(scope) }.toSet())
-        index.retain(Origin.ADDON, addons.read(scope).filter { it.enabled && policy.permits(it.addon.origin) }
+        index.retain(Origin.ADDON, addons.read(scope).filter { it.enabled }
             .map { it.addon.identity() }.toSet())
     }
 
@@ -137,8 +137,7 @@ internal class UnifiedSources(private val folders: FolderStore, private val serv
         })
     }
 
-    suspend fun resolve(browser: UnifiedBrowser, version: Version, api: LibrarySource,
-                        policy: AddonPolicy): ChoiceOfVersion {
+    suspend fun resolve(browser: UnifiedBrowser, version: Version, api: LibrarySource): ChoiceOfVersion {
         val scope = browser.scope
         val member = browser.member
         val data = version.extra
@@ -178,7 +177,7 @@ internal class UnifiedSources(private val folders: FolderStore, private val serv
                     sections = listOf(CloudSection(profile, listOf(file))), selection = CloudSelection(profile, file)))
             }
             Origin.ADDON -> {
-                val view = AddonBrowser(member, scope, policy, addons.read(scope))
+                val view = AddonBrowser(member, scope, addons.read(scope))
                 val from = view.active.single { it.identity() == version.owner }
                 val item = AddonItem(data.getString("id"), data.getString("type"), data.getString("name"), null, null, emptyList())
                 val transport = AddonTransport()

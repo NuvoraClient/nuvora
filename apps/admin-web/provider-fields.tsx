@@ -92,7 +92,7 @@ const instructions = {
   fanart: "Use a Fanart.tv project key for posters, backgrounds and logos.",
   webdav: "Choose the directory to scan. For guest access, leave both sign-in fields empty.",
   addon:
-    "Paste the full configured URL ending in /manifest.json. Server-wide host rules live in Addon policy.",
+    "Paste the full configured URL ending in /manifest.json. Choose which profiles can use this addon.",
   debrid:
     "Index existing downloads. A custom feed must return a JSON list with filename and download fields.",
   metadata:

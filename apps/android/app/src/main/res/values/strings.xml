@@ -609,9 +609,6 @@
     <string name="addon_up">Move up</string>
     <string name="addon_down">Move down</string>
     <string name="addon_remove">Remove %1$s from this profile on this device?</string>
-    <string name="addon_required">Required by administrator</string>
-    <string name="addon_blocked">Blocked by administrator</string>
-    <string name="addon_missing">Required addon unavailable · %1$s</string>
     <string name="addon_changed">Access changed. Return to Nuvora Addons and refresh.</string>
     <string name="addon_invalid">Invalid addon or response. Check the link and required fields, then try again.</string>
     <string name="addon_configure">Configure this addon on its website, then enter the configured manifest link.</string>

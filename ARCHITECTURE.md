@@ -2,13 +2,17 @@
 
 The permanent requirements live in [PROJECT_SPEC.md](PROJECT_SPEC.md). The first acceptance path is section 31. These decisions separate the working foundation from planned adapters.
 
-## Family profiles and provider routing · schemas 34–36
+## Family profiles and provider routing · schemas 34–37
 
 These decisions supersede account and device preferences and the direct-only provider paths described in earlier milestones. See [Family setup](docs/family.md) for the coverage matrix.
 
 The account authenticates a person and owns sessions, login policy and device limits. A session can have one active profile. A profile grant is checked on selection and on scoped requests. The profile owns library, playlist, guide, preference and journal records. Many accounts can share it. A default profile shares a numeric ID with its original account for compatibility with the earlier Dashboard. Further profiles use the same sequence to avoid collisions. Membership comes exclusively from profile_access. Never infer access from equal identifiers.
 
 Migration 36 stores recording and timeshift permission on each profile grant. Existing grants inherit the previous account permission at upgrade. A new grant made from Profiles starts with recording disabled. Capture checks the active profile and account at review, reservation and renewal. The Dashboard changes login status without resending profile permissions. Administrative events can reference a profile or connection by ID. Display names for profiles are resolved at read time. Connection audit entries exclude private URLs and credentials.
+
+Migration 37 separates deletion of an account from deletion of a profile. Removing a login cascades to sessions and grants. Audit references retain a numeric identifier so a reused username cannot inherit old events. Profile deletion verifies the reviewed revision, releases playback and sessions, removes indexed playlists before their restricted provider references, then cascades to profile-owned data. Shared connections survive even if they have no assignments.
+
+A shared connection can target all profiles. The server serializes profile creation, connection assignment and provider restore on the server settings row. It materializes one assignment per profile and retains its enabled flag during edits. The updater fills missing indexes without refreshing current profiles again. A scoped backup cannot create an all-profile assignment.
 
 Server-managed connections have independent identities, encrypted endpoint data, revisioned policy and profile assignments. A profile-only connection has an owner. The provider index is published independently for each assignment. A full relay URL is a process-local capability for one upstream resource tied to a live playback reservation. The server validates destination addresses, pins DNS resolution, rewrites manifest references and checks reservation validity during transfers. Regular requests cannot supply a relay destination. Restarting the process invalidates relay capabilities. No reverse client network tunnel or video transcoder is included.
 
@@ -398,11 +402,11 @@ Connected playback reserves a slot through the same account lock and capacity ch
 
 Android implements the HTTPS [Stremio resource protocol](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md) directly. It shares the resource matching rules of the TypeScript offline inspector. Short names inherit manifest filters. A long declaration supplies its own types and optional prefixes. The catalog array can register a handler independently, as verified with the [official SDK](docs/platforms.md#android-addon-checks). Android never executes addon code.
 
-The device stores an encrypted registry per standalone library or Connect server, username and account ID. The scope is authenticated with the ciphertext. Additions and configuration changes require review. Updating must retain the addon ID. Required root manifests are reconciled on opening the manager, ahead of the ordered personal list. A failed fetch leaves the other installations usable.
+The device stores an encrypted registry per standalone library or Connect server, username and account ID. The scope is authenticated with the ciphertext. Additions and configuration changes require review. Updating must retain the addon ID. The manager lists personal installations. Server assignments use the connection browser. A failed fetch leaves the other installations usable.
 
 Android pages each catalog separately. Selecting a title sends its type and ID to compatible enabled metadata handlers. Selecting a video requests stream and subtitle resources independently. Four workers validate and parse bounded responses off the main thread. The browser combines successful results in priority order, retains the catalog preview and names failed sources. Resource results and subtitle bytes remain transient. Device resume points use a digest of the library, catalog origin, addon ID, type and video ID. Playlist history and media IDs remain separate.
 
-Server migration 29 adds an ordered policy with optimistic revision checks and an addon flag on player reservations. The administrator transaction changes the policy, deletes addon reservations and records an audit event. Each connected addon start locks the account and session, reads the reviewed policy under a shared lock, validates the supplied addon origins and checks capacity. Media3 uses the existing origin-bound data source even when an external subtitle is merged. A connected pause releases the slot. Resume obtains fresh authorization and reads the last checkpoint. The server never proxies provider requests.
+Migration 37 removes addon host rules and their storage. Connected playback still validates HTTPS origins and reserves capacity against the current session. Older clients receive an empty rule list from the read-only compatibility endpoint. Media3 uses the origin-bound data source even when an external subtitle is merged. A connected pause releases the slot. Resume obtains fresh authorization and reads the last checkpoint. Managed addons use profile assignments, visibility and the selected connection route.
 
 ## Android debrid accounts
 
@@ -424,7 +428,7 @@ Media3 receives a synthetic URI and a progressive data source tied to the select
 
 The Android app and isolated TV test package compile the Kotlin matcher in `core/kotlin` and provider requests in `packages/metadata/kotlin`. Android owns transport, artwork sampling, the encrypted payloads in `unified.db` and presentation. A work key combines the media kind and match. A separate version key identifies the original source, owner, stable reference and kind. Manual corrections override inferred keys in a separate table. Replacing a source set leaves its corrections and original progress records intact.
 
-Refresh replaces the playlist set, each scanned folder and each media server account in separate SQLite transactions on a worker. Cancellation or a transient error rolls back the current set. Explicit media access denial clears the denied set. Opening the library reconciles removed folder roots, accounts and addon policy. Cloud files and addon videos enter individually on request. The index pages 24 works or versions at a time. An indexed first-row check selects one representative per work.
+Refresh replaces the playlist set, each scanned folder and each media server account in separate SQLite transactions on a worker. Cancellation or a transient error rolls back the current set. Explicit media access denial clears the denied set. Opening the library reconciles removed folder roots, accounts and addon installations. Cloud files and addon videos enter individually on request. The index pages 24 works or versions at a time. An indexed first-row check selects one representative per work.
 
 Selection resolves the original item through its adapter again. The existing library or provider owns playback, progress, capacity and permission checks. The index stores neither playback grants nor resolved URLs. Metadata lookup runs independently on a selected work. The server exposes only the account’s playlist versions. Connected clients exchange portable matching corrections and non-secret provider descriptors through the account journal.
 

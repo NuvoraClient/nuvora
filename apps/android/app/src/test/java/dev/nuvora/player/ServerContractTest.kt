@@ -441,7 +441,7 @@ class ServerContractTest {
                     val version = index.versions(group.version.group,0,false).first()
                     assertEquals(1080,version.quality)
                     assertTrue(version.label.contains("3000 kb/s · CC eng"))
-                    val choice = sources.resolve(browser,version,local,AddonPolicy()) as ChoiceOfVersion.Server
+                    val choice = sources.resolve(browser,version,local) as ChoiceOfVersion.Server
                     assertEquals(video.id,choice.video.id)
                     assertEquals("alternative",choice.video.selectedCut)
                     val selected = provider.resolve(library,video.id,false,choice.video.selectedCut)
@@ -1433,22 +1433,8 @@ class ServerContractTest {
             await<Screen.Unified>(model)
             repeat(2) { model.unifiedBack() }
             await<Screen.Home>(model)
-            fixture("addons-required")
             model.openAddons()
-            fun addons() = await<Screen.Addons>(model) { !it.loading }.browser
-            val required = addons().rows.single()
-            assertTrue(required.managed)
-            assertEquals("test.required", required.addon.id)
-            model.addons.manage(required.addon)
-            model.addons.edit(AddonActions.Edit.REMOVE)
-            assertEquals(required, addons().rows.single())
-            model.addonBack()
-            model.addons.form()
-            model.addons.review("https://blocked.invalid/manifest.json")
-            assertEquals(R.string.addon_blocked, addons().notice)
-            fixture("addons-reset")
-            model.verifySession()
-            await<Screen.Addons>(model) { !it.loading && it.browser.policy.personal && it.browser.rows.isEmpty() }
+            assertTrue(await<Screen.Addons>(model) { !it.loading }.browser.rows.isEmpty())
             model.addonBack()
             await<Screen.Home>(model)
             assertEquals(TrackDefaults(), model.trackDefaults())

@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { type AddonPolicy, permitsAddon, validOrigin } from "../core/addons.ts";
+import { validOrigin } from "../core/addons.ts";
 import { cloudFiles } from "../core/connections.ts";
 import type { Account, Source } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
@@ -180,42 +180,11 @@ export function registerPlayback(
     );
   }
 
-  async function policy(q: Query, lock = false) {
-    const [row] = await q<AddonPolicy>(
-      `SELECT revision,personal,rules FROM addon_policy${lock ? " FOR SHARE" : ""}`,
-    );
-    if (!row) throw Error("Missing addon policy");
-    return row;
-  }
-
+  // Older Android builds ask for this before opening Home. No rule is stored or enforced.
   app.get("/api/addons", async (req) => {
     await current(req);
-    return policy(db.query);
+    return { revision: 1, personal: true, rules: [] };
   });
-
-  app.put(
-    "/api/addons",
-    { schema: { body: contract.schema(contract.addonPolicy) } },
-    async (req) => {
-      const actor = await current(req, true);
-      const { revision, personal, rules } = contract.addonPolicy.parse(req.body);
-      const origins = rules.map((rule) => rule.origin);
-      if (!origins.every(validOrigin) || new Set(origins).size !== origins.length)
-        throw new Failure(400, "Use distinct HTTPS origins without a path");
-      return db.transaction(async (q) => {
-        const [updated] = await q<AddonPolicy>(
-          `UPDATE addon_policy SET personal=$1,rules=$2,revision=revision+1 WHERE revision=$3
-         RETURNING revision,personal,rules`,
-          [personal, JSON.stringify(rules), revision],
-        );
-        if (!updated) throw new Failure(409, "Addon policy changed. Reload before saving.");
-        // Invalidate only addon grants, including starts racing a policy edit.
-        await q("DELETE FROM playbacks WHERE addon");
-        await q("INSERT INTO audit(actor,action,subject) VALUES($1,'addon_policy',$1)", [actor.id]);
-        return updated;
-      });
-    },
-  );
 
   // Local and SMB files have no HTTPS origin. Keep paths and share names on device.
   app.post(
@@ -247,12 +216,8 @@ export function registerPlayback(
           const { account, device } = await lockPlayer(q, id, session(req));
           if (addon) {
             const request = contract.addonPlayback.parse(req.body);
-            const active = await policy(q, true);
-            if (
-              active.revision !== request.revision ||
-              !request.addons.every((origin) => validOrigin(origin) && permitsAddon(active, origin))
-            )
-              throw new Failure(403, "Review addon access");
+            if (!request.addons.every(validOrigin))
+              throw new Failure(400, "Expected HTTPS addon origins");
           }
           await checkCapacity(q, account.id, account.playback_limit);
           return reserve(

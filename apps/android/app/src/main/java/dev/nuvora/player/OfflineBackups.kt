@@ -23,6 +23,16 @@ import java.util.UUID
 
 private const val JOB=4207
 private val writing=Mutex()
+
+// Android grants access to the whole app. Another profile may still use the same tree.
+internal fun releaseTree(context:Context,folders:FolderStore,uri:Uri) {
+    if(LocalProfiles(context).list().any { OfflineBackups(context,it.id).uses(uri) })return
+    val read=if(folders.references(FolderAccess(FolderKind.DEVICE,uri.toString())))0
+        else android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+    runCatching { context.contentResolver.releasePersistableUriPermission(uri,
+        read or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+}
+
 internal class OfflineBackups(private val context:Context,private val profileScope:String="local") {
     private val prefs=context.getSharedPreferences(if(profileScope=="local")"offline-backups" else "offline-backups-$profileScope",Context.MODE_PRIVATE)
     private val resolver=context.contentResolver
@@ -32,13 +42,17 @@ internal class OfflineBackups(private val context:Context,private val profileSco
     val days get()=prefs.getInt("days",1)
     val keep get()=prefs.getInt("keep",7)
     val last get()=prefs.getLong("last",0L)
+    fun uses(tree:Uri)=folder==tree
+    val usesFolder get()=folder!=null
     val location get()=if(folder==null)"App storage · removed on uninstall" else "Selected folder"
 
-    fun directory(uri:Uri) {
+    suspend fun directory(uri:Uri)=writing.withLock {
         require(DocumentsContract.isTreeUri(uri))
+        val old=folder
         val flags=android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         resolver.takePersistableUriPermission(uri,flags)
         prefs.edit { putString("directory",uri.toString()) }
+        if(uri!=old)release(old)
     }
 
     private fun files():Map<String,Uri> {
@@ -58,6 +72,31 @@ internal class OfflineBackups(private val context:Context,private val profileSco
     }
 
     fun names()=files().keys.sortedDescending()
+    suspend fun delete(name:String)=writing.withLock {
+        val uri=files().getValue(name)
+        check(if(uri.scheme=="file")File(local,name).delete() else DocumentsContract.deleteDocument(resolver,uri))
+        prefs.edit { putStringSet("owned",prefs.getStringSet("owned",emptySet()).orEmpty()-name) }
+    }
+    private fun release(tree:Uri?) {
+        if(tree!=null)FolderStore(context){ keystoreKey("nuvora.folders.v1") }.use {
+            releaseTree(context,it,tree)
+        }
+    }
+    suspend fun detach()=writing.withLock {
+        val tree=folder
+        stop()
+        prefs.edit { remove("directory");remove("owned");remove("last") }
+        release(tree)
+    }
+    @android.annotation.SuppressLint("UseKtx") // Check persistence before removing local files.
+    suspend fun removeProfile()=writing.withLock {
+        val tree=folder
+        stop()
+        check(prefs.edit().clear().commit())
+        release(tree)
+        check(local.deleteRecursively())
+    }
+
     private fun read(uri:Uri):String {
         val input:InputStream=if(uri.scheme=="file")File(requireNotNull(uri.path)).inputStream()
             else requireNotNull(resolver.openInputStream(uri))
@@ -151,7 +190,9 @@ internal class OfflineBackups(private val context:Context,private val profileSco
 
     fun stop() {
         prefs.edit { remove("material") }
-        context.getSystemService(JobScheduler::class.java).cancel(JOB)
+        // The periodic job serves every offline profile on this installation.
+        if(LocalProfiles(context).list().none { OfflineBackups(context,it.id).automatic })
+            context.getSystemService(JobScheduler::class.java).cancel(JOB)
     }
     fun arm() {
         val jobs=context.getSystemService(JobScheduler::class.java)
@@ -224,7 +265,7 @@ internal class OfflineBackups(private val context:Context,private val profileSco
                 }
             }
             if(credentials!=null) {
-                providers.import(credentials,if(rebuild)emptyList() else local.playlists(),profileScope,AddonPolicy(),::commit) {}
+                providers.import(credentials,if(rebuild)emptyList() else local.playlists(),profileScope,::commit) {}
             } else commit {}
             if("Settings" in parts) {
                 val track=data.getJSONObject("tracks")

@@ -17,7 +17,8 @@ import java.util.Date
 internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDialog.Builder)->AlertDialog) {
     val activity=context as? MainActivity ?: return
     if(!model.standalone)return
-    val backups=OfflineBackups(activity,model.uiScope)
+    val scope=model.uiScope
+    val backups=OfflineBackups(activity,scope)
     fun message(text:String) {
         present(AlertDialog.Builder(activity).setTitle("Offline backups").setMessage(text).setPositiveButton("Close",null))
     }
@@ -25,12 +26,13 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
         val busy=present(AlertDialog.Builder(activity).setTitle(title).setMessage("Working…").setCancelable(false))
         activity.lifecycleScope.launch {
             try {
-                val value=withContext(Dispatchers.IO) { check(model.standalone);work() }
-                if(busy.isShowing && model.standalone)done(value)
+                check(model.standalone && model.uiScope==scope)
+                val value=withContext(Dispatchers.IO) { work() }
+                if(busy.isShowing && model.standalone && model.uiScope==scope)done(value)
             }catch(e:CancellationException){throw e}
             catch(_:Exception){
                 if(busy.isShowing)message("Unable to complete this operation. Check the file, passphrase, provider access and free space.")
-            }
+            } finally { busy.dismiss() }
         }
     }
     fun form(name:String?=null,automatic:Boolean=false) {
@@ -94,17 +96,39 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
     }
     val scheduled=if(backups.automatic)"Every ${backups.days} days · keep ${backups.keep}" else "Automatic backups off"
     val last=if(backups.last>0)"\nLast automatic copy · "+DateFormat.getDateTimeInstance().format(Date(backups.last)) else ""
-    val items=listOf("Choose backup folder","Create backup","Restore from folder","Automatic backups")+
-        if(backups.automatic)listOf("Turn off automatic backups")else emptyList()
+    fun chooseBackup(delete:Boolean) {
+        task("Reading backups",{backups.names()}) { names ->
+            if(names.isEmpty())message("No .nuvora files in this folder.")
+            else present(AlertDialog.Builder(activity).setTitle(if(delete)"Delete a backup" else "Choose backup")
+                .setItems(names.toTypedArray()) { _,p->
+                    val name=names[p]
+                    if(!delete)form(name)
+                    else present(AlertDialog.Builder(activity).setTitle("Permanently delete this file?")
+                        .setMessage(name+"\n\nThis removes the file from "+backups.location+".")
+                        .setNegativeButton("Cancel",null).setPositiveButton("Delete") { _,_->
+                            task("Deleting backup",{backups.delete(name)}) { message("Backup deleted.") }
+                        })
+                })
+        }
+    }
+    val actions=linkedMapOf<String,()->Unit>(
+        "Choose backup folder" to { activity.chooseBackupFolder() },
+        "Create backup" to { form() },
+        "Restore from folder" to { chooseBackup(false) },
+        "Automatic backups" to { if(!backups.usesFolder)message("Choose a backup folder first.")else form(automatic=true) },
+        "Delete a backup" to { chooseBackup(true) }
+    )
+    if(backups.usesFolder)actions["Use app storage"]={
+        present(AlertDialog.Builder(activity).setTitle("Use app storage?")
+            .setMessage("Automatic backups will stop. Files in the selected folder will be kept.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Use app storage"){_,_->
+                task("Changing folder",{backups.detach()}) { message("Using app storage.") }
+            })
+    }
+    if(backups.automatic)actions["Turn off automatic backups"]={
+        backups.stop()
+        message("Automatic backups stopped. Existing files are unchanged.")
+    }
     present(AlertDialog.Builder(activity).setTitle("Backups · "+backups.location+"\n"+scheduled+last)
-        .setItems(items.toTypedArray()) { _,i->when(i) {
-            0 -> activity.chooseBackupFolder()
-            1 -> form()
-            2 -> task("Reading backups",{backups.names()}) { names ->
-                if(names.isEmpty())message("No .nuvora files in this folder.")
-                else present(AlertDialog.Builder(activity).setTitle("Choose backup").setItems(names.toTypedArray()) { _,p->form(names[p]) })
-            }
-            3 -> if(backups.location.startsWith("App storage"))message("Choose a backup folder first.")else form(automatic=true)
-            else -> {backups.stop();message("Automatic backups stopped. Existing files are unchanged.")}
-        } }.setNegativeButton("Close",null))
+        .setItems(actions.keys.toTypedArray()) { _,i->actions.values.elementAt(i)() }.setNegativeButton("Close",null))
 }

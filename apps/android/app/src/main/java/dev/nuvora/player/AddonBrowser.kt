@@ -10,7 +10,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class AddonBrowser(
-    val member: Member, val scope: String, val policy: AddonPolicy = AddonPolicy(),
+    val member: Member, val scope: String,
     val rows: List<Installation> = emptyList(),
     val form: Boolean = false, val preview: Addon? = null, val replacing: Addon? = null,
     val source: Addon? = null, val catalog: AddonCatalog? = null,
@@ -21,9 +21,8 @@ internal data class AddonBrowser(
     val service:Pair<Int,Int>?=null,
     val focus: Int = 0, val notice: Int? = null, val issues: List<String> = emptyList()
 ) {
-    val active get() = rows.filter { it.enabled && policy.permits(it.addon.origin) }.map { it.addon }
-    val missing get() = policy.required.filter { url -> rows.none { it.addon.address == url } }
-    fun root() = AddonBrowser(member, scope, policy, rows, focus = rows.indexOfFirst { it.addon == source }.coerceAtLeast(0))
+    val active get() = rows.filter { it.enabled }.map { it.addon }
+    fun root() = AddonBrowser(member, scope, rows, focus = rows.indexOfFirst { it.addon == source }.coerceAtLeast(0))
     fun back(): AddonBrowser? = when {
         preview != null -> copy(preview = null, form = true, notice = null)
         form && replacing != null -> root().copy(source = replacing, focus = 0)
@@ -46,32 +45,16 @@ internal class AddonActions(
     private val store: AddonStore, private val current: () -> AddonBrowser?,
     private val show: (AddonBrowser) -> Unit,
     private val transport: AddonTransport = AddonTransport(),
-    private val run: (AddonBrowser, suspend (AddonPolicy) -> AddonBrowser) -> Unit,
+    private val run: (AddonBrowser, suspend () -> AddonBrowser) -> Unit,
 ) {
     private val workers = Dispatchers.IO.limitedParallelism(4)
 
     fun open(root: AddonBrowser) {
-        run(root) { policy ->
-            val saved = store.read(root.scope)
-            val personal = saved.filterNot { it.managed }
-            val managed = coroutineScope {
-                policy.required.map { address -> async(workers) {
-                    saved.firstOrNull { it.managed && it.addon.address == address } ?: try {
-                        Installation(transport.manifest(address), managed = true)
-                    } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { null }
-                } }.awaitAll().filterNotNull()
-            }
-            val rows = managed + personal.filterNot { row -> managed.any { it.addon.address == row.addon.address } }
-            currentCoroutineContext().ensureActive()
-            if (rows != saved) store.save(root.scope, rows)
-            root.root().copy(policy = policy, rows = rows)
-        }
+        run(root) { root.root().copy(rows = store.read(root.scope)) }
     }
 
     private fun change(view: AddonBrowser, op: suspend () -> AddonBrowser) {
-        run(view) { policy ->
-            if (policy != view.policy) throw AddonFailure(R.string.addon_changed)
+        run(view) {
             val result = op()
             currentCoroutineContext().ensureActive()
             if (view.rows != result.rows) store.save(view.scope, result.rows)
@@ -89,14 +72,13 @@ internal class AddonActions(
 
     fun form() {
         val view = current() ?: return
-        if (view.source != null && view.rows.none { it.addon == view.source && !it.managed }) return
+        if (view.source != null && view.rows.none { it.addon == view.source }) return
         show(view.root().copy(form = true, replacing = view.source))
     }
     fun review(url: String) {
         val view = current() ?: return
         change(view) {
             val address = addonAddress(url.trim())
-            if (!view.policy.permits(addonOrigin(address))) throw AddonFailure(R.string.addon_blocked)
             val addon = transport.manifest(address)
             view.replacing?.let { require(it.id == addon.id && it.origin == addon.origin) }
             if (view.rows.any { it.addon != view.replacing && (it.addon.id == addon.id || it.addon.address == address) })
@@ -109,9 +91,8 @@ internal class AddonActions(
         val view = current() ?: return
         val addon = view.preview ?: return
         change(view) {
-            require(view.policy.permits(addon.origin))
             val rows = if (view.replacing == null) view.rows + Installation(addon) else view.rows.map {
-                if (it.addon == view.replacing && !it.managed) Installation(addon, it.enabled) else it
+                if (it.addon == view.replacing) Installation(addon, it.enabled) else it
             }
             view.root().copy(rows = rows, source = addon, focus = 0)
         }
@@ -126,7 +107,6 @@ internal class AddonActions(
     fun edit(action: Edit) {
         val view = current() ?: return
         val row = view.rows.firstOrNull { it.addon == view.source } ?: return
-        if (row.managed && action != Edit.UPDATE) return
         change(view) {
             val rows = view.rows.toMutableList()
             val index = rows.indexOf(row)
@@ -137,16 +117,15 @@ internal class AddonActions(
                 Edit.TOGGLE -> rows[index] = row.copy(enabled = !row.enabled)
                 Edit.UP, Edit.DOWN -> {
                     val target = index + if (action == Edit.UP) -1 else 1
-                    require(target in rows.indices && !rows[target].managed)
+                    require(target in rows.indices)
                     rows.add(target, rows.removeAt(index))
                 }
                 Edit.UPDATE -> {
-                    require(view.policy.permits(source.origin))
                     try {
                         val fresh = transport.manifest(source.address)
                         require(fresh.id == source.id)
                         source = fresh
-                        rows[index] = Installation(source, row.enabled, row.managed)
+                        rows[index] = Installation(source, row.enabled)
                         notice = R.string.addon_updated
                     } catch (e: CancellationException) { throw e }
                     catch (e: Exception) {

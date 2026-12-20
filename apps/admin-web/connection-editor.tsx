@@ -34,6 +34,7 @@ export function ConnectionEditor({
 }) {
   const [kind, setKind] = useState<Connection["kind"]>(service?.kind ?? "m3u");
   const [edit, setEdit] = useState(!service);
+  const [allProfiles, setAllProfiles] = useState(service?.allProfiles ?? false);
   const [replace, setReplace] = useState(!service);
   const playlist = isPlaylist(kind);
   const indexed = isIndexed(kind);
@@ -95,6 +96,7 @@ export function ConnectionEditor({
               if (
                 service &&
                 !service.owner &&
+                !allProfiles &&
                 service.profiles.some((id) => !assigned.includes(id)) &&
                 !window.confirm(
                   "Unassigning a profile removes its indexed titles and progress for this connection. Continue?",
@@ -115,7 +117,8 @@ export function ConnectionEditor({
                 guideHours: Number(data.get("guideHours") ?? service?.guideHours ?? 0),
                 endpoint,
                 plexSelection,
-                profiles: assigned,
+                profiles: allProfiles ? [] : assigned,
+                allProfiles,
               });
               form.reset();
               reveal(undefined);
@@ -193,19 +196,37 @@ export function ConnectionEditor({
           {!service?.owner && (
             <div className="connection-profiles">
               <h3>Assign to profiles</h3>
-              <div className="template-actions">
-                {profiles.map((p) => (
-                  <label key={p.id}>
-                    <input
-                      type="checkbox"
-                      name="profile"
-                      value={p.id}
-                      defaultChecked={service?.profiles.includes(p.id)}
-                    />
-                    {p.name}
-                  </label>
-                ))}
-                {!profiles.length && <small>Create a profile to give someone access.</small>}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={allProfiles}
+                  onChange={(e) => setAllProfiles(e.target.checked)}
+                />
+                All current and future profiles
+              </label>
+              {allProfiles && (
+                <small>
+                  Everyone with profile access can use this connection. Each profile can hide it
+                  independently.
+                </small>
+              )}
+              <div hidden={allProfiles}>
+                <div className="template-actions">
+                  {profiles.map((p) => (
+                    <label key={p.id}>
+                      <input
+                        type="checkbox"
+                        name="profile"
+                        value={p.id}
+                        defaultChecked={service?.profiles.includes(p.id)}
+                      />
+                      {p.name}
+                    </label>
+                  ))}
+                  {!profiles.length && (
+                    <small>Create a profile or choose all current and future profiles.</small>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -357,6 +378,7 @@ export function ConnectionEditor({
                   setGuide(false);
                   setLan(service.lan);
                   setMode(proxyOnly(kind) ? "full" : service.mode);
+                  setAllProfiles(service.allProfiles);
                   setEdit(false);
                   report("");
                 }}
@@ -376,10 +398,12 @@ export function ConnectionEditor({
             </p>
             <h3>{service.owner ? "Profile-only connection" : "Assigned profiles"}</h3>
             <p>
-              {profiles
-                .filter((p) => service.profiles.includes(p.id))
-                .map((p) => p.name)
-                .join(", ") || "None assigned. Edit this connection to give profiles access."}
+              {service.allProfiles
+                ? "All current and future profiles"
+                : profiles
+                    .filter((p) => service.profiles.includes(p.id))
+                    .map((p) => p.name)
+                    .join(", ") || "None assigned. Edit this connection to give profiles access."}
             </p>
             {indexed && (
               <p>

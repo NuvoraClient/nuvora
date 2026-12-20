@@ -288,7 +288,7 @@ class LibraryModel @JvmOverloads internal constructor(
                             val secret=PortableArchive.derive(password,before,PortableArchive.VAULT)
                             val data=secret.decrypt(before)
                             val lists=if(member.canImport)api.playlists() else emptyList()
-                            shared.import(data,lists,account,api.addonPolicy()) { check(client===api) }
+                            shared.import(data,lists,account) { check(client===api) }
                             shared.applyOrder(journal.get("providers") as? org.json.JSONArray ?: org.json.JSONArray())
                             "Provider access saved on this device"
                         } else {
@@ -698,6 +698,15 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
+    fun deleteLocalProfile(scope:String) {
+        if(!standalone || localScope!=scope || state.value !is Screen.Home)return
+        runAction {
+            closeLocal()
+            withContext(io) { offlineProfiles.remove(scope,catalog,folderStore) }
+            Screen.Profiles(offlineProfiles.list(),true)
+        }
+    }
+
     fun selectViewer(page:Screen.Profiles,viewer:Viewer,pin:String){
         if(state.value!==page || viewer !in page.viewers)return
         runAction {
@@ -867,9 +876,8 @@ class LibraryModel @JvmOverloads internal constructor(
         val addon = requireNotNull(view.source)
         val items = requireNotNull(view.page)
         val start = view.offsets.last()+items.count
-        val page = readMore(screen) { api ->
-            val policy = (api as? Connect)?.addonPolicy() ?: AddonPolicy()
-            require(policy == view.policy && addon in view.active && policy.permits(addon.origin))
+        val page = readMore(screen) {
+            require(addon in view.active)
             AddonTransport().catalog(addon,requireNotNull(view.catalog),view.filters,start)
         }
         val known = items.rows.mapTo(mutableSetOf()) { it.id }
@@ -1776,10 +1784,8 @@ class LibraryModel @JvmOverloads internal constructor(
         val api=requireNotNull(source)
         val scope=requireNotNull(recordingScope())
         return withContext(io) {
-            val policy=if(api is Connect && disconnected)AddonPolicy(personal=false)
-                else (api as? Connect)?.addonPolicy() ?: AddonPolicy()
             Cinema(this@LibraryModel,home.member,api,links(api,home.member),catalog.library(scope),
-                unifiedSources,policy,addonStore,cloudStore,cloudTransport)
+                unifiedSources,!(api is Connect && disconnected),addonStore,cloudStore,cloudTransport)
         }
     }
 
@@ -1828,20 +1834,20 @@ class LibraryModel @JvmOverloads internal constructor(
     internal fun openCard(card:Card) {
         val home=state.value as? Screen.Home ?: return
         val view=UnifiedBrowser(home.member,recordingScope() ?: return)
-        unifiedRequest(view) { _,_,_ -> discover(view,DiscoveryPage(Section.DETAILS,title=card)) }
+        unifiedRequest(view) { _,_ -> discover(view,DiscoveryPage(Section.DETAILS,title=card)) }
     }
 
     internal fun metadataMenu() {
         val home=state.value as? Screen.Home ?: return
         val view=UnifiedBrowser(home.member,recordingScope() ?: return)
-        unifiedRequest(view) { _,_,_ -> list(view).copy(settings=true) }
+        unifiedRequest(view) { _,_ -> list(view).copy(settings=true) }
     }
 
     internal fun openUnified() {
         val home = state.value as? Screen.Home ?: return
         val view = UnifiedBrowser(home.member, recordingScope() ?: return)
-        unifiedRequest(view) { _, policy, _ ->
-            unifiedSources.reconcile(this, policy)
+        unifiedRequest(view) { _, _ ->
+            unifiedSources.reconcile(this)
             list(view)
         }
     }
@@ -1871,8 +1877,8 @@ class LibraryModel @JvmOverloads internal constructor(
     internal fun openDiscover(section:Section=Section.DISCOVER) {
         val home = state.value as? Screen.Home ?: return
         val view = UnifiedBrowser(home.member, recordingScope() ?: return, discovery = DiscoveryPage())
-        unifiedRequest(view) { _, policy, _ ->
-            unifiedSources.reconcile(this, policy)
+        unifiedRequest(view) { _, _ ->
+            unifiedSources.reconcile(this)
             discover(view, DiscoveryPage(section))
         }
     }
@@ -1883,7 +1889,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val parent = current.copy(focus=focus,scroll=scroll,
             filter=if (current.section == Section.SEARCH) next.filter else current.filter)
         val request = view.copy(discovery=parent)
-        unifiedRequest(request, if (next.chart != null) R.string.chart_error else R.string.unified_failed) { _, _, _ ->
+        unifiedRequest(request, if (next.chart != null) R.string.chart_error else R.string.unified_failed) { _, _ ->
             discover(request,next.copy(parent=parent))
         }
     }
@@ -1892,7 +1898,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val view = unifiedView() ?: return
         val current = view.discovery ?: return
         val offset = current.offset + step * UNIFIED_PAGE
-        if (offset >= 0) unifiedRequest(view) { _, _, _ ->
+        if (offset >= 0) unifiedRequest(view) { _, _ ->
             discover(view,current.copy(offset=offset,focus=null,scroll=0))
         }
     }
@@ -1901,7 +1907,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val view = unifiedView() ?: return
         val page = view.discovery ?: return
         val card = page.title ?: return
-        unifiedRequest(view) { _, _, _ ->
+        unifiedRequest(view) { _, _ ->
             discover.set(card,id,id !in page.saved)
             view.copy(discovery=page.copy(saved=discover.membership(card),focus=id,scroll=scroll),notice=null,selected=null)
         }
@@ -1910,7 +1916,7 @@ class LibraryModel @JvmOverloads internal constructor(
     internal fun saveCollection(name: String, rename: Boolean = false) {
         val view = unifiedView() ?: return
         val page = view.discovery ?: return
-        unifiedRequest(view,R.string.collection_invalid) { _, _, _ ->
+        unifiedRequest(view,R.string.collection_invalid) { _, _ ->
             val id = discover.name(name, if (rename) requireNotNull(page.list).id else null,
                 if (page.section == Section.ORGANIZE) requireNotNull(page.title) else null)
             discover(view,page.copy(focus=id,list=if (rename) CollectionName(id,name.trim()) else page.list))
@@ -1921,7 +1927,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val view = unifiedView() ?: return
         val page = view.discovery ?: return
         val list = page.list ?: return
-        unifiedRequest(view) { _, _, _ ->
+        unifiedRequest(view) { _, _ ->
             discover.deleteList(list.id)
             discover(view,requireNotNull(page.parent))
         }
@@ -1935,9 +1941,9 @@ class LibraryModel @JvmOverloads internal constructor(
             is Screen.Addons -> with(current.browser) { UnifiedBrowser(member, scope) to version() }
             else -> return
         }
-        unifiedRequest(view) { _, policy, _ ->
+        unifiedRequest(view) { _, _ ->
             save(version)
-            unifiedSources.reconcile(this, policy)
+            unifiedSources.reconcile(this)
             open(list(view), saved(version))
         }
     }
@@ -1948,7 +1954,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val view = current.browser
         if (!current.loading && view.discovery != null && !view.settings && view.links == null && view.editing == null) {
             val parent = view.discovery.parent
-            if (parent == null) home() else unifiedRequest(view) { _, _, _ -> discover(view,parent) }
+            if (parent == null) home() else unifiedRequest(view) { _, _ -> discover(view,parent) }
             return
         }
         val back = if (current.loading) current.browser else view.back()
@@ -1956,15 +1962,14 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     private fun unifiedRequest(view: UnifiedBrowser, failure: Int = R.string.unified_failed,
-        task: suspend UnifiedStore.Index.(LibrarySource, AddonPolicy, (Int) -> Unit) -> UnifiedBrowser) {
+        task: suspend UnifiedStore.Index.(LibrarySource, (Int) -> Unit) -> UnifiedBrowser) {
         val api = source ?: return
         if (view.scope != recordingScope()) return
         val pending = Screen.Unified(view, true)
         runAction(pending) {
             val result = try {
                 withContext(io) {
-                    val policy = (api as? Connect)?.addonPolicy() ?: AddonPolicy()
-                    catalog.library(view.scope).task(api, policy) { pending.scanned.value = it }
+                    catalog.library(view.scope).task(api) { pending.scanned.value = it }
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
@@ -1978,8 +1983,8 @@ class LibraryModel @JvmOverloads internal constructor(
 
     internal fun refreshUnified() {
         val view = unifiedView() ?: return
-        unifiedRequest(view) { api, policy, report ->
-            unifiedSources.reconcile(this, policy)
+        unifiedRequest(view) { api, report ->
+            unifiedSources.reconcile(this)
             val ok = unifiedSources.refresh(this, api, report)
             val refreshed = if (view.discovery == null) list(view, 0) else discover(view, DiscoveryPage())
             refreshed.copy(notice = if (ok) R.string.unified_updated else R.string.unified_partial)
@@ -1992,7 +1997,7 @@ class LibraryModel @JvmOverloads internal constructor(
             state.value = Screen.Unified(view.copy(linkPage = view.linkPage + step * UNIFIED_PAGE))
             return
         }
-        unifiedRequest(view) { _, _, _ ->
+        unifiedRequest(view) { _, _ ->
             if (view.versions.isEmpty()) list(view, view.offset + step * UNIFIED_PAGE)
             else open(view, view.versions.first(), view.start + step * UNIFIED_PAGE)
         }
@@ -2000,7 +2005,7 @@ class LibraryModel @JvmOverloads internal constructor(
 
     internal fun versions(edition: Edition) {
         val view = unifiedView() ?: return
-        if (edition in view.page) unifiedRequest(view) { _, _, _ -> open(view, edition.version) }
+        if (edition in view.page) unifiedRequest(view) { _, _ -> open(view, edition.version) }
     }
 
     internal fun editVersion(row: Version) {
@@ -2011,7 +2016,7 @@ class LibraryModel @JvmOverloads internal constructor(
     internal fun correctVersion(input: String) {
         val view = unifiedView() ?: return
         val row = view.editing ?: return
-        unifiedRequest(view, R.string.unified_invalid) { _, _, _ ->
+        unifiedRequest(view, R.string.unified_invalid) { _, _ ->
             val changed = correct(row, input)
             val page = view.discovery
             if (page == null) open(list(view), changed) else discover(view,page.copy(title=changed.card(),focus=null))
@@ -2022,7 +2027,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val view = unifiedView() ?: return
         val row = view.editing ?: return
         if (row.source !in setOf(Origin.ADDON, Origin.CLOUD)) return
-        unifiedRequest(view) { _, _, _ ->
+        unifiedRequest(view) { _, _ ->
             remove(row)
             if (view.discovery == null) list(view) else discover(view,view.discovery)
         }
@@ -2034,7 +2039,7 @@ class LibraryModel @JvmOverloads internal constructor(
 
     internal fun saveMetadata(values: Map<String, String>, clear: Boolean = false) {
         val view = unifiedView()?.takeIf { it.settings } ?: return
-        unifiedRequest(view, R.string.metadata_invalid) { _, _, _ ->
+        unifiedRequest(view, R.string.metadata_invalid) { _, _ ->
             updateSettings(values, clear)
             if (view.discovery == null) list(view) else discover(view, DiscoveryPage())
         }
@@ -2042,7 +2047,7 @@ class LibraryModel @JvmOverloads internal constructor(
 
     internal fun toggleQuality() {
         val view = unifiedView() ?: return
-        unifiedRequest(view) { _, _, _ ->
+        unifiedRequest(view) { _, _ ->
             preferSmall(!view.small)
             val next = view.copy(small = !view.small)
             if (view.versions.isEmpty()) next else open(next, view.versions.first())
@@ -2051,7 +2056,7 @@ class LibraryModel @JvmOverloads internal constructor(
 
     internal fun fetchMetadata() {
         val view = unifiedView() ?: return
-        unifiedRequest(view, R.string.metadata_failed) { _, _, _ ->
+        unifiedRequest(view, R.string.metadata_failed) { _, _ ->
             lookup(view.copy(discovery = view.discovery?.copy(focus = null, scroll = 0), selected = null))
         }
     }
@@ -2067,9 +2072,8 @@ class LibraryModel @JvmOverloads internal constructor(
         action = viewModelScope.launch {
             try {
                 val choice = withContext(io) {
-                    val policy = (api as? Connect)?.addonPolicy() ?: AddonPolicy()
                     val chosen = row ?: catalog.library(view.scope).versions(view.versions.first().group, 0, view.small).first()
-                    unifiedSources.resolve(view, chosen, api, policy)
+                    unifiedSources.resolve(view, chosen, api)
                 }
                 ensureActive()
                 if (choice is ChoiceOfVersion.Addon && row != null && choice.view.streams.size > 1) {
@@ -2321,18 +2325,14 @@ class LibraryModel @JvmOverloads internal constructor(
     internal val addons = AddonActions(addonStore,
         { (state.value as? Screen.Addons)?.takeUnless { it.loading }?.browser },
         { state.value = Screen.Addons(it) }) { back, request ->
-        val api = client
         runAction(Screen.Addons(back, loading = true)) {
-            val policy = withContext(io) { api?.addonPolicy() ?: AddonPolicy() }
             val result = try {
-                withContext(addonIo) { request(policy) }
+                withContext(addonIo) { request() }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 back.copy(notice = (e as? AddonFailure)?.messageId ?: R.string.addon_invalid)
             }
-            if (api != null && withContext(io) { api.addonPolicy() } != result.policy)
-                Screen.Addons(back.root().copy(rows = emptyList(), notice = R.string.addon_changed))
-            else Screen.Addons(result)
+            Screen.Addons(result)
         }
     }
 
@@ -2364,8 +2364,6 @@ class LibraryModel @JvmOverloads internal constructor(
             try {
                 opening.withLock {
                     try {
-                        if (api != null && withContext(io) { api.addonPolicy() } != view.policy)
-                            throw AddonFailure(R.string.addon_changed)
                         val text = resume?.subtitle ?: view.caption?.let { caption ->
                             withContext(addonIo) {
                                 ExternalSubtitle.read(AddonTransport().bytes(caption.url).inputStream())
@@ -2377,7 +2375,7 @@ class LibraryModel @JvmOverloads internal constructor(
                             if (restart || item.type == "tv") 0L else catalogPosition(view.scope,addonStore.position(key))
                         }
                         val position = Position(ms / 1000.0, 0)
-                        val stream = Stream(link.url, position, slot).also { it.addon = link; it.addonPolicy = view.policy }
+                        val stream = Stream(link.url, position, slot).also { it.addon = link }
                         if (api == null) LocalStreams.acquire(stream)
                         activeStream = stream
                         val kind = when (item.type) {
@@ -3643,7 +3641,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val api = source ?: return null
         if (state.value !== playing || playing.catalogPlay == null) return null
         return withContext(io) {
-            CinemaNetwork(catalog.library(scope), (api as? Connect)?.addonPolicy() ?: AddonPolicy())
+            CinemaNetwork(catalog.library(scope), true)
         }
     }
 
@@ -3943,21 +3941,7 @@ class LibraryModel @JvmOverloads internal constructor(
             }
         }
         val api = client ?: return
-        if (visible is Screen.Addons) {
-            if (visible.loading) return
-            checking = true
-            viewModelScope.launch {
-                try {
-                    val policy = withContext(io) { api.addonPolicy() }
-                    if (state.value === visible && policy != visible.browser.policy)
-                        addons.open(visible.browser.root().copy(rows = emptyList()))
-                } catch (e: Exception) {
-                    if (state.value === visible) handle(e)
-                } finally { checking = false }
-            }
-            return
-        }
-        if (visible !is Screen.Unified && visible !is Screen.Folders && visible !is Screen.Debrid && visible !is Screen.Servers && visible !is Screen.LogoEditor && visible !is Screen.ChannelMove && visible !is Screen.Hidden &&
+        if (visible !is Screen.Addons && visible !is Screen.Unified && visible !is Screen.Folders && visible !is Screen.Debrid && visible !is Screen.Servers && visible !is Screen.LogoEditor && visible !is Screen.ChannelMove && visible !is Screen.Hidden &&
             visible !is Screen.ChannelEditor && visible !is Screen.ChannelGroups && visible !is Screen.GuideEditor && visible !is Screen.Home && visible !is Screen.GuideLookup && visible !is Screen.Timeline && visible !is Screen.Library && visible !is Screen.Playing &&
             visible !is Screen.PlaylistOrder && visible !is Screen.Provider && visible !is Screen.Playlists && visible !is Screen.Devices && visible !is Screen.Pairing) return
         val stream = activeStream
@@ -3983,6 +3967,15 @@ class LibraryModel @JvmOverloads internal constructor(
                     return@launch
                 }
                 val current = withContext(io) { api.me() }
+                if (state.value === visible && current.profileId==0 && api.profile?.has("profileId")==true) {
+                    val viewers=withContext(io){api.viewers()}
+                    if(state.value === visible) {
+                        reset()
+                        source=api
+                        state.value=Screen.Profiles(viewers,false)
+                    }
+                    return@launch
+                }
                 if (state.value === visible) state.value = when (visible) {
                     is Screen.Home -> visible.copy(member = current)
                     is Screen.Library -> visible.copy(member = current)

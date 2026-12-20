@@ -185,6 +185,23 @@ export function registerBackups(
       name: await make("manual", parsed.data, await archiveKey(parsed.data.password), owner.id),
     };
   });
+  app.delete("/api/backups/:name", async (req) => {
+    const owner = await current(req, true);
+    const { name } = req.params as { name: string };
+    if (!filename.test(name)) throw new Failure(404, "Unknown backup");
+    if (running) throw new Failure(409, "Automatic backup in progress");
+    try {
+      await unlink(path(name));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT")
+        throw new Failure(404, "Unknown backup");
+      throw error;
+    }
+    await db.query("INSERT INTO audit(actor,action,subject) VALUES($1,'backup_removed',$1)", [
+      owner.id,
+    ]);
+    return { removed: true };
+  });
   app.get("/api/backups/:name", async (req) => {
     await current(req, true);
     const { name } = req.params as { name: string };

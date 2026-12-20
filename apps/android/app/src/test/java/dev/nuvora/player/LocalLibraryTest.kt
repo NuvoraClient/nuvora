@@ -145,6 +145,43 @@ class LocalLibraryTest {
         assertTrue(LocalProfiles(app).unlock(viewer.id, ""))
     }
 
+    @Test fun deletingOfflineProfilesClearsOnlyTheirOwnDataAndNeverRecreatesTheDefault() = runBlocking {
+        val profiles=LocalProfiles(app)
+        profiles.save(null,"Kitchen","4321")
+        val kept=profiles.list().single { it.id!="local" }.id
+        val prefs=app.getSharedPreferences("addons",0)
+        UnifiedStore(app){secret}.use { catalog ->
+            FolderStore(app){secret}.use { folders ->
+                for(scope in listOf("local",kept)) {
+                    prefs.edit().putString(scope,"saved").commit()
+                    LocalLibrary(app,scope){secret}.use { it.importPlaylist(one.byteInputStream(), {}, {}) }
+                    catalog.library(scope).discover.name("Saved")
+                }
+                val backups=OfflineBackups(app)
+                val dir=java.io.File(app.noBackupFilesDir,"archives").apply { mkdirs() }
+                java.io.File(dir,"sample.nuvora").writeText("fixture")
+                java.io.File(dir,"other.nuvora").writeText("fixture")
+                assertTrue(runCatching{backups.delete("../other.nuvora")}.isFailure)
+                backups.delete("sample.nuvora")
+                assertEquals(listOf("other.nuvora"),backups.names())
+                profiles.remove("local",catalog,folders)
+                assertFalse(dir.exists())
+                assertFalse(prefs.contains("local"))
+                assertTrue(prefs.contains(kept))
+                assertFalse(app.getDatabasePath(offlineDatabase("local")).exists())
+                assertEquals(1,catalog.library(kept).discover.collections().size)
+                assertEquals(0,catalog.library("local").discover.collections().size)
+                assertTrue(profiles.unlock(kept,"4321"))
+                LocalLibrary(app,kept){secret}.use { assertEquals(1,it.playlists().size) }
+                assertTrue(runCatching{profiles.remove("local",catalog,folders)}.isFailure)
+                profiles.remove(kept,catalog,folders)
+                assertTrue(LocalProfiles(app).list().isEmpty())
+                profiles.save(null,"New",null)
+                assertFalse(profiles.list().single().id in listOf("local",kept))
+            }
+        }
+    }
+
     @Test fun wholePlaylistSelectsGroupsAndCachesShowsSeparately() {
         library().use { db ->
             fun load(groups: List<String>) {

@@ -23,7 +23,7 @@ internal class ProviderTransfer(private val context:Context,private val addons:A
             records.put(JSONObject().put("type",type).put("id",id.toString()).put("label",label.take(128))
                 .put("enabled",enabled).put("origin",origin))
         }
-        addons.read(scope).filterNot { it.managed }.forEach {
+        addons.read(scope).forEach {
             add("addon",it.addon.name,it.addon.origin+it.addon.id,it.enabled,it.addon.origin)
         }
         cloud.profiles(scope).forEachIndexed { i,p -> add("cloud",p.service.label,p.service.name+i,p.enabled) }
@@ -40,20 +40,19 @@ internal class ProviderTransfer(private val context:Context,private val addons:A
         val rows=records.objectsList()
         val saved=addons.read(scope)
         val local=descriptions().objectsList()
-        val ordered=saved.filterNot { it.managed }.mapIndexed { i,a ->
+        val ordered=saved.mapIndexed { i,a ->
             val id=local[i].getString("id")
             val rank=rows.indexOfFirst { it.getString("id")==id }
             val enabled=rows.getOrNull(rank)?.getBoolean("enabled") ?: a.enabled
             (if(rank<0)Int.MAX_VALUE else rank) to a.copy(enabled=enabled)
         }.sortedBy { it.first }.map { it.second }
-        val updated=saved.filter { it.managed }+ordered
-        if(updated!=saved)addons.save(scope,updated)
+        if(ordered!=saved)addons.save(scope,ordered)
         cloud.applyOrder(scope,rows.filter { it.optString("type")=="cloud" })
     }
 
     fun export(playlists:List<Playlist>,library:String):JSONObject {
         val personal=JSONArray()
-        for(row in addons.read(scope).filterNot { it.managed })personal.put(JSONObject()
+        for(row in addons.read(scope))personal.put(JSONObject()
             .put("address",row.addon.address).put("enabled",row.enabled))
         val sources=JSONArray()
         for(row in links.list(playlists,emptySet())) {
@@ -74,18 +73,17 @@ internal class ProviderTransfer(private val context:Context,private val addons:A
             .put("cloud",cloud.portable(scope)).put("metadata",index.settings())
     }
 
-    suspend fun import(data:JSONObject,playlists:List<Playlist>,library:String,policy:AddonPolicy,
+    suspend fun import(data:JSONObject,playlists:List<Playlist>,library:String,
         commit:((()->Unit)->Unit)={ it() },check:()->Unit) {
         require(data.getInt("version")==1)
         val existing=addons.read(scope)
         val incoming=data.getJSONArray("addons").objectsList().also { require(it.size<=12) }.map {
             val address=addonAddress(it.getString("address"))
-            require(policy.permits(addonOrigin(address)))
             check()
             Installation(AddonTransport().manifest(address),it.getBoolean("enabled"))
         }
         val updated=(incoming+existing).distinctBy { it.addon.address }
-        require(updated.count { !it.managed }<=12)
+        require(updated.size<=12)
         val profiles=data.getJSONArray("cloud").objectsList().also { require(it.size<=12) }.map {
             val service=DebridService.valueOf(it.getString("service"))
             require(service!=DebridService.REAL)

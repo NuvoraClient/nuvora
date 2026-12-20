@@ -101,7 +101,7 @@ export function registerSync(app: FastifyInstance, db: Database, current: Auth, 
       [session(req)],
     );
     const global =
-      /^\/api\/(admin|profiles|users|groups|settings\/defaults|appearance-templates|settings-templates|addons|backups)/.test(
+      /^\/api\/(admin|profiles|users|groups|settings\/defaults|appearance-templates|settings-templates|backups)/.test(
         req.url,
       );
     await signal(global ? undefined : actor?.account);

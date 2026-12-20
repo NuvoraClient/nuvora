@@ -72,6 +72,15 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
         db.execSQL("INSERT INTO pending_catalog SELECT scope FROM keys")
     }
 
+    fun removeProfile(scope:String) {
+        writableDatabase.transaction {
+            for(table in listOf("episode_progress","continuing","feeds","expansions","journal","versions",
+                "corrections","cache","settings","catalog","words","collections","picks","pending_catalog","keys")) {
+                delete(table,"scope=?",arrayOf(scope))
+            }
+        }
+    }
+
     fun library(scope: String): Index {
         val db = writableDatabase
         val key = db.transaction {

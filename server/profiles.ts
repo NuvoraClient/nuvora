@@ -22,7 +22,19 @@ function parse<T>(schema: z.ZodType<T>, raw: unknown) {
   if (!result.success) throw new Failure(400, "Review profile details and permissions");
   return result.data;
 }
+// Serialize profile creation with changes to the set of connections assigned to everyone.
+export async function lockAssignments(q: Query) {
+  await q("SELECT singleton FROM server_settings WHERE singleton FOR UPDATE");
+}
+async function inheritConnections(q: Query, profile: number) {
+  await q(
+    `INSERT INTO profile_connections(profile,connection)
+    SELECT $1,id FROM connections WHERE all_profiles ON CONFLICT DO NOTHING`,
+    [profile],
+  );
+}
 export async function provision(q: Query, user: Account) {
+  await lockAssignments(q);
   await q(
     "INSERT INTO profiles(id,name) VALUES($1::integer,CASE WHEN EXISTS(SELECT 1 FROM profiles WHERE lower(name)=lower($2)) THEN left($2,36)||' · '||($1::integer)::text ELSE $2 END)",
     [user.id, user.username],
@@ -31,6 +43,7 @@ export async function provision(q: Query, user: Account) {
     "INSERT INTO profile_access(account,profile,settings,sources,can_record) VALUES($1,$1,true,true,$2)",
     [user.id, user.canRecord],
   );
+  await inheritConnections(q, user.id);
 }
 export async function profileInfo(db: Database, user: Account, access: string) {
   const [active] = await db.query<{
@@ -152,13 +165,39 @@ export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth)
       v = parse(profile, req.body);
     const secret = v.pin ? await hash(v.pin) : null;
     return db.transaction(async (q) => {
+      await lockAssignments(q);
       const [row] = await q<{ id: number }>(
         "INSERT INTO profiles(name,avatar,pin,appearance_group) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id,name,avatar,revision",
         [v.name, v.avatar, secret, v.group ?? null],
       );
       if (!row) throw new Failure(409, "Choose a different profile name");
+      await inheritConnections(q, row.id);
       await audit(q, actor.id, "profile_created", row.id);
       return row;
+    });
+  });
+  app.delete("/api/admin/profiles/:id", async (req) => {
+    const actor = await auth(req, true);
+    const { id } = parse(path, req.params);
+    const { revision } = parse(
+      z.strictObject({ revision: z.coerce.number().int().positive() }),
+      req.query,
+    );
+    return db.transaction(async (q) => {
+      await lockAssignments(q);
+      const [row] = await q<{ revision: number }>(
+        "SELECT revision FROM profiles WHERE id=$1 FOR UPDATE",
+        [id],
+      );
+      if (!row) throw new Failure(404, "Profile unavailable");
+      if (row.revision !== revision)
+        throw new Failure(409, "The profile changed. Review it before deleting.");
+      await release(q, id);
+      // The playlist foreign key restricts deleting its connection, including profile-owned sources.
+      await q("DELETE FROM playlists WHERE owner=$1 AND connection IS NOT NULL", [id]);
+      await q("DELETE FROM profiles WHERE id=$1", [id]);
+      await audit(q, actor.id, "profile_removed", id);
+      return { removed: true };
     });
   });
   app.put("/api/admin/profiles/:id", async (req) => {

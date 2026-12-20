@@ -1,6 +1,6 @@
 # Family setup
 
-Use server schema 36 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
+Use server schema 37 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
 
 ## Dashboard navigation
 
@@ -12,6 +12,12 @@ Use **Users** for sign-ins, devices and password resets. Use **Profiles** for sh
 2. Open **Dashboard → Profiles**. Select **Add profile** or open an existing profile and use **Details** to edit its name, avatar and optional four to six digit PIN. A new standalone profile starts without any grants.
 3. Open **Access**. For each member, select **Watch**, then optionally **Change settings**, **Manage sources** for playlist imports and **Record & timeshift** for eligible channels. Migration 36 preserves recording access for existing grants. New grants have recording off by default. Apply the row. Watch grants entry and use of shared lists, history, favorites and progress. Removing Watch removes the grant. Changing a grant closes that member’s active sessions in the profile. A PIN change locks the profile for everyone.
 4. Sign in or pair Android. A single unlocked profile opens automatically. Choose among multiple profiles and enter the PIN when prompted. Switch from **Settings → Profiles**. In Offline mode this opens the local picker where you can add another profile. Edit the active local profile to change or remove its PIN.
+
+### Remove a user or profile
+
+- Select a login under **Users** and choose **Delete user** to end its sessions and remove its access grants. Profiles, settings, history and sources stay available to other members. Grant another user access through **Profiles → Access** if needed. Reusing the login name creates a new profile. Transfer ownership before removing the administrator.
+- Under **Profiles → Details**, choose **Delete profile** to remove that profile for everyone. This ends its active playback and deletes its grants, settings, playlists, progress, lists, favorites and private connections. Logins and shared connections remain. Saved backup files are managed separately in **Backups**.
+- In Offline mode, unlock the profile and open **Settings → Profiles → Delete profile**. Remove its recordings and schedules first. Deleting the profile removes its local data and app-storage backups. Media files in linked folders and backups in a chosen folder are kept. If you delete the last profile, choose **Add profile** to start again.
 
 The administrator gets the same grant checks when watching. Support includes settings, connection tests, grants, device limits and stopping sessions. The Dashboard omits titles and watch history. People sharing a profile can see each other's progress. The server operator controls the underlying database and backup keys. PINs control normal entry and do not encrypt the viewing database.
 
@@ -25,9 +31,11 @@ Android Settings has a searchable category grid. Appearance, Home and navigation
 
 ## Managed connections
 
-For **Streaming addon**, enter the full configured manifest URL. Only selected profiles receive the connection. In **Addon policy**, use a public host origin to allow, require or block a host across the server. Keep private manifest paths and credentials out of host rules.
+Choose individual profiles or **All current and future profiles**. The second option automatically includes each new profile, including the private profile created with a login. Access still requires a profile grant. A visibility change in one profile leaves the others alone. Use **Refresh now** to populate an indexed connection when automatic refresh is off. After the first successful import, the server checks every minute for profiles missing an index. Switching back to selected profiles stops automatic assignment. Review the selection before saving because unassigning a profile removes its indexed titles.
 
-Choose **Dashboard → Connections → Add connection**. Choose the provider first. The form shows its address format and login fields. Name the connection without putting credentials in the name. Assign profiles. Open **Routing and network** or **Network** for LAN access and supported routes. A member with source permission can add or replace a profile-only connection in **Settings → Sources → Server connections**. They cannot change shared credentials, enable LAN access or approve direct exposure. Members with settings access can hide the service for their profile.
+For **Streaming addon**, enter the full configured manifest URL. Treat it as a credential. Personal installations stay in Android Settings.
+
+Choose **Dashboard → Connections → Add connection**. Choose the provider first. The form shows its address format and login fields. Name the connection without putting credentials in the name. Assign profiles. Open **Routing and network** or **Network** for LAN access and supported routes. A member with source permission can add, replace or remove a profile-only connection in **Settings → Sources → Server connections**. They cannot change shared credentials, enable LAN access or approve direct exposure. Members with settings access can hide the service for their profile.
 
 On connected Android devices, **Settings → Sources → Server connections → Add profile connection** groups services by purpose. Choose **Settings → Metadata → Server metadata** for just the metadata providers. Android uses Full proxy for new profile connections. For private addresses, ask the administrator to configure LAN access from the Dashboard. Entries marked **On this device** use the separate Android integration. Offline mode has only device integrations.
 
@@ -50,7 +58,7 @@ Media servers and configured addons offer all three modes. For M3U, Xtream and d
 | WebDAV | Directory URL and an optional username and password pair. Leave both blank for guest access. Full proxy only. Depth-one traversal with a 500-directory limit. |
 | Debrid downloads | Select Real-Debrid and enter the API token. Alternatively choose a custom feed containing filename and download fields, with an optional bearer token. Only entries in that response are indexed. Refresh when links expire. |
 | AllDebrid, Premiumize and TorBox | Choose the service and enter its API key. Refresh indexes videos from ready AllDebrid downloads, Premiumize folders or available TorBox torrent, Usenet and web downloads. Playback checks the file and requests a fresh HTTPS URL. These connections search files already in the account. |
-| Streaming addon | Configured HTTPS manifest.json URL. A separate bearer token is optional for server requests. Direct requires a self-contained HTTPS manifest URL. Android checks URL-based movie and episode streams from Watch, subject to addon policy. |
+| Streaming addon | Configured HTTPS manifest.json URL. A separate bearer token is optional for server requests. Direct requires a self-contained HTTPS manifest URL. Android checks URL-based movie and episode streams from Watch. |
 | TMDB | Supply an API read access token. The standard API origin is automatic. A custom origin is optional. Only the server contacts the API. Supplies a TMDB ID, summary and image paths. |
 | TheTVDB | Enter a v4 API key and a subscriber PIN if required. Looks up names, year, description and artwork. |
 | IMDb gateway | Enter a licensed HTTPS gateway origin and bearer token for title, year and rating. See [gateway requirements](providers.md#android-video-metadata). |

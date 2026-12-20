@@ -6,13 +6,7 @@ import javax.crypto.SecretKey
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class AddonPolicy(val revision: Int = 0, val personal: Boolean = true,
-    val rules: Map<String, String> = emptyMap()) {
-    val required get() = rules.filterValues { it == "required" }.keys.map { "$it/manifest.json" }
-    fun permits(origin: String) = rules[origin]?.let { it != "blocked" } ?: personal
-}
-
-internal data class Installation(val addon: Addon, val enabled: Boolean = true, val managed: Boolean = false,
+internal data class Installation(val addon: Addon, val enabled: Boolean = true,
     val success: Long = System.currentTimeMillis(), val failed: Boolean = false)
 
 internal class AddonStore(context: Context, private val key: () -> SecretKey = { keystoreKey("nuvora.addons.v1") }) {
@@ -22,19 +16,21 @@ internal class AddonStore(context: Context, private val key: () -> SecretKey = {
     fun read(scope: String): List<Installation> {
         val data = preferences.getString(scope, null) ?: return emptyList()
         val rows = JSONArray(String(Envelope.decrypt(key(), Base64.decode(data, Base64.NO_WRAP), scope.toByteArray())))
-        return List(rows.length()) {
+        return (0 until rows.length()).mapNotNull {
             val row = rows.getJSONObject(it)
+            // Ignore manifests previously installed by a server rule.
+            if (row.optBoolean("managed")) return@mapNotNull null
             Installation(Addon(row.getString("address"), row.getJSONObject("manifest")),
-                row.getBoolean("enabled"), row.getBoolean("managed"), row.getLong("success"), row.getBoolean("failed"))
+                row.getBoolean("enabled"), row.getLong("success"), row.getBoolean("failed"))
         }
     }
 
     @android.annotation.SuppressLint("UseKtx")
     fun save(scope: String, records: List<Installation>) {
-        require(records.count { !it.managed } <= 12 && records.count { it.managed } <= 12)
+        require(records.size <= 12)
         val rows = JSONArray()
         for (row in records) rows.put(JSONObject().put("address", row.addon.address)
-            .put("manifest", row.addon.raw).put("enabled", row.enabled).put("managed", row.managed)
+            .put("manifest", row.addon.raw).put("enabled", row.enabled)
             .put("success", row.success).put("failed", row.failed))
         val data = Envelope.encrypt(key(), rows.toString().toByteArray(), scope.toByteArray())
         val editor = preferences.edit()

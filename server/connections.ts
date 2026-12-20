@@ -28,7 +28,7 @@ import { publishGuide } from "./guide.ts";
 import { ingest } from "./library.ts";
 import { change } from "./playlists.ts";
 import { plexEndpoint, registerPlex } from "./plex.ts";
-import { type Auth, audit } from "./profiles.ts";
+import { type Auth, audit, lockAssignments } from "./profiles.ts";
 import { matches, token, type vault } from "./security.ts";
 
 const idOf = (params: unknown) => {
@@ -38,7 +38,7 @@ const idOf = (params: unknown) => {
 };
 type Vault = ReturnType<typeof vault>;
 type Stored = Omit<Connection, "endpoint"> & { secret: string };
-const fields = `c.id,c.label,c.kind,c.mode,c.capacity,c.revision,c.owner,c.lan,c.expose,c.hours,c.guide_hours AS "guideHours",c.refreshed,c.guided,c.last_error AS "lastError"`;
+const fields = `c.id,c.label,c.kind,c.mode,c.all_profiles AS "allProfiles",c.capacity,c.revision,c.owner,c.lan,c.expose,c.hours,c.guide_hours AS "guideHours",c.refreshed,c.guided,c.last_error AS "lastError"`;
 const list = `SELECT ${fields},ARRAY(SELECT profile FROM profile_connections WHERE connection=c.id ORDER BY profile) AS profiles`;
 const unavailable = () => new Failure(404, "Connection unavailable");
 
@@ -84,7 +84,8 @@ export async function refreshConnection(
           )
         )[0];
       let previous = await row();
-      if (force || claim.playlist || !previous) {
+      const initial = !previous;
+      if (force || claim.playlist || initial) {
         const upload = token();
         await db.query("INSERT INTO playlist_uploads(owner,token) VALUES($1,$2)", [owner, upload]);
         try {
@@ -116,7 +117,7 @@ export async function refreshConnection(
           await db.query("DELETE FROM playlist_uploads WHERE token=$1", [upload]);
         }
       }
-      if (previous && url && (force || claim.guide))
+      if (previous && url && (force || claim.guide || initial))
         await publishGuide(
           db,
           owner,
@@ -157,7 +158,7 @@ export function registerConnections(
     const user = await scoped(req);
     return {
       items: await db.query(
-        'SELECT c.id,c.label,c.kind,c.mode,c.revision,c.owner IS NOT NULL AS personal,c.hours,c.guide_hours AS "guideHours",c.capacity,x.enabled,c.last_error AS error FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id',
+        'SELECT c.id,c.label,c.kind,c.mode,c.all_profiles AS "allProfiles",c.revision,c.owner IS NOT NULL AS personal,c.hours,c.guide_hours AS "guideHours",c.capacity,x.enabled,c.last_error AS error FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id',
         [user.id],
       ),
     };
@@ -180,7 +181,12 @@ export function registerConnections(
           const v = parsed.data;
           if (
             !admin &&
-            (!user.canImport || v.lan || v.expose || v.profiles.length || v.mode !== "full")
+            (!user.canImport ||
+              v.lan ||
+              v.expose ||
+              v.allProfiles ||
+              v.profiles.length ||
+              v.mode !== "full")
           )
             throw new Failure(403, "Profile-only connections require full proxy");
           if (proxyOnly(v.kind) && v.mode !== "full")
@@ -228,6 +234,7 @@ export function registerConnections(
             }
           }
           return db.transaction(async (q) => {
+            await lockAssignments(q);
             const [old] = id
               ? await q<Stored>(
                   "SELECT * FROM connections WHERE id=$1 AND (lease IS NULL OR lease<now() OR last_error IS NOT NULL) FOR UPDATE",
@@ -248,7 +255,17 @@ export function registerConnections(
               throw new Failure(400, "Use HTTPS or approve a specific local service");
             }
             const owner = old?.owner ?? (admin ? null : user.id);
-            const profiles = owner !== null ? [owner] : Array.from(new Set(v.profiles));
+            if (v.allProfiles && owner !== null)
+              throw new Failure(400, "Profile-only connections cannot be shared");
+            const selected = owner !== null ? [owner] : Array.from(new Set(v.profiles));
+            const profiles = (
+              await q<{ id: number }>(
+                "SELECT id FROM profiles WHERE $1 OR id=ANY($2::int[]) ORDER BY id",
+                [v.allProfiles, selected],
+              )
+            ).map((row) => row.id);
+            if (!v.allProfiles && profiles.length !== selected.length)
+              throw new Failure(400, "Unknown profile");
             const args = [
               v.label,
               v.kind,
@@ -260,11 +277,12 @@ export function registerConnections(
               owner,
               isIndexed(v.kind) ? v.hours : 0,
               data.guide || v.kind === "xtream" ? v.guideHours : 0,
+              v.allProfiles,
             ];
             const [saved] = await q<{ id: number; revision: number }>(
               id
-                ? "UPDATE connections SET label=$1,kind=$2,secret=$3,mode=$4,expose=$5,lan=$6,capacity=$7,owner=$8,hours=$9,guide_hours=$10,revision=revision+1,refreshed=null,guided=null,lease=null,last_error=null WHERE id=$11 RETURNING id,revision"
-                : "INSERT INTO connections(label,kind,secret,mode,expose,lan,capacity,owner,hours,guide_hours) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,revision",
+                ? "UPDATE connections SET label=$1,kind=$2,secret=$3,mode=$4,expose=$5,lan=$6,capacity=$7,owner=$8,hours=$9,guide_hours=$10,all_profiles=$11,revision=revision+1,refreshed=null,guided=null,lease=null,last_error=null WHERE id=$12 RETURNING id,revision"
+                : "INSERT INTO connections(label,kind,secret,mode,expose,lan,capacity,owner,hours,guide_hours,all_profiles) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,revision",
               id ? [...args, id] : args,
             );
             if (!saved) throw unavailable();
@@ -274,14 +292,10 @@ export function registerConnections(
               "DELETE FROM profile_connections WHERE connection=$1 AND NOT(profile=ANY($2::int[]))",
               [saved.id, profiles],
             );
-            for (const profile of profiles) {
-              if (!(await q("SELECT 1 FROM profiles WHERE id=$1", [profile])).length)
-                throw new Failure(400, "Unknown profile");
-              await q(
-                "INSERT INTO profile_connections(profile,connection) VALUES($1,$2) ON CONFLICT DO NOTHING",
-                [profile, saved.id],
-              );
-            }
+            await q(
+              "INSERT INTO profile_connections(profile,connection) SELECT unnest($1::int[]), $2 ON CONFLICT DO NOTHING",
+              [profiles, saved.id],
+            );
             await updateVisibility(q, saved.id);
             await audit(q, user.userId ?? user.id, "connection_changed", saved.id);
             return saved;
@@ -392,7 +406,12 @@ export function registerConnections(
     }>(`SELECT id FROM connections WHERE kind IN ('m3u','xtream','stalker','jellyfin','emby','plex','webdav','debrid','alldebrid','premiumize','torbox')
  AND EXISTS(SELECT 1 FROM profile_connections WHERE connection=connections.id)
  AND (lease IS NULL OR lease<now()) AND ((hours>0 AND (refreshed IS NULL OR refreshed+hours*interval '1 hour'<=now()))
- OR (guide_hours>0 AND (guided IS NULL OR guided+guide_hours*interval '1 hour'<=now()))) ORDER BY id`);
+ OR (guide_hours>0 AND (guided IS NULL OR guided+guide_hours*interval '1 hour'<=now()))
+ OR (all_profiles AND (refreshed IS NOT NULL OR hours>0 OR guide_hours>0) AND EXISTS(
+   SELECT 1 FROM profile_connections x WHERE x.connection=connections.id AND NOT EXISTS(
+     SELECT 1 FROM playlists p WHERE p.owner=x.profile AND p.connection=x.connection
+   )
+ ))) ORDER BY id`);
     for (const row of rows)
       await refreshConnection(db, box, row.id, false, request).catch(() => {});
   }

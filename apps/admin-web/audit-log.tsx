@@ -36,7 +36,15 @@ function category(entry: AuditEntry): keyof typeof icons {
   if (entry.action.startsWith("connection_") || entry.action === "addon_policy") return "Providers";
   if (entry.action === "unknown") return "Other";
   if (/device|playback_stopped|playbackLimit/.test(entry.action)) return "Devices";
-  if (["created", "password_reset", "owner_recovery", "ownership_transfer"].includes(entry.action))
+  if (
+    [
+      "created",
+      "account_removed",
+      "password_reset",
+      "owner_recovery",
+      "ownership_transfer",
+    ].includes(entry.action)
+  )
     return "Accounts";
   if (entry.action.includes('"disabled"')) return "Accounts";
   return "Settings";

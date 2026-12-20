@@ -7,7 +7,7 @@ import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-internal class CinemaNetwork(private val index:UnifiedStore.Index, private val policy:AddonPolicy, private val api:Connect?=null) {
+internal class CinemaNetwork(private val index:UnifiedStore.Index, private val online:Boolean, private val api:Connect?=null) {
     companion object {
         private val workers=Dispatchers.IO.limitedParallelism(3)
         private val bitmaps=object: LruCache<String,Bitmap>(16*1024*1024) {
@@ -34,7 +34,7 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val p
         }
     }
     private fun permitted(address:String) {
-        require(policy.permits(Cinemeta.origin) && policy.rules[addonOrigin(address)]!="blocked")
+        require(online && (address.startsWith(Cinemeta.origin+"/") || Cinemeta.art(address).isNotBlank()))
     }
     private suspend fun bytes(address:String, art:Boolean, limit:Int):ByteArray = withContext(workers) {
         permitted(address)
@@ -45,7 +45,7 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val p
             var url=address
             repeat(2) { hop ->
                 ensureActive()
-                permitted(url)
+                // The first URL was validated above. Cinemeta.redirect checks the exact CDN target.
                 val http=URL(url).openConnection() as HttpsURLConnection
                 try {
                     http.instanceFollowRedirects=false

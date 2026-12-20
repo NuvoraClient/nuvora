@@ -18,7 +18,7 @@ internal suspend fun Cinema.sourcesFor(type:String,model:LibraryModel):List<Shel
     when(type) {
         "collection" -> index.discover.collections().map { ShelfSource(syncHash(it.id),it.name,collection=it.id) }
         "addon" -> {
-            val view=AddonBrowser(member,scope,policy,addons.read(scope))
+            val view=AddonBrowser(member,scope,addons.read(scope))
             view.active.flatMap { addon -> addon.catalogs.map { catalog ->
                 ShelfSource(syncHash(listOf(addon.origin,addon.id,catalog.type,catalog.id).joinToString("|")),
                     "${addon.name} · ${catalog.name} · ${catalog.type}",catalog.extra.filter { it.name!="skip" },

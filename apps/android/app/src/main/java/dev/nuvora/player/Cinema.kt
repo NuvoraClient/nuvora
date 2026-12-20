@@ -36,10 +36,10 @@ internal data class WatchResult(val choices:List<WatchOption>,val partial:Boolea
 internal class Cinema(
     private val model:LibraryModel, val member:Member, val api:LibrarySource,
     private val links:PlaylistLinks, val index:UnifiedStore.Index, private val sources:UnifiedSources,
-    val policy:AddonPolicy, val addons:AddonStore, private val clouds:DebridStore,
+    private val online:Boolean, val addons:AddonStore, private val clouds:DebridStore,
     private val transport:DebridTransport
 ) {
-    val net=CinemaNetwork(index,policy,api as? Connect)
+    val net=CinemaNetwork(index,online,api as? Connect)
     private val scope=index.scope
     private val lock=Mutex()
     private fun playlists() = if (!member.canImport) emptyList() else links.list(api.playlists(),emptySet())
@@ -126,13 +126,13 @@ internal class Cinema(
         }
 
         val installed=runCatching { addons.read(scope) }.getOrElse { partial=true; emptyList() }
-        val browser=AddonBrowser(member,scope,policy,installed)
+        val browser=AddonBrowser(member,scope,if (online) installed else emptyList())
         val profiles=runCatching { clouds.profiles(scope) }.getOrElse { partial=true; emptyList() }
         val context=currentCoroutineContext()
         val scans=runCatching { sources.scans(scope) { context.ensureActive() }.toList() }
             .getOrElse { partial=true; emptyList() }
         checkSource("Saved matches") {
-            sources.reconcile(index,policy)
+            sources.reconcile(index)
             for(match in matches) {
                 var offset=0
                 do {
@@ -200,7 +200,6 @@ internal class Cinema(
                     if(service.optString("mode")=="direct"){
                         val route=api.directService(id)
                         val manifest=route.getString("url")
-                        require(policy.permits(addonOrigin(manifest)))
                         val addon=AddonTransport().manifest(manifest)
                         val rows=AddonTransport().links(addon,film.type,video,"stream")
                         val view=browser.copy(rows=listOf(Installation(addon)),source=addon,

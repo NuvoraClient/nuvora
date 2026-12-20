@@ -2,6 +2,8 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
+Verify independent user and profile deletion, active session revocation and assignment to new profiles after migration 37. Test per-profile visibility, encrypted restore, Offline profile cleanup and backup removal on phone, tablet and TV.
+
 Check the Dashboard at desktop and phone widths. Verify per-profile recording grants after migration 36, settings-template deletion, backup scheduling and restore preview, and audit filters. Verify user search and device support, profile access and settings, provider-specific connection forms, assignment removal warnings and access to server tools. Include Stalker Portal registration, guide matching, fresh links, capacity, revocation and credential backup. Check a provider-authorized server registration separately from Android imports.
 
 Check managed Jellyfin and Emby sign-in, Plex approval, cloud refresh and playback with real authorized services. Verify metadata fallbacks and connection visibility across phone, tablet and TV using the [Android checklist](docs/platforms.md#android).
@@ -85,7 +87,7 @@ Android now navigates imported episodes, resumes across seasons and offers cance
 
 [Goal 6](docs/goals.md#goal-6--media-server-integrations) covers the media servers in Phase 5. Android now connects to Jellyfin, Plex and Emby in either mode, browses user libraries, plays original or transcoded video and synchronizes progress with the provider. Connected playback needs the updated reservation endpoint. [Real-server and fixture checks](docs/platforms.md#android-media-server-checks) cover all three adapters. Claimed Plex account access and revocation, on-device LAN discovery and physical touch devices remain open. Addons, debrid and network shares have separate goals.
 
-[Goal 7](docs/goals.md#goal-7--stremio-compatible-addons) covers Stremio-compatible addons in Phase 5. Android now installs, updates, orders and disables HTTPS addons in both libraries. Catalog filtering, metadata, stream and subtitle resources passed [SDK and failure-isolation checks](docs/platforms.md#android-addon-checks). Both Shield modes played through a failed provider. Migration 29 adds Dashboard host rules and connected playback enforcement. See [protocol limits](docs/providers.md#android-addon-compatibility) before testing production addons.
+[Goal 7](docs/goals.md#goal-7--stremio-compatible-addons) covers Stremio-compatible addons in Phase 5. Android now installs, updates, orders and disables HTTPS addons in both libraries. Catalog filtering, metadata, stream and subtitle resources passed [SDK and failure-isolation checks](docs/platforms.md#android-addon-checks). Both Shield modes played through a failed provider. Migration 37 retires host rules. Verify HTTPS origins, playback limits and profile assignments. See [protocol limits](docs/providers.md#android-addon-compatibility) before testing production addons.
 
 [Goal 8](docs/goals.md#goal-8--debrid-integrations) covers the four debrid providers in Phase 5. Android now links personal accounts, reads plans and expiry, browses cloud files in priority order and resolves authorized playback in both libraries. Connected playback uses existing server capacity controls. The [checks](docs/platforms.md#android-debrid-checks) cover synthetic services and AllDebrid demo metadata. Live account playback remains open for all four providers.
 

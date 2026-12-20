@@ -101,7 +101,6 @@ class Stream(val url: String, val position: Position, val playbackId: Int? = nul
     internal var folder: FolderPlayback? = null
     internal var cloud: CloudSelection? = null
     internal var addon: AddonLink? = null
-    internal var addonPolicy: AddonPolicy? = null
     internal var external: ServerPlayback? = null
 }
 
@@ -913,19 +912,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     fun liveStarted(id: Int) { call("playback/$id/started", "POST") }
     override fun clearLiveHistory() { call("live-history", "DELETE") }
 
-    internal fun addonPolicy(): AddonPolicy {
-        val data = call("addons")
-        val rules = data.getJSONArray("rules")
-        return AddonPolicy(data.getInt("revision"), data.getBoolean("personal"), buildMap {
-            for (index in 0 until rules.length()) {
-                val rule = rules.getJSONObject(index)
-                put(rule.getString("origin"), rule.getString("mode"))
-            }
-        })
-    }
-
     internal fun reserveAddon(view: AddonBrowser, link: AddonLink) = call("addons/playback", "POST",
-        JSONObject().put("revision", view.policy.revision).put("origin", link.origin)
+        JSONObject().put("origin", link.origin)
             .put("addons", JSONArray(view.origins(link)))).getInt("playbackId")
 
     internal fun reserveFolder() = call("folders/playback", "POST", JSONObject()).getInt("playbackId")

@@ -1,6 +1,7 @@
 package dev.nuvora.player
 
 import android.content.Context
+import androidx.core.net.toUri
 import android.util.Base64
 import androidx.core.content.edit
 import org.json.JSONObject
@@ -13,7 +14,9 @@ import javax.crypto.spec.PBEKeySpec
 data class Viewer(val id:String,val name:String,val avatar:String,val protected:Boolean)
 internal fun String.offlineScope() = this=="local" || matches(Regex("local-[a-f0-9-]{36}"))
 
-internal class LocalProfiles(context: Context) {
+internal fun offlineDatabase(scope:String)=if(scope=="local")"standalone.db" else "standalone-$scope.db"
+
+internal class LocalProfiles(private val context: Context) {
     private val store=context.getSharedPreferences("offline-profiles",Context.MODE_PRIVATE)
     private fun entries()=JSONObject(store.getString("entries",null) ?: """{"local":{"name":"Offline","avatar":"violet"}}""")
     fun list()=entries().let { data -> data.keys().asSequence().map { id ->
@@ -41,6 +44,42 @@ internal class LocalProfiles(context: Context) {
         data.put(id ?: "local-"+UUID.randomUUID(),row)
         store.edit { putString("entries",data.toString()) }
     }
+    @android.annotation.SuppressLint("UseKtx") // Keep the result of the final durable write.
+    suspend fun remove(id:String,catalog:UnifiedStore,folders:FolderStore) {
+        val data=entries()
+        require(id.offlineScope() && data.has(id))
+        check(Recordings(context).list(id).isEmpty())
+        OfflineBackups(context,id).removeProfile()
+        RefreshStore(context).removeProfile(id)
+        Reminders.list(context,id).forEach { Reminders.remove(context,it.id) }
+        val trees=runCatching {
+            folders.roots(id).filter { it.kind==FolderKind.DEVICE }.map { folders.access(id,it) }
+        }.getOrDefault(emptyList())
+        folders.removeProfile(id)
+        for(tree in trees)releaseTree(context,folders,tree.address.toUri())
+        catalog.removeProfile(id)
+        PlaylistLinks(context,null,id,::playlistKey).apply { snapshot().forEach(::forget) }
+        for(name in listOf("addons","debrid","media-servers","addon-positions","debrid-positions",
+            "customization","layout","track-defaults","recordings","live-backups","channel-formats")) {
+            val prefs=context.getSharedPreferences(name,Context.MODE_PRIVATE)
+            prefs.edit(commit=true) {
+                for(key in prefs.all.keys)if(when(name) {
+                    "track-defaults","recordings" -> key.endsWith(":$id")
+                    "live-backups" -> key.startsWith("backup:$id:")
+                    "channel-formats" -> key.startsWith("$id:")
+                    else -> key==id || key.startsWith("$id.")
+                })remove(key)
+            }
+        }
+        val background=java.io.File(context.noBackupFilesDir,"wall-"+syncHash(id))
+        if(background.exists())check(background.delete())
+        val db=offlineDatabase(id)
+        if(context.getDatabasePath(db).exists())check(context.deleteDatabase(db))
+        data.remove(id)
+        check(store.edit().remove("attempts.$id").remove("blocked.$id")
+            .putString("entries",data.toString()).commit())
+    }
+
     fun unlock(id:String,pin:String):Boolean {
         val row=entries().getJSONObject(id)
         if(!row.has("verifier"))return true

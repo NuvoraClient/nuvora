@@ -244,7 +244,7 @@ internal class Playback(
         }
     }
 
-    private val addonMedia = state.stream.addonPolicy?.let { AddonMedia(requireNotNull(state.stream.addon).origin, it) }
+    private val addonMedia = state.stream.addon?.let { AddonMedia(it.origin) }
     private var triedManifest = activeFormat == Delivery.HLS || activeFormat == Delivery.DASH
 
     private fun prepare(item: MediaItem, start: Long) {
