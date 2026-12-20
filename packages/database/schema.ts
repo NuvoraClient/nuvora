@@ -323,4 +323,7 @@ ALTER TABLE audit ADD COLUMN resource integer;`,
   `ALTER TABLE connections ADD COLUMN all_profiles boolean NOT NULL DEFAULT false CHECK (NOT all_profiles OR owner IS NULL);
 ALTER TABLE audit ADD COLUMN removed_actor integer, ADD COLUMN removed_subject integer;
 DROP TABLE addon_policy;`,
+  `ALTER TABLE profiles ADD COLUMN identity uuid UNIQUE NOT NULL DEFAULT gen_random_uuid();
+ALTER TABLE profiles ADD COLUMN created_for integer UNIQUE REFERENCES accounts ON DELETE SET NULL;
+UPDATE profiles p SET created_for=x.account FROM profile_access x WHERE x.profile=p.id AND x.account=p.id;`,
 ];

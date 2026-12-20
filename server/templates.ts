@@ -180,6 +180,9 @@ async function applyChange(
     SELECT $1,$2,id FROM accounts WHERE id=ANY($3::int[]) ORDER BY id`,
     [actor, JSON.stringify(change), members],
   );
-  await q(`UPDATE profiles SET ${field}=$1 WHERE id=ANY($2::int[])`, [change.theme, members]);
+  await q(
+    `UPDATE profiles SET ${field}=$1 WHERE created_for=ANY($2::int[]) AND EXISTS(SELECT 1 FROM profile_access x WHERE x.profile=profiles.id AND x.account=profiles.created_for)`,
+    [change.theme, members],
+  );
   return updated;
 }

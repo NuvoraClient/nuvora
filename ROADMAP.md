@@ -101,6 +101,10 @@ Android now navigates imported episodes, resumes across seasons and offers cance
 
 [Goal 12](docs/goals.md#goal-12--synchronization-and-backups) covers account changes, playback locks, layout order, provider transfer, activity, refresh coordination and durable Android retries. Both Offline mode and Dashboard support selective encrypted backups, scheduling and recovery. [Isolated Android checks](docs/platforms.md#android-synchronization-checks) and disposable database tests cover the principal flows. Folder retention on physical devices, live credentials and production migrations remain open. Goal 13 covers full customization editors.
 
+## Goal 13.5 · Family integration
+
+Verify login creation with no access, a new profile and one or more existing profile grants. Check profile settings, source routing, activity retention and portable restore across Android and Dashboard before Goal 14.
+
 ## Goal 13 · Customization
 
 [Goal 13](docs/goals.md#goal-13--customization) extends layout order into Home and navigation editors with account and independent device layouts. Android customization, guide controls, remote recovery and Dashboard templates have focused verification. Physical touch devices, production upgrades, live provider combinations and extended performance checks remain open for [Goal 14](docs/goals.md#goal-14--production-readiness).

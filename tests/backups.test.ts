@@ -41,7 +41,7 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
     member = { username: "Guest", password: token() };
   await api("", "setup", admin, 201);
   const owner = await api("", "login", admin);
-  await api(owner, "users", member, 201);
+  await api(owner, "users", { ...member, newProfile: {} }, 201);
   const guest = await api("", "login", member);
   const url = "https://example.invalid/private-token/movie.mp4";
   await api(guest, "playlist", "#EXTM3U\n#EXTINF:300,Movie\n" + url);

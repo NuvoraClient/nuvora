@@ -1,5 +1,5 @@
 import { Archive, Cable, ContactRound, History, Menu, Palette, Users, X } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "../../core/accounts.ts";
 import type { Account } from "../../core/media.ts";
 import { themeNames, themes } from "../../core/settings.ts";
@@ -12,6 +12,7 @@ import { Backups } from "./backups.tsx";
 import { DeviceLimit } from "./device-limit.tsx";
 import { Avatar, DirectoryRow, names, PageHeader } from "./directory.tsx";
 import { Family } from "./family.tsx";
+import type { Profile } from "./family-fields.ts";
 import { Overview } from "./overview.tsx";
 import { PasswordReset } from "./password-reset.tsx";
 import { SettingsTemplates } from "./settings-templates.tsx";
@@ -240,17 +241,11 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
             Close
           </button>
         </div>
-        <p>
-          Each user gets a private profile with the same name. To share another profile, open
-          Profiles and choose Access.
-        </p>
         {adding && (
-          <Credentials
-            action="Create user"
-            submit={async (fields) => {
-              const next = await api<User>("users", "POST", fields);
-              setCreated(next.id);
-              expand(next.id);
+          <AddLogin
+            done={(id) => {
+              setCreated(id);
+              expand(id);
               create.current?.close();
             }}
           />
@@ -283,5 +278,85 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
         </div>
       </dialog>
     </main>
+  );
+}
+
+function AddLogin({ done }: { done: (id: number) => void }) {
+  const [profiles, setProfiles] = useState<Profile[]>();
+  const [adding, create] = useState(false);
+  const [failed, fail] = useState(false);
+  function reload() {
+    fail(false);
+    api<Profile[]>("admin/profiles")
+      .then(setProfiles)
+      .catch(() => fail(true));
+  }
+  useEffect(reload, []);
+  return (
+    <Credentials
+      action="Create user"
+      submit={async (fields, data) => {
+        const grants = (profiles ?? [])
+          .filter((p) => data.has("profile-" + p.id))
+          .map(({ id, revision }) => ({ profile: id, revision }));
+        const name = String(data.get("name") ?? "").trim(),
+          pin = String(data.get("pin") ?? "");
+        const next = await api<User>("users", "POST", {
+          ...fields,
+          grants,
+          ...(adding ? { newProfile: { name: name || undefined, pin: pin || undefined } } : {}),
+        });
+        done(next.id);
+      }}
+    >
+      <fieldset className="connection-profiles">
+        <legend>Profile access</legend>
+        <small>
+          Leave everything unchecked to create a login without access. Existing profiles grant Watch
+          only. Change permissions later in Profiles.
+        </small>
+        {failed ? (
+          <button type="button" onClick={reload}>
+            Retry loading profiles
+          </button>
+        ) : !profiles ? (
+          <p>Loading profiles…</p>
+        ) : (
+          profiles.map((p) => (
+            <label key={p.id}>
+              <input type="checkbox" name={"profile-" + p.id} />
+              {p.name}
+              {p.protected ? " · PIN required" : ""}
+            </label>
+          ))
+        )}
+        <label>
+          <input type="checkbox" checked={adding} onChange={(e) => create(e.target.checked)} />
+          Create a new profile
+        </label>
+        {adding && (
+          <>
+            <label>
+              Profile name
+              <input name="name" maxLength={48} placeholder="Use the username" />
+            </label>
+            <label>
+              Optional profile PIN
+              <input
+                type="password"
+                name="pin"
+                inputMode="numeric"
+                pattern="[0-9]{4,6}"
+                autoComplete="new-password"
+                placeholder="4–6 digits"
+              />
+            </label>
+            <small>
+              The user can watch, change settings and manage sources on the new profile.
+            </small>
+          </>
+        )}
+      </fieldset>
+    </Credentials>
   );
 }

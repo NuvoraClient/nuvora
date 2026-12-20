@@ -57,7 +57,7 @@ test("account, profile and shared provider lifetimes are independent", async (t)
     call(cookie, path, undefined, status, "DELETE");
   const add = async (username: string) => {
     const data = { username, password: token() };
-    const { id } = await call(admin, "users", data, 201);
+    const { id } = await call(admin, "users", { ...data, newProfile: {} }, 201);
     return { id, cookie: await call("", "login", data) };
   };
   const shared = {
@@ -70,6 +70,24 @@ test("account, profile and shared provider lifetimes are independent", async (t)
   const a = await add("member");
   const b = await add("other");
   const extra = await call(admin, "admin/profiles", { name: "Kids" });
+  const guest = { username: "unassigned", password: token() };
+  const empty = await call(admin, "users", guest, 201);
+  const none = await call("", "login", guest);
+  assert.deepEqual(await call(none, "profiles"), []);
+  await call(none, "home", undefined, 403);
+  await drop(admin, "users/" + empty.id);
+  const family = { username: "shared-login", password: token() };
+  await call(admin, "users", { ...family, grants: [{ profile: extra.id, revision: 9 }] }, 409);
+  const linked = await call(
+    admin,
+    "users",
+    { ...family, grants: [{ profile: extra.id, revision: 1 }] },
+    201,
+  );
+  const session = await call("", "login", family);
+  assert.equal((await call(session, "me")).profileId, extra.id);
+  assert.equal((await call(session, "me")).canImport, false);
+  await drop(admin, "users/" + linked.id);
   const assignments = async () =>
     (await call(admin, "admin/connections")).find((row: { id: number }) => row.id === service.id);
   const get = async (cookie: string) =>

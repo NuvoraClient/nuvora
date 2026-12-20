@@ -159,6 +159,7 @@ try {
   await usersPage.click();
   assert.equal(await admin.getByRole("button", { name: "Addon policy" }).count(), 0);
   await admin.getByRole("button", { name: "Add user" }).click();
+  await admin.getByLabel("Create a new profile").check();
   await account(admin, "viewer", "Create user");
   const family = admin.getByRole("dialog", { name: "Profiles", exact: true });
   const viewerRow = admin.getByRole("button", { name: "Manage viewer", exact: true });
@@ -899,6 +900,7 @@ try {
   await admin.keyboard.press("Escape");
   await usersPage.click();
   await admin.getByRole("button", { name: "Add user" }).click();
+  await admin.getByLabel("Create a new profile").check();
   await account(admin, "temporary", "Create user");
   await admin.getByRole("button", { name: "Devices for temporary" }).waitFor();
   const deleteUser = admin.getByRole("button", { name: "Delete user", exact: true });

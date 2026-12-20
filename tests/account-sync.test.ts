@@ -29,7 +29,7 @@ test("two installations reconcile offline edits, duplicates, locks and deleted r
     user = { username: "Viewer", password: token() };
   await api("", "setup", owner, 201);
   const admin = await api("", "login", owner);
-  const { id } = await api(admin, "users", user, 201);
+  const { id } = await api(admin, "users", { ...user, newProfile: {} }, 201);
   const a = await api("", "login", user),
     b = await api("", "login", user);
   const first = await api(a, "sync/snapshot");

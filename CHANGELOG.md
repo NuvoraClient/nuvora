@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added optional profile creation and existing profile assignment when creating a login. Users without access can retry the profile picker.
+
 - Added separate user and profile deletion with confirmation, session revocation and retained audit events. Deleting a login keeps every profile.
 - Added shared connections for all current and future profiles with independent visibility. Server migration 37 removes addon host rules. Use Connections to share a configured addon.
 - Added deletion of saved backups in the Dashboard and Android Offline mode. Android also supports removing an unlocked Offline profile and detaching its backup folder.

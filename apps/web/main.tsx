@@ -35,13 +35,15 @@ function Brand() {
 type Viewer = { id: number; name: string; protected: boolean };
 function ChooseViewer({ open }: { open: (account: Account) => void }) {
   const [profiles, show] = useState<Viewer[]>();
+
   const [selected, select] = useState<Viewer>();
   const [error, report] = useState("");
-  useEffect(() => {
+  function reload() {
     void api<Viewer[]>("profiles")
       .then(show)
       .catch((e) => report(message(e)));
-  }, []);
+  }
+  useEffect(reload, []);
   async function unlock(viewer: Viewer, pin?: string) {
     try {
       open(await api<Account>("profiles/" + viewer.id + "/unlock", "POST", { pin }));
@@ -54,6 +56,17 @@ function ChooseViewer({ open }: { open: (account: Account) => void }) {
       <h1>Who’s watching?</h1>
       {error && <p role="alert">{error}</p>}
       {profiles?.length === 0 && <p>Ask your administrator to assign you a profile.</p>}
+      {(!profiles?.length || error) && (
+        <button
+          type="button"
+          onClick={() => {
+            report("");
+            reload();
+          }}
+        >
+          Retry
+        </button>
+      )}
       {profiles?.map((v) => (
         <button
           type="button"

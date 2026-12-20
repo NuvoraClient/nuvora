@@ -3,11 +3,16 @@ import { message } from "../../packages/api/client.ts";
 export function Credentials({
   action,
   code = false,
+  children,
   submit,
 }: {
   action: string;
   code?: boolean;
-  submit: (fields: { username: string; password: string; code?: string }) => Promise<void>;
+  children?: React.ReactNode;
+  submit: (
+    fields: { username: string; password: string; code?: string },
+    form: FormData,
+  ) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -20,11 +25,14 @@ export function Credentials({
         setError("");
         setBusy(true);
         try {
-          await submit({
-            username: String(fields.get("username")),
-            password: String(fields.get("password")),
-            ...(code ? { code: String(fields.get("code")) } : {}),
-          });
+          await submit(
+            {
+              username: String(fields.get("username")),
+              password: String(fields.get("password")),
+              ...(code ? { code: String(fields.get("code")) } : {}),
+            },
+            fields,
+          );
           form.reset();
         } catch (e) {
           setError(message(e));
@@ -61,6 +69,7 @@ export function Credentials({
           <input name="code" type="password" required />
         </label>
       )}
+      {children}
       <button type="submit" className="primary" disabled={busy}>
         {busy ? "Please wait…" : action}
       </button>

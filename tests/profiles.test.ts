@@ -44,7 +44,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
   for (const username of ["alice", "bob"]) {
     const data = { username, password: token() };
     users.push({
-      id: (await call(admin, "users", data, 201)).id,
+      id: (await call(admin, "users", { ...data, newProfile: {} }, 201)).id,
       cookie: await call("", "login", data),
     });
   }

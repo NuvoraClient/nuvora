@@ -50,7 +50,10 @@ export function registerAppearance(
       throw new Failure(403, "Appearance is managed by your administrator");
     await db.transaction(async (q) => {
       await q("UPDATE profiles SET preferred_theme=$1 WHERE id=$2", [theme, actor.profileId]);
-      await q("UPDATE accounts SET preferred_theme=$1 WHERE id=$2", [theme, actor.profileId]);
+      await q(
+        "UPDATE accounts SET preferred_theme=$1 WHERE id=(SELECT created_for FROM profiles WHERE id=$2)",
+        [theme, actor.profileId],
+      );
     });
     return current(req);
   });
@@ -67,11 +70,10 @@ export function registerAppearance(
           [lockedTheme, itemId(req)],
         );
         if (!account) throw new Failure(404, "User not found");
-        await q("UPDATE profiles SET locked_theme=$1, preferred_theme=$2 WHERE id=$3", [
-          account.lockedTheme,
-          account.preferredTheme,
-          account.id,
-        ]);
+        await q(
+          "UPDATE profiles SET locked_theme=$1, preferred_theme=$2 WHERE created_for=$3 AND EXISTS(SELECT 1 FROM profile_access x WHERE x.profile=profiles.id AND x.account=$3)",
+          [account.lockedTheme, account.preferredTheme, account.id],
+        );
         await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
           actor.id,
           JSON.stringify({ lockedTheme }),
@@ -90,11 +92,10 @@ export function registerAppearance(
         [itemId(req)],
       );
       if (!account) throw new Failure(404, "User not found");
-      await q("UPDATE profiles SET locked_theme=$1, preferred_theme=$2 WHERE id=$3", [
-        account.lockedTheme,
-        account.preferredTheme,
-        account.id,
-      ]);
+      await q(
+        "UPDATE profiles SET locked_theme=$1, preferred_theme=$2 WHERE created_for=$3 AND EXISTS(SELECT 1 FROM profile_access x WHERE x.profile=profiles.id AND x.account=$3)",
+        [account.lockedTheme, account.preferredTheme, account.id],
+      );
       await q("DELETE FROM device_preferences WHERE account=$1", [account.id]);
       await q("INSERT INTO audit(actor,action,subject) VALUES($1,'appearance_reset',$2)", [
         actor.id,
@@ -173,7 +174,10 @@ export function registerAppearance(
           [groupId, itemId(req)],
         );
         if (!user) throw new Failure(404, "User not found");
-        await q("UPDATE profiles SET appearance_group=$1 WHERE id=$2", [groupId, user.id]);
+        await q(
+          "UPDATE profiles SET appearance_group=$1 WHERE created_for=$2 AND EXISTS(SELECT 1 FROM profile_access x WHERE x.profile=profiles.id AND x.account=$2)",
+          [groupId, user.id],
+        );
         await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
           actor.id,
           JSON.stringify({ groupId }),

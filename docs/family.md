@@ -1,6 +1,6 @@
 # Family setup
 
-Use server schema 37 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
+Use server schema 38 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
 
 ## Dashboard navigation
 
@@ -8,7 +8,7 @@ Use **Users** for sign-ins, devices and password resets. Use **Profiles** for sh
 
 ## Users and profiles
 
-1. Create a login in **Dashboard → Users → Add user**. Each new login starts with a matching private profile and permission to watch, change settings and manage sources. Remove that grant if a member should only see shared profiles.
+1. Create a login in **Dashboard → Users → Add user**. Choose existing profiles for Watch access, optionally create a profile with settings and source permissions, or leave all boxes unchecked to create a login without access. A user with no access can retry the picker after you grant access.
 2. Open **Dashboard → Profiles**. Select **Add profile** or open an existing profile and use **Details** to edit its name, avatar and optional four to six digit PIN. A new standalone profile starts without any grants.
 3. Open **Access**. For each member, select **Watch**, then optionally **Change settings**, **Manage sources** for playlist imports and **Record & timeshift** for eligible channels. Migration 36 preserves recording access for existing grants. New grants have recording off by default. Apply the row. Watch grants entry and use of shared lists, history, favorites and progress. Removing Watch removes the grant. Changing a grant closes that member’s active sessions in the profile. A PIN change locks the profile for everyone.
 4. Sign in or pair Android. A single unlocked profile opens automatically. Choose among multiple profiles and enter the PIN when prompted. Switch from **Settings → Profiles**. In Offline mode this opens the local picker where you can add another profile. Edit the active local profile to change or remove its PIN.
@@ -31,7 +31,7 @@ Android Settings has a searchable category grid. Appearance, Home and navigation
 
 ## Managed connections
 
-Choose individual profiles or **All current and future profiles**. The second option automatically includes each new profile, including the private profile created with a login. Access still requires a profile grant. A visibility change in one profile leaves the others alone. Use **Refresh now** to populate an indexed connection when automatic refresh is off. After the first successful import, the server checks every minute for profiles missing an index. Switching back to selected profiles stops automatic assignment. Review the selection before saving because unassigning a profile removes its indexed titles.
+Choose individual profiles or **All current and future profiles**. The second option automatically includes each new profile, including one created alongside a login. Access still requires a profile grant. A visibility change in one profile leaves the others alone. Use **Refresh now** to populate an indexed connection when automatic refresh is off. After the first successful import, the server checks every minute for profiles missing an index. Switching back to selected profiles stops automatic assignment. Review the selection before saving because unassigning a profile removes its indexed titles.
 
 For **Streaming addon**, enter the full configured manifest URL. Treat it as a credential. Personal installations stay in Android Settings.
 

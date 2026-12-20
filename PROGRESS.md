@@ -846,6 +846,10 @@ Node 24 passed all 90 tests with npm run check. The Chrome workflow passed at de
 
 Physical Android storage grants, live provider accounts, the SHIELD and an upgrade of a populated production server remain untested. No deployment or device installation was performed. Before release, rehearse deletion and restore with disposable data and check shared folders on a device using the [family guide](docs/family.md).
 
+## 2026-12-20 · Goal 13.5 · Family logins
+
+Dashboard user creation can grant Watch on existing profiles, create a profile with optional PIN, or omit profile access. Schema 38 associates legacy preference writes explicitly. All 90 Node tests passed with no-access and stale-grant rollback checks. Hardware validation remains open.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Finish the family integration and coverage checks above before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.

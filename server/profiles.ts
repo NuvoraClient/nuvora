@@ -33,15 +33,21 @@ async function inheritConnections(q: Query, profile: number) {
     [profile],
   );
 }
-export async function provision(q: Query, user: Account) {
+export async function provision(
+  q: Query,
+  user: Account,
+  options: { name?: string; settings?: boolean; sources?: boolean; record?: boolean } = {},
+  pinHash: string | null = null,
+) {
   await lockAssignments(q);
-  await q(
-    "INSERT INTO profiles(id,name) VALUES($1::integer,CASE WHEN EXISTS(SELECT 1 FROM profiles WHERE lower(name)=lower($2)) THEN left($2,36)||' · '||($1::integer)::text ELSE $2 END)",
-    [user.id, user.username],
+  const [created] = await q(
+    "INSERT INTO profiles(id,name,created_for,pin) VALUES($1::integer,CASE WHEN $3::boolean AND EXISTS(SELECT 1 FROM profiles WHERE lower(name)=lower($2)) THEN left($2,36)||' · '||($1::integer)::text ELSE $2 END,$1,$4) ON CONFLICT DO NOTHING RETURNING id",
+    [user.id, options.name ?? user.username, !options.name, pinHash],
   );
+  if (!created) throw new Failure(409, "Choose a different profile name");
   await q(
-    "INSERT INTO profile_access(account,profile,settings,sources,can_record) VALUES($1,$1,true,true,$2)",
-    [user.id, user.canRecord],
+    "INSERT INTO profile_access(account,profile,settings,sources,can_record) VALUES($1,$1,$2,$3,$4)",
+    [user.id, options.settings ?? true, options.sources ?? true, options.record ?? user.canRecord],
   );
   await inheritConnections(q, user.id);
 }
@@ -246,11 +252,10 @@ export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth)
         [id, v.revision, v.account],
       );
       if (!row) throw new Failure(409, "Reload profiles and users");
-      if (id === v.account)
-        await q(
-          "UPDATE accounts SET can_import=$1,can_record=coalesce($3,can_record) WHERE id=$2",
-          [v.watch && v.sources, id, v.watch ? (v.record ?? null) : false],
-        );
+      await q(
+        "UPDATE accounts SET can_import=$1,can_record=coalesce($3,can_record) WHERE id=$2 AND EXISTS(SELECT 1 FROM profiles WHERE id=$4 AND created_for=$2)",
+        [v.watch && v.sources, v.account, v.watch ? (v.record ?? null) : false, id],
+      );
       if (v.watch)
         await q(
           "INSERT INTO profile_access(account,profile,settings,sources,can_record) VALUES($1,$2,$3,$4,coalesce($5,false)) ON CONFLICT(account,profile) DO UPDATE SET settings=$3,sources=$4,can_record=coalesce($5,profile_access.can_record)",
@@ -317,7 +322,10 @@ export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth)
         if (v.mode === "lock") {
           if (name === "theme") {
             await q("UPDATE profiles SET locked_theme=NULL WHERE id=$1", [id]);
-            await q("UPDATE accounts SET locked_theme=NULL WHERE id=$1", [id]);
+            await q(
+              "UPDATE accounts SET locked_theme=NULL WHERE id=(SELECT created_for FROM profiles WHERE id=$1)",
+              [id],
+            );
           }
           if (value === null)
             await q("DELETE FROM sync_policy WHERE owner=$1 AND name=$2", [id, name]);

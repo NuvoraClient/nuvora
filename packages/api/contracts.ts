@@ -6,6 +6,26 @@ export const credentials = z.strictObject({
   username: z.string().regex(/^[a-zA-Z0-9_.-]{3,48}$/),
   password: z.string().min(12).max(256),
 });
+const initialRights = z.strictObject({
+  settings: z.boolean().optional(),
+  sources: z.boolean().optional(),
+  record: z.boolean().optional(),
+});
+export const createUser = credentials.extend({
+  newProfile: initialRights
+    .extend({
+      name: z.string().trim().min(1).max(48).optional(),
+      pin: z
+        .string()
+        .regex(/^[0-9]{4,6}$/)
+        .optional(),
+    })
+    .optional(),
+  grants: z
+    .array(initialRights.extend({ profile: z.int().positive(), revision: z.int().positive() }))
+    .max(100)
+    .optional(),
+});
 export const passwordReset = z.strictObject({
   adminPassword: credentials.shape.password,
   newPassword: credentials.shape.password,

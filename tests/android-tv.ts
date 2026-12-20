@@ -927,7 +927,7 @@ try {
     }
     await post("setup", owner);
     const admin = `nuvora=${(await post("login", owner)).cookies[0]?.value}`;
-    const user = (await post("users", member, admin)).json();
+    const user = (await post("users", { ...member, newProfile: {} }, admin)).json();
     const limit = await app.inject({
       method: "PUT",
       url: `/api/users/${user.id}/playback-limit`,

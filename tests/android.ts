@@ -78,8 +78,8 @@ try {
     `nuvora=${(await post("login", user)).cookies[0]?.value}`;
   const admin = await cookie(owner);
   const syncUser = { username: "syncuser", password: token() };
-  await post("users", syncUser, admin);
-  const viewer = (await post("users", member, admin)).json();
+  await post("users", { ...syncUser, newProfile: {} }, admin);
+  const viewer = (await post("users", { ...member, newProfile: {} }, admin)).json();
   const lock = (
     await post("appearance-templates", { name: "Night", mode: "lock", theme: "dark" }, admin)
   ).json();

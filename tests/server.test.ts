@@ -69,7 +69,7 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   });
   const owner = await auth(admin);
   await api("POST", "users", 400, owner, { ...credentials, admin: true });
-  const user = (await api("POST", "users", 201, owner, credentials)).json();
+  const user = (await api("POST", "users", 201, owner, { ...credentials, newProfile: {} })).json();
   const client = await auth(credentials);
   const second = await auth(credentials);
   await t.test(
@@ -2194,7 +2194,9 @@ https://media.invalid/manifest
     "device limits serialize concurrent logins and preserve renewal and unused codes",
     async () => {
       const member = { username: "limited", password: token() };
-      const created = (await api("POST", "users", 201, owner, member)).json();
+      const created = (
+        await api("POST", "users", 201, owner, { ...member, newProfile: {} })
+      ).json();
       assert.equal(created.deviceLimit, null);
       const path = `users/${created.id}/device-limit`;
       const actor = (await api("GET", "me", 200, owner)).json();
@@ -2285,7 +2287,11 @@ https://media.invalid/manifest
     assert.deepEqual((await api("GET", templates, 200, owner)).json(), [initial]);
     const path = `${templates}/${initial.id}`;
     const second = (
-      await api("POST", "users", 201, owner, { username: "template-target", password: token() })
+      await api("POST", "users", 201, owner, {
+        newProfile: {},
+        username: "template-target",
+        password: token(),
+      })
     ).json();
     const adminId = (await api("GET", "me", 200, owner)).json().id;
     const members = [second.id, user.id];
@@ -2366,7 +2372,11 @@ https://media.invalid/manifest
       const me = async () => (await api("GET", "me", 200, again)).json();
       const adminId = (await api("GET", "me", 200, owner)).json().id;
       const target = (
-        await api("POST", "users", 201, owner, { username: "copy-target", password: token() })
+        await api("POST", "users", 201, owner, {
+          newProfile: {},
+          username: "copy-target",
+          password: token(),
+        })
       ).json();
       const targetPath = `users/${target.id}`;
       const request = { members: [target.id], preferredTheme: "light" };
@@ -2584,7 +2594,11 @@ https://media.invalid/manifest
         .find((d: { current: boolean }) => d.current);
       const path = `${list}/${id}`;
       const other = (
-        await api("POST", "users", 201, owner, { username: "guest", password: token() })
+        await api("POST", "users", 201, owner, {
+          newProfile: {},
+          username: "guest",
+          password: token(),
+        })
       ).json();
       const adminId = (await api("GET", "me", 200, owner)).json().id;
       const ownerSession = (await api("GET", "devices", 200, owner))
@@ -2837,7 +2851,7 @@ https://media.invalid/manifest
     "local owner recovery preserves media and member access and revokes owner codes",
     async () => {
       const member = incoming;
-      await api("POST", "users", 201, owner, member);
+      await api("POST", "users", 201, owner, { ...member, newProfile: {} });
       const memberSession = await auth(member);
       const before = (await api("GET", "devices", 200, owner)).json();
       assert.ok(before.length > 0);

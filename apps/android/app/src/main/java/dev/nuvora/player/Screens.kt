@@ -900,6 +900,7 @@ internal class Screens(
                 addView(tile,dp(if(wide)144 else 126),WRAP)
             }
         })
+        if(!state.offline)body.addView(button("Retry"){model.switchProfiles()})
         if(state.offline)body.addView(button("Add profile"){profileForm(design)})
         body.addView(button(if(state.offline)"Exit Offline mode" else "Sign out"){model.leaveProfiles()})
         scroll(body)

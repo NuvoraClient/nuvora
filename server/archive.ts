@@ -414,7 +414,7 @@ export async function restore(
       );
       // Restoring profile preferences must never edit login permissions or limits.
       await q(
-        "UPDATE accounts SET preferred_theme=$1,locked_theme=$2,appearance_group=(SELECT appearance_group FROM profiles WHERE id=$3) WHERE id=$3",
+        "UPDATE accounts SET preferred_theme=$1,locked_theme=$2,appearance_group=(SELECT appearance_group FROM profiles WHERE id=$3) WHERE id=(SELECT created_for FROM profiles WHERE id=$3)",
         [member.preferred_theme, member.locked_theme, owner],
       );
     }

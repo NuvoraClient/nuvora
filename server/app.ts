@@ -32,7 +32,7 @@ import { registerManagedStreams } from "./managed-streams.ts";
 import { overviewReader } from "./overview.ts";
 import { listDevices, registerPlayback, signOutOthers } from "./playback.ts";
 import { limitedPlaylist, registerPlaylists } from "./playlists.ts";
-import { profileInfo, provision, registerProfiles } from "./profiles.ts";
+import { audit, lockAssignments, profileInfo, provision, registerProfiles } from "./profiles.ts";
 import { registerRelay } from "./relay.ts";
 import { digest, hash, matches, token, vault } from "./security.ts";
 import { session, sessions } from "./sessions.ts";
@@ -372,6 +372,7 @@ export async function createApp(
   });
   app.get("/api/me", async (req) => ({
     ...(await current(req)),
+    familyVersion: 2,
     guideArtwork: true,
     syncVersion: 2,
   }));
@@ -427,9 +428,10 @@ export async function createApp(
     await current(req, true);
     return db.query(`SELECT ${accountFields} FROM accounts ORDER BY id`);
   });
-  app.post("/api/users", { schema: body(contract.credentials) }, async (req, reply) => {
+  app.post("/api/users", { schema: body(contract.createUser) }, async (req, reply) => {
     const actor = await current(req, true);
-    const { username, password } = contract.credentials.parse(req.body);
+    const { username, password, newProfile, grants = [] } = contract.createUser.parse(req.body);
+    const pinHash = newProfile?.pin ? await hash(newProfile.pin) : null;
     const secret = await hash(password);
     const user = await db.transaction(async (q) => {
       const [created] = await q<Account>(
@@ -441,7 +443,20 @@ export async function createApp(
         actor.id,
         created.id,
       ]);
-      await provision(q, created);
+      if (newProfile) await provision(q, created, newProfile, pinHash);
+      if (grants.length) await lockAssignments(q);
+      for (const grant of grants.sort((a, b) => a.profile - b.profile)) {
+        const [row] = await q(
+          "UPDATE profiles SET revision=revision+1 WHERE id=$1 AND revision=$2 RETURNING id",
+          [grant.profile, grant.revision],
+        );
+        if (!row) throw new Failure(409, "Review the selected profiles and try again");
+        await q(
+          "INSERT INTO profile_access(account,profile,settings,sources,can_record) VALUES($1,$2,$3,$4,$5)",
+          [created.id, grant.profile, !!grant.settings, !!grant.sources, !!grant.record],
+        );
+        await audit(q, actor.id, "profile_access", grant.profile, created.id);
+      }
       return created;
     });
     return reply.code(201).send(user);
@@ -486,7 +501,7 @@ export async function createApp(
         if (!user) throw new Failure(404, "User not found");
         if (canImport !== undefined || canRecord !== undefined)
           await q(
-            "UPDATE profile_access SET sources=coalesce($1,sources),can_record=coalesce($3,can_record) WHERE profile=$2 AND account=$2",
+            "UPDATE profile_access SET sources=coalesce($1,sources),can_record=coalesce($3,can_record) WHERE profile=(SELECT id FROM profiles WHERE created_for=$2) AND account=$2",
             [canImport ?? null, user.id, canRecord ?? null],
           );
         if (disabled) await q("DELETE FROM sessions WHERE account=$1", [user.id]);
