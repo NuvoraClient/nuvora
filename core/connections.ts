@@ -48,6 +48,8 @@ export const connection = z.strictObject({
   capacity: z.int().min(1).max(999).nullable().default(null),
   profiles: z.array(z.int().positive()).max(10000).default([]),
   allProfiles: z.boolean().default(false),
+  parts: z.int().min(1).max(15).default(15),
+  providerProgress: z.boolean().default(false),
   hours: z.int().min(0).max(24).default(24),
   guideHours: z.int().min(0).max(24).default(24),
   revision: z.int().positive().optional(),

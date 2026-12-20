@@ -21,9 +21,9 @@ internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,acti
         section("Appearance","Themes and background",R.drawable.ic_settings,R.string.appearance,R.string.custom_style,R.string.custom_background)
         section("Home & navigation","Rows, tabs and startup",R.drawable.ic_home,R.string.custom_home,R.string.custom_nav)
         section("Playback","Audio, subtitles and controls",R.drawable.ic_play,R.string.track_defaults)
-        section("Live TV","Guide, channels and playlists",R.drawable.ic_live,R.string.custom_live,if(member.canImport)R.string.playlists else 0)
-        section("Sources","Servers, addons and folders",R.drawable.ic_library,if(!offline)SERVICES else 0,R.string.media_servers,R.string.addons,R.string.debrid,R.string.folders)
-        section("Metadata","Providers and title matching",R.drawable.ic_discover,if(!offline)MANAGED_METADATA else 0,R.string.metadata_settings,R.string.unified)
+        section("Live TV","Guide, channels and playlists",R.drawable.ic_live,R.string.custom_live,if(member.canImport||member.canEdit)R.string.playlists else 0)
+        section("Sources","Servers, addons and folders",R.drawable.ic_library,if(!offline)SERVICES else 0,if(offline)R.string.media_servers else 0,if(offline)R.string.addons else 0,if(offline)R.string.debrid else 0,R.string.folders)
+        section("Metadata","Providers and title matching",R.drawable.ic_discover,if(!offline)MANAGED_METADATA else 0,if(offline)R.string.metadata_settings else 0,R.string.unified)
         section("Remote","Buttons and shortcuts",R.drawable.ic_order,R.string.custom_remote)
         section("Recordings","Schedules and saved video",R.drawable.ic_history,R.string.recordings)
         section("Profiles",member.profileName ?: member.name,R.drawable.ic_account,SWITCH_PROFILE,if(offline)EDIT_PROFILE else R.string.devices,if(offline)DELETE_PROFILE else 0)
@@ -33,7 +33,7 @@ internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,acti
     fun label(key:Int)=when(key){
         MANAGED_METADATA->"Server metadata"
         R.string.metadata_settings,R.string.media_servers,R.string.debrid,R.string.addons ->
-            context.getString(key) + if(offline) "" else " · On this device"
+            context.getString(key)
         SERVICES->"Server connections";SWITCH_PROFILE->"Switch profile";EDIT_PROFILE->"Edit name or PIN";DELETE_PROFILE->"Delete profile";else->context.getString(key) }
     val root=column().apply { setBackgroundColor(design.background); val p=dp(if(wide)26 else 15);setPadding(p,dp(12),p,dp(12)) }
     root.stack(row().apply {
@@ -44,7 +44,8 @@ internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,acti
     val list=column()
     fun entry(key:Int):View {
         val editable=when(key) {
-            R.string.metadata_settings,R.string.media_servers,R.string.folders,R.string.debrid,R.string.addons,R.string.playlists->member.canImport
+            R.string.metadata_settings,R.string.media_servers,R.string.folders,R.string.debrid,R.string.addons->member.canImport
+            R.string.playlists->member.canImport||member.canEdit
             SERVICES,MANAGED_METADATA,SWITCH_PROFILE,EDIT_PROFILE,DELETE_PROFILE,R.string.devices,R.string.sync_settings,R.string.logout,R.string.recordings,R.string.exit_local->true
             else->member.canEdit
         }

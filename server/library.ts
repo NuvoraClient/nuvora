@@ -21,12 +21,15 @@ export async function ingest(
   portal = false,
   parts = 15,
   connection?: number,
+  knownProvider?: string,
 ) {
-  const provider = connection
-    ? (
-        await db.query<{ kind: string }>("SELECT kind FROM connections WHERE id=$1", [connection])
-      )[0]?.kind
-    : undefined;
+  const provider =
+    knownProvider ??
+    (connection
+      ? (
+          await db.query<{ kind: string }>("SELECT kind FROM connections WHERE id=$1", [connection])
+        )[0]?.kind
+      : undefined);
   const stats = { skipped: 0, processed: 0 };
   const batch = new Map<
     string,
@@ -88,7 +91,7 @@ export async function ingest(
         fingerprint,
         ...(provider ? { contentRef: sourceKey(provider, url, item) } : {}),
         address: seal(address),
-        ...(logo && !connection ? { logo: seal(`logo:${logo}`) } : {}),
+        ...(logo ? { logo: seal((connection ? "managed-art:" : "logo:") + logo) } : {}),
       },
     );
     if (batch.size === 250) await flush();

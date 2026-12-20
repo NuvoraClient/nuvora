@@ -33,6 +33,8 @@ import { overviewReader } from "./overview.ts";
 import { listDevices, registerPlayback, signOutOthers } from "./playback.ts";
 import { limitedPlaylist, registerPlaylists } from "./playlists.ts";
 import { audit, lockAssignments, profileInfo, provision, registerProfiles } from "./profiles.ts";
+import { registerArt } from "./provider-art.ts";
+import { reportProgress } from "./provider-progress.ts";
 import { registerRelay } from "./relay.ts";
 import { digest, hash, matches, token, vault } from "./security.ts";
 import { session, sessions } from "./sessions.ts";
@@ -535,10 +537,17 @@ export async function createApp(
       return rows.map(auditEntry);
     },
   );
-  registerPlaylists(app, db, scoped, addresses.seal, addresses.open);
+  const art = registerArt(app, db, options.origin, addresses.open);
+  registerPlaylists(app, db, scoped, addresses.seal, addresses.open, art);
   registerChannelGroups(app, db, editProfile);
   registerChannelLabels(app, db, editProfile);
-  registerChannelLogos(app, db, editProfile, addresses.open);
+  registerChannelLogos(
+    app,
+    db,
+    (req) => (req.method === "PUT" ? editProfile(req) : scoped(req)),
+    addresses.open,
+    art,
+  );
   registerChannelOrder(app, db, editProfile);
   registerHiddenChannels(app, db, editProfile);
   app.addContentTypeParser("text/plain", (_req, stream, done) => done(null, stream));
@@ -626,6 +635,7 @@ export async function createApp(
         (await scoped(req)).id,
         contract.guideArtwork.parse(req.query),
         addresses.open,
+        (playlist, value) => art(req, playlist, value),
       ),
   );
   app.get(
@@ -786,7 +796,7 @@ export async function createApp(
       const user = await scoped(req);
       const { seconds, revision, watched = false } = contract.position.parse(req.body);
       if (watched && seconds !== 0) throw new Failure(400, "A watched title has no resume point");
-      const [saved] = await db.query(
+      const [saved] = await db.query<{ revision: number }>(
         `UPDATE media SET seconds=$1,completed=$5,revision=revision+1,progress_updated=statement_timestamp()
         WHERE id=$2 AND owner=$3 AND visible AND revision=$4 AND EXISTS(
           SELECT 1 FROM active_items i JOIN playlists p ON p.id=i.playlist
@@ -795,6 +805,15 @@ export async function createApp(
         [seconds, itemId(req), user.id, revision, watched],
       );
       if (!saved) throw new Failure(409, "Playback changed. Reopen this title to sync.");
+      void reportProgress(
+        db,
+        addresses.open,
+        user.id,
+        itemId(req),
+        seconds,
+        watched,
+        saved.revision,
+      ).catch(() => {});
       return saved;
     },
   );

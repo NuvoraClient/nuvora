@@ -134,8 +134,8 @@ internal fun folderView(design: Design, state: Screen.Folders, model: LibraryMod
                     iconId = R.drawable.ic_library) { actions.manage(root) }
             }
             action(label(R.string.folder_device), view.roots.isEmpty(), callback = choose)
-            action(label(R.string.folder_smb)) { actions.begin(FolderKind.SMB) }
-            action(label(R.string.folder_dav)) { actions.begin(FolderKind.DAV) }
+            if(view.scope.offlineScope())action(label(R.string.folder_smb)) { actions.begin(FolderKind.SMB) }
+            if(view.scope.offlineScope())action(label(R.string.folder_dav)) { actions.begin(FolderKind.DAV) }
             action(label(R.string.refresh)) { actions.open(view) }
         }
     }

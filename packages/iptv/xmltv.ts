@@ -13,7 +13,14 @@ export async function* xmltv(input: AsyncIterable<Uint8Array>) {
   const parser = new SaxesParser();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let current:
-    | { channel: string; start: number; stop: number; title: string; description: string }
+    | {
+        channel: string;
+        start: number;
+        stop: number;
+        title: string;
+        description: string;
+        artwork?: string;
+      }
     | undefined;
   let field = "",
     lines = "",
@@ -24,6 +31,8 @@ export async function* xmltv(input: AsyncIterable<Uint8Array>) {
   });
   parser.on("opentag", (tag) => {
     field = tag.name;
+    if (field === "icon" && current && tag.attributes.src && tag.attributes.src.length <= 2048)
+      current.artwork = tag.attributes.src;
     if (field === "programme") {
       const a = tag.attributes;
       current = {

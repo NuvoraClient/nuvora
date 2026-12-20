@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added one provider download per shared refresh, per-profile group ordering, artwork relay, and opt-in outbound media server progress for profile-only sources.
+
 - Added visual profile settings and synchronized recording limits. Connected layouts follow the profile.
 
 - Added reviewed profile creation and grant mapping during server restore. Preserve matching managed activity after removing a connection.

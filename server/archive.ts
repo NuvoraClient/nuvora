@@ -138,6 +138,7 @@ const tables = {
   lineup: "playlist media kind code category",
   lineup_selection: "playlist kind code",
   group_order: "playlist kind category position",
+  preferred_groups: "playlist kind category position",
   playlist_shows: "playlist ref title code category poster",
   guide_settings: "playlist media channel minutes",
   hidden_channels: "name media",
@@ -276,7 +277,7 @@ export async function collect(q: Query, config: Selection, secret: string): Prom
       (config.sections.includes("providers") || config.sections.includes("library"))
     ) {
       const rows = await q<z.infer<typeof storedConnection> & { secret: string }>(
-        `SELECT c.id,c.identity,c.label,c.kind,c.mode,c.capacity,(c.all_profiles AND $2) AS "allProfiles",c.hours,c.guide_hours AS "guideHours",c.lan,c.expose,c.owner IS NOT NULL AS personal,c.secret,x.enabled
+        `SELECT c.id,c.identity,c.label,c.kind,c.mode,c.capacity,(c.all_profiles AND $2) AS "allProfiles",c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.lan,c.expose,c.owner IS NOT NULL AS personal,c.secret,x.enabled
       FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id`,
         [owner, !config.username],
       );
@@ -419,8 +420,8 @@ export async function restore(
     if (use("providers") || use("library")) {
       for (const row of member.connections ?? []) {
         const [service] = await q<{ id: number; owner: number | null }>(
-          `INSERT INTO connections(identity,label,kind,secret,mode,expose,lan,capacity,owner,hours,guide_hours,all_profiles)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+          `INSERT INTO connections(identity,label,kind,secret,mode,expose,lan,capacity,owner,hours,guide_hours,all_profiles,parts,provider_progress)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
           ON CONFLICT(identity) DO UPDATE SET identity=excluded.identity RETURNING id,owner`,
           [
             row.identity,
@@ -435,6 +436,8 @@ export async function restore(
             row.hours,
             row.guideHours,
             row.allProfiles,
+            row.parts,
+            row.providerProgress,
           ],
         );
         if (!service || service.owner !== (row.personal ? owner : null))

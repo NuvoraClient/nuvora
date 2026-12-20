@@ -203,6 +203,7 @@ internal class Screens(
                         add("Test connection")
                         if(row.optBoolean("enabled") && row.optString("mode")=="direct" &&
                             row.getString("kind") in setOf("plex","jellyfin","emby")) add("Browse directly")
+                        if(member.canImport && row.optBoolean("personal") && managedProviders.any { it.kind==row.optString("kind") && it.indexed })add("Refresh now")
                         if(member.canEdit)add(if(row.optBoolean("enabled"))"Disable" else "Enable")
                         if(member.canImport && row.optBoolean("personal")){add("Replace credentials");add("Remove connection")}
                     }
@@ -215,8 +216,8 @@ internal class Screens(
                         } else if(actions[i]=="Replace credentials")editor.replace(row)
                         else{
                             val busy=AlertDialog.Builder(context).setMessage("Contacting server…").setNegativeButton("Close",null).present()
-                            model.services(row.getInt("id"),if(i==0)"test" else "enabled",org.json.JSONObject().put("enabled",!row.optBoolean("enabled"))){result->
-                                if(busy.isShowing)if(result==null)busy.setMessage("Connection unavailable") else if(i==0)busy.setMessage("Endpoint reachable")else connections(design,member,metadataOnly)
+                            model.services(row.getInt("id"),if(i==0)"test" else if(actions[i]=="Refresh now")"refresh" else "enabled",org.json.JSONObject().put("enabled",!row.optBoolean("enabled"))){result->
+                                if(busy.isShowing)if(result==null)busy.setMessage("Connection unavailable") else if(i==0)busy.setMessage("Endpoint reachable")else {busy.dismiss();connections(design,member,metadataOnly)}
                             }
                         }
                     }.present()
@@ -347,6 +348,12 @@ internal class Screens(
             { providerLogin() }, { portalLogin() }, { model.editPlaylistOrder() },
             { importPlaylist(state.member,state.origin) }) { row ->
             val options = buildList {
+                if(row.connection!=null){
+                    if(state.member.canEdit)add(R.string.manage_sections)
+                    if(row.enabled)add(R.string.browse_titles)
+                    add(R.string.playlists)
+                    return@buildList
+                }
                 if (row.linked) add(R.string.refresh)
                 if (!row.quick) add(R.string.manage_sections)
                 if (row.linked) add(R.string.edit_parts)
@@ -368,6 +375,7 @@ internal class Screens(
             AlertDialog.Builder(context).setTitle(row.name)
                 .setItems(options.map(::string).toTypedArray()) { _, position ->
                     when (options[position]) {
+                        R.string.playlists -> connections(design,state.member)
                         R.string.manage_sections -> groupEditor(design,row,model) { present() }
                         R.string.edit_parts -> {
                             val parts=ContentPicker(design,if(row.portal) 1 else row.parts)

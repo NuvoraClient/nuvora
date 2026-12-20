@@ -199,9 +199,21 @@ test("profiles separate authentication, shared libraries, permissions and admini
     { skip: !local },
     async (t) => {
       if (!local) return;
+      let lists = 0,
+        guides = 0;
+      let reports = 0;
       const leases: string[] = [];
       const server = createServer((req, res) => {
         if (portalFixture(req, res, true)) return;
+        if (req.url === "/Sessions/Playing/Progress" && req.method === "POST") {
+          reports++;
+          return res.writeHead(204).end();
+        }
+        if (req.url === "/poster")
+          return res.writeHead(200, { "Content-Type": "image/png" }).end("private image");
+        if (req.url === "/list") lists++;
+        if (req.url === "/guide") guides++;
+        if (req.url === "/index") return res.writeHead(302, { Location: "/list" }).end();
         if (
           req.method === "POST" &&
           ["/Users/AuthenticateByName", "/emby/Users/AuthenticateByName"].includes(req.url ?? "")
@@ -297,7 +309,15 @@ test("profiles separate authentication, shared libraries, permissions and admini
           res.end("media");
         else if (req.url === "/list")
           res.end(
-            '#EXTINF:-1 tvg-id="abc",Fixture\nhttp://' + req.headers.host + "/private.m3u8\n",
+            '#EXTINF:-1 tvg-id="abc" tvg-logo="http://' +
+              req.headers.host +
+              '/poster" group-title="Zulu",Fixture\nhttp://' +
+              req.headers.host +
+              '/private.m3u8\n#EXTINF:-1 group-title="Alpha",Other\nhttp://' +
+              req.headers.host +
+              "/other.ts\n#EXTINF:300,Skipped\nhttp://" +
+              req.headers.host +
+              "/movie/film.mp4\n",
           );
         else if (req.url === "/guide")
           res.end(
@@ -386,6 +406,19 @@ test("profiles separate authentication, shared libraries, permissions and admini
           }
         },
       );
+      await call(
+        admin,
+        "admin/connections",
+        {
+          label: "No shared reporting",
+          kind: "jellyfin",
+          lan: true,
+          profiles: [id],
+          providerProgress: true,
+          endpoint: { url: root, key: secret, username: "viewer" },
+        },
+        400,
+      );
       const jelly = await call(admin, "admin/connections", {
         label: "Family media",
         kind: "jellyfin",
@@ -397,6 +430,14 @@ test("profiles separate authentication, shared libraries, permissions and admini
       await call(admin, "admin/connections/" + jelly.id + "/refresh", {});
       const episode = (await call(alice.cookie, "library?kind=episode")).items[0];
       assert.ok(episode.title.includes("Pilot"));
+      await call(
+        alice.cookie,
+        "media/" + episode.id + "/progress",
+        { seconds: 2, revision: episode.revision },
+        200,
+        "PUT",
+      );
+      assert.equal(reports, 0);
       const playback = await call(alice.cookie, "media/" + episode.id + "/playback", {}, 201);
       assert.ok(!JSON.stringify(playback).includes(secret));
       const resource = new URL(playback.url).pathname;
@@ -529,17 +570,53 @@ test("profiles separate authentication, shared libraries, permissions and admini
           assert.deepEqual(await read(alice.cookie), []);
         },
       );
+      lists = 0;
+      guides = 0;
       const service = await call(admin, "admin/connections", {
         label: "Sport",
         kind: "m3u",
         profiles: [id, (await call(admin, "me")).id],
         lan: true,
         capacity: 1,
-        endpoint: { url: root + "/list", guide: root + "/guide" },
+        parts: 1,
+        endpoint: { url: root + "/index", guide: root + "/guide" },
       });
       await call(admin, "admin/connections/" + service.id + "/refresh", {});
+      assert.equal(lists, 1);
+      assert.equal(guides, 1);
+      const [managed] = (await call(alice.cookie, "profile-playlists")).filter(
+        (p: { connection: number }) => p.connection === service.id,
+      );
+      assert.equal(managed.entries, 2);
+      const path = "playlists/" + managed.id;
+      const groups = () => call(alice.cookie, path + "/groups?kind=live");
+      assert.equal((await groups()).items[0].name, "Zulu");
+      const move = await call(
+        alice.cookie,
+        path + "/group-order",
+        { revision: managed.revision, kind: "live", direction: "earlier", category: "Alpha" },
+        200,
+        "PUT",
+      );
+      assert.equal((await groups()).items[0].name, "Alpha");
+      await call(
+        alice.cookie,
+        path + "/groups",
+        { kind: "live", revision: move.revision, code: "n:Alpha", enabled: false },
+        200,
+        "PUT",
+      );
+      await call(admin, "admin/connections/" + service.id + "/refresh", {});
+      assert.equal((await groups()).items[0].enabled, false);
+      assert.equal((await call(admin, "library?kind=live")).items.length, 2);
       const channel = async (cookie: string) =>
-        (await call(cookie, "library?kind=live")).items[0].id;
+        (await call(cookie, "library?kind=live")).items.find(
+          (x: { title: string }) => x.title === "Fixture",
+        ).id;
+      const item = await channel(alice.cookie);
+      const artwork = (await call(alice.cookie, "media-artwork", { ids: [item] })).items[0].url;
+      assert.ok(!artwork.includes("/poster"));
+      assert.equal((await app.inject({ url: new URL(artwork).pathname })).body, "private image");
       const play = await call(
         alice.cookie,
         "media/" + (await channel(alice.cookie)) + "/playback",

@@ -78,6 +78,7 @@ export async function publishGuide(
   stream: AsyncIterable<Buffer>,
   seal: (value: string) => string,
   keepUnmatched = false,
+  managed?: { owner: number; id: number; revision: number }[],
 ) {
   const params = [id, owner, revision];
   const condition = "id=$1 AND owner=$2 AND revision=$3";
@@ -108,25 +109,33 @@ export async function publishGuide(
           url.port !== "0" &&
           !row.artwork.includes("#") &&
           url.href.length <= 2048;
-        row.artwork = valid
-          ? seal(artworkTag(owner, id, row.start, row.channel) + url.href)
-          : undefined;
+        row.artwork = managed
+          ? url
+            ? seal("managed-art:" + url.href)
+            : undefined
+          : valid
+            ? seal(artworkTag(owner, id, row.start, row.channel) + url.href)
+            : undefined;
       }
       batch.push(row);
       if (batch.length === 500) await flush();
     }
     await flush();
     return await db.transaction(async (q) => {
-      await lockLibrary(q, owner);
-      const [updated] = await q(
-        `UPDATE playlists SET revision=revision+1 WHERE ${condition} RETURNING id`,
-        params,
-      );
-      if (!updated) throw stale();
+      let matched = 0;
+      for (const { owner: profile, id: list, revision: expected } of managed ?? [
+        { owner, id, revision },
+      ]) {
+        await lockLibrary(q, profile);
+        const [updated] = await q(
+          `UPDATE playlists SET revision=revision+1 WHERE ${condition} RETURNING id`,
+          [list, profile, expected],
+        );
+        if (!updated) throw stale();
 
-      await q("DELETE FROM programmes WHERE playlist=$1", [id]);
-      const [saved] = await q<{ processed: number }>(
-        `WITH inserted AS (
+        await q("DELETE FROM programmes WHERE playlist=$1", [list]);
+        const [saved] = await q<{ processed: number }>(
+          `WITH inserted AS (
         INSERT INTO programmes(playlist,channel,starts,ends,title,description,artwork)
         SELECT $1,s.channel,s.starts,s.ends,s.title,s.description,s.artwork FROM guide_stage s
         WHERE s.upload=$2 AND ($3::boolean OR EXISTS(SELECT 1 FROM playlist_items i
@@ -134,10 +143,12 @@ export async function publishGuide(
           OR EXISTS(SELECT 1 FROM guide_settings x WHERE x.playlist=$1 AND x.channel=s.channel))
         RETURNING 1)
         SELECT count(*)::int AS processed FROM inserted`,
-        [id, upload, keepUnmatched],
-      );
-      if (!saved?.processed) throw new Failure(422, "No matching guide entries");
-      return { processed: saved.processed, skipped: total - saved.processed };
+          [list, upload, keepUnmatched],
+        );
+        if (!saved?.processed) throw new Failure(422, "No matching guide entries");
+        matched += saved.processed;
+      }
+      return { processed: matched, skipped: total * (managed?.length ?? 1) - matched };
     });
   } finally {
     await db.query("DELETE FROM guide_stage WHERE upload=$1", [upload]);
@@ -258,6 +269,7 @@ export async function programmeArtwork(
   owner: number,
   { media, playlist, start }: z.infer<typeof contract.guideArtwork>,
   open: (value: string) => string,
+  art?: (playlist: number, value: string) => string | null,
 ) {
   const [row] = await db.query<{
     playlist: number;
@@ -277,6 +289,8 @@ export async function programmeArtwork(
   if (!row) throw new Failure(404, "Programme artwork unavailable");
   const tag = artworkTag(owner, row.playlist, Number(row.starts), row.channel);
   const link = open(row.artwork);
+  const managed = link.startsWith("managed-art:") ? art?.(row.playlist, link) : null;
+  if (managed) return { title: row.title, stop: Number(row.stop), url: managed };
   if (!link.startsWith(tag)) throw new Failure(404, "Programme artwork unavailable");
   return { title: row.title, stop: Number(row.stop), url: link.slice(tag.length) };
 }
@@ -360,8 +374,9 @@ export async function guideGroups(
   const rows = await db.query<{ name: string }>(
     `WITH visible AS (
        SELECT i.category AS name,coalesce(p.display_position,0) AS priority,p.id,
-          min(coalesce(o.position,i.media)) AS position,min(i.media) AS first_id
+          min(coalesce(pref.position::bigint-10000000000,o.position,i.media)) AS position,min(i.media) AS first_id
        FROM playlists p JOIN active_items i ON i.playlist=p.id JOIN media m ON m.id=i.media
+       LEFT JOIN preferred_groups pref ON pref.playlist=p.id AND pref.kind=i.kind AND pref.category=i.category
        LEFT JOIN group_order o ON o.playlist=p.id AND o.kind=i.kind AND o.category=i.category
        WHERE p.owner=$1 AND m.owner=$1 AND p.enabled AND m.visible AND i.kind='live'
          AND (CASE WHEN $2::integer IS NULL THEN m.kind=i.kind AND m.category=i.category ELSE p.id=$2 END)

@@ -94,6 +94,7 @@ function entry(
   series?: string | null,
   season?: number,
   episode?: number,
+  rating?: string | null,
 ) {
   const tags =
     series &&
@@ -107,6 +108,7 @@ function entry(
     "#EXTINF:" +
       Math.max(1, Math.floor(seconds)) +
       tags +
+      (rating && /^\d+$/.test(rating) ? ' tvg-id="' + rating + '"' : "") +
       ' group-title="' +
       clean(group) +
       '",' +
@@ -207,6 +209,7 @@ export async function* libraryFeed(provider: Provider) {
           video.getAttribute("grandparentRatingKey"),
           Number(video.getAttribute("parentIndex")),
           Number(video.getAttribute("index")),
+          video.getAttribute("ratingKey"),
         );
       }
     }

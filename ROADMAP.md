@@ -4,6 +4,8 @@
 
 Validate profile layouts and recording limits with two different physical devices.
 
+Exercise shared refresh at provider scale and review profile-only progress with a real media server.
+
 Verify independent user and profile deletion, active session revocation and assignment to new profiles after migration 37. Test per-profile visibility, encrypted restore, Offline profile cleanup and backup removal on phone, tablet and TV.
 
 Check the Dashboard at desktop and phone widths. Verify per-profile recording grants after migration 36, settings-template deletion, backup scheduling and restore preview, and audit filters. Verify user search and device support, profile access and settings, provider-specific connection forms, assignment removal warnings and access to server tools. Include Stalker Portal registration, guide matching, fresh links, capacity, revocation and credential backup. Check a provider-authorized server registration separately from Android imports.

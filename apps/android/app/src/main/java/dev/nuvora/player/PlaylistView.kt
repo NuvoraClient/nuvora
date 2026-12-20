@@ -87,7 +87,7 @@ internal fun playlistView(
         stack(row().apply {
             addView(button(context.getString(R.string.back), click = back))
             flex(text(context.getString(R.string.playlists), 23, true), gap = 14)
-            if (rows.size > 1) addView(button(if (wide) context.getString(R.string.reorder) else "", click = reorder).apply {
+            if (state.member.canImport && rows.size > 1) addView(button(if (wide) context.getString(R.string.reorder) else "", click = reorder).apply {
                 contentDescription = context.getString(R.string.reorder_playlists)
                 setCompoundDrawablesRelative(icon(R.drawable.ic_order, accent, 24), null, null, null)
                 compoundDrawablePadding = if (wide) dp(8) else 0
@@ -99,18 +99,21 @@ internal fun playlistView(
             ellipsize = android.text.TextUtils.TruncateAt.END
         }, 2)
         val remote = button(context.getString(R.string.add_url), true) { add(true) }
+        if(state.member.canImport){
         stack(row().apply {
-            flex(remote)
+            if(state.origin==null)flex(remote)
             flex(button(context.getString(R.string.import_m3u), click=quick), gap=8)
             flex(button(context.getString(R.string.add_file)) { add(false) }, gap = 10)
         })
         stack(text("Import M3U merges into Imported files. Add file creates a separate named playlist.", 13)
             .apply { setTextColor(secondary) }, 5)
-        stack(row().apply {
+        if(state.origin==null)stack(row().apply {
             flex(button(context.getString(R.string.xtream), click = xtream))
             flex(button(context.getString(R.string.portal), click = portal), gap = 10)
         }, 8)
 
+        }
+        if(state.origin!=null)stack(text("Manage providers and refresh schedules in Settings → Sources → Server connections.",14))
         val message = state.notice?.let(context::getString) ?: state.result?.let {
             context.getString(if (state.guide) R.string.guide_summary else R.string.summary, it.processed, it.skipped)
         }
@@ -121,7 +124,7 @@ internal fun playlistView(
             gravity = Gravity.CENTER
         }) else flex(list, gap = 16)
         if (tv || state.focusId != null) post {
-            val control = if (rows.isEmpty()) remote else list
+            val control = if (rows.isEmpty() && state.origin==null) remote else list
             if (tv && control.isInTouchMode) control.requestFocusFromTouch() else control.requestFocus()
             if (rows.isNotEmpty()) list.setSelection(rows.indexOfFirst { it.id == state.focusId }.coerceAtLeast(0))
         }

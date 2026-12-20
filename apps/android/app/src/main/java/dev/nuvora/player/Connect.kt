@@ -424,6 +424,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         val path=if(id==null)"connections" else "connections/$id"
         when(operation) {
             "remove" -> call("$path?revision="+requireNotNull(body).getInt("revision"),"DELETE")
+            "refresh" -> call("$path/refresh","POST")
             "test" -> call("$path/test","POST")
             "enabled" -> call("$path/enabled","PUT",body)
             "save" -> call(path,if(id==null)"POST" else "PUT",body)
@@ -572,6 +573,9 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         })
     }
 
+    fun moveGroup(id:Int,revision:Int,kind:String,category:String,direction:String) {
+        call("playlists/$id/group-order","PUT",JSONObject().put("revision",revision).put("kind",kind).put("category",category).put("direction",direction))
+    }
     override fun chooseGroup(id: Int, revision: Int, kind: String, code: String?, enabled: Boolean): Int =
         call("playlists/$id/groups","PUT",JSONObject().put("revision",revision).put("kind",kind)
             .put("code",code).put("enabled",enabled)).getInt("revision")
@@ -584,7 +588,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     }
 
     override fun playlists(): List<Playlist> {
-        val rows = JSONArray(exchange("playlists").body)
+        val rows = JSONArray(exchange(if(profile?.optBoolean("canImport")==false)"profile-playlists" else "playlists").body)
         return List(rows.length()) { index ->
             val item = rows.getJSONObject(index)
             Playlist(item.getInt("id"), item.getString("name"), item.getBoolean("enabled"),

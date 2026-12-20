@@ -666,7 +666,7 @@ class ScreensTest {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
             val screens = Screens(activity, LibraryModel(activity.application)) {}
-            val lists = Screen.Playlists(member, "https://server.invalid", emptyList())
+            val lists = Screen.Playlists(member, null, emptyList())
             fun idle() = shadowOf(Looper.getMainLooper()).idle()
             val root = screens.playlists(lists, Design(activity)) as ViewGroup
             activity.setContentView(root)
@@ -701,7 +701,7 @@ class ScreensTest {
             idle()
             val confirmation = ShadowAlertDialog.getLatestAlertDialog().window!!.decorView as ViewGroup
             val text = confirmation.descendants.filterIsInstance<TextView>().joinToString(" ") { it.text }
-            assertTrue(text.contains("https://server.invalid") && text.contains("only be played here"))
+            assertTrue(text.contains("encrypted credentials stay on this device"))
             assertFalse(text.contains("password"))
             screens.dismissDialog()
         }
@@ -718,7 +718,7 @@ class ScreensTest {
             val activity = controller.get()
             val model = LibraryModel(activity.application)
             val screens = Screens(activity, model) {}
-            val lists = Screen.Playlists(member, "https://server.invalid", emptyList())
+            val lists = Screen.Playlists(member, null, emptyList())
             fun idle() = shadowOf(Looper.getMainLooper()).idle()
             val root = screens.playlists(lists, Design(activity)) as ViewGroup
             activity.setContentView(root)
@@ -750,7 +750,7 @@ class ScreensTest {
             val confirm = ShadowAlertDialog.getLatestAlertDialog().window!!.decorView as ViewGroup
             val text = confirm.descendants.filterIsInstance<TextView>().joinToString(" ") { it.text }
             assertTrue(text.contains("On the coast Season 2"))
-            assertTrue(text.contains("https://server.invalid") && text.contains("password"))
+            assertTrue(text.contains("encrypted credentials stay on this device") && !text.contains("password"))
             screens.dismissDialog()
         }
     }
@@ -2144,7 +2144,9 @@ class ScreensTest {
             val screens = Screens(activity, model) { pending = it }
             val rows = listOf(Playlist(7, "World News", true, 2, "private-handle", 138, true),
                 Playlist(9, "Local sports", false, 1, "other", 12))
-            val screen = Screen.Playlists(member, "https://server.invalid", rows, 9)
+            val connected=screens.playlists(Screen.Playlists(member,"https://server.invalid",rows,9),Design(activity)) as ViewGroup
+            assertFalse(connected.descendants.filterIsInstance<TextView>().any { it.text in setOf("Add M3U URL","Xtream","Stalker Portal") })
+            val screen = Screen.Playlists(member, null, rows, 9)
             val root = screens.playlists(screen, Design(activity)) as ViewGroup
             activity.setContentView(root)
             fun idle() = shadowOf(Looper.getMainLooper()).idle()

@@ -11,7 +11,9 @@ import {
   isMetadata,
   proxyOnly,
 } from "../core/connections.ts";
+import type { Source } from "../core/media.ts";
 import type { Database, Query } from "../packages/database/index.ts";
+import { parsePlaylist } from "../packages/iptv/m3u.ts";
 import { xmltv } from "../packages/iptv/xmltv.ts";
 import { cloud } from "../packages/providers/cloud.ts";
 import { feed, feedUrl, libraryFeed, testFeed } from "../packages/providers/feeds.ts";
@@ -38,7 +40,7 @@ const idOf = (params: unknown) => {
 };
 type Vault = ReturnType<typeof vault>;
 type Stored = Omit<Connection, "endpoint"> & { secret: string };
-const fields = `c.id,c.label,c.kind,c.mode,c.all_profiles AS "allProfiles",c.capacity,c.revision,c.owner,c.lan,c.expose,c.hours,c.guide_hours AS "guideHours",c.refreshed,c.guided,c.last_error AS "lastError"`;
+const fields = `c.id,c.label,c.kind,c.mode,c.all_profiles AS "allProfiles",c.capacity,c.revision,c.owner,c.lan,c.expose,c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.refreshed,c.guided,c.last_error AS "lastError"`;
 const list = `SELECT ${fields},ARRAY(SELECT profile FROM profile_connections WHERE connection=c.id ORDER BY profile) AS profiles`;
 const unavailable = () => new Failure(404, "Connection unavailable");
 
@@ -63,68 +65,102 @@ export async function refreshConnection(
 ) {
   const [claim] = await db.query<{ revision: number; playlist: boolean; guide: boolean }>(
     `UPDATE connections SET lease=now()+interval '30 minutes',last_error=null
- WHERE id=$1 AND (lease IS NULL OR lease<now() OR ($2 AND last_error IS NOT NULL)) RETURNING revision,
+ WHERE id=$1 AND mode<>'direct' AND kind<>'addon' AND (lease IS NULL OR lease<now() OR ($2 AND last_error IS NOT NULL)) RETURNING revision,
  (hours>0 AND (refreshed IS NULL OR refreshed+hours*interval '1 hour'<=now())) AS playlist,
  (guide_hours>0 AND (guided IS NULL OR guided+guide_hours*interval '1 hour'<=now())) AS guide`,
     [id, force],
   );
-  if (!claim) throw new Failure(409, "Refresh already running");
+  if (!claim) throw new Failure(409, "This connection is busy or uses device browsing");
+  const uploads: string[] = [];
   try {
     const service = await load(db.query, id, box.open);
     const url = feedUrl(service, true);
     if (!service.profiles.length) throw new Failure(409, "Assign a profile first");
-    let channels: Buffer[] | undefined;
-    let files: import("../core/media.ts").Source[] | undefined;
-    for (const owner of service.profiles) {
-      const row = async () =>
-        (
-          await db.query<{ id: number; revision: number }>(
-            "SELECT id,revision FROM playlists WHERE owner=$1 AND connection=$2",
-            [owner, id],
-          )
-        )[0];
-      let previous = await row();
-      const initial = !previous;
-      if (force || claim.playlist || initial) {
+    const rows = await db.query<{ owner: number; id: number | null; revision: number | null }>(
+      `SELECT x.profile AS owner,p.id,p.revision FROM profile_connections x LEFT JOIN playlists p ON x.connection=p.connection AND p.owner=x.profile WHERE x.connection=$1 ORDER BY x.profile`,
+      [id],
+    );
+    const needs = rows.filter((p) => force || claim.playlist || !p.id);
+    if (needs.length) {
+      for (const row of needs) {
         const upload = token();
-        await db.query("INSERT INTO playlist_uploads(owner,token) VALUES($1,$2)", [owner, upload]);
-        try {
-          if (service.kind === "stalker" && !channels) {
-            const session = await portalSession(service, AbortSignal.timeout(60000));
-            channels = await session.playlist(service.identity);
-          }
-          if (cloudFiles(service.kind) && !files)
-            files = await cloud(service, request, AbortSignal.timeout(600000)).list();
-          await ingest(
-            db,
-            owner,
-            files ? { files } : channels ? Readable.from(channels) : libraryFeed(service),
-            box.seal,
-            upload,
-            !!channels,
-            15,
-            id,
-          );
-          await change(
-            db,
-            owner,
-            previous?.id,
-            previous ? { revision: previous.revision, upload } : { name: service.label, upload },
-            id,
-          );
-          previous = await row();
-        } finally {
-          await db.query("DELETE FROM playlist_uploads WHERE token=$1", [upload]);
-        }
+        await db.query("INSERT INTO playlist_uploads(owner,token) VALUES($1,$2)", [
+          row.owner,
+          upload,
+        ]);
+        uploads.push(upload);
       }
-      if (previous && url && (force || claim.guide || initial))
+      // Parse the provider feed once. Each profile still gets its own encrypted
+      // stage, fingerprints, selections and activity. Memory is bounded by a batch.
+      const source = async function* () {
+        if (cloudFiles(service.kind)) {
+          yield* await cloud(service, request, AbortSignal.timeout(600000)).list();
+        } else {
+          const portal = service.kind === "stalker";
+          const feed = portal
+            ? (await portalSession(service, AbortSignal.timeout(60000))).playlist(service.identity)
+            : libraryFeed(service);
+          yield* parsePlaylist(Readable.from(await feed), { skipped: 0 }, portal, true);
+        }
+      };
+      const files: Source[] = [];
+      let count = 0;
+      async function flush() {
+        if (!files.length) return;
+        for (const [index, target] of needs.entries()) {
+          const result = await ingest(
+            db,
+            target.owner,
+            { files },
+            box.seal,
+            uploads[index],
+            false,
+            service.parts,
+            id,
+            service.kind,
+          );
+          if (!index) count += result.processed;
+        }
+        files.length = 0;
+      }
+      for await (const item of source()) {
+        files.push(item);
+        if (files.length === 500) await flush();
+      }
+      await flush();
+      if (!count && !cloudFiles(service.kind))
+        throw new Failure(422, "No titles found for the selected content types");
+      for (const [index, row] of needs.entries()) {
+        const upload = uploads[index] as string,
+          parts = service.parts;
+        await change(
+          db,
+          row.owner,
+          row.id ?? undefined,
+          row.revision
+            ? { revision: row.revision, upload, parts }
+            : { name: service.label, upload, parts },
+          id,
+        );
+      }
+    }
+    const guides = rows.filter((p) => force || claim.guide || !p.id).map((p) => p.owner);
+    if (url && service.parts & 1 && guides.length) {
+      const lists = await db.query<{ owner: number; id: number; revision: number }>(
+        "SELECT owner,id,revision FROM playlists WHERE connection=$1 AND owner=ANY($2::int[]) ORDER BY owner",
+        [id, guides],
+      );
+      const first = lists[0];
+      if (first)
         await publishGuide(
           db,
-          owner,
-          previous.id,
-          previous.revision,
+          first.owner,
+          first.id,
+          first.revision,
           xmltv(feed(service, url)),
           box.seal,
+          false,
+          lists,
         );
     }
     await db.query(
@@ -140,6 +176,9 @@ export async function refreshConnection(
     );
     if (error instanceof Failure) throw error;
     throw new Failure(502, "Refresh failed. Check credentials, endpoint and network access.");
+  } finally {
+    if (uploads.length)
+      await db.query("DELETE FROM playlist_uploads WHERE token=ANY($1::text[])", [uploads]);
   }
 }
 export function registerConnections(
@@ -158,7 +197,7 @@ export function registerConnections(
     const user = await scoped(req);
     return {
       items: await db.query(
-        'SELECT c.id,c.label,c.kind,c.mode,c.all_profiles AS "allProfiles",c.revision,c.owner IS NOT NULL AS personal,c.hours,c.guide_hours AS "guideHours",c.capacity,x.enabled,c.last_error AS error FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id',
+        'SELECT c.id,c.label,c.kind,c.mode,c.all_profiles AS "allProfiles",c.revision,c.owner IS NOT NULL AS personal,c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.refreshed,c.guided,c.capacity,x.enabled,c.last_error AS error FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id',
         [user.id],
       ),
     };
@@ -257,6 +296,11 @@ export function registerConnections(
             const owner = old?.owner ?? (admin ? null : user.id);
             if (v.allProfiles && owner !== null)
               throw new Failure(400, "Profile-only connections cannot be shared");
+            if (
+              v.providerProgress &&
+              (owner === null || !["jellyfin", "emby", "plex"].includes(v.kind))
+            )
+              throw new Failure(400, "Progress sharing requires a profile-only media server");
             const selected = owner !== null ? [owner] : Array.from(new Set(v.profiles));
             const profiles = (
               await q<{ id: number }>(
@@ -278,16 +322,23 @@ export function registerConnections(
               isIndexed(v.kind) ? v.hours : 0,
               data.guide || v.kind === "xtream" ? v.guideHours : 0,
               v.allProfiles,
+              ["xtream", "m3u"].includes(v.kind) ? v.parts : 15,
+              v.providerProgress,
             ];
             const [saved] = await q<{ id: number; revision: number }>(
               id
-                ? "UPDATE connections SET label=$1,kind=$2,secret=$3,mode=$4,expose=$5,lan=$6,capacity=$7,owner=$8,hours=$9,guide_hours=$10,all_profiles=$11,revision=revision+1,refreshed=null,guided=null,lease=null,last_error=null WHERE id=$12 RETURNING id,revision"
-                : "INSERT INTO connections(label,kind,secret,mode,expose,lan,capacity,owner,hours,guide_hours,all_profiles) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,revision",
+                ? "UPDATE connections SET label=$1,kind=$2,secret=$3,mode=$4,expose=$5,lan=$6,capacity=$7,owner=$8,hours=$9,guide_hours=$10,all_profiles=$11,parts=$12,provider_progress=$13,revision=revision+1,refreshed=null,guided=null,lease=null,last_error=null WHERE id=$14 RETURNING id,revision"
+                : "INSERT INTO connections(label,kind,secret,mode,expose,lan,capacity,owner,hours,guide_hours,all_profiles,parts,provider_progress) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id,revision",
               id ? [...args, id] : args,
             );
             if (!saved) throw unavailable();
             await q("DELETE FROM playbacks WHERE connection=$1", [saved.id]);
-            await detach(q, saved.id, profiles);
+            await detach(
+              q,
+              saved.id,
+              v.mode === "direct" || (old && old.parts !== args[11]) ? [] : profiles,
+            );
+            await q("UPDATE playlists SET name=$2 WHERE connection=$1", [saved.id, v.label]);
             await q(
               "DELETE FROM profile_connections WHERE connection=$1 AND NOT(profile=ANY($2::int[]))",
               [saved.id, profiles],
@@ -376,6 +427,16 @@ export function registerConnections(
       return service.endpoint;
     },
   );
+  app.post("/api/connections/:id/refresh", async (req) => {
+    const user = await scoped(req),
+      id = idOf(req.params);
+    if (
+      !user.canImport ||
+      !(await db.query("SELECT 1 FROM connections WHERE id=$1 AND owner=$2", [id, user.id])).length
+    )
+      throw unavailable();
+    return refreshConnection(db, box, id, true, request);
+  });
   app.post("/api/admin/connections/:id/refresh", async (req) => {
     await auth(req, true);
     return refreshConnection(db, box, idOf(req.params), true, request);
@@ -403,7 +464,7 @@ export function registerConnections(
   async function schedule() {
     const rows = await db.query<{
       id: number;
-    }>(`SELECT id FROM connections WHERE kind IN ('m3u','xtream','stalker','jellyfin','emby','plex','webdav','debrid','alldebrid','premiumize','torbox')
+    }>(`SELECT id FROM connections WHERE mode<>'direct' AND kind IN ('m3u','xtream','stalker','jellyfin','emby','plex','webdav','debrid','alldebrid','premiumize','torbox')
  AND EXISTS(SELECT 1 FROM profile_connections WHERE connection=connections.id)
  AND (lease IS NULL OR lease<now()) AND ((hours>0 AND (refreshed IS NULL OR refreshed+hours*interval '1 hour'<=now()))
  OR (guide_hours>0 AND (guided IS NULL OR guided+guide_hours*interval '1 hour'<=now()))

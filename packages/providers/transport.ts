@@ -87,6 +87,7 @@ export const providerJson: ProviderJson = async (provider, path, options = {}) =
   );
   return JSON.parse((await bounded(input, 8 * 1024 * 1024)).toString());
 };
+export const finalAddress = new WeakMap<IncomingMessage, string>();
 export async function upstream(
   provider: Provider,
   value: string,
@@ -95,6 +96,8 @@ export async function upstream(
   method: "GET" | "PROPFIND" | "POST" = "GET",
   portal?: { mac: string; token?: string },
   api?: ApiOptions,
+  redirects = 0,
+  anonymous = false,
 ): Promise<IncomingMessage> {
   const { url, local } = providerAddress(value, provider);
   const host = url.hostname.replace(/^\[|\]$/g, "");
@@ -104,7 +107,7 @@ export async function upstream(
     throw Error("Address unavailable");
   if (url.protocol === "http:" && addresses.some((a) => permittedAddress(a.address, false)))
     throw Error("Public HTTP is disabled");
-  const headers = authorization(url, provider);
+  const headers: Record<string, string> = anonymous ? {} : authorization(url, provider);
   // A portal login is never attached to a guide or media request, even on the same host.
   if (portal) {
     const target = new URL(provider.endpoint.url);
@@ -146,9 +149,37 @@ export async function upstream(
       },
       (res) => {
         if (
-          !(method === "PROPFIND" ? [207] : method === "POST" ? [200, 201] : [200, 206]).includes(
-            res.statusCode ?? 0,
-          )
+          method === "GET" &&
+          !portal &&
+          !api &&
+          redirects < 3 &&
+          [301, 302, 303, 307, 308].includes(res.statusCode ?? 0) &&
+          res.headers.location
+        ) {
+          res.destroy();
+          const target = URL.parse(res.headers.location, url);
+          if (!target || (target.protocol !== "https:" && target.origin !== url.origin))
+            return reject(Error("Unsafe provider redirect"));
+          resolve(
+            upstream(
+              provider,
+              target.href,
+              range,
+              signal,
+              method,
+              undefined,
+              undefined,
+              redirects + 1,
+              anonymous || target.origin !== url.origin,
+            ),
+          );
+          return;
+        }
+        finalAddress.set(res, url.href);
+        if (
+          !(
+            method === "PROPFIND" ? [207] : method === "POST" ? [200, 201, 204] : [200, 206]
+          ).includes(res.statusCode ?? 0)
         ) {
           res.destroy();
           reject(Error("Provider rejected request"));

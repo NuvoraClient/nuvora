@@ -80,6 +80,7 @@ export async function* parsePlaylist(
   chunks: AsyncIterable<Uint8Array>,
   stats = { skipped: 0 },
   portal = false,
+  managed = false,
 ): AsyncGenerator<Source> {
   let pending: ReturnType<typeof metadata>;
   let group = "";
@@ -108,7 +109,11 @@ export async function* parsePlaylist(
     const link = info?.attributes.get("tvg-logo");
     const logo = link ? directAddress(link) : undefined;
     const artwork =
-      logo?.protocol === "https:" && !logo.hash && logo.port !== "0" ? { logo: logo.href } : {};
+      (logo?.protocol === "https:" || (managed && logo?.protocol === "http:")) &&
+      !logo.hash &&
+      logo.port !== "0"
+        ? { logo: logo.href }
+        : {};
     const key = info?.attributes.get("nuvora-category");
     const position = info?.attributes.get("nuvora-order");
     const identity = {

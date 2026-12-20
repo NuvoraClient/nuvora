@@ -33,11 +33,11 @@ Android Settings has a searchable category grid. Appearance, Home and navigation
 
 Choose individual profiles or **All current and future profiles**. The second option automatically includes each new profile, including one created alongside a login. Access still requires a profile grant. A visibility change in one profile leaves the others alone. Use **Refresh now** to populate an indexed connection when automatic refresh is off. After the first successful import, the server checks every minute for profiles missing an index. Switching back to selected profiles stops automatic assignment. Review the selection before saving because unassigning a profile removes its indexed titles.
 
-For **Streaming addon**, enter the full configured manifest URL. Treat it as a credential. Personal installations stay in Android Settings.
+For **Streaming addon**, enter the full configured manifest URL. Treat it as a credential. Offline installations stay on the device.
 
 Choose **Dashboard → Connections → Add connection**. Choose the provider first. The form shows its address format and login fields. Name the connection without putting credentials in the name. Assign profiles. Open **Routing and network** or **Network** for LAN access and supported routes. A member with source permission can add, replace or remove a profile-only connection in **Settings → Sources → Server connections**. They cannot change shared credentials, enable LAN access or approve direct exposure. Members with settings access can hide the service for their profile.
 
-On connected Android devices, **Settings → Sources → Server connections → Add profile connection** groups services by purpose. Choose **Settings → Metadata → Server metadata** for just the metadata providers. Android uses Full proxy for new profile connections. For private addresses, ask the administrator to configure LAN access from the Dashboard. Entries marked **On this device** use the separate Android integration. Offline mode has only device integrations.
+On connected Android devices, **Settings → Sources → Server connections → Add profile connection** groups services by purpose. Choose **Settings → Metadata → Server metadata** for just the metadata providers. Android uses Full proxy for new profile connections. For private addresses, ask the administrator to configure LAN access from the Dashboard. Connected setup for network providers is under Server connections. Device folders and Android file permissions stay local. Offline mode has its own device integrations.
 
 Provider credentials are encrypted with the server media key. Only the administrator has an explicit reveal action. It requires the administrator password, records an audit event and clears the displayed value after 30 seconds. To change assignments and routing, open a connection and select **Edit connection**. Select **Replace address and credentials** only when replacing all saved credential fields. Removing an assignment removes access and the indexed titles. Newly indexed sources keep activity separately on removal. An unambiguous match can recover progress and favorites.
 
@@ -51,7 +51,7 @@ Media servers and configured addons offer all three modes. For M3U, Xtream and d
 
 | Provider | Configuration and current coverage |
 | --- | --- |
-| M3U and Xtream | Set an absolute playlist URL or the Xtream base URL with username and password. The server uses get.php and xmltv.php for Xtream. Supply a separate XMLTV URL when needed. Use final addresses without redirects. |
+| M3U and Xtream | Set an absolute playlist URL or the Xtream base URL with username and password. The server uses get.php and xmltv.php for Xtream. Supply a separate XMLTV URL when needed. Use final addresses where possible. Media and playlist GET requests can follow up to three validated redirects. |
 | Stalker Portal (MAG) | Enter the exact endpoint ending in /portal.php or /server/load.php and the MAC address registered for Nuvora Server. Optionally add an XMLTV guide. Select **Test connection**, then **Refresh now**. Live channels only, Full proxy, one stream across assigned profiles. See [portal requirements](providers.md#stalker--mag-live-tv). |
 | Jellyfin and Emby | Enter the server origin without a path, username and password. Saving signs in once. Nuvora retains the resulting media user ID, device identifier and access token and discards the password. Use **Advanced** for an existing media user ID and access token. Replace credentials if access expires. The server indexes movies and episodes for static streaming. |
 | Plex | Choose **Sign in with Plex**, enter the code at [plex.tv/link](https://plex.tv/link), approve access, then **Check for servers**. Choose an HTTPS address reachable from Nuvora Server. The Dashboard can also authorize LAN access. Use **Advanced** for an existing server address and token. Nuvora indexes the first available part of each movie or episode. |
@@ -74,3 +74,7 @@ Managed integrations are separate from existing Android device integrations. The
 ## Family profile settings
 
 Use Profiles → Settings to edit the layout, theme, remote or startup choices. Select a channel by playlist and search. Setting locks override profile edits. Recording buffers and quotas follow the profile. Recordings, schedules and storage permissions stay on the device. Lowering a quota does not remove existing files.
+
+## Shared imports and group preferences
+
+Select the content types for M3U and Xtream in Connections. Refresh now after changing the selection. Members with Change settings can open Live TV → Playlists → Manage groups and move groups or reset to the provider order. Source managers can refresh personal connections. Shared media servers use Nuvora progress. A personal media server can opt into best-effort reporting of saved positions and completion.

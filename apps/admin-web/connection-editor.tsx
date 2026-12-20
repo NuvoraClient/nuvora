@@ -113,6 +113,12 @@ export function ConnectionEditor({
                 capacity: data.has("capacity")
                   ? Number(data.get("capacity")) || null
                   : (service?.capacity ?? null),
+                parts: data.has("parts")
+                  ? data.getAll("parts").reduce<number>((mask, part) => mask | Number(part), 0)
+                  : ["m3u", "xtream"].includes(kind)
+                    ? 0
+                    : 15,
+                providerProgress: data.has("providerProgress"),
                 hours: Number(data.get("hours") ?? service?.hours ?? 0),
                 guideHours: Number(data.get("guideHours") ?? service?.guideHours ?? 0),
                 endpoint,
@@ -314,6 +320,34 @@ export function ConnectionEditor({
                     ? "Refresh schedule and stream limit"
                     : "Stream limit"}
               </summary>
+              {["m3u", "xtream"].includes(kind) && (
+                <fieldset>
+                  <legend>Import content</legend>
+                  <div className="family-grid">
+                    {["Channels", "Movies", "Series", "Radio"].map((label, i) => (
+                      <label key={label}>
+                        <input
+                          type="checkbox"
+                          name="parts"
+                          value={1 << i}
+                          defaultChecked={!!((service?.parts ?? 15) & (1 << i))}
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
+              {service?.owner && ["jellyfin", "emby", "plex"].includes(kind) && (
+                <label>
+                  <input
+                    type="checkbox"
+                    name="providerProgress"
+                    defaultChecked={service.providerProgress}
+                  />
+                  Send this profile’s progress to the media server
+                </label>
+              )}
               {indexed && (
                 <p>Enter 1–24 hours between updates or 0 to turn off automatic updates.</p>
               )}

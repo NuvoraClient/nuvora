@@ -2660,7 +2660,7 @@ class LibraryModel @JvmOverloads internal constructor(
         runAction(if (importing) Screen.Importing(named = true, guide = guide) else Screen.Working) {
             withContext(io) {
                 val member = api.me()
-                if (!member.canImport) throw ServerError(403)
+                if (!member.canImport && (!member.canEdit || importing)) throw ServerError(403)
                 val links = links(api, member)
                 val scope = libraryScope(api.origin, member)
                 var notice: Int? = null
@@ -2828,12 +2828,13 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     internal suspend fun sourceGroups(row: Playlist,kind: String,query: String,offset: Int,
-        change: Pair<String?,Boolean>? = null,revision: Int = row.revision): GroupChoices {
+        change: Pair<String?,Boolean>? = null,revision: Int = row.revision,move:Pair<String,String>?=null): GroupChoices {
         val shown = state.value as? Screen.Playlists ?: throw CancellationException()
         val api = source ?: throw CancellationException()
-        if(!shown.member.canImport) throw ServerError(403)
+        if(!(if(row.connection==null)shown.member.canImport else shown.member.canEdit)) throw ServerError(403)
         if(shown.rows.none { it.id==row.id && it.handle==row.handle }) throw ServerError(409)
         return withContext(io) {
+            if(move!=null)(api as Connect).moveGroup(row.id,revision,kind,move.first,move.second)
             if (change != null) {
                 api.chooseGroup(row.id,revision,kind,change.first,change.second)
                 refresh.advance(libraryScope(api.origin,shown.member),row.id,revision)
@@ -4000,7 +4001,7 @@ class LibraryModel @JvmOverloads internal constructor(
                     }
                     is Screen.PlaylistOrder -> if (current.canImport)
                         visible.copy(lists = visible.lists.copy(member = current)) else Screen.Problem(R.string.denied)
-                    is Screen.Playlists -> if (current.canImport) visible.copy(member = current)
+                    is Screen.Playlists -> if (current.canImport || current.canEdit) visible.copy(member = current)
                         else Screen.Problem(R.string.denied)
                     else -> visible
                 }

@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { z } from "zod";
 import type { Account } from "../core/media.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database, Query } from "../packages/database/index.ts";
@@ -241,6 +242,7 @@ export function registerPlaylists(
   current: (req: FastifyRequest) => Promise<Account>,
   seal: (value: string) => string,
   open: (value: string) => string,
+  art: import("./provider-art.ts").Artwork,
 ) {
   const params = contract.schema(contract.id);
   async function owner(req: FastifyRequest) {
@@ -277,12 +279,13 @@ export function registerPlaylists(
     return {
       items: rows.map(({ poster, ...show }) => {
         const value = poster ? open(poster) : null;
-        return { ...show, ...(value?.startsWith("logo:") ? { poster: value.slice(5) } : {}) };
+        const link = value ? art(req, id, value) : null;
+        return { ...show, ...(link ? { poster: link } : {}) };
       }),
     };
   });
   app.get("/api/playlists/:id/groups", { schema: { params, querystring } }, async (req) => {
-    const account = await owner(req);
+    const account = (await current(req)).id;
     const { id } = contract.id.parse(req.params);
     const { kind, q = "", offset = 0 } = contract.sectionQuery.parse(req.query);
     const [row] = await db.query<{ all: boolean; revision: number }>(
@@ -298,8 +301,9 @@ export function registerPlaylists(
       SELECT g.code,min(g.category) AS name,count(*)::int AS entries,
       ($5 OR EXISTS(SELECT 1 FROM lineup_selection s WHERE s.playlist=$1 AND s.kind=$2 AND s.code=g.code)) AS enabled
       FROM groups g LEFT JOIN group_order o ON o.playlist=$1 AND o.kind=$2 AND o.category=g.category
+      LEFT JOIN preferred_groups pref ON pref.playlist=$1 AND pref.kind=$2 AND pref.category=g.category
       WHERE strpos(lower(g.category),lower($3))>0 GROUP BY g.code
-      ORDER BY min(coalesce(o.position,g.media)),g.code LIMIT 50 OFFSET $4`,
+      ORDER BY min(pref.position) NULLS LAST,min(coalesce(o.position,g.media)),g.code LIMIT 50 OFFSET $4`,
       [id, kind, q, offset, row.all],
     );
     return { ...row, items };
@@ -308,14 +312,25 @@ export function registerPlaylists(
     "/api/playlists/:id/groups",
     { schema: { params, body: contract.schema(contract.sectionChange) } },
     async (req) => {
-      const account = await owner(req);
+      const user = await current(req);
+      const account = user.id;
       const { id } = contract.id.parse(req.params);
+      if (
+        !user.canEdit &&
+        (
+          await db.query(
+            "SELECT 1 FROM playlists WHERE id=$1 AND owner=$2 AND connection IS NOT NULL",
+            [id, account],
+          )
+        ).length
+      )
+        throw new Failure(403, "Profile settings are locked");
       const { kind, revision, code, enabled } = contract.sectionChange.parse(req.body);
       return db.transaction(async (q) => {
         await lockLibrary(q, account);
         const [row] = await q(
-          "UPDATE playlists SET revision=revision+1 WHERE id=$1 AND owner=$2 AND revision=$3 AND NOT quick RETURNING revision",
-          [id, account, revision],
+          "UPDATE playlists SET revision=revision+1 WHERE id=$1 AND owner=$2 AND revision=$3 AND NOT quick AND (CASE WHEN connection IS NULL THEN $4::boolean ELSE $5::boolean END) RETURNING revision",
+          [id, account, revision, user.canImport, user.canEdit],
         );
         if (!row) throw new Failure(409, "Reload the playlist");
         if (code === undefined) {
@@ -352,15 +367,52 @@ export function registerPlaylists(
       });
     },
   );
-  app.get("/api/playlists", async (req) =>
-    db.query(
-      `SELECT p.id,p.name,p.enabled,p.revision,p.handle,p.parts,p.quick,(SELECT identity FROM connections WHERE id=p.connection) AS "connectionRef",p.connection,(count(i.media)+(SELECT count(*) FROM playlist_shows s WHERE s.playlist=p.id))::int AS entries,
+  app.put("/api/playlists/:id/group-order", { schema: { params } }, async (req) => {
+    const user = await current(req);
+    if (!user.canEdit) throw new Failure(403, "Profile settings are locked");
+    const { id } = contract.id.parse(req.params);
+    const parsed = contract.sectionChange
+      .pick({ revision: true, kind: true })
+      .extend({ direction: z.enum(["earlier", "later", "reset"]), category: z.string().max(256) })
+      .safeParse(req.body);
+    if (!parsed.success) throw new Failure(400, "Choose a playlist group");
+    const { direction, revision, kind, category } = parsed.data;
+    return db.transaction(async (q) => {
+      await lockLibrary(q, user.id);
+      const [row] = await q(
+        "UPDATE playlists SET revision=revision+1 WHERE id=$1 AND owner=$2 AND revision=$3 AND connection IS NOT NULL RETURNING revision",
+        [id, user.id, revision],
+      );
+      if (!row) throw new Failure(409, "Reload the playlist");
+      const groups = await q<{ category: string }>(
+        "SELECT g.category FROM group_order g LEFT JOIN preferred_groups p USING(playlist,kind,category) WHERE g.playlist=$1 AND g.kind=$2 ORDER BY p.position NULLS LAST,g.position,g.category",
+        [id, kind],
+      );
+      await q("DELETE FROM preferred_groups WHERE playlist=$1 AND kind=$2", [id, kind]);
+      if (direction !== "reset") {
+        const names = groups.map((g) => g.category),
+          i = names.indexOf(category);
+        if (i < 0) throw new Failure(409, "Group unavailable");
+        names.splice(i, 1);
+        names.splice(Math.max(0, i + (direction === "earlier" ? -1 : 1)), 0, category);
+        await q(
+          "INSERT INTO preferred_groups SELECT $1,$2,name,pos::int FROM unnest($3::text[]) WITH ORDINALITY AS x(name,pos)",
+          [id, kind, names],
+        );
+      }
+      return row;
+    });
+  });
+  for (const assigned of [false, true])
+    app.get(assigned ? "/api/profile-playlists" : "/api/playlists", async (req) =>
+      db.query(
+        `SELECT p.id,p.name,p.enabled,p.revision,p.handle,p.parts,p.quick,(SELECT identity FROM connections WHERE id=p.connection) AS "connectionRef",p.connection,(count(i.media)+(SELECT count(*) FROM playlist_shows s WHERE s.playlist=p.id))::int AS entries,
         coalesce(bool_and(i.kind='radio'),false) AS "radioOnly"
-     FROM playlists p LEFT JOIN playlist_items i ON i.playlist=p.id WHERE p.owner=$1
+     FROM playlists p LEFT JOIN playlist_items i ON i.playlist=p.id WHERE p.owner=$1 ${assigned ? "AND p.connection IS NOT NULL" : ""}
      GROUP BY p.id ORDER BY ${displayOrder}`,
-      [await owner(req)],
-    ),
-  );
+        [assigned ? (await current(req)).id : await owner(req)],
+      ),
+    );
   app.put(
     "/api/playlists/order",
     { bodyLimit: 256 * 1024, schema: { body: contract.schema(contract.playlistOrder) } },

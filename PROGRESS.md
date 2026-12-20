@@ -858,6 +858,10 @@ New encrypted server backups include profile UUIDs, PIN requirements and grant d
 
 Visual profile controls, channel searches and recording preferences passed 90 repository tests, Chrome automation including navigation editing, Android assembly, 328 unit tests and lint with five warnings. Sixteen device or integration cases skipped. Hardware review remains.
 
+## Shared imports and group preferences
+
+Migration 40 covers content selection, group order and optional progress reporting. Verified single-download fan-out, per-profile visibility and ordering, private artwork, redirect and Range playback against LAN fixtures. All 90 Node checks and Android assembly, unit tests and lint passed. Live progress reporting still needs validation with provider accounts.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Finish the family integration and coverage checks above before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.

@@ -42,7 +42,7 @@ internal fun groupEditor(design: Design, playlist: Playlist, model: LibraryModel
     val rows=column()
     var job: Job?=null
     var changed=false
-    fun load(change: Pair<String?,Boolean>?=null, focus: String?=null, offset:Int=0) {
+    fun load(change: Pair<String?,Boolean>?=null, focus: String?=null, offset:Int=0,move:Pair<String,String>?=null) {
         if (job?.isActive==true) return
         val term=query.text.toString().trim()
         name.text=context.getString(R.string.import_content,contentParts.getValue(kind))
@@ -51,14 +51,15 @@ internal fun groupEditor(design: Design, playlist: Playlist, model: LibraryModel
             rows.removeAllViews()
             rows.stack(text("Updating…"))
             try {
-                val page=model.sourceGroups(playlist,kind,term,0,change,revision)
+                val page=model.sourceGroups(playlist,kind,term,0,change,revision,move)
                 revision=page.revision
-                if (change!=null) changed=true
+                if (change!=null || move!=null) changed=true
                 rows.removeAllViews()
                 val all=button((if (page.all) "☑" else if (page.items.any { it.enabled }) "◩" else "☐")+"  All groups") {
                     load(null to !page.all)
                 }
                 rows.stack(all)
+                if(playlist.connection!=null)rows.stack(button("Restore provider order"){load(move="" to "reset")},4)
                 if (!page.all) rows.stack(button("Deselect all") { load(null to false) },4)
                 var target: View=all
                 fun append(groups:List<SourceGroup>, start:Int) {
@@ -68,7 +69,11 @@ internal fun groupEditor(design: Design, playlist: Playlist, model: LibraryModel
                             load(group.code to !group.enabled,group.code,start)
                         }.apply { gravity=android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL }
                         if (group.code==focus) target=item
-                        rows.stack(item,4)
+                        if(playlist.connection==null || term.isNotBlank())rows.stack(item,4) else rows.stack(row().apply {
+                            flex(item)
+                            addView(button("↑"){load(focus=group.code,offset=start,move=group.name to "earlier")}.apply {contentDescription="Move earlier"})
+                            addView(button("↓"){load(focus=group.code,offset=start+50,move=group.name to "later")}.apply {contentDescription="Move later"})
+                        },4)
                     }
                     if (groups.size==50 && start>=offset) loadMore(rows) {
                         val next=model.sourceGroups(playlist,kind,term,start+50)

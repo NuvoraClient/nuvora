@@ -6,8 +6,13 @@ import { Failure } from "./failure.ts";
 
 // A single stream may have a different provider logo in each playlist.
 async function readLogo(q: Query, owner: number, id: number, playlist?: number) {
-  const [row] = await q<{ revision: number; pixels: string | null; logo: string | null }>(
-    `SELECT coalesce(l.revision,0) AS revision,l.pixels,i.logo
+  const [row] = await q<{
+    revision: number;
+    pixels: string | null;
+    playlist: number;
+    logo: string | null;
+  }>(
+    `SELECT coalesce(l.revision,0) AS revision,l.pixels,i.playlist,i.logo
      FROM media m JOIN active_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
      LEFT JOIN channel_logos l ON l.media=m.id
      WHERE m.owner=$1 AND p.owner=m.owner AND m.visible AND p.enabled AND m.id=$2
@@ -24,6 +29,7 @@ export function registerChannelLogos(
   db: Database,
   current: (req: FastifyRequest) => Promise<Account>,
   open: (value: string) => string,
+  art: import("./provider-art.ts").Artwork,
 ) {
   app.post(
     "/api/media-artwork",
@@ -31,8 +37,8 @@ export function registerChannelLogos(
     async (req) => {
       const account = await current(req);
       const { ids, playlist } = contract.logoPage.parse(req.body);
-      const rows = await db.query<{ id: number; logo: string }>(
-        `SELECT DISTINCT ON (m.id) m.id,i.logo
+      const rows = await db.query<{ id: number; list: number; logo: string }>(
+        `SELECT DISTINCT ON (m.id) m.id,p.id AS list,i.logo
       FROM media m JOIN active_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
       WHERE m.owner=$1 AND p.owner=m.owner AND m.visible AND p.enabled AND m.id=ANY($2::int[])
         AND i.logo IS NOT NULL AND ${playlist ? "p.id=$3" : "m.kind=i.kind"}
@@ -40,9 +46,10 @@ export function registerChannelLogos(
         playlist ? [account.id, ids, playlist] : [account.id, ids],
       );
       return {
-        items: rows.flatMap(({ id, logo }) => {
+        items: rows.flatMap(({ id, list, logo }) => {
           const value = open(logo);
-          return value.startsWith("logo:") ? [{ id, url: value.slice(5) }] : [];
+          const url = art(req, list, value);
+          return url ? [{ id, url }] : [];
         }),
       };
     },
@@ -55,14 +62,14 @@ export function registerChannelLogos(
     async (req) => {
       const { id } = contract.id.parse(req.params);
       const { playlist } = contract.channelScope.parse(req.query);
-      const { revision, pixels, logo } = await readLogo(
-        db.query,
-        (await current(req)).id,
-        id,
-        playlist,
-      );
+      const {
+        revision,
+        pixels,
+        logo,
+        playlist: list,
+      } = await readLogo(db.query, (await current(req)).id, id, playlist);
       const link = logo ? open(logo) : null;
-      return { revision, pixels, provider: link?.startsWith("logo:") ? link.slice(5) : null };
+      return { revision, pixels, provider: link ? art(req, list, link) : null };
     },
   );
   app.put(
