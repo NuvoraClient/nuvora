@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { type Connection, metadataKinds } from "../core/connections.ts";
+import { type Connection, directLayout, metadataKinds } from "../core/connections.ts";
 import type { Query } from "../packages/database/index.ts";
 import { enrich } from "../packages/providers/metadata.ts";
 import {
@@ -50,12 +50,27 @@ export async function directService(
   open: Vault["open"],
   lock = false,
 ) {
-  const [row] = await q<Connection & { secret: string }>(
-    `SELECT c.* FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.enabled AND x.profile=$1 AND c.id=$2 AND c.mode='direct' AND c.expose ${lock ? "FOR UPDATE OF c,x" : ""}`,
+  const [row] = await q<Connection & { secret: string; identity: string }>(
+    `SELECT c.*,c.provider_progress AS "providerProgress" FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.enabled AND x.profile=$1 AND c.id=$2 AND c.mode='direct' AND c.expose ${lock ? "FOR UPDATE OF c,x" : ""}`,
     [profile, id],
   );
-  if (!row || !["jellyfin", "emby", "plex", "addon"].includes(row.kind)) throw missing();
-  if (row.kind === "addon") return assigned(q, profile, id, open, lock);
+  if (
+    !row ||
+    ![
+      "jellyfin",
+      "emby",
+      "plex",
+      "addon",
+      "m3u",
+      "xtream",
+      "debrid",
+      "alldebrid",
+      "premiumize",
+      "torbox",
+    ].includes(row.kind)
+  )
+    throw missing();
+
   return { ...row, endpoint: decrypt(row.secret, open) };
 }
 
@@ -75,9 +90,118 @@ export function registerManagedStreams(
     const { url, username, key } = row.endpoint;
     if (new URL(url).protocol !== "https:") throw missing();
     reply.header("Cache-Control", "private, no-store");
+    if (["m3u", "xtream", "debrid", "alldebrid", "premiumize", "torbox"].includes(row.kind)) {
+      const { password, guide } = row.endpoint;
+      return {
+        url,
+        identity: row.identity,
+        revision: row.revision,
+        layout: (
+          await q<{ layout: unknown }>(
+            "SELECT direct_layout AS layout FROM profile_connections WHERE profile=$1 AND connection=$2 AND enabled",
+            [profile, id],
+          )
+        )[0]?.layout,
+        parts: row.parts,
+        ...(row.kind === "xtream"
+          ? { username, password, guide }
+          : row.kind === "m3u"
+            ? { guide }
+            : { key }),
+      };
+    }
     return row.kind === "addon"
       ? { url, revision: row.revision }
-      : { url: new URL(url).origin, username, key, revision: row.revision };
+      : {
+          url: new URL(url).origin,
+          username,
+          key,
+          revision: row.revision,
+          providerProgress: row.owner != null && row.providerProgress === true,
+        };
+  });
+  app.put("/api/connections/:id/direct-layout", { bodyLimit: 1024 * 1024 }, async (req) => {
+    const user = await auth(req);
+    if (!user.canEdit) throw new Failure(403, "Profile settings are locked");
+    const id = Number((req.params as { id: string }).id);
+    const input = z.strictObject({ revision: z.int(), layout: directLayout }).safeParse(req.body);
+    if (!Number.isSafeInteger(id) || !input.success)
+      throw new Failure(400, "Review the group selection");
+    const [saved] = await q(
+      `UPDATE profile_connections x SET direct_layout=$4::jsonb FROM connections c
+       WHERE x.profile=$1 AND c.id=$2 AND c.revision=$3 AND c.id=x.connection AND x.enabled AND c.mode='direct'
+       AND c.kind IN ('m3u','xtream') AND c.expose RETURNING x.connection`,
+      [user.id, id, input.data.revision, JSON.stringify(input.data.layout)],
+    );
+    if (!saved) throw missing();
+    return { ok: true };
+  });
+  const ref = z.string().regex(/^[a-f0-9]{64}$/);
+  const statePath = "/api/connections/:id/direct-activity";
+  app.post(statePath, async (req, reply) => {
+    const profile = (await auth(req)).id;
+    const id = Number((req.params as { id: string }).id);
+    if (!Number.isSafeInteger(id) || id < 1) throw missing();
+    const service = await directService(q, profile, id, box.open);
+    const input = z.strictObject({ revision: z.int(), after: ref.optional() }).safeParse(req.body);
+    if (!input.success || input.data.revision !== service.revision)
+      throw new Failure(409, "Reload connection");
+    reply.header("Cache-Control", "private, no-store");
+    return {
+      items: await q(
+        "SELECT ref,revision,seconds,completed,favorite,(extract(epoch from visited)*1000000)::bigint::float8 AS visited FROM direct_activity WHERE owner=$1 AND service=$2 AND ref>$3 ORDER BY ref LIMIT 250",
+        [profile, service.identity, input.data.after ?? ""],
+      ),
+    };
+  });
+  app.put(statePath, async (req) => {
+    const profile = (await auth(req)).id;
+    const id = Number((req.params as { id: string }).id);
+    if (!Number.isSafeInteger(id) || id < 1) throw missing();
+    const service = await directService(q, profile, id, box.open);
+    const common = z.object({ revision: z.int(), ref });
+    const parsed = z
+      .union([
+        common.extend({ favorite: z.boolean() }).strict(),
+        common.extend({ visited: z.literal(true) }).strict(),
+        common
+          .extend({
+            position: z.int().nonnegative(),
+            seconds: z.number().min(0).max(31536000),
+            completed: z.boolean(),
+          })
+          .strict(),
+      ])
+      .safeParse(req.body);
+    if (!parsed.success) throw new Failure(400, "Invalid activity");
+    const v = parsed.data;
+    if (v.revision !== service.revision) throw new Failure(409, "Reload connection");
+    const position = "position" in v ? v.position : null;
+    const [saved] = await q(
+      `INSERT INTO direct_activity(owner,service,ref,revision,favorite,visited,seconds,completed)
+      SELECT $1,c.identity,$2,CASE WHEN $3::int IS NULL THEN 0 ELSE 1 END,coalesce($4,false),CASE WHEN $5 THEN now() END,$6,$7
+      FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 AND c.id=$8 AND x.enabled AND c.revision=$9 AND c.mode='direct' AND c.expose
+      AND (coalesce($3,0)=0 OR EXISTS(SELECT 1 FROM direct_activity WHERE owner=$1 AND service=c.identity AND ref=$2))
+      ON CONFLICT(owner,service,ref) DO UPDATE SET
+      favorite=coalesce($4,direct_activity.favorite),visited=coalesce(excluded.visited,direct_activity.visited),
+      seconds=CASE WHEN $3 IS NULL THEN direct_activity.seconds ELSE $6 END,
+      completed=CASE WHEN $3 IS NULL THEN direct_activity.completed ELSE $7 END,
+      revision=direct_activity.revision+CASE WHEN $3 IS NULL THEN 0 ELSE 1 END
+      WHERE $3 IS NULL OR direct_activity.revision=$3 RETURNING revision`,
+      [
+        profile,
+        v.ref,
+        position,
+        "favorite" in v ? v.favorite : null,
+        "visited" in v,
+        "seconds" in v ? v.seconds : 0,
+        "completed" in v ? v.completed : false,
+        id,
+        v.revision,
+      ],
+    );
+    if (!saved) throw new Failure(409, "Reload playback progress");
+    return saved;
   });
   app.post("/api/connections/:id/streams", async (req) => {
     const profile = (await auth(req)).id;

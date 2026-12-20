@@ -291,7 +291,13 @@ export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth)
     WHERE m.owner=$1 AND m.visible AND p.enabled AND i.kind='live' AND ($2::int IS NULL OR p.id=$2) AND strpos(lower(m.title),lower($3))>0 ORDER BY m.id,p.id LIMIT 50`,
       [id, playlist ?? null, q],
     );
+    const direct = await db.query<{ name: string; kind: string; identity: string }>(
+      `SELECT c.label AS name,c.kind,c.identity FROM connections c JOIN profile_connections x ON x.connection=c.id
+        WHERE x.profile=$1 AND x.enabled AND c.mode='direct' AND c.expose AND c.kind IN ('addon','plex','jellyfin','emby') ORDER BY c.id`,
+      [id],
+    );
     return {
+      direct: direct.map(({ identity, ...p }) => ({ ...p, ref: digest(identity) })),
       playlists: playlists.map(({ handle, ...p }) => ({ ...p, ref: digest(handle) })),
       channels: channels.map((c) => ({ ...c, identity: digest(c.title) })),
     };

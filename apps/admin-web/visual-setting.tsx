@@ -5,7 +5,12 @@ import { settingName } from "./family-fields.ts";
 
 type Fields = Record<string, unknown>;
 type Channel = { id: number; title: string; name: string; playlist: number; identity: string };
-type Choices = { playlists: { id: number; name: string; ref: string }[]; channels: Channel[] };
+type SourceChoice = { name: string; ref: string; kind: string | null };
+type Choices = {
+  playlists: (SourceChoice & { id: number })[];
+  channels: Channel[];
+  direct: SourceChoice[];
+};
 type Update = (v: Fields) => void;
 const commands: Record<string, string[]> = {
   Home: ["Search", "Settings", "Live TV", "Movies", "Series", "My list", "Favorites", "Recordings"],
@@ -332,7 +337,7 @@ export function VisualSetting({
   const [draft, set] = useState<unknown>(() => value ?? base(name));
   const [index, focus] = useState(0);
   const [term, search] = useState("");
-  const [choices, show] = useState<Choices>({ playlists: [], channels: [] });
+  const [choices, show] = useState<Choices>({ playlists: [], channels: [], direct: [] });
   const [error, warn] = useState(false);
   const [channel, select] = useState(0);
   const nav = name === "navigation",
@@ -403,7 +408,12 @@ export function VisualSetting({
     focus(rows.length);
   }
   const picker = { choices, search };
+  const addons = choices.direct.filter((row) => row.kind === "addon");
+  const servers = [...choices.playlists, ...choices.direct].filter((row) =>
+    ["jellyfin", "emby", "plex", "webdav", "smb"].includes(row.kind ?? ""),
+  );
   const current = nav ? fields.page : fields.source;
+  const sources = current === "addon" ? addons : current === "server" ? servers : choices.playlists;
   const remove = (id: string) => {
     const copy = { ...data };
     delete copy[id];
@@ -526,16 +536,35 @@ export function VisualSetting({
                       id: fields.id,
                       title: fields.title,
                       [nav ? "page" : "source"]: e.target.value,
+                      ...(nav && e.target.value === "addon" ? { ref: addons[0]?.ref } : {}),
                     })
                   }
                 >
                   {(nav ? [...destination.options, "group", "addon"] : source.options).map((v) => (
-                    <option key={v} value={v}>
+                    <option key={v} value={v} disabled={v === "addon" && !addons.length}>
                       {settingName(v)}
                     </option>
                   ))}
                 </select>
               </label>
+              {nav && current === "addon" && (
+                <label>
+                  Direct addon
+                  <select
+                    required
+                    value={String(fields.ref ?? "")}
+                    onChange={(e) => update({ ...fields, ref: e.target.value })}
+                  >
+                    <option value="">Select an addon</option>
+                    {addons.map((a) => (
+                      <option key={a.ref} value={a.ref}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                  Opens the first available catalog. Choose a specific catalog on Android.
+                </label>
+              )}
               {nav && current === "group" && (
                 <GuideFields
                   {...picker}
@@ -585,9 +614,11 @@ export function VisualSetting({
                       </select>
                     </label>
                   ))}
-                  {["now", "upcoming", "liveFavorites", "shows", "vod"].includes(String(current)) &&
-                    choices.playlists.map((p) => (
-                      <label key={p.id}>
+                  {["now", "upcoming", "liveFavorites", "shows", "vod", "addon", "server"].includes(
+                    String(current),
+                  ) &&
+                    sources.map((p) => (
+                      <label key={p.ref}>
                         <input
                           type="checkbox"
                           checked={((fields.refs ?? []) as string[]).includes(p.ref)}

@@ -120,6 +120,31 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
     profiles: [(await api(guest, "me")).profileId],
     hours: 0,
   });
+  const handheld = await api(owner, "admin/connections", {
+    label: "Handheld",
+    kind: "m3u",
+    mode: "direct",
+    expose: true,
+    parts: 3,
+    profiles: [(await api(guest, "me")).profileId],
+    endpoint: { url: "https://private.invalid/list" },
+  });
+  const directPath = "connections/" + handheld.id;
+  const ref = token();
+  await api(
+    guest,
+    directPath + "/direct-layout",
+    { revision: 1, layout: { selected: { vod: [] } } },
+    200,
+    "PUT",
+  );
+  await api(
+    guest,
+    directPath + "/direct-activity",
+    { revision: 1, ref, position: 0, seconds: 73, completed: false },
+    200,
+    "PUT",
+  );
   const config = {
     password: token(),
     secrets: false,
@@ -135,6 +160,7 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   for (const forbidden of [
     endpoint.url,
     endpoint.key,
+    "https://private.invalid/list",
     registration.mac,
     registration.url,
     url,
@@ -171,10 +197,20 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   await db.query("UPDATE server_settings SET preferences='{}'");
   await db.query("DELETE FROM sync_records");
   await db.query("DELETE FROM media");
-  await db.query("DELETE FROM connections WHERE id IN ($1,$2)", [service.id, portal.id]);
+  await db.query("DELETE FROM direct_activity");
+  await db.query("DELETE FROM connections WHERE id IN ($1,$2,$3)", [
+    service.id,
+    portal.id,
+    handheld.id,
+  ]);
   const result = await api(owner, "backups/restore", restore);
   const links = (await api(guest, "connections")).items;
-  assert.equal(links.length, 2);
+  assert.equal(links.length, 3);
+  const handset = "connections/" + links.find((row: { kind: string }) => row.kind === "m3u").id;
+  assert.deepEqual((await api(guest, handset + "/direct", {})).layout, { selected: { vod: [] } });
+  const checkpoint = (await api(guest, handset + "/direct-activity", { revision: 1 })).items[0];
+  assert.equal(checkpoint.ref, ref);
+  assert.equal(checkpoint.seconds, 73);
   assert.equal(links[1].kind, "stalker");
   assert.deepEqual(
     await api(owner, "admin/connections/" + links[1].id + "/reveal", { password: admin.password }),

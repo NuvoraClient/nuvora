@@ -9,6 +9,7 @@ import {
   endpointProblem,
   isIndexed,
   isMetadata,
+  kinds,
   proxyOnly,
 } from "../core/connections.ts";
 import type { Source } from "../core/media.ts";
@@ -26,13 +27,14 @@ import {
   providerAddress,
   providerJson,
 } from "../packages/providers/transport.ts";
+import { xtreamCatalog, xtreamEpisodes } from "../packages/providers/xtream.ts";
 import { Failure } from "./failure.ts";
 import { publishGuide } from "./guide.ts";
 import { ingest, retainActivity } from "./library.ts";
 import { change } from "./playlists.ts";
 import { plexEndpoint, registerPlex } from "./plex.ts";
 import { type Auth, audit, lockAssignments } from "./profiles.ts";
-import { matches, token, type vault } from "./security.ts";
+import { digest, matches, token, type vault } from "./security.ts";
 
 const idOf = (params: unknown) => {
   const v = z.object({ id: z.coerce.number().int().positive() }).safeParse(params);
@@ -66,10 +68,10 @@ export async function refreshConnection(
 ) {
   const [claim] = await db.query<{ revision: number; playlist: boolean; guide: boolean }>(
     `UPDATE connections SET lease=now()+interval '30 minutes',last_error=null
- WHERE id=$1 AND mode<>'direct' AND kind<>'addon' AND (lease IS NULL OR lease<now() OR ($2 AND last_error IS NOT NULL)) RETURNING revision,
+ WHERE id=$1 AND mode<>'direct' AND kind=ANY($3::text[]) AND (lease IS NULL OR lease<now() OR ($2 AND last_error IS NOT NULL)) RETURNING revision,
  (hours>0 AND (refreshed IS NULL OR refreshed+hours*interval '1 hour'<=now())) AS playlist,
  (guide_hours>0 AND (guided IS NULL OR guided+guide_hours*interval '1 hour'<=now())) AS guide`,
-    [id, force],
+    [id, force, kinds.filter(isIndexed)],
   );
   if (!claim) throw new Failure(409, "This connection is busy or uses device browsing");
   const uploads: string[] = [];
@@ -94,6 +96,25 @@ export async function refreshConnection(
       // Parse the provider feed once. Each profile still gets its own encrypted
       // stage, fingerprints, selections and activity. Memory is bounded by a batch.
       const source = async function* () {
+        if (service.kind === "xtream") {
+          let started = false;
+          try {
+            for await (const row of xtreamCatalog(service, service.parts)) {
+              started = true;
+              yield row;
+            }
+            return;
+          } catch (error) {
+            if (
+              started ||
+              !(error instanceof Error) ||
+              !["Xtream API unavailable", "Provider rejected request"].includes(error.message)
+            )
+              throw error;
+            yield* parsePlaylist(libraryFeed(service), { skipped: 0 }, false, true);
+            return;
+          }
+        }
         if (service.kind === "smb") {
           yield* shareFiles(service);
         } else if (cloudFiles(service.kind)) {
@@ -192,6 +213,62 @@ export function registerConnections(
   box: Vault,
   request: ProviderJson,
 ) {
+  const pending = new Map<string, Promise<{ episodes: number }>>();
+  app.post("/api/playlists/:id/shows/:ref/episodes", async (req) => {
+    const user = await scoped(req),
+      playlist = idOf(req.params),
+      ref = (req.params as { ref: string }).ref;
+    if (!/^\d{1,15}$/.test(ref)) throw unavailable();
+    const [show] = await db.query<{
+      revision: number;
+      connection: number;
+      title: string;
+      code: string;
+      category: string;
+    }>(
+      `SELECT p.revision,p.connection,t.title,t.code,t.category FROM playlist_shows t JOIN playlists p ON t.playlist=p.id JOIN connections c ON c.id=p.connection JOIN profile_connections x ON x.profile=p.owner AND x.connection=c.id
+        WHERE p.id=$1 AND p.owner=$2 AND p.enabled AND x.enabled AND c.kind='xtream' AND c.mode<>'direct' AND t.ref=$3
+        AND (NOT EXISTS(SELECT 1 FROM lineup_selection WHERE playlist=p.id AND kind='episode' AND code='')
+        OR EXISTS(SELECT 1 FROM lineup_selection WHERE playlist=p.id AND kind='episode' AND code=t.code))`,
+      [playlist, user.id, ref],
+    );
+    if (!show) throw unavailable();
+    const series = "xtream/" + show.connection + "/" + ref;
+    const key = [user.id, playlist, show.revision, ref].join("/");
+    const run = async () => {
+      const [hit] = await db.query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM playlist_items WHERE playlist=$1 AND series=$2",
+        [playlist, digest(user.id + "|" + series)],
+      );
+      if (hit?.count) return { episodes: hit.count };
+      const service = await load(db.query, show.connection, box.open);
+      const files = await xtreamEpisodes(service, { ...show, ref }, series).catch(() => {
+        throw new Failure(502, "Could not load episodes");
+      });
+      if (!files.length) return { episodes: 0 };
+      const upload = token();
+      await db.query("INSERT INTO playlist_uploads(owner,token) VALUES($1,$2)", [user.id, upload]);
+      try {
+        await ingest(db, user.id, { files }, box.seal, upload, false, 4, show.connection, "xtream");
+        await change(
+          db,
+          user.id,
+          playlist,
+          { revision: show.revision, upload, append: true },
+          show.connection,
+        );
+        return { episodes: files.length };
+      } finally {
+        await db.query("DELETE FROM playlist_uploads WHERE token=$1", [upload]);
+      }
+    };
+    if (!pending.has(key))
+      pending.set(
+        key,
+        run().finally(() => pending.delete(key)),
+      );
+    return pending.get(key);
+  });
   app.get("/api/admin/connections", async (req) => {
     await auth(req, true);
     return db.query(list + " FROM connections c ORDER BY c.id");
@@ -200,7 +277,7 @@ export function registerConnections(
     const user = await scoped(req);
     return {
       items: await db.query(
-        'SELECT c.id,c.label,c.kind,c.mode,c.all_profiles AS "allProfiles",c.revision,c.owner IS NOT NULL AS personal,c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.refreshed,c.guided,c.capacity,x.enabled,c.last_error AS error FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id',
+        'SELECT c.id,c.identity AS "connectionRef",c.label,c.kind,c.mode,c.all_profiles AS "allProfiles",c.revision,c.owner IS NOT NULL AS personal,c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.refreshed,c.guided,c.capacity,x.enabled,c.last_error AS error FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id',
         [user.id],
       ),
     };

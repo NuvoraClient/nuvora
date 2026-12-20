@@ -1,10 +1,10 @@
 # Sources and Nuvora Addons
 
-See [managed provider routing](family.md#managed-connections) for shared and profile-only connections. The Android adapters below describe integrations configured directly on a device.
+See [managed provider routing](family.md#managed-connections) for shared and profile-only connections. The Android adapters below describe Offline integrations. A connected profile can also use supported Android adapters with administrator-approved Direct connections. Configure these under Server connections.
 
 ## Managed downloads
 
-Use [Dashboard Connections or Android Server connections](family.md#managed-connections) to index cloud downloads for a profile. Choose AllDebrid, Premiumize or TorBox and enter an API key. The server reads supported video files and classifies names containing a season and episode such as Harbour.2024.S02E03.mkv as episodes. Each refresh reads up to 100,000 videos per connection, with limits of 500 Premiumize folders and 10,000 TorBox downloads. A failed read leaves the existing index in place. A successful empty listing clears the connection’s indexed titles. The server asks for a fresh file URL when starting playback. Refresh the connection if a file has moved or changed. API proxy returns that URL to the device and requires explicit administrator approval.
+Use [Dashboard Connections or Android Server connections](family.md#managed-connections) to index cloud downloads for a profile. Choose AllDebrid, Premiumize or TorBox and enter an API key. In Full proxy and API proxy the server reads supported video files and classifies names containing a season and episode such as Harbour.2024.S02E03.mkv as episodes. Each refresh reads up to 100,000 videos per connection, with limits of 500 Premiumize folders and 10,000 TorBox downloads. A failed read leaves the existing index in place. A successful empty listing clears the connection’s indexed titles. The server asks for a fresh file URL when starting playback. Refresh the connection if a file has moved or changed. API proxy returns that URL to the device and requires explicit administrator approval.
 
 Real-Debrid and custom feeds still index the download URLs in the feed. A refresh may be needed after a URL expires. All download integrations use existing files and require authorized access.
 

@@ -1,7 +1,13 @@
 import { createCipheriv, createDecipheriv, pbkdf2, randomBytes } from "node:crypto";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { connection, endpoint, endpointProblem, proxyOnly } from "../core/connections.ts";
+import {
+  connection,
+  directLayout,
+  endpoint,
+  endpointProblem,
+  proxyOnly,
+} from "../core/connections.ts";
 import { themes } from "../core/settings.ts";
 import { portable, settingsTemplate, validRecord } from "../core/sync.ts";
 import type { Query } from "../packages/database/index.ts";
@@ -68,6 +74,7 @@ const storedConnection = connection.omit({ profiles: true, revision: true }).ext
   identity: z.uuid(),
   enabled: z.boolean(),
   personal: z.boolean(),
+  layout: directLayout.optional(),
   endpoint,
 });
 const account = z.strictObject({
@@ -81,6 +88,19 @@ const account = z.strictObject({
         settings: z.boolean(),
         sources: z.boolean(),
         record: z.boolean(),
+      }),
+    )
+    .optional(),
+  direct: z
+    .array(
+      z.strictObject({
+        service: z.uuid(),
+        ref: z.string().regex(/^[a-f0-9]{64}$/),
+        revision: z.int(),
+        favorite: z.boolean(),
+        seconds: z.number(),
+        completed: z.boolean(),
+        visited: z.string().nullable(),
       }),
     )
     .optional(),
@@ -268,6 +288,11 @@ export async function collect(q: Query, config: Selection, secret: string): Prom
         [owner],
       );
     if (config.sections.includes("activity"))
+      member.direct = await q(
+        "SELECT service,ref,revision,favorite,seconds,completed,visited::text FROM direct_activity WHERE owner=$1",
+        [owner],
+      );
+    if (config.sections.includes("activity"))
       member.retained = await q(
         `SELECT content_ref,title,kind,favorite,seconds,completed,progress_updated::text,live_watched FROM retained_activity WHERE owner=$1`,
         [owner],
@@ -277,7 +302,7 @@ export async function collect(q: Query, config: Selection, secret: string): Prom
       (config.sections.includes("providers") || config.sections.includes("library"))
     ) {
       const rows = await q<z.infer<typeof storedConnection> & { secret: string }>(
-        `SELECT c.id,c.identity,c.label,c.kind,c.mode,c.capacity,(c.all_profiles AND $2) AS "allProfiles",c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.lan,c.expose,c.owner IS NOT NULL AS personal,c.secret,x.enabled
+        `SELECT c.id,c.identity,c.label,c.kind,c.mode,c.capacity,(c.all_profiles AND $2) AS "allProfiles",c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.lan,c.expose,c.owner IS NOT NULL AS personal,c.secret,x.enabled,x.direct_layout AS layout
       FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id`,
         [owner, !config.username],
       );
@@ -409,6 +434,12 @@ export async function restore(
     const owner = target.id;
     const services = new Map<number, number>();
     if (use("activity")) {
+      if (replace) await q("DELETE FROM direct_activity WHERE owner=$1", [owner]);
+      if (member.direct?.length)
+        await q(
+          "INSERT INTO direct_activity SELECT $1,service,ref,revision,favorite,seconds,completed,visited FROM jsonb_populate_recordset(NULL::direct_activity,$2::jsonb) ON CONFLICT DO NOTHING",
+          [owner, JSON.stringify(member.direct)],
+        );
       if (replace) await q("DELETE FROM retained_activity WHERE owner=$1", [owner]);
       if (member.retained?.length)
         await q(
@@ -450,8 +481,8 @@ export async function restore(
             [service.id],
           );
         await q(
-          "INSERT INTO profile_connections VALUES($1,$2,$3) ON CONFLICT(profile,connection) DO UPDATE SET enabled=excluded.enabled",
-          [owner, service.id, row.enabled],
+          "INSERT INTO profile_connections(profile,connection,enabled,direct_layout) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(profile,connection) DO UPDATE SET enabled=excluded.enabled,direct_layout=excluded.direct_layout",
+          [owner, service.id, row.enabled, JSON.stringify(row.layout ?? {})],
         );
       }
     }

@@ -39,12 +39,12 @@ export function ConnectionEditor({
   const playlist = isPlaylist(kind);
   const indexed = isIndexed(kind);
   const [guide, setGuide] = useState(false);
-  const clientBrowsing = ["addon", "plex", "jellyfin", "emby"].includes(kind);
+
   const hints = {
     full: "Nuvora handles browsing and video. Credentials stay on the server.",
     api: "Nuvora handles browsing. Devices play video directly and must be able to reach the provider. Video links can contain passwords.",
     direct:
-      "Devices connect directly for playback and supported browsing. This can share tokens and private links. Nuvora still refreshes indexed sources.",
+      "Each Android device loads the catalog and video directly. This shares provider credentials with the device. Playback still requires permission from Nuvora Server.",
   };
   const [mode, setMode] = useState<Connection["mode"]>(
     proxyOnly(kind) ? "full" : (service?.mode ?? "full"),
@@ -267,18 +267,14 @@ export function ConnectionEditor({
                         value={mode}
                         onChange={(e) => setMode(e.target.value as Connection["mode"])}
                       >
-                        {routing
-                          .filter(
-                            (v) => v !== "direct" || clientBrowsing || service?.mode === "direct",
-                          )
-                          .map((v) => (
-                            <option key={v} value={v}>
-                              {routes[v]}
-                            </option>
-                          ))}
+                        {routing.map((v) => (
+                          <option key={v} value={v}>
+                            {routes[v]}
+                          </option>
+                        ))}
                       </select>
                     </label>
-                    <p>{mode === "direct" && !clientBrowsing ? hints.api : hints[mode]}</p>
+                    <p>{hints[mode]}</p>
                     {mode !== "full" && (
                       <label className="exposure" key={mode}>
                         <input
@@ -439,7 +435,7 @@ export function ConnectionEditor({
                     .map((p) => p.name)
                     .join(", ") || "None assigned. Edit this connection to give profiles access."}
             </p>
-            {indexed && (
+            {indexed && mode !== "direct" && (
               <p>
                 {service.lastError ??
                   (service.refreshed
@@ -474,7 +470,7 @@ export function ConnectionEditor({
               >
                 Test connection
               </button>
-              {indexed && service.profiles.length > 0 && (
+              {indexed && mode !== "direct" && service.profiles.length > 0 && (
                 <button
                   type="button"
                   onClick={() =>

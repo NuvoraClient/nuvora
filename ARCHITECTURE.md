@@ -2,7 +2,7 @@
 
 The permanent requirements live in [PROJECT_SPEC.md](PROJECT_SPEC.md). The first acceptance path is section 31. These decisions separate the working foundation from planned adapters.
 
-## Family profiles and provider routing · schemas 34–37
+## Family profiles and provider routing · schemas 34–41
 
 These decisions supersede account and device preferences and the direct-only provider paths described in earlier milestones. See [Family setup](docs/family.md) for the coverage matrix.
 
@@ -19,6 +19,12 @@ Server-managed connections have independent identities, encrypted endpoint data,
 Managed media-server login takes place outside database transactions. The server rechecks access after password exchange and stores the provider session encrypted with the media key. Plex uses a short-lived encrypted link ticket and a separate server selection bound to the session, administrative scope and profile. A public provider origin or LAN permission is checked again by the transport at use time.
 
 AllDebrid, Premiumize and TorBox store encrypted file references in the managed index. A playback reservation precedes file revalidation and resolution. Failures release the slot. Media relays for these downloads use the resulting URL without provider API headers. Metadata providers run independently for the active profile and return a bounded set of display fields and approved image addresses.
+
+Migration 39 keeps detached activity by profile and content reference. New indexes restore a match only when the identity is unambiguous. Recovery reviews match stable profile identities first, then names. Users must already exist for reviewed grant mapping. The server transaction verifies the review and sets new PINs for newly restored protected profiles.
+
+Migration 40 adds selected import sections, preferred group order and optional progress reporting. Each connection downloads a shared catalog once, stages its entries for each profile and publishes in a transaction. The Xtream adapter expands a series on demand. A signed SMB reader runs on Nuvora Server with a private destination and a bounded lifetime. No SMB credentials pass to the client.
+
+Migration 41 separates Direct browsing from API proxy. Direct catalog databases on Android are scoped by server, profile, connection identity and revision. The device encrypts playback addresses. Profile activity and group preferences use opaque references. Position writes require the expected revision. A transient failure queues Direct catalog activity in that database. No new profile unlock or stream reservation can be issued from local data. The connected player tracks a 45-second deadline on the elapsed realtime clock. A missed renewal keeps the old deadline. Revocation or expiry ends playback.
 
 ## Runtime and boundaries
 

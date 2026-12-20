@@ -19,6 +19,14 @@ export const kinds = [
   "imdb",
   "omdb",
 ] as const;
+const hashes = z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(10000);
+export const directLayout = z.strictObject({
+  selected: z.partialRecord(z.enum(["live", "vod", "episode", "radio"]), hashes).optional(),
+  order: z.partialRecord(z.enum(["live", "vod", "episode", "radio"]), hashes).optional(),
+  hidden: hashes.optional(),
+  hiddenGroups: hashes.optional(),
+  channels: hashes.optional(),
+});
 export const routing = ["direct", "api", "full"] as const;
 const url = z.string().max(8192).url();
 export const endpoint = z.strictObject({
@@ -147,6 +155,11 @@ export function endpointProblem(
     address.hash
   )
     return "Enter an HTTP or HTTPS address without embedded login details or a fragment.";
+  if (
+    mode === "direct" &&
+    (address.protocol !== "https:" || (guide && URL.parse(guide)?.protocol !== "https:"))
+  )
+    return "Direct browsing requires HTTPS addresses.";
   if (guide && !isPlaylist(kind)) return "Only live TV providers support an XMLTV guide.";
   if (mac !== undefined && kind !== "stalker") return "Only Stalker Portal uses a MAC address.";
   if (key && /[^\x21-\x7e]/.test(key)) return "Enter the token without spaces or a Bearer prefix.";

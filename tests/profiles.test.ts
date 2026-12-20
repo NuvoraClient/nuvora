@@ -137,6 +137,44 @@ test("profiles separate authentication, shared libraries, permissions and admini
     endpoint: { url: "https://fixture.invalid/list?secret=" + secret },
   };
   await call(admin, "admin/connections", { ...config, mode: "direct" }, 400);
+  await t.test(
+    "Direct indexing stays on devices, profile activity survives revocation and stale positions lose",
+    async () => {
+      const spec = { ...config, label: "Handheld", parts: 3, mode: "direct", expose: true };
+      const selected = await call(admin, "admin/connections", spec);
+      const path = "connections/" + selected.id;
+      const direct = await call(alice.cookie, path + "/direct", {});
+      assert.equal(direct.url, spec.endpoint.url);
+      assert.equal(direct.parts, 3);
+      await call(bob.cookie, path + "/direct-layout", { revision: 1, layout: {} }, 403, "PUT");
+      await call(
+        alice.cookie,
+        path + "/direct-layout",
+        { revision: 1, layout: { selected: { vod: [] } } },
+        200,
+        "PUT",
+      );
+      assert.deepEqual((await call(bob.cookie, path + "/direct", {})).layout, {
+        selected: { vod: [] },
+      });
+      await call(admin, "admin/" + path + "/refresh", {}, 409);
+      const ref = token(),
+        activity = path + "/direct-activity";
+      const position = { revision: 1, ref, position: 0, seconds: 90, completed: false };
+      await call(alice.cookie, activity, position, 200, "PUT");
+      await call(bob.cookie, activity, position, 409, "PUT");
+      await call(bob.cookie, activity, { revision: 1, ref, favorite: true }, 200, "PUT");
+      const state = async () => (await call(alice.cookie, activity, { revision: 1 })).items[0];
+      assert.equal((await state()).seconds, 90);
+      assert.equal((await state()).favorite, true);
+      await call(admin, activity, { revision: 1 }, 404);
+      await call(alice.cookie, path + "/enabled", { enabled: false }, 200, "PUT");
+      await call(alice.cookie, path + "/direct", {}, 404);
+      await call(alice.cookie, path + "/enabled", { enabled: true }, 200, "PUT");
+      assert.equal((await state()).favorite, true);
+      await call(admin, "admin/" + path + "?revision=1", undefined, 200, "DELETE");
+    },
+  );
   const service = await call(admin, "admin/connections", config);
   const history = await call(admin, "audit");
   assert.equal(history[0].target, "Connection #" + service.id);
@@ -157,6 +195,11 @@ test("profiles separate authentication, shared libraries, permissions and admini
   await call(admin, path, {}, 404);
   const client = await call(alice.cookie, path, {});
   assert.equal(client.key, secret);
+  assert.equal(client.providerProgress, false);
+  const choices = await call(admin, "admin/profiles/" + id + "/options");
+  assert.equal(choices.direct.length, 1);
+  assert.match(choices.direct[0].ref, /^[a-f0-9]{64}$/);
+  assert.ok(!JSON.stringify(choices).includes(secret));
   assert.equal(client.password, undefined);
   await call(alice.cookie, path + "-playback", { revision: 2 }, 409);
   await call(alice.cookie, path + "-playback", { revision: 1 }, 201);
@@ -202,6 +245,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
       let lists = 0,
         guides = 0;
       let reports = 0;
+      let episodeRequests = 0;
       const leases: string[] = [];
       const server = createServer((req, res) => {
         if (portalFixture(req, res, true)) return;
@@ -211,6 +255,30 @@ test("profiles separate authentication, shared libraries, permissions and admini
         }
         if (req.url === "/poster")
           return res.writeHead(200, { "Content-Type": "image/png" }).end("private image");
+        if (req.url?.startsWith("/player_api.php?")) {
+          const params = new URL(req.url, "http://fixture").searchParams;
+          if (params.get("password") !== secret) return res.writeHead(401).end();
+          switch (params.get("action")) {
+            case null:
+              return res.end(JSON.stringify({ user_info: { auth: 1 } }));
+            case "get_series_categories":
+              return res.end(JSON.stringify([{ category_id: "10", category_name: "Drama" }]));
+            case "get_series":
+              return res.end(JSON.stringify([{ series_id: 12, category_id: 10, name: "Garden" }]));
+            case "get_series_info":
+              episodeRequests++;
+              return res.end(
+                JSON.stringify({
+                  episodes: {
+                    0: [{ id: 7, episode_num: 1 }],
+                    1: [{ id: 8, episode_num: 1, title: "Pilot", container_extension: "mkv" }],
+                  },
+                }),
+              );
+            default:
+              return res.writeHead(500).end();
+          }
+        }
         if (req.url === "/list") lists++;
         if (req.url === "/guide") guides++;
         if (req.url === "/index") return res.writeHead(302, { Location: "/list" }).end();
@@ -419,6 +487,43 @@ test("profiles separate authentication, shared libraries, permissions and admini
         },
         400,
       );
+      await t.test("only an opted-in personal server receives a saved position", async () => {
+        const personal = {
+          label: "My media",
+          kind: "jellyfin",
+          hours: 0,
+          endpoint: { url: "https://personal.invalid", key: secret, username: "viewer" },
+        };
+        const created = await call(alice.cookie, "connections", personal);
+        const path = "connections/" + created.id;
+        // Only the administrator can approve the private fixture address.
+        await call(
+          admin,
+          "admin/" + path,
+          {
+            ...personal,
+            endpoint: { ...personal.endpoint, url: root },
+            lan: true,
+            revision: 1,
+            providerProgress: true,
+          },
+          200,
+          "PUT",
+        );
+        await call(alice.cookie, path + "/refresh", {});
+        const pilot = (await call(alice.cookie, "library?kind=episode")).items[0];
+        await call(
+          alice.cookie,
+          "media/" + pilot.id + "/progress",
+          { seconds: 9, revision: pilot.revision },
+          200,
+          "PUT",
+        );
+        for (let i = 0; i < 100 && !reports; i++)
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        assert.equal(reports, 1);
+        await call(alice.cookie, path + "?revision=2", undefined, 200, "DELETE");
+      });
       const jelly = await call(admin, "admin/connections", {
         label: "Family media",
         kind: "jellyfin",
@@ -437,7 +542,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
         200,
         "PUT",
       );
-      assert.equal(reports, 0);
+      assert.equal(reports, 1);
       const playback = await call(alice.cookie, "media/" + episode.id + "/playback", {}, 201);
       assert.ok(!JSON.stringify(playback).includes(secret));
       const resource = new URL(playback.url).pathname;
@@ -568,6 +673,36 @@ test("profiles separate authentication, shared libraries, permissions and admini
           }
           await call(admin, path + "?revision=" + revision, undefined, 200, "DELETE");
           assert.deepEqual(await read(alice.cookie), []);
+        },
+      );
+      await t.test(
+        "Xtream requests only selected sections and opens non-special episodes once",
+        async () => {
+          const service = await call(admin, "admin/connections", {
+            label: "Series only",
+            kind: "xtream",
+            lan: true,
+            parts: 4,
+            profiles: [id],
+            endpoint: { url: root, username: "viewer", password: secret },
+          });
+          const path = "admin/connections/" + service.id;
+          await call(admin, path + "/refresh", {});
+          assert.equal(episodeRequests, 0);
+          const row = (await call(alice.cookie, "profile-playlists")).find(
+            (r: { connection: number }) => r.connection === service.id,
+          );
+          const shows = "playlists/" + row.id + "/shows";
+          const show = (await call(alice.cookie, shows + "?kind=episode")).items[0];
+          assert.equal(show.title, "Garden");
+          for (let i = 0; i < 2; i++)
+            assert.equal((await call(alice.cookie, shows + "/12/episodes", {})).episodes, 1);
+          assert.equal(episodeRequests, 1);
+          assert.equal(
+            (await call(alice.cookie, "library?playlist=" + row.id)).items[0].title,
+            "Garden S01E01 Pilot",
+          );
+          await call(admin, path + "?revision=1", undefined, 200, "DELETE");
         },
       );
       lists = 0;
