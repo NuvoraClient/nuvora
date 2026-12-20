@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { Database } from "../packages/database/index.ts";
 import { dash, hls } from "../packages/providers/manifests.ts";
+import { shareRead } from "../packages/providers/smb.ts";
 import {
   bounded,
   finalAddress,
@@ -92,10 +93,13 @@ export function registerRelay(app: FastifyInstance, db: Database, origin: string
     const controller = new AbortController();
     reply.raw.once("close", () => controller.abort());
     try {
-      const input = await upstream(provider, url, req.headers.range, controller.signal);
+      const input =
+        provider.kind === "smb"
+          ? await shareRead(provider, url, req.headers.range, controller.signal)
+          : await upstream(provider, url, req.headers.range, controller.signal);
       const type =
         input.headers["content-type"]?.split(";")[0]?.toLowerCase() ?? "application/octet-stream";
-      const base = finalAddress.get(input) ?? url;
+      const base = "httpVersion" in input ? (finalAddress.get(input) ?? url) : url;
       const path = new URL(base).pathname;
       const playlist = /mpegurl/.test(type) || /\.m3u8$/i.test(path);
       const mpd = type === "application/dash+xml" || /\.mpd$/i.test(path);

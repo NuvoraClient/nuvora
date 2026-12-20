@@ -19,6 +19,7 @@ import { cloud } from "../packages/providers/cloud.ts";
 import { feed, feedUrl, libraryFeed, testFeed } from "../packages/providers/feeds.ts";
 import { mediaLogin } from "../packages/providers/media-login.ts";
 import { testMetadata } from "../packages/providers/metadata.ts";
+import { shareFiles } from "../packages/providers/smb.ts";
 import { portalSession } from "../packages/providers/stalker.ts";
 import {
   type ProviderJson,
@@ -93,7 +94,9 @@ export async function refreshConnection(
       // Parse the provider feed once. Each profile still gets its own encrypted
       // stage, fingerprints, selections and activity. Memory is bounded by a batch.
       const source = async function* () {
-        if (cloudFiles(service.kind)) {
+        if (service.kind === "smb") {
+          yield* shareFiles(service);
+        } else if (cloudFiles(service.kind)) {
           yield* await cloud(service, request, AbortSignal.timeout(600000)).list();
         } else {
           const portal = service.kind === "stalker";
@@ -288,7 +291,9 @@ export function registerConnections(
             const problem = endpointProblem(v.kind, data, v.mode);
             if (problem) throw new Failure(400, problem);
             try {
-              providerAddress(data.url, { ...v, endpoint: data });
+              if (v.kind === "smb") {
+                if (!admin || !v.lan) throw Error("Server LAN approval required");
+              } else providerAddress(data.url, { ...v, endpoint: data });
               if (data.guide) providerAddress(data.guide, { ...v, endpoint: data });
             } catch {
               throw new Failure(400, "Use HTTPS or approve a specific local service");
@@ -369,7 +374,8 @@ export function registerConnections(
       const service = await load(db.query, id, box.open);
       try {
         const signal = AbortSignal.timeout(20000);
-        if (service.kind === "stalker") await portalSession(service, signal);
+        if (service.kind === "smb") await Array.fromAsync(shareFiles(service, true, signal));
+        else if (service.kind === "stalker") await portalSession(service, signal);
         else if (cloudFiles(service.kind)) await cloud(service, request, signal).test();
         else if (isMetadata(service.kind)) await testMetadata(service, request, signal);
         else await testFeed(service, signal);
@@ -464,7 +470,7 @@ export function registerConnections(
   async function schedule() {
     const rows = await db.query<{
       id: number;
-    }>(`SELECT id FROM connections WHERE mode<>'direct' AND kind IN ('m3u','xtream','stalker','jellyfin','emby','plex','webdav','debrid','alldebrid','premiumize','torbox')
+    }>(`SELECT id FROM connections WHERE mode<>'direct' AND kind IN ('m3u','xtream','stalker','jellyfin','emby','plex','webdav','smb','debrid','alldebrid','premiumize','torbox')
  AND EXISTS(SELECT 1 FROM profile_connections WHERE connection=connections.id)
  AND (lease IS NULL OR lease<now()) AND ((hours>0 AND (refreshed IS NULL OR refreshed+hours*interval '1 hour'<=now()))
  OR (guide_hours>0 AND (guided IS NULL OR guided+guide_hours*interval '1 hour'<=now()))

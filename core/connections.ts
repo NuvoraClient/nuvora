@@ -7,6 +7,7 @@ export const kinds = [
   "emby",
   "plex",
   "webdav",
+  "smb",
   "addon",
   "debrid",
   "alldebrid",
@@ -94,7 +95,7 @@ export function isIndexed(kind: ProviderKind) {
   return kind !== "addon" && !isMetadata(kind);
 }
 export function proxyOnly(kind: ProviderKind) {
-  return kind === "webdav" || kind === "stalker" || isMetadata(kind);
+  return kind === "smb" || kind === "webdav" || kind === "stalker" || isMetadata(kind);
 }
 
 export function endpointProblem(
@@ -104,6 +105,40 @@ export function endpointProblem(
 ) {
   const { url, username, password, key, mac, guide } = data;
   const address = URL.parse(url);
+  if (kind === "smb") {
+    if (
+      !address ||
+      !/^smb:\/\/[^/?#\\]+\//i.test(url) ||
+      !address.hostname ||
+      address.username ||
+      address.password ||
+      address.search ||
+      address.hash ||
+      address.port ||
+      /%2f|%5c|\\/i.test(url) ||
+      key ||
+      mac ||
+      guide ||
+      data.pin ||
+      data.device ||
+      mode !== "full" ||
+      !username?.trim() ||
+      !password
+    )
+      return "Enter smb://host/share, a username and password. Use Full proxy.";
+    try {
+      if (
+        decodeURIComponent(url.slice(url.indexOf("/", 6) + 1))
+          .replace(/\/$/, "")
+          .split("/")
+          .some((part) => !part || /[\\:*?"<>|\p{Cc}]|[. ]$/u.test(part))
+      )
+        return "Enter a share and optional folder without relative paths.";
+    } catch {
+      return "Invalid share path.";
+    }
+    return;
+  }
   if (
     !address ||
     !/^https?:$/.test(address.protocol) ||

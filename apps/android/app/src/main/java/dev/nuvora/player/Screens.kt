@@ -191,7 +191,7 @@ internal class Screens(
                 val route=when(row.getString("mode")){"full"->"Full proxy";"api"->"API proxy";else->"Direct"}
                 val provider=managedProviders.find { it.kind==row.getString("kind") }
                 val detail=(if(provider?.metadata==true)"Server only" else route) + if(row.optBoolean("allProfiles"))" · All profiles" else ""
-                row.getString("label")+" · "+(provider?.label ?: row.getString("kind"))+" · "+detail+if(!row.optBoolean("enabled"))" · Off" else if(!row.isNull("error"))" · Refresh failed" else ""
+                row.getString("label")+" · "+(provider?.label ?: if(row.optString("kind")=="smb")"SMB share" else row.getString("kind"))+" · "+detail+if(!row.optBoolean("enabled"))" · Off" else if(!row.isNull("error"))" · Refresh failed" else ""
             } + if(member.canImport)listOf(if(metadataOnly)"Add metadata provider" else "Add profile connection") else emptyList()
             if(options.isEmpty()){waiting.setMessage("No assigned connections");return@services}
             AlertDialog.Builder(context).setTitle(title).setItems(options.toTypedArray()){_,index->

@@ -30,6 +30,7 @@ export const providers = {
   emby: "Emby",
   plex: "Plex",
   webdav: "WebDAV",
+  smb: "SMB share",
   addon: "Streaming addon",
   debrid: "Real-Debrid or custom feed",
   alldebrid: "AllDebrid",
@@ -43,7 +44,7 @@ export const providers = {
 } satisfies Record<ProviderKind, string>;
 export const providerGroups = {
   "Live TV": ["m3u", "xtream", "stalker"],
-  "Media servers and folders": ["jellyfin", "emby", "plex", "webdav"],
+  "Media servers and folders": ["jellyfin", "emby", "plex", "webdav", "smb"],
   Streaming: ["addon"],
   "Debrid downloads": ["debrid", "alldebrid", "premiumize", "torbox"],
   "Movie and series details": ["metadata", "tvdb", "imdb", "omdb", "fanart"],
@@ -57,6 +58,7 @@ const icons = {
   emby: Server,
   plex: Server,
   webdav: FolderOpen,
+  smb: FolderOpen,
   addon: Plug,
   debrid: CloudDownload,
   premiumize: CloudDownload,
@@ -90,6 +92,7 @@ const instructions = {
   imdb: "Connect your licensed IMDb GraphQL gateway for title, year and rating. Enter its HTTPS address without /graphql.",
   omdb: "Use your OMDb key to add plot summaries, release years, posters and IMDb ratings.",
   fanart: "Use a Fanart.tv project key for posters, backgrounds and logos.",
+  smb: "Use a read-only login for a signed SMB 2 or 3 share on the server’s LAN. You can include a subfolder.",
   webdav: "Choose the directory to scan. For guest access, leave both sign-in fields empty.",
   addon:
     "Paste the full configured URL ending in /manifest.json. Choose which profiles can use this addon.",
@@ -179,6 +182,8 @@ function fields(
     case "plex":
       if (!manual) return [];
       return [address("Plex server URL", "https://plex.example:32400", true), secret("Plex token")];
+    case "smb":
+      return [address("SMB share URL", "smb://nas/Movies"), ...credentials()];
     case "webdav":
       return [
         address("WebDAV directory URL", "https://files.example/videos/"),

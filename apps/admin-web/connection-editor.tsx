@@ -240,7 +240,7 @@ export function ConnectionEditor({
             <details
               key={"network-" + kind}
               className="network-settings"
-              open={!!service?.lan || service?.expose}
+              open={kind === "smb" || !!service?.lan || service?.expose}
             >
               <summary>
                 {proxyOnly(kind) ? "Network" : "Routing and network"}{" "}
@@ -257,7 +257,7 @@ export function ConnectionEditor({
                       ? "Metadata requests go through Nuvora Server."
                       : kind === "stalker"
                         ? "Full proxy only. One stream at a time across assigned profiles."
-                        : "WebDAV uses Full proxy to keep folder credentials on the server."}
+                        : "Folder shares use Full proxy. Credentials stay on the server."}
                   </p>
                 ) : (
                   <>

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added signed SMB 2/3 folder indexing and seeking through Full proxy.
+
 - Added one provider download per shared refresh, per-profile group ordering, artwork relay, and opt-in outbound media server progress for profile-only sources.
 
 - Added visual profile settings and synchronized recording limits. Connected layouts follow the profile.

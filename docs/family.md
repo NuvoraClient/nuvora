@@ -78,3 +78,13 @@ Use Profiles → Settings to edit the layout, theme, remote or startup choices. 
 ## Shared imports and group preferences
 
 Select the content types for M3U and Xtream in Connections. Refresh now after changing the selection. Members with Change settings can open Live TV → Playlists → Manage groups and move groups or reset to the provider order. Source managers can refresh personal connections. Shared media servers use Nuvora progress. A personal media server can opt into best-effort reporting of saved positions and completion.
+
+## Server SMB shares
+
+In Dashboard → Connections choose SMB share, enter smb://host/share or a subfolder, enable server LAN access, and use a read-only account. Use DOMAIN\\user when required. Only private destinations on TCP 445 are supported. DFS, guest mode and reparse points are disabled. The container includes Java. For a source install run the commands below from the repository root with Java 17 and Maven. Keep the environment variable set when starting Nuvora.
+
+```sh
+export NUVORA_SMB_CLASSPATH="$PWD/dist/share:$PWD/dist/share/*"
+mvn -f packages/providers/smb/pom.xml org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies -DoutputDirectory="$PWD/dist/share"
+javac -cp 'dist/share/*' -d dist/share packages/providers/smb/NuvoraShare.java
+```
