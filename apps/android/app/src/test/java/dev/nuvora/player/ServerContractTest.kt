@@ -32,6 +32,52 @@ import org.junit.Test
 @Config(sdk = [34])
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class ServerContractTest {
+    @Test fun directMovieUsesDeviceCatalogWithRemoteGrantAndProfileProgress(){
+        val origin=System.getenv("NUVORA_FIXTURE_ORIGIN").orEmpty()
+        assumeTrue(origin.isNotEmpty())
+        withFixtureCertificate {
+            val context=RuntimeEnvironment.getApplication()
+            val key=KeyGenerator.getInstance("AES").apply {init(256)}.generateKey()
+            val cache=DirectCatalog(context,{key},DebridTransport())
+            fun client(name:String)=Connect(Session(origin,System.getenv().getValue(name))).also {it.me()}
+            val api=client("NUVORA_DIRECT_A")
+            val other=client("NUVORA_DIRECT_B")
+            try {
+                val row=api.services().single()
+                assertFalse(row.has("url"))
+                val device=kotlinx.coroutines.runBlocking {cache.open(api,api.me(),row)}
+                assertTrue(api.library(Filter()).items.isEmpty())
+                val title=device.library(Filter()).items.single()
+                assertEquals("Named movie",title.title)
+                val list=device.local.playlists().single()
+                device.layout.change(list,list.revision,"vod",null to false,null)
+                assertTrue(device.library(Filter()).items.isEmpty())
+                val hidden=other.directService(row.getInt("id")).getJSONObject("layout").getJSONObject("selected")
+                assertEquals(0,hidden.getJSONArray("vod").length())
+                val current=device.local.playlists().single()
+                device.layout.change(current,current.revision,"vod",null to true,null)
+                assertEquals(1,device.library(Filter()).items.size)
+                val play=device.stream(title.id)
+                assertEquals("https://media.invalid/demo.mp4",play.url)
+                val slot=requireNotNull(play.playbackId)
+                api.renewPlayback(slot)
+                device.favorite(title.id,true)
+                fixture("offline-activity")
+                device.save(title.id,play.position.copy(seconds=14.0))
+                assertEquals(0.0,other.directActivity(device.service,org.json.JSONObject(),false)
+                    .getJSONArray("items").getJSONObject(0).getDouble("seconds"),0.01)
+                api.releasePlayback(slot)
+                val reopened=kotlinx.coroutines.runBlocking {cache.open(api,api.me(),row)}
+                assertEquals(14.0,reopened.library(Filter()).items.single().seconds,0.01)
+                val snapshot=other.directActivity(device.service,org.json.JSONObject(),false).getJSONArray("items").getJSONObject(0)
+                assertTrue(snapshot.getBoolean("favorite"))
+                assertEquals(14.0,snapshot.getDouble("seconds"),0.01)
+                api.service(row.getInt("id"),"enabled",org.json.JSONObject().put("enabled",false))
+                try{device.stream(title.id);fail("Disabled Direct source played")}catch(e:ServerError){assertEquals(404,e.status)}
+            }finally{cache.close()}
+        }
+    }
+
     @Test fun twoInstallationsQueueOfflineEditsAndResumeAfterProcessDeath() {
         val origin=System.getenv("NUVORA_FIXTURE_ORIGIN").orEmpty()
         assumeTrue(origin.isNotEmpty())
@@ -1749,12 +1795,27 @@ class ServerContractTest {
             assertEquals(accountTracks, restored.trackDefaults())
             assertTrue(rotated.refresh != requireNotNull(store.restore()).refresh)
             fixture("offline")
+            val cached = restored.screen.value
             restored.verifySession()
-            assertEquals(R.string.unavailable, await<Screen.Problem>(restored).message)
+            assertSame(cached, await<Screen.Home>(restored) { !restored.checking })
             assertNotNull(store.restore())
             restored.direct("https://media.invalid/example.webm")
-            assertTrue(restored.screen.value is Screen.Problem)
+            assertSame(cached, restored.screen.value)
             assertEquals(accountTracks, restored.trackDefaults())
+            fixture("offline")
+            restored.reload()
+            assertEquals(pairedHome.member.profileId,await<Screen.Home>(restored).member.profileId)
+            restored.reload()
+            await<Screen.Home>(restored)
+            restored.play(item)
+            val player=await<Screen.Playing>(restored)
+            fixture("offline-renewal")
+            restored.verifySession()
+            assertSame(player,await<Screen.Playing>(restored){!restored.checking})
+            shadowOf(Looper.getMainLooper()).idleFor(44,java.util.concurrent.TimeUnit.SECONDS)
+            assertSame(player,restored.screen.value)
+            shadowOf(Looper.getMainLooper()).idleFor(2,java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals(R.string.playback_expired,await<Screen.Problem>(restored).message)
             restored.reload()
             await<Screen.Home>(restored)
             restored.play(item)

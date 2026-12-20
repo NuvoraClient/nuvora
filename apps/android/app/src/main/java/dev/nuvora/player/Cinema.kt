@@ -42,8 +42,8 @@ internal class Cinema(
     val net=CinemaNetwork(index,online,api as? Connect)
     private val scope=index.scope
     private val lock=Mutex()
-    private fun playlists() = if (!member.canImport) emptyList() else links.list(api.playlists(),emptySet())
-        .filter { it.enabled && it.xtream && it.parts.includes("episode") }
+    private fun playlists() = links.list(api.playlists(),emptySet())
+        .filter { it.enabled && (it.xtream || it.connectionKind=="xtream") && it.parts.includes("episode") }
 
     fun shows(query:String, offset:Int,limit:Int)=playlists().flatMap { row ->
         api.shows(row.id,query,offset).take(limit+1)
@@ -54,6 +54,10 @@ internal class Cinema(
         if (index.expanded(key)) return
         val context=currentCoroutineContext()
         val check={ context.ensureActive() }
+        if(row.connectionKind=="xtream" && api is Connect){
+            if(api.expandManaged(row.id,show.ref)>0)index.rememberShow(key)
+            return
+        }
         val account=links.account(row).first as Xtream
         account.test()
         account.episodes(show,check) { input ->
@@ -112,8 +116,17 @@ internal class Cinema(
             if(options.putIfAbsent(key,option)==null) ready(options.values.toList())
         }
         suspend fun version(row:Version) {
-            val tab=if(row.source==Origin.ADDON) WatchTab(row.source,row.owner,row.label) else WatchTab(row.source)
-            offer(row.id,WatchOption("${row.label}\n${row.title}",row.source,tab) { model.watchVersion(row,CatalogPlay(film,episode)) })
+            val kind=row.extra.optString("connectionKind")
+            val origin=when(kind) {
+                "plex","jellyfin","emby"->Origin.SERVER
+                "debrid","alldebrid","premiumize","torbox"->Origin.CLOUD
+                "smb","webdav"->Origin.FOLDER
+                else->row.source
+            }
+            val tab=if(row.source==Origin.ADDON) WatchTab(row.source,row.owner,row.label)
+                else if(kind.isNotBlank())WatchTab(origin,"connection-"+row.extra.optInt("connection"),row.label)
+                else WatchTab(origin)
+            offer(row.id,WatchOption("${origin.display} · ${row.label}\n${row.title}",origin,tab) { model.watchVersion(row,CatalogPlay(film,episode)) })
         }
         suspend fun checkSource(label:String, tab:WatchTab?=null, action:suspend (WatchStep)->Boolean) {
             val step=WatchStep(label,tab)
@@ -153,10 +166,10 @@ internal class Cinema(
             true
         }
         checkSource("Playlists",WatchTab(Origin.PLAYLIST)) { step ->
-            val names=if(member.canImport) runCatching {
+            val names=runCatching {
                 api.playlists().filter { it.enabled && it.parts.includes(if(film.series) "episode" else "vod") }
                     .map { it.name }.distinct()
-            }.getOrDefault(emptyList()) else emptyList()
+            }.getOrDefault(emptyList())
             currentCoroutineContext().ensureActive()
             if(names.isNotEmpty()) {
                 step.label="Playlist · "+names.joinToString(", ",limit=6)+if(film.series) " · episodes" else " · movies"
@@ -193,6 +206,42 @@ internal class Cinema(
         }
         if(api is Connect) {
             val assigned=runCatching { api.services() }.getOrElse { partial=true; emptyList() }
+            for(service in assigned.filter {it.optBoolean("enabled") && it.optString("mode")=="direct" && it.optString("kind") in setOf("plex","jellyfin","emby")}){
+                val tab=WatchTab(Origin.SERVER,"direct-"+service.getInt("id"),service.getString("label"))
+                checkSource("Media server · "+tab.name,tab){
+                    val account=api.directAccount(service)
+                    val libraries=account.api.libraries()
+                    var pages=0
+                    for(library in libraries){
+                        var page=0
+                        do {
+                            currentCoroutineContext().ensureActive()
+                            if(++pages>100)return@checkSource false
+                            val batch=account.api.page(library,page++,true)
+                            for(item in batch.videos)if(item.episode==film.series && item.match in matches){
+                                val selection=ServerBrowser(member,scope,account=account,libraries=libraries,library=library,page=page-1,rows=batch)
+                                offer(tab.addon+"/"+item.id,WatchOption(tab.name+" · Direct\n"+item.name,Origin.SERVER,tab){
+                                    model.watchDirectServer(selection,item,CatalogPlay(film,episode))
+                                })
+                            }
+                        }while(batch.more)
+                    }
+                    true
+                }
+            }
+            for(service in assigned.filter { it.optBoolean("enabled") && it.optString("mode")=="direct" && it.optString("kind") in directCatalogKinds }){
+                val origin=if(service.optString("kind") in setOf("m3u","xtream"))Origin.PLAYLIST else Origin.CLOUD
+                if(origin==Origin.PLAYLIST && !service.optInt("parts",15).includes(if(film.series)"episode" else "vod"))continue
+                val tab=WatchTab(origin,"direct-"+service.getInt("id"),service.getString("label"))
+                checkSource(origin.display+" · "+tab.name,tab){
+                    model.directVersions(api,member,service,film,VersionFilter(film,matches)){shelf,row->
+                        if(row.episode==film.series && row.match in matches)offer(tab.addon+"/"+row.id,WatchOption(tab.name+" · Direct\n"+row.title,origin,tab){
+                            model.watchDirect(shelf,row,CatalogPlay(film,episode),scope)
+                        })
+                    }
+                    true
+                }
+            }
             for(service in assigned.filter { it.optBoolean("enabled") && it.optString("kind")=="addon" }){
                 val id=service.getInt("id")
                 val tab=WatchTab(Origin.ADDON,"server-$id",service.getString("label"))

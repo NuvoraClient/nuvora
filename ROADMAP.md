@@ -2,11 +2,15 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
+## Family verification before Goal 14
+
 Validate profile layouts and recording limits with two different physical devices.
 
 Exercise shared refresh at provider scale and review profile-only progress with a real media server.
 
 Test the signed SMB reader against a family NAS and verify long playback on Android TV.
+
+Exercise Direct device catalogs with two Android installations, server outages, grant revocation and approved providers. Verify recordings on eligible server-indexed channels. Parental controls remain a separate milestone.
 
 Verify independent user and profile deletion, active session revocation and assignment to new profiles after migration 37. Test per-profile visibility, encrypted restore, Offline profile cleanup and backup removal on phone, tablet and TV.
 

@@ -133,7 +133,7 @@ internal class ManagedEditor(
             android.widget.CheckBox(context).apply { text=name;isChecked=((previous?.optInt("parts",15)?:15) and (1 shl i))!=0; body.stack(this,2) }
         } else emptyList()
         val progress=if(provider.kind in listOf("plex","jellyfin","emby")) android.widget.CheckBox(context).apply {
-            text="Send this profile’s progress to the media server";isChecked=previous?.optBoolean("providerProgress")==true;body.stack(this,4)
+            setText(R.string.send_profile_progress);isChecked=previous?.optBoolean("providerProgress")==true;body.stack(this,4)
         } else null
         body.stack(text("Saved for this profile on Nuvora Server. The administrator can reveal saved credentials. Private servers require administrator setup.",14),4)
         val status = text("",14)
@@ -153,7 +153,7 @@ internal class ManagedEditor(
             val data = JSONObject().put("label", label).put("kind", provider.kind).put("revision",previous?.getInt("revision"))
             if(parts.isNotEmpty()){
                 val mask=parts.foldIndexed(0){i,v,part->if(part.isChecked) v or (1 shl i) else v}
-                if(mask==0){status.text="Select at least one content type";return@save}
+                if(mask==0){status.setText(R.string.select_content_type);return@save}
                 data.put("parts",mask)
             }
             if(progress!=null)data.put("providerProgress",progress.isChecked)

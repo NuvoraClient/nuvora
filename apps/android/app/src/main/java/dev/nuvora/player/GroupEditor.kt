@@ -30,7 +30,7 @@ internal class ContentPicker(design: Design, initial: Int) {
     }
 }
 
-internal fun groupEditor(design: Design, playlist: Playlist, model: LibraryModel,
+internal fun groupEditor(design: Design, playlist: Playlist, model: LibraryModel,direct:DirectLibrary?=null,
                          presentEditor: AlertDialog.Builder.() -> AlertDialog) = with(design) {
     val scope=CoroutineScope(Dispatchers.Main.immediate+SupervisorJob())
     val body=column().apply { setPadding(dp(18),0,dp(18),dp(12)) }
@@ -51,7 +51,7 @@ internal fun groupEditor(design: Design, playlist: Playlist, model: LibraryModel
             rows.removeAllViews()
             rows.stack(text("Updating…"))
             try {
-                val page=model.sourceGroups(playlist,kind,term,0,change,revision,move)
+                val page=model.sourceGroups(playlist,kind,term,0,change,revision,move,direct)
                 revision=page.revision
                 if (change!=null || move!=null) changed=true
                 rows.removeAllViews()
@@ -76,13 +76,13 @@ internal fun groupEditor(design: Design, playlist: Playlist, model: LibraryModel
                         },4)
                     }
                     if (groups.size==50 && start>=offset) loadMore(rows) {
-                        val next=model.sourceGroups(playlist,kind,term,start+50)
+                        val next=model.sourceGroups(playlist,kind,term,start+50,direct=direct)
                         require(next.revision==revision)
                         append(next.items,start+50)
                     }
                 }
                 append(page.items,0)
-                for(start in 50..offset step 50) append(model.sourceGroups(playlist,kind,term,start).items,start)
+                for(start in 50..offset step 50) append(model.sourceGroups(playlist,kind,term,start,direct=direct).items,start)
                 if (page.items.isEmpty()) rows.stack(text("No matching groups"))
                 if (tv && !query.hasFocus()) target.requestFocus()
             } catch (e: CancellationException) { throw e }

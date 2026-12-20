@@ -1,6 +1,6 @@
 # Family setup
 
-Use server schema 39 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
+Use server schema 41 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
 
 ## Dashboard navigation
 
@@ -15,7 +15,7 @@ Use **Users** for sign-ins, devices and password resets. Use **Profiles** for sh
 
 ### Remove a user or profile
 
-- Select a login under **Users** and choose **Delete user** to end its sessions and remove its access grants. Profiles, settings, history and sources stay available to other members. Grant another user access through **Profiles → Access** if needed. Reusing the login name creates a new profile. Transfer ownership before removing the administrator.
+- Select a login under **Users** and choose **Delete user** to end its sessions and remove its access grants. Profiles, settings, history and sources stay available to other members. Grant another user access through **Profiles → Access** if needed. Reusing the login name gives no access until you choose a profile. Transfer ownership before removing the administrator.
 - Under **Profiles → Details**, choose **Delete profile** to remove that profile for everyone. This ends its active playback and deletes its grants, settings, playlists, progress, lists, favorites and private connections. Logins and shared connections remain. Saved backup files are managed separately in **Backups**.
 - In Offline mode, unlock the profile and open **Settings → Profiles → Delete profile**. Remove its recordings and schedules first. Deleting the profile removes its local data and app-storage backups. Media files in linked folders and backups in a chosen folder are kept. If you delete the last profile, choose **Add profile** to start again.
 
@@ -23,7 +23,7 @@ The administrator gets the same grant checks when watching. Support includes set
 
 ## Settings
 
-Open **Dashboard → Profiles**, choose a profile and open **Settings**. Choose a setting and inspect its saved value, inherited default and lock. Set a profile preference or choose **All profiles** for server defaults. Enforce a value at either scope. A server lock has the highest priority. Legacy group data and template records remain on the server for compatibility. Clearing a lock restores the underlying choice. Structured fields use JSON and the server validates submitted values. Use **Settings templates** for bulk changes.
+Open **Dashboard → Profiles**, choose a profile and open **Settings**. Choose a setting and inspect its saved value, inherited default and lock. Set a profile preference or choose **All profiles** for server defaults. Enforce a value at either scope. A server lock has the highest priority. Legacy group data and template records remain on the server for compatibility. Clearing a lock restores the underlying choice. Use the preview to check Home rows, navigation, remote controls and channel settings. Reset an override to inherit the default. Use **Settings templates** for bulk changes.
 
 Android Settings has a searchable category grid. Appearance, Home and navigation, output, track defaults, guide preferences, remote mappings and per-channel format and backup choices use the profile. Hardware must still support the chosen output. Android file grants, local wallpaper files, recordings, OS notifications and local integrations stay on their device. A file path cannot grant another device access.
 
@@ -45,16 +45,17 @@ Provider credentials are encrypted with the server media key. Only the administr
 | --- | --- |
 | Full proxy | Default. The server handles provider access and relays supported media through opaque URLs tied to the playback reservation. |
 | API proxy | Server browsing and indexing with a direct media URL. The device must be able to reach it. |
-| Direct | Android can browse approved media servers via **Browse directly** and query configured addons locally. Indexed playlists still use server refresh and the shared index. Video plays directly. |
+| Direct | Android requests approved credentials, browses the provider and plays its video. Each device builds its own playlist or download index. Playback still requires a server reservation. |
 
-Media servers and configured addons offer all three modes. For M3U, Xtream and downloads feeds, choose API proxy for direct playback with server indexing. Both direct options require an explicit administrator decision per connection. They can disclose credentials. A direct client can retain a link or token beyond sign-out. Rotate credentials at the provider if exposure must be revoked. Enable **Allow private addresses on the server’s LAN** when the provider or guide hostname resolves to a private address on the server, even for HTTPS. With this disabled the server blocks private destinations. LAN approval applies only to the configured origins reachable by the server. It allows private network HTTP, which is unencrypted. Use HTTPS where possible. No device network forwarding is involved.
+M3U, Xtream, download services, media servers and supported addons offer all three modes. Direct requires HTTPS and an endpoint the Android device can reach. Choose API proxy for direct playback with server indexing. Both direct options require an explicit administrator decision per connection. They can disclose credentials. A direct client can retain a link or token beyond sign-out. Rotate credentials at the provider if exposure must be revoked. Enable **Allow private addresses on the server’s LAN** when the provider or guide hostname resolves to a private address on the server, even for HTTPS. With this disabled the server blocks private destinations. LAN approval applies only to the configured origins reachable by the server. It allows private network HTTP, which is unencrypted. Use HTTPS where possible. No device network forwarding is involved.
 
 | Provider | Configuration and current coverage |
 | --- | --- |
-| M3U and Xtream | Set an absolute playlist URL or the Xtream base URL with username and password. The server uses get.php and xmltv.php for Xtream. Supply a separate XMLTV URL when needed. Use final addresses where possible. Media and playlist GET requests can follow up to three validated redirects. |
+| M3U and Xtream | Set an absolute playlist URL or the Xtream base URL with username and password. Xtream loads the selected catalogs from player_api.php and the guide from xmltv.php. Opening or checking a series requests its episodes. Specials in season 0 are omitted. Compatible servers can fall back to get.php. Supply a separate XMLTV URL when needed. Use final addresses where possible. Media and playlist GET requests can follow up to three validated redirects. |
 | Stalker Portal (MAG) | Enter the exact endpoint ending in /portal.php or /server/load.php and the MAC address registered for Nuvora Server. Optionally add an XMLTV guide. Select **Test connection**, then **Refresh now**. Live channels only, Full proxy, one stream across assigned profiles. See [portal requirements](providers.md#stalker--mag-live-tv). |
 | Jellyfin and Emby | Enter the server origin without a path, username and password. Saving signs in once. Nuvora retains the resulting media user ID, device identifier and access token and discards the password. Use **Advanced** for an existing media user ID and access token. Replace credentials if access expires. The server indexes movies and episodes for static streaming. |
 | Plex | Choose **Sign in with Plex**, enter the code at [plex.tv/link](https://plex.tv/link), approve access, then **Check for servers**. Choose an HTTPS address reachable from Nuvora Server. The Dashboard can also authorize LAN access. Use **Advanced** for an existing server address and token. Nuvora indexes the first available part of each movie or episode. |
+| SMB | Signed SMB 2/3 on the server’s private network. See [server SMB shares](#server-smb-shares). Full proxy only. |
 | WebDAV | Directory URL and an optional username and password pair. Leave both blank for guest access. Full proxy only. Depth-one traversal with a 500-directory limit. |
 | Debrid downloads | Select Real-Debrid and enter the API token. Alternatively choose a custom feed containing filename and download fields, with an optional bearer token. Only entries in that response are indexed. Refresh when links expire. |
 | AllDebrid, Premiumize and TorBox | Choose the service and enter its API key. Refresh indexes videos from ready AllDebrid downloads, Premiumize folders or available TorBox torrent, Usenet and web downloads. Playback checks the file and requests a fresh HTTPS URL. These connections search files already in the account. |
@@ -69,7 +70,7 @@ When opening a movie or series, Android uses Cinemeta and requests extra details
 
 For indexed services choose **Refresh now** after saving. Configure intervals from 1 to 24 hours, or 0 to disable the corresponding automatic task. The scheduler checks due timestamps on startup and once a minute. Test connection checks the relevant provider endpoint, such as a library query, directory listing or manifest. Stalker verifies an active registration. A successful response does not guarantee a playable item or valid guide.
 
-Managed integrations are separate from existing Android device integrations. The latter still handle local sources, portal devices, advanced debrid flows, provider-specific features and transcoding. They are not migrated automatically. The managed index does not currently relay provider artwork. Public stream destinations require HTTPS. The full relay supports ordinary media, byte ranges, HLS and clear DASH with supported references. It rejects redirects, unsupported manifest references and unapproved network destinations. Provider compatibility needs testing with authorized services.
+Local files and Offline providers remain separate. Existing device connections are not uploaded automatically. Supported private artwork is fetched through the server using a short-lived URL. Public stream destinations require HTTPS. The full relay supports ordinary media, byte ranges, HLS and clear DASH with supported references. It rejects unsupported manifest references and unapproved network destinations. Test provider compatibility with authorized services.
 
 ## Family profile settings
 
@@ -77,7 +78,7 @@ Use Profiles → Settings to edit the layout, theme, remote or startup choices. 
 
 ## Shared imports and group preferences
 
-Select the content types for M3U and Xtream in Connections. Refresh now after changing the selection. Members with Change settings can open Live TV → Playlists → Manage groups and move groups or reset to the provider order. Source managers can refresh personal connections. Shared media servers use Nuvora progress. A personal media server can opt into best-effort reporting of saved positions and completion.
+Select the content types for M3U and Xtream in Connections. Refresh now after changing the selection. Members with Change settings can open Live TV → Playlists → Manage groups and move groups or reset to the provider order. All includes newly discovered groups. A manual selection leaves new groups off. Changing the imported sections clears the affected indexes. Refresh to repopulate them. Source managers can refresh personal connections. Shared media servers use Nuvora progress. A personal media server can opt into best-effort reporting of saved positions and completion.
 
 ## Server SMB shares
 
@@ -88,3 +89,13 @@ export NUVORA_SMB_CLASSPATH="$PWD/dist/share:$PWD/dist/share/*"
 mvn -f packages/providers/smb/pom.xml org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies -DoutputDirectory="$PWD/dist/share"
 javac -cp 'dist/share/*' -d dist/share packages/providers/smb/NuvoraShare.java
 ```
+
+## Family connections on Android
+
+Open Settings → Sources → Server connections. Select an enabled Direct service and choose Browse directly or Refresh on this device. Choose the playlist in Live TV to view its guide. Group visibility and order use Manage groups. Android checks refresh intervals when opening the device catalog. The connection test in Settings checks reachability from the server. Browse directly checks the Android path.
+
+Use Home rows for server libraries, indexed shares and compatible Direct addon catalogs. An addon navigation shortcut opens its first catalog. Use the Android editor to pick a specific one. Addons with only streaming resources are available from Watch. Full proxy and API proxy addons offer stream lookup. The server does not transcode video.
+
+An unlocked session can keep its cached Home and current guide during an outage. Pending profile edits sync when the server returns. Direct playlist and download activity retries on the next contact with the same connection revision. Reopening checks server access. New playback always requires a reservation. The player stops at most 45 seconds after the last successful renewal. Removing access invalidates reservations on the server. A device outside server contact learns of it on renewal or at expiry. A provider URL already disclosed to the device can remain valid outside Nuvora.
+
+Keep recordings and schedules on the device and profile that created them. Use server-indexed channels that allow capture and grant Record & timeshift. Direct catalogs have no recording option. Direct activity uses an opaque item reference and the original service identity. Restoring the encrypted connection or reassigning it preserves that identity. Recreating it from scratch creates a new identity.

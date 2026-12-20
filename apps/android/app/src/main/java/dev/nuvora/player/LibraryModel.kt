@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -312,7 +313,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     private fun providerChanges(api:Connect,member:Member,index:UnifiedStore.Index,after:Boolean) {
-        if(client!==api)return
+        if(client!==api || (api.profile?.optInt("familyVersion")?:0)>=2)return
         val shared=transfer(api,member,index)
         val journal=index.journal
         val prefs=getApplication<Application>().getSharedPreferences("provider-sync",0)
@@ -458,17 +459,73 @@ class LibraryModel @JvmOverloads internal constructor(
     private val state = MutableStateFlow<Screen>(Screen.Working)
     val screen = state.asStateFlow()
     @Volatile private var source: LibrarySource? = null
-    private val client get() = source as? Connect
+    private val client get() = (source as? DirectLibrary)?.remote ?: source as? Connect
+    private val directCatalog by lazy { DirectCatalog(getApplication(),localKey,cloudTransport) }
+    internal suspend fun directOptions()=withContext(io) {
+        client?.services()?.filter { it.optBoolean("enabled") && it.optString("mode")=="direct" &&
+            it.optString("kind") in setOf("xtream","m3u") && (it.optInt("parts",15) and 1)!=0 }.orEmpty()
+    }
+    internal fun connectedGuide() {
+        val current=source as? DirectLibrary ?: return
+        source=current.remote
+        timeline=GuidePosition()
+        reload()
+    }
+    internal val inDirectGuide get()=source is DirectLibrary
+    internal suspend fun directVersions(api:Connect,member:Member,row:org.json.JSONObject,film:Film,filter:VersionFilter,offer:suspend(DirectLibrary,Version)->Unit) {
+        val shelf=directCatalog.open(api,member,row,show=film)
+        var after=0
+        do {
+            currentCoroutineContext().ensureActive()
+            val batch=shelf.local.versions(after,filter)
+            for(version in batch){
+                after=version.ref.toInt()
+                offer(shelf,version)
+            }
+        }while(batch.size==200)
+    }
+    internal fun watchDirect(shelf:DirectLibrary,version:Version,play:CatalogPlay,scope:String) {
+        val home=state.value as? Screen.Home ?: return
+        if(client!==shelf.remote || scope!=recordingScope())return
+        returnToUnified=UnifiedBrowser(home.member,scope,fromCatalog=true,playing=play)
+        source=shelf
+        val title=Title(version.ref.toInt(),play.label,version.label,if(version.episode)"episode" else "vod",0.0,false)
+        start(title,false,episodePlaylist=if(version.episode)shelf.local.playlists().single().id else null)
+    }
     val standalone get() = source is LocalLibrary
     private var progress: ProgressWriter? = null
+    private var leaseJob:Job?=null
     private var activeStream: Stream? = null
+        set(value){field=value;monitorLease()}
     private var secondStream: Stream? = null
+        set(value){field=value;monitorLease()}
+
+    private fun monitorLease(){
+        leaseJob?.cancel()
+        if(activeStream?.playbackId==null && secondStream?.playbackId==null)return
+        leaseJob=viewModelScope.launch {
+            while(true){
+                val until=minOf(activeStream?.authorizedUntil?:Long.MAX_VALUE,secondStream?.authorizedUntil?:Long.MAX_VALUE)
+                if(until==Long.MAX_VALUE)return@launch
+                val remaining=until-SystemClock.elapsedRealtime()
+                if(remaining<=0){
+                    activeStream?.let(::releasePlayback)
+                    secondStream?.let(::releasePlayback)
+                    progress=null
+                    state.value=Screen.Problem(R.string.playback_expired)
+                    return@launch
+                }
+                delay(remaining)
+            }
+        }
+    }
     private val opening = Mutex()
     private var channels = LiveChannels()
     private var lookupChannel: Job? = null
     private var channelSteps = 0
     private var action: Job? = null
-    private var checking = false
+    internal var checking = false
+        private set
     private class Pick(val source: LibrarySource, val target: PlaylistTarget?)
     private var picker: Pick? = null
     private class SubtitlePick(val source: LibrarySource, val screen: Screen, val item: Title)
@@ -766,6 +823,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     override fun onCleared() {
+        directCatalog.close()
         synchronize(false)
         activeStream?.let(::releasePlayback)
         closeLocal()
@@ -823,7 +881,7 @@ class LibraryModel @JvmOverloads internal constructor(
                     if(api is Connect && api.supportsSync) { store.remember(api);syncNow() }
                 } else Screen.Library(member, api.library(request), request, number, api.origin, scope)
             } catch(e:java.io.IOException) {
-                if(!home || api !is Connect || e is ServerError || e is SessionStorageError)throw e
+                if(!home || api !is Connect || !transientFailure(e))throw e
                 val cached=store.cached(api) ?: throw e
                 disconnected=true
                 syncNow()
@@ -1768,6 +1826,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     fun home() {
+        (source as? DirectLibrary)?.let {source=it.remote}
         timeline = null
         scopedList = null
         atHome = true
@@ -2431,22 +2490,56 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
-    internal fun browseDirect(row:org.json.JSONObject) {
-        val home=state.value as? Screen.Home ?: return
+    internal fun directGroups(row:org.json.JSONObject,complete:(Pair<Playlist,DirectLibrary>?)->Unit){
+        val member=(state.value as? Screen.Home)?.member ?: return
+        val api=client ?:return
+        val scope=uiScope
+        viewModelScope.launch {
+            val result=try{withContext(io) {
+                val shelf=directCatalog.open(api,member,row)
+                shelf.local.playlists().single().copy(connection=shelf.service.first) to shelf
+            }}catch(e:Exception){if(e is CancellationException)throw e;null}
+            if(api===client && scope==uiScope)complete(result)
+        }
+    }
+
+    internal fun browseDirect(row:org.json.JSONObject,force:Boolean=false,guide:Boolean=false) {
+        val member=when(val screen=state.value){is Screen.Home->screen.member;is Screen.Timeline->screen.member;else->return}
         val api=client ?: return
         val scope=recordingScope() ?: return
         val id=row.getInt("id")
+        if(row.optString("kind") in directCatalogKinds){
+            runAction {
+                val shelf=withContext(io){directCatalog.open(api,member,row,force)}
+                val list=withContext(io){shelf.local.playlists().single()}
+                val next=if(guide)GuidePosition(playlist=list.id) else null
+                val result=if(next!=null)readGuidePage(shelf,next,shelf.me())
+                    else withContext(io){Screen.Library(shelf.me(),shelf.library(Filter()),Filter(),1,api.origin,row.getString("label"))}
+                currentCoroutineContext().ensureActive()
+                source=shelf
+                filter=Filter()
+                timeline=next
+                guideParent=null
+                atHome=false
+                cursors.clear()
+                resetFocus()
+                result
+            }
+            return
+        }
         runAction {
             withContext(serverIo) {
-                val data=api.directService(id)
-                val system=MediaSystem.valueOf(row.getString("kind").uppercase())
-                val account=ServerAccount(system,data.getString("url"),row.getString("label"),
-                    if(system==MediaSystem.PLEX)"plex" else data.getString("username"),data.getString("key"),
-                    service=id to data.getInt("revision"))
+                val account=api.directAccount(row)
                 val libraries=account.api.libraries()
-                Screen.Servers(ServerBrowser(home.member,scope,account=account,libraries=libraries))
+                Screen.Servers(ServerBrowser(member,scope,account=account,libraries=libraries))
             }
         }
+    }
+
+    internal fun watchDirectServer(view:ServerBrowser,video:ServerVideo,play:CatalogPlay) {
+        if(view.scope!=recordingScope() || state.value !is Screen.Home)return
+        returnToUnified=UnifiedBrowser(view.member,view.scope,fromCatalog=true,playing=play)
+        playServer(video,false,unified=view)
     }
 
     internal fun mediaServers() {
@@ -2458,6 +2551,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val visible = state.value as? Screen.Servers ?: return
         action?.cancel()
         if (visible.loading) state.value = Screen.Servers(visible.browser)
+        else if(visible.browser.account?.service!=null && visible.browser.library==null) home()
         else visible.browser.back()?.let { state.value = Screen.Servers(it) } ?: home()
     }
 
@@ -2479,10 +2573,10 @@ class LibraryModel @JvmOverloads internal constructor(
             try {
                 opening.withLock {
                     try {
+                        if (api != null) withContext(io) { slot = account.service?.let(api::reserveDirect) ?: api.reserveServer(account.origin) }
                         val remote = withContext(serverIo) {
                             account.api.resolve(library, video.id, transcode, video.selectedCut).also { opened = it }
                         }
-                        if (api != null) withContext(io) { slot = account.service?.let(api::reserveDirect) ?: api.reserveServer(account.origin) }
                         val old = resume?.stream?.external
                         val start = when {
                             restart || old?.finished == true -> 0L
@@ -2492,6 +2586,7 @@ class LibraryModel @JvmOverloads internal constructor(
                         remote.position = start
                         val stream = Stream(remote.url, Position(start / 1000.0, 0), slot).also { it.external = remote }
                         if (api == null) LocalStreams.acquire(stream)
+                        else if(account.service!=null)withContext(io){stream.renew(api)}
                         activeStream = stream
                         Screen.Playing(stream, remote.video.title(), restart, tracks = resume?.tracks).also {
                             it.speed = resume?.speed ?: 1f
@@ -2529,9 +2624,16 @@ class LibraryModel @JvmOverloads internal constructor(
         rememberPlayback(playing,if(playing.finished) 0 else ms,length,playing.finished)
         viewModelScope.launch {
             try {
-                withContext(serverIo) { remote.report(event, ms, length) }
+                withContext(serverIo) {
+                    val positions=remote.server.account.positions
+                    if(positions!=null) {
+                        if(event!=ServerEvent.START)positions.report(remote.video.id,ms,playing.finished)
+                        if(remote.server.account.providerProgress)runCatching {remote.report(event,ms,length)}
+                    } else remote.report(event, ms, length)
+                }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
+                if(remote.server.account.positions!=null && transientFailure(e))return@launch
                 if (state.value === playing && activeStream === playing.stream) serverFailure(playing.stream, e)
             }
         }
@@ -2828,7 +2930,14 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     internal suspend fun sourceGroups(row: Playlist,kind: String,query: String,offset: Int,
-        change: Pair<String?,Boolean>? = null,revision: Int = row.revision,move:Pair<String,String>?=null): GroupChoices {
+        change: Pair<String?,Boolean>? = null,revision: Int = row.revision,move:Pair<String,String>?=null,direct:DirectLibrary?=null): GroupChoices {
+        if(direct!=null) {
+            if(direct.remote!==client || direct.me().profileId!=client?.session?.selected)throw ServerError(403)
+            return withContext(io){
+                direct.layout.change(row,revision,kind,change,move)
+                direct.local.sections(row.id,kind,query,offset)
+            }
+        }
         val shown = state.value as? Screen.Playlists ?: throw CancellationException()
         val api = source ?: throw CancellationException()
         if(!(if(row.connection==null)shown.member.canImport else shown.member.canEdit)) throw ServerError(403)
@@ -3565,8 +3674,8 @@ class LibraryModel @JvmOverloads internal constructor(
             return@withLock result
         } catch (e: CancellationException) {
             val id = acquired?.playbackId
-            if (id != null && api is Connect) withContext(NonCancellable + io) {
-                runCatching { api.releasePlayback(id) }
+            if (id != null) withContext(NonCancellable + io) {
+                runCatching { ((api as? DirectLibrary)?.remote ?: api as? Connect)?.releasePlayback(id) }
             }
             throw e
         }
@@ -3663,6 +3772,7 @@ class LibraryModel @JvmOverloads internal constructor(
                 val batch=when(api) {
                     is LocalLibrary -> api.episodes(id,playlist,after)
                     is Connect -> api.episodes(id,playlist,after)
+                    is DirectLibrary -> api.local.episodes(id,playlist,after)
                     else -> emptyList()
                 }
                 if(batch.isEmpty()) break
@@ -3816,11 +3926,12 @@ class LibraryModel @JvmOverloads internal constructor(
         }
         val api = source ?: return
         val live = title.kind == "live"
-        if (!live && api !is LocalLibrary) return
+        if (!live && api !is LocalLibrary && api !is DirectLibrary) return
         viewModelScope.launch {
             try {
                 withContext(io) {
-                    if (api is LocalLibrary) api.played(title.id, live)
+                    if (api is DirectLibrary) api.started(title.id,live)
+                    else if (api is LocalLibrary) api.played(title.id, live)
                     else if (api is Connect) playing.stream.playbackId?.let(api::liveStarted)
                 }
             } catch (e: Exception) {
@@ -3919,11 +4030,11 @@ class LibraryModel @JvmOverloads internal constructor(
                 try {
                     try {
                         if (api != null) withContext(io) {
-                            if (stream.playbackId != null && activeStream === stream) api.renewPlayback(stream.playbackId)
+                            if (stream.playbackId != null && activeStream === stream) stream.renew(api)
                             else api.me()
                         }
                     } catch (e: Exception) {
-                        if (state.value === visible) handle(e)
+                        if (state.value === visible && !transientFailure(e)) handle(e)
                         return@launch
                     }
                     withContext(serverIo) { external.server.checkAccess(external.library, external.video.id) }
@@ -3962,10 +4073,13 @@ class LibraryModel @JvmOverloads internal constructor(
                     return@launch
                 }
                 if (playbackId != null) {
-                    withContext(io) { api.renewPlayback(playbackId) }
+                    withContext(io) {
+                        stream.renew(api)
+                        (source as? DirectLibrary)?.flush()
+                    }
                     if (extra != null && secondStream === extra) {
                         try {
-                            withContext(io) { extra.playbackId?.let(api::renewPlayback) }
+                            withContext(io) { extra.renew(api) }
                         } catch (failure: Exception) {
                             if (secondStream === extra || failure is CancellationException) throw failure
                         }
@@ -3973,6 +4087,18 @@ class LibraryModel @JvmOverloads internal constructor(
                     return@launch
                 }
                 val current = withContext(io) { api.me() }
+                val direct=source as? DirectLibrary
+                if(current.profileId>0 && direct!=null){
+                    val allowed=withContext(io) { api.services().any { row->row.optInt("id")==direct.service.first &&
+                        row.optInt("revision")==direct.service.second && row.optBoolean("enabled") && row.optString("mode")=="direct" } }
+                    if(state.value!==visible || source!==direct)return@launch
+                    if(!allowed || current.profileId!=direct.me().profileId || current.canEdit!=direct.me().canEdit){
+                        home()
+                        return@launch
+                    }
+                    withContext(io){direct.flush()}
+                    return@launch
+                }
                 if (state.value === visible && current.profileId==0 && api.profile?.has("profileId")==true) {
                     val viewers=withContext(io){api.viewers()}
                     if(state.value === visible) {
@@ -4010,7 +4136,7 @@ class LibraryModel @JvmOverloads internal constructor(
                 if (visible is Screen.Folders) action?.cancel()
                 // The independent guide read shows the retry notice. Keep the last page navigable.
                 if (visible is Screen.Timeline && canRetryGuide(e)) return@launch
-                if (visible is Screen.Home && api.supportsSync && e is java.io.IOException && e !is ServerError && e !is SessionStorageError) return@launch
+                if (transientFailure(e) && (playbackId!=null || visible is Screen.Home || visible is Screen.Library || visible is Screen.Playlists || visible is Screen.Unified))return@launch
                 if (stream != null && e is ServerError && e.status == 404) {
                     releasePlayback(stream)
                     progress = null

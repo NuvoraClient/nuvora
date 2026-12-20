@@ -89,6 +89,14 @@ data class Episodes(val playlist: Int, val previous: Episode?, val next: Episode
 data class EpisodeStep(val id: Int, val playlist: Int, val next: Boolean)
 class Stream(val url: String, val position: Position, val playbackId: Int? = null, val episodes: Episodes? = null,
              val connections: Int? = null, val portal: Boolean = false, val recordable: Boolean = false) {
+    // The server expires reservations 45 seconds after the last accepted renewal.
+    @Volatile internal var authorizedUntil=if(playbackId==null)Long.MAX_VALUE else android.os.SystemClock.elapsedRealtime()+45000L
+    internal fun renew(api:Connect) {
+        val id=playbackId ?: return
+        val before=android.os.SystemClock.elapsedRealtime()
+        api.renewPlayback(id)
+        authorizedUntil=before+45000L
+    }
     internal var formats = StreamFormats(url, null)
     internal var liveHandle: String? = null
 
@@ -392,6 +400,9 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         private set
 
     internal var profile:JSONObject?=null
+    internal fun directActivity(service:Pair<Int,Int>,body:JSONObject,write:Boolean)=
+        call("connections/"+service.first+"/direct-activity",if(write)"PUT" else "POST",body.put("revision",service.second))
+    internal fun directLayout(service:Pair<Int,Int>,layout:JSONObject)=call("connections/"+service.first+"/direct-layout","PUT",JSONObject().put("revision",service.second).put("layout",layout))
     internal fun directService(id:Int)=call("connections/$id/direct","POST")
     internal fun reserveDirect(service:Pair<Int,Int>)=call("connections/"+service.first+"/direct-playback","POST",
         JSONObject().put("revision",service.second)).getInt("playbackId")
@@ -580,6 +591,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         call("playlists/$id/groups","PUT",JSONObject().put("revision",revision).put("kind",kind)
             .put("code",code).put("enabled",enabled)).getInt("revision")
 
+    internal fun expandManaged(id:Int,ref:String)=call("playlists/$id/shows/"+encoded(ref)+"/episodes","POST").getInt("episodes")
     override fun shows(id: Int, query: String, offset: Int): List<ProviderShow> {
         val rows = call("playlists/$id/shows?kind=episode&q=${encoded(query)}&offset=$offset").getJSONArray("items")
         return List(rows.length()) { rows.getJSONObject(it).run {
@@ -593,7 +605,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             val item = rows.getJSONObject(index)
             Playlist(item.getInt("id"), item.getString("name"), item.getBoolean("enabled"),
                 item.getInt("revision"), item.getString("handle"), item.getInt("entries"),
-                radioOnly = item.optBoolean("radioOnly"),parts=item.optInt("parts",15),quick=item.optBoolean("quick"),connectionRef=item.opt("connectionRef") as? String,connection=item.optInt("connection").takeIf { it>0 })
+                radioOnly = item.optBoolean("radioOnly"),parts=item.optInt("parts",15),quick=item.optBoolean("quick"),connectionRef=item.opt("connectionRef") as? String,connection=item.optInt("connection").takeIf { it>0 },connectionKind=item.opt("connectionKind") as? String)
         }
     }
 
@@ -825,7 +837,10 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             last = id
             playlistVersion(id, row.getString("title"), row.getString("name"), row.getString("kind"),
                 row.optString("provider"), row.optInt("season",-1).takeIf { it >= 0 },
-                row.optInt("episode",-1).takeIf { it >= 0 }, row.opt("series") as? String)
+                row.optInt("episode",-1).takeIf { it >= 0 }, row.opt("series") as? String).also {
+                it.extra.put("connectionKind",row.opt("connectionKind") as? String)
+                it.extra.put("connection",row.optInt("connection"))
+            }
         }
     }
 

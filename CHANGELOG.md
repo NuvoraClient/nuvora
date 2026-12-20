@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Direct device catalogs with profile activity, selective Xtream imports and lazy episode loading. Updated Dashboard source choices, recovery and playback renewal handling. Upgrade the server through migration 41 before installing the matching Android build.
+
 - Added signed SMB 2/3 folder indexing and seeking through Full proxy.
 
 - Added one provider download per shared refresh, per-profile group ordering, artwork relay, and opt-in outbound media server progress for profile-only sources.

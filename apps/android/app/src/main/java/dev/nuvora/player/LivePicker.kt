@@ -137,6 +137,12 @@ internal fun Design.livePicker(anchor:View,model:LibraryModel,position:GuidePosi
                     listsBox.stack(item,4)
                     if (row.id == position.playlist) reveal(item)
                 }
+                if(extras && model.screen.value is Screen.Timeline) {
+                    if(model.inDirectGuide)listsBox.stack(button("Server playlists"){panel.dismiss();model.connectedGuide()},4)
+                    for(service in model.directOptions()){
+                        listsBox.stack(button(service.getString("label")+" · Direct"){panel.dismiss();model.browseDirect(service,guide=true)},4)
+                    }
+                }
                 // The playlist section is inserted above the all-playlists groups.
                 if (position.playlist == null && position.group != null)
                     groupsBox.findViewWithTag<View>(position.group)?.let(::reveal)

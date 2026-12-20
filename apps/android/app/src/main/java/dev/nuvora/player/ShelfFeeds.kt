@@ -11,13 +11,31 @@ internal val shelfSources=homeRows+linkedMapOf(
     "vod" to "Playlist movies","shows" to "Playlist series","added" to "Recently added")
 internal val selectableSources=setOf("collection","addon","server","vod","shows","now","upcoming","liveFavorites")
 internal data class ShelfSource(val id:String,val name:String,val fields:List<AddonExtra> = emptyList(),
-    val addon:AddonBrowser?=null,val server:ServerBrowser?=null,val playlist:Int?=null,val collection:String?=null)
+    val addon:AddonBrowser?=null,val server:ServerBrowser?=null,val playlist:Int?=null,val collection:String?=null,
+    val parentRef:String?=null)
 internal fun JSONObject.references()=optJSONArray("refs")?.let { values->List(values.length()){values.getString(it)} }.orEmpty()
 internal suspend fun Cinema.sourcesFor(type:String,model:LibraryModel):List<ShelfSource> = withContext(Dispatchers.IO) {
     val scope=index.scope
     when(type) {
         "collection" -> index.discover.collections().map { ShelfSource(syncHash(it.id),it.name,collection=it.id) }
         "addon" -> {
+            if(api is Connect)return@withContext api.services().filter {
+                it.optBoolean("enabled") && it.optString("mode")=="direct" && it.optString("kind")=="addon"
+            }.flatMap { row ->
+                try {
+                    val id=row.getInt("id")
+                    val request=api.directService(id)
+                    val addon=AddonTransport().manifest(request.getString("url"))
+                    val parent=syncHash(row.getString("connectionRef"))
+                    val view=AddonBrowser(member,scope,listOf(Installation(addon)),source=addon,service=id to request.getInt("revision"))
+                    addon.catalogs.map { catalog ->
+                        ShelfSource(syncHash(listOf(parent,catalog.type,catalog.id).joinToString("|")),
+                            row.getString("label")+" · "+catalog.name,catalog.extra.filter { it.name!="skip" },
+                            addon=view.copy(catalog=catalog),parentRef=parent)
+                    }
+                } catch(e:CancellationException){throw e}
+                catch(_:Exception){emptyList()}
+            }
             val view=AddonBrowser(member,scope,addons.read(scope))
             view.active.flatMap { addon -> addon.catalogs.map { catalog ->
                 ShelfSource(syncHash(listOf(addon.origin,addon.id,catalog.type,catalog.id).joinToString("|")),
@@ -26,6 +44,26 @@ internal suspend fun Cinema.sourcesFor(type:String,model:LibraryModel):List<Shel
             } }
         }
         "server" -> {
+            if(api is Connect) {
+                val indexed=api.playlists().filter { it.enabled && it.connectionKind in setOf("plex","jellyfin","emby","webdav","smb") }.map {
+                    ShelfSource(syncHash(it.connectionRef ?: it.handle),it.name,playlist=it.id)
+                }
+                val devices=api.services().filter {
+                    it.optBoolean("enabled") && it.optString("mode")=="direct" && it.optString("kind") in setOf("plex","jellyfin","emby")
+                }.flatMap { row ->
+                    try {
+                        val account=api.directAccount(row)
+                        val parent=syncHash(row.getString("connectionRef"))
+                        val libraries=account.api.libraries()
+                        libraries.map { library ->
+                            ShelfSource(syncHash(parent+"|"+library.id),account.label+" · "+library.name,
+                                server=ServerBrowser(member,scope,account=account,libraries=libraries,library=library),parentRef=parent)
+                        }
+                    } catch(e:CancellationException){throw e}
+                    catch(_:Exception){emptyList()}
+                }
+                return@withContext indexed+devices
+            }
             val accounts=model.serverAccounts.read(scope)
             accounts.flatMap { account ->
                 val libraries=runCatching { account.api.libraries() }.getOrDefault(emptyList())
@@ -135,6 +173,11 @@ internal class ShelfFeed(private val definition:JSONObject,private val cinema:Ci
                 }
             }
             "server" -> {
+                if(source.playlist!=null){
+                    val page=api.library(Filter(query=query,after=offset,playlist=source.playlist))
+                    advance(page.next)
+                    return page.items.map { station(it) }
+                }
                 val view=requireNotNull(source.server)
                 val page=requireNotNull(view.account).api.page(requireNotNull(view.library),offset)
                 advance((offset+1).takeIf { page.more })
@@ -189,7 +232,7 @@ internal class ShelfFeed(private val definition:JSONObject,private val cinema:Ci
     suspend fun next():ShelfBatch=withContext(feedWorkers) {
         val refs=definition.references()
         val inputs=sources ?: (if(refs.isNotEmpty() || type in setOf("addon","collection","server","shows"))
-            cinema.sourcesFor(type,model).filter { refs.isEmpty() || it.id in refs }
+            cinema.sourcesFor(type,model).filter { refs.isEmpty() || it.id in refs || it.parentRef in refs }
             else listOf(ShelfSource("all","All"))).also { sources=it }
         require(inputs.isNotEmpty())
         val tiles=mutableListOf<ShelfTile>()

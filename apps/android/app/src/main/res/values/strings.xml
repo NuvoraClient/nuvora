@@ -686,4 +686,7 @@
     <string name="custom_remote">Remote control</string>
     <string name="start_channel">Choose startup channel</string>
     <string name="custom_background">Background image</string>
+    <string name="server_connections">Server connections</string>
+    <string name="send_profile_progress">Send this profile’s progress to the media server</string>
+    <string name="select_content_type">Select at least one content type</string>
 </resources>

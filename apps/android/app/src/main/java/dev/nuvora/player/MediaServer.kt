@@ -56,9 +56,10 @@ internal class MediaServer(val account: ServerAccount) {
         val title = item.getString(if (plex) "title" else "Name")
         val name = if (series.isBlank()) title else "$series · $title"
         val data = item.optJSONObject("UserData")
-        val offset = if (plex) item.optLong("viewOffset") else (data?.optLong("PlaybackPositionTicks") ?: 0) / 10000
+        val privatePoint=account.positions?.get(id)
+        val offset = if(account.service!=null)((privatePoint?.seconds?:0.0)*1000).toLong() else if (plex) item.optLong("viewOffset") else (data?.optLong("PlaybackPositionTicks") ?: 0) / 10000
         val duration = if (plex) item.optLong("duration") else item.optLong("RunTimeTicks") / 10000
-        val watched = if (plex) item.optInt("viewCount") > 0 else data?.optBoolean("Played") == true
+        val watched = if(account.service!=null)privatePoint?.watched==true else if (plex) item.optInt("viewCount") > 0 else data?.optBoolean("Played") == true
         return ServerVideo(id, name.take(300), type == "episode", offset.coerceIn(0, 31536000000L),
             duration.coerceIn(0, 31536000000L), watched, match(item, series.ifBlank { name }, type == "episode"), cuts(item),
             show = series.take(300).ifBlank { null },
@@ -219,7 +220,7 @@ internal class ServerPlayback(
 
     // All reports for one player use the serialized worker, including teardown.
     fun report(event: ServerEvent, ms: Long, duration: Long) {
-        if (stopped) return
+        if (stopped || (server.account.service!=null && !server.account.providerProgress)) return
         if (event == ServerEvent.STOP) stopped = true
         if (plex) {
             val state = when (event) {

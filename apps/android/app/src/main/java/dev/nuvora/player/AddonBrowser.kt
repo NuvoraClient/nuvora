@@ -32,6 +32,7 @@ internal data class AddonBrowser(
             notice = null, issues = emptyList())
         page != null && catalog?.extra?.any { it.name != "skip" } == true ->
             copy(page = null, offsets = listOf(0), notice = null, focus = 0)
+        service!=null -> null
         catalog != null -> root().copy(source = source, focus = source?.catalogs?.indexOf(catalog) ?: 0)
         source != null || form -> root()
         else -> null

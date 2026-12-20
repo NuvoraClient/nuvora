@@ -202,13 +202,27 @@ internal class Screens(
                     val actions=buildList {
                         add("Test connection")
                         if(row.optBoolean("enabled") && row.optString("mode")=="direct" &&
-                            row.getString("kind") in setOf("plex","jellyfin","emby")) add("Browse directly")
-                        if(member.canImport && row.optBoolean("personal") && managedProviders.any { it.kind==row.optString("kind") && it.indexed })add("Refresh now")
+                            row.getString("kind") in (directCatalogKinds+setOf("plex","jellyfin","emby"))) {
+                            add("Browse directly")
+                            if(member.canEdit && row.getString("kind") in setOf("xtream","m3u"))add("Manage groups")
+                            if(row.getString("kind") in directCatalogKinds)add("Refresh on this device")
+                        }
+                        if(member.canImport && row.optString("mode")!="direct" && row.optBoolean("personal") && managedProviders.any { it.kind==row.optString("kind") && it.indexed })add("Refresh now")
                         if(member.canEdit)add(if(row.optBoolean("enabled"))"Disable" else "Enable")
                         if(member.canImport && row.optBoolean("personal")){add("Replace credentials");add("Remove connection")}
                     }
                     AlertDialog.Builder(context).setTitle(options[index]).setItems(actions.toTypedArray()){_,i->
                         if(actions[i]=="Browse directly")model.browseDirect(row)
+                        else if(actions[i]=="Manage groups"){
+                            val busy=AlertDialog.Builder(context).setMessage("Loading groups…").setNegativeButton("Close",null).present()
+                            model.directGroups(row){result->
+                                if(busy.isShowing)if(result==null)busy.setMessage("Could not load groups")else{
+                                    busy.dismiss()
+                                    groupEditor(design,result.first,model,result.second){present()}
+                                }
+                            }
+                        }
+                        else if(actions[i]=="Refresh on this device")model.browseDirect(row,true)
                         else if(actions[i]=="Remove connection") {
                             AlertDialog.Builder(context).setMessage("Remove this connection and its indexed titles?")
                                 .setPositiveButton("Remove"){_,_->model.services(row.getInt("id"),"remove",row){connections(design,member,metadataOnly)}}
@@ -236,7 +250,7 @@ internal class Screens(
         }
         fun check() {
             if(dialog.isShowing) {
-                dialog.setMessage(model.syncStatus.value+"\n\nProviders\n"+model.providerSummary)
+                dialog.setMessage(model.syncStatus.value)
                 dialog.window?.decorView?.postDelayed({ check() },750)
             }
         }
@@ -351,7 +365,7 @@ internal class Screens(
                 if(row.connection!=null){
                     if(state.member.canEdit)add(R.string.manage_sections)
                     if(row.enabled)add(R.string.browse_titles)
-                    add(R.string.playlists)
+                    add(R.string.server_connections)
                     return@buildList
                 }
                 if (row.linked) add(R.string.refresh)
@@ -366,7 +380,7 @@ internal class Screens(
                 if (row.linked && (row.enabled || row.refresh.hours > 0)) add(R.string.auto_playlist)
                 if (row.guideRefresh != null && (row.enabled && !row.radioOnly || row.guideRefresh.hours > 0)) add(R.string.auto_guide)
                 if (state.rows.size > 1) add(R.string.move_playlist)
-                add(R.string.replace_url)
+                if(state.origin==null)add(R.string.replace_url)
                 add(R.string.replace_file)
                 add(R.string.playlist_rename)
                 add(if (row.enabled) R.string.playlist_disable else R.string.playlist_enable)
@@ -375,7 +389,7 @@ internal class Screens(
             AlertDialog.Builder(context).setTitle(row.name)
                 .setItems(options.map(::string).toTypedArray()) { _, position ->
                     when (options[position]) {
-                        R.string.playlists -> connections(design,state.member)
+                        R.string.server_connections -> connections(design,state.member)
                         R.string.manage_sections -> groupEditor(design,row,model) { present() }
                         R.string.edit_parts -> {
                             val parts=ContentPicker(design,if(row.portal) 1 else row.parts)
@@ -450,7 +464,7 @@ internal class Screens(
             setPadding(dp(20), dp(12), dp(20), dp(6))
             addView(text(context.getString(R.string.guide_help, row.name), 14))
             state.origin?.let { stack(text(context.getString(R.string.guide_destination, it), 14)) }
-            stack(link)
+            if(state.origin==null)stack(link)
             stack(keep)
             stack(button(string(R.string.choose)) {
                 dismissDialog()
@@ -458,8 +472,9 @@ internal class Screens(
             })
         }
         AlertDialog.Builder(context).setTitle(R.string.import_guide).setView(scroll(body))
-            .setPositiveButton(R.string.guide_link, null)
+            .apply { if(state.origin==null)setPositiveButton(R.string.guide_link, null) }
             .setNegativeButton(android.R.string.cancel, null).present()
+        if(state.origin!=null)return
         val dialog = requireNotNull(activeDialog)
         dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {

@@ -93,7 +93,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
 
     fun openCatalog(ref:String) {
         lifetime.launch {
-            val view=runCatching { model.cinema(home).sourcesFor("addon",model).singleOrNull { it.id==ref }?.addon }.getOrNull()
+            val view=runCatching { model.cinema(home).sourcesFor("addon",model).firstOrNull { it.id==ref || it.parentRef==ref }?.addon }.getOrNull()
             ensureActive()
             if(view==null)Toast.makeText(d.context,"Addon catalog unavailable",Toast.LENGTH_SHORT).show()
             else model.openAddonShelf(view)

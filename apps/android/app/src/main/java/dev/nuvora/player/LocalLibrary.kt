@@ -26,7 +26,7 @@ internal class LocalLibrary(
     private val context: Context,
     val localScope:String="local",
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, offlineDatabase(localScope), null, 20), LibrarySource {
+) : SQLiteOpenHelper(context, if(localScope.startsWith("direct-"))"$localScope.db" else offlineDatabase(localScope), null, 20), LibrarySource {
     constructor(context:Context,wrappingKey:()->SecretKey):this(context,"local",wrappingKey)
     private val viewer by lazy { LocalProfiles(context).list().find { it.id==localScope } }
     init { setWriteAheadLoggingEnabled(true) }

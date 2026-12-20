@@ -866,9 +866,17 @@ Migration 40 covers content selection, group order and optional progress reporti
 
 Verified the Java 17 reader against an isolated Samba fixture with mandatory signing, nested directories, ranges, invalid offsets and revocation. Node checks passed with the separate fixture case skipped in the normal run. The Android HTTPS integration passed. Hardware NAS compatibility still needs review.
 
+## Family connections on Android
+
+Migration 41 enables device indexes for approved Direct playlists and downloads. Media server progress is scoped by profile. Server-indexed Xtream fetches selected sections and expands a show on demand. Android checks access before playing and expires disconnected streams. Verified cross-session activity, a deferred checkpoint, profile group visibility, the renewal deadline, personal progress reporting and encrypted recovery against disposable services. The Dashboard and Android source editors now use managed connections. See [Family setup](docs/family.md) for mode coverage.
+
+Final checks passed on Node 24.22.1. The repository suite passed 94 checks and skipped the separate Samba case. The signed-share fixture passed in its own run. PostgreSQL 18.7 passed 57 server tests. Chrome passed the two-session workflow. The production container started with its Java 17 helper and passed the health check. The Android debug APK assembled and its signature verified. The JVM suite passed 328 tests with 17 skipped. All seven HTTPS contract cases passed in the separate fixture run. Lint reported five version advisories and zero errors.
+
+The SHIELD was playing media, so the isolated TV suite was deferred and the regular APK was left untouched. Physical phone, tablet and TV behavior, large real provider catalogs and provider-specific progress remain unverified. Direct recording is unavailable. Use eligible server-indexed channels for connected recording. No parental controls or production deployment in this milestone.
+
 ## Resume here
 
-[Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Finish the family integration and coverage checks above before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.
+[Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Verify the family integration on physical devices and authorized services before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 

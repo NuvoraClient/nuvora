@@ -97,6 +97,8 @@ try {
   assert.ok(code);
   let revocations = 0;
   let offline = false;
+  let offlineActivity = false;
+  let offlineRenewal = false;
   let legacyGuide = false;
   let legacyArtwork = false;
   const personal = mediaServerFixture();
@@ -168,6 +170,18 @@ try {
       } else if (legacyGuide && req.url?.startsWith("/api/guide/channel?")) {
         legacyGuide = false;
         res.writeHead(404).end();
+      } else if (req.url === "/fixture/offline-renewal") {
+        offlineRenewal = true;
+        res.writeHead(204).end();
+      } else if (offlineRenewal && req.url?.startsWith("/api/playback/") && req.method === "PUT") {
+        offlineRenewal = false;
+        res.writeHead(503).end();
+      } else if (req.url === "/fixture/offline-activity") {
+        offlineActivity = true;
+        res.writeHead(204).end();
+      } else if (offlineActivity && req.url?.endsWith("/direct-activity") && req.method === "PUT") {
+        offlineActivity = false;
+        res.writeHead(503).end();
       } else if (req.url === "/fixture/offline") {
         offline = true;
         res.writeHead(204).end();
@@ -251,6 +265,39 @@ try {
   try {
     const address = server.address();
     assert.ok(address && typeof address !== "string");
+    const direct = { username: "directviewer", password: token() };
+    await post("users", { ...direct, newProfile: {} }, admin);
+    const profile = (
+      await db.query<{ id: number }>(
+        "SELECT p.id FROM profiles p JOIN accounts a ON p.created_for=a.id WHERE a.username='directviewer'",
+      )
+    )[0];
+    assert.ok(profile);
+    await post(
+      "admin/connections",
+      {
+        label: "Private catalog",
+        kind: "m3u",
+        mode: "direct",
+        expose: true,
+        parts: 2,
+        profiles: [profile.id],
+        hours: 0,
+        endpoint: { url: "https://127.0.0.1:" + address.port + "/provider/playlist?token=test" },
+      },
+      admin,
+    );
+    const directSession = async () => {
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/login",
+        headers: { "x-nuvora": "1" },
+        remoteAddress: "192.0.2.7",
+        payload: direct,
+      });
+      assert.equal(res.statusCode, 200);
+      return res.cookies[0]?.value;
+    };
     const child = spawn(
       "./gradlew",
       [
@@ -272,6 +319,8 @@ try {
           NUVORA_FIXTURE_CERT: cert,
           NUVORA_FIXTURE_CODE: code,
           NUVORA_FIXTURE_PASSWORD: member.password,
+          NUVORA_DIRECT_A: await directSession(),
+          NUVORA_DIRECT_B: await directSession(),
           NUVORA_SYNC_PASSWORD: syncUser.password,
         },
       },
