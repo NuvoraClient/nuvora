@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added visual profile settings and synchronized recording limits. Connected layouts follow the profile.
+
 - Added reviewed profile creation and grant mapping during server restore. Preserve matching managed activity after removing a connection.
 
 - Added optional profile creation and existing profile assignment when creating a login. Users without access can retry the profile picker.

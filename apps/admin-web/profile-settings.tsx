@@ -4,6 +4,7 @@ import { configurable, sections } from "../../core/customization.ts";
 import { portable } from "../../core/sync.ts";
 import { api, message } from "../../packages/api/client.ts";
 import { type Profile, type Run, settingName, single } from "./family-fields.ts";
+import { VisualSetting } from "./visual-setting.tsx";
 
 const categories = {
   ...sections,
@@ -57,14 +58,7 @@ export function Policy({
     if (typeof v === "boolean") return v ? "On" : "Off";
     if (v === "") return "Automatic";
     if (v === undefined) return "Inherited";
-    return typeof v === "object" ? (
-      <details>
-        <summary>View JSON</summary>
-        <pre>{JSON.stringify(v, null, 2)}</pre>
-      </details>
-    ) : (
-      String(v)
-    );
+    return typeof v === "object" ? <span>{Object.keys(v ?? {}).length} entries</span> : String(v);
   }
   return (
     <section>
@@ -201,9 +195,17 @@ export function Policy({
                 </select>
               </label>
             </div>
-            {!clear && (
+            {!clear && structured && (
+              <VisualSetting
+                key={key + target + String(enforce)}
+                profile={profile.id}
+                name={key}
+                value={target === "all" ? base : current}
+              />
+            )}
+            {!clear && !structured && (
               <label htmlFor="policy-value" key={target + String(enforce)}>
-                {structured ? "Value (JSON)" : "Value"}
+                Value
                 {options ? (
                   <select
                     id="policy-value"
@@ -221,21 +223,12 @@ export function Policy({
                       </option>
                     ))}
                   </select>
-                ) : structured ? (
-                  <textarea
-                    id="policy-value"
-                    aria-label="Value"
-                    name="value"
-                    rows={6}
-                    required
-                    defaultValue={JSON.stringify(current, null, 2)}
-                  />
                 ) : (
                   <input
                     id="policy-value"
                     aria-label="Value"
                     name="value"
-                    type={numeric ? "number" : "text"}
+                    type={numeric ? "number" : hint === "#8B5CF6" ? "color" : "text"}
                     required={numeric}
                     min={schema.minimum}
                     max={schema.maximum}

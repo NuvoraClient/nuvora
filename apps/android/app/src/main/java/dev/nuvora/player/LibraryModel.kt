@@ -383,6 +383,11 @@ class LibraryModel @JvmOverloads internal constructor(
                         val pending=withContext(io) {
                             val locks=journal.state().getJSONObject("locks")
                             custom.sync(scope,journal,changes)
+                            val options=custom.effective(scope)
+                            val desiredBuffer=options.optInt("recordingBuffer",256)
+                            val desiredQuota=options.optInt("recordingQuota",2048)
+                            if(recordings.buffer(index.scope)!=desiredBuffer||recordings.quota(index.scope)!=desiredQuota)
+                                recordings.applyLimits(index.scope,desiredBuffer,desiredQuota)
                             for (name in listOf("small","language")) {
                                 if (name in changes || changes.any { it in setOf("locks","defaults","reset","rejected") }) {
                                     val value=locks.opt(name) ?: journal.get(name) ?: journal.state().optJSONObject("defaults")?.opt(name)

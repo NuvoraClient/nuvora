@@ -4,7 +4,7 @@ import type { Account } from "../core/media.ts";
 import { portable, validRecord } from "../core/sync.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { Failure } from "./failure.ts";
-import { hash, matches } from "./security.ts";
+import { digest, hash, matches } from "./security.ts";
 import { session } from "./sessions.ts";
 
 export type Auth = (req: FastifyRequest, admin?: boolean) => Promise<Account>;
@@ -266,6 +266,35 @@ export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth)
       await audit(q, actor.id, "profile_access", id, v.account);
       return row;
     });
+  });
+  app.get("/api/admin/profiles/:id/options", async (req) => {
+    await auth(req, true);
+    const { id } = parse(path, req.params);
+    const { q, playlist } = parse(
+      z.object({
+        q: z.string().max(128).default(""),
+        playlist: z.coerce.number().int().positive().optional(),
+      }),
+      req.query,
+    );
+    const playlists = await db.query<{
+      id: number;
+      name: string;
+      handle: string;
+      kind: string | null;
+    }>(
+      "SELECT p.id,p.name,coalesce(c.identity,p.handle)::text AS handle,c.kind FROM playlists p LEFT JOIN connections c ON c.id=p.connection WHERE p.owner=$1 AND p.enabled ORDER BY p.id",
+      [id],
+    );
+    const channels = await db.query<{ id: number; title: string; name: string; playlist: number }>(
+      `SELECT m.id,m.title,p.name,p.id AS playlist FROM media m JOIN active_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
+    WHERE m.owner=$1 AND m.visible AND p.enabled AND i.kind='live' AND ($2::int IS NULL OR p.id=$2) AND strpos(lower(m.title),lower($3))>0 ORDER BY m.id,p.id LIMIT 50`,
+      [id, playlist ?? null, q],
+    );
+    return {
+      playlists: playlists.map(({ handle, ...p }) => ({ ...p, ref: digest(handle) })),
+      channels: channels.map((c) => ({ ...c, identity: digest(c.title) })),
+    };
   });
   app.get("/api/admin/profiles/:id/settings", async (req) => {
     await auth(req, true);

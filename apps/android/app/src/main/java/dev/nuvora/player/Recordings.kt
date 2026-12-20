@@ -82,6 +82,11 @@ internal class Recordings(private val context: Context) {
         all().filter { it.scope == scope }.sortedByDescending { it.start }
     }
 
+    // A lower managed limit prevents new recordings but never removes existing files.
+    fun applyLimits(scope:String, buffer:Int, quota:Int)=synchronized(lock) {
+        require(buffer in buffers && quota in quotas)
+        commit { putInt("buffer:$scope",buffer).putInt("quota:$scope",quota) }
+    }
     fun configure(scope: String, buffer: Int, quota: Int) = synchronized(lock) {
         require(buffer in buffers && quota in quotas)
         if (used(scope) > quota * MIB || list(scope).any { it.status == RecordingStatus.RUNNING })

@@ -70,3 +70,7 @@ When opening a movie or series, Android uses Cinemeta and requests extra details
 For indexed services choose **Refresh now** after saving. Configure intervals from 1 to 24 hours, or 0 to disable the corresponding automatic task. The scheduler checks due timestamps on startup and once a minute. Test connection checks the relevant provider endpoint, such as a library query, directory listing or manifest. Stalker verifies an active registration. A successful response does not guarantee a playable item or valid guide.
 
 Managed integrations are separate from existing Android device integrations. The latter still handle local sources, portal devices, advanced debrid flows, provider-specific features and transcoding. They are not migrated automatically. The managed index does not currently relay provider artwork. Public stream destinations require HTTPS. The full relay supports ordinary media, byte ranges, HLS and clear DASH with supported references. It rejects redirects, unsupported manifest references and unapproved network destinations. Provider compatibility needs testing with authorized services.
+
+## Family profile settings
+
+Use Profiles → Settings to edit the layout, theme, remote or startup choices. Select a channel by playlist and search. Setting locks override profile edits. Recording buffers and quotas follow the profile. Recordings, schedules and storage permissions stay on the device. Lowering a quota does not remove existing files.

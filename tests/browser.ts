@@ -743,6 +743,12 @@ try {
   await family.getByText("Access updated").waitFor();
   await family.getByRole("button", { name: "Settings", exact: true }).click();
   await family.getByRole("button", { name: "Apply setting" }).waitFor();
+  await family.getByLabel("Setting", { exact: true }).selectOption("navigation");
+  await family.getByRole("button", { name: "Add tab" }).click();
+  await family.getByLabel("Title", { exact: true }).fill("My tab");
+  await family.getByRole("button", { name: "Earlier", exact: true }).click();
+  await family.getByText("My tab", { exact: true }).first().waitFor();
+  await capture(admin, "navigation-editor");
   await family.getByLabel("Setting", { exact: true }).selectOption("decoder");
   await family.locator("#policy-value").selectOption({ label: "AUTO" });
   await family.getByRole("button", { name: "Apply setting" }).click();

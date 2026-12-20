@@ -22,25 +22,27 @@ class CustomizationTest {
         Robolectric.buildActivity(Activity::class.java).setup().use {
             val context=it.get()
             val store=Customization(context)
+            store.toggle("connected",true)
+            assertFalse(store.independent("connected"))
             val sent=mutableListOf<String>()
-            fun set(key:String,value:Any?)=store.save("alice",JSONObject().put(key,value),listOf(key)) { name,_->sent.add(name) }
+            fun set(key:String,value:Any?)=store.save("local-00000000-0000-0000-0000-000000000001",JSONObject().put(key,value),listOf(key)) { name,_->sent.add(name) }
             set("hero",false)
-            store.toggle("alice",true,org.json.JSONArray().put(JSONObject().put("id","series")))
-            assertEquals("series",store.effective("alice").itemsFor("shelves").single().getString("id"))
+            store.toggle("local-00000000-0000-0000-0000-000000000001",true,org.json.JSONArray().put(JSONObject().put("id","series")))
+            assertEquals("series",store.effective("local-00000000-0000-0000-0000-000000000001").itemsFor("shelves").single().getString("id"))
             set("hero",true)
             set("side","Right")
             set("accent","#8080FF")
             val reopened=Customization(context)
-            assertTrue(reopened.effective("alice").getBoolean("hero"))
+            assertTrue(reopened.effective("local-00000000-0000-0000-0000-000000000001").getBoolean("hero"))
             assertEquals(listOf("hero","accent"),sent)
-            reopened.toggle("alice",false)
-            assertFalse(store.effective("alice").getBoolean("hero"))
-            assertFalse(store.effective("alice").has("side"))
-            assertFalse(store.effective("alice").has("shelves"))
+            reopened.toggle("local-00000000-0000-0000-0000-000000000001",false)
+            assertFalse(store.effective("local-00000000-0000-0000-0000-000000000001").getBoolean("hero"))
+            assertFalse(store.effective("local-00000000-0000-0000-0000-000000000001").has("side"))
+            assertFalse(store.effective("local-00000000-0000-0000-0000-000000000001").has("shelves"))
             set("hero",null)
-            assertFalse(store.account("alice").has("hero"))
-            reopened.toggle("alice",true)
-            assertEquals("Right",store.effective("alice").getString("side"))
+            assertFalse(store.account("local-00000000-0000-0000-0000-000000000001").has("hero"))
+            reopened.toggle("local-00000000-0000-0000-0000-000000000001",true)
+            assertEquals("Right",store.effective("local-00000000-0000-0000-0000-000000000001").getString("side"))
             assertEquals(0,store.effective("bob").length())
             assertEquals(0,store.effective("local").length())
         }
@@ -50,16 +52,16 @@ class CustomizationTest {
         Robolectric.buildActivity(Activity::class.java).setup().use {
             val context=it.get()
             val store=Customization(context)
-            store.toggle("member",true)
-            store.save("member",JSONObject().put("side","Right"),listOf("side")){_,_->fail()}
+            store.toggle("local-00000000-0000-0000-0000-000000000002",true)
+            store.save("local-00000000-0000-0000-0000-000000000002",JSONObject().put("side","Right"),listOf("side")){_,_->fail()}
             val prefs=context.getSharedPreferences("customization",0)
-            prefs.edit().putString("member.locks",JSONObject().put("side","Left").put("hero",JSONObject.NULL).toString())
-                .putString("member.defaults",JSONObject().put("hero",false).toString()).apply()
-            assertFalse(store.effective("member").getBoolean("hero"))
-            assertEquals("Left",store.effective("member").getString("side"))
-            store.save("member",JSONObject().put("side","Left"),listOf("side")){_,_->fail()}
-            prefs.edit().remove("member.locks").apply()
-            assertEquals("Right",store.effective("member").getString("side"))
+            prefs.edit().putString("local-00000000-0000-0000-0000-000000000002.locks",JSONObject().put("side","Left").put("hero",JSONObject.NULL).toString())
+                .putString("local-00000000-0000-0000-0000-000000000002.defaults",JSONObject().put("hero",false).toString()).apply()
+            assertFalse(store.effective("local-00000000-0000-0000-0000-000000000002").getBoolean("hero"))
+            assertEquals("Left",store.effective("local-00000000-0000-0000-0000-000000000002").getString("side"))
+            store.save("local-00000000-0000-0000-0000-000000000002",JSONObject().put("side","Left"),listOf("side")){_,_->fail()}
+            prefs.edit().remove("local-00000000-0000-0000-0000-000000000002.locks").apply()
+            assertEquals("Right",store.effective("local-00000000-0000-0000-0000-000000000002").getString("side"))
         }
     }
 

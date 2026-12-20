@@ -9,7 +9,7 @@ internal val appearanceKeys="accent canvas panel ink focusColor font fontScale u
 internal val homeKeys=listOf("hero","heroRow","continueRow","shelves")
 internal val navigationKeys=listOf("navigation","startup","side","expand")
 internal val guideKeys="guideLayout rowHeight timeline channelLogos logoSize channelNumbers channelNames programmeColor selectedColor nowColor guideOpacity guideInfo previewArt liveStart startGroup startChannel lastAction reverse wrap".split(" ")
-internal val styleKeys=appearanceKeys+homeKeys+navigationKeys+guideKeys+listOf("remote","channelFormats","backupChannels")
+internal val styleKeys=appearanceKeys+homeKeys+navigationKeys+guideKeys+listOf("remote","channelFormats","backupChannels","recordingBuffer","recordingQuota")
 internal fun JSONObject.copyKeys(names:List<String>)=JSONObject(this,names.toTypedArray())
 internal fun JSONObject.merge(other:JSONObject):JSONObject {
     for(key in other.keys())put(key,other.get(key))
@@ -59,7 +59,7 @@ internal class Customization(context:Context) {
     private fun read(scope:String,key:String)=JSONObject(prefs.getString("$scope.$key",null) ?: "{}")
     fun account(scope:String)=read(scope,"account")
     fun locks(scope:String)=read(scope,"locks")
-    fun independent(scope:String)=prefs.getBoolean("$scope.independent",false)
+    fun independent(scope:String)=scope.offlineScope() && prefs.getBoolean("$scope.independent",false)
     fun device(scope:String)=read(scope,"device")
     fun saveDevice(scope:String,data:JSONObject)=prefs.edit { putString("$scope.device",data.toString()) }
     fun toggle(scope:String,enabled:Boolean,rows:JSONArray?=null,tabs:JSONArray?=null) {

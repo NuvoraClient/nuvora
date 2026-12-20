@@ -19,7 +19,7 @@ const guideScope = z.strictObject({
     .optional(),
   favorites: flag.optional(),
 });
-const source = z.enum([
+export const source = z.enum([
   "list",
   "movies",
   "series",
@@ -61,7 +61,7 @@ const shelf = z.strictObject({
   genre: label.optional(),
   year: z.int().min(1880).max(2100).optional(),
 });
-const appearance = {
+export const appearance = {
   accent: color,
   canvas: color,
   panel: color,
@@ -86,7 +86,7 @@ const appearance = {
   progressBars: flag,
 };
 const theme = z.strictObject({ name: label, values: z.strictObject(appearance).partial() });
-const destination = z.enum([
+export const destination = z.enum([
   "home",
   "movies",
   "series",
@@ -155,6 +155,7 @@ export const customization = {
 };
 export const sections: Record<string, string[]> = {
   ...Object.fromEntries(Object.entries(categories).map(([k, v]) => [k, Object.keys(v)])),
+  Recording: ["recordingBuffer", "recordingQuota"],
   Controls: ["remote", "channelFormats", "backupChannels"],
   Output: [
     "matchDisplay",

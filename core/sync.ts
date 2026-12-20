@@ -11,6 +11,8 @@ const order = (ids: string[]) =>
 const interval = z.literal([5, 10, 15, 20, 30, 60]);
 export const portable = {
   ...customization,
+  recordingBuffer: z.literal([64, 256, 512, 1024]),
+  recordingQuota: z.literal([512, 2048, 4096, 8192, 16384]),
   small: z.boolean(),
   language: z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/),
   remote: z.partialRecord(
