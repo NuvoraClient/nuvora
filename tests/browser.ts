@@ -868,7 +868,9 @@ try {
   await advanced.check();
   await services.getByLabel("Jellyfin media user ID", { exact: true }).waitFor();
   await services.getByText("Routing and network", { exact: false }).click();
-  await services.getByLabel("Routing").selectOption("api");
+  await services.getByLabel("Routing").selectOption({ label: "Server-managed" });
+  assert.equal(await services.getByLabel("Routing").inputValue(), "api");
+  await services.getByText(/Each device streams video directly from the provider/).waitFor();
   await services.getByLabel(/I allow playback/).waitFor();
   await provider.selectOption("m3u");
   assert.equal(await services.getByLabel("Routing").inputValue(), "full");
