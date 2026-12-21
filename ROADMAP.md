@@ -6,7 +6,7 @@
 
 Validate profile layouts, adaptive recording quality and recording limits with two different physical devices. Check extended MPEG-TS capture across job changes and rolling DASH with authorized providers.
 
-Exercise shared refresh at provider scale and review profile-only progress with a real media server.
+Expand the SHIELD checks to a second device, concurrent shared refresh and profile-only progress reporting to a real media server. Check missing guide artwork separately from channel logos.
 
 Test the signed SMB reader against a family NAS and verify long playback on Android TV.
 

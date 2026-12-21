@@ -48,6 +48,7 @@ function libraryPage({ endpoint, kind }: Provider, start: number, limit: number)
     UserId: endpoint.username ?? "",
     Recursive: "true",
     IncludeItemTypes: "Movie,Episode",
+    Fields: "ProviderIds",
     StartIndex: String(start),
     Limit: String(limit),
   }).toString();
@@ -109,7 +110,7 @@ function entry(
   series?: string | null,
   season?: number,
   episode?: number,
-  rating?: string | null,
+  providerId?: string | null,
 ) {
   const tags =
     series &&
@@ -123,7 +124,9 @@ function entry(
     "#EXTINF:" +
       Math.max(1, Math.floor(seconds)) +
       tags +
-      (rating && /^\d+$/.test(rating) ? ' tvg-id="' + rating + '"' : "") +
+      (providerId && /^(?:\d+|tt\d{7,10}|(?:tmdb|tvdb):[1-9]\d{0,8})$/.test(providerId)
+        ? ' tvg-id="' + providerId + '"'
+        : "") +
       ' group-title="' +
       clean(group) +
       '",' +
@@ -141,7 +144,22 @@ const item = z.object({
   SeriesId: z.string().optional(),
   IndexNumber: z.number().optional(),
   ParentIndexNumber: z.number().optional(),
+  ProviderIds: z.record(z.string(), z.unknown()).nullish(),
 });
+
+// Cinemeta identifies movies by IMDb and episodes by TVDB. A TMDB episode
+// ID is not a TMDB show ID and cannot be used with season/episode numbers.
+function catalogId(row: z.infer<typeof item>) {
+  const ids = row.ProviderIds;
+  if (!ids) return;
+  if (row.SeriesId || row.SeriesName) {
+    if (typeof ids.Tvdb === "string") return "tvdb:" + ids.Tvdb;
+    return;
+  }
+  if (typeof ids.Imdb === "string" && /^tt\d{7,10}$/.test(ids.Imdb)) return ids.Imdb;
+  if (typeof ids.Tmdb === "string") return "tmdb:" + ids.Tmdb;
+}
+
 export async function* libraryFeed(provider: Provider) {
   const { url } = provider.endpoint;
   if (provider.kind === "m3u" || provider.kind === "xtream") {
@@ -256,6 +274,7 @@ export async function* libraryFeed(provider: Provider) {
         row.SeriesId,
         row.ParentIndexNumber,
         row.IndexNumber,
+        catalogId(row),
       );
     }
     if (data.Items.length < 100 || start + 100 >= (data.TotalRecordCount ?? Infinity)) return;

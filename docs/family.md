@@ -66,6 +66,8 @@ M3U, Xtream, download services, media servers and supported addons offer all thr
 | OMDb | Enter an [OMDb API key](https://www.omdbapi.com/). Adds a plot, title, year, rating and poster when available. |
 | Fanart.tv | Enter a project API key for posters, backgrounds and logos. |
 
+For server-indexed Jellyfin and Emby libraries, use **Refresh now** after upgrading to import catalog IDs. Android can match movies by IMDb ID or, when missing, TMDB ID. Episodes can match by TVDB episode ID. A title can be present in the index and still be absent from **Watch** if it lacks a matching ID or an unambiguous title and year.
+
 When opening a movie or series, Android uses Cinemeta and requests extra details by IMDb ID from Nuvora Server. The server queries the first enabled connection of each metadata provider for the profile. A failed provider leaves the other results available. TMDB supplies the preferred synopsis, the licensed gateway takes precedence over OMDb for ratings, and Fanart.tv can replace artwork. Android downloads public artwork from supported image hosts. Changes from another device can take up to 15 minutes to appear on cached title pages.
 
 For indexed services choose **Refresh now** after saving. Configure intervals from 1 to 24 hours, or 0 to disable the corresponding automatic task. The scheduler checks due timestamps on startup and once a minute. Test connection checks the relevant provider endpoint, such as a library query, directory listing or manifest. Stalker verifies an active registration. A successful response does not guarantee a playable item or valid guide.

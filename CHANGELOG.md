@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed missing Jellyfin and Emby sources in the Android movie and episode picker. Refresh server-indexed libraries to import available IMDb, TMDB movie and TVDB episode IDs.
 - Fixed false Xtream connection failures when a provider supports the player API but disables playlist exports. The Dashboard now distinguishes account, HTTP and network errors without displaying private request details. Large Xtream catalogs stream in batches up to 512 MiB per response. Bulk playlist imports refresh database statistics before applying group selections.
 - Managed guides accept the standard XMLTV declaration and additional timestamp formats. Guide failures keep the last successful playlist refresh time.
 

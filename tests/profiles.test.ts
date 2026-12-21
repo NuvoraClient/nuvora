@@ -386,10 +386,22 @@ test("profiles separate authentication, shared libraries, permissions and admini
             JSON.stringify({
               Items: [
                 {
+                  Id: "11",
+                  Name: "Fixture movie",
+                  ProviderIds: new URL(req.url, root).searchParams
+                    .get("Fields")
+                    ?.includes("ProviderIds")
+                    ? { Imdb: "tt7654321" }
+                    : {},
+                },
+                { Id: "12", Name: "Fixture fallback", ProviderIds: { Imdb: "bad", Tmdb: "123" } },
+                { Id: "13", Name: "Fixture unknown", ProviderIds: { Imdb: "invalid" } },
+                {
                   Id: "10",
                   SeriesId: "7",
                   SeriesName: "Fixture",
                   Name: "Pilot",
+                  ProviderIds: { Tvdb: "98765", Tmdb: "123", Imdb: "tt1234567" },
                   ParentIndexNumber: 1,
                   IndexNumber: 1,
                 },
@@ -604,6 +616,21 @@ test("profiles separate authentication, shared libraries, permissions and admini
       });
       await call(admin, "admin/connections/" + jelly.id + "/test", {});
       await call(admin, "admin/connections/" + jelly.id + "/refresh", {});
+      const versions = await call(
+        alice.cookie,
+        "library/versions?after=0&word=Fixture&providers=tt7654321",
+      );
+      const byTitle = (name: string) =>
+        versions.items.find((row: { title: string }) => row.title === name);
+      const movie = byTitle("Fixture movie");
+      assert.equal(movie?.provider, "tt7654321");
+      assert.equal(movie.connectionKind, "jellyfin");
+      assert.equal(byTitle("Fixture fallback")?.provider, "tmdb:123");
+      assert.equal(byTitle("Fixture unknown")?.provider, "");
+      assert.equal(
+        versions.items.find((row: { kind: string }) => row.kind === "episode")?.provider,
+        "tvdb:98765",
+      );
       const episode = (await call(alice.cookie, "library?kind=episode")).items[0];
       assert.ok(episode.title.includes("Pilot"));
       await call(

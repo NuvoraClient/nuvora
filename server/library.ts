@@ -134,7 +134,9 @@ function sourceKey(provider: string, url: string, item: Omit<Source, "url">) {
       provider,
       resource,
       item.kind,
-      item.providerId,
+      // These servers identify the file in its path. Keep the existing
+      // activity key stable across enrichment or corrections of catalog IDs.
+      provider === "jellyfin" || provider === "emby" ? "" : item.providerId,
       title,
       item.season,
       item.episode,

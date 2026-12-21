@@ -928,6 +928,14 @@ The first large catalog reached the group selection query with statistics from a
 
 The server now accepts the conventional inert XMLTV declaration, minute precision and common timezone formats. It skips malformed programme intervals, preserves valid UTF-8 when truncating text and continues to reject external or internal DTD definitions. A failed guide leaves the already committed playlist timestamp intact. Repository checks passed 104 cases, including timestamp preservation, with the optional SMB fixture skipped. The deployed service’s scheduled retry completed both catalog and guide publication. Verified saved refresh timestamps, nonempty programme counts, cleared error state and service health. No playback or manual authenticated check was run.
 
+## Family verification on SHIELD and Jellyfin source matching
+
+The authorized SHIELD reached the Compose service over the LAN before and after the server update. All six provider checks passed. Verified guide listings, Home posters, a short server-managed Xtream channel playback near 50 fps over the measured interval, return to the guide and release of the reservation. Four out of five sampled logo requests returned images. One returned HTTP 502. The imported guide contained no programme artwork.
+
+A Jellyfin movie present in the index was absent from the source picker. The server now requests provider IDs from Jellyfin and Emby and preserves supported movie and TVDB episode IDs. The activity key stays independent of that enrichment. The synthetic profile test reproduced the missing ID and passed after the change. Repository checks passed 104 tests with one optional fixture skipped.
+
+Deployed the server without replacing the database or APK. Jellyfin refreshed in 2.8 seconds and the movie appeared in its own source tab. Verified playback, a saved checkpoint, resuming from the same source, an advancing checkpoint, Continue Watching first on Home and no outstanding reservations. Used the open profile. Fresh sign-in, episodes without TVDB IDs, playback through individual addons, Emby, long sessions, audio quality and other physical devices remain unverified in this run.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Verify the family integration on physical devices and authorized services before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.
