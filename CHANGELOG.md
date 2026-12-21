@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Android movie and episode source cards show separate video and audio details from Jellyfin, Emby, Plex and Xtream metadata. Missing details stay hidden. The picker never probes a stream.
+
 - Removed the empty generic Playlist tab from the Android source picker. Matching playlists get named tabs. Cards show available provider, route, duration and group details. Direct media servers can offer separate playable versions.
 - Removed media servers, downloads and network shares from Android Live TV playlist settings and Dashboard guide choices. Playlist reordering preserves other libraries.
 

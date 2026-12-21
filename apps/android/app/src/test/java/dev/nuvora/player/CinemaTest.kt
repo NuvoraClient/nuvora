@@ -322,12 +322,20 @@ class CinemaTest {
             assertFalse("Playlist" in buttons())
             val archive = WatchTab(Origin.SERVER, "1", "Archive")
             val cinema = WatchTab(Origin.PLAYLIST, "2", "Cinema")
-            val details = sourceDetails("jellyfin", "Archive", "direct", "Movies", 5040, 1080, "HEVC · AAC")
+            val details = sourceDetails("jellyfin", "Archive", "full", "Movies", 5040)
+            val libraryTracks = SourceTracks(lookup = {
+                trackLines(JSONObject("""{"video":{"codec":"hevc","range":"dovi","width":3840,"height":2160,"fps":23.976},
+                    "audio":[{"codec":"eac3","channels":6,"language":"eng"},{"codec":"aac","channels":2,"language":"fra"}]}"""))
+            })
+            val playlistTracks = SourceTracks(lookup = {
+                trackLines(JSONObject("""{"video":{"width":1920,"height":1080,"codec_name":"h264"},
+                    "audio":{"codec_name":"ac3","channels":6}}"""))
+            })
             var played = false
             picker.show(listOf(
-                WatchOption("Westward", Origin.SERVER, archive, details, 2147483648L) {},
+                WatchOption("Westward", Origin.SERVER, archive, details, 2147483648L, libraryTracks) {},
                 WatchOption("Westward (2019)", Origin.PLAYLIST, cinema,
-                    sourceDetails("xtream", "Cinema", "api", "Drama", 5040)) { played = true }
+                    sourceDetails("xtream", "Cinema", "api", "Drama", 5040), tracks = playlistTracks) { played = true }
             ))
             picker.status(lookup, "Done")
             picker.finish(false)
@@ -335,19 +343,44 @@ class CinemaTest {
             assertTrue(buttons().containsAll(listOf("Archive", "Cinema")))
             assertFalse("Playlist" in buttons())
             val labels = root.descendants.filterIsInstance<TextView>().toList()
+            waitFor { labels.any { it.text.contains("Dolby Vision") } && labels.any { it.text == "Audio    AC-3 5.1" } }
+            assertTrue(labels.any { it.text == "Video    3840×2160 · HEVC (H.265) · Dolby Vision · 23.976 fps" })
+            assertTrue(labels.any { it.text == "Audio    E-AC-3 5.1 ENG  /  AAC 2.0 FRA" })
+            assertTrue(labels.any { it.text == "Video    1920×1080 · H.264" })
             val summary = labels.single { it.text.startsWith(details) }
             assertTrue(summary.text.length > details.length)
             System.getenv("NUVORA_SCREENSHOTS")?.let { dir ->
                 val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
                 root.draw(Canvas(bitmap))
                 File(dir).mkdirs()
-                File(dir, "versions-$device.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                File(dir, "source-tracks-$device.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             }
             labels.single { it.text == "Cinema" }.performClick()
             assertFalse(summary.isShown)
             val group = labels.single { it.text.contains("Drama") }
             assertTrue(group.isShown)
             (group.parent as ViewGroup).performClick()
+            assertTrue(played)
+        }
+    }
+
+    @Test fun missingTrackMetadataKeepsTheSourcePlayable() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val picker = SourcePicker(Design(controller.get()), "Westward") {}
+            val root = picker.dialog.window!!.decorView as ViewGroup
+            var played = false
+            val called = java.util.concurrent.atomic.AtomicBoolean()
+            val tracks = SourceTracks(TrackLines(video = "1080p")) {
+                called.set(true)
+                throw ServerError(502)
+            }
+            picker.show(listOf(WatchOption("Partial", Origin.SERVER, tracks = tracks) { played = true }))
+            picker.finish(false)
+            waitFor { called.get() }
+            val lines = root.descendants.filterIsInstance<TextView>().filter { it.isShown }.toList()
+            assertTrue(lines.any { it.text == "Video    1080p" })
+            assertFalse(lines.any { it.text.startsWith("Audio") })
+            (lines.single { it.text == "Partial" }.parent as ViewGroup).performClick()
             assertTrue(played)
         }
     }

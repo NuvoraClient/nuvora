@@ -38,6 +38,7 @@ import { reportProgress } from "./provider-progress.ts";
 import { registerRelay } from "./relay.ts";
 import { digest, hash, matches, token, vault } from "./security.ts";
 import { session, sessions } from "./sessions.ts";
+import { sourceTracks } from "./source-tracks.ts";
 import { registerSync } from "./sync.ts";
 import { registerTemplates } from "./templates.ts";
 
@@ -782,6 +783,15 @@ export async function createApp(
     return shelves;
   });
   registerPlayback(app, db, scoped, addresses.open, relay, requestProvider);
+  app.get(
+    "/api/media/:id/tracks",
+    { schema: { params }, config: { rateLimit: { max: 90, timeWindow: "1 minute" } } },
+    async (req, reply) => {
+      const user = await scoped(req);
+      reply.header("Cache-Control", "private, no-store");
+      return sourceTracks(db.query, user.id, itemId(req), addresses.open, requestProvider);
+    },
+  );
   app.get("/api/media/:id", { schema: { params } }, async (req) => {
     const user = await scoped(req);
     const [row] = await db.query<{ seconds: number; revision: number }>(

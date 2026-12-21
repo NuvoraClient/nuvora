@@ -192,6 +192,37 @@ internal class Xtream(address: String, private val username: String, private val
         checkAccount(false)
     }
 
+    fun tracks(library: LocalLibrary, row: Version): TrackLines {
+        val link = library.storedAddress(row.ref.toInt()).first
+        val type = if (row.episode) "series" else "movie"
+        val prefix = "$origin/$type/$user/$secret/"
+        if (!link.startsWith(prefix)) return TrackLines()
+        val ref = link.removePrefix(prefix).substringBefore('.').takeIf(number::matches) ?: return TrackLines()
+        val season = row.extra.optInt("season")
+        val action = if (!row.episode) "get_vod_info&vod_id=$ref" else {
+            val name = row.title.substringBefore(" S${season}E")
+            val show = library.shows(row.extra.optInt("playlist"), name, 0)
+                .singleOrNull { it.title == name } ?: return TrackLines()
+            if (!number.matches(show.ref)) return TrackLines()
+            "get_series_info&series_id=${show.ref}"
+        }
+        val endpoint = "$origin/player_api.php?username=$user&password=$secret&action=$action"
+        return providerRead(endpoint, { connectTimeout = 3500; readTimeout = 4500 }, 8L * MIB) { input ->
+            val response = JSONObject(input.bufferedReader().readText())
+            val entry = if (!row.episode) response else {
+                val episodes = when (val all = response.opt("episodes")) {
+                    is JSONObject -> all.optJSONArray(season.toString())
+                    is org.json.JSONArray -> all.optJSONArray(season)
+                    else -> null
+                } ?: return@providerRead TrackLines()
+                (0 until episodes.length()).firstNotNullOfOrNull { index ->
+                    episodes.optJSONObject(index)?.takeIf { it.optString("id") == ref }
+                }
+            }
+            entry?.optJSONObject("info")?.let(::trackLines) ?: TrackLines()
+        }
+    }
+
     // Restrict substitution to the exact route generated for this account.
     fun liveBase(address: String): String? {
         val prefix = "$origin/live/$user/$secret/"

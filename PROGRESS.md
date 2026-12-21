@@ -956,6 +956,12 @@ Deployed `bd588af` using Compose and an in-place SHIELD APK update. PostgreSQL s
 
 The user confirmed Direct routing restored the fourth addon with the PC VPN active. The other addon's HLS delivery hostname resolved to loopback on the SHIELD during the prior test. The cause of that DNS answer remains unknown.
 
+## Video and audio metadata in the Watch picker
+
+Android shows separate Video and Audio lines for movie and episode matches using Jellyfin, Emby, Plex and Xtream provider metadata. Managed lookups check profile visibility and return only technical fields. Direct and Offline providers use Android metadata lookups or the scanned library. No stream inspection, playback reservation or progress write occurs in the picker. Missing fields are omitted. Plain M3U has no metadata endpoint.
+
+The authorized read-only provider check found HEVC and two audio tracks on Jellyfin. Xtream returned empty video and audio arrays for the same movie. Verified phone and TV source card renders with synthetic metadata and tested missing metadata and authorization failures. The debug build and lint passed, as did 345 Android JVM tests (17 skipped), seven isolated Android HTTPS tests and 107 repository tests (one optional SMB test skipped). No database migration. The running server and SHIELD still need this update and the physical picker check.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Verify the family integration on physical devices and authorized services before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.

@@ -31,7 +31,7 @@ internal fun String.base64Digest()=Base64.encodeToString(chunked(2).map { it.toI
 // Nuvora Server never receives this catalog, the media URLs, or the user's search query.
 internal class DirectLibrary(
     val remote:Connect, val local:LocalLibrary, val service:Pair<Int,Int>,
-    private val member:Member, private val cloud:DebridApi?,preferences:JSONObject
+    private val member:Member, private val cloud:DebridApi?,preferences:JSONObject, val xtream: Xtream? = null
 ) : LibrarySource by local {
     val layout=DirectLayout(this,preferences)
     override fun hideChannel(media:Int,playlist:Int?,group:String?){
@@ -191,7 +191,7 @@ internal class DirectCatalog(private val context:Context,private val key:()->Sec
             else->null
         }
         val cloud=provider?.let { DebridApi(it,CloudToken(request.getString("key")),transport) }
-        val library=DirectLibrary(api,db,id to revision,member,cloud,request.optJSONObject("layout")?:JSONObject())
+        val library=DirectLibrary(api,db,id to revision,member,cloud,request.optJSONObject("layout")?:JSONObject(),xc)
         val job=currentCoroutineContext()
         val check={job.ensureActive()}
         val now=System.currentTimeMillis()

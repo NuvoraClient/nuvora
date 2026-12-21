@@ -1176,7 +1176,7 @@ internal class LocalLibrary(
             append(")")
         }
         return readableDatabase.rawQuery("""
-            SELECT m.id,m.title,p.name,m.kind,m.provider,i.ordinal,i.series,i.category,i.duration FROM media m
+            SELECT m.id,m.title,p.name,m.kind,m.provider,i.ordinal,i.series,i.category,i.duration,p.id FROM media m
             JOIN active_items i ON i.media=m.id AND i.playlist=(SELECT x.playlist FROM active_items x
                 JOIN playlists a ON a.id=x.playlist WHERE x.media=m.id AND a.enabled=1 ORDER BY a.quick DESC,a.id LIMIT 1)
             JOIN playlists p ON p.id=i.playlist
@@ -1187,7 +1187,7 @@ internal class LocalLibrary(
                     val n = if (rows.isNull(5)) null else rows.getInt(5)
                     add(playlistVersion(rows.getInt(0),rows.getString(1),rows.getString(2),rows.getString(3),
                         rows.getString(4),n?.div(100000),n?.rem(100000),rows.getString(6)).also {
-                        it.extra.put("category", rows.getString(7)).put("duration", rows.getInt(8))
+                        it.extra.put("category", rows.getString(7)).put("duration", rows.getInt(8)).put("playlist", rows.getInt(9))
                     })
                 }
             }
@@ -1300,13 +1300,18 @@ internal class LocalLibrary(
             WHERE i.media=? AND p.enabled=1 AND i.kind='live' ORDER BY p.quick DESC,p.id LIMIT 1""",
         arrayOf(id.toString())).use { if (it.moveToFirst()) it.getString(0) else null }
 
-    override fun stream(id: Int, resolve: (String, String) -> String): Stream {
+    // Local database lookup only. Metadata queries must never resolve or open a stream.
+    internal fun storedAddress(id: Int): Pair<String, Position> {
         val sql = "SELECT address,fingerprint,seconds,revision,id IN (SELECT media FROM completed) FROM media WHERE id=? AND visible=1"
-        val (address, position) = readableDatabase.rawQuery(sql, arrayOf(id.toString())).use {
+        return readableDatabase.rawQuery(sql, arrayOf(id.toString())).use {
             check(it.moveToFirst())
             val bytes = Envelope.decrypt(key, it.getBlob(0), it.getString(1).toByteArray())
             String(bytes, Charsets.UTF_8) to Position(it.getDouble(2), it.getInt(3), it.getInt(4) == 1)
         }
+    }
+
+    override fun stream(id: Int, resolve: (String, String) -> String): Stream {
+        val (address, position) = storedAddress(id)
         if (!portalReference.matches(address)) {
             val cap = readableDatabase.rawQuery("""SELECT min(i.connections) FROM playlist_items i
                 JOIN playlists p ON p.id=i.playlist WHERE p.enabled=1 AND i.media=?""",

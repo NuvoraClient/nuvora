@@ -288,7 +288,18 @@ test("profiles separate authentication, shared libraries, permissions and admini
                 JSON.stringify({
                   episodes: {
                     0: [{ id: 7, episode_num: 1 }],
-                    1: [{ id: 8, episode_num: 1, title: "Pilot", container_extension: "mkv" }],
+                    1: [
+                      {
+                        id: 8,
+                        episode_num: 1,
+                        title: "Pilot",
+                        container_extension: "mkv",
+                        info: {
+                          video: { codec_name: "h264", avg_frame_rate: "24000/1001" },
+                          audio: { codec_name: "ac3", channels: 6 },
+                        },
+                      },
+                    ],
                   },
                 }),
               );
@@ -409,6 +420,31 @@ test("profiles separate authentication, shared libraries, permissions and admini
                       {
                         Id: "11",
                         Name: "Fixture movie",
+                        MediaSources: [
+                          {
+                            Id: "11",
+                            Path: secret,
+                            MediaStreams: [
+                              {
+                                Type: "Video",
+                                Codec: "hevc",
+                                VideoRangeType: "DOVIWithHDR10",
+                                Width: 3840,
+                                Height: 2160,
+                                RealFrameRate: 23.976,
+                              },
+                              {
+                                Type: "Audio",
+                                Codec: "eac3",
+                                Channels: 6,
+                                Language: "eng",
+                                DisplayTitle: secret,
+                              },
+                              { Type: "Audio", Codec: "aac", Channels: 2, Language: "fra" },
+                              { Type: "Subtitle", Codec: "srt", Path: secret },
+                            ],
+                          },
+                        ],
                         RunTimeTicks: 54_000_000_000,
                         ProviderIds: new URL(req.url, root).searchParams
                           .get("Fields")
@@ -663,6 +699,15 @@ test("profiles separate authentication, shared libraries, permissions and admini
       assert.equal(movie.category, "Movies");
       assert.equal(movie.duration, 5400);
       assert.equal(movie.mode, "full");
+      const tracksPath = "media/" + movie.id + "/tracks";
+      await call(admin, tracksPath, undefined, 404);
+      assert.deepEqual(await call(alice.cookie, tracksPath), {
+        video: { width: 3840, height: 2160, codec: "hevc", range: "doviwithhdr10", fps: 23.976 },
+        audio: [
+          { codec: "eac3", channels: 6, language: "eng" },
+          { codec: "aac", channels: 2, language: "fra" },
+        ],
+      });
       assert.equal(byTitle("Fixture fallback")?.provider, "tmdb:123");
       assert.equal(byTitle("Fixture unknown")?.provider, "");
       assert.equal(byTitle("Fixture S01E02 Followup")?.provider, "tt2345678:1:2");
@@ -843,6 +888,11 @@ test("profiles separate authentication, shared libraries, permissions and admini
           for (let i = 0; i < 2; i++)
             assert.equal((await call(alice.cookie, shows + "/12/episodes", {})).episodes, 1);
           assert.equal(episodeRequests, 1);
+          const pilot = (await call(alice.cookie, "library?playlist=" + row.id)).items[0];
+          assert.deepEqual(await call(alice.cookie, "media/" + pilot.id + "/tracks"), {
+            video: { codec: "h264", fps: 23.976 },
+            audio: [{ codec: "ac3", channels: 6 }],
+          });
           assert.equal(
             (await call(alice.cookie, "library?playlist=" + row.id)).items[0].title,
             "Garden S01E01 Pilot",

@@ -25,7 +25,7 @@ internal data class WatchTab(val origin:Origin, val addon:String="", val name:St
 internal class WatchStep(var label:String, val tab:WatchTab?=null)
 internal class WatchOption(
     val label: String, val source: Origin, val tab: WatchTab = WatchTab(source),
-    val details: String = "", val bytes: Long = 0, val play: () -> Unit
+    val details: String = "", val bytes: Long = 0, val tracks: SourceTracks? = null, val play: () -> Unit
 )
 
 internal fun sourceDetails(
@@ -138,6 +138,22 @@ internal class Cinema(
         return point
     }
 
+    private fun playlistTracks(row: Version, library: LibrarySource, kind: String): SourceTracks? {
+        val id = row.ref.toInt()
+        val lookup: (() -> TrackLines)? = when {
+            library is Connect && kind in setOf("xtream", "jellyfin", "emby", "plex") ->
+                ({ library.sourceTracks(id) })
+            library is DirectLibrary && library.xtream != null ->
+                ({ library.xtream.tracks(library.local, row) })
+            library is LocalLibrary -> ({
+                val playlist = library.playlists().firstOrNull { it.id == row.extra.optInt("playlist") }
+                playlist?.let { links.xtream(it.handle)?.tracks(library, row) } ?: TrackLines()
+            })
+            else -> null
+        }
+        return lookup?.let { SourceTracks(lookup = it) }
+    }
+
     // Each check publishes independently. A slow cloud account must never hold up a playable link.
     suspend fun watch(film:Film,episode:Installment?,
         status:suspend (WatchStep,String)->Unit={_,_->},
@@ -163,12 +179,27 @@ internal class Cinema(
                 else if(kind.isNotBlank())WatchTab(origin,"connection-"+row.extra.optInt("connection"),row.label)
                 else if(origin == Origin.PLAYLIST) WatchTab(origin, row.owner, row.label)
                 else WatchTab(origin)
-            val details = if (origin == Origin.SERVER || origin == Origin.PLAYLIST)
-                row.details(kind, row.label, row.extra.optString("mode")) else ""
-            val label = if (origin in setOf(Origin.SERVER, Origin.PLAYLIST) && tab.name == row.label)
-                row.title else "${origin.display} · ${row.label}\n${row.title}"
-            offer(row.id, WatchOption(label, origin, tab,
-                details, row.extra.optLong("size")) { model.watchVersion(row,CatalogPlay(film,episode)) })
+            val localServer = row.source == Origin.SERVER && row.extra.has("serverLabel")
+            val details = when {
+                localServer -> listOf(row.details(kind, row.label, ""), row.extra.optString("other"))
+                    .filter(String::isNotBlank).joinToString(" · ")
+                origin == Origin.SERVER || origin == Origin.PLAYLIST -> row.details(kind, row.label, row.extra.optString("mode"))
+                else -> ""
+            }
+            val label = when {
+                localServer -> row.extra.getString("serverLabel") + "\n" + row.title
+                origin in setOf(Origin.SERVER, Origin.PLAYLIST) && tab.name == row.label -> row.title
+                else -> "${origin.display} · ${row.label}\n${row.title}"
+            }
+            val tracks = when {
+                localServer -> SourceTracks(TrackLines(row.extra.optString("videoLine"), row.extra.optString("audioLine")))
+                row.source == Origin.PLAYLIST && origin in setOf(Origin.PLAYLIST, Origin.SERVER) ->
+                    playlistTracks(row, api, kind)
+                else -> null
+            }
+            offer(row.id, WatchOption(label, origin, tab, details, row.extra.optLong("size"), tracks) {
+                model.watchVersion(row,CatalogPlay(film,episode))
+            })
         }
         suspend fun checkSource(label:String, tab:WatchTab?=null, action:suspend (WatchStep)->Boolean) {
             val step=WatchStep(label,tab)
@@ -258,10 +289,14 @@ internal class Cinema(
                                 val selection=ServerBrowser(member,scope,account=account,libraries=libraries,library=library,page=page-1,rows=batch)
                                 for (cut in item.cuts.ifEmpty { listOf(null) }) {
                                     val details = sourceDetails(service.getString("kind"), tab.name, "direct",
-                                        library.name, item.duration / 1000, cut?.height ?: 0, cut?.formats.orEmpty())
+                                        library.name, item.duration / 1000, formats = cut?.other.orEmpty())
+                                    val tracks = SourceTracks(cut?.tracks ?: TrackLines(), lookup = {
+                                        val current = account.api.current(library, item.id)
+                                        current.cuts.firstOrNull { cut == null || it.id == cut.id }?.tracks ?: TrackLines()
+                                    })
                                     val key = tab.addon + "/" + item.id + "/" + cut?.id.orEmpty()
                                     offer(key, WatchOption(item.name, Origin.SERVER,
-                                        tab, details, cut?.size ?: 0) {
+                                        tab, details, cut?.size ?: 0, tracks) {
                                         model.watchDirectServer(selection, item.copy(selectedCut = cut?.id), CatalogPlay(film, episode))
                                     })
                                 }
@@ -280,7 +315,8 @@ internal class Cinema(
                         if(row.episode==film.series && row.match in matches) {
                             val details = if (origin == Origin.PLAYLIST) row.details(service.getString("kind"), tab.name, "direct") else "Direct"
                             val label = if (origin == Origin.PLAYLIST) row.title else "${origin.display} · ${tab.name}\n${row.title}"
-                            offer(tab.addon+"/"+row.id, WatchOption(label, origin, tab, details) {
+                            val tracks = if (origin == Origin.PLAYLIST) playlistTracks(row, shelf, service.getString("kind")) else null
+                            offer(tab.addon+"/"+row.id, WatchOption(label, origin, tab, details, tracks = tracks) {
                                 model.watchDirect(shelf,row,CatalogPlay(film,episode),scope)
                             })
                         }

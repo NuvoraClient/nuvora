@@ -8,6 +8,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
+import kotlinx.coroutines.*
 
 // Tabs and result views stay mounted as the other providers finish. This keeps
 // D-pad focus on the same row, even when two addons return the same URL.
@@ -24,8 +25,11 @@ internal class SourcePicker(private val d: Design, title: String, retry: () -> U
     private val pending = mutableSetOf<WatchStep>()
     private var selected: WatchTab? = null
     private var shown = 0
+    private val jobs = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val metadata = Dispatchers.IO.limitedParallelism(3)
     private var done = false
     private var partial = false
+    var onDismiss: () -> Unit = {}
     val dialog: AlertDialog
 
     init {
@@ -54,6 +58,7 @@ internal class SourcePicker(private val d: Design, title: String, retry: () -> U
                 val metrics = context.resources.displayMetrics
                 setLayout(minOf(dp(760), metrics.widthPixels - dp(24)), minOf(dp(650), metrics.heightPixels - dp(40)))
             }
+            dialog.setOnDismissListener { jobs.cancel(); onDismiss() }
             if (tv) buttons.getValue(null).requestFocus()
         }
     }
@@ -128,6 +133,36 @@ internal class SourcePicker(private val d: Design, title: String, retry: () -> U
         update()
     }
 
+    private fun bindTracks(card: LinearLayout, source: SourceTracks) = with(d) {
+        val video = text("", 14)
+        val audio = text("", 14)
+        for (line in listOf(video, audio)) {
+            line.setPadding(0, 0, 0, dp(4))
+            line.maxLines = 3
+            line.ellipsize = TextUtils.TruncateAt.END
+            card.stack(line, 0)
+        }
+        fun render(tracks: TrackLines) {
+            video.text = "Video    " + tracks.video
+            video.isVisible = tracks.video.isNotEmpty()
+            audio.text = "Audio    " + tracks.audio
+            audio.isVisible = tracks.audio.isNotEmpty()
+        }
+        val known = source.known
+        render(known)
+        val lookup = source.lookup ?: return@with
+        if (known.complete) return@with
+        jobs.launch {
+            val found = try {
+                withContext(metadata) { lookup() }
+            } catch (e: Exception) {
+                ensureActive()
+                return@launch
+            }
+            render(TrackLines(found.video.ifBlank { known.video }, found.audio.ifBlank { known.audio }))
+        }
+    }
+
     fun show(choices: List<WatchOption>) = with(d) {
         if (done) return@with
         for (i in shown until choices.size) {
@@ -158,6 +193,7 @@ internal class SourcePicker(private val d: Design, title: String, retry: () -> U
             }
             group.count++
             group.box.stack(card, 5)
+            choice.tracks?.let { bindTracks(card, it) }
             shown++
         }
         update()

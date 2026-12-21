@@ -510,6 +510,8 @@ class ServerContractTest {
                     assertEquals(2,group.count)
                     val version = index.versions(group.version.group,0,false).first()
                     assertEquals(1080,version.quality)
+                    assertEquals("1080p · HEVC (H.265)", version.extra.getString("videoLine"))
+                    assertEquals("E-AC-3 5.1 ENG", version.extra.getString("audioLine"))
                     assertTrue(version.label.contains("3000 kb/s · CC eng"))
                     val choice = sources.resolve(browser,version,local) as ChoiceOfVersion.Server
                     assertEquals(video.id,choice.video.id)

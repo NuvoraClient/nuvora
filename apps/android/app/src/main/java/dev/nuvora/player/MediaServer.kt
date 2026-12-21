@@ -5,7 +5,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class ServerLibrary(val id: String, val name: String, val shows: Boolean = false)
-internal data class ServerCut(val id: String, val size: Long, val height: Int, val formats: String)
+internal data class ServerCut(val id: String, val size: Long, val height: Int, val formats: String,
+                              val tracks: TrackLines = TrackLines(), val other: String = "")
 internal data class ServerVideo(val id: String, val name: String, val episode: Boolean, val ms: Long,
                                 val duration: Long, val watched: Boolean, val match: String? = null,
                                 val cuts: List<ServerCut> = emptyList(), val selectedCut: String? = null,
@@ -76,7 +77,9 @@ internal class MediaServer(val account: ServerAccount) {
             if (!id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) return@mapNotNull null
             val part = source.optJSONArray("Part")?.optJSONObject(0)
             val streams = (if (plex) part?.optJSONArray("Stream") else source.optJSONArray("MediaStreams"))
-                ?.objects().orEmpty()
+                ?.objects().orEmpty().ifEmpty {
+                    if (!plex && sources.length() == 1) item.optJSONArray("MediaStreams")?.objects().orEmpty() else emptyList()
+                }
             fun track(type: String, code: Int) = streams.firstOrNull {
                 if (plex) it.optInt("streamType") == code else it.optString("Type") == type
             }
@@ -97,7 +100,13 @@ internal class MediaServer(val account: ServerAccount) {
             val info = listOfNotNull(formats.takeIf { it.isNotEmpty() },
                 bitrate.takeIf { it > 0 }?.let { "$it kb/s" },
                 subtitles.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "CC ")).joinToString(" · ")
-            ServerCut(id, size, height.takeIf { it in 1..16384 } ?: 0, info)
+            val languages = streams.filter {
+                if (plex) it.optInt("streamType") == 2 else it.optString("Type") == "Audio"
+            }.map(::audioLine).audioSummary()
+            val tracks = TrackLines(videoLine(video ?: source, source),
+                languages.ifEmpty { audioLine(source) })
+            ServerCut(id, size, height.takeIf { it in 1..16384 } ?: 0, info, tracks,
+                info.removePrefix(formats).removePrefix(" · "))
         }.distinctBy { it.id }
     }
 
@@ -118,7 +127,7 @@ internal class MediaServer(val account: ServerAccount) {
         require(page in 0..1000000)
         val start = page * SERVER_PAGE
         val key = mediaId(library.id)
-        val fields = if (versions) "ProviderIds,MediaSources" else "ProviderIds"
+        val fields = if (versions) "ProviderIds,MediaSources,MediaStreams" else "ProviderIds"
         val response = if (plex) container("/library/sections/$key/all?type=${if (library.shows) 4 else 1}" +
             "&X-Plex-Container-Start=$start&X-Plex-Container-Size=$SERVER_PAGE")
         else transport.json("$items?UserId=$user&ParentId=$key&Recursive=true&IncludeItemTypes=Movie,Episode" +

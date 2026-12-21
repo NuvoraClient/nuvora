@@ -101,7 +101,11 @@ export function mediaServerFixture() {
               Part: [
                 {
                   key: "/library/parts/8/movie.mp4",
-                  Stream: [{ streamType: 3, languageCode: "eng" }],
+                  Stream: [
+                    { streamType: 1, codec: "hevc", height: 1080 },
+                    { streamType: 2, codec: "eac3", channels: 6, languageCode: "eng" },
+                    { streamType: 3, languageCode: "eng" },
+                  ],
                 },
               ],
             },
@@ -118,7 +122,8 @@ export function mediaServerFixture() {
               Id: "alternative",
               Bitrate: 3000000,
               MediaStreams: [
-                { Type: "Video", Height: 1080 },
+                { Type: "Video", Height: 1080, Codec: "hevc" },
+                { Type: "Audio", Codec: "eac3", Channels: 6, Language: "eng" },
                 { Type: "Subtitle", Language: "eng" },
               ],
             },

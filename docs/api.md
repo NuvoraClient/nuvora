@@ -32,6 +32,10 @@ Errors carry an `error` string. Expect 401 on expiry, 403 on policy denial, 422 
 
 ## Video versions
 
+Android requests `GET /api/media/:id/tracks` for a matching managed Jellyfin, Emby, Plex or Xtream movie or episode. The server verifies visibility and the active profile assignment, then requests metadata using the stored provider reference. It accepts no address or credentials from the client. A response can contain `video` with optional codec, width, height, range and fps, and `audio` with up to 16 entries containing optional codec, channels, language and profile. Empty fields are normal. The response excludes paths, credentials, playback links and provider display strings. Unavailable media returns 404 and provider errors return 502. Clients can still show the source when metadata fails.
+
+This lookup never reads video data or reserves playback. Direct connections and Offline mode use provider metadata on Android.
+
 Authenticated Android clients call `GET /api/library/versions?after=0` to refresh playlist matches. Pass the last returned media ID as `after` until a page contains fewer than 200 rows. The cursor is a required nonnegative integer. The `items` array is ordered by ascending ID and includes `id`, `title`, `kind`, `provider`, playlist `name`, `series`, `season` and `episode`. The last three fields can be null. The selected membership also supplies `category` and nullable `duration` in seconds. Managed rows include `connection`, `connectionKind` and the routing `mode`. The opaque series digest groups tagged episodes across playlists for the same account, provider origin and series identifier. It carries no playback authority.
 
 Only visible movies (`vod`) and episodes owned by the session account with an enabled playlist membership qualify. A shared media row appears once, using the quick import or earliest enabled playlist. The endpoint returns no playback address or reservation. Selecting a version still uses the normal playback authorization flow. Deploy the updated server for connected refresh. No schema migration is required.

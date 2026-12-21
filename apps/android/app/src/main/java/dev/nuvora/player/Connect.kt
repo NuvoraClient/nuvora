@@ -831,6 +831,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         }
     }
 
+    internal fun sourceTracks(id: Int) = trackLines(call("media/$id/tracks"))
+
     internal fun versions(after: Int, filter: VersionFilter? = null): List<Version> {
         val word = filter?.let { "&word=${encoded(it.word)}" }.orEmpty()
         val ids = filter?.ids?.takeIf { it.isNotEmpty() }?.let { "&providers=${encoded(it.joinToString(","))}" }.orEmpty()

@@ -24,6 +24,16 @@ import org.robolectric.annotation.Config
 class VideoSettingsTest {
     private val context get() = RuntimeEnvironment.getApplication()
 
+    @Test fun xtreamTrackValuesUseOnlyTechnicalFields() {
+        val info = org.json.JSONObject("""{"video":{"codec_name":"hevc","avg_frame_rate":"24000/1001","height":2160,"color_transfer":"smpte2084"},
+            "audio":{"codec_name":"dts","profile":"DTS-HD MA","channels":8,"tags":{"language":"eng"}}}""")
+        assertEquals(TrackLines("2160p · HEVC (H.265) · HDR · 23.976 fps", "DTS-HD MA 7.1 ENG"), trackLines(info))
+        val arrays = org.json.JSONObject("""{"video":[{"codec_name":"av1"}],"audio":[{"codec_name":"aac"},{"codec_name":"ac3"}]}""")
+        assertEquals(TrackLines("AV1", "AAC  /  AC-3"), trackLines(arrays))
+        assertTrue(trackLines(org.json.JSONObject("""{"video":[],"audio":[]}""")).empty)
+        assertTrue(trackLines(org.json.JSONObject("""{"audio":{"codec":"https://private","language":"secret"}}""")).empty)
+    }
+
     @Test fun timingUsesAudioClockAndKeepsCaptionAdjustmentIndependent() {
         val timing = VideoTiming(VideoSettings(250, -300))
         assertEquals(0L, timing.offsetUs(C.TRACK_TYPE_VIDEO))

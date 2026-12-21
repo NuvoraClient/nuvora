@@ -886,7 +886,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 picker.finish(true)
             }
         }
-        dialog.setOnDismissListener { job.cancel() }
+        picker.onDismiss = { job.cancel() }
         pages.doOnDetach { dialog.dismiss() }
     }
 }
