@@ -16,6 +16,30 @@ test("encrypted stream URLs reject modification and wrong keys", () => {
   assert.throws(() => secrets.open(`${data.slice(0, -5)}abcd=`));
 });
 
+test("LAN deployments keep loopback Dashboard writes same-origin", async (t) => {
+  const app = await createApp(await connect(), {
+    key: token(),
+    origin: "http://10.0.0.4:3000",
+    loopbackPort: "3000",
+  });
+  t.after(() => app.close());
+  for (const host of ["127.0.0.1:3000", "10.0.0.4:3000"]) {
+    for (const origin of [
+      "http://127.0.0.1:3000",
+      "http://10.0.0.4:3000",
+      "http://elsewhere.invalid",
+    ]) {
+      const result = await app.inject({
+        method: "POST",
+        url: "/api/login",
+        headers: { host, origin, "x-nuvora": "1" },
+        payload: {},
+      });
+      assert.equal(result.statusCode, origin === "http://" + host ? 400 : 403);
+    }
+  }
+});
+
 test("connected workflow enforces roles, ownership, permissions and revisions across restarts", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "nuvora-db-"));
   const key = token();

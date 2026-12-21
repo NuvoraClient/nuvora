@@ -42,17 +42,26 @@ async function authorize(q: Query, owner: number, req: FastifyRequest) {
   if (!account) throw new Failure(401, "Sign in to continue");
   return account;
 }
-export function registerSync(app: FastifyInstance, db: Database, current: Auth, origin?: string) {
+export function registerSync(
+  app: FastifyInstance,
+  db: Database,
+  current: Auth,
+  origin?: string,
+  loopback?: URL,
+) {
   registerSettings(app, db, current);
   const sockets = new Map<WebSocket, { owner: number; access: string }>();
   const ws = new WebSocketServer({ noServer: true, maxPayload: 256 });
   app.server.on("upgrade", async (req, socket, buffer) => {
     socket.on("error", () => socket.destroy());
     const host = req.headers.host ?? "";
+    const expected = host === loopback?.host ? loopback.origin : origin;
     if (
       req.url !== "/api/sync/events" ||
-      (origin ? new URL(origin).host !== host : !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) ||
-      (req.headers.origin && req.headers.origin !== (origin ?? "http://" + host))
+      (expected
+        ? new URL(expected).host !== host
+        : !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) ||
+      (req.headers.origin && req.headers.origin !== (expected ?? "http://" + host))
     )
       return socket.destroy();
     try {

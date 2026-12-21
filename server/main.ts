@@ -24,6 +24,7 @@ const app = await createApp(db, {
   home: dir,
   code,
   origin,
+  loopbackPort: env.NUVORA_LOOPBACK_PORT,
   secure: origin?.startsWith("https://"),
   web: fileURLToPath(
     new URL(import.meta.url.endsWith(".ts") ? "../dist/web" : "../web", import.meta.url),

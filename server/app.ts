@@ -56,9 +56,14 @@ export async function createApp(
     home?: string;
     secure?: boolean;
     origin?: string;
+    loopbackPort?: string;
     providerRequest?: ProviderJson;
   },
 ) {
+  const loopback =
+    options.loopbackPort && options.origin?.startsWith("http://")
+      ? new URL("http://127.0.0.1:" + Number(options.loopbackPort))
+      : undefined;
   const app = Fastify({
     bodyLimit: 8192,
     requestTimeout: 120000,
@@ -86,7 +91,10 @@ export async function createApp(
     if (!options.origin && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.host))
       throw new Failure(403, "Unexpected host");
     if (req.method !== "GET" && req.method !== "HEAD") {
-      const origin = options.origin ?? `http://${req.host}`;
+      const origin =
+        loopback && req.host === loopback.host
+          ? loopback.origin
+          : (options.origin ?? `http://${req.host}`);
       if (req.headers["x-nuvora"] !== "1" || (req.headers.origin && req.headers.origin !== origin))
         throw new Failure(403, "Invalid request origin");
     }
@@ -145,7 +153,7 @@ export async function createApp(
   registerConnections(app, db, current, scoped, addresses, requestProvider);
   const relay = registerRelay(app, db, options.origin);
   const overview = overviewReader(db, options.home);
-  registerSync(app, db, scoped, options.origin);
+  registerSync(app, db, scoped, options.origin, loopback);
   registerBackups(app, db, current, options.key, options.home);
   app.get("/api/overview", async (req) => {
     await current(req, true);

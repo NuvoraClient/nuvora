@@ -7,6 +7,20 @@ This is a development deployment. The Compose file keeps PostgreSQL private and 
 3. Open `http://127.0.0.1:8787`, enter the setup code and create the administrator. The unique database constraint prevents a second owner.
 4. For a trusted HTTPS reverse proxy, set `NUVORA_ORIGIN` to the exact public origin without a trailing slash. Forward the Host header. Disable proxy buffering on playlist and TV guide uploads and match the API size and timeout limits. Keep direct access private. Changing `NUVORA_PORT` requires a matching origin for direct connections.
 
+## Private LAN access for Android
+
+The base Compose file publishes only on loopback. For temporary HTTP access on a trusted network, add these entries to the private `.env` file on Linux. Substitute the host’s actual private IPv4 address and keep the existing passwords and media key.
+
+```dotenv
+COMPOSE_FILE=compose.yaml:compose.lan.yaml
+NUVORA_LAN_IP=192.168.1.5
+NUVORA_PORT=3000
+```
+
+Run `docker compose config --quiet`, then `docker compose up -d --build --no-deps server` with the database running. The additional file publishes the server on that interface, keeps the local Dashboard at `http://127.0.0.1:3000` and uses the LAN address for relay URLs and artwork. Browser sessions are separate for each address. Permit inbound TCP on that port only from trusted clients. Never forward it from the internet. Use the LAN address on Android, for example `http://192.168.1.5:3000`. Use HTTPS for remote access or untrusted networks. HTTP exposes passwords, session tokens and media to network observers.
+
+To return to loopback, remove the two LAN entries, set `NUVORA_ORIGIN` to the loopback address with the matching port and recreate the server. Remove any temporary firewall rule.
+
 ## Recover the owner password
 
 Use a private terminal on the server host. Confirm the deployment and backup first. Replace `OWNER_USERNAME` with the existing administrator username. The command needs direct access to the current database schema. It cannot create an owner, change a member’s role or recover a missing media key.
