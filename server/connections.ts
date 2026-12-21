@@ -113,6 +113,24 @@ function xtreamProblem(error: unknown) {
   }
 }
 
+function guideProblem(error: unknown) {
+  if (!(error instanceof Error)) return;
+  switch (error.message) {
+    case "No matching guide entries":
+      return "No guide entries matched the imported channels.";
+    case "Feed too large":
+    case "Guide too large":
+      return "The XMLTV guide exceeded 512 MiB.";
+    case "DTD disabled":
+      return "The guide contains an unsupported document type.";
+    case "Invalid XMLTV":
+    case "Incomplete or invalid guide":
+      return "The XMLTV guide is empty or malformed.";
+  }
+  if ((error as NodeJS.ErrnoException).code === "ERR_ENCODING_INVALID_ENCODED_DATA")
+    return "The XMLTV guide is not valid UTF-8.";
+}
+
 export async function refreshConnection(
   db: Database,
   box: Vault,
@@ -237,6 +255,7 @@ export async function refreshConnection(
         );
       }
     }
+    // Each playlist is already committed. A guide retry must not fetch the catalog again.
     phase = "loading the XMLTV guide";
     const guides = rows.filter((p) => force || claim.guide || !p.id).map((p) => p.owner);
     if (url && service.parts & 1 && guides.length) {
@@ -264,21 +283,29 @@ export async function refreshConnection(
     );
     return { ok: true };
   } catch (error) {
-    const detail = claim.kind === "xtream" ? xtreamProblem(error) : undefined;
+    const detail =
+      (phase === "loading the XMLTV guide" ? guideProblem(error) : undefined) ??
+      (claim.kind === "xtream" ? xtreamProblem(error) : undefined);
     const savedError =
       claim.kind !== "xtream"
-        ? "Refresh failed"
+        ? (detail ?? "Refresh failed")
         : (detail ??
           (error instanceof Failure &&
           error.message === "No titles found for the selected content types"
             ? error.message
             : `Refresh failed while ${phase}.`));
     await db.query(
-      "UPDATE connections SET lease=now()+interval '5 minutes',last_error=$2 WHERE id=$1",
-      [id, savedError],
+      `UPDATE connections SET lease=now()+interval '5 minutes',last_error=$2,
+       refreshed=CASE WHEN $3 THEN now() ELSE refreshed END WHERE id=$1 AND revision=$4`,
+      [
+        id,
+        savedError,
+        phase === "loading the XMLTV guide" && (claim.playlist || force),
+        claim.revision,
+      ],
     );
-    if (detail) throw new Failure(502, detail);
     if (error instanceof Failure) throw error;
+    if (detail) throw new Failure(502, detail);
     throw new Failure(
       502,
       claim.kind === "xtream"

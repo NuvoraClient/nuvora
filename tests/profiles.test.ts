@@ -413,6 +413,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
               req.headers.host +
               "/movie/film.mp4\n",
           );
+        else if (req.url === "/empty-guide") res.end("<tv/>");
         else if (req.url === "/guide")
           res.end(
             '<tv><programme channel="abc" start="20261220210000 +0000" stop="20261220220000 +0000"><title>Fixtures</title></programme></tv>',
@@ -775,6 +776,27 @@ test("profiles separate authentication, shared libraries, permissions and admini
           await call(admin, path + "?revision=1", undefined, 200, "DELETE");
         },
       );
+      await t.test("a failed guide keeps the published playlist and its refresh time", async () => {
+        const { id: connection } = await call(admin, "admin/connections", {
+          label: "Guide retry",
+          kind: "m3u",
+          lan: true,
+          profiles: [id],
+          hours: 3,
+          guideHours: 24,
+          endpoint: { url: root + "/list", guide: root + "/empty-guide" },
+        });
+        const path = "admin/connections/" + connection;
+        await call(admin, path + "/refresh", {}, 422);
+        const [row] = await db.query<{ saved: boolean; missing: boolean; last_error: string }>(
+          "SELECT refreshed IS NOT NULL AS saved, guided IS NULL AS missing, last_error FROM connections WHERE id=$1",
+          [connection],
+        );
+        assert.equal(row?.saved, true);
+        assert.equal(row?.missing, true);
+        assert.match(row?.last_error ?? "", /empty or malformed/);
+        await call(admin, path + "?revision=1", undefined, 200, "DELETE");
+      });
       lists = 0;
       guides = 0;
       const service = await call(admin, "admin/connections", {

@@ -278,6 +278,8 @@ Playback uses the normal visibility and reservation checks. Android verifies the
 
 ## XMLTV schedules
 
+Managed XMLTV imports accept the same inert `tv SYSTEM "xmltv.dtd"` declaration as Android. No DTD is fetched and internal subsets remain disabled. Guide publication is independent of playlist publication. On guide failure, keep the catalog completion timestamp and retry only due work.
+
 Android streams UTF-8 [XMLTV programme data](https://raw.githubusercontent.com/XMLTV/xmltv/master/xmltv.dtd) through a pull parser. It detects gzip by signature, bounds decompressed input at 512 MiB and disables DTD processing. The reader accepts full dates with hours and minutes, optional seconds, and a numeric offset or UTC. Omitted offsets mean UTC. This implementation requires explicit start and stop times and a title. It uses the first nonempty title and description. Programmes are stored as half-open intervals in Unix seconds.
 
 Discovered feeds are queued in encrypted refresh storage before downloading. The first request runs off the foreground import path. SQLite uses an independent helper and a nonexclusive write transaction. Automatic XMLTV parsing skips individual incomplete programmes while preserving structural validation and rejecting empty or wholly unmatched replacements. Offline automatic matching uses exact IDs, then bounded case and display-name aliases for up to 100,000 live rows. Manually supplied guides keep strict parsing.
