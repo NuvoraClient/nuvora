@@ -56,14 +56,19 @@ export async function createApp(
     home?: string;
     secure?: boolean;
     origin?: string;
-    loopbackPort?: string;
     providerRequest?: ProviderJson;
   },
 ) {
-  const loopback =
-    options.loopbackPort && options.origin?.startsWith("http://")
-      ? new URL("http://127.0.0.1:" + Number(options.loopbackPort))
-      : undefined;
+  const publicUrl = options.origin ? new URL(options.origin) : undefined;
+  function browserOrigin(host: string) {
+    if (!publicUrl)
+      return /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ? "http://" + host : undefined;
+    if (host === publicUrl.host) return publicUrl.origin;
+    if (publicUrl.protocol === "http:") {
+      const port = publicUrl.port ? ":" + publicUrl.port : "";
+      if (host === "localhost" + port || host === "127.0.0.1" + port) return "http://" + host;
+    }
+  }
   const app = Fastify({
     bodyLimit: 8192,
     requestTimeout: 120000,
@@ -88,13 +93,9 @@ export async function createApp(
         "Content-Security-Policy",
         "default-src 'self'; frame-ancestors 'none'; media-src http: https: blob:; connect-src 'self' http: https:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'",
       );
-    if (!options.origin && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.host))
-      throw new Failure(403, "Unexpected host");
+    const origin = browserOrigin(req.host);
+    if (!options.origin && !origin) throw new Failure(403, "Unexpected host");
     if (req.method !== "GET" && req.method !== "HEAD") {
-      const origin =
-        loopback && req.host === loopback.host
-          ? loopback.origin
-          : (options.origin ?? `http://${req.host}`);
       if (req.headers["x-nuvora"] !== "1" || (req.headers.origin && req.headers.origin !== origin))
         throw new Failure(403, "Invalid request origin");
     }
@@ -153,7 +154,7 @@ export async function createApp(
   registerConnections(app, db, current, scoped, addresses, requestProvider);
   const relay = registerRelay(app, db, options.origin);
   const overview = overviewReader(db, options.home);
-  registerSync(app, db, scoped, options.origin, loopback);
+  registerSync(app, db, scoped, browserOrigin);
   registerBackups(app, db, current, options.key, options.home);
   app.get("/api/overview", async (req) => {
     await current(req, true);

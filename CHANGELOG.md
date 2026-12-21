@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Android keeps form inputs available after rejected sign-ins, PINs, provider submissions and edits. Android and the Dashboard warn about HTTP sign-in and provider connections. Compose uses a single file with an optional LAN address and defaults to port 8787.
+- Android keeps form inputs available after rejected sign-ins, PINs, provider submissions and edits. Android and the Dashboard warn about HTTP sign-in and provider connections. Compose keeps localhost:8787 available when an additional host address is configured.
 
 - Renamed API proxy to Server-managed in connection settings. Server-managed keeps browsing on Nuvora Server and streams video straight from the provider.
 - Expanded Android recording and timeshift to clear MPEG-TS, HLS master playlists, fragmented MP4 and compatible DASH. Added a profile quality preference and support for alternate audio and HLS WebVTT tracks.

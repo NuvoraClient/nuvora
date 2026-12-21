@@ -46,22 +46,18 @@ export function registerSync(
   app: FastifyInstance,
   db: Database,
   current: Auth,
-  origin?: string,
-  loopback?: URL,
+  browserOrigin: (host: string) => string | undefined,
 ) {
   registerSettings(app, db, current);
   const sockets = new Map<WebSocket, { owner: number; access: string }>();
   const ws = new WebSocketServer({ noServer: true, maxPayload: 256 });
   app.server.on("upgrade", async (req, socket, buffer) => {
     socket.on("error", () => socket.destroy());
-    const host = req.headers.host ?? "";
-    const expected = host === loopback?.host ? loopback.origin : origin;
+    const expected = browserOrigin(req.headers.host ?? "");
     if (
       req.url !== "/api/sync/events" ||
-      (expected
-        ? new URL(expected).host !== host
-        : !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) ||
-      (req.headers.origin && req.headers.origin !== (expected ?? "http://" + host))
+      !expected ||
+      (req.headers.origin && req.headers.origin !== expected)
     )
       return socket.destroy();
     try {

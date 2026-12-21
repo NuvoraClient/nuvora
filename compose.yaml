@@ -26,10 +26,11 @@ services:
         condition: service_healthy
     restart: unless-stopped
     ports:
-      - "${NUVORA_LAN_IP:-127.0.0.1}:${NUVORA_PORT:-8787}:8787"
+      - "127.0.0.1:${NUVORA_PORT:-8787}:8787"
+      - "${NUVORA_HOST:-127.0.0.1}:${NUVORA_PORT:-8787}:8787"
     environment:
       NUVORA_DATABASE_URL: postgresql://nuvora:${NUVORA_DB_PASSWORD}@db:5432/nuvora
-      NUVORA_ORIGIN: ${NUVORA_ORIGIN:-http://${NUVORA_LAN_IP:-127.0.0.1}:${NUVORA_PORT:-8787}}
+      NUVORA_ORIGIN: ${NUVORA_ORIGIN:-http://${NUVORA_HOST:-localhost}:${NUVORA_PORT:-8787}}
       NUVORA_SETUP_CODE: ${NUVORA_SETUP_CODE:?Set a private setup code}
       NUVORA_MEDIA_KEY: ${NUVORA_MEDIA_KEY:?Set a stable encryption key}
 volumes:

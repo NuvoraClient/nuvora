@@ -908,6 +908,10 @@ Android and Dashboard accept manual HTTP connections with warnings. Provider LAN
 
 Repository checks passed 96 cases with the optional SMB fixture skipped. Browser checks passed. The Android debug APK built, 339 JVM cases passed with 17 skipped, lint reported five existing warnings and seven isolated HTTPS contract cases passed. No APK installation, real-provider checks or SHIELD playback tests in this change.
 
+## Local Dashboard alongside Android
+
+Compose keeps localhost:8787 and 127.0.0.1:8787 available when NUVORA_HOST adds the TV-facing address. HTTP writes and synchronization check the browser origin against the requested host and port. Verified the loopback-only Compose default, the two active bindings and all three health URLs on the host. The database container stayed running. Repository checks passed 96 cases with the optional SMB fixture skipped. Browser checks passed with disposable data. UFW, SHIELD and real provider tests remain with the operator until readiness is confirmed.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Verify the family integration on physical devices and authorized services before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.
