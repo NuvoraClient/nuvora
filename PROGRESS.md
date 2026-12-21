@@ -960,7 +960,9 @@ The user confirmed Direct routing restored the fourth addon with the PC VPN acti
 
 Android shows separate Video and Audio lines for movie and episode matches using Jellyfin, Emby, Plex and Xtream provider metadata. Managed lookups check profile visibility and return only technical fields. Direct and Offline providers use Android metadata lookups or the scanned library. No stream inspection, playback reservation or progress write occurs in the picker. Missing fields are omitted. Plain M3U has no metadata endpoint.
 
-The authorized read-only provider check found HEVC and two audio tracks on Jellyfin. Xtream returned empty video and audio arrays for the same movie. Verified phone and TV source card renders with synthetic metadata and tested missing metadata and authorization failures. The debug build and lint passed, as did 345 Android JVM tests (17 skipped), seven isolated Android HTTPS tests and 107 repository tests (one optional SMB test skipped). No database migration. The running server and SHIELD still need this update and the physical picker check.
+The authorized read-only provider check found HEVC and two audio tracks on Jellyfin. Xtream returned empty video and audio arrays for the same movie. Verified phone and TV source card renders with synthetic metadata and tested missing metadata and authorization failures. The debug build and lint passed, as did 345 Android JVM tests (17 skipped), seven isolated Android HTTPS tests and 107 repository tests (one optional SMB test skipped). No database migration.
+
+Deployed `9d75792` to the Compose server and updated the SHIELD APK in place. Verified the running metadata modules and installed APK against the tested build, unchanged first installation time, successful app launch and HTTP 200 from the SHIELD to the LAN health endpoint on port 8787. The tracks endpoint rejected an unauthenticated request with 401. PostgreSQL stayed online. The physical picker check inside an unlocked profile is still pending.
 
 ## Resume here
 
