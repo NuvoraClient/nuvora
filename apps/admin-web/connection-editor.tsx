@@ -18,7 +18,7 @@ import {
   providers,
   StoredCredentials,
 } from "./provider-fields.tsx";
-export const routes = { direct: "Direct", api: "API proxy", full: "Full proxy" };
+export const routes = { direct: "Direct", api: "Server-managed", full: "Full proxy" };
 export function ConnectionEditor({
   profiles,
   service,
@@ -41,10 +41,10 @@ export function ConnectionEditor({
   const [guide, setGuide] = useState(false);
 
   const hints = {
-    full: "Nuvora handles browsing and video. Credentials stay on the server.",
-    api: "Nuvora handles browsing. Devices play video directly and must be able to reach the provider. Video links can contain passwords.",
+    full: "Nuvora Server loads the catalog and relays video to each device. Provider credentials stay on the server.",
+    api: "Nuvora Server handles browsing and library updates. Each device streams video directly from the provider, so video traffic skips your server. Video links can contain passwords.",
     direct:
-      "Each Android device loads the catalog and video directly. This shares provider credentials with the device. Playback still requires permission from Nuvora Server.",
+      "Each Android device uses provider credentials to load its own catalog and stream video directly. Playback still requires permission from Nuvora Server.",
   };
   const [mode, setMode] = useState<Connection["mode"]>(
     proxyOnly(kind) ? "full" : (service?.mode ?? "full"),
@@ -426,6 +426,7 @@ export function ConnectionEditor({
               {kind === "stalker" ? " · 1 stream" : ""}
               {service.lan ? " · LAN allowed" : ""}
             </p>
+            {!proxyOnly(kind) && <p>{hints[mode]}</p>}
             <h3>{service.owner ? "Profile-only connection" : "Assigned profiles"}</h3>
             <p>
               {service.allProfiles

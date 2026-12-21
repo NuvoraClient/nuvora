@@ -188,7 +188,7 @@ internal class Screens(
                 managedProviders.any { it.metadata && it.kind == row.getString("kind") }
             }
             val options=rows.map { row->
-                val route=when(row.getString("mode")){"full"->"Full proxy";"api"->"API proxy";else->"Direct"}
+                val route=when(row.getString("mode")){"full"->"Full proxy";"api"->"Server-managed";else->"Direct"}
                 val provider=managedProviders.find { it.kind==row.getString("kind") }
                 val detail=(if(provider?.metadata==true)"Server only" else route) + if(row.optBoolean("allProfiles"))" · All profiles" else ""
                 row.getString("label")+" · "+(provider?.label ?: if(row.optString("kind")=="smb")"SMB share" else row.getString("kind"))+" · "+detail+if(!row.optBoolean("enabled"))" · Off" else if(!row.isNull("error"))" · Refresh failed" else ""
@@ -211,7 +211,13 @@ internal class Screens(
                         if(member.canEdit)add(if(row.optBoolean("enabled"))"Disable" else "Enable")
                         if(member.canImport && row.optBoolean("personal")){add("Replace credentials");add("Remove connection")}
                     }
-                    AlertDialog.Builder(context).setTitle(options[index]).setItems(actions.toTypedArray()){_,i->
+                    val path = when {
+                        managedProviders.any { it.metadata && it.kind == row.getString("kind") } -> "Server only"
+                        row.getString("mode") == "api" -> "Server-managed · Server catalog, direct video"
+                        row.getString("mode") == "direct" -> "Direct · Device loads catalog and video"
+                        else -> "Full proxy · Server handles catalog and video"
+                    }
+                    AlertDialog.Builder(context).setTitle(row.getString("label")+"\n"+path).setItems(actions.toTypedArray()){_,i->
                         if(actions[i]=="Browse directly")model.browseDirect(row)
                         else if(actions[i]=="Manage groups"){
                             val busy=AlertDialog.Builder(context).setMessage("Loading groups…").setNegativeButton("Close",null).present()

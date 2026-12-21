@@ -1,6 +1,6 @@
 # Nuvora security
 
-Review [profile access and managed connections](docs/family.md) before assigning providers. Keep NUVORA_MEDIA_KEY private. Direct and API proxy can expose reusable credentials to authorized devices. Disable request and access logging of relay URLs. PINs restrict profile selection. Anyone with server storage and key access can read stored data.
+Review [profile access and managed connections](docs/family.md) before assigning providers. Keep NUVORA_MEDIA_KEY private. Direct and Server-managed can expose reusable credentials to authorized devices. Disable request and access logging of relay URLs. PINs restrict profile selection. Anyone with server storage and key access can read stored data.
 
 Use private development environments until deployment hardening is complete. Never expose an uninitialized service publicly. Use only authorized media. Keep environment files, playlists, session material and database copies private. Direct playback discloses the selected stream URL to the playing device and the device address to the provider. Use short-lived provider URLs where possible.
 

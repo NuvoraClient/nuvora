@@ -139,6 +139,7 @@ internal class ManagedEditor(
         val status = text("",14)
         body.stack(status)
         val mode = if (provider.metadata) "Server only" else "Full proxy"
+        if (!provider.metadata) body.stack(text("Nuvora Server loads the catalog and relays video. Provider credentials stay on the server.", 14), 4)
         val panel = present(AlertDialog.Builder(context).setTitle(provider.label + " · " + mode)
             .setView(scroll(body)).setPositiveButton("Save",null).setNegativeButton("Cancel",null))
         panel.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
