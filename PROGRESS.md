@@ -964,9 +964,21 @@ The authorized read-only provider check found HEVC and two audio tracks on Jelly
 
 Deployed `9d75792` to the Compose server and updated the SHIELD APK in place. Verified the running metadata modules and installed APK against the tested build, unchanged first installation time, successful app launch and HTTP 200 from the SHIELD to the LAN health endpoint on port 8787. The tracks endpoint rejected an unauthenticated request with 401. PostgreSQL stayed online. The physical picker check inside an unlocked profile is still pending.
 
+## 2026-12-21 · Goal 13.5 · Family verification
+
+The deployed SHIELD picker showed HEVC video and DTS 5.1 and AC-3 audio for a Jellyfin movie. The matching Xtream entry stayed selectable without track lines. Playback reservations were zero before opening and on each provider tab. Returned to Home without opening a stream. The regular APK and Compose deployment were left in place.
+
+The new [family suite](docs/family.md#rehearse-family-setup) uses an isolated APK, HTTPS fixture and generated media. On SHIELD, a protected profile required selection after process restart and rejected a blank PIN. Removing the active Watch grant closed that profile and retained the other profile's settings. Offline restore recovered settings and favorites. Deleting the temporary Offline profile removed its database and kept the original backup.
+
+Fixed a race when sync and foreground playback both discovered a revoked session. The later request could overwrite the expiry message with a credential error. Revocation now cancels the concurrent action and finishes local cleanup if the activity stops. The SHIELD returned to sign-in with the expiry message after background revocation and detected live revocation in 8.41 seconds. Direct M3U recording and replay passed. During simulated API outages the TV kept a favorite change, sent it after reconnection and detached playback within 0.1 seconds of the 45-second authorization deadline. Disabling the connection closed the Direct catalog.
+
+Chrome verified delayed grants, combined new and existing profiles, device support without the movie title, backup previews, scheduling, deletion and responsive forms. A concurrent shared refresh test verified one provider read and separate published libraries. Transferred a PIN profile between independent embedded servers with different media keys, login IDs and media IDs. The new server preserved progress, favorites, a setting lock and an encrypted connection. It rejected the former session and PIN and granted access only to the selected login.
+
+Repository checks passed 109 tests with the optional SMB integration skipped. Both SMB checks passed separately with a signed, disposable Samba share. All 59 server checks passed on disposable PostgreSQL 18.7. Android debug build and lint passed with nine warnings, 345 JVM tests passed with 17 skipped and all seven HTTPS contract checks passed. The Android fix is in the local build and has not been installed over the regular APK.
+
 ## Resume here
 
-[Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Verify the family integration on physical devices and authorized services before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.
+Goal 13.5 passed focused checks on SHIELD, Dashboard and disposable servers. Only one physical Android device was available. Next, follow the [second-device checks](docs/family.md#rehearse-family-setup) on a phone or tablet with the same test profile and a second login. Repeat provider-specific checks with authorized services, including a real NAS, Emby, Plex, cloud downloads, Stalker, multi-version Direct playback and the split-host addon HLS case. See the [hardware and provider checklist](ROADMAP.md#family-verification-before-goal-14) before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness).
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 

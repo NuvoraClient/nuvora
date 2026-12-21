@@ -342,6 +342,7 @@ try {
   const stop = playerSettings.getByRole("button", { name: "Stop playback" });
   await playerSettings.getByText("1 active player").waitFor();
   await playerSettings.getByText("Living room TV", { exact: true }).waitFor();
+  assert.doesNotMatch(await playerSettings.innerText(), /Test pattern|clip\.webm/);
   assert.equal(await playerSettings.getByRole("button", { name: /Rename device/ }).count(), 0);
   let stopTarget = "";
   admin.once("dialog", (d) => {
@@ -627,6 +628,9 @@ try {
   await admin.getByLabel("Password", { exact: true }).fill(password);
   await admin.getByRole("button", { name: "Create user" }).click();
   await admin.getByRole("button", { name: "Manage guest" }).waitFor();
+  const guest = await open(375);
+  await account(guest, "guest", "Sign in");
+  await guest.getByText("Ask your administrator to assign you a profile.").waitFor();
   await tools.click();
   await admin.getByRole("button", { name: "Backups", exact: true }).click();
   await backups.getByText("Manual backup").waitFor();
@@ -735,6 +739,17 @@ try {
   await family.getByText("Who has access?").waitFor();
   assert.equal(await family.locator("input[name=watch]:checked").count(), 0);
   await capture(admin, "profiles");
+  const guestGrant = family.locator("form.grant").filter({ hasText: "guest" });
+  await guestGrant.getByLabel("Watch", { exact: true }).check();
+  await guestGrant.getByRole("button", { name: "Apply", exact: true }).click();
+  await family.getByText("Access updated").waitFor();
+  await guest.getByRole("button", { name: "Retry" }).click();
+  await guest.getByRole("button", { name: "Kids" }).click();
+  await guest.getByLabel("PIN for Kids").fill("0432");
+  await guest.getByRole("button", { name: "Unlock" }).click();
+  await guest.getByLabel("Search library").waitFor();
+  assert.equal(await guest.getByLabel("Playlist file").count(), 0);
+  await guest.context().close();
   const ownerGrant = family
     .locator("form")
     .filter({ has: admin.getByText("owner", { exact: true }) });
@@ -915,9 +930,17 @@ try {
   await admin.keyboard.press("Escape");
   await usersPage.click();
   await admin.getByRole("button", { name: "Add user" }).click();
+  await admin.getByLabel("Kids · PIN required").check();
+  await admin.getByLabel("viewer", { exact: true }).check();
   await admin.getByLabel("Create a new profile").check();
   await account(admin, "temporary", "Create user");
   await admin.getByRole("button", { name: "Devices for temporary" }).waitFor();
+  const shared = await open();
+  await account(shared, "temporary", "Sign in");
+  for (const name of ["Kids", "viewer", "temporary"])
+    await shared.getByRole("button", { name, exact: true }).waitFor();
+  assert.equal(await shared.getByRole("button", { name: "owner", exact: true }).count(), 0);
+  await shared.context().close();
   const deleteUser = admin.getByRole("button", { name: "Delete user", exact: true });
   admin.once("dialog", (d) => d.dismiss());
   await deleteUser.click();

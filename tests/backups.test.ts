@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
 import { archiveKey, decodeArchive, encodeArchive } from "../server/archive.ts";
 import { token, vault } from "../server/security.ts";
 
-test("owner backups exclude secrets by default, restore encrypted sources and roll back failed imports", async (t) => {
+async function installation(t: TestContext) {
   const db = await connect();
   const home = await mkdtemp(join(tmpdir(), "nv-archives-"));
   const key = token();
@@ -37,6 +37,11 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
     assert.equal(res.statusCode, status, path + " " + res.body.slice(0, 100));
     return path === "login" ? "nuvora=" + res.cookies[0]?.value : res.body ? res.json() : null;
   }
+  return { api, db, key };
+}
+
+test("owner backups exclude secrets by default, restore encrypted sources and roll back failed imports", async (t) => {
+  const { api, db, key } = await installation(t);
   const admin = { username: "Owner", password: token() },
     member = { username: "Guest", password: token() };
   await api("", "setup", admin, 201);
@@ -305,4 +310,86 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   assert.ok(restoredProfile.settings && !restoredProfile.sources);
   await api(guest, "profiles/" + restoredProfile.id + "/unlock", { pin: "5681" }, 403);
   await api(guest, "profiles/" + restoredProfile.id + "/unlock", { pin: "7541" });
+});
+
+test("encrypted profile transfer to a fresh server requires a new PIN and explicit login mapping", async (t) => {
+  const { api: source } = await installation(t);
+  const { api: target } = await installation(t);
+  const original = { username: "first-owner", password: token() };
+  const replacement = { username: "second-owner", password: token() };
+  await source("", "setup", original, 201);
+  await target("", "setup", replacement, 201);
+  const admin = await source("", "login", original);
+  const owner = await target("", "login", replacement);
+  const oldUser = { username: "former", password: token() };
+  const newUser = { username: "recipient", password: token() };
+  const other = { username: "former", password: token() };
+  await source(admin, "users", { ...oldUser, newProfile: { name: "Shared", pin: "2345" } }, 201);
+  const member = await source("", "login", oldUser);
+  const [profile] = await source(member, "profiles");
+  await source(member, "profiles/" + profile.id + "/unlock", { pin: "2345" });
+  const playlist = "#EXTM3U\n#EXTINF:300,Transfer movie\nhttps://media.invalid/private.mp4";
+  await source(member, "playlist", playlist);
+  const [movie] = (await source(member, "library")).items;
+  await source(member, "media/" + movie.id + "/progress", { revision: 0, seconds: 84 }, 200, "PUT");
+  await source(member, "media/" + movie.id + "/favorite", { favorite: true }, 200, "PUT");
+  const endpoint = { url: "https://addon.invalid/manifest.json", key: token() };
+  await source(admin, "admin/connections", {
+    label: "Private",
+    kind: "addon",
+    profiles: [profile.id],
+    endpoint,
+  });
+  await source(
+    admin,
+    "admin/settings",
+    { mode: "lock", profile: profile.id, name: "decoder", value: "SOFTWARE" },
+    200,
+    "PUT",
+  );
+  const password = token();
+  const sections = ["settings", "providers", "library", "activity", "lists"];
+  const { name } = await source(admin, "backups", {
+    username: "shared",
+    password,
+    sections,
+    secrets: true,
+  });
+  const { file } = await source(admin, "backups/" + name);
+  // A reused username and a colliding local media ID must not inherit anything.
+  await target(owner, "users", other, 201);
+  const recipient = await target(owner, "users", newUser, 201);
+  await target(owner, "playlist", "#EXTINF:120,Existing\nhttps://media.invalid/existing.mp4");
+  const preview = await target(owner, "backups/preview", { password, file });
+  assert.equal(preview.accounts[0].protected, true);
+  assert.equal(preview.accounts[0].grants[0].login, oldUser.username);
+  const restore = { password, file, review: preview.review, sections, replace: false };
+  const choice = { create: true, map: [recipient.id] };
+  await target(owner, "backups/restore", { ...restore, family: [choice] }, 400);
+  const result = await target(owner, "backups/restore", {
+    ...restore,
+    family: [{ ...choice, pin: "6789" }],
+  });
+  assert.ok(result.recovery);
+  await target(member, "me", undefined, 401);
+  assert.deepEqual(await target(await target("", "login", other), "profiles"), []);
+  const login = await target("", "login", newUser);
+  const [restored] = await target(login, "profiles");
+  assert.notEqual(restored.id, profile.id);
+  assert.equal(restored.name, "Shared");
+  const unlock = "profiles/" + restored.id + "/unlock";
+  await target(owner, unlock, { pin: "6789" }, 403);
+  await target(login, unlock, { pin: "2345" }, 403);
+  await target(login, unlock, { pin: "6789" });
+  const [copy] = (await target(login, "library")).items;
+  assert.notEqual(copy.id, movie.id);
+  assert.equal(copy.title, movie.title);
+  assert.equal(copy.favorite, true);
+  assert.equal(copy.seconds, 84);
+  assert.equal((await target(login, "sync/snapshot")).locks.decoder, "SOFTWARE");
+  const [service] = (await target(login, "connections")).items;
+  const reveal = "admin/connections/" + service.id + "/reveal";
+  await target(login, reveal, { password: newUser.password }, 403);
+  assert.deepEqual(await target(owner, reveal, { password: replacement.password }), endpoint);
+  assert.equal((await target(owner, "library")).items[0].seconds, 0);
 });

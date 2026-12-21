@@ -196,7 +196,34 @@ test("account, profile and shared provider lifetimes are independent", async (t)
   assert.equal((await call(after.cookie, "connections")).items.length, 0);
 
   const feed = await call(admin, "admin/connections", { ...source, allProfiles: true });
-  await call(admin, "admin/connections/" + feed.id + "/refresh", {});
+  await t.test(
+    "concurrent shared refreshes fetch once and publish only completed catalogs",
+    async () => {
+      const reading = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      let requests = 0;
+      const first = refreshConnection(db, vault(key), feed.id, true, async (...args) => {
+        requests++;
+        reading.resolve();
+        await resume.promise;
+        return fixture(...args);
+      });
+      try {
+        await Promise.race([reading.promise, first]);
+        assert.equal(requests, 1);
+        await call(admin, "admin/connections/" + feed.id + "/refresh", {}, 409);
+        assert.equal((await call(b.cookie, "library")).items.length, 0);
+        assert.equal((await call(later.cookie, "library")).items.length, 0);
+      } finally {
+        resume.resolve();
+        await first;
+      }
+      assert.equal(requests, 1);
+      assert.equal((await call(b.cookie, "library")).items.length, 1);
+      assert.equal((await call(later.cookie, "library")).items.length, 1);
+      assert.deepEqual(await db.query("SELECT 1 FROM playlist_uploads"), []);
+    },
+  );
   await call(b.cookie, "connections/" + feed.id + "/enabled", { enabled: false }, 200, "PUT");
   const existing = await db.query(
     "SELECT owner,revision,enabled FROM playlists WHERE connection=$1 ORDER BY owner",

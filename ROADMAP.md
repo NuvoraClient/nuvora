@@ -4,23 +4,23 @@
 
 ## Family verification before Goal 14
 
-Verify the updated Watch cards on SHIELD using a media server with multiple audio tracks and a playlist with missing track metadata. Confirm browsing leaves playback slots free.
+The [family verification suite](docs/family.md#rehearse-family-setup) covers profile access, Direct playback, sign-out and backup recovery. The SHIELD Watch picker showed Jellyfin video and both audio tracks, omitted empty Xtream details and left reservations at zero.
 
 Validate profile layouts, adaptive recording quality and recording limits with two different physical devices. Check extended MPEG-TS capture across job changes and rolling DASH with authorized providers.
 
-Expand the SHIELD checks to a second device, concurrent shared refresh and profile-only progress reporting to a real media server. Verify the guide artwork fallback on a second device and repeat the managed addon HLS test with a reachable delivery host. Check episode matching against a real Emby library and file selection on a Direct media server with multiple versions of one title.
+Expand the SHIELD checks to a second device and profile-only progress reporting to a real media server. Verify the guide artwork fallback on a second device and repeat the managed addon HLS test with a reachable delivery host. Check episode matching against a real Emby library and file selection on a Direct media server with multiple versions of one title.
 
 Test the signed SMB reader against a family NAS and verify long playback on Android TV.
 
-Exercise Direct device catalogs with two Android installations, server outages, grant revocation and approved providers. Verify recordings on supported Direct and server-indexed channels. Parental controls remain a separate milestone.
+Exercise Direct device catalogs with two physical Android installations and approved providers. Repeat the generated recording checks on supported Direct and server-indexed channels. Parental controls remain a separate milestone.
 
-Verify independent user and profile deletion, active session revocation and assignment to new profiles after migration 37. Test per-profile visibility, encrypted restore, Offline profile cleanup and backup removal on phone, tablet and TV.
+Repeat per-profile visibility, encrypted restore, Offline profile cleanup and backup removal on physical phones and tablets.
 
-Check the Dashboard at desktop and phone widths. Verify capture by watch-only profiles after migration 42, settings-template deletion, backup scheduling and restore preview, and audit filters. Verify user search and device support, profile access and settings, provider-specific connection forms, assignment removal warnings and access to server tools. Include Stalker Portal registration, guide matching, fresh links, capacity, revocation and credential backup. Check a provider-authorized server registration separately from Android imports.
+Repeat the isolated Stalker Portal checks with provider authorization. Verify registration, guide matching, fresh links, capacity, revocation and credential backup separately from Android imports.
 
 Check managed Jellyfin and Emby sign-in, Plex approval, cloud refresh and playback with real authorized services. Verify metadata fallbacks and connection visibility across phone, tablet and TV using the [Android checklist](docs/platforms.md#android).
 
-Before Goal 14, verify [family profiles](docs/family.md) across Android, Server and Dashboard. Check cold-start PINs, grants, support privacy, settings enforcement, provider routing and revocation. Exercise each provider on authorized hardware and test backup recovery across servers. See [progress](PROGRESS.md#resume-here) for outstanding work.
+See [progress](PROGRESS.md#resume-here) for the remaining hardware and provider checks before Goal 14.
 
 The Android redesign before Goal 12 spans phases 3–7. Check movie progress on posters and title pages, independent episode progress on series pages and in the player, separate addon tabs, redirected media, cached navigation, last-success refresh scheduling, held guide keys, playback speed and recovery from stalled live segments. Verify catalog artwork before adding sources, focus across scrolling lists, bounded playback checks, group filtering in provider order, background XMLTV recovery, reversible lineup selection and remote and touch playback controls in Offline mode and connected accounts. Also verify device-scoped resume cards, account identifier removal, episode and channel pickers, measured media speed, filtered guide totals, hourly refresh options and bulk playlist changes. See [verification status](PROGRESS.md#android-catalog-and-live-tv).
 
@@ -117,7 +117,7 @@ Android now navigates imported episodes, resumes across seasons and offers cance
 
 Android supports retrying rejected forms in place and HTTP connections with a warning. Follow the [Compose procedure](docs/deployment.md#testing-with-real-data-via-compose) on localhost:8787 with optional LAN access. Verify SHIELD reachability and playback only after the operator confirms the firewall and test data are ready. Check Xtream account access, catalog import and XMLTV separately.
 
-Verify login creation with no access, a new profile and one or more existing profile grants. Check profile settings, source routing, activity retention and portable restore across Android and Dashboard before Goal 14.
+Chrome verified login creation without access, a later grant and combining multiple existing profiles with a new one. Isolated tests verified concurrent refresh, independent deletion, per-profile activity and encrypted transfer to a fresh server. SHIELD checks cover Offline profile cleanup, cold-start PIN enforcement, watch-only grants, revocation, Direct recording and authorization expiry. See the [remaining checks](#family-verification-before-goal-14).
 
 ## Goal 13 · Customization
 

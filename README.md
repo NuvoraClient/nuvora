@@ -16,7 +16,7 @@ On connected Android devices, **Settings → Metadata → Server metadata** cont
 
 Use Node.js 24.12 or newer within 24.x and npm. Run `npm ci`, then `npm run check` for Biome, strict type checking, builds and tests. Run `npm run bench` to stream 2.6 million synthetic M3U entries through the parser. Use `npm run bench:xtream -- --small` with the [Android toolchain](docs/platforms.md) to exercise both Android modes. See the [full catalog benchmark](docs/performance.md#android-xtream-catalogs) for PostgreSQL setup and dataset sizes.
 
-For playback checks on an authorized TV, see the [Android TV hardware test](docs/platforms.md#android-tv-hardware-test).
+For playback checks on an authorized TV, see the [Android TV hardware test](docs/platforms.md#android-tv-hardware-test). Run `npm run test:tv -- family` to [rehearse profile switching, revocation and Direct playback](docs/family.md#rehearse-family-setup) using a disposable app.
 
 ## Android first
 
