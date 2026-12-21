@@ -180,8 +180,8 @@ class MainActivity : ComponentActivity() {
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri?.scheme == ContentResolver.SCHEME_CONTENT) {
             val resolver = application.contentResolver
-            model.finishPick { resolver.openInputStream(uri) }
-        } else model.finishPick(null)
+            screens.finishFile { resolver.openInputStream(uri) }
+        } else screens.finishFile(null)
     }
 
     private fun choosePlaylist(target: PlaylistTarget?) {
@@ -189,7 +189,7 @@ class MainActivity : ComponentActivity() {
         try {
             picker.launch(arrayOf("*/*"))
         } catch (_: ActivityNotFoundException) {
-            model.finishPick(null)
+            screens.finishFile(null)
             Toast.makeText(this, if (model.standalone) R.string.no_local_picker else R.string.no_picker, Toast.LENGTH_LONG).show()
         }
     }
@@ -409,7 +409,7 @@ class MainActivity : ComponentActivity() {
                     model.screen.collectLatest { state ->
                         openPending(state)
                         if (model.screen.value !== state) return@collectLatest
-                        if (state !== playback?.state) render(state)
+                        if (state !== playback?.state && !(state === rendered && screens.pickingFile)) render(state)
                         if (state is Screen.Library) followGuide(root, model, state)
                     }
                 }
@@ -617,7 +617,9 @@ class MainActivity : ComponentActivity() {
     private var dismissControls:(()->Boolean)?=null
     private var broadcastTap:View?=null
     private var immersive=false
+    private var rendered: Screen? = null
     private fun render(state: Screen) {
+        rendered = state
         broadcastTap=null
         // Keep the guide in place until the player takes over. A channel switch
         // still needs to release the previous decoder and detach its controls.
@@ -642,7 +644,7 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
-        val sensitive = state is Screen.Profiles || state is Screen.Unified && state.browser.settings || state is Screen.Folders && state.browser.form != null ||
+        val sensitive = state is Screen.Welcome || state is Screen.Profiles || state is Screen.Unified && state.browser.settings || state is Screen.Folders && state.browser.form != null ||
             state is Screen.Pairing || state is Screen.Debrid && state.browser.linking != null ||
             state is Screen.Addons && state.browser.form || state is Screen.Servers && state.browser.system != null
         if (sensitive) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -1042,7 +1044,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         model.synchronize(false)
-        screens.dismissDialog()
+        if (!screens.pickingFile) screens.dismissDialog()
         stopped = true
         val retained = playback
         if (audio != null && !isFinishing && !isChangingConfigurations && retained?.engine?.playWhenReady == true) {
@@ -1062,6 +1064,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        screens.dismissDialog()
         if (playback != null) {
             release()
             model.stopPlayer()

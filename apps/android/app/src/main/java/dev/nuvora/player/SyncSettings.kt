@@ -62,7 +62,9 @@ internal class SyncEvents(private val wake:()->Unit) {
         current=session ?: return
         val request=Request.Builder().url(session.origin+"/api/sync/events")
             .header("Cookie","nuvora="+session.token).build()
-        socket=http.newWebSocket(request,object:WebSocketListener(){
+        val transport = if (session.origin.startsWith("http://"))
+            http.newBuilder().proxy(java.net.Proxy.NO_PROXY).build() else http
+        socket=transport.newWebSocket(request,object:WebSocketListener(){
             override fun onMessage(webSocket:WebSocket,text:String) {
                 if(socket===webSocket && text=="sync") { live=true;wake() }
             }

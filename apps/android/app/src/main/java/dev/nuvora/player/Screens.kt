@@ -41,7 +41,18 @@ internal class Screens(
     private var activeDialog: AlertDialog? = null
     val dialogOpen get() = activeDialog?.isShowing == true
 
+    private var fileField: android.widget.EditText? = null
+    val pickingFile get() = fileField != null && dialogOpen
+
+    fun finishFile(open: (() -> java.io.InputStream?)?) {
+        val field = fileField
+        fileField = null
+        if (open == null || field == null || !dialogOpen || !field.isAttachedToWindow) model.finishPick(open)
+        else field.submitForm(model, activeDialog) { model.finishPick(open) }
+    }
+
     fun dismissDialog() {
+        fileField = null
         activeDialog?.dismiss()
         activeDialog = null
     }
@@ -53,7 +64,8 @@ internal class Screens(
 
     fun welcome(message: Int?): View = with(ui) {
         val fields = column()
-        val address = input(R.string.server, URL_TYPE, 1024)
+        val address = input(R.string.server, URL_TYPE, 1024).apply { hint = string(R.string.connect_address) }
+        var approved: String? = null
         val banner = column().apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(brand())
@@ -76,7 +88,7 @@ internal class Screens(
             val submit = button(string(action), true) {
                 val origin = try { serverOrigin(address.text.toString()) }
                 catch (_: Exception) {
-                    address.error = string(R.string.invalid_server)
+                    address.error = string(R.string.invalid_connect_address)
                     address.requestFocus()
                     return@button
                 }
@@ -90,12 +102,22 @@ internal class Screens(
                     secret.error = string(R.string.credentials_error)
                     return@button
                 }
-                secret.text.clear()
-                if (mode == Mode.PAIR) model.previewPair(origin, value)
-                else model.authenticate {
-                    val id = installation(context.applicationContext, origin)
-                    Connect.login(origin, name, value, id)
+                fun send() = secret.submitForm(model) {
+                    if (mode == Mode.PAIR) model.previewPair(origin, value)
+                    else model.authenticate {
+                        val id = installation(context.applicationContext, origin)
+                        Connect.login(origin, name, value, id)
+                    }
                 }
+                if (origin.startsWith("http://") && approved != origin) {
+                    AlertDialog.Builder(context).setTitle(R.string.http_warning)
+                        .setMessage(context.getString(R.string.http_risk, origin))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.http_continue) { _, _ ->
+                            approved = origin
+                            send()
+                        }.present()
+                } else send()
             }
             fields.stack(submit)
             fields.stack(button(string(if (mode == Mode.PAIR) R.string.switch_login else R.string.switch_pair)) {
@@ -126,7 +148,28 @@ internal class Screens(
     }
 
     fun confirmPair(state: Screen.ConfirmPair) = with(ui) {
-        val confirm = button(string(R.string.confirm_sign_in), true) { model.confirmPair(state) }
+        val status = text("", 15, true).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            visibility = View.GONE
+        }
+        val confirm = button(string(R.string.confirm_sign_in), true) {}.apply {
+            setOnClickListener {
+                isEnabled = false
+                status.visibility = View.VISIBLE
+                status.setText(R.string.working)
+                val attempt = model.submitForm { model.confirmPair(state) }
+                val scope = MainScope()
+                doOnDetach { scope.cancel() }
+                scope.launch {
+                    val message = attempt.await()
+                    if (message != null) {
+                        status.text = message
+                        isEnabled = true
+                        requestFocus()
+                    }
+                }
+            }
+        }
         val content = column().apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(brand())
@@ -134,6 +177,7 @@ internal class Screens(
             stack(text(state.username, 22, true).apply { setTextColor(accent) })
             stack(text(state.origin), 0)
             stack(text(string(R.string.confirm_trust)))
+            stack(status)
             stack(confirm, 20)
             stack(button(string(R.string.back)) { model.dismissReview() })
         }
@@ -317,8 +361,7 @@ internal class Screens(
             if (name != null && !name.matches(Regex("""[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'()-]*"""))) {
                 field.error = string(R.string.invalid_name)
             } else {
-                dialog.dismiss()
-                model.renameDevice(device, name)
+                field.submitForm(model, dialog) { model.renameDevice(device, name) }
             }
         }
         field.requestFocus()
@@ -473,7 +516,7 @@ internal class Screens(
             if(state.origin==null)stack(link)
             stack(keep)
             stack(button(string(R.string.choose)) {
-                dismissDialog()
+                fileField = link.takeIf { it.isAttachedToWindow }
                 pick(target())
             })
         }
@@ -575,7 +618,7 @@ internal class Screens(
         val dialog = requireNotNull(activeDialog)
         dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val origin = try { serverOrigin(server.text.toString()) }
+            val origin = try { httpsOrigin(server.text.toString()) }
                 catch (_: Exception) {
                     server.error = string(R.string.invalid_server)
                     return@setOnClickListener
@@ -629,8 +672,7 @@ internal class Screens(
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val value = name.text.toString().trim()
                 if (playlistName.matches(value)) {
-                    dialog.dismiss()
-                    model.addSelection(choice, value)
+                    name.submitForm(model, dialog) { model.addSelection(choice, value) }
                 } else name.error = string(R.string.invalid_name)
             }
         }
@@ -683,10 +725,11 @@ internal class Screens(
                 submitProvider(dialog,body) { model.importUrl(target,value) }
                 return@setOnClickListener
             }
-            dialog.dismiss()
-            when {
-                row != null && rename -> model.changePlaylist(row, label, row.enabled)
-                else -> pick(target)
+            if (row != null && rename) name.submitForm(model, dialog) {
+                model.changePlaylist(row, label, row.enabled)
+            } else {
+                fileField = name.takeIf { it.isAttachedToWindow }
+                pick(target)
             }
         }
     }
@@ -769,8 +812,8 @@ internal class Screens(
                 !playlistName.matches(name) -> field.error = string(R.string.invalid_name)
                 state.rows.any { it.id != group?.id && it.name == name } -> field.error = string(R.string.group_exists)
                 else -> {
-                    dialog.dismiss()
-                    if (name != group?.name) model.saveChannelGroup(group, name)
+                    if (name == group?.name) dialog.dismiss()
+                    else field.submitForm(model, dialog) { model.saveChannelGroup(group, name) }
                 }
             }
         }
@@ -886,7 +929,7 @@ internal class Screens(
             val value=pin.text.toString()
             if(name.text.isBlank())name.error="Enter a name"
             else if(value.isNotEmpty()&&!value.matches(Regex("[0-9]{4,6}")))pin.error="Use 4 to 6 digits"
-            else {dialog.dismiss();model.saveLocalProfile(name.text.toString(),value.ifEmpty { null },existing!=null)}
+            else name.submitForm(model,dialog) { model.saveLocalProfile(name.text.toString(),value.ifEmpty { null },existing!=null) }
         }
     }
 
@@ -920,9 +963,12 @@ internal class Screens(
                         if(!viewer.protected)model.selectViewer(state,viewer,"")
                         else {
                             val pin=input(R.string.password,InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,6).apply { hint="PIN" }
-                            AlertDialog.Builder(context).setTitle(viewer.name).setView(pin).setPositiveButton("Unlock"){_,_->
-                                model.selectViewer(state,viewer,pin.text.toString())
-                            }.setNegativeButton("Cancel",null).present()
+                            val prompt = AlertDialog.Builder(context).setTitle(viewer.name).setView(pin)
+                                .setPositiveButton("Unlock", null).setNegativeButton("Cancel", null).present()
+                            prompt.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                            prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                                pin.submitForm(model, prompt) { model.selectViewer(state,viewer,pin.text.toString()) }
+                            }
                         }
                     }
                 }
@@ -956,11 +1002,13 @@ internal class Screens(
         val searchBox = input(R.string.search_hint, limit = 120).apply {
             setText(filter.query)
             setSelection(text.length)
-            searchOnPause { if (it != filter.query) model.search(filter.kind,it,focusField=true) }
+            searchOnPause { query ->
+                if (query != filter.query) submitForm(model) { model.search(filter.kind,query,focusField=true) }
+            }
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             setOnEditorActionListener { _, action, _ ->
                 if (action == EditorInfo.IME_ACTION_SEARCH) {
-                    model.search(filter.kind, text.toString())
+                    submitForm(model) { model.search(filter.kind, text.toString()) }
                     true
                 } else false
             }

@@ -25,10 +25,13 @@ internal fun logoEditorView(
     val file = button(label(R.string.logo_file), click = choose)
     val link = button(label(R.string.logo_link)) {
         val url = input(R.string.logo_url, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, 8192)
-        AlertDialog.Builder(context).setTitle(R.string.logo_url).setView(url)
+        val dialog = AlertDialog.Builder(context).setTitle(R.string.logo_url).setView(url)
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.logo_preview) { _, _ -> model.previewLogoLink(url.text.toString()) }
-            .show()
+            .setPositiveButton(R.string.logo_preview, null).show()
+        dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            url.submitForm(model, dialog) { model.previewLogoLink(url.text.toString()) }
+        }
     }
 
     val preview = column().apply {

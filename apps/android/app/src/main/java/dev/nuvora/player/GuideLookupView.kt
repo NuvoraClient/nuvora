@@ -41,7 +41,7 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
             return
         }
         context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(field.windowToken, 0)
-        model.searchGuide(query)
+        field.submitForm(model) { model.searchGuide(query) }
     }
     field.setOnEditorActionListener { _, action, _ ->
         if (action != EditorInfo.IME_ACTION_SEARCH) false else {

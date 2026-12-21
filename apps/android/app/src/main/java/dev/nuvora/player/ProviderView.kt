@@ -91,7 +91,8 @@ internal fun providerView(
                 stack(button("Import playlist",true) {
                     val label=name.text.toString().trim()
                     if (!playlistName.matches(label)) name.error=context.getString(R.string.invalid_name)
-                    else if (parts.mask!=0) model.importProvider(label,parts.mask)
+                    else if (parts.mask!=0) name.submitForm(model) { model.importProvider(label,parts.mask) }
+                    else name.error=context.getString(R.string.select_content_type)
                 })
             }
             flex(scroll(summary))

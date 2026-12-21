@@ -30,13 +30,35 @@ private val liveHttp by lazy {
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .addInterceptor { chain ->
-            if (!chain.request().url.isHttps) throw IOException("HTTPS required")
             val response = chain.proceed(chain.request())
             if (response.isSuccessful) response else {
                 response.close()
                 response.newBuilder().body(ByteArray(0).toResponseBody()).build()
             }
         }.build()
+}
+
+// Enabling local HTTP for Connect must not allow a playlist to request an
+// arbitrary cleartext segment. Check each Media3 read, including manifests.
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun mediaData(context: Context, item: MediaItem? = null, live: Boolean = false,
+                       meter: TransferListener? = null): DataSource.Factory {
+    val grant = item?.localConfiguration?.uri?.toString()?.let(::lanGrant)
+    val base = when {
+        grant != null -> OkHttpDataSource.Factory(liveHttp.newBuilder()
+            .proxy(java.net.Proxy.NO_PROXY).followRedirects(false).build())
+        live -> OkHttpDataSource.Factory(liveHttp)
+        else -> androidx.media3.datasource.DefaultHttpDataSource.Factory()
+    }
+    val factory = DefaultDataSource.Factory(context, base)
+    if (meter != null) factory.setTransferListener(meter)
+    return androidx.media3.datasource.ResolvingDataSource.Factory(factory) { spec ->
+        val address = spec.uri.toString()
+        if (grant != null) {
+            if (lanGrant(address) != grant) throw IOException("Invalid relay address")
+        } else if (spec.uri.scheme.equals("http", true)) throw IOException("HTTPS required")
+        spec
+    }
 }
 
 // More load capacity alone cannot help when the player starts just a few
@@ -91,14 +113,11 @@ internal fun ExoPlayer.setLiveChannel(context: Context, item: MediaItem, buffer:
     val dash = local?.mimeType == androidx.media3.common.MimeTypes.APPLICATION_MPD
     val meter = info?.beginLiveSource(hls || dash)
     if (!hls && !dash) {
-        if (meter == null) setMediaItem(item)
-        else {
-            val data = DefaultDataSource.Factory(context).setTransferListener(meter)
-            setMediaSource(DefaultMediaSourceFactory(data).createMediaSource(item))
-        }
+        val data = mediaData(context, item, meter = meter)
+        setMediaSource(DefaultMediaSourceFactory(data).createMediaSource(item))
         return
     }
-    val data = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(liveHttp))
+    val data = mediaData(context, item, live = true)
     val source = DefaultMediaSourceFactory(data).createMediaSource(item)
     setMediaSource(if (dash || buffer == LiveBuffer.QUICK) source else LiveWindow(source, buffer))
 }

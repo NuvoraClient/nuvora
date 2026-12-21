@@ -162,7 +162,7 @@ internal interface CatalogAccount {
 
 // This class intentionally has no generated toString or saved UI representation.
 internal class Xtream(address: String, private val username: String, private val password: String) : CatalogAccount {
-    private val origin = serverOrigin(address)
+    private val origin = httpsOrigin(address)
     private val user = encoded(username)
     private val secret = encoded(password)
     private var connections: Int? = null

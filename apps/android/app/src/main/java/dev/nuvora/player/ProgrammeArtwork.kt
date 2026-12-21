@@ -22,11 +22,11 @@ private val artworkIO = Dispatchers.IO.limitedParallelism(2)
 internal suspend fun downloadArtwork(url: String): Bitmap = downloadArtwork(url,768)
 internal suspend fun downloadArtwork(url: String,side:Int): Bitmap = withContext(artworkIO) {
     val deadline = SystemClock.elapsedRealtime() + 12000
-    providerRequest(url, {
+    readResource(if (lanGrant(url, artwork = true) != null) url else playlistUrl(url), {
         connectTimeout = 5000
         readTimeout = 5000
         setRequestProperty("Accept", "image/jpeg, image/png, image/webp")
-    }) { stream ->
+    }, 512L * MIB) { stream ->
         readImage(stream, side) {
             ensureActive()
             check(SystemClock.elapsedRealtime() < deadline)

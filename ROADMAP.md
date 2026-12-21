@@ -113,6 +113,8 @@ Android now navigates imported episodes, resumes across seasons and offers cance
 
 ## Goal 13.5 · Family integration
 
+Android supports retrying rejected forms in place and connecting over trusted private IPv4 HTTP. Verify client reachability through the host firewall and test LAN relay playback separately from HTTPS before release.
+
 Verify login creation with no access, a new profile and one or more existing profile grants. Check profile settings, source routing, activity retention and portable restore across Android and Dashboard before Goal 14.
 
 ## Goal 13 · Customization

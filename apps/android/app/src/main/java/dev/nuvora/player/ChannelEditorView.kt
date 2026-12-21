@@ -50,7 +50,7 @@ internal fun channelEditorView(design: Design, editor: Screen.ChannelEditor, mod
             field.requestFocus()
         } else {
             hideKeyboard()
-            model.saveChannel()
+            name.submitForm(model) { model.saveChannel() }
         }
     }.apply { id = View.generateViewId() }
     name.nextFocusDownId = number.id

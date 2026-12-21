@@ -103,6 +103,11 @@
     <string name="app_name">Nuvora</string>
     <string name="connect">Nuvora Connect</string>
     <string name="tagline">Your entertainment. Your universe.</string>
+    <string name="connect_address">Server address · HTTPS or local HTTP</string>
+    <string name="invalid_connect_address">Enter an HTTPS server or a private HTTP address such as http://192.168.1.5:3000 without a path or credentials.</string>
+    <string name="http_warning">Unencrypted connection</string>
+    <string name="http_risk">%1$s uses HTTP. Someone on this network could read or change passwords, pairing codes, session tokens and video. Only continue on a trusted private network.</string>
+    <string name="http_continue">Use HTTP</string>
     <string name="server">HTTPS server address</string>
     <string name="invalid_server">Enter an HTTPS origin without a path, query or credentials.</string>
     <string name="code">12-character pairing code</string>
@@ -287,6 +292,10 @@
     <string name="retry">Reload</string>
     <string name="logout">Sign out</string>
     <string name="logout_prompt">Sign out of this server on this device?</string>
+    <string name="login_failed">Check your username and password and try again.</string>
+    <string name="invalid_pair_code">This pairing code is invalid or expired. Check it or request a new code.</string>
+    <string name="form_working">Working…</string>
+    <string name="form_failed">Could not save your changes. Check the details and try again.</string>
     <string name="working">Connecting…</string>
     <string name="home">Home</string>
     <string name="account_menu">Account settings for %1$s</string>

@@ -61,6 +61,8 @@ try {
   const member = { username: "viewer", password: token() };
   async function post(path: string, payload: object, cookie = "") {
     const res = await app.inject({
+      // Fixture provisioning and the Android client are distinct peers.
+      remoteAddress: "192.0.2.6",
       method: "POST",
       url: `/api/${path}`,
       headers: {

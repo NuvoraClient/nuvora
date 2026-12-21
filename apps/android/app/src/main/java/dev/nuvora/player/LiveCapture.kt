@@ -19,7 +19,7 @@ internal fun failCapture(reason: RecordingStatus): Nothing = throw CaptureFailur
 internal class LiveCapture(
     private val files: CaptureFiles,
     private val fetch: (String, (InputStream) -> Unit) -> Unit = { url, read ->
-        providerRead(url, {}, Long.MAX_VALUE, read)
+        readResource(if (lanGrant(url) != null) url else playlistUrl(url), {}, Long.MAX_VALUE, read)
     }
 ) {
     private fun manifest(input: InputStream, check: () -> Unit): String {

@@ -381,6 +381,70 @@ class ScreensTest {
     }
     private fun ViewGroup.button(text: String) = descendants.filterIsInstance<Button>().first { it.text == text }
 
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun privateSignInWaitsForConsentAndCancelPreservesFields() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val root = activity.findViewById<ViewGroup>(android.R.id.content)
+            val looper = shadowOf(Looper.getMainLooper())
+            for (attempt in 1..100) {
+                looper.idle()
+                if (root.descendants.any { it is EditText }) break
+                Thread.sleep(10)
+            }
+            root.button("Use a password").performClick()
+            val inputs = root.descendants.filterIsInstance<EditText>().toList()
+            val values = listOf("http://192.168.1.12:3000", "viewer", "fixture-password")
+            inputs.zip(values).forEach { (field, value) -> field.setText(value) }
+            root.button("Sign in").performClick()
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            assertTrue(dialog.isShowing)
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick()
+            looper.idle()
+            assertEquals(values, root.descendants.filterIsInstance<EditText>().map { it.text.toString() }.toList())
+            assertTrue(root.button("Sign in").isEnabled)
+        }
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun wrongPinKeepsPromptAndAllowsCorrection() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val app = activity.application
+            val key = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+            LocalProfiles(app).save("local", "Test viewer", "1234")
+            val model = LibraryModel(app, SessionStore(app, key), localKey = { key })
+            val looper = shadowOf(Looper.getMainLooper())
+            fun waitFor(condition: () -> Boolean) {
+                repeat(500) {
+                    looper.idle()
+                    if (condition()) return
+                    Thread.sleep(10)
+                }
+                fail("Timed out waiting for form")
+            }
+            waitFor { model.screen.value is Screen.Welcome }
+            model.openLocal()
+            val state = model.screen.value as Screen.Profiles
+            val root = Screens(activity,model) {}.profiles(state,Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            looper.idle()
+            val label = root.descendants.filterIsInstance<TextView>().first { it.text.toString() == "Test viewer" }
+            (label.parent as ViewGroup).performClick()
+            looper.idle()
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            val pin = (dialog.window!!.decorView as ViewGroup).descendants.filterIsInstance<EditText>().single()
+            pin.setText("1235")
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            waitFor { pin.error != null }
+            assertTrue(dialog.isShowing && pin.isEnabled)
+            assertEquals("1235",pin.text.toString())
+            pin.setText("1234")
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            waitFor { !dialog.isShowing && model.screen.value is Screen.Home }
+        }
+    }
+
     @Test @Config(qualifiers="w375dp-h780dp-port") fun welcomeValidatesAddressesAndNeverSavesSensitiveFields() {
         Robolectric.buildActivity(MainActivity::class.java).setup().use { controller ->
             val activity = controller.get()
@@ -2383,7 +2447,10 @@ class ScreensTest {
             field.text.clear()
             editor.getButton(positive).performClick()
             main.idle()
-            assertFalse(editor.isShowing)
+            // This isolated view has no active server session to save the name.
+            assertTrue(editor.isShowing)
+            assertTrue(field.isEnabled)
+            assertEquals(activity.getString(R.string.form_failed), field.error.toString())
             screens.dismissDialog()
             for ((action, label) in listOf(positive to "Stop playback", neutral to "Sign out")) {
                 list.performItemClick(list.getChildAt(1), 1, 2)

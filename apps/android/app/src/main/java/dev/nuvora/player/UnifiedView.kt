@@ -106,8 +106,8 @@ internal fun unifiedView(design: Design, state: Screen.Unified, model: LibraryMo
             }
             action(label(R.string.guide_save), true) {
                 val changes = fields.mapValues { it.value.text.toString() }
-                fields.values.forEach { it.text.clear() }
-                model.saveMetadata(changes)
+                val field = fields.values.firstOrNull { it.text.isNotBlank() } ?: fields.values.first()
+                field.submitForm(model) { model.saveMetadata(changes) }
             }
             action(label(R.string.guide_reset)) { model.saveMetadata(emptyMap(), true) }
             with(body) {
@@ -140,7 +140,7 @@ internal fun unifiedView(design: Design, state: Screen.Unified, model: LibraryMo
             key.setText((edit.correction ?: edit.automatic)?.takeUnless { it.startsWith("name:") || it.startsWith("provider:") || it == "separate" }.orEmpty())
             with(body) { stack(key) }
             focus = key
-            action(label(R.string.guide_save), true) { model.correctVersion(key.text.toString()) }
+            action(label(R.string.guide_save), true) { key.submitForm(model) { model.correctVersion(key.text.toString()) } }
             action(label(R.string.unified_separate)) { model.correctVersion("separate") }
             action(label(R.string.guide_reset)) { model.correctVersion("") }
             if (edit.source in setOf(Origin.ADDON, Origin.CLOUD)) action(label(R.string.unified_remove)) { model.removeVersion() }

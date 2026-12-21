@@ -29,6 +29,7 @@ internal fun playbackEngine(context: Context, title: Title?, defaults: TrackDefa
                             timing: VideoTiming = VideoTiming(defaults.video),
                             liveChannel: Boolean = title?.kind == "live"): ExoPlayer =
     ExoPlayer.Builder(context, timing.factory(context, defaults.output)).apply {
+        setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(mediaData(context)))
         setVideoChangeFrameRateStrategy(if (defaults.output.match == DisplayMatch.OFF)
             C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
         setBandwidthMeter(androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context).build())
@@ -264,6 +265,9 @@ internal class Playback(
             val video = if (remote?.transcode == true) item.buildUpon().setMimeType(
                 androidx.media3.common.MimeTypes.APPLICATION_M3U8).build() else item
             engine.setMediaSource(subtitle?.merge(view.context, video, factory) ?: factory.createMediaSource(video), start)
+        } else if (!broadcast && lanGrant(state.stream.url) != null) {
+            val factory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(mediaData(view.context, item))
+            engine.setMediaSource(subtitle?.merge(view.context, item, factory) ?: factory.createMediaSource(item), start)
         } else if (subtitle != null) engine.setMediaSource(subtitle.merge(view.context, item), start)
         else if (broadcast) engine.setLiveChannel(view.context, item, defaults.buffer, info)
         else if (start > 0) engine.setMediaItem(item, start) else engine.setMediaItem(item)

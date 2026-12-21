@@ -1,6 +1,6 @@
 # Family setup
 
-Use server schema 42 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
+Use server schema 42 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback, or use the [private LAN override](deployment.md#private-lan-access-for-android) for a trusted home network. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
 
 ## Dashboard navigation
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Android keeps form inputs available after rejected sign-ins, PINs, provider submissions and edits. Added a warning for private IPv4 HTTP connections and an optional Compose LAN listener alongside the local Dashboard.
+
 - Renamed API proxy to Server-managed in connection settings. Server-managed keeps browsing on Nuvora Server and streams video straight from the provider.
 - Expanded Android recording and timeshift to clear MPEG-TS, HLS master playlists, fragmented MP4 and compatible DASH. Added a profile quality preference and support for alternate audio and HLS WebVTT tracks.
 

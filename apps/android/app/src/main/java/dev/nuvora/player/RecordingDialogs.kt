@@ -53,14 +53,19 @@ internal class RecordingDialogs(
             }
             fun confirm(plan: Recording) {
                 val warning = if (playing == null || plan.start > epochSeconds()) "" else "\n\n${text(R.string.rec_leave)}"
-                present(dialog().setTitle(plan.title)
+                val panel = present(dialog().setTitle(plan.title)
                     .setMessage("${plan.range()}\n\n${text(R.string.rec_review)}$warning")
-                    .setPositiveButton(R.string.rec_confirm) { _, _ ->
-                        work {
+                    .setPositiveButton(R.string.rec_confirm, null))
+                panel.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { button ->
+                    button.isEnabled = false
+                    work {
+                        try {
                             model.scheduleRecording(plan, playing)
+                            panel.dismiss()
                             message(R.string.rec_saved)
-                        }
-                    })
+                        } finally { button.isEnabled = true }
+                    }
+                }
             }
             fun duration(start: Long?) {
                 val lengths = listOf(15, 30, 60, 90, 120, 180)
@@ -167,19 +172,24 @@ internal class RecordingDialogs(
         body.stack(text("Applies to recordings and timeshift when the channel offers multiple resolutions.", 14))
         select("recordingBuffer",R.string.rec_buffer, Recordings.buffers, buffer) { buffer = it }
         select("recordingQuota",R.string.rec_quota, Recordings.quotas, quota) { quota = it }
-        present(dialog().setTitle(R.string.rec_limit).setView(scroll(body))
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                work {
-                    if(library!=model.recordingScope() || !editable)return@work
-                    if(library.offlineScope())withContext(Dispatchers.IO) { store.configure(library, buffer, quota, quality) }
+        val panel = present(dialog().setTitle(R.string.rec_limit).setView(scroll(body))
+            .setPositiveButton(android.R.string.ok, null))
+        panel.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { button ->
+            if (!editable) { panel.dismiss(); return@setOnClickListener }
+            button.isEnabled = false
+            work {
+                try {
+                    if (library != model.recordingScope()) return@work
+                    if (library.offlineScope()) withContext(Dispatchers.IO) { store.configure(library, buffer, quota, quality) }
                     else {
-                        if(quality!=store.quality(library))model.setProfileOption("recordingQuality",quality)
-                        if(buffer!=store.buffer(library))model.setProfileOption("recordingBuffer",buffer)
-                        if(quota!=store.quota(library))model.setProfileOption("recordingQuota",quota)
+                        if (quality != store.quality(library)) check(model.setProfileOption("recordingQuality", quality))
+                        if (buffer != store.buffer(library)) check(model.setProfileOption("recordingBuffer", buffer))
+                        if (quota != store.quota(library)) check(model.setProfileOption("recordingQuota", quota))
                     }
-                    list()
-                }
-            })
+                    if (panel.isShowing) list()
+                } finally { button.isEnabled = true }
+            }
+        }
         Unit
     }
 }

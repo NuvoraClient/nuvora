@@ -26,11 +26,12 @@ internal class StreamConfig(val dash: Boolean, val alternatives: Map<Delivery, S
 
     companion object {
         fun read(url: String, json: JSONObject): StreamConfig {
-            val main = https(url)
+            val grant = lanGrant(url)
+            val main = if (grant != null) URI(url) else https(url)
             val variants = buildMap {
                 for (type in Delivery.entries) if (json.has(type.extension)) {
                     val link = json.getString(type.extension)
-                    val other = https(link)
+                    val other = if (grant != null) URI(connectPlayback(grant, link)).also { require(it.scheme == main.scheme) } else https(link)
                     require(link.length <= 8192 && main.host.equals(other.host, true) &&
                         (main.port.takeIf { it > 0 } ?: 443) == (other.port.takeIf { it > 0 } ?: 443))
                     put(type, other.toASCIIString())

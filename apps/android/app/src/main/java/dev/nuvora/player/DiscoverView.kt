@@ -314,7 +314,7 @@ internal class DiscoverView(private val design: Design, private val body: Linear
             page.title != null -> R.string.discover_create
             else -> R.string.discover_new
         }
-        place(control("save",label(label)) { model.saveCollection(field.text.toString(),list != null) })
+        place(control("save",label(label)) { field.submitForm(model) { model.saveCollection(field.text.toString(),list != null) } })
     }
 
     private fun search() = with(design) {
@@ -353,7 +353,9 @@ internal class DiscoverView(private val design: Design, private val body: Linear
             val n = year.text.toString().toIntOrNull()
             if (year.text.isNotEmpty() && (n == null || n !in 1880..2099)) year.error = label(R.string.discover_invalid)
             else if (text.isNotEmpty() && Discovery.words(text).size !in 1..12) terms.error = label(R.string.discover_invalid)
-            else model.explore(DiscoveryPage(Section.RESULTS,Criteria(text,kind(),n,quality(),source(),newest())),"submit",panel.scrollY)
+            else terms.submitForm(model) {
+                model.explore(DiscoveryPage(Section.RESULTS,Criteria(text,kind(),n,quality(),source(),newest())),"submit",panel.scrollY)
+            }
         })
     }
 }

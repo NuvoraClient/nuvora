@@ -104,8 +104,7 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
             with(body) { stack(url) }
             action(label(R.string.addon_check), true) {
                 val address = url.text.toString()
-                url.text.clear()
-                actions.review(address)
+                url.submitForm(model) { actions.review(address) }
             }
             focus = url
         }
@@ -188,7 +187,9 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
             }
             action(label(R.string.addon_browse), true) {
                 for ((field, box) in fields) if (box != null) values[field.name] = box.text.toString()
-                actions.browse(view, values)
+                val input = fields.values.firstOrNull { it != null }
+                if (input == null) actions.browse(view, values)
+                else input.submitForm(model) { actions.browse(view, values) }
             }
         }
         source != null -> {

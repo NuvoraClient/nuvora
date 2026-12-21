@@ -892,6 +892,14 @@ The repository checks passed 94 tests with the optional SMB fixture skipped. And
 
 Chrome verified the new Server-managed label, help text and unchanged routing value. All four isolated SHIELD recording phases passed in Offline and connected modes. Synthetic transport streams, fragmented HLS and DASH with separate audio decoded through timeshift and from saved files. Playback kept audio selected and advanced after seeking. Rolling HLS pause and rewind, guide booking, restart and cleanup passed. The test APK was removed and the regular APK was unchanged. Long raw stream handoffs, real provider compatibility, physical phone and tablet playback, and multiple alternate languages on hardware remain unverified.
 
+## Android form retries and LAN access
+
+Android now keeps the open editor and masked input through sign-in, pairing, protected profile and provider request failures. Explicit submissions also cover playlist and file imports, guide and channel changes, device names, metadata and collection edits. Backup creation and preview keep inputs for retry. Session expiry and access loss can still close forms. Drafts are excluded from saved view state.
+
+Added an optional Compose LAN binding alongside loopback. Connect accepts an explicit private IPv4 HTTP origin after a warning. Application checks confine plaintext relay and artwork grants to that server. Direct provider login still requires HTTPS.
+
+Repository checks passed 95 cases with the optional SMB fixture skipped. Android passed 338 JVM cases with 17 skipped, seven isolated HTTPS cases, and lint with five existing version warnings and zero errors. Tested repeated rejected credentials, invalid pairing, consent cancellation, a rejected PIN followed by successful correction, and stale channel edits. Installed the signed debug APK in place on the SHIELD and verified its hash and original installation time. The server and database are healthy, with both server addresses responding on the host. The SHIELD could ping the machine but timed out on the TCP port. Desktop firewall authorization was dismissed. LAN sign-in and proxy playback on hardware remain unverified. No real provider tests were run.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Verify the family integration on physical devices and authorized services before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.

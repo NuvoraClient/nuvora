@@ -428,7 +428,7 @@ class LibraryModel @JvmOverloads internal constructor(
                         val visible=state.value
                         if(visible is Screen.Home && shelves!=null) {
                             withContext(io) { store.remember(api) }
-                            if(state.value===visible) {
+                            if(state.value===visible && (visible.settingsPage == null || visible.member != remote)) {
                                 val redraw=disconnected || changes.any { it in styleKeys || it=="locks" || it=="defaults" || it=="reset" ||  it=="tabs" || it=="rows" || it.startsWith("watch:") || it.startsWith("pick:") }
                                 state.value=visible.copy(member=remote,shelves=shelves,layout=visible.layout+if(redraw)1 else 0)
                             }
@@ -647,28 +647,7 @@ class LibraryModel @JvmOverloads internal constructor(
             })
             return
         }
-        val message = when {
-            error is CaptureFailure -> error.reason.label
-            error is PortalUnavailable -> R.string.portal_unavailable
-            error is ProviderDenied -> R.string.provider_denied
-            error is ProviderExpired -> R.string.provider_expired
-            error is InvalidGuide || ((state.value as? Screen.Importing)?.guide == true &&
-                (error !is ServerError || error.status == 422)) -> R.string.guide_error
-            error is InvalidPlaylist -> R.string.invalid_playlist
-            error is PlaylistTooLarge -> R.string.too_large
-            (state.value as? Screen.Importing)?.named == true && error !is ServerError -> R.string.source_failed
-            standalone && state.value is Screen.Importing -> R.string.local_import_failed
-            standalone -> R.string.local_error
-            error is ServerError && error.status == 413 -> R.string.too_large
-            error is ServerError && error.status == 422 -> R.string.invalid_playlist
-            error is UnsupportedStream -> R.string.invalid
-            error is ServerError && error.status == 409 && client == null -> R.string.device_limit
-            error is ServerError && error.status == 409 -> R.string.conflict
-            error is ServerError && error.status == 429 -> R.string.throttled
-            error is ServerError && error.status == 403 -> R.string.denied
-            state.value is Screen.Importing -> R.string.import_failed
-            else -> R.string.unavailable
-        }
+        val message = failureMessage(error, state.value)
         leaveVersion()?.let {
             state.value = Screen.Unified(it.copy(notice = message))
             return
@@ -681,12 +660,67 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
+    private fun failureMessage(error: Exception, pending: Screen) = when {
+            error is ServerError && error.status == 401 -> R.string.credentials_error
+            error is CaptureFailure -> error.reason.label
+            error is PortalUnavailable -> R.string.portal_unavailable
+            error is ProviderDenied -> R.string.provider_denied
+            error is ProviderExpired -> R.string.provider_expired
+            error is InvalidGuide || ((pending as? Screen.Importing)?.guide == true &&
+                (error !is ServerError || error.status == 422)) -> R.string.guide_error
+            error is InvalidPlaylist -> R.string.invalid_playlist
+            error is PlaylistTooLarge -> R.string.too_large
+            (pending as? Screen.Importing)?.named == true && error !is ServerError -> R.string.source_failed
+            standalone && pending is Screen.Importing -> R.string.local_import_failed
+            standalone -> R.string.local_error
+            error is ServerError && error.status == 413 -> R.string.too_large
+            error is ServerError && error.status == 422 -> R.string.invalid_playlist
+            error is UnsupportedStream -> R.string.invalid
+            error is ServerError && error.status == 409 && client == null -> R.string.device_limit
+            error is ServerError && error.status == 409 -> R.string.conflict
+            error is ServerError && error.status == 429 -> R.string.throttled
+            error is ServerError && error.status == 403 -> R.string.denied
+            pending is Screen.Importing -> R.string.import_failed
+            else -> R.string.unavailable
+        }
+
+    private var submission: kotlinx.coroutines.CompletableDeferred<String?>? = null
+
+    // A click registers exactly one action. Its result carries only a short error
+    // message. Expired sessions and profile changes always supersede the form.
+    internal fun submitForm(submit: () -> Unit): kotlinx.coroutines.Deferred<String?> {
+        val result = kotlinx.coroutines.CompletableDeferred<String?>()
+        submission = result
+        try {
+            submit()
+            if (submission != null) result.complete(getApplication<Application>().getString(R.string.form_failed))
+        } finally {
+            submission = null
+        }
+        return result
+    }
+
     private fun runAction(pending: Screen = Screen.Working, block: suspend () -> Screen) {
+        val form = submission
+        submission = null
+        val initial = state.value
+        val library = source
         action?.cancel()
-        state.value = pending
+        if (form == null) state.value = pending
         action = viewModelScope.launch {
             try {
                 val next = block()
+                ensureActive()
+                if (form != null) {
+                    if (state.value !== initial) return@launch
+                    val message = (next as? Screen.Profiles)?.error ?:
+                        next.formError()?.let { getApplication<Application>().getString(it) }
+                    if (message != null && library === source) {
+                        form.complete(message)
+                        return@launch
+                    }
+                    if (initial is Screen.Provider && next is Screen.Playlists) provider = null
+                }
                 if(next is Screen.Playing) next.catalogPlay=returnToUnified?.playing
                 val back = if (next is Screen.Playing) null else leaveVersion()
                 state.value = if (back == null) next else Screen.Unified(back.copy(notice = when (next) {
@@ -699,7 +733,18 @@ class LibraryModel @JvmOverloads internal constructor(
                 }))
             } catch (e: Exception) {
                 ensureActive()
-                handle(e)
+                if (form != null && state.value === initial && source === library &&
+                    e !is SessionStorageError && !(client != null && e is ServerError && e.status == 401)) {
+                    val reason = when {
+                        initial is Screen.Welcome && e is ServerError && e.status in listOf(400, 401) ->
+                            if (pending === Screen.CheckingCode) R.string.invalid_pair_code else R.string.login_failed
+                        else -> failureMessage(e, pending)
+                    }
+                    form.complete(getApplication<Application>().getString(
+                        if (reason == R.string.local_error) R.string.form_failed else reason))
+                } else handle(e)
+            } finally {
+                form?.complete(null)
             }
         }
     }
@@ -849,7 +894,19 @@ class LibraryModel @JvmOverloads internal constructor(
             return Screen.Welcome(R.string.storage_error)
         }
         source = stored
-        return load(stored)
+        return try {
+            load(stored)
+        } catch (e: Exception) {
+            if (e is CancellationException || source !== stored) throw e
+            // A successful login followed by a failed initial profile fetch must
+            // not leave a half-open session preventing a second attempt.
+            source = null
+            withContext(io) {
+                store.clear()
+                runCatching { stored.logout() }
+            }
+            throw e
+        }
     }
 
     fun disconnect() {
@@ -1558,7 +1615,11 @@ class LibraryModel @JvmOverloads internal constructor(
         val current = readGuidePage(api, guide.position)
         val row = current.page.items.find { it.id == item.id }
             ?: return current.copy(notice = R.string.channel_unavailable)
-        return Screen.ChannelEditor(current, row, label, notice = R.string.channel_stale)
+        val draft = ChannelDraft(label)
+        val before = ChannelDraft(previous.label)
+        if (previous.draft.name != before.name) draft.name = previous.draft.name
+        if (previous.draft.number != before.number) draft.number = previous.draft.number
+        return Screen.ChannelEditor(current, row, label, draft = draft, notice = R.string.channel_stale)
     }
 
     fun cancelChannelEdit() {
@@ -2185,7 +2246,9 @@ class LibraryModel @JvmOverloads internal constructor(
     private var returnToFolder: FolderBrowser? = null
     private fun folderView() = (state.value as? Screen.Folders)?.takeUnless { it.loading }?.browser
     internal val folders = FolderActions(folderStore, application.contentResolver, ::folderView,
-        { state.value = Screen.Folders(it) }) { back, scan, request ->
+        { if (submission != null && it.notice != null)
+            submission?.complete(getApplication<Application>().getString(it.notice))
+          else state.value = Screen.Folders(it) }) { back, scan, request ->
         if (back.scope != recordingScope()) return@FolderActions
         val api = client
         val pending = Screen.Folders(back, true, if (scan) 0 else null)
@@ -2920,7 +2983,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val current = state.value as? Screen.Provider ?: return
         val account = provider ?: return
         require(parts in 1..15 && playlistName.matches(name))
-        provider = null
+        if (submission == null) provider = null
         importSource(PlaylistTarget(name, parts=if(current.portal) 1 else parts),null,null,
             account to Choice(Catalog.LIVE,name,"all",parts))
     }
@@ -2958,7 +3021,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val current = state.value as? Screen.Provider ?: return
         val account = provider ?: return
         if (!choice.importable || choice !in current.options.rows || !playlistName.matches(name)) return
-        provider = null
+        if (submission == null) provider = null
         importSource(PlaylistTarget(name), null, null, account to choice)
     }
 
@@ -4137,6 +4200,8 @@ class LibraryModel @JvmOverloads internal constructor(
                 }
             } catch (e: Exception) {
                 if (state.value !== visible || activeStream !== stream) return@launch
+                // Temporary connectivity loss must not evict an in-progress editor.
+                if (stream == null && transientFailure(e) && visible !is Screen.Pairing) return@launch
                 if (visible is Screen.Folders) action?.cancel()
                 // The independent guide read shows the retry notice. Keep the last page navigable.
                 if (visible is Screen.Timeline && canRetryGuide(e)) return@launch

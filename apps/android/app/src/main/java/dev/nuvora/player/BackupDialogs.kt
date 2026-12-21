@@ -22,8 +22,13 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
     fun message(text:String) {
         present(AlertDialog.Builder(activity).setTitle("Offline backups").setMessage(text).setPositiveButton("Close",null))
     }
-    fun <T> task(title:String,work:suspend ()->T,done:(T)->Unit) {
-        val busy=present(AlertDialog.Builder(activity).setTitle(title).setMessage("Working…").setCancelable(false))
+    fun <T> task(title:String,work:suspend ()->T,form:AlertDialog?=null,field:EditText?=null,done:(T)->Unit) {
+        val busy=form ?: present(AlertDialog.Builder(activity).setTitle(title).setMessage("Working…").setCancelable(false))
+        val submit=form?.getButton(AlertDialog.BUTTON_POSITIVE)
+        val label=submit?.text
+        submit?.text=title
+        submit?.isEnabled=false
+        field?.isEnabled=false
         activity.lifecycleScope.launch {
             try {
                 check(model.standalone && model.uiScope==scope)
@@ -31,8 +36,17 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
                 if(busy.isShowing && model.standalone && model.uiScope==scope)done(value)
             }catch(e:CancellationException){throw e}
             catch(_:Exception){
-                if(busy.isShowing)message("Unable to complete this operation. Check the file, passphrase, provider access and free space.")
-            } finally { busy.dismiss() }
+                val error="Check the file, passphrase, provider access and free space."
+                if(busy.isShowing && field!=null) {
+                    field.isEnabled=true
+                    field.requestFocus()
+                    field.error=error
+                } else if (busy.isShowing) message(error)
+            } finally {
+                if(form==null)busy.dismiss()
+                submit?.text=label
+                submit?.isEnabled=true
+            }
         }
     }
     fun form(name:String?=null,automatic:Boolean=false) {
@@ -63,20 +77,24 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
                 val copies=keep?.text?.toString()?.toIntOrNull() ?: if(automatic)0 else 7
                 val privateLinks=credentials?.isChecked==true
                 if(selected.isEmpty()||interval !in 1..30||copies !in 1..90){secret.error="Check sections and schedule";return@setOnClickListener}
-                task("Creating backup",{backups.create(password,selected,privateLinks,automatic,interval,copies)}) {
+                task("Creating backup",{backups.create(password,selected,privateLinks,automatic,interval,copies)},dialog,secret) {
                     message("Backup saved · "+backups.location)
                 }
-            }else task("Checking file",{backups.preview(name,password)}) { data ->
+            }else task("Checking file",{backups.preview(name,password)},dialog,secret) { data ->
                 val array=data.getJSONArray("parts")
                 val parts=List(array.length()){ array.getString(it) }
                 val selected=parts.toMutableSet()
                 val count=data.optJSONObject("tables")?.optJSONArray("media")?.length() ?: 0
                 val privateLinks=data.getBoolean("secrets")
-                present(AlertDialog.Builder(activity).setTitle("Restore · $count titles")
+                val partsDialog=present(AlertDialog.Builder(activity).setTitle("Restore · $count titles")
                     .setMultiChoiceItems(parts.toTypedArray(),BooleanArray(parts.size){true}) { _,i,on ->
                         if(on)selected.add(parts[i])else selected.remove(parts[i])
-                    }.setNegativeButton("Cancel",null).setPositiveButton("Review") { _,_ ->
-                        if(selected.isEmpty())return@setPositiveButton
+                    }.setNegativeButton("Cancel",null).setPositiveButton("Review",null))
+                partsDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener review@{
+                        if(selected.isEmpty()) {
+                            partsDialog.setTitle("Select at least one section")
+                            return@review
+                        }
                         fun apply(replace:Boolean)=task("Restoring",{backups.restore(data,password,selected,replace)}) {
                             message("Restored. A recovery copy was saved.")
                             model.reload()
@@ -90,7 +108,7 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
                                 if(privateLinks && "Providers" in selected)" Saved providers and shares will be contacted." else "")
                             .setNegativeButton("Cancel",null).setNeutralButton("Merge") { _,_->apply(false) }
                             .apply { if(canReplace || "Lists" in selected || "Activity" in selected)setPositiveButton("Replace") { _,_->apply(true) } })
-                    })
+                    }
             }
         }
     }

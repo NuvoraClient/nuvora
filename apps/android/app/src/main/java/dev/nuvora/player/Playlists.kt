@@ -7,10 +7,9 @@ import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
-import java.net.URL
 import java.security.MessageDigest
 import javax.crypto.SecretKey
-import javax.net.ssl.HttpsURLConnection
+import java.net.HttpURLConnection
 
 internal fun libraryScope(origin: String?, member: Member): String {
     if (origin == null) return member.localScope
@@ -104,15 +103,20 @@ internal fun playlistUrl(value: String): String {
 internal fun <T> downloadPlaylist(value: String, use: (InputStream) -> T): T =
     providerRequest(value, {}, use)
 
-internal fun <T> providerRequest(value: String, configure: HttpsURLConnection.() -> Unit,
+internal fun <T> providerRequest(value: String, configure: HttpURLConnection.() -> Unit,
                                 use: (InputStream) -> T): T =
     providerRead(value, configure, 512L * MIB, use)
 
 // A live transport stream is read incrementally. Its storage and time bounds
 // are enforced by the recorder instead of the playlist import size limit.
-internal fun <T> providerRead(value: String, configure: HttpsURLConnection.() -> Unit,
+internal fun <T> providerRead(value: String, configure: HttpURLConnection.() -> Unit,
                               limit: Long, use: (InputStream) -> T): T {
-    val connection = URL(playlistUrl(value)).openConnection() as HttpsURLConnection
+    return readResource(playlistUrl(value), configure, limit, use)
+}
+
+internal fun <T> readResource(value: String, configure: HttpURLConnection.() -> Unit,
+                             limit: Long, use: (InputStream) -> T): T {
+    val connection = connectionFor(value)
     try {
         connection.instanceFollowRedirects = false
         connection.connectTimeout = 8000

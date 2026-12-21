@@ -17,7 +17,7 @@ internal class MediaDenied : IOException()
 internal class MediaUnavailable : IOException()
 
 internal fun mediaOrigin(address: String): String {
-    val uri = URI(serverOrigin(address))
+    val uri = URI(httpsOrigin(address))
     return "https://${uri.host.lowercase()}" + if (uri.port in listOf(-1, 443)) "" else ":${uri.port}"
 }
 

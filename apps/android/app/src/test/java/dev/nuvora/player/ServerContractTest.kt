@@ -761,6 +761,7 @@ class ServerContractTest {
         model.saveChannel()
         val stale = await<Screen.ChannelEditor>(model) { !it.saving }
         assertEquals(R.string.channel_stale, stale.notice)
+        assertEquals("Stale edit", stale.draft.name)
         assertEquals("2", stale.draft.number)
         assertEquals("2 · ${channel.title}", stale.guide.page.items.single().title)
         stale.draft.name = "Local & regional"
@@ -1435,6 +1436,29 @@ class ServerContractTest {
             val model = LibraryModel(app, store, playlistKey = { key }, addonKey = { key },
                 cloudKey = { key }, metadataKey = { key }, cloudEndpoint = { origin })
             await<Screen.Welcome>(model)
+            Robolectric.buildActivity(android.app.Activity::class.java).setup().use { controller ->
+                val activity = controller.get()
+                val welcome = Screens(activity,model) {}.welcome(null) as ViewGroup
+                activity.setContentView(welcome)
+                val looper = shadowOf(Looper.getMainLooper())
+                looper.idle()
+                fun click(label: String) = welcome.descendants.filterIsInstance<Button>().first { it.text == label }.performClick()
+                fun fields() = welcome.descendants.filterIsInstance<android.widget.EditText>().toList()
+                fun rejected(label: String, values: List<String>) {
+                    val controls = fields()
+                    controls.zip(values).forEach { (field, value) -> field.setText(value) }
+                    click(label)
+                    await<Screen.Welcome>(model) { controls.last().error != null }
+                    assertEquals(controls, fields())
+                    assertEquals(values, fields().map { it.text.toString() })
+                    assertTrue(fields().all { it.isEnabled && !it.isSaveEnabled })
+                    assertNull(store.restore())
+                }
+                rejected("Check code",listOf(origin,"000000000000"))
+                click("Use a password")
+                rejected("Sign in",listOf(origin,"viewer","wrong-password"))
+                rejected("Sign in",listOf(origin,"viewer","wrong-password-again"))
+            }
             val standaloneTracks = TrackDefaults("fr", TrackDefaults.OFF,
                 SubtitleAppearance(SubtitleSize.NORMAL, SubtitleStyle.OUTLINE), rewindSeconds = 20, forwardSeconds = 60,
                 video = VideoSettings(150, -300, VideoRatio.CINEMA, true, 120),

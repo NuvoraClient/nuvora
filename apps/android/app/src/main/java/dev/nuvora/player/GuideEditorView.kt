@@ -40,7 +40,7 @@ internal fun guideEditorView(design: Design, state: Screen.GuideEditor, model: L
     }
     fun find() {
         hideKeyboard()
-        model.findGuideIds(draft.channel)
+        channel.submitForm(model) { model.findGuideIds(draft.channel) }
     }
     channel.setOnEditorActionListener { _, action, _ ->
         if (action == EditorInfo.IME_ACTION_SEARCH) {
@@ -54,7 +54,7 @@ internal fun guideEditorView(design: Design, state: Screen.GuideEditor, model: L
             minutes.requestFocus()
         } else {
             hideKeyboard()
-            model.saveGuideEdit()
+            channel.submitForm(model) { model.saveGuideEdit() }
         }
     }.apply { id = View.generateViewId() }
     channel.nextFocusDownId = minutes.id

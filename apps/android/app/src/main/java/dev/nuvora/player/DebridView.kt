@@ -110,8 +110,7 @@ internal fun debridView(design: Design, state: Screen.Debrid, model: LibraryMode
             with(body) { stack(key) }
             action(label(R.string.cloud_add), true) {
                 val value = key.text.toString()
-                key.text.clear()
-                actions.link(value)
+                key.submitForm(model) { actions.link(value) }
             }
             focus = key
         }

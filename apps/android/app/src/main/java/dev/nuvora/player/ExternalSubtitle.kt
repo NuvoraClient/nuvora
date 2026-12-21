@@ -40,7 +40,7 @@ internal class ExternalSubtitle private constructor(private val bytes: ByteArray
         .setPreferredTextLabels(requireNotNull(format.label))
         .build()
 
-    fun merge(context: Context, item: MediaItem, factory: DefaultMediaSourceFactory = DefaultMediaSourceFactory(context)): MergingMediaSource {
+    fun merge(context: Context, item: MediaItem, factory: DefaultMediaSourceFactory = DefaultMediaSourceFactory(mediaData(context, item))): MergingMediaSource {
         val video = factory.createMediaSource(item)
         val text = ProgressiveMediaSource.Factory(
             DataSource.Factory { ByteArrayDataSource(bytes) },

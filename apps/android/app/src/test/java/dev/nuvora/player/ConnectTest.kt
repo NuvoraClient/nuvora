@@ -5,7 +5,34 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectTest {
-    @Test fun onlyHttpsOriginsCanReceiveCredentials() {
+    @Test fun privateConnectOriginsAreStrictAndRelayGrantsStayOnTheirServer() {
+        for (host in listOf("10.2.3.4", "172.16.0.10", "172.31.0.1", "192.168.10.11")) {
+            val url = "http://$host:3000"
+            assertEquals(url, serverOrigin("$url/"))
+            assertThrows(Exception::class.java) { mediaOrigin(url) }
+            assertThrows(Exception::class.java) { Xtream(url, "user", "password") }
+        }
+        for (host in listOf("localhost", "127.0.0.1", "169.254.169.254", "172.15.0.1", "172.32.0.1",
+            "192.169.1.1", "10.1", "010.0.0.1", "10.0.1.256", "10.0.0.1:", "10.0.0.1:0",
+            "10.0.0.1:99999", "10.0.0.1/path", "example.com@10.0.0.1", "10.0.0.1.example.org",
+            "10.0.0.1?query", "10.0.0.1#fragment", "10.0.0.1@8.8.8.8")) {
+            assertThrows(Exception::class.java) { serverOrigin("http://$host") }
+        }
+        val origin = "http://192.168.1.7:3000"
+        val token = "b".repeat(64)
+        val url = "$origin/api/relay/$token/stream.m3u8"
+        assertEquals(url, connectPlayback(origin,url))
+        val art = "$origin/api/provider-art/$token"
+        assertEquals(art, connectArtwork(origin,art))
+        assertNull(connectArtwork("https://nuvora.example",art))
+        assertThrows(UnsupportedStream::class.java) { playlistUrl(url) }
+        assertThrows(UnsupportedStream::class.java) { connectPlayback("http://192.168.1.7:3001",url) }
+        assertThrows(UnsupportedStream::class.java) { connectPlayback("https://example.org",url) }
+        assertThrows(UnsupportedStream::class.java) { connectPlayback(origin,"$origin/api/login") }
+        assertThrows(UnsupportedStream::class.java) { connectPlayback(origin,art) }
+    }
+
+    @Test fun publicOriginsRequireHttps() {
         assertEquals("https://tv.example:9443", serverOrigin(" https://tv.example:9443/ "))
         for (invalid in listOf("https://host/path", "http://host", "https://user:pw@host",
             "https://host#fragment", "https://host?abc", "file:///local", "https://host:99999")) {
