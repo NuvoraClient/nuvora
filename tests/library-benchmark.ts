@@ -26,8 +26,12 @@ try {
   await db.query(
     "INSERT INTO accounts(username,password,admin) VALUES('benchmark','unusable',true)",
   );
+  await db.query("INSERT INTO profiles(id,name) VALUES(1,'Benchmark')");
   await db.query(
-    "INSERT INTO sessions(account,digest,expires,access_expires) VALUES(1,$1,now()+interval '1 hour',now()+interval '15 minutes')",
+    "INSERT INTO profile_access(account,profile,settings,sources) VALUES(1,1,true,true)",
+  );
+  await db.query(
+    "INSERT INTO sessions(account,profile,digest,expires,access_expires) VALUES(1,1,$1,now()+interval '1 hour',now()+interval '15 minutes')",
     [digest(session)],
   );
   const start = performance.now();

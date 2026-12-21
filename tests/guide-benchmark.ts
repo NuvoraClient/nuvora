@@ -27,8 +27,12 @@ try {
   await db.query(
     "INSERT INTO accounts(username,password,admin) VALUES('benchmark','unusable',true)",
   );
+  await db.query("INSERT INTO profiles(id,name) VALUES(1,'Benchmark')");
   await db.query(
-    "INSERT INTO sessions(account,digest,expires,access_expires) VALUES(1,$1,now()+interval '1 hour',now()+interval '15 minutes')",
+    "INSERT INTO profile_access(account,profile,settings,sources) VALUES(1,1,true,true)",
+  );
+  await db.query(
+    "INSERT INTO sessions(account,profile,digest,expires,access_expires) VALUES(1,1,$1,now()+interval '1 hour',now()+interval '15 minutes')",
     [digest(session)],
   );
   const stats = await ingest(db, 1, channels(), vault(key).seal);
@@ -194,6 +198,16 @@ try {
     assert.equal(result.items[49].id, 50);
   }
   search.sort((a, b) => a - b);
+  const firstStart = performance.now();
+  const firstPage = await app.inject({
+    url: "/api/guide/search?q=Show",
+    headers: { cookie: `nuvora=${session}` },
+  });
+  const firstPageMs = performance.now() - firstStart;
+  assert.equal(firstPage.statusCode, 200);
+  assert.equal(firstPage.json().items[49].id, 50);
+  assert.equal(firstPage.json().items[49].start, start);
+  assert.equal(firstPage.json().more, true);
   const broadStart = performance.now();
   const broad = await app.inject({
     url: `/api/guide/search?q=Show&afterStart=${start}&afterChannel=50`,
@@ -220,6 +234,22 @@ try {
     filtered.json().items.map((item: { id: number }) => item.id),
     Array.from({ length: 12 }, (_, i) => 102 + i * 2),
   );
+  // The tied-time shortcut and its cross-time fallback must respect hidden channels.
+  for (const cursor of [50, count - 2]) {
+    const next = await app.inject({
+      url: `/api/guide/search?q=Show&group=Demo&afterStart=${start}&afterChannel=${cursor}`,
+      headers: { cookie: `nuvora=${session}` },
+    });
+    assert.equal(next.statusCode, 200);
+    assert.deepEqual(
+      next.json().items.map((item: { id: number; start: number }) => [item.id, item.start]),
+      Array.from({ length: 50 }, (_, i) => {
+        const channel = cursor + 2 * (i + 1);
+        return channel > count ? [channel - count, start + 1800] : [channel, start];
+      }),
+    );
+    assert.equal(next.json().more, true);
+  }
   const moveStart = performance.now();
   const move = await app.inject({
     method: "PUT",
@@ -269,6 +299,7 @@ try {
     maxBytes: bytes,
     searchMedianMs: search[4],
     searchMaxMs: search[9],
+    firstPageMs,
     broadMs,
   });
 } finally {

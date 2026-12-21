@@ -442,18 +442,7 @@ export async function searchGuide(
   const group =
     scope.group === undefined ? "" : `AND ${labels}.category=$${values.push(scope.group)}`;
   const personal = channelGroupFilter("m.id", scope.customGroup, values);
-  const after =
-    scope.afterStart === undefined
-      ? ""
-      : `AND (g.starts+c.delta,c.id)>($${values.push(scope.afterStart)}::bigint,$${values.push(scope.afterChannel)}::int)`;
-  // Before ANALYZE catches up, the planner can estimate one channel and
-  // repeat the entire title index scan for every channel. Prefer a hash or
-  // merge join for this read only. The setting expires with the transaction.
-  const rows = await db.transaction(async (query) => {
-    await query("SET LOCAL enable_nestloop = off");
-    return query(
-      `
-    WITH channels AS (
+  const channels = `WITH channels AS (
       SELECT DISTINCT ON (m.id) m.id,${channelTitle(scoped ? "i." : "m.", "m.")} AS channel,i.playlist,
         coalesce(s.channel,i.provider) AS provider,coalesce(s.minutes,0)*60 AS delta
       FROM active_items i JOIN playlists p ON p.id=i.playlist
@@ -462,8 +451,55 @@ export async function searchGuide(
       WHERE p.owner=$1 AND p.enabled AND m.visible AND i.kind='live'
         AND ${source} AND ${shownChannels(scoped ? "i." : "m.", "m.")} ${scope.favorites ? "AND m.favorite" : ""} ${group} ${personal}
       ORDER BY m.id,p.quick DESC,p.id
-    )
-    SELECT c.id,c.channel,g.title,(g.starts+c.delta)::float8 AS start,(g.ends+c.delta)::float8 AS stop
+    )`;
+  const select = `SELECT c.id,c.channel,g.title,(g.starts+c.delta)::float8 AS start,(g.ends+c.delta)::float8 AS stop`;
+  let after = "";
+  if (scope.afterStart !== undefined) {
+    const time = "$" + values.push(scope.afterStart) + "::bigint";
+    const channel = "$" + values.push(scope.afterChannel) + "::int";
+    // A broad prefix can match millions of programmes. When enough channels
+    // share the cursor time, the next page is already determined by ID.
+    // Probe a bounded prefix in channel order using the existing primary key.
+    const tied = await db.query(
+      `${channels}
+       ${select}
+       FROM (SELECT * FROM channels WHERE id>${channel} ORDER BY id LIMIT 512) c
+       JOIN LATERAL (
+         SELECT title, starts, ends FROM programmes
+         WHERE playlist=c.playlist AND channel=c.provider AND starts=${time}-c.delta LIMIT 1
+       ) g ON true
+       WHERE to_tsvector('simple',g.title) @@ to_tsquery('simple',$2)
+       ORDER BY c.id LIMIT 51`,
+      values,
+    );
+    if (tied.length === 51) return { items: tied.slice(0, 50), more: true };
+    after = `AND (g.starts+c.delta,c.id)>(${time},${channel})`;
+  } else if (words.length === 1) {
+    // A one-word prefix may match the whole guide. A page at the earliest
+    // corrected time is final only if we checked every visible channel.
+    const first = await db.query(
+      `${channels},
+       bounded AS MATERIALIZED (SELECT * FROM channels LIMIT 4097),
+       heads AS MATERIALIZED (
+         ${select}
+         FROM bounded c JOIN LATERAL (
+           SELECT title, starts, ends FROM programmes
+           WHERE playlist=c.playlist AND channel=c.provider ORDER BY starts LIMIT 1
+         ) g ON true WHERE (SELECT count(*) FROM bounded)<=4096
+       )
+       SELECT * FROM heads WHERE start=(SELECT min(start) FROM heads)
+         AND to_tsvector('simple',title) @@ to_tsquery('simple',$2)
+       ORDER BY id LIMIT 51`,
+      values,
+    );
+    if (first.length === 51) return { items: first.slice(0, 50), more: true };
+  }
+  // With stale statistics avoid repeating the full title scan per channel.
+  const rows = await db.transaction(async (query) => {
+    await query("SET LOCAL enable_nestloop = off");
+    return query(
+      `${channels}
+    ${select}
     FROM programmes g JOIN channels c ON c.playlist=g.playlist AND c.provider=g.channel
     WHERE to_tsvector('simple',g.title) @@ to_tsquery('simple',$2) ${after}
     ORDER BY g.starts+c.delta,c.id LIMIT 51`,
