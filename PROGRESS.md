@@ -920,6 +920,10 @@ A scheduled refresh identified an oversized Xtream response. The importer now st
 
 The host and container resolved the reported site to the same private address and received a valid HTTPS homepage. LAN access was enabled. The automatic refresh passed the download stage with streaming enabled and reached database publication. No manual requests using a saved account, playback or forced imports were performed.
 
+## Large playlist publication
+
+The first large catalog reached the group selection query with statistics from a much smaller playlist. A disposable 10,000-entry reproduction took 11.6 seconds with a one-row estimate and 20 ms after updating planner statistics. Bulk imports now analyze the affected tables before applying groups. A fresh database regression covers existing group selections and verifies 1,000 visible entries out of 10,000. These query timings exclude download, staging and the rest of the transaction. The stalled publication query was canceled and its transaction rolled back. After the fix the normal retry published the complete playlist, then reported a separate XMLTV error. The repository suite passed 101 cases with one optional fixture skipped.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Verify the family integration on physical devices and authorized services before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.

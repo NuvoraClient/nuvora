@@ -103,6 +103,13 @@ async function publish(q: Query, owner: number, id: number, upload: string, appe
     WHERE s.upload=$2 ORDER BY m.id,s.seq DESC ON CONFLICT (playlist,media) DO NOTHING`,
     [owner, upload, id],
   );
+  // Autovacuum cannot see the new rows until commit. A new playlist can
+  // otherwise be estimated at one row, causing quadratic nested-loop joins.
+  if (
+    !append &&
+    (await q("SELECT 1 FROM playlist_items WHERE playlist=$1 LIMIT 1 OFFSET 4999", [id])).length
+  )
+    await q("ANALYZE playlist_items, lineup, group_order");
   await applySelection(q, id);
   await q(
     "INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1 ON CONFLICT DO NOTHING",

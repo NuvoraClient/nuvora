@@ -246,7 +246,7 @@ Playlist and guide commits are independent. The worker rejects partially parsed 
 
 ## Managed Xtream checks
 
-Nuvora Server checks `player_api.php` with the same account validation used for catalog refresh. Validate the authentication flag, account status and expiry before requesting any catalog. Category and title arrays are decoded incrementally with backpressure from the existing staged importer. Each catalog is limited to 512 MiB and 500,000 entries. A truncated array fails before publication. Legacy checks read up to 512 bytes of the decoded playlist prefix if the account API is unavailable. An explicit login refusal stops the check. Only predefined error descriptions and HTTP status codes may appear in Dashboard results and saved refresh errors.
+Nuvora Server checks `player_api.php` with the same account validation used for catalog refresh. Validate the authentication flag, account status and expiry before requesting any catalog. Category and title arrays are decoded incrementally with backpressure from the existing staged importer. Each catalog is limited to 512 MiB and 500,000 entries. A truncated array fails before publication. For bulk playlist replacements, update planner statistics on playlist items, lineup and group order within the transaction before applying group visibility. Legacy checks read up to 512 bytes of the decoded playlist prefix if the account API is unavailable. An explicit login refusal stops the check. Only predefined error descriptions and HTTP status codes may appear in Dashboard results and saved refresh errors.
 
 ## Xtream Codes on Android
 

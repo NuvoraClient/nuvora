@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed false Xtream connection failures when a provider supports the player API but disables playlist exports. The Dashboard now distinguishes account, HTTP and network errors without displaying private request details. Large Xtream catalogs stream in batches up to 512 MiB per response.
+- Fixed false Xtream connection failures when a provider supports the player API but disables playlist exports. The Dashboard now distinguishes account, HTTP and network errors without displaying private request details. Large Xtream catalogs stream in batches up to 512 MiB per response. Bulk playlist imports refresh database statistics before applying group selections.
 
 - Android keeps form inputs available after rejected sign-ins, PINs, provider submissions and edits. Android and the Dashboard warn about HTTP sign-in and provider connections. Compose keeps localhost:8787 available when an additional host address is configured.
 
