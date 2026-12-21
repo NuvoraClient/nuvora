@@ -897,9 +897,10 @@ class TvSmoke : Instrumentation() {
         val api = if (model.standalone) null else Connect(requireNotNull(SessionStore(targetContext).restore()))
         fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == "Recorder" }
         val tags = "#EXTINF:-1 nuvora-connections=\"1\","
-        val file = "${tags}Rolling\n$origin/rolling/$scope.m3u8\n${tags.dropLast(1)} tvg-id=\"finite\",Finite\n$origin/multi/Finite.m3u8"
+        val file = "${tags}Rolling\n$origin/rolling/$scope.m3u8\n${tags.dropLast(1)} tvg-id=\"finite\",Finite\n$origin/multi/Finite.m3u8" +
+            "\n${tags}Transport\n$origin/transport.ts\n${tags}Fragmented\n$origin/fragmented.m3u8\n${tags}Split\n$origin/split.mpd"
         ui { model.publishPlaylist(PlaylistTarget("Recorder"), file = { file.byteInputStream() }) }
-        await("recordable channels imported") { source()?.entries == 2 }
+        await("recordable channels imported") { source()?.entries == 5 }
         ui { model.openPlaylist(requireNotNull(source())) }
         await("channel list") { model.screen.value is Screen.Library }
         val items = (model.screen.value as Screen.Library).page.items.associateBy { it.title }
@@ -956,6 +957,34 @@ class TvSmoke : Instrumentation() {
         await("recording closed") { model.screen.value is Screen.Library }
         rows.delete(row)
         check(rows.list(scope).isEmpty())
+        for (name in listOf("Transport", "Fragmented", "Split")) {
+            ui { model.play(items.getValue(name)) }
+            frames("$name live")
+            ui { model.shift(model.screen.value as Screen.Playing) }
+            await("$name timeshift selected") {
+                (model.screen.value as? Screen.Playing)?.timeshift == true &&
+                    engine?.currentMediaItem?.localConfiguration?.uri?.scheme == "file"
+            }
+            frames("$name timeshift decoded")
+            check(ui { engine!!.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) })
+            leaveRecordingPlayer()
+            await("$name timeshift closed") { model.screen.value is Screen.Library }
+            val start = epochSeconds()
+            val plan = rows.schedule(Recording(scope, items.getValue(name).id, name, start, start + 60))
+            await("$name captured") { rows.get(plan.id)?.pending == false }
+            val saved = requireNotNull(rows.get(plan.id))
+            results.appendLine("$name ${saved.status} ${saved.bytes} bytes")
+            check(saved.status == RecordingStatus.COMPLETE)
+            ui { model.watch(saved) }
+            frames("$name decoded")
+            check(ui { engine!!.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) })
+            check(ui { engine!!.currentMediaItem?.localConfiguration?.uri?.scheme } == "file")
+            ui { engine!!.seekTo(4200) }
+            await("$name seeks with audio") { engine?.isPlaying == true && (engine?.currentPosition ?: 0) > 5000 }
+            leaveRecordingPlayer()
+            await("$name closed") { model.screen.value is Screen.Library }
+            rows.delete(saved)
+        }
         ui { model.playlists() }
         await("return to recording playlist") { source() != null }
         val clock = java.text.SimpleDateFormat("yyyyMMddHHmmss Z", java.util.Locale.US)

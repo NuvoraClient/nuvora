@@ -72,7 +72,7 @@ internal class RecordingWorker(
     },
     private val sliceMs: Long = 360000,
     private val key: () -> javax.crypto.SecretKey = ::libraryKey,
-    private val reader: (CaptureFiles) -> HlsCapture = { HlsCapture(it) }
+    private val reader: (CaptureFiles) -> LiveCapture = { LiveCapture(it) }
 ) {
     private val store = Recordings(context)
 
@@ -86,6 +86,7 @@ internal class RecordingWorker(
                 if (limit <= 0 || availableBytes(context.noBackupFilesDir) <= RESERVE)
                     failCapture(RecordingStatus.FULL)
                 val files = CaptureFiles(store.folder(row), limit, false)
+                files.quality = store.quality(row.scope)
                 if (row.bytes > 0) {
                     files.recover()
                     if (files.nextSource == null) failCapture(RecordingStatus.INTERRUPTED)

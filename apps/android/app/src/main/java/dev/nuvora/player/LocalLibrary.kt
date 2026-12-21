@@ -105,7 +105,6 @@ internal class LocalLibrary(
         if (recording != null) return Stream(recording, Position(0.0, 0))
         val stream = stream(id)
         val hls = stream.formats.choices[Delivery.HLS]
-        if (hls == null && stream.formats.primary != null) failCapture(RecordingStatus.UNSUPPORTED)
         return Stream(hls ?: stream.url, stream.position, connections = stream.connections, recordable = true)
     }
 

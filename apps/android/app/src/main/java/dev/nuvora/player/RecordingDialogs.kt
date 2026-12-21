@@ -143,11 +143,12 @@ internal class RecordingDialogs(
 
     private fun settings(library: String, used: String) = with(design) {
         val body = column()
+        var quality = store.quality(library)
         var buffer = store.buffer(library)
         var quota = store.quota(library)
         val locks=model.custom.locks(model.uiScope)
         val editable=library.offlineScope() || (model.screen.value as? Screen.Home)?.member?.canEdit==true
-        fun select(key:String,label: Int, choices: List<Int>, initial: Int, change: (Int) -> Unit) {
+        fun <T> select(key:String,label: Int, choices: List<T>, initial: T, change: (T) -> Unit) {
             var index = choices.indexOf(initial)
             val allowed=editable&&!locks.has(key)
             val button = button(context.getString(label, initial)+if(allowed)"" else " · Managed by administrator") {}
@@ -162,14 +163,17 @@ internal class RecordingDialogs(
         body.setPadding(dp(20), dp(12), dp(20), dp(12))
         body.setBackgroundColor(design.background)
         body.stack(design.text(used))
+        select("recordingQuality", R.string.rec_quality, Recordings.qualities, quality) { quality = it }
+        body.stack(text("Applies to recordings and timeshift when the channel offers multiple resolutions.", 14))
         select("recordingBuffer",R.string.rec_buffer, Recordings.buffers, buffer) { buffer = it }
         select("recordingQuota",R.string.rec_quota, Recordings.quotas, quota) { quota = it }
         present(dialog().setTitle(R.string.rec_limit).setView(scroll(body))
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 work {
                     if(library!=model.recordingScope() || !editable)return@work
-                    if(library.offlineScope())withContext(Dispatchers.IO) { store.configure(library, buffer, quota) }
+                    if(library.offlineScope())withContext(Dispatchers.IO) { store.configure(library, buffer, quota, quality) }
                     else {
+                        if(quality!=store.quality(library))model.setProfileOption("recordingQuality",quality)
                         if(buffer!=store.buffer(library))model.setProfileOption("recordingBuffer",buffer)
                         if(quota!=store.quota(library))model.setProfileOption("recordingQuota",quota)
                     }

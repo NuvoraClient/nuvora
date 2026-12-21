@@ -4,7 +4,7 @@
 
 ## Family verification before Goal 14
 
-Validate profile layouts and recording limits with two different physical devices.
+Validate profile layouts, adaptive recording quality and recording limits with two different physical devices. Check extended MPEG-TS capture across job changes and rolling DASH with authorized providers.
 
 Exercise shared refresh at provider scale and review profile-only progress with a real media server.
 

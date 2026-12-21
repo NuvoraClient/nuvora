@@ -44,10 +44,10 @@ Provider credentials are encrypted with the server media key. Only the administr
 | Mode | Data path |
 | --- | --- |
 | Full proxy | Default. The server handles provider access and relays supported media through opaque URLs tied to the playback reservation. |
-| API proxy | Server browsing and indexing with a direct media URL. The device must be able to reach it. |
+| Server-managed | Nuvora Server handles browsing and library updates. Each device streams video directly from the provider, saving server bandwidth. |
 | Direct | Android requests approved credentials, browses the provider and plays its video. Each device builds its own playlist or download index. Playback still requires a server reservation. |
 
-M3U, Xtream, download services, media servers and supported addons offer all three modes. Direct requires HTTPS and an endpoint the Android device can reach. Choose API proxy for direct playback with server indexing. Both direct options require an explicit administrator decision per connection. They can disclose credentials. A direct client can retain a link or token beyond sign-out. Rotate credentials at the provider if exposure must be revoked. Enable **Allow private addresses on the server’s LAN** when the provider or guide hostname resolves to a private address on the server, even for HTTPS. With this disabled the server blocks private destinations. LAN approval applies only to the configured origins reachable by the server. It allows private network HTTP, which is unencrypted. Use HTTPS where possible. No device network forwarding is involved.
+M3U, Xtream, download services, media servers and supported addons offer all three modes. Direct requires HTTPS and an endpoint the Android device can reach. Choose Server-managed for direct playback with server indexing. Both direct options require an explicit administrator decision per connection. They can disclose credentials. A direct client can retain a link or token beyond sign-out. Rotate credentials at the provider if exposure must be revoked. Enable **Allow private addresses on the server’s LAN** when the provider or guide hostname resolves to a private address on the server, even for HTTPS. With this disabled the server blocks private destinations. LAN approval applies only to the configured origins reachable by the server. It allows private network HTTP, which is unencrypted. Use HTTPS where possible. No device network forwarding is involved.
 
 | Provider | Configuration and current coverage |
 | --- | --- |
@@ -74,7 +74,7 @@ Local files and Offline providers remain separate. Existing device connections a
 
 ## Family profile settings
 
-Use Profiles → Settings to edit the layout, theme, remote or startup choices. Select a channel by playlist and search. Setting locks override profile edits. Recording buffers and quotas follow the profile. Recordings, schedules and storage permissions stay on the device. Lowering a quota does not remove existing files.
+Use Profiles → Settings to edit the layout, theme, remote or startup choices. Select a channel by playlist and search. Setting locks override profile edits. Recording quality, timeshift buffer size and storage quota follow the profile. Recordings, schedules and storage permissions stay on the device. Lowering a quota does not remove existing files.
 
 ## Shared imports and group preferences
 
@@ -94,8 +94,8 @@ javac -cp 'dist/share/*' -d dist/share packages/providers/smb/NuvoraShare.java
 
 Open Settings → Sources → Server connections. Select an enabled Direct service and choose Browse directly or Refresh on this device. Choose the playlist in Live TV to view its guide. Group visibility and order use Manage groups. Android checks refresh intervals when opening the device catalog. The connection test in Settings checks reachability from the server. Browse directly checks the Android path.
 
-Use Home rows for server libraries, indexed shares and compatible Direct addon catalogs. An addon navigation shortcut opens its first catalog. Use the Android editor to pick a specific one. Addons with only streaming resources are available from Watch. Full proxy and API proxy addons offer stream lookup. The server does not transcode video.
+Use Home rows for server libraries, indexed shares and compatible Direct addon catalogs. An addon navigation shortcut opens its first catalog. Use the Android editor to pick a specific one. Addons with only streaming resources are available from Watch. Full proxy and Server-managed addons offer stream lookup. The server does not transcode video.
 
 An unlocked session can keep its cached Home and current guide during an outage. Pending profile edits sync when the server returns. Direct playlist and download activity retries on the next contact with the same connection revision. Reopening checks server access. New playback always requires a reservation. The player stops at most 45 seconds after the last successful renewal. Removing access invalidates reservations on the server. A device outside server contact learns of it on renewal or at expiry. A provider URL already disclosed to the device can remain valid outside Nuvora.
 
-Keep recordings and schedules on the device and profile that created them. Anyone with Watch access can record supported live HLS channels, including Direct playlists. A Direct booking uses the device catalog for the original connection revision. Editing the connection can require a new booking. Direct activity uses an opaque item reference and the original service identity. Restoring the encrypted connection or reassigning it preserves that identity. Recreating it from scratch creates a new identity.
+Keep recordings and schedules on the device and profile that created them. Anyone with Watch access can record supported live channels, including Direct playlists. A Direct booking uses the device catalog for the original connection revision. Editing the connection can require a new booking. Direct activity uses an opaque item reference and the original service identity. Restoring the encrypted connection or reassigning it preserves that identity. Recreating it from scratch creates a new identity.

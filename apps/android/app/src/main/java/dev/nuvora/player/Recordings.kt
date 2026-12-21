@@ -118,6 +118,7 @@ internal class Recordings(private val context: Context) {
     private val scheduler get() = context.getSystemService(JobScheduler::class.java)
     private val root get() = File(context.noBackupFilesDir, "recordings")
     fun folder(row: Recording) = File(root, row.id.toString())
+    fun quality(scope: String) = prefs.getString("quality:$scope", null) ?: "Best"
     fun buffer(scope: String) = prefs.getInt("buffer:$scope", 256)
     fun quota(scope: String) = prefs.getInt("quota:$scope", 2048)
     fun used(scope: String) = list(scope).sumOf { it.bytes }
@@ -128,15 +129,15 @@ internal class Recordings(private val context: Context) {
     }
 
     // A lower managed limit prevents new recordings but never removes existing files.
-    fun applyLimits(scope:String, buffer:Int, quota:Int)=synchronized(lock) {
-        require(buffer in buffers && quota in quotas)
-        commit { putInt("buffer:$scope",buffer).putInt("quota:$scope",quota) }
+    fun applyLimits(scope:String, buffer:Int, quota:Int, resolution:String=quality(scope))=synchronized(lock) {
+        require(buffer in buffers && quota in quotas && resolution in qualities)
+        commit { putString("quality:$scope", resolution).putInt("buffer:$scope",buffer).putInt("quota:$scope",quota) }
     }
-    fun configure(scope: String, buffer: Int, quota: Int) = synchronized(lock) {
-        require(buffer in buffers && quota in quotas)
+    fun configure(scope: String, buffer: Int, quota: Int, resolution: String = quality(scope)) = synchronized(lock) {
+        require(buffer in buffers && quota in quotas && resolution in qualities)
         if (used(scope) > quota * MIB || list(scope).any { it.status == RecordingStatus.RUNNING })
             failCapture(RecordingStatus.FULL)
-        commit { putInt("buffer:$scope", buffer).putInt("quota:$scope", quota) }
+        commit { putString("quality:$scope", resolution).putInt("buffer:$scope", buffer).putInt("quota:$scope", quota) }
     }
 
     private fun save(row: Recording) {
@@ -251,6 +252,7 @@ internal class Recordings(private val context: Context) {
     fun stopped(id: Int) = synchronized(lock) { id in stopping }
 
     companion object {
+        val qualities = listOf("Best", "1080p", "720p", "480p")
         val buffers = listOf(64, 256, 512, 1024)
         val quotas = listOf(512, 2048, 4096, 8192, 16384)
         private var cleaned = false

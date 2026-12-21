@@ -387,8 +387,10 @@ class LibraryModel @JvmOverloads internal constructor(
                             val options=custom.effective(scope)
                             val desiredBuffer=options.optInt("recordingBuffer",256)
                             val desiredQuota=options.optInt("recordingQuota",2048)
-                            if(recordings.buffer(index.scope)!=desiredBuffer||recordings.quota(index.scope)!=desiredQuota)
-                                recordings.applyLimits(index.scope,desiredBuffer,desiredQuota)
+                            val quality=options.optString("recordingQuality","Best")
+                            if(recordings.buffer(index.scope)!=desiredBuffer||recordings.quota(index.scope)!=desiredQuota||
+                                recordings.quality(index.scope)!=quality)
+                                recordings.applyLimits(index.scope,desiredBuffer,desiredQuota,quality)
                             for (name in listOf("small","language")) {
                                 if (name in changes || changes.any { it in setOf("locks","defaults","reset","rejected") }) {
                                     val value=locks.opt(name) ?: journal.get(name) ?: journal.state().optJSONObject("defaults")?.opt(name)

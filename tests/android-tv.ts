@@ -589,6 +589,36 @@ try {
       join(web, "channel.mpd"),
     ]);
   }
+  if (phases.some((phase) => phase.endsWith("-recording"))) {
+    const source = [
+      "-loglevel",
+      "error",
+      "-i",
+      join(web, "movie.mp4"),
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=440:sample_rate=48000",
+      "-t",
+      "8",
+      "-c:v",
+      "copy",
+      "-c:a",
+      "aac",
+    ];
+    execFileSync("ffmpeg", [...source, "-f", "mpegts", join(web, "transport.ts")]);
+    execFileSync("ffmpeg", [
+      ...source,
+      "-f",
+      "hls",
+      "-hls_time",
+      "2",
+      "-hls_segment_type",
+      "fmp4",
+      join(web, "fragmented.m3u8"),
+    ]);
+    execFileSync("ffmpeg", [...source, "-f", "dash", "-seg_duration", "2", join(web, "split.mpd")]);
+  }
   // Keep the transfer open while statistics are sampled, as on a continuous TV feed.
   const continuous = testXtream
     ? Buffer.concat(

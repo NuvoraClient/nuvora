@@ -4,7 +4,7 @@ See [managed provider routing](family.md#managed-connections) for shared and pro
 
 ## Managed downloads
 
-Use [Dashboard Connections or Android Server connections](family.md#managed-connections) to index cloud downloads for a profile. Choose AllDebrid, Premiumize or TorBox and enter an API key. In Full proxy and API proxy the server reads supported video files and classifies names containing a season and episode such as Harbour.2024.S02E03.mkv as episodes. Each refresh reads up to 100,000 videos per connection, with limits of 500 Premiumize folders and 10,000 TorBox downloads. A failed read leaves the existing index in place. A successful empty listing clears the connection’s indexed titles. The server asks for a fresh file URL when starting playback. Refresh the connection if a file has moved or changed. API proxy returns that URL to the device and requires explicit administrator approval.
+Use [Dashboard Connections or Android Server connections](family.md#managed-connections) to index cloud downloads for a profile. Choose AllDebrid, Premiumize or TorBox and enter an API key. In Full proxy and Server-managed the server reads supported video files and classifies names containing a season and episode such as Harbour.2024.S02E03.mkv as episodes. Each refresh reads up to 100,000 videos per connection, with limits of 500 Premiumize folders and 10,000 TorBox downloads. A failed read leaves the existing index in place. A successful empty listing clears the connection’s indexed titles. The server asks for a fresh file URL when starting playback. Refresh the connection if a file has moved or changed. Server-managed returns that URL to the device and requires explicit administrator approval.
 
 Real-Debrid and custom feeds still index the download URLs in the feed. A refresh may be needed after a URL expires. All download integrations use existing files and require authorized access.
 
@@ -56,7 +56,17 @@ https://media.example/live/news.m3u8
 
 Nuvora ignores older recording flags. Server migration 42 removes the separate recording permissions. Profile access, source availability, playback limits and device storage limits still apply.
 
-Android accepts a direct HTTPS `.m3u8` media playlist with clear MPEG-TS `.ts` segments on the same origin. Use one rendition, continuous sequence numbers and 0.25–30 second segments. The manifest limit is 512 KiB and 4,096 entries. Each segment is limited to 32 MiB. Redirects, master playlists, discontinuities, byte ranges, separate renditions, keys and DRM are unsupported.
+Android inspects the stream when recording or starting timeshift. When a channel lists an HLS alternative, capture prefers it. Otherwise capture uses the primary address. The live player’s format choice stays independent.
+
+| Input | What Android saves |
+| --- | --- |
+| MPEG-TS | Clear 188-byte transport packets, including embedded audio and captions. Device time provides a fallback when the programme clock is absent. A reconnect can leave a gap. |
+| HLS | Media playlists and master playlists with MPEG-TS or fragmented MP4 segments. Separate audio and WebVTT playlists in the selected variant’s groups are supported. |
+| MPEG-DASH | Single-period clear fragmented MP4 with separate initialization and media files. SegmentTemplate and SegmentList can provide the segment index. The recorder selects one video representation and one audio representation per audio adaptation set. |
+
+**Recordings → Quality and storage** selects the highest advertised resolution up to the preference. If all exceed it, capture uses the lowest available resolution. **Best** uses the highest. The setting does not transcode single-quality streams.
+
+Use HTTPS on one origin for manifests and media, with continuous sequences. Each manifest can be up to 512 KiB with up to 4,096 segments per capture window. Each segment can be up to 32 MiB and 30 seconds. The recorder takes up to eight separate audio tracks and eight HLS subtitle tracks. It does not follow redirects, keys, byte ranges, changing initialization maps or source discontinuities. DRM, DASH subtitles and open-ended timeline repeats are unsupported.
 
 ## Provider connections
 
@@ -101,7 +111,7 @@ The Android player checks the linked Xtream account’s advertised output format
 
 ## Android DASH and format selection
 
-Android plays unencrypted HTTPS `.mpd` manifests, including links with query strings. For extensionless DASH, put `#KODIPROP:inputstream.adaptive.manifest_type=mpd` or `#KODIPROP:mimetype=application/dash+xml` between the channel metadata and the URL. No DRM licenses are requested. Recording and timeshift retain their existing HLS requirements.
+Android plays unencrypted HTTPS `.mpd` manifests, including links with query strings. For extensionless DASH, put `#KODIPROP:inputstream.adaptive.manifest_type=mpd` or `#KODIPROP:mimetype=application/dash+xml` between the channel metadata and the URL. No DRM licenses are requested. See [Android recording formats](#android-recording-formats) for DASH capture limits.
 
 For a channel with more than one delivery format, optional Nuvora M3U attributes `nuvora-mpd`, `nuvora-m3u8` and `nuvora-ts` supply alternate HTTPS addresses on the same origin. Here the default is HLS.
 

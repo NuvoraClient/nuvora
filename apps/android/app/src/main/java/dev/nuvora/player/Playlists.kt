@@ -105,7 +105,13 @@ internal fun <T> downloadPlaylist(value: String, use: (InputStream) -> T): T =
     providerRequest(value, {}, use)
 
 internal fun <T> providerRequest(value: String, configure: HttpsURLConnection.() -> Unit,
-                                use: (InputStream) -> T): T {
+                                use: (InputStream) -> T): T =
+    providerRead(value, configure, 512L * MIB, use)
+
+// A live transport stream is read incrementally. Its storage and time bounds
+// are enforced by the recorder instead of the playlist import size limit.
+internal fun <T> providerRead(value: String, configure: HttpsURLConnection.() -> Unit,
+                              limit: Long, use: (InputStream) -> T): T {
     val connection = URL(playlistUrl(value)).openConnection() as HttpsURLConnection
     try {
         connection.instanceFollowRedirects = false
@@ -117,13 +123,13 @@ internal fun <T> providerRequest(value: String, configure: HttpsURLConnection.()
         if (connection.responseCode == 401 || connection.responseCode == 403) throw ProviderDenied()
         if (connection.responseCode != 200) throw IOException("Playlist unavailable")
         val expected = connection.contentLengthLong
-        if (expected > 512L * 1024 * 1024) throw PlaylistTooLarge()
+        if (expected > limit) throw PlaylistTooLarge()
         val checked = object : FilterInputStream(connection.inputStream) {
             private var received = 0L
             override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
                 val count = super.read(bytes, offset, length)
                 if (count > 0) received += count
-                if (received > 512L * 1024 * 1024) throw PlaylistTooLarge()
+                if (received > limit) throw PlaylistTooLarge()
                 if (count == -1 && expected >= 0 && received != expected) throw IOException("Incomplete playlist")
                 return count
             }

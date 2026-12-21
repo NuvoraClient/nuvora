@@ -302,9 +302,10 @@ internal class Playback(
         shiftDirectory = dir
         capture = owner.lifecycleScope.launch(Dispatchers.IO) {
             val files = CaptureFiles(dir, limit, true)
+            files.quality = model.recordings.quality(scope)
             try {
                 if (availableBytes(design.context.noBackupFilesDir) <= RESERVE) failCapture(RecordingStatus.FULL)
-                HlsCapture(files).run(state.stream.url, { ensureActive() }) {
+                LiveCapture(files).run(state.stream.url, { ensureActive() }) {
                     val uri = android.net.Uri.fromFile(files.index)
                     launch(Dispatchers.Main) play@{
                         if (model.screen.value !== state) return@play

@@ -6,7 +6,7 @@ export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
   addons         Addon installation, partial failure, subtitle playback and resume
   servers        Personal Jellyfin, Plex and Emby playback and revocation
   output         Startup, display modes, video decoders and audio output
-  recording      Rolling HLS, pause, rewind, recording and local replay
+  recording      Timeshift, MPEG-TS, HLS, DASH recording and local replay
   advanced       Live multiview, playlist selection, audio, reconnection and fallback
   series         Season picker, episode order, countdown, watched status and intro and credit skips
   controls       Picture, delays, chapters, playback statistics, restart and reset

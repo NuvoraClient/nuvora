@@ -549,7 +549,7 @@
     <string name="rec_missed">Missed recording</string>
     <string name="rec_denied">Channel unavailable. Check your profile and playlist.</string>
     <string name="rec_changed">The programme changed. Choose it again in the guide.</string>
-    <string name="rec_unsupported">Recording requires a clear HLS channel with MPEG-TS segments.</string>
+    <string name="rec_unsupported">Cannot record this stream. Use clear MPEG-TS, HLS or DASH with supported segments.</string>
     <string name="rec_full">Check available space, recording limits and active recordings.</string>
     <string name="rec_conflict">Another recording overlaps. Cancel it or choose a different time.</string>
     <string name="rec_shift">Start timeshift</string>
@@ -560,7 +560,8 @@
     <string name="rec_confirm">Record</string>
     <string name="rec_review">This device can capture one channel at a time. Android may delay or interrupt recording.</string>
     <string name="rec_leave">Live playback will close to free its connection.</string>
-    <string name="rec_limit">Storage limits</string>
+    <string name="rec_limit">Quality and storage</string>
+    <string name="rec_quality">Video quality · %1$s</string>
     <string name="rec_used">%1$s of %2$s used · %3$s free on device</string>
     <string name="rec_buffer">Timeshift · %1$d MiB</string>
     <string name="rec_quota">Recordings · %1$d MiB</string>

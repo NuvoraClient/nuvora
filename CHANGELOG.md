@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Renamed API proxy to Server-managed in connection settings. Server-managed keeps browsing on Nuvora Server and streams video straight from the provider.
+- Expanded Android recording and timeshift to clear MPEG-TS, HLS master playlists, fragmented MP4 and compatible DASH. Added a profile quality preference and support for alternate audio and HLS WebVTT tracks.
+
 - Removed recording permissions and playlist opt-in tags. Anyone with Watch access can record or use timeshift on supported channels. Added Android Direct recording and scheduling. Upgrade connected installations through migration 42.
 
 - Added Direct device catalogs with profile activity, selective Xtream imports and lazy episode loading. Updated Dashboard source choices, recovery and playback renewal handling.

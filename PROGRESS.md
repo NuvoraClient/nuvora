@@ -882,6 +882,16 @@ Verified the upgrade, watch-only capture, ignored legacy permissions in encrypte
 
 All four isolated SHIELD recording phases passed with synthetic untagged channels. Offline and connected playback covered timeshift, instant recording, guide booking, process restart and saved-file decoding. The test now dismisses visible controls before exiting the player. The temporary app was removed and the regular APK was unchanged. Direct recording on physical hardware, real providers, phones, tablets and long-running Android jobs remain unverified.
 
+## Connection routing and adaptive Android recording
+
+Renamed API proxy to Server-managed in Android and the Dashboard. The stored `api` mode still sends catalog requests through Nuvora Server and plays video directly from the provider. The connection details explain the data path and the Dashboard retains the exposure warning.
+
+Android now detects continuous MPEG-TS, clear HLS including master playlists and fragmented MP4, and compatible single-period DASH. Recording and timeshift share the reader, per-track local playlists and a common byte budget. DASH continuity follows media time across sliding timelines. Added the profile quality preference under Recordings → Quality and storage, with server validation and administrator locks. The default is Best. See [supported formats and limits](docs/providers.md#android-recording-formats).
+
+The repository checks passed 94 tests with the optional SMB fixture skipped. Android passed 335 JVM tests with 17 skipped and all seven HTTPS checks. The debug APK signature verified. Lint reported five existing warnings and zero errors. Tested rolling DASH with a synthetic sliding timeline, HLS variant selection, audio and WebVTT playlists, failed and interrupted reads, quota enforcement and restart recovery.
+
+Chrome verified the new Server-managed label, help text and unchanged routing value. All four isolated SHIELD recording phases passed in Offline and connected modes. Synthetic transport streams, fragmented HLS and DASH with separate audio decoded through timeshift and from saved files. Playback kept audio selected and advanced after seeking. Rolling HLS pause and rewind, guide booking, restart and cleanup passed. The test APK was removed and the regular APK was unchanged. Long raw stream handoffs, real provider compatibility, physical phone and tablet playback, and multiple alternate languages on hardware remain unverified.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Verify the family integration on physical devices and authorized services before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.

@@ -94,10 +94,10 @@ test("profiles separate authentication, shared libraries, permissions and admini
   );
   assert.equal((await call(admin, "library")).items.length, 0);
   const { epoch } = await call(bob.cookie, "sync/snapshot");
-  const set = (cookie: string, value: string) =>
+  const set = (cookie: string, value: string, name = "decoder") =>
     call(cookie, "sync/push", {
       epoch,
-      edits: [{ name: "decoder", value, base: 0, id: randomUUID() }],
+      edits: [{ name, value, base: 0, id: randomUUID() }],
     });
   assert.equal((await set(bob.cookie, "AUTO")).results[0].status, "locked");
   assert.equal((await set(alice.cookie, "HARDWARE")).results[0].status, "ok");
@@ -113,6 +113,13 @@ test("profiles separate authentication, shared libraries, permissions and admini
   assert.equal((await set(alice.cookie, "HARDWARE")).results[0].status, "locked");
   await call(admin, "admin/settings", { mode: "lock", name: "decoder", value: null }, 200, "PUT");
   assert.equal((await call(bob.cookie, "sync/snapshot")).locks.decoder, "SOFTWARE");
+  const quality = "recordingQuality";
+  assert.equal((await set(alice.cookie, "Best", quality)).results[0].status, "ok");
+  const rule = { mode: "lock", profile: id, name: quality };
+  await call(admin, "admin/settings", { ...rule, value: "invalid" }, 400, "PUT");
+  await call(admin, "admin/settings", { ...rule, value: "720p" }, 200, "PUT");
+  assert.equal((await call(bob.cookie, "sync/snapshot")).locks.recordingQuality, "720p");
+  assert.equal((await set(alice.cookie, "1080p", quality)).results[0].status, "locked");
   await call(bob.cookie, "admin/profiles", undefined, 403);
   await call(bob.cookie, "connections/plex/link", {}, 403);
   await call(bob.cookie, "connections/plex/servers", { ticket: "ineligible" }, 403);

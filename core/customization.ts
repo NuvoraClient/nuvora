@@ -155,7 +155,7 @@ export const customization = {
 };
 export const sections: Record<string, string[]> = {
   ...Object.fromEntries(Object.entries(categories).map(([k, v]) => [k, Object.keys(v)])),
-  Recording: ["recordingBuffer", "recordingQuota"],
+  Recording: ["recordingQuality", "recordingBuffer", "recordingQuota"],
   Controls: ["remote", "channelFormats", "backupChannels"],
   Output: [
     "matchDisplay",

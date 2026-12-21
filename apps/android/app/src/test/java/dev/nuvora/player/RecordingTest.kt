@@ -117,7 +117,7 @@ class RecordingTest {
         for (interrupted in listOf(true, false)) {
             val row = store.schedule(plan)
             RecordingWorker(app, { library() }) { files ->
-                HlsCapture(files) { address, read ->
+                LiveCapture(files) { address, read ->
                     when {
                         address == url -> read(data.byteInputStream())
                         interrupted && address.endsWith("b.ts") -> throw ProviderDenied()
@@ -144,7 +144,7 @@ class RecordingTest {
             val row = store.schedule(plan)
             val urls = mutableListOf<String>()
             fun worker(slice: Long, manifest: String) = RecordingWorker(app, { library() }, slice) { files ->
-                HlsCapture(files) { address, read ->
+                LiveCapture(files) { address, read ->
                     if (address == url) read(manifest.byteInputStream())
                     else {
                         urls.add(address.substringAfterLast('/'))
@@ -168,7 +168,7 @@ class RecordingTest {
         val store = Recordings(app)
         val row = store.schedule(plan)
         RecordingWorker(app, { library() }) { files ->
-            HlsCapture(files) { address, read ->
+            LiveCapture(files) { address, read ->
                 if (address == url) read(data.byteInputStream()) else {
                     read(packet.inputStream())
                     store.stop(requireNotNull(store.get(row.id)))

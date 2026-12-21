@@ -9,7 +9,7 @@ internal val appearanceKeys="accent canvas panel ink focusColor font fontScale u
 internal val homeKeys=listOf("hero","heroRow","continueRow","shelves")
 internal val navigationKeys=listOf("navigation","startup","side","expand")
 internal val guideKeys="guideLayout rowHeight timeline channelLogos logoSize channelNumbers channelNames programmeColor selectedColor nowColor guideOpacity guideInfo previewArt liveStart startGroup startChannel lastAction reverse wrap".split(" ")
-internal val styleKeys=appearanceKeys+homeKeys+navigationKeys+guideKeys+listOf("remote","channelFormats","backupChannels","recordingBuffer","recordingQuota")
+internal val styleKeys=appearanceKeys+homeKeys+navigationKeys+guideKeys+listOf("remote","channelFormats","backupChannels","recordingBuffer","recordingQuota","recordingQuality")
 internal fun JSONObject.copyKeys(names:List<String>)=JSONObject(this,names.toTypedArray())
 internal fun JSONObject.merge(other:JSONObject):JSONObject {
     for(key in other.keys())put(key,other.get(key))
