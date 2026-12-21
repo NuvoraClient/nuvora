@@ -265,7 +265,7 @@ internal class Playback(
             val video = if (remote?.transcode == true) item.buildUpon().setMimeType(
                 androidx.media3.common.MimeTypes.APPLICATION_M3U8).build() else item
             engine.setMediaSource(subtitle?.merge(view.context, video, factory) ?: factory.createMediaSource(video), start)
-        } else if (!broadcast && lanGrant(state.stream.url) != null) {
+        } else if (!broadcast && state.stream.url.startsWith("http://", true)) {
             val factory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(mediaData(view.context, item))
             engine.setMediaSource(subtitle?.merge(view.context, item, factory) ?: factory.createMediaSource(item), start)
         } else if (subtitle != null) engine.setMediaSource(subtitle.merge(view.context, item), start)

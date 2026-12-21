@@ -1,6 +1,6 @@
 # Family setup
 
-Use server schema 42 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback, or use the [private LAN override](deployment.md#private-lan-access-for-android) for a trusted home network. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
+Use server schema 42 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback, or use the [private LAN setup](deployment.md#private-lan-access-for-android) for a trusted home network. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
 
 ## Dashboard navigation
 
@@ -47,7 +47,7 @@ Provider credentials are encrypted with the server media key. Only the administr
 | Server-managed | Nuvora Server handles browsing and library updates. Each device streams video directly from the provider, saving server bandwidth. |
 | Direct | Android requests approved credentials, browses the provider and plays its video. Each device builds its own playlist or download index. Playback still requires a server reservation. |
 
-M3U, Xtream, download services, media servers and supported addons offer all three modes. Direct requires HTTPS and an endpoint the Android device can reach. Choose Server-managed for direct playback with server indexing. Both direct options require an explicit administrator decision per connection. They can disclose credentials. A direct client can retain a link or token beyond sign-out. Rotate credentials at the provider if exposure must be revoked. Enable **Allow private addresses on the server’s LAN** when the provider or guide hostname resolves to a private address on the server, even for HTTPS. With this disabled the server blocks private destinations. LAN approval applies only to the configured origins reachable by the server. It allows private network HTTP, which is unencrypted. Use HTTPS where possible. No device network forwarding is involved.
+M3U, Xtream, download services, media servers and supported addons offer all three modes. Direct requires an endpoint the Android device can reach. Choose Server-managed for direct playback with server indexing. Both direct options require an explicit administrator decision per connection. They can disclose credentials. A direct client can retain a link or token beyond sign-out. Rotate credentials at the provider if exposure must be revoked. Enable **Allow private addresses on the server’s LAN** when the provider or guide hostname resolves to a private address on the server, even for HTTPS. With this disabled the server blocks private destinations. LAN approval applies only to the configured origins reachable by the server. Android and the Dashboard warn when entering an HTTP address, including an explicit guide URL. Use HTTPS where possible. No device network forwarding is involved.
 
 | Provider | Configuration and current coverage |
 | --- | --- |
@@ -59,10 +59,10 @@ M3U, Xtream, download services, media servers and supported addons offer all thr
 | WebDAV | Directory URL and an optional username and password pair. Leave both blank for guest access. Full proxy only. Depth-one traversal with a 500-directory limit. |
 | Debrid downloads | Select Real-Debrid and enter the API token. Alternatively choose a custom feed containing filename and download fields, with an optional bearer token. Only entries in that response are indexed. Refresh when links expire. |
 | AllDebrid, Premiumize and TorBox | Choose the service and enter its API key. Refresh indexes videos from ready AllDebrid downloads, Premiumize folders or available TorBox torrent, Usenet and web downloads. Playback checks the file and requests a fresh HTTPS URL. These connections search files already in the account. |
-| Streaming addon | Configured HTTPS manifest.json URL. A separate bearer token is optional for server requests. Direct requires a self-contained HTTPS manifest URL. Android checks URL-based movie and episode streams from Watch. |
+| Streaming addon | Configured HTTP or HTTPS manifest.json URL. A separate bearer token is optional for server requests. Direct requires a self-contained manifest URL. Android checks URL-based movie and episode streams from Watch. |
 | TMDB | Supply an API read access token. The standard API origin is automatic. A custom origin is optional. Only the server contacts the API. Supplies a TMDB ID, summary and image paths. |
 | TheTVDB | Enter a v4 API key and a subscriber PIN if required. Looks up names, year, description and artwork. |
-| IMDb gateway | Enter a licensed HTTPS gateway origin and bearer token for title, year and rating. See [gateway requirements](providers.md#android-video-metadata). |
+| IMDb gateway | Enter a licensed HTTP or HTTPS gateway origin and bearer token for title, year and rating. See [gateway requirements](providers.md#android-video-metadata). |
 | OMDb | Enter an [OMDb API key](https://www.omdbapi.com/). Adds a plot, title, year, rating and poster when available. |
 | Fanart.tv | Enter a project API key for posters, backgrounds and logos. |
 

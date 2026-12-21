@@ -245,9 +245,7 @@ function validate(data: unknown) {
             (url.protocol !== "https:" &&
               !(
                 url.protocol === "http:" &&
-                member.connections?.some(
-                  (c) => c.lan && new URL(c.endpoint.url).origin === url.origin,
-                )
+                member.connections?.some((c) => new URL(c.endpoint.url).origin === url.origin)
               )) ||
             url.username ||
             url.password

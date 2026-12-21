@@ -14,13 +14,13 @@ class LocalPlaylistTest {
             #EXTGRP:Radio group
             https://test.invalid/radio
             #EXTINF:-1,Station
-            https://test.invalid/live/2
+            http://test.invalid/live/2
             #EXTINF:390,S2 E1
             https://test.invalid/series/3
             #EXTINF:bad
             https://test.invalid/not-valid
             file:///local
-            http://test.invalid/insecure
+            ftp://test.invalid/unsupported
             https://user:pw@test.invalid/path
             #EXTINF:3,Unfinished
         """.trimIndent()

@@ -373,7 +373,10 @@ export function registerConnections(
               } else providerAddress(data.url, { ...v, endpoint: data });
               if (data.guide) providerAddress(data.guide, { ...v, endpoint: data });
             } catch {
-              throw new Failure(400, "Use HTTPS or approve a specific local service");
+              throw new Failure(
+                400,
+                "Check the provider and guide addresses. SMB requires administrator LAN approval.",
+              );
             }
             const owner = old?.owner ?? (admin ? null : user.id);
             if (v.allProfiles && owner !== null)

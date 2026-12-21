@@ -45,7 +45,8 @@ class AddonTest {
     }
 
     @Test fun rejectsUnsafeAddressesAndAmbiguousManifests() {
-        for (link in listOf("http://x/manifest.json", "https://user@x/manifest.json", "https://x/path",
+        assertEquals("http://x/manifest.json", addonAddress("http://x/manifest.json"))
+        for (link in listOf("ftp://x/manifest.json", "https://user@x/manifest.json", "https://x/path",
             "https://x/manifest.json?q=x", "https://x/a/../manifest.json", "https://x/%2e/manifest.json",
             "https://x:0/manifest.json", "https://x/manifest.json#")) {
             assertTrue(runCatching { addonAddress(link) }.isFailure)

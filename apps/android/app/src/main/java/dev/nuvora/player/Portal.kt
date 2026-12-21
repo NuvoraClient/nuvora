@@ -221,7 +221,10 @@ internal class Portal(address: String, mac: String,
         val result = single("type=itv&action=create_link&cmd=" + encoded(command))
         if (result.restricted()) throw ProviderDenied()
         val link = result["cmd"]?.removePrefix("ffmpeg ")?.trim() ?: throw PortalUnavailable()
-        return playlistUrl(link)
+        val stream = playlistUrl(link)
+        if (!stream.startsWith("https://", true) && providerOrigin(stream) != providerOrigin(endpoint))
+            throw PortalUnavailable()
+        return stream
     }
 
     override fun serialized(choice: Choice): String = JSONObject()

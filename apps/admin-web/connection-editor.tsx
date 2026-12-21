@@ -299,9 +299,7 @@ export function ConnectionEditor({
                       />
                       Allow private addresses on the server’s LAN
                     </label>
-                    <p>
-                      Needed for private IPs even with HTTPS. Also allows unencrypted local HTTP.
-                    </p>
+                    <p>Required for private addresses on the server’s network, even with HTTPS.</p>
                   </>
                 )}
               </div>

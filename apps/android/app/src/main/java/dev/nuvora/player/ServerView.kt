@@ -120,7 +120,9 @@ internal fun serverView(
                         plex && secret.text.isBlank() -> secret.error = secret.hint
                         else -> {
                             val password = secret.text.toString()
-                            secret.submitForm(model) { actions.login(origin, name, password) }
+                            context.confirmHttp(origin) {
+                                secret.submitForm(model) { actions.login(origin, name, password) }
+                            }
                         }
                     }
                 }

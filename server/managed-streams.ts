@@ -88,7 +88,7 @@ export function registerManagedStreams(
     if (!Number.isSafeInteger(id) || id < 1) throw missing();
     const row = await directService(q, profile, id, box.open);
     const { url, username, key } = row.endpoint;
-    if (new URL(url).protocol !== "https:") throw missing();
+    if (!/^https?:$/.test(new URL(url).protocol)) throw missing();
     reply.header("Cache-Control", "private, no-store");
     if (["m3u", "xtream", "debrid", "alldebrid", "premiumize", "torbox"].includes(row.kind)) {
       const { password, guide } = row.endpoint;

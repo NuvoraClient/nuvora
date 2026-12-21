@@ -900,6 +900,14 @@ Added an optional Compose LAN binding alongside loopback. Connect accepts an exp
 
 Repository checks passed 95 cases with the optional SMB fixture skipped. Android passed 338 JVM cases with 17 skipped, seven isolated HTTPS cases, and lint with five existing version warnings and zero errors. Tested repeated rejected credentials, invalid pairing, consent cancellation, a rejected PIN followed by successful correction, and stale channel edits. Installed the signed debug APK in place on the SHIELD and verified its hash and original installation time. The server and database are healthy, with both server addresses responding on the host. The SHIELD could ping the machine but timed out on the TCP port. Desktop firewall authorization was dismissed. LAN sign-in and proxy playback on hardware remain unverified. No real provider tests were run.
 
+## Single-file Compose and HTTP connections
+
+The development server is on its LAN address at port 8787 using one Compose file. The database container and named volumes were retained. Confirmed the configured origin, health endpoint and container health and checked that port 3000 was no longer listening. See [testing with real data](docs/deployment.md#testing-with-real-data-via-compose). The operator handles UFW. Wait for explicit readiness before testing the SHIELD or using real data.
+
+Android and Dashboard accept manual HTTP connections with warnings. Provider LAN permission and direct credential exposure remain separate controls. HTTP relay grants stay on their original server. Tested HTTP form cancellation, a loopback HTTP provider, scheme and origin restrictions, and the Dashboard warning using disposable fixtures.
+
+Repository checks passed 96 cases with the optional SMB fixture skipped. Browser checks passed. The Android debug APK built, 339 JVM cases passed with 17 skipped, lint reported five existing warnings and seven isolated HTTPS contract cases passed. No APK installation, real-provider checks or SHIELD playback tests in this change.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Verify the family integration on physical devices and authorized services before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.

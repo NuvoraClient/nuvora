@@ -61,7 +61,7 @@ internal val managedProviders = buildList {
     single("tvdb", "TheTVDB", "Metadata", listOf(key("TheTVDB v4 API key"),
         ManagedField("pin", "Subscriber PIN (optional)", optional = true)), "https://api4.thetvdb.com")
     single("imdb", "IMDb gateway", "Metadata", listOf(address("Licensed IMDb gateway URL", false),key("Gateway bearer token")),
-        note = "Use your licensed HTTPS gateway address without /graphql.")
+        note = "Use your licensed gateway address without /graphql.")
     single("omdb", "OMDb", "Metadata", listOf(key("OMDb API key")), "https://www.omdbapi.com")
     single("fanart", "Fanart.tv", "Metadata", listOf(key("Fanart.tv project API key")), "https://webservice.fanart.tv")
 }
@@ -74,7 +74,8 @@ internal fun ManagedSetup.endpoint(values: Map<String, String>): JSONObject {
         require(field.optional || value.isNotEmpty())
         if (value.isNotEmpty()) data.put(field.name, value)
     }
-    require(data.getString("url").startsWith("https://", true))
+    playlistUrl(data.getString("url"))
+    if (data.has("guide")) playlistUrl(data.getString("guide"))
     return data
 }
 

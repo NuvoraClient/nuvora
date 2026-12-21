@@ -119,6 +119,7 @@ private fun JSONObject.links(source: Addon, captions: Boolean): List<AddonLink> 
     return entries(key, 500, true).valid { link ->
         val url = link.get("url") as String
         val origin = addonOrigin(url)
+        require(origin == source.origin || origin.startsWith("https://"))
         require(URI(url).rawAuthority == URI(origin).rawAuthority)
         val name = if (captions) {
             link.field("id")

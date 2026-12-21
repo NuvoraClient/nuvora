@@ -182,7 +182,7 @@ export async function* parsePlaylist(
       const link = info?.attributes.get(`nuvora-${type}`);
       if (link === undefined) continue;
       const alternate = directAddress(link);
-      if (alternate?.protocol !== "https:" || alternate.origin !== url.origin) {
+      if (alternate?.origin !== url.origin) {
         invalid = true;
         break;
       }

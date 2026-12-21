@@ -30,7 +30,7 @@ internal enum class LiveBuffer(val label: Int) {
 }
 
 internal fun Stream.providerOrigin() =
-    URI(folder?.origin ?: url).let { it.host.lowercase() to if (it.port < 0) 443 else it.port }
+    URI(folder?.origin ?: url).let { it.host.lowercase() to if (it.port >= 0) it.port else if (it.scheme == "http") 80 else 443 }
 
 internal fun Stream.canShareWith(other: Stream): Boolean {
     if (portal && other.portal) return false

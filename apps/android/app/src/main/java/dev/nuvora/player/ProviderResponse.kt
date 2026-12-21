@@ -9,10 +9,10 @@ import org.json.JSONObject
 
 internal fun providerOrigin(address: String): String {
     val uri = URI(address)
-    require(address.length <= 16384 && uri.scheme == "https" && uri.rawFragment == null &&
+    require(address.length <= 16384 && uri.scheme in listOf("https", "http") && uri.rawFragment == null &&
         uri.rawUserInfo == null && uri.host != null && !uri.host.endsWith('.') &&
         uri.port in -1..65535 && uri.port != 0 && uri.rawAuthority.length <= 504)
-    return mediaOrigin("https://${uri.rawAuthority}")
+    return mediaOrigin("${uri.scheme}://${uri.rawAuthority}")
 }
 
 // Reject excessive nesting and duplicate keys. Android's JSONObject(String)

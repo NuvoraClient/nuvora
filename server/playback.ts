@@ -185,7 +185,7 @@ export function registerPlayback(
     return { revision: 1, personal: true, rules: [] };
   });
 
-  // Local and SMB files have no HTTPS origin. Keep paths and share names on device.
+  // Local and SMB files have no web origin. Keep paths and share names on device.
   app.post(
     "/api/folders/playback",
     { schema: { body: { type: "object", additionalProperties: false } } },
@@ -210,13 +210,13 @@ export function registerPlayback(
       async (req, reply) => {
         const { id } = await current(req);
         const input = body.parse(req.body);
-        if (!validOrigin(input.origin)) throw new Failure(400, "Expected an HTTPS origin");
+        if (!validOrigin(input.origin)) throw new Failure(400, "Expected an HTTP or HTTPS origin");
         const slot = await db.transaction(async (q) => {
           const { account, device } = await lockPlayer(q, id, session(req));
           if (addon) {
             const request = contract.addonPlayback.parse(req.body);
             if (!request.addons.every(validOrigin))
-              throw new Failure(400, "Expected HTTPS addon origins");
+              throw new Failure(400, "Expected HTTP or HTTPS addon origins");
           }
           await checkCapacity(q, account.id, account.playback_limit);
           return reserve(
@@ -272,6 +272,7 @@ export function registerPlayback(
       return {
         playbackId: slot.id,
         url: provider.mode === "full" ? relay(slot.id, provider, url) : url,
+        ...(provider.mode !== "full" && url.startsWith("http://") ? { directHttp: true } : {}),
       };
     });
     return reply.code(201).send(result);
@@ -445,7 +446,7 @@ export function registerPlayback(
         if (["jellyfin", "emby", "plex"].includes(service.kind)) {
           const endpoint = decrypt(service.secret, open);
           const target = new URL(address);
-          if (target.origin !== new URL(endpoint.url).origin || target.protocol !== "https:")
+          if (target.origin !== new URL(endpoint.url).origin)
             throw new Failure(422, "Use Full proxy for this endpoint");
           if (endpoint.key)
             target.searchParams.set(
@@ -455,6 +456,7 @@ export function registerPlayback(
           return {
             playbackId: lease.id,
             url: target.href,
+            ...(target.protocol === "http:" ? { directHttp: true } : {}),
             seconds: media.seconds,
             revision: media.revision,
             watched: media.completed,
@@ -476,6 +478,7 @@ export function registerPlayback(
       return {
         playbackId: lease.id,
         ...source,
+        ...(service && input.startsWith("http://") ? { directHttp: true } : {}),
         ...(formats ? { formats } : {}),
         ...(media.handle && !portal && !purpose && !episode ? { liveHandle: media.handle } : {}),
         ...(media.allowed ? { recordable: true } : {}),

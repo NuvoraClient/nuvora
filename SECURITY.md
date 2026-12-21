@@ -6,7 +6,7 @@ Use private development environments until deployment hardening is complete. Nev
 
 Report vulnerabilities privately to the repository owner. Include affected versions and a minimal reproduction with synthetic data. Do not publish live credentials, sensitive logs or private media.
 
-The optional [LAN override](docs/deployment.md#private-lan-access-for-android) publishes an unencrypted HTTP listener on a private address. On Android the platform cleartext switch is enabled for this option. Connect checks literal private IPv4 addresses in app code and requires confirmation before sign-in or pairing. An approved session reconnects to that address. HTTP exposes credentials, tokens and media to interception and tampering. Use a trusted network with restricted inbound access or use HTTPS. Provider logins on Android still require HTTPS. Failed submissions keep masked fields in memory in the active form. They are excluded from Android saved view state.
+The [LAN setup](docs/deployment.md#private-lan-access-for-android) publishes port 8787 on the chosen host address by default. Android enables cleartext networking and asks for confirmation before HTTP sign-in, pairing or adding an HTTP provider. The Dashboard warns on HTTP network sign-in and HTTP provider and guide fields. An approved session reconnects to its saved address. HTTP exposes credentials, tokens and media to interception and tampering. Use a trusted network with restricted inbound access or use HTTPS. HTTP does not grant the server access to private provider addresses. That requires separate administrator approval. Failed submissions keep masked fields in memory in the active form and exclude them from Android saved view state.
 
 The default loopback setup assumes a trusted local machine. Set a random `NUVORA_SETUP_CODE` before first start on shared systems. Keep `NUVORA_MEDIA_KEY` or the generated media.key with protected backups, separate from database dumps. Losing it prevents playback of encrypted URLs. Use HTTPS at a trusted reverse proxy for remote access. The current rate limit is per server process and peer IP. Second-factor authentication remains open.
 
@@ -50,7 +50,7 @@ Provider links in playlists can contain private tokens. They are encrypted at re
 
 ### Xtream credentials
 
-The provider receives the username and password in HTTPS query parameters during connection testing and browsing. Live and catch-up playback paths also contain both values. An archive request additionally reveals the selected broadcast time and duration to the provider. Keep request paths, queries and playback links out of logs, screenshots and support reports. Use a provider-specific password.
+The provider receives the username and password in URL query parameters during connection testing and browsing. Live and catch-up playback paths also contain both values. An archive request additionally reveals the selected broadcast time and duration to the provider. Keep request paths, queries and playback links out of logs, screenshots and support reports. Use a provider-specific password.
 
 Android saves the encrypted account and selection after import, using the same account and content binding as refresh links. In connected mode the server and devices authorized to play a title can recover the credentials from its playback URL. Use standalone mode if that access is inappropriate. Rotate exposed credentials at the provider.
 
@@ -82,7 +82,7 @@ The saved segments themselves are unencrypted. They rely on Android app isolatio
 
 ## Personal media server connections
 
-Verify the displayed HTTPS origin before submitting credentials. Nearby server replies are unauthenticated. Android uses the password for sign-in and stores a provider access token, account label, server origin and identifiers under a separate Keystore key. Plex linking contacts Plex to obtain a server token. Do not share link codes, server tokens or login screens. Use a personal provider account with only the intended libraries.
+Verify the displayed origin before submitting credentials. Nearby server replies are unauthenticated. Android uses the password for sign-in and stores a provider access token, account label, server origin and identifiers under a separate Keystore key. Plex linking contacts Plex to obtain a server token. Do not share link codes, server tokens or login screens. Use a personal provider account with only the intended libraries.
 
 Saved connections remain on this Android user after leaving the library or signing out. Anyone who can open the same local library or sign in to that Nuvora account on the device can use those connections. Remove a connection to forget it locally. Revoke access on the provider to invalidate existing grants. The provider controls media access. Nuvora Server receives the origin during connected reservation and can stop a Nuvora player, but cannot revoke a provider token or control other applications. Protect reverse proxy logs from authentication headers and media query strings.
 
@@ -90,11 +90,11 @@ Saved connections remain on this Android user after leaving the library or signi
 
 Install only trusted addons and use authorized streams. Personal installations make direct requests. Enabled addons that match a resource can receive title and episode identifiers even when a different addon supplied the catalog. Search values go to the selected catalog. Media and subtitle hosts receive the device address when you play. Only connect to an administrator you trust.
 
-A selected addon stream may redirect to a delivery host. That host receives the media request and sees your network address. Android checks the HTTPS address at each redirect, follows at most four hops and sends no application account headers. This exception applies only to addon media. Manifests, subtitle downloads, addon resources and authenticated media server requests still reject redirects.
+A selected addon stream may redirect to a delivery host. That host receives the media request and sees your network address. Android checks each redirect and requires HTTPS for a new delivery host, follows at most four hops and sends no application account headers. This exception applies only to addon media. Manifests, subtitle downloads, addon resources and authenticated media server requests still reject redirects.
 
 Configured manifest paths may contain credentials. Keep them out of screenshots, logs and support reports. Android masks entry, encrypts the saved URL and manifest under a library-bound Keystore key, and keeps playback links and subtitle bytes in memory. Resume positions are in private preferences under hashed identifiers. They survive removal and sign-out until cleared. Remove the installation to forget its configuration. Revoke exposed tokens at the provider.
 
-Managed addons use the same assignment, visibility and proxy controls as other server connections. Assigning a connection to everyone includes future profiles. Anyone with Watch access to an enabled profile can use its connections. Only approve direct exposure when every affected playback device is trusted. The server checks reported HTTPS origins and capacity for personal addon playback. It cannot revoke access to an external provider outside Nuvora.
+Managed addons use the same assignment, visibility and proxy controls as other server connections. Assigning a connection to everyone includes future profiles. Anyone with Watch access to an enabled profile can use its connections. Only approve direct exposure when every affected playback device is trusted. The server checks reported HTTP or HTTPS origins and capacity for personal addon playback. It cannot revoke access to an external provider outside Nuvora.
 
 ## Debrid accounts
 
@@ -110,7 +110,7 @@ Grant read access to the smallest folder you need. Android grants belong to the 
 
 The index encrypts file names, paths, network credentials and tree URIs with keys protected by Android Keystore. Private storage also contains digests, folder relationships, item counts and resume positions. A disconnected or revoked source can still show previously indexed titles. Remove the folder to forget them. The file itself requires access at playback. An already open handle or buffered data may remain usable temporarily after a network permission change.
 
-Use a dedicated read-only account. SMB signing protects message integrity. It does not ensure confidentiality. Use a trusted network or VPN. WebDAV sends Basic credentials over HTTPS to the configured origin. Never enter passwords in folder addresses. Rotate credentials at the provider if exposed. Nuvora Server receives the WebDAV origin for connection accounting. Local, USB and SMB starts reserve a session slot without identifying the folder. The server never reads the files. Optional provider transfer stores network credentials in an encrypted vault.
+Use a dedicated read-only account. SMB signing protects message integrity. It does not ensure confidentiality. Use a trusted network or VPN. WebDAV sends Basic credentials to the configured origin. Use HTTPS to protect them. Never enter passwords in folder addresses. Rotate credentials at the provider if exposed. Nuvora Server receives the WebDAV origin for connection accounting. Local, USB and SMB starts reserve a session slot without identifying the folder. The server never reads the files. Optional provider transfer stores network credentials in an encrypted vault.
 
 ## Unified library and video metadata
 

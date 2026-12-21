@@ -703,7 +703,7 @@ class LocalLibraryTest {
     @Test fun portalRegistrationAndReferencesAreDeviceAndPlaylistScoped() {
         val endpoint = "https://media.invalid/stalker_portal/server/load.php"
         val mac = "02:00:00:00:01:02"
-        for (invalid in listOf("http://media.invalid/portal.php", "https://a:b@media.invalid/portal.php",
+        for (invalid in listOf("ftp://media.invalid/portal.php", "https://a:b@media.invalid/portal.php",
             "$endpoint?token=bad", "$endpoint#bad", "https://media.invalid/../portal.php")) {
             assertThrows(invalid, Exception::class.java) { Portal(invalid, mac) }
         }
@@ -813,7 +813,7 @@ class LocalLibraryTest {
         assertEquals(item, Xtream.restore(store.read(row.handle)).second)
         assertFalse(store.list(listOf(row.copy(handle = "new-version"))).single().linked)
         assertThrows(IllegalArgumentException::class.java) { store.read(row.handle) }
-        assertThrows(IllegalArgumentException::class.java) { Xtream("http://bad.invalid", "user", "password") }
+        assertThrows(IllegalArgumentException::class.java) { Xtream("ftp://bad.invalid", "user", "password") }
         assertThrows(IllegalArgumentException::class.java) { Xtream("https://bad.invalid", "..", "password") }
     }
 
@@ -827,7 +827,7 @@ class LocalLibraryTest {
         assertEquals(url, store.read(row.handle))
         store.list(emptyList())
         assertThrows(IllegalArgumentException::class.java) { store.read(row.handle) }
-        assertThrows(UnsupportedStream::class.java) { playlistUrl("http://server.invalid/test") }
+        assertEquals("http://server.invalid/test", playlistUrl("http://server.invalid/test"))
         assertThrows(UnsupportedStream::class.java) { playlistUrl("https://a:b@server.invalid/test") }
     }
 

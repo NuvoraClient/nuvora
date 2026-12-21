@@ -14,7 +14,7 @@ import java.nio.ByteBuffer
 import kotlin.math.min
 
 internal fun logoLink(value: String?): String? = value?.takeIf { it.length <= 8192 }?.let {
-    try { playlistUrl(it) } catch (_: Exception) { null }
+    try { playlistUrl(it).takeIf { url -> url.startsWith("https://", true) } } catch (_: Exception) { null }
 }
 
 internal fun logoTag(link: String?) = link?.let { " tvg-logo=\"$it\"" }.orEmpty()

@@ -11,13 +11,13 @@ import org.json.JSONObject
 internal class NearbyServer(val name: String, val address: String)
 
 // Broadcast replies are untrusted suggestions. Never send credentials until
-// the viewer has supplied or reviewed the HTTPS origin.
+// the viewer has supplied or reviewed the origin.
 internal fun nearbyServer(response: String): NearbyServer {
     val reply = JSONObject(response)
     val uri = URI(reply.getString("Address"))
     require(uri.scheme in listOf("https", "http") && uri.host != null && uri.userInfo == null)
     val name = reply.getString("Name").take(100)
-    return NearbyServer(name, if (uri.scheme == "https") mediaOrigin(uri.toString()) else "https://${uri.host}:8920")
+    return NearbyServer(name, mediaOrigin(uri.toString()))
 }
 
 internal fun discoverLocal(system: MediaSystem): List<NearbyServer> {
@@ -70,7 +70,7 @@ internal fun plexServers(rows: JSONArray, device: String): List<ServerAccount> =
         val addresses = server.optJSONArray("connections") ?: continue
         for (j in 0 until addresses.length()) {
             val address = addresses.getJSONObject(j)
-            if (address.optBoolean("relay")) continue
+            if (address.optBoolean("relay") || !address.optString("uri").startsWith("https://")) continue
             val account = runCatching {
                 ServerAccount(MediaSystem.PLEX, address.getString("uri"), server.getString("name"),
                     "plex", server.getString("accessToken"), device)

@@ -49,7 +49,7 @@ private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
         return LocalEntry(line, info.title.take(512), info.tags["group-title"].orEmpty().take(256), "", "episode", null,
             logoLink(info.tags["tvg-logo"]), code="i:$id", show=ref, groupOrder=order)
     }
-    val uri = try { https(line) } catch (_: Exception) { return null }
+    val uri = try { webUri(line) } catch (_: Exception) { return null }
     val url = uri.toASCIIString()
     val path = uri.rawPath
     // Later segments may be a provider username or password.

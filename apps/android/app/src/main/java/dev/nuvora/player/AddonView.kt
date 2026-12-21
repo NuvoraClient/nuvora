@@ -104,7 +104,9 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
             with(body) { stack(url) }
             action(label(R.string.addon_check), true) {
                 val address = url.text.toString()
-                url.submitForm(model) { actions.review(address) }
+                context.confirmHttp(address) {
+                    url.submitForm(model) { actions.review(address) }
+                }
             }
             focus = url
         }

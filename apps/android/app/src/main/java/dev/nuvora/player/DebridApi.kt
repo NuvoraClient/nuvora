@@ -166,7 +166,7 @@ internal class DebridApi(private val service: DebridService, private val token: 
                 else -> error("Invalid service")
             }
         }
-        providerOrigin(link)
+        require(providerOrigin(link).startsWith("https://"))
         return link
     }
 }

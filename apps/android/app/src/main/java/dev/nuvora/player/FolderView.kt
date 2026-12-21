@@ -121,7 +121,9 @@ internal fun folderView(design: Design, state: Screen.Folders, model: LibraryMod
             }
             action(label(R.string.folder_scan), true) {
                 val secret = password.text.toString()
-                password.submitForm(model) { actions.link(address.text.toString(), user.text.toString(), secret) }
+                context.confirmHttp(address.text.toString()) {
+                    password.submitForm(model) { actions.link(address.text.toString(), user.text.toString(), secret) }
+                }
             }
             focus = if (view.address.isEmpty()) address else password
         }

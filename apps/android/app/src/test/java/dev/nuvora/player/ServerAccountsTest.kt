@@ -34,7 +34,7 @@ class ServerAccountsTest {
 
     @Test fun discoveryNeverAutoConnectsToCleartextOrRelay() {
         val suggestion = nearbyServer("""{"Address":"http://192.0.2.1:8096","Name":"Box"}""")
-        assertEquals("https://192.0.2.1:8920", suggestion.address)
+        assertEquals("http://192.0.2.1:8096", suggestion.address)
         val choices = plexServers(JSONArray("""[
           {"provides":"client","accessToken":"other"},
           {"provides":"server","name":"TV","accessToken":"personal","connections":[

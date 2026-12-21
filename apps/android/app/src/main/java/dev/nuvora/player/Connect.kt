@@ -15,21 +15,26 @@ import org.json.JSONObject
 class ServerError(val status: Int) : IOException()
 class UnsupportedStream : IOException()
 
-internal fun https(value: String): URI {
+internal fun webUri(value: String): URI {
     val uri = URI(value.trim())
-    require(uri.scheme.equals("https", true) && !uri.host.isNullOrBlank())
+    require((uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) && !uri.host.isNullOrBlank())
+    require(!uri.rawAuthority.endsWith(':'))
+    if (uri.host.all { it.isDigit() || it == '.' }) {
+        val parts = uri.host.split('.')
+        require(parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 && it.toInt().toString() == it })
+    }
     require(uri.rawUserInfo == null && uri.port in -1..65535 && uri.port != 0)
     return uri
 }
 
-internal fun httpsOrigin(address: String): String {
-    val uri = https(address)
+fun serverOrigin(address: String): String {
+    val uri = webUri(address)
     require(uri.rawPath in listOf("", "/") && uri.rawQuery == null && uri.rawFragment == null)
-    return "https://${uri.rawAuthority}"
+    return "${uri.scheme.lowercase()}://${uri.rawAuthority}"
 }
 
 fun playbackUrl(value: String): String = try {
-    https(value).toASCIIString()
+    webUri(value).toASCIIString()
 } catch (_: Exception) {
     throw UnsupportedStream()
 }
@@ -412,7 +417,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         val data=call("connections/playback","POST",JSONObject().put("selection",selection))
         val slot=data.getInt("playbackId")
         return try {
-            Stream(connectPlayback(origin, data.getString("url")),position,slot).also { it.managed=selection }
+            Stream(connectPlayback(origin, data.getString("url"), data.optBoolean("directHttp")),position,slot).also { it.managed=selection }
         } catch(e:Exception) {
             runCatching { releasePlayback(slot) }
             throw e
@@ -862,7 +867,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             .put("start", show.start).put("stop", show.stop).put("title", show.title))
         val playbackId = json.getInt("playbackId")
         try {
-            if(json.has("url")) return Stream(connectPlayback(origin, json.getString("url")),Position(0.0,0),playbackId)
+            if(json.has("url")) return Stream(connectPlayback(origin, json.getString("url"), json.optBoolean("directHttp")),Position(0.0,0),playbackId)
             return request.timeshift(json.getString("liveUrl"), json.getString("zone"), playbackId)
         } catch (e: Exception) {
             runCatching { releasePlayback(playbackId) }
@@ -882,7 +887,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             fun neighbor(key: String) = nav.optJSONObject(key)?.run {
                 Episode(getInt("id"), getInt("playlist"), getString("title"), getInt("season"), getInt("episode"))
             }
-            return Stream(connectPlayback(origin, json.getString("url")), json.position(), slot,
+            return Stream(connectPlayback(origin, json.getString("url"), json.optBoolean("directHttp")), json.position(), slot,
                 Episodes(nav.getInt("playlist"), neighbor("previous"), neighbor("next"))).withFormats(json)
         } catch (e: Exception) {
             runCatching { releasePlayback(slot) }
@@ -898,7 +903,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         val slot = json.getInt("playbackId")
         try {
             if (recording != null) return Stream(recording, Position(0.0, 0), slot)
-            return Stream(connectPlayback(origin, json.getString("url")), json.position(), slot,
+            return Stream(connectPlayback(origin, json.getString("url"), json.optBoolean("directHttp")), json.position(), slot,
                 connections = json.optInt("connections").takeIf { it > 0 }, recordable = true)
         } catch (e: Exception) {
             runCatching { releasePlayback(slot) }
@@ -916,7 +921,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
                 renewPlayback(playbackId)
                 url
             } else json.getString("url")
-            return Stream(connectPlayback(origin, address), json.position(), playbackId,
+            return Stream(connectPlayback(origin, address, json.optBoolean("directHttp")), json.position(), playbackId,
                 connections = json.optInt("connections").takeIf { it in 1..999999 }, portal = json.has("portal"),
                 recordable = json.optBoolean("recordable")).withFormats(json)
         } catch (e: Exception) {

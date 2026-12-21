@@ -8,27 +8,29 @@ import androidx.media3.datasource.DataSpec
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.net.HttpURLConnection
 import java.net.URI
-import java.net.URL
-import javax.net.ssl.HttpsURLConnection
 import org.json.JSONObject
 
 internal class MediaDenied : IOException()
 internal class MediaUnavailable : IOException()
 
 internal fun mediaOrigin(address: String): String {
-    val uri = URI(httpsOrigin(address))
-    return "https://${uri.host.lowercase()}" + if (uri.port in listOf(-1, 443)) "" else ":${uri.port}"
+    val uri = URI(serverOrigin(address))
+    val standard = if (uri.scheme == "https") 443 else 80
+    return "${uri.scheme}://${uri.host.lowercase()}" + if (uri.port in listOf(-1, standard)) "" else ":${uri.port}"
 }
 
 // Never delegate redirect handling to Android. HLS playlists can point to
 // arbitrary hosts, including on subsequent variant, key and segment reads.
 internal class ServerTransport(val origin: String, private val headers: Map<String, String>) {
-    fun connection(address: String): HttpsURLConnection {
+    fun connection(address: String): HttpURLConnection {
         val uri = try { URI(address) } catch (_: Exception) { throw MediaUnavailable() }
-        if (uri.scheme != "https" || uri.rawAuthority != URI(origin).rawAuthority ||
+        val expected = URI(origin)
+        if (uri.scheme !in listOf("http", "https") || uri.scheme != expected.scheme ||
+            uri.rawAuthority != expected.rawAuthority || uri.rawUserInfo != null ||
             uri.rawFragment != null || address.length > 16384) throw MediaUnavailable()
-        return (URL(address).openConnection() as HttpsURLConnection).apply {
+        return connectionFor(address).apply {
             instanceFollowRedirects = false
             useCaches = false
             connectTimeout = 8000
@@ -73,7 +75,7 @@ internal class ServerTransport(val origin: String, private val headers: Map<Stri
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class ServerDataSource(private val transport: ServerTransport, private val redirects: AddonMedia? = null) : BaseDataSource(true) {
-    private var http: HttpsURLConnection? = null
+    private var http: HttpURLConnection? = null
     private var input: InputStream? = null
     private var address: Uri? = null
     private var remaining = -1L
@@ -83,7 +85,7 @@ internal class ServerDataSource(private val transport: ServerTransport, private 
         try {
             var url = dataSpec.uri.toString()
             var hops = 0
-            var connection: HttpsURLConnection
+            var connection: HttpURLConnection
             while (true) {
                 connection = redirects?.connect(url, hops) ?: transport.connection(url)
                 http = connection
@@ -144,9 +146,9 @@ internal class ServerDataSource(private val transport: ServerTransport, private 
 internal class AddonMedia(origin: String) {
     private val hosts = mutableSetOf(origin)
 
-    @Synchronized fun connect(url: String, hops: Int): HttpsURLConnection {
+    @Synchronized fun connect(url: String, hops: Int): HttpURLConnection {
         val origin = addonOrigin(url)
-        require(hops in 0..4 && (origin in hosts || hops > 0))
+        require(hops in 0..4 && (origin in hosts || hops > 0 && origin.startsWith("https://")))
         return ServerTransport(origin, emptyMap()).connection(url)
     }
 

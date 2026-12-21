@@ -89,7 +89,7 @@ const instructions = {
   premiumize: "Index videos from your Premiumize cloud, including subfolders.",
   torbox: "Index available videos from your TorBox torrent, Usenet and web downloads.",
   tvdb: "Look up movies and series by IMDb ID. Enter a subscriber PIN only if your v4 key requires one.",
-  imdb: "Connect your licensed IMDb GraphQL gateway for title, year and rating. Enter its HTTPS address without /graphql.",
+  imdb: "Connect your licensed IMDb GraphQL gateway for title, year and rating. Enter its HTTP or HTTPS address without /graphql.",
   omdb: "Use your OMDb key to add plot summaries, release years, posters and IMDb ratings.",
   fanart: "Use a Fanart.tv project key for posters, backgrounds and logos.",
   smb: "Use a read-only login for a signed SMB 2 or 3 share on the server’s LAN. You can include a subfolder.",
@@ -284,6 +284,7 @@ export function ProviderFields({
 
 function ProviderInput({ field, onGuide }: { field: Field; onGuide?: (enabled: boolean) => void }) {
   const [show, toggle] = useState(false);
+  const [http, setHttp] = useState(false);
   const id = useId();
   return (
     <div className={"provider-input" + (field.half ? "" : " wide")}>
@@ -291,6 +292,12 @@ function ProviderInput({ field, onGuide }: { field: Field; onGuide?: (enabled: b
         {field.label}
         {field.optional ? " (optional)" : ""}
       </label>
+      {http && (
+        <small role="alert">
+          Unencrypted HTTP. Anyone on the network could read or change credentials and media. Use
+          HTTPS when possible.
+        </small>
+      )}
       <input
         id={id}
         name={field.name}
@@ -301,7 +308,12 @@ function ProviderInput({ field, onGuide }: { field: Field; onGuide?: (enabled: b
         spellCheck={false}
         autoCapitalize="none"
         maxLength={field.name === "mac" ? 17 : undefined}
-        onChange={onGuide ? (e) => onGuide(!!e.target.value.trim()) : undefined}
+        onChange={(e) => {
+          if (field.name !== "url" && field.name !== "guide") return;
+          const value = e.target.value.trim();
+          setHttp(URL.parse(value)?.protocol === "http:");
+          onGuide?.(!!value);
+        }}
       />
       {!field.visible && (
         <button

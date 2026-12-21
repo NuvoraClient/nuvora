@@ -826,7 +826,12 @@ try {
     0,
   );
   await services.getByLabel("Connection name", { exact: true }).fill("Portal test");
-  await services.getByLabel("Portal URL", { exact: true }).fill("https://tv.invalid/c/");
+  const portal = services.getByLabel("Portal URL", { exact: true });
+  await portal.fill("http://tv.invalid/portal.php");
+  const httpWarning = services.getByText(/Unencrypted HTTP/);
+  await httpWarning.waitFor();
+  await portal.fill("https://tv.invalid/c/");
+  await httpWarning.waitFor({ state: "hidden" });
   await services.getByLabel("Registered MAC address", { exact: true }).fill("02:00:00:00:01:02");
   const mac = services.getByLabel("Registered MAC address", { exact: true });
   assert.equal(await mac.getAttribute("type"), "password");

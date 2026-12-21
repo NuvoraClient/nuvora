@@ -22,13 +22,11 @@ export function permittedAddress(address: string, local: boolean) {
 export function providerAddress(value: string, provider: Provider) {
   const url = directAddress(value);
   if (!url || url.hash || url.port === "0") throw Error("Invalid endpoint");
-  const local =
-    provider.lan &&
-    [provider.endpoint.url, provider.endpoint.guide].some(
-      (raw) => raw && new URL(raw).origin === url.origin,
-    );
-  if (!local && url.protocol !== "https:") throw Error("HTTPS required");
-  return { url, local };
+  const configured = [provider.endpoint.url, provider.endpoint.guide].some(
+    (raw) => raw && new URL(raw).origin === url.origin,
+  );
+  if (!configured && url.protocol === "http:") throw Error("Unconfigured HTTP origin");
+  return { url, local: provider.lan && configured };
 }
 export function authorization(url: URL, provider: Provider): Record<string, string> {
   const { key, username, password } = provider.endpoint;
@@ -105,8 +103,6 @@ export async function upstream(
   const first = addresses[0];
   if (!first || addresses.some((a) => !permittedAddress(a.address, local)))
     throw Error("Address unavailable");
-  if (url.protocol === "http:" && addresses.some((a) => permittedAddress(a.address, false)))
-    throw Error("Public HTTP is disabled");
   const headers: Record<string, string> = anonymous ? {} : authorization(url, provider);
   // A portal login is never attached to a guide or media request, even on the same host.
   if (portal) {

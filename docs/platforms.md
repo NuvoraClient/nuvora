@@ -42,7 +42,7 @@ The test checks Android APIs and frame counters. No external HDMI analyzer, rece
 
 ## Manual pairing
 
-In Android, enter an invalid code or password twice against a disposable server. Confirm the login mode, address, username and masked input stay in place, the failing field receives focus and editing it allows a retry. Repeat for a protected Offline profile. Failed submissions should leave no persisted draft. Check that the warning appears before the first HTTP request on a private IPv4 address. Cancel it and verify all fields remain editable. Reject public HTTP addresses, user info and paths.
+In Android, enter an invalid code or password twice against a disposable server. Confirm the login mode, address, username and masked input stay in place, the failing field receives focus and editing it allows a retry. Repeat for a protected Offline profile. Failed submissions should leave no persisted draft. Check the HTTP warning with a hostname and a private IP before sign-in or pairing. Cancel it and verify all fields remain editable. Reject embedded user info, paths on server origins and unsupported protocols. Repeat with an HTTP provider and guide URL. Keep [real-data Compose checks](deployment.md#testing-with-real-data-via-compose) separate.
 
 In a signed-out browser and on Android, enter a valid code and select **Check code**. Verify the server and account. Go back and check that the code field is empty and the device remains signed out. Retry with the same code. Cancel it on the issuing device before confirming and verify sign-in fails. Repeat with a fresh code and confirm successfully.
 

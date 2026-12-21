@@ -29,7 +29,7 @@
     <string name="metadata_settings">Metadata providers</string>
     <string name="metadata_saved">Configured</string>
     <string name="metadata_help">Use only authorized credentials. Lookups send a matching ID or title and year to the selected service. Blank fields keep saved values. Enter a dash to clear one. Saving clears cached descriptions and images.</string>
-    <string name="metadata_imdb_hint">IMDb requires a licensed HTTPS gateway serving /graphql. Enter the origin and token together.</string>
+    <string name="metadata_imdb_hint">IMDb requires a licensed HTTP or HTTPS gateway serving /graphql. Enter the origin and token together.</string>
     <string name="metadata_tmdb">TMDB read access token</string>
     <string name="metadata_tvdb">TheTVDB API key</string>
     <string name="metadata_pin">TheTVDB subscriber PIN (optional)</string>
@@ -39,7 +39,7 @@
     <string name="managed_save_failed">Could not save. Check the address, sign-in details and permissions.</string>
     <string name="metadata_omdb">OMDb API key</string>
     <string name="metadata_imdb">IMDb gateway bearer token</string>
-    <string name="metadata_origin">IMDb gateway HTTPS origin</string>
+    <string name="metadata_origin">IMDb gateway origin</string>
     <string name="metadata_language">Language and region (en-US)</string>
     <string name="metadata_credit">This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
     <string name="metadata_lookup">Look up metadata</string>

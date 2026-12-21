@@ -41,6 +41,13 @@ export function Credentials({
         }
       }}
     >
+      {location.protocol === "http:" &&
+        !["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) && (
+          <p role="alert">
+            Unencrypted HTTP. Only sign in on a trusted network. Passwords and session tokens can be
+            intercepted.
+          </p>
+        )}
       <label>
         Username
         <input

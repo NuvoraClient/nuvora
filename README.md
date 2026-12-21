@@ -60,7 +60,7 @@ From **Home**, open **Settings**, then **Media folders**. Choose a folder you ha
 
 - **Device or USB folder** opens the Android folder picker. Select a folder and grant access. If the root of a drive is unavailable, try a subfolder. Android must expose the drive through a document provider.
 - **SMB share** accepts a folder address such as `smb://nas.example/Films/Family` and a username and password. You can use `DOMAIN\user`. Connect only on a trusted network to a server that supports signing.
-- **WebDAV** accepts a direct HTTPS collection such as `https://files.example/dav/Films/`. Enter your username and password or leave both blank for public access. Choose **Connect and scan**.
+- **WebDAV** accepts a direct HTTP or HTTPS collection such as `https://files.example/dav/Films/`. Enter your username and password or leave both blank for public access. Choose **Connect and scan**.
 
 Select **Browse files**, then a folder or file. Choose **Play now**, **Resume** or **Play from beginning**. Back returns to the selected file. The index and resume points stay on this device, separately for each library.
 
@@ -85,7 +85,7 @@ Each library can link up to 12 accounts. Connected playback uses the same server
 
 From **Home**, open **Settings → Sources → Nuvora Addons**.
 
-1. Choose **Add from URL** and enter a trusted HTTPS link ending in `/manifest.json`. If the addon requires configuration, configure it with its publisher first. Treat the resulting link as a password.
+1. Choose **Add from URL** and enter a trusted HTTP or HTTPS link ending in `/manifest.json`. If the addon requires configuration, configure it with its publisher first. Treat the resulting link as a password.
 2. Select **Review addon**, check the host, version and capabilities, then **Install**. Open an addon with a catalog and choose a collection. Fill in any required fields marked with an asterisk. Resource-only addons contribute to compatible titles in other catalogs.
 3. Choose a title, then an episode or **Find sources**. Review the provider and media host. If offered, choose **Addon subtitles** before selecting a stream. Choose **Player defaults** to use the normal track settings. If a link expires, go back and refresh the source list.
 4. To change priority, open an addon and choose **Move up** or **Move down**. Earlier enabled addons supply metadata and stream choices first. Use **Check for updates** to refresh the manifest or **Change configuration URL** for the same addon and host. You can disable or remove personal installations. **Clear addon progress** clears this library’s addon resume positions on this device.
@@ -96,7 +96,7 @@ To share a configured manifest, use **Dashboard → Connections → Add connecti
 
 From **Home**, open **Settings** and choose **Media servers**. Use a personal account that can access the movies or shows you want to watch.
 
-- **Jellyfin or Emby** — Enter the HTTPS origin, username and password. **Find nearby servers** offers local suggestions. Check the hostname and port before signing in. Replace the suggestion with your trusted HTTPS address if needed.
+- **Jellyfin or Emby** — Enter the HTTP or HTTPS origin, username and password. **Find nearby servers** offers local suggestions. Check the hostname and port before signing in. Replace the suggestion with your trusted HTTPS address if needed.
 - **Plex** — Choose **Link with Plex**, enter the displayed code at [plex.tv/link](https://plex.tv/link) and then choose **Check for Plex servers**. Select a trusted secure connection. For manual sign-in, supply the HTTPS origin, a connection name and your own server access token.
 
 Choose a library, then a movie or episode. **Direct play** opens the original video. Use **Transcode on server** if your device cannot decode it and your server allows transcoding. Both use the server’s resume point. To restart, choose **Play from beginning** or **Transcode from beginning**. Back returns to the current page. Use **Refresh** to pick up changes from another device.
@@ -105,7 +105,7 @@ Select a saved connection to browse again or remove it from this device. Removin
 
 ### Manage playlists on Android
 
-From Home open **Settings → Live TV → Playlists**. Choose **Add file** or **Add M3U URL**, enter a display name and select an authorized file or direct HTTPS playlist URL. Links that redirect require the final address. Android saves the refresh URL encrypted on this device. Connected imports upload the playlist contents, including media links, to the displayed server. Members need import permission.
+From Home open **Settings → Live TV → Playlists**. Choose **Add file** or **Add M3U URL**, enter a display name and select an authorized file or direct HTTP or HTTPS playlist URL. Links that redirect require the final address. Android saves the refresh URL encrypted on this device. Connected imports upload the playlist contents, including media links, to the displayed server. Members need import permission.
 
 Choose **Channels**, **Movies**, **Series** and **Radio** before import. Unchecked types are skipped. A single named playlist holds all included groups. Open **Manage groups** and switch content type to choose which groups appear. Turning off a group hides those entries immediately, including from the guide. Turn it back on without refreshing. A stream shared with another enabled group remains accessible. **All groups** includes new groups after refresh. A custom selection keeps new groups off until you enable them.
 
@@ -137,7 +137,7 @@ In Offline mode, the first successful refresh after updating the app records a f
 
 ### Xtream Codes on Android
 
-1. Open **Playlists → Xtream Codes**. Enter the provider’s HTTPS origin (for example, `https://media.example:8443`), username and password. Choose **Connect and browse**. Connection errors appear inside the form so you can edit the details and retry. Omit paths and query strings.
+1. Open **Playlists → Xtream Codes**. Enter the provider’s HTTP or HTTPS origin (for example, `https://media.example:8443`), username and password. Choose **Connect and browse**. Connection errors appear inside the form so you can edit the details and retry. Omit paths and query strings.
 2. Name the playlist, check the desired content types and select **Import playlist**. Series import saves show titles first. Open a matching catalog series or check an episode on the importing device to load its seasons and episodes. The episodes stay cached until playlist replacement.
 3. Choose **Manage groups** on the saved playlist. Use **Import complete playlist / edit content** to change the imported types or expand an old category import. **Refresh** keeps the saved scope. **Browse individual categories** is still available for legacy imports.
 
@@ -158,7 +158,7 @@ Open **Dashboard → Connections → Add connection → Stalker Portal (MAG)**. 
 ### Stalker / MAG live TV on Android
 
 1. Confirm that your provider authorizes this Android device and third-party playback. Open **Playlists → Stalker / MAG**.
-2. Enter the full HTTPS endpoint ending in `/portal.php` or `/server/load.php` and the MAC address registered for this device. Choose **Connect and browse**. Connection errors appear inside the form so you can edit the details and retry.
+2. Enter the full HTTP or HTTPS endpoint ending in `/portal.php` or `/server/load.php` and the MAC address registered for this device. Choose **Connect and browse**. Connection errors appear inside the form so you can edit the details and retry.
 3. Name the playlist, review the destination and select **Import playlist** for the live catalog. Open **Browse titles** to play. Use **Refresh** to update channels or **Browse provider** to add another category.
 
 Only the importing device can resolve these channels. In connected mode update Nuvora Server first. It receives channel metadata and references. Android retains the encrypted portal registration. See [portal compatibility](docs/providers.md#stalker--mag-live-tv) for requirements and limits.
@@ -191,7 +191,7 @@ Use **All groups** to pick a channel group. Choose **All channels** to clear the
 
 Search and group selection require Nuvora Server migration 15 in connected mode. Standalone Android upgrades its own database automatically. Both upgrades index existing schedules and may take extra time on the first launch.
 
-Each playlist has one guide. Android encrypts its HTTPS guide link on this device and remembers **Keep unmatched IDs**. Use **Refresh TV guide** for an immediate update or enable automatic guide refresh. Reimport older guide links once to save them. Importing a guide from a file clears the saved guide link and its schedule. Connected imports send programme information to your server, including unmatched listings.
+Each playlist has one guide. Android encrypts its guide link on this device and remembers **Keep unmatched IDs**. Use **Refresh TV guide** for an immediate update or enable automatic guide refresh. Reimport older guide links once to save them. Importing a guide from a file clears the saved guide link and its schedule. Connected imports send programme information to your server, including unmatched listings.
 
 ### Xtream catch-up
 
@@ -480,7 +480,7 @@ Run `npm run e2e` after building with Chrome and FFmpeg (libvpx and libx264) ins
 
 ## Deployment and native players
 
-See [Compose setup and recovery](docs/deployment.md) and [platform builds and verification](docs/platforms.md). Android supports an on-device library, direct HTTPS links and Nuvora Connect. For a connected phone or TV, prefer HTTPS with a trusted certificate. For [private LAN access](docs/deployment.md#private-lan-access-for-android), Connect also accepts an explicit HTTP address on a private IPv4 network and shows a warning before sending credentials. Failed submissions keep the active form and masked fields available to edit. Enter the origin without a path, then use a pairing code or your account credentials. Choose **Import M3U** to send an authorized playlist to the displayed server. Devices without a document picker can use the browser to import. Search the Android library and select a title to play, resume or change its favorite status.
+See [Compose setup and recovery](docs/deployment.md) and [platform builds and verification](docs/platforms.md). Android supports an on-device library, direct HTTPS links and Nuvora Connect. For a connected phone or TV, prefer HTTPS with a trusted certificate. For [real-data checks with Compose](docs/deployment.md#testing-with-real-data-via-compose), set `NUVORA_LAN_IP` in the existing `.env` and use the same LAN address on port 8787 for the Dashboard and Android. Android and the Dashboard warn about unencrypted HTTP connections. Failed submissions keep the active form and masked fields available to edit. Enter the origin without a path, then use a pairing code or your account credentials. Choose **Import M3U** to send an authorized playlist to the displayed server. Devices without a document picker can use the browser to import. Search the Android library and select a title to play, resume or change its favorite status.
 
 Pair without retyping your password by opening **Devices → Pair a device** in a signed-in browser or the Android library. Scan the QR code with a trusted camera, check the server and username, then select **Confirm sign-in** in the other browser. To enter the code manually, choose **Sign in with a pairing code** in a browser or enter the server address and code on Android. Select **Check code**, verify the account and server, then choose **Confirm sign-in**. Going back leaves the code unused. Use a shared HTTPS address for different devices. A loopback address works only on the same computer. Codes grant account access, expire after two minutes and work once. Choose **Cancel code** to invalidate the displayed code immediately. Closing the browser dialog or leaving the Android screen only hides it. On Android, **New code** replaces the previous one. Refresh Devices to review and revoke sessions.
 

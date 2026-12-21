@@ -818,6 +818,10 @@
   display: grid;
   gap: 6px;
 }
+.provider-input [role="alert"] {
+  color: #ffd28b;
+  line-height: 1.4;
+}
 .provider-input button {
   position: absolute;
   right: 1px;

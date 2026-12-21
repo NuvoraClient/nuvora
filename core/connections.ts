@@ -118,6 +118,7 @@ export function endpointProblem(
       !address ||
       !/^smb:\/\/[^/?#\\]+\//i.test(url) ||
       !address.hostname ||
+      address.port === "0" ||
       address.username ||
       address.password ||
       address.search ||
@@ -150,16 +151,24 @@ export function endpointProblem(
   if (
     !address ||
     !/^https?:$/.test(address.protocol) ||
+    address.port === "0" ||
     address.username ||
     address.password ||
     address.hash
   )
     return "Enter an HTTP or HTTPS address without embedded login details or a fragment.";
-  if (
-    mode === "direct" &&
-    (address.protocol !== "https:" || (guide && URL.parse(guide)?.protocol !== "https:"))
-  )
-    return "Direct browsing requires HTTPS addresses.";
+  if (guide) {
+    const feed = URL.parse(guide);
+    if (
+      !feed ||
+      !/^https?:$/.test(feed.protocol) ||
+      feed.username ||
+      feed.password ||
+      feed.hash ||
+      feed.port === "0"
+    )
+      return "Enter an HTTP or HTTPS guide URL without embedded login details or a fragment.";
+  }
   if (guide && !isPlaylist(kind)) return "Only live TV providers support an XMLTV guide.";
   if (mac !== undefined && kind !== "stalker") return "Only Stalker Portal uses a MAC address.";
   if (key && /[^\x21-\x7e]/.test(key)) return "Enter the token without spaces or a Bearer prefix.";
@@ -197,8 +206,6 @@ export function endpointProblem(
     case "emby":
     case "plex":
       if (!originOnly) return "Enter the media server address and port without a path or query.";
-      if (address.protocol !== "https:" && mode !== "full")
-        return "Use Full proxy for a local HTTP media server.";
       if (kind === "plex") {
         if (!key) return "Enter the Plex access token.";
       } else if (!username?.trim() || (!key && !password))
@@ -209,8 +216,8 @@ export function endpointProblem(
         return "Enter a WebDAV username and password, or leave both blank for guest access.";
       break;
     case "imdb":
-      if (!originOnly || !key || address.protocol !== "https:")
-        return "Enter the HTTPS origin and bearer token for your licensed IMDb gateway.";
+      if (!originOnly || !key)
+        return "Enter the HTTP or HTTPS origin and bearer token for your licensed IMDb gateway.";
       break;
     case "metadata":
       if (!originOnly || !key) return "Enter the TMDB API origin and API read access token.";
@@ -218,8 +225,8 @@ export function endpointProblem(
     case "addon":
       if (!address.pathname.endsWith("/manifest.json"))
         return "Enter the configured addon URL ending in /manifest.json.";
-      if (mode === "direct" && (key || address.protocol !== "https:"))
-        return "Direct addons require an HTTPS manifest without a separate bearer token.";
+      if (mode === "direct" && key)
+        return "Direct addons require a manifest without a separate bearer token.";
       break;
     case "debrid":
       if (address.hostname === "api.real-debrid.com" && !key)

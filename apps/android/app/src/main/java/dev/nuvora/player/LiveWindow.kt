@@ -43,9 +43,11 @@ private val liveHttp by lazy {
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun mediaData(context: Context, item: MediaItem? = null, live: Boolean = false,
                        meter: TransferListener? = null): DataSource.Factory {
-    val grant = item?.localConfiguration?.uri?.toString()?.let(::lanGrant)
+    val source = item?.localConfiguration?.uri?.toString()
+    val grant = source?.let(::lanGrant)
+    val plainOrigin = source?.takeIf { it.startsWith("http://", true) }?.let(::providerOrigin)
     val base = when {
-        grant != null -> OkHttpDataSource.Factory(liveHttp.newBuilder()
+        plainOrigin != null -> OkHttpDataSource.Factory(liveHttp.newBuilder()
             .proxy(java.net.Proxy.NO_PROXY).followRedirects(false).build())
         live -> OkHttpDataSource.Factory(liveHttp)
         else -> androidx.media3.datasource.DefaultHttpDataSource.Factory()
@@ -56,7 +58,10 @@ internal fun mediaData(context: Context, item: MediaItem? = null, live: Boolean 
         val address = spec.uri.toString()
         if (grant != null) {
             if (lanGrant(address) != grant) throw IOException("Invalid relay address")
-        } else if (spec.uri.scheme.equals("http", true)) throw IOException("HTTPS required")
+        } else if (spec.uri.scheme.equals("http", true)) {
+            if (plainOrigin == null || runCatching { providerOrigin(address) }.getOrNull() != plainOrigin)
+                throw IOException("Unapproved HTTP origin")
+        }
         spec
     }
 }

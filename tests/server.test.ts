@@ -4,10 +4,49 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { endpointProblem } from "../core/connections.ts";
 import { connect } from "../packages/database/index.ts";
+import { permittedAddress, providerAddress } from "../packages/providers/transport.ts";
 import { createApp } from "../server/app.ts";
 import { overviewReader } from "../server/overview.ts";
 import { digest, token, vault } from "../server/security.ts";
+
+test("HTTP is available on configured connections without granting LAN access or allowing downgrades", () => {
+  const endpoint = { url: "http://media.example:8096", username: "viewer", password: "fixture" };
+  const provider = { kind: "jellyfin", lan: false, endpoint };
+  for (const mode of ["direct", "api", "full"] as const) {
+    assert.equal(endpointProblem("jellyfin", endpoint, mode), undefined);
+    assert.equal(
+      endpointProblem(
+        "m3u",
+        { url: "http://tv.example/list", guide: "http://tv.example/guide" },
+        mode,
+      ),
+      undefined,
+    );
+  }
+  assert.equal(
+    endpointProblem("addon", { url: "http://addon.example/manifest.json" }, "direct"),
+    undefined,
+  );
+  assert.ok(
+    endpointProblem(
+      "m3u",
+      { url: "http://tv.example/list", guide: "ftp://tv.example/guide" },
+      "direct",
+    ),
+  );
+  const target = providerAddress(endpoint.url + "/movie", provider);
+  assert.equal(target.local, false);
+  assert.equal(permittedAddress("192.168.1.2", target.local), false);
+  assert.throws(() => providerAddress("http://other.example/movie", provider));
+  assert.throws(() =>
+    providerAddress("http://media.example:8096/movie", {
+      ...provider,
+      endpoint: { url: "https://media.example:8096" },
+    }),
+  );
+});
 
 test("encrypted stream URLs reject modification and wrong keys", () => {
   const secrets = vault(token());
@@ -1962,10 +2001,10 @@ https://media.invalid/manifest
     "personal media servers share the account limit and expose no library item",
     async () => {
       const path = "media-server/playback";
-      const payload = { origin: "https://movie.invalid" };
+      const payload = { origin: "http://movie.invalid" };
       await api("POST", path, 401, undefined, payload);
       for (const origin of [
-        "http://movie.invalid",
+        "ftp://movie.invalid",
         "https://name@movie.invalid",
         "https://movie.invalid/token",
       ]) {
@@ -1983,9 +2022,9 @@ https://media.invalid/manifest
     },
   );
   await t.test(
-    "addon playback accepts secure origins, ignores retired rules and enforces capacity",
+    "addon playback accepts HTTP origins, ignores retired rules and enforces capacity",
     async () => {
-      const origin = "https://addon.invalid",
+      const origin = "http://addon.invalid",
         path = "addons/playback";
       await api("GET", "addons", 401);
       assert.deepEqual((await api("GET", "addons", 200, client)).json(), {
@@ -1994,7 +2033,7 @@ https://media.invalid/manifest
         rules: [],
       });
       await api("PUT", "addons", 404, owner, { revision: 1, personal: false, rules: [] });
-      for (const bad of ["http://addon.invalid", `${origin}/secret`, "https://u@addon.invalid"])
+      for (const bad of ["file://addon.invalid", `${origin}/secret`, "https://u@addon.invalid"])
         await api("POST", path, 400, client, { origin, addons: [bad] });
       const { playbackId } = (
         await api("POST", path, 201, client, { origin, addons: [origin] })

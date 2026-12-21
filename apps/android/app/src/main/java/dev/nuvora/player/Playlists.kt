@@ -159,5 +159,8 @@ internal fun InputStream.readNBytesCompat(max: Int): ByteArray {
 internal fun guideFromHeader(header:String):String? {
     val value=Regex("""(?i)(?:^|\s)(?:url-tvg|x-tvg-url|tvg-url)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s]+))""")
         .find(header)?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() } ?: return null
-    return value.split(',').firstNotNullOfOrNull { runCatching { playlistUrl(it.trim()) }.getOrNull() }
+    // A guide discovered in a file has no confirmation step.
+    return value.split(',').firstNotNullOfOrNull { link ->
+        link.trim().takeIf { it.startsWith("https://", true) }?.let { runCatching { playlistUrl(it) }.getOrNull() }
+    }
 }

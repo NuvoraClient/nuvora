@@ -107,7 +107,9 @@ internal fun unifiedView(design: Design, state: Screen.Unified, model: LibraryMo
             action(label(R.string.guide_save), true) {
                 val changes = fields.mapValues { it.value.text.toString() }
                 val field = fields.values.firstOrNull { it.text.isNotBlank() } ?: fields.values.first()
-                field.submitForm(model) { model.saveMetadata(changes) }
+                context.confirmHttp(changes["imdbOrigin"]) {
+                    field.submitForm(model) { model.saveMetadata(changes) }
+                }
             }
             action(label(R.string.guide_reset)) { model.saveMetadata(emptyMap(), true) }
             with(body) {

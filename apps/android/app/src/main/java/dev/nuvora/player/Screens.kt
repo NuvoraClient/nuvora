@@ -533,7 +533,9 @@ internal class Screens(
                     return@setOnClickListener
                 }
             val playlist=target()
-            submitProvider(dialog,body) { model.importUrl(playlist,value) }
+            context.confirmHttp(value) {
+                submitProvider(dialog,body) { model.importUrl(playlist,value) }
+            }
         }
     }
 
@@ -597,7 +599,7 @@ internal class Screens(
                     mac.error = string(R.string.portal_device_error)
                     return@setOnClickListener
                 }
-            submitProvider(dialog,body) { model.connectProvider(account) }
+            context.confirmHttp(address) { submitProvider(dialog, body) { model.connectProvider(account) } }
         }
     }
 
@@ -618,7 +620,7 @@ internal class Screens(
         val dialog = requireNotNull(activeDialog)
         dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val origin = try { httpsOrigin(server.text.toString()) }
+            val origin = try { serverOrigin(server.text.toString()) }
                 catch (_: Exception) {
                     server.error = string(R.string.invalid_server)
                     return@setOnClickListener
@@ -628,7 +630,7 @@ internal class Screens(
                     password.error = string(R.string.credentials_error)
                     return@setOnClickListener
                 }
-            submitProvider(dialog,body) { model.connectProvider(account) }
+            context.confirmHttp(origin) { submitProvider(dialog, body) { model.connectProvider(account) } }
         }
     }
 
@@ -722,7 +724,9 @@ internal class Screens(
             val target = PlaylistTarget(label,row,parts=parts.mask)
             if(value!=null) {
                 dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-                submitProvider(dialog,body) { model.importUrl(target,value) }
+                context.confirmHttp(value) {
+                    submitProvider(dialog,body) { model.importUrl(target,value) }
+                }
                 return@setOnClickListener
             }
             if (row != null && rename) name.submitForm(model, dialog) {

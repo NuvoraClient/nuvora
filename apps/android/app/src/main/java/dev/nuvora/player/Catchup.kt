@@ -23,7 +23,7 @@ private val livePath = Regex("""/live/([^/]+/[^/]+)/([0-9]+\.(?:ts|m3u8))""")
 internal fun archivePath(uri: URI) = if (uri.rawQuery == null && uri.rawFragment == null)
     livePath.matchEntire(uri.rawPath) else null
 
-// Reuse only the original HTTPS authority and encoded path segments. No provider URL templates.
+// Reuse only the original scheme, authority and encoded path segments. No provider URL templates.
 internal fun Replay.timeshift(address: String, zone: String, playbackId: Int? = null): Stream {
     val uri = URI(playbackUrl(address))
     val path = archivePath(uri) ?: throw ServerError(404)
@@ -32,6 +32,6 @@ internal fun Replay.timeshift(address: String, zone: String, playbackId: Int? = 
     val start = clock.format(Date(show.start * 1000))
     val minutes = (show.stop - show.start / 60 * 60 + 59) / 60
     val (credentials, channel) = path.destructured
-    val url = "https://${uri.rawAuthority}/timeshift/$credentials/$minutes/$start/$channel"
+    val url = "${uri.scheme}://${uri.rawAuthority}/timeshift/$credentials/$minutes/$start/$channel"
     return Stream(playbackUrl(url), Position(0.0, 0), playbackId)
 }

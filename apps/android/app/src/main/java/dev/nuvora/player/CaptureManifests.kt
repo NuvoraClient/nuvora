@@ -25,8 +25,8 @@ private fun reference(base: URI, link: String): String {
     val uri = base.resolve(link)
     supported(uri.scheme == base.scheme && uri.host.equals(base.host, true) &&
         uri.port == base.port && uri.rawUserInfo == null && uri.rawFragment == null)
-    if (base.scheme == "http") {
-        supported(lanGrant(base.toASCIIString()) != null && lanGrant(uri.toASCIIString()) != null)
+    if (lanGrant(base.toASCIIString()) != null) {
+        supported(lanGrant(uri.toASCIIString()) != null)
         return uri.toASCIIString()
     }
     return playlistUrl(uri.toASCIIString())

@@ -30,7 +30,8 @@ class ManagedProvidersTest {
             assertFalse(setups.first().endpoint(inputs).has("key"))
             assertFalse(setups.last().endpoint(inputs).has("password"))
             assertTrue(runCatching { setups.first().endpoint(inputs - "password") }.isFailure)
-            assertTrue(runCatching { setups.first().endpoint(inputs + ("url" to "http://local")) }.isFailure)
+            assertEquals("http://local",setups.first().endpoint(inputs + ("url" to "http://local")).getString("url"))
+            assertTrue(runCatching { setups.first().endpoint(inputs + ("url" to "ftp://local")) }.isFailure)
         }
         assertTrue(providers.getValue("plex").setups.first().linkPlex)
         for ((kind, origin) in mapOf("alldebrid" to "https://api.alldebrid.com",

@@ -161,7 +161,7 @@ internal class ManagedEditor(
             if (selection != null) data.put("plexSelection",selection)
             else {
                 val endpoint = runCatching { setup.endpoint(inputs.entries.associate { it.key.name to it.value.text.toString() }) }
-                    .getOrElse { return@save invalid(inputs.values.firstOrNull() ?: name,"Check the HTTPS address and credentials") }
+                    .getOrElse { return@save invalid(inputs.values.firstOrNull() ?: name,"Check the HTTP or HTTPS address and credentials") }
                 data.put("endpoint", endpoint)
             }
             for ((key, input) in listOf("hours" to interval, "guideHours" to guide, "capacity" to capacity)) {
@@ -171,15 +171,18 @@ internal class ManagedEditor(
                 if (value == null || value !in range) return@save invalid(input,"Enter a value in $range")
                 data.put(key,value)
             }
-            button.isEnabled = false
-            status.setText(R.string.managed_saving)
-            model.services(previous?.getInt("id"),"save",data) { result ->
-                if (panel.isShowing) {
-                    button.isEnabled = true
-                    if (result == null) {
-                        status.setText(R.string.managed_save_failed)
-                        invalid(name,status.text.toString())
-                    } else done()
+            val endpoint = data.optJSONObject("endpoint")
+            context.confirmHttp(endpoint?.optString("url"), endpoint?.optString("guide")) {
+                button.isEnabled = false
+                status.setText(R.string.managed_saving)
+                model.services(previous?.getInt("id"),"save",data) { result ->
+                    if (panel.isShowing) {
+                        button.isEnabled = true
+                        if (result == null) {
+                            status.setText(R.string.managed_save_failed)
+                            invalid(name,status.text.toString())
+                        } else done()
+                    }
                 }
             }
         }
