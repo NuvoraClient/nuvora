@@ -87,7 +87,8 @@ const account = z.strictObject({
         login: z.string().max(48),
         settings: z.boolean(),
         sources: z.boolean(),
-        record: z.boolean(),
+        // Older family archives included a per-grant recording flag.
+        record: z.boolean().optional(),
       }),
     )
     .optional(),
@@ -154,7 +155,7 @@ const tables = {
     "id fingerprint address content_ref title kind category provider duration visible channel_name channel_number channel_position favorite seconds completed progress_updated live_watched",
   channel_groups: "id name",
   playlist_items:
-    "playlist media title kind category provider duration logo archive_days archive_zone series season episode connections recordable usable",
+    "playlist media title kind category provider duration logo archive_days archive_zone series season episode connections usable",
   lineup: "playlist media kind code category",
   lineup_selection: "playlist kind code",
   group_order: "playlist kind category position",
@@ -196,6 +197,7 @@ function validate(data: unknown) {
   delete result.addons;
   const names = new Set<string>();
   for (const member of result.accounts) {
+    for (const grant of member.grants ?? []) delete grant.record;
     if (member.display && member.display.toLowerCase() !== member.username) throw Error();
     if (names.has(member.username) || member.records.some((row) => !allowed(row.name, result)))
       throw Error();
@@ -221,6 +223,7 @@ function validate(data: unknown) {
       if (!Object.hasOwn(tables, table)) throw Error();
       const keys = tables[table as keyof typeof tables].split(" ");
       for (const row of rows) {
+        if (table === "playlist_items") delete row.recordable;
         if (
           table === "media" &&
           result.secrets &&
@@ -284,7 +287,7 @@ export async function collect(q: Query, config: Selection, secret: string): Prom
     delete member.id;
     if (config.sections.includes("settings"))
       member.grants = await q(
-        `SELECT a.username AS login,x.settings,x.sources,x.can_record AS record FROM profile_access x JOIN accounts a ON x.account=a.id WHERE x.profile=$1 ORDER BY a.id`,
+        `SELECT a.username AS login,x.settings,x.sources FROM profile_access x JOIN accounts a ON x.account=a.id WHERE x.profile=$1 ORDER BY a.id`,
         [owner],
       );
     if (config.sections.includes("activity"))

@@ -142,6 +142,18 @@ try {
             .end(
               '<tv><programme channel="regional" start="20300101010000 +0000" stop="20300101020000 +0000"><title>Forecast</title></programme></tv>',
             );
+      } else if (req.url === "/provider/direct") {
+        res.end(
+          "#EXTM3U\n#EXTINF:90,Named movie\nhttps://media.invalid/demo.mp4\n#EXTINF:-1,News\nhttps://" +
+            req.headers.host +
+            "/live/news.m3u8",
+        );
+      } else if (req.url === "/live/news.m3u8") {
+        res.end("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\none.ts\n#EXT-X-ENDLIST");
+      } else if (req.url === "/live/one.ts") {
+        const packet = Buffer.alloc(188);
+        packet[0] = 0x47;
+        res.end(packet);
       } else if (req.url === "/provider/playlist?token=test") {
         if (req.headers.cookie || req.headers["x-nuvora"]) res.writeHead(403).end();
         else
@@ -280,10 +292,10 @@ try {
         kind: "m3u",
         mode: "direct",
         expose: true,
-        parts: 2,
+        parts: 3,
         profiles: [profile.id],
         hours: 0,
-        endpoint: { url: "https://127.0.0.1:" + address.port + "/provider/playlist?token=test" },
+        endpoint: { url: "https://127.0.0.1:" + address.port + "/provider/direct" },
       },
       admin,
     );

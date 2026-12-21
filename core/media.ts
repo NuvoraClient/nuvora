@@ -14,7 +14,6 @@ export interface Source {
   season?: number;
   episode?: number;
   connections?: number;
-  recordable?: boolean;
   archiveDays?: number;
   archiveZone?: string;
   formats?: { dash: boolean; mpd?: string; ts?: string; m3u8?: string };
@@ -38,7 +37,6 @@ export interface Account {
   username: string;
   admin: boolean;
   canImport: boolean;
-  canRecord: boolean;
   theme: Theme;
   defaultTheme: Theme;
   groupId: number | null;

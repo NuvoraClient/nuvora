@@ -19,7 +19,7 @@ class RecordingTest {
     private val secret = KeyGenerator.getInstance("AES").generateKey()
     private fun library() = LocalLibrary(app) { secret }
     private val url = "https://media.invalid/live/news.m3u8?secret=fixture"
-    private val station = "#EXTINF:-1 tvg-id=\"one\" nuvora-record=\"true\" nuvora-connections=\"1\",News\n$url"
+    private val station = "#EXTINF:-1 tvg-id=\"one\" nuvora-connections=\"1\",News\n$url"
     private val packet = ByteArray(188).apply { this[0] = 0x47 }
     private val now = epochSeconds()
     private val plan = Recording("local", 1, "News", now, now + 60)
@@ -33,18 +33,28 @@ class RecordingTest {
         assertEquals(status, assertThrows(CaptureFailure::class.java, block).reason)
     }
 
-    @Test fun requiresEveryEnabledMembershipAndExactGuideTimes() {
+    @Test fun captureNeedsOnlyAnActiveChannelAndExactGuideTimes() {
         val playlist = create()
         library().use { db ->
+            // An existing installation can still have the old, false-by-default column.
+            db.writableDatabase.execSQL("ALTER TABLE playlist_items ADD COLUMN recordable INTEGER NOT NULL DEFAULT 0")
             db.importGuide(playlist, fixtureGuide("one", now).inputStream(), {}, {})
             val guide = plan.copy(title = "News & sport", playlist = playlist.id, programmeStart = now - 60)
             guide.verify(db)
             failure(RecordingStatus.CHANGED) { guide.copy(stop = now + 59).verify(db) }
             db.importPlaylist(url.byteInputStream(), {}, {})
-            assertFalse(db.canCapture(1))
-            assertThrows(ServerError::class.java) { db.capture(1) }
+            assertTrue(db.canCapture(1))
+            assertEquals(url, db.capture(1).url)
             db.importPlaylist(station.byteInputStream(), {}, {})
             assertTrue(db.capture(1).recordable)
+        }
+    }
+
+    @Test fun untaggedChannelCanRecordUsingItsListedHlsAlternative() {
+        val playlist = "#EXTINF:-1 nuvora-m3u8=\"$url\",News\nhttps://media.invalid/live/news.ts"
+        library().use { db ->
+            db.importPlaylist(playlist.byteInputStream(), {}, {})
+            assertEquals(url, db.capture(1).url)
         }
     }
 

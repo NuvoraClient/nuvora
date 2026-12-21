@@ -38,7 +38,7 @@ internal fun LocalLibrary.exportLibrary(privateLinks:Boolean,activity:Boolean,li
                     for((i,field) in rows.columnNames.withIndex()) {
                         when {
                             field=="address" -> if(privateLinks)row.put(field,openAddress(rows.getBlob(i),rows.getString(rows.getColumnIndexOrThrow("fingerprint"))))
-                            field=="binding" -> Unit
+                            field=="binding" || field=="recordable" -> Unit
                             field=="logo" || field=="poster" -> if(privateLinks && !rows.isNull(i)) {
                                 fun value(name:String)=rows.getString(rows.getColumnIndexOrThrow(name))
                                 val prefix=if(field=="logo")"logo:"+value("playlist")+":"+value("binding")
@@ -92,7 +92,7 @@ internal fun LocalLibrary.restoreLibrary(tables:JSONObject,rebuild:Boolean,activ
                 val values=ContentValues()
                 if(!activity && table in listOf("completed","live_history"))continue
                 for(field in fields) {
-                    if(row.isNull(field) || !activity && field in listOf("favorite","seconds","watched"))continue
+                    if(field=="recordable" || row.isNull(field) || !activity && field in listOf("favorite","seconds","watched"))continue
                     when(field) {
                         "logo","poster" -> {
                             val playlist=row.getInt("playlist")

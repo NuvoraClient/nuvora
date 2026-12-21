@@ -45,18 +45,18 @@ The M3U adapter reads a UTF-8 byte stream and yields individual source records. 
 
 Only import authorized lists. Direct playback may expose tokens to the device and local process list. Do not include real addresses in diagnostics. Provider URL changes currently create a new library entry.
 
-## Recording permission
+## Android recording formats
 
-Use this opt-in only where the provider allows both time shifting and keeping local copies. Nuvora treats a missing flag as denial.
+Viewers can record channels they can watch. A normal M3U entry is enough.
 
 ```text
-#EXTINF:-1 tvg-id="local-news" nuvora-record="true" nuvora-connections="1",Local news
+#EXTINF:-1 tvg-id="local-news" nuvora-connections="1",Local news
 https://media.example/live/news.m3u8
 ```
 
-All enabled memberships of the same stream must be marked live and carry the flag. Reimport or refresh to change a grant. For connected profiles the administrator must grant **Record & timeshift** under **Dashboard → Profiles → Access**. A playlist author can declare permission but cannot override the administrator. The importing user remains responsible for confirming provider rights.
+Nuvora ignores older recording flags. Server migration 42 removes the separate recording permissions. Profile access, source availability, playback limits and device storage limits still apply.
 
-Android accepts a direct HTTPS `.m3u8` media playlist with clear MPEG-TS `.ts` segments on the same origin. Use one rendition, continuous sequence numbers and 0.25–30 second segments. The manifest limit is 512 KiB and 4,096 entries. Each segment is limited to 32 MiB. Redirects, master playlists, discontinuities, byte ranges, separate renditions, keys and DRM are unsupported. Xtream archive availability, portal registrations, direct playback links and programme listings confer no recording rights.
+Android accepts a direct HTTPS `.m3u8` media playlist with clear MPEG-TS `.ts` segments on the same origin. Use one rendition, continuous sequence numbers and 0.25–30 second segments. The manifest limit is 512 KiB and 4,096 entries. Each segment is limited to 32 MiB. Redirects, master playlists, discontinuities, byte ranges, separate renditions, keys and DRM are unsupported.
 
 ## Provider connections
 

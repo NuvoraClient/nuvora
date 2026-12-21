@@ -408,13 +408,10 @@ https://media.invalid/manifest
     },
   );
   await t.test(
-    "capture and recording playback require current account and playlist permission",
+    "viewers can capture live channels without opt-in and lose access when the playlist is disabled",
     async () => {
-      const path = `users/${user.id}`;
-      const allow = (canRecord: boolean) =>
-        api("PUT", path, 200, owner, { canImport: true, disabled: false, canRecord });
       const data =
-        '#EXTINF:-1 nuvora-record="true" nuvora-connections="1",Live\nhttps://rec.invalid/live/a.m3u8\nhttps://rec.invalid/live/b.m3u8';
+        '#EXTINF:-1 nuvora-connections="1",Live\nhttps://rec.invalid/live/a.m3u8\n#EXTINF:-1 nuvora-record="false",Second\nhttps://rec.invalid/live/b.m3u8';
       const stage = async (text: string) =>
         (await api("POST", "playlist-uploads", 200, client, text)).json().upload;
       const id = (
@@ -423,32 +420,25 @@ https://media.invalid/manifest
       const [a, b] = (await api("GET", `library?playlist=${id}`, 200, client)).json().items;
       const url = `media/${a.id}/capture`;
       const replay = `media/${a.id}/recording-playback`;
-      assert.equal((await api("GET", url, 200, client)).json().allowed, false);
-      await api("POST", url, 403, client);
-      await api("POST", replay, 403, client);
-      await api("PUT", path, 403, client, { canImport: true, canRecord: true, disabled: false });
-      await allow(true);
       assert.equal((await api("GET", url, 200, second)).json().allowed, true);
       await api("POST", url, 404, owner);
-      await api("POST", `media/${b.id}/capture`, 403, client);
+      assert.equal((await api("GET", `media/${b.id}/capture`, 200, client)).json().allowed, true);
       const slot = (await api("POST", url, 201, client)).json();
       assert.equal(slot.recordable, true);
       await api("POST", `media/${b.id}/playback`, 409, second);
       const saved = (await api("POST", replay, 201, second)).json();
       assert.deepEqual(Object.keys(saved), ["playbackId"]);
       await api("PUT", `playback/${slot.playbackId}`, 204, client);
-      await allow(false);
-      await api("PUT", `playback/${saved.playbackId}`, 404, second);
+      await api("PUT", `playback/${saved.playbackId}`, 204, second);
       await api("DELETE", `playback/${saved.playbackId}`, 204, second);
-      await allow(true);
       await api("PUT", `playlists/${id}`, 200, client, {
         revision: 1,
-        upload: await stage(data.replace("true", "false")),
+        name: "Recorder",
+        enabled: false,
       });
       await api("PUT", `playback/${slot.playbackId}`, 404, client);
       await api("DELETE", `playback/${slot.playbackId}`, 204, client);
       await api("DELETE", `playlists/${id}`, 200, client, { revision: 2 });
-      await allow(false);
     },
   );
   await t.test("provider capacity spans sessions and survives a playlist replacement", async () => {
@@ -2073,7 +2063,7 @@ https://media.invalid/manifest
     await api("PUT", policy, 200, owner, { canImport: false, disabled: false });
     await api("GET", "me", 401, second);
     const history = (await api("GET", "audit", 200, owner)).json();
-    assert.equal(history.length, 11);
+    assert.equal(history.length, 7);
     assert.equal(
       history.filter((row: { action: string }) => row.action === "addon_policy").length,
       0,
@@ -2081,7 +2071,7 @@ https://media.invalid/manifest
     assert.equal(
       history.filter((row: { description: string }) => row.description.includes("Recording "))
         .length,
-      4,
+      0,
     );
   });
   const beforeRestart = await auth(credentials);

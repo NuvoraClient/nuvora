@@ -132,6 +132,12 @@ class TvSmoke : Instrumentation() {
         await("paired library ready") { model.screen.value is Screen.Home && !model.standalone }
     }
 
+    private fun leaveRecordingPlayer() {
+        // Back dismisses a visible control panel before leaving fullscreen.
+        key(KeyEvent.KEYCODE_BACK)
+        if (model.screen.value is Screen.Playing) key(KeyEvent.KEYCODE_BACK)
+    }
+
     // Start just the requested feature with a fresh library or a disposable paired account.
     private fun focused(phase: String) {
         val connected = phase.startsWith("connected-")
@@ -173,7 +179,7 @@ class TvSmoke : Instrumentation() {
             }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             frames("saved programme played")
-            key(KeyEvent.KEYCODE_BACK)
+            leaveRecordingPlayer()
             await("back to Home") { model.screen.value is Screen.Home }
             rows.delete(saved)
             ui { model.playlists() }
@@ -890,7 +896,7 @@ class TvSmoke : Instrumentation() {
         val scope = requireNotNull(model.recordingScope())
         val api = if (model.standalone) null else Connect(requireNotNull(SessionStore(targetContext).restore()))
         fun source() = (model.screen.value as? Screen.Playlists)?.rows?.singleOrNull { it.name == "Recorder" }
-        val tags = "#EXTINF:-1 nuvora-record=\"true\" nuvora-connections=\"1\","
+        val tags = "#EXTINF:-1 nuvora-connections=\"1\","
         val file = "${tags}Rolling\n$origin/rolling/$scope.m3u8\n${tags.dropLast(1)} tvg-id=\"finite\",Finite\n$origin/multi/Finite.m3u8"
         ui { model.publishPlaylist(PlaylistTarget("Recorder"), file = { file.byteInputStream() }) }
         await("recordable channels imported") { source()?.entries == 2 }
@@ -929,7 +935,7 @@ class TvSmoke : Instrumentation() {
         await("rewound while paused") { player.currentPosition < position - 1000 && !player.isPlaying }
         ui { player.play() }
         frames("resumed from buffer")
-        key(KeyEvent.KEYCODE_BACK)
+        leaveRecordingPlayer()
         await("left timeshift") { model.screen.value is Screen.Library }
         ui { model.play(items.getValue("Finite")) }
         frames("authorized finite feed")
@@ -946,7 +952,7 @@ class TvSmoke : Instrumentation() {
         ui { model.watch(row) }
         frames("local recording decoded")
         check(ui { engine!!.currentMediaItem?.localConfiguration?.uri?.scheme } == "file")
-        key(KeyEvent.KEYCODE_BACK)
+        leaveRecordingPlayer()
         await("recording closed") { model.screen.value is Screen.Library }
         rows.delete(row)
         check(rows.list(scope).isEmpty())

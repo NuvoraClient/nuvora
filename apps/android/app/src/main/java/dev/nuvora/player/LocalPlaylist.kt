@@ -7,7 +7,7 @@ internal class LocalEntry(
     val url: String, val title: String, val group: String, val provider: String,
     val kind: String, val duration: Int?, val logo: String? = null,
     val archiveDays: Int? = null, val archiveZone: String? = null,
-    val series: String? = null, val ordinal: Int? = null, val connections: Int? = null, val recordable: Boolean = false, val code: String = "n:$group", val show: String? = null, val groupOrder: Int? = null, val config: StreamConfig? = null
+    val series: String? = null, val ordinal: Int? = null, val connections: Int? = null, val code: String = "n:$group", val show: String? = null, val groupOrder: Int? = null, val config: StreamConfig? = null
 )
 
 internal class InvalidPlaylist : Exception()
@@ -89,7 +89,6 @@ private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
     return LocalEntry(url, title.take(512), category.take(256), provider.take(256), if (series != null) "episode" else kind, runtime,
         logoLink(tags["tvg-logo"]), days.takeIf { zone != null }, zone, series, ordinal,
         tags["nuvora-connections"]?.takeIf { it.matches(connectionCount) }?.toInt(),
-        kind == "live" && config?.dash != true && path.endsWith(".m3u8") && tags["nuvora-record"] == "true",
         id?.let { "i:$it" } ?: "n:${category.take(256)}", groupOrder=order, config=config)
 }
 

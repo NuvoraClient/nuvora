@@ -6,7 +6,7 @@ Nuvora is a cross-platform media application in early development. Read the [spe
 
 ## Family profiles and managed services
 
-Upgrade Nuvora Server through migration 41 before connecting the matching Android build. See [Family setup](docs/family.md) for user grants, PINs, server connections, proxy coverage and the searchable Android settings page. Use **Dashboard → Profiles** for support and **Dashboard → Connections** to assign a provider. On Android use **Settings → Profiles** to switch, **Settings → Live TV → Playlists** for imports and **Settings → Sources → Server connections** for managed services.
+Upgrade Nuvora Server through migration 42 before connecting the matching Android build. See [Family setup](docs/family.md) for user grants, PINs, server connections, proxy coverage and the searchable Android settings page. Use **Dashboard → Profiles** for support and **Dashboard → Connections** to assign a provider. On Android use **Settings → Profiles** to switch, **Settings → Live TV → Playlists** for imports and **Settings → Sources → Server connections** for managed services.
 
 For Jellyfin or Emby, enter the server address, username and password. Nuvora saves an encrypted access token and discards the password after sign-in. Plex uses a link code and server picker. Existing tokens are available under **Advanced**. For [managed downloads](docs/providers.md#managed-downloads) choose Real-Debrid, AllDebrid, Premiumize, TorBox or a custom feed.
 
@@ -341,7 +341,7 @@ The live player retries I/O failures after one and three seconds. If playback st
 
 ### Record and rewind live TV on Android
 
-Use an [authorized HLS channel](docs/providers.md#recording-permission). Both recording and timeshift require `nuvora-record="true"` in the imported M3U. Refresh after changing a list. Standalone libraries upgrade to SQLite 17. For connected profiles upgrade Nuvora Server through migration 36. In **Dashboard → Profiles**, select the profile, open **Access** and enable **Record & timeshift** for the relevant user.
+Anyone who can watch a [supported live HLS channel](docs/providers.md#android-recording-formats) can record or use timeshift. This includes Direct playlists and Offline mode. No special playlist tags or separate Dashboard permission are needed. Upgrade connected installations through server migration 42 and use the matching Android build. Existing playlists work without reimporting.
 
 - While watching, select **Playback options → Start timeshift**. The player reopens the channel and builds a temporary buffer. Pause, rewind, seek forward or choose **Go to live edge**. The oldest segments expire as the buffer fills. A paused channel keeps its connection. Changing channels, closing playback or stopping the player discards the buffer.
 - Choose **Playback options → Record now**, select a duration from 15 minutes to 3 hours and confirm. Nuvora closes live playback to free its slot. Capture starts with the latest available segments. Earlier timeshift video stays out of the recording.
@@ -351,7 +351,7 @@ Use an [authorized HLS channel](docs/providers.md#recording-permission). Both re
 
 One recorder serves this device. Overlaps are rejected, including across libraries. Up to 64 bookings and saved entries fit on the device. A guide recording can run up to 24 hours. Capture stops at the limit or when less than 64 MiB would remain free. Nuvora keeps existing recordings until you delete them.
 
-Keep the device powered and online. Android can delay or interrupt jobs. A changed guide entry, expired login, revoked permission or exhausted connection limit can prevent recording. Playback and recording use separate slots. Sign-out cancels connected bookings. Saved video stays in private app storage. Playback requires the original enabled, authorized channel and, for connected video, access to the same account and server. See [storage and privacy](SECURITY.md#recordings).
+Keep the device powered and online. Android can delay or interrupt jobs. A changed guide entry, expired login, unavailable channel or exhausted connection limit can prevent recording. Playback and recording use separate slots. Sign-out cancels connected bookings. Saved video stays in private app storage. Playback requires the original enabled channel and, for connected video, access to the same profile and server. See [storage and privacy](SECURITY.md#recordings).
 
 ### Switch live channels on Android
 

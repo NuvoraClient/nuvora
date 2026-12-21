@@ -1,6 +1,6 @@
 # Family setup
 
-Use server schema 41 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
+Use server schema 42 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
 
 ## Dashboard navigation
 
@@ -10,7 +10,7 @@ Use **Users** for sign-ins, devices and password resets. Use **Profiles** for sh
 
 1. Create a login in **Dashboard → Users → Add user**. Choose existing profiles for Watch access, optionally create a profile with settings and source permissions, or leave all boxes unchecked to create a login without access. A user with no access can retry the picker after you grant access.
 2. Open **Dashboard → Profiles**. Select **Add profile** or open an existing profile and use **Details** to edit its name, avatar and optional four to six digit PIN. A new standalone profile starts without any grants.
-3. Open **Access**. For each member, select **Watch**, then optionally **Change settings**, **Manage sources** for playlist imports and **Record & timeshift** for eligible channels. Migration 36 preserves recording access for existing grants. New grants have recording off by default. Apply the row. Watch grants entry and use of shared lists, history, favorites and progress. Removing Watch removes the grant. Changing a grant closes that member’s active sessions in the profile. A PIN change locks the profile for everyone.
+3. Open **Access**. For each member, select **Watch**, then optionally **Change settings** and **Manage sources** for playlist imports. Apply the row. Watch grants entry and use of shared lists, history, favorites and progress. Removing Watch removes the grant. Changing a grant closes that member’s active sessions in the profile. A PIN change locks the profile for everyone.
 4. Sign in or pair Android. A single unlocked profile opens automatically. Choose among multiple profiles and enter the PIN when prompted. Switch from **Settings → Profiles**. In Offline mode this opens the local picker where you can add another profile. Edit the active local profile to change or remove its PIN.
 
 ### Remove a user or profile
@@ -98,4 +98,4 @@ Use Home rows for server libraries, indexed shares and compatible Direct addon c
 
 An unlocked session can keep its cached Home and current guide during an outage. Pending profile edits sync when the server returns. Direct playlist and download activity retries on the next contact with the same connection revision. Reopening checks server access. New playback always requires a reservation. The player stops at most 45 seconds after the last successful renewal. Removing access invalidates reservations on the server. A device outside server contact learns of it on renewal or at expiry. A provider URL already disclosed to the device can remain valid outside Nuvora.
 
-Keep recordings and schedules on the device and profile that created them. Use server-indexed channels that allow capture and grant Record & timeshift. Direct catalogs have no recording option. Direct activity uses an opaque item reference and the original service identity. Restoring the encrypted connection or reassigning it preserves that identity. Recreating it from scratch creates a new identity.
+Keep recordings and schedules on the device and profile that created them. Anyone with Watch access can record supported live HLS channels, including Direct playlists. A Direct booking uses the device catalog for the original connection revision. Editing the connection can require a new booking. Direct activity uses an opaque item reference and the original service identity. Restoring the encrypted connection or reassigning it preserves that identity. Recreating it from scratch creates a new identity.

@@ -19,11 +19,10 @@ import { session } from "./sessions.ts";
 
 const params = contract.schema(contract.id);
 const itemId = (req: FastifyRequest) => contract.id.parse(req.params).id;
-// A shared URL must allow capture in every enabled membership. Reuse this
-// predicate at review, reservation and renewal so publication can revoke access.
-const captureAllowed = `m.visible AND m.kind='live' AND EXISTS (SELECT 1 FROM profile_access x WHERE x.account=a.id AND x.profile=m.owner AND x.can_record)
-  AND (SELECT bool_and(i.recordable AND i.kind='live') FROM playlist_items i
-       JOIN playlists l ON l.id=i.playlist WHERE l.enabled AND i.media=m.id)`;
+// Capture uses the same visible live membership as tuning.
+const liveChannel = `m.visible AND m.kind='live' AND EXISTS (
+  SELECT 1 FROM active_items i JOIN playlists l ON l.id=i.playlist
+  WHERE l.owner=m.owner AND l.enabled AND i.media=m.id AND i.kind='live')`;
 const deadline = "statement_timestamp() + interval '45 seconds'";
 
 type DeviceRow = {
@@ -168,7 +167,7 @@ export function registerPlayback(
     const user = await current(req);
     const [row] = await db.query(
       `SELECT 1 FROM media m JOIN accounts a ON a.id=$3
-       WHERE m.id=$1 AND m.owner=$2 AND NOT a.disabled AND ${captureAllowed}`,
+       WHERE m.id=$1 AND m.owner=$2 AND NOT a.disabled AND ${liveChannel}`,
       [itemId(req), user.id, user.userId],
     );
     return { allowed: Boolean(row) };
@@ -297,7 +296,7 @@ export function registerPlayback(
         allowed: boolean;
         handle: string | null;
       }>(
-        `SELECT m.address,m.seconds,m.revision,m.completed,(${captureAllowed}) AS allowed,
+        `SELECT m.address,m.seconds,m.revision,m.completed,(${liveChannel}) AS allowed,
          (SELECT l.handle FROM active_items i JOIN playlists l ON l.id=i.playlist
           WHERE i.media=m.id AND l.owner=m.owner AND l.enabled AND i.kind='live'
           ORDER BY l.quick DESC,l.id LIMIT 1) AS handle,
@@ -327,6 +326,7 @@ export function registerPlayback(
         ? JSON.parse(raw)
         : { url: raw };
       const portal = portalReference.test(address);
+      const input = purpose === "capture" ? (formats?.m3u8 ?? address) : address;
       const provider = digest(
         JSON.stringify([user.id, portal ? "portal" : new URL(address).origin]),
       );
@@ -424,7 +424,7 @@ export function registerPlayback(
           }
           return {
             playbackId: lease.id,
-            url: wrap(address),
+            url: wrap(input),
             seconds: media.seconds,
             revision: media.revision,
             watched: media.completed,
@@ -463,7 +463,7 @@ export function registerPlayback(
         }
       }
       if (zone) return { playbackId: lease.id, liveUrl: address, zone };
-      let source: { url: string } | { portal: string; handle: string } = { url: address };
+      let source: { url: string } | { portal: string; handle: string } = { url: input };
       if (portalReference.test(address)) {
         const [membership] = await q<{ handle: string }>(
           `SELECT p.handle FROM playlists p JOIN active_items i ON i.playlist=p.id
@@ -509,7 +509,7 @@ export function registerPlayback(
           seconds,
           revision,
           watched,
-          ...(provider.kind === "stalker" ? { connections: 1 } : {}),
+          ...(provider.kind === "stalker" ? { connections: 1, recordable: true } : {}),
         });
       } catch (error) {
         await db.query("DELETE FROM playbacks WHERE id=$1", [playbackId]);
@@ -572,7 +572,7 @@ export function registerPlayback(
        WHERE p.id=$1 AND p.device=s.id AND s.digest=$2 AND p.expires>statement_timestamp()
        AND s.expires>statement_timestamp() AND s.access_expires>statement_timestamp()
        AND (NOT p.capture OR EXISTS (SELECT 1 FROM media m JOIN accounts a ON a.id=s.account
-            WHERE m.id=p.media AND m.owner=s.profile AND ${captureAllowed})) RETURNING p.id`,
+            WHERE m.id=p.media AND m.owner=s.profile AND ${liveChannel})) RETURNING p.id`,
       [itemId(req), session(req)],
     );
     if (!updated.length)

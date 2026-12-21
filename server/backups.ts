@@ -352,9 +352,9 @@ export function registerBackups(
             throw new Failure(400, "Review the login mapping");
           recipients.add(account);
           await q(
-            `INSERT INTO profile_access(account,profile,settings,sources,can_record) VALUES($1,$2,$3,$4,$5)
-          ON CONFLICT(account,profile) DO UPDATE SET settings=excluded.settings,sources=excluded.sources,can_record=excluded.can_record`,
-            [account, id, grant.settings, grant.sources, grant.record],
+            `INSERT INTO profile_access(account,profile,settings,sources) VALUES($1,$2,$3,$4)
+          ON CONFLICT(account,profile) DO UPDATE SET settings=excluded.settings,sources=excluded.sources`,
+            [account, id, grant.settings, grant.sources],
           );
           await release(q, id, account);
           await audit(q, owner.id, "profile_access", id, account);

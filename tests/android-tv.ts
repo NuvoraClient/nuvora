@@ -156,9 +156,8 @@ async function test(port: number, issueCode: () => Promise<string>) {
         recovering = false;
         stallSegment = true;
         if (phase.startsWith("connected-")) {
-          await db.query("UPDATE accounts SET playback_limit=$1, can_record=$2 WHERE NOT admin", [
+          await db.query("UPDATE accounts SET playback_limit=$1 WHERE NOT admin", [
             phase === "connected-advanced" ? 2 : 1,
-            phase.startsWith("connected-recording"),
           ]);
         }
         denied = 0;

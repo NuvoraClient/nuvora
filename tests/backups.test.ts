@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
-import { decodeArchive } from "../server/archive.ts";
+import { archiveKey, decodeArchive, encodeArchive } from "../server/archive.ts";
 import { token, vault } from "../server/security.ts";
 
 test("owner backups exclude secrets by default, restore encrypted sources and roll back failed imports", async (t) => {
@@ -180,7 +180,19 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
       )
     ).file,
   };
+  // Simulate an archive from before migration 42. A retired grant or playlist
+  // flag should never be offered for restore or prevent existing data loading.
+  const legacy = await decodeArchive(details.file, config.password);
+  const viewer = legacy.accounts.find((a) => a.username === "guest");
+  const grant = viewer?.grants?.[0];
+  const membership = viewer?.tables.playlist_items?.[0];
+  assert.ok(grant && membership);
+  assert.ok(!("record" in grant) && !("recordable" in membership));
+  grant.record = false;
+  membership.recordable = false;
+  details.file = encodeArchive(JSON.stringify(legacy), await archiveKey(config.password));
   const preview = await api(owner, "backups/preview", details);
+  assert.ok(!JSON.stringify(preview).includes('"record":'));
   assert.equal(preview.accounts[1].media, 1);
   const restore = { ...details, sections: config.sections, replace: true, review: preview.review };
   await api(owner, "backups/restore", { ...restore, review: token() }, 409);

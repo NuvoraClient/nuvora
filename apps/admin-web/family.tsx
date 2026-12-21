@@ -345,9 +345,8 @@ export function Family({ services }: { services: boolean }) {
                   <>
                     <h3>Who has access?</h3>
                     <p>
-                      Watch grants entry. Manage sources includes playlist imports. Recording also
-                      requires permission from the playlist. Applying changes signs that user out of
-                      this profile.
+                      Watch grants entry. Manage sources includes playlist imports. Applying changes
+                      signs that user out of this profile.
                     </p>
                     {users.map((user) => (
                       <Grant
@@ -394,19 +393,18 @@ function Grant({
 }: {
   profile: Profile;
   user: Account;
-  save: (data: { watch: boolean; settings: boolean; sources: boolean; record: boolean }) => void;
+  save: (data: { watch: boolean; settings: boolean; sources: boolean }) => void;
 }) {
   const grant = profile.access.find((a) => a.account === user.id);
   const [watch, setWatch] = useState(!!grant);
   const [settings, setSettings] = useState(!!grant?.settings);
-  const [record, setRecord] = useState(!!grant?.record);
   const [sources, setSources] = useState(!!grant?.sources);
   return (
     <form
       className="grant"
       onSubmit={(e) => {
         e.preventDefault();
-        save({ watch, settings, sources, record });
+        save({ watch, settings, sources });
       }}
     >
       <strong>{user.username}</strong>
@@ -420,7 +418,6 @@ function Grant({
             if (!e.target.checked) {
               setSettings(false);
               setSources(false);
-              setRecord(false);
             }
           }}
         />
@@ -446,22 +443,10 @@ function Grant({
         />
         Manage sources
       </label>
-      <label>
-        <input
-          type="checkbox"
-          checked={record}
-          disabled={!watch}
-          onChange={(e) => setRecord(e.target.checked)}
-        />
-        Record &amp; timeshift
-      </label>
       <button
         type="submit"
         disabled={
-          watch === !!grant &&
-          settings === !!grant?.settings &&
-          sources === !!grant?.sources &&
-          record === !!grant?.record
+          watch === !!grant && settings === !!grant?.settings && sources === !!grant?.sources
         }
       >
         Apply

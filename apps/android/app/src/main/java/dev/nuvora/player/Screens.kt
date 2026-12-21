@@ -789,9 +789,9 @@ internal class Screens(
                         .setNegativeButton(android.R.string.cancel, null).present()
                 },
                 reminder = reminderAction(state, item, time),
-                record = if (model.standalone || state.member.canRecord) ({
+                record = {
                     record(design, item, item.programmeAt(time), state.position.playlist)
-                }) else null)
+                })
             AlertDialog.Builder(context).setView(content).present()
         }
 

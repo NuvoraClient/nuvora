@@ -123,7 +123,7 @@ npm run test:tv -- guide-refresh connected
 
 Append `standalone` or `connected` to limit a run. The older `NUVORA_TV_SUITE=standalone` and `NUVORA_TV_SUITE=connected` settings still select that mode and run its regression checks if no feature is specified. Unset the variable to restore the default help screen. Each run uses a fresh test application.
 
-Run `npm run test:tv -- recording` on an authorized idle Android 10 or later TV. Use the temporary APK. In both libraries, a five-segment rolling HLS feed grows while paused. Rewind and resume must work with a single slot. The connected fixture rejects a second stream. Record a separate finite feed, play the local copy, then book a future XMLTV programme. The next process must restore the booking, complete it, open it through Recordings and decode the video. Check cleanup of the job, files, sessions and reservations.
+Run `npm run test:tv -- recording` on an authorized idle Android 10 or later TV. Use the temporary APK and untagged playlists. In both libraries, a five-segment rolling HLS feed grows while paused. Rewind and resume must work with a single slot. The connected fixture rejects a second stream. Record a separate finite feed, play the local copy, then book a future XMLTV programme. The next process must restore the booking, complete it, open it through Recordings and decode the video. Check cleanup of the job, files, sessions and reservations.
 
 On phones and tablets, repeat with touch, including a manual date and time. On each device check an actual reboot, low free space, a provider outage, sleep and a long programme across multiple Android jobs. Verify timing and audio separately with authorized material. The automated test uses short synthetic H.264 video.
 

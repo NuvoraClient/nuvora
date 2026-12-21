@@ -221,13 +221,6 @@ export async function* parsePlaylist(
       ...artwork,
       ...(kind === "live" ? { ...archive(url, info?.attributes) } : {}),
       ...(/^[1-9]\d{0,5}$/.test(connections) ? { connections: Number(connections) } : {}),
-      ...(kind === "live" &&
-      url.protocol === "https:" &&
-      !dash &&
-      url.pathname.endsWith(".m3u8") &&
-      info?.attributes.get("nuvora-record") === "true"
-        ? { recordable: true }
-        : {}),
       ...order,
       ...(dash || formats.mpd || formats.m3u8 || formats.ts ? { formats } : {}),
       url: url.href,

@@ -935,7 +935,7 @@ class LocalLibraryTest {
     }
 
     @Test fun failedTimeshiftReleasesTheOnlySlotAndAllowsOrdinaryPlayback() {
-        val station = "#EXTINF:-1 nuvora-record=\"true\" nuvora-connections=\"1\",Station\nhttps://media.invalid/live/test.m3u8"
+        val station = "#EXTINF:-1 nuvora-connections=\"1\",Station\nhttps://media.invalid/live/test.m3u8"
         val item = library().use {
             it.importPlaylist(station.byteInputStream(), {}, {})
             it.library(Filter()).items.single()

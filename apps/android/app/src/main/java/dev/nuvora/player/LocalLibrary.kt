@@ -65,7 +65,6 @@ internal class LocalLibrary(
         createArchives(db)
         createSeries(db)
         addConnections(db)
-        addRecording(db)
         db.createLineup()
         db.createGroupOrder()
         db.createFeedSnapshots()
@@ -87,7 +86,6 @@ internal class LocalLibrary(
         if (oldVersion < 14) createArchives(db)
         if (oldVersion < 15) createSeries(db)
         if (oldVersion < 16) addConnections(db)
-        if (oldVersion < 17) addRecording(db)
         if (oldVersion < 18) db.createLineup()
         if (oldVersion < 19) db.createGroupOrder()
         if (oldVersion < 20) {
@@ -96,20 +94,19 @@ internal class LocalLibrary(
         }
     }
 
-    private fun addRecording(db: SQLiteDatabase) {
-        db.execSQL("ALTER TABLE playlist_items ADD COLUMN recordable INTEGER NOT NULL DEFAULT 0")
-    }
-
     override fun canCapture(id: Int) = readableDatabase.rawQuery("""
-        SELECT min(i.recordable AND i.kind='live') FROM playlist_items i
+        SELECT 1 FROM active_items i
         JOIN playlists p ON p.id=i.playlist JOIN media m ON m.id=i.media
-        WHERE i.media=? AND p.enabled=1 AND m.visible=1 AND m.kind='live'
+        WHERE i.media=? AND p.enabled=1 AND m.visible=1 AND m.kind='live' AND i.kind='live' LIMIT 1
     """, arrayOf(id.toString())).use { it.moveToFirst() && it.getInt(0) == 1 }
 
     override fun capture(id: Int, recording: String?): Stream {
         if (!canCapture(id)) throw ServerError(403)
         if (recording != null) return Stream(recording, Position(0.0, 0))
-        return stream(id).also { if (!it.recordable) throw ServerError(403) }
+        val stream = stream(id)
+        val hls = stream.formats.choices[Delivery.HLS]
+        if (hls == null && stream.formats.primary != null) failCapture(RecordingStatus.UNSUPPORTED)
+        return Stream(hls ?: stream.url, stream.position, connections = stream.connections, recordable = true)
     }
 
 
@@ -312,7 +309,7 @@ internal class LocalLibrary(
         fun SQLiteDatabase.startBatch() = execSQL("""CREATE TEMP TABLE entries(
             id INTEGER, fingerprint TEXT, address BLOB, title TEXT, kind TEXT, category TEXT,
             provider TEXT, duration INTEGER, logo BLOB, days INTEGER, zone TEXT, series TEXT,
-            ordinal INTEGER, connections INTEGER, recordable INTEGER, code TEXT)""")
+            ordinal INTEGER, connections INTEGER, code TEXT)""")
         if (target != null) db.startBatch()
         var committed = 0
         fun flush() {
@@ -322,7 +319,7 @@ internal class LocalLibrary(
                 val previous = compileStatement("SELECT last_id FROM media_sequence").use { it.simpleQueryForLong() }
                 var lastId = previous
                 if (target == null) startBatch()
-                val entries = BatchInsert(this, "INSERT INTO entries", "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+                val entries = BatchInsert(this, "INSERT INTO entries", "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
                 val updates = mutableListOf<Pair<Long, LocalEntry>>()
                 val addShow=BatchInsert(this,"INSERT OR REPLACE INTO playlist_shows","(?,?,?,?,?,?)")
                 val addresses = batch.map { (it.config?.encode(it.url) ?: it.url).toByteArray() }
@@ -365,7 +362,7 @@ internal class LocalLibrary(
                     entries.write(id, if (address != null) hash else null, address, item.title, item.kind,
                         item.group, item.provider, item.duration, logo, item.archiveDays, item.archiveZone,
                         item.series?.let { Base64.encodeToString(digest.digest(it.toByteArray()), Base64.NO_WRAP) },
-                        item.ordinal, item.connections, if (item.recordable) 1 else 0, item.code)
+                        item.ordinal, item.connections, item.code)
                 }
                 entries.flush()
                 if (lastId != previous) execSQL("""INSERT INTO media(id,fingerprint,address,title,category,provider,kind,duration)
@@ -377,8 +374,10 @@ internal class LocalLibrary(
                     execSQL("UPDATE media SET visible=1,title=?,category=?,provider=?,kind=?,duration=? WHERE id=?",
                         arrayOf<Any?>(item.title,item.group,item.provider,item.kind,item.duration,id))
                 }
+                // Explicit columns also work with older databases that have a retired recording flag.
                 execSQL("""INSERT OR REPLACE INTO playlist_items
-                    SELECT ?,id,title,kind,category,provider,duration,logo,days,zone,series,ordinal,connections,recordable,1
+                    (playlist,media,title,kind,category,provider,duration,logo,archive_days,archive_zone,series,ordinal,connections,usable)
+                    SELECT ?,id,title,kind,category,provider,duration,logo,days,zone,series,ordinal,connections,1
                     FROM entries ORDER BY rowid""", arrayOf(playlist))
                 execSQL(if (target == null) "DROP TABLE entries" else "DELETE FROM entries")
                 addShow.flush()

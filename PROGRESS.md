@@ -874,6 +874,14 @@ Final checks passed on Node 24.22.1. The repository suite passed 94 checks and s
 
 The SHIELD was playing media, so the isolated TV suite was deferred and the regular APK was left untouched. Physical phone, tablet and TV behavior, large real provider catalogs and provider-specific progress remain unverified. Direct recording is unavailable. Use eligible server-indexed channels for connected recording. No parental controls or production deployment in this milestone.
 
+## Viewer-controlled recording and timeshift
+
+Migration 42 removes recording permissions from accounts, profile grants and playlist items. The Dashboard, API and backup previews no longer offer recording grants. Android ignores legacy playlist flags and supports capture and saved video on Direct playlists. A Direct booking checks the original device catalog, channel fingerprint, active profile and connection revision. Access to the channel and normal playback limits still apply. The recorder supports clear single-rendition HLS with MPEG-TS segments.
+
+Verified the upgrade, watch-only capture, ignored legacy permissions in encrypted backups, lost channel access and provider limits. The repository suite passed 94 checks with the optional SMB fixture skipped. PostgreSQL 18.7 passed 57 server checks. Chrome passed the Dashboard workflow. Android passed 329 JVM tests with 17 skipped and all seven HTTPS fixture cases, including Direct capture, playback and disabled-source rejection. The debug APK signature verified. Lint reported five warnings and zero errors.
+
+All four isolated SHIELD recording phases passed with synthetic untagged channels. Offline and connected playback covered timeshift, instant recording, guide booking, process restart and saved-file decoding. The test now dismisses visible controls before exiting the player. The temporary app was removed and the regular APK was unchanged. Direct recording on physical hardware, real providers, phones, tablets and long-running Android jobs remain unverified.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Verify the family integration on physical devices and authorized services before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.

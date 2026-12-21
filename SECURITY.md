@@ -72,9 +72,9 @@ Use trusted XMLTV files and direct HTTPS links. Android does not persist the gui
 
 ## Recordings
 
-Only mark channels for which the provider authorizes both local recording and timeshift. A server administrator must also grant recording access to members. The grant applies to the Nuvora capture and recording playback APIs. Ordinary direct playback still reveals a stream address to the authorized device. Nuvora cannot prevent copying through other software.
+Recording is a viewer choice. Anyone who can watch a supported live channel can capture it on their device. Treat Watch access and sharing of Direct credentials accordingly. The connected app applies normal profile, source and stream limits.
 
-The Android app checks the same account, media ID and current source authorization for saved playback. Sign-out hides connected recordings and stops pending work. It leaves the recording files in app-private, backup-excluded storage. Delete them before removing a channel or relinquishing a device. Clearing app data removes all local libraries, recordings and credentials.
+The Android app checks the same profile, media ID and current channel access for saved playback. Sign-out hides connected recordings and stops pending work. It leaves the recording files in app-private, backup-excluded storage. Delete them before removing a channel or relinquishing a device. Clearing app data removes all local libraries, recordings and credentials.
 
 The saved segments themselves are unencrypted. They rely on Android app isolation and device protection. Root access or a compromised device can expose them, along with programme titles and timing information. The local manifests and job metadata omit provider addresses, keys and credentials. Only the device fetches the channel and its same-origin segments.
 

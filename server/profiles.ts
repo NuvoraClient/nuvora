@@ -36,7 +36,7 @@ export async function inheritConnections(q: Query, profile: number) {
 export async function provision(
   q: Query,
   user: Account,
-  options: { name?: string; settings?: boolean; sources?: boolean; record?: boolean } = {},
+  options: { name?: string; settings?: boolean; sources?: boolean } = {},
   pinHash: string | null = null,
 ) {
   await lockAssignments(q);
@@ -45,10 +45,11 @@ export async function provision(
     [user.id, options.name ?? user.username, !options.name, pinHash],
   );
   if (!created) throw new Failure(409, "Choose a different profile name");
-  await q(
-    "INSERT INTO profile_access(account,profile,settings,sources,can_record) VALUES($1,$1,$2,$3,$4)",
-    [user.id, options.settings ?? true, options.sources ?? true, options.record ?? user.canRecord],
-  );
+  await q("INSERT INTO profile_access(account,profile,settings,sources) VALUES($1,$1,$2,$3)", [
+    user.id,
+    options.settings ?? true,
+    options.sources ?? true,
+  ]);
   await inheritConnections(q, user.id);
 }
 export async function profileInfo(db: Database, user: Account, access: string) {
@@ -57,7 +58,6 @@ export async function profileInfo(db: Database, user: Account, access: string) {
     profileName?: string;
     canEdit: boolean;
     canImport: boolean;
-    canRecord: boolean;
     profileCount: number;
     groupId: number | null;
     preferredTheme: Account["theme"] | null;
@@ -65,7 +65,7 @@ export async function profileInfo(db: Database, user: Account, access: string) {
     groupTheme: Account["theme"] | null;
   }>(
     `SELECT p.id AS "profileId",p.name AS "profileName",coalesce(x.settings,false) AS "canEdit",
- coalesce(x.can_record,false) AS "canRecord",coalesce(x.sources,false) AS "canImport",p.appearance_group AS "groupId",p.preferred_theme AS "preferredTheme",
+ coalesce(x.sources,false) AS "canImport",p.appearance_group AS "groupId",p.preferred_theme AS "preferredTheme",
  coalesce(v.enforced->>'theme',l.data#>>'{}',p.locked_theme,g.enforced->>'theme') AS "lockedTheme",coalesce(g.preferences->>'theme',g.theme,v.preferences->>'theme') AS "groupTheme" ,
  (SELECT count(*)::int FROM profile_access WHERE account=s.account) AS "profileCount"
  FROM sessions s CROSS JOIN server_settings v LEFT JOIN profile_access x ON x.account=s.account AND x.profile=s.profile
@@ -164,7 +164,7 @@ export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth)
   app.get("/api/admin/profiles", async (req) => {
     await auth(req, true);
     return db.query(`SELECT p.id,p.name,p.avatar,p.revision,p.appearance_group AS "group",p.pin IS NOT NULL AS protected,
- coalesce((SELECT json_agg(json_build_object('account',x.account,'settings',x.settings,'sources',x.sources,'record',x.can_record) ORDER BY account) FROM profile_access x WHERE profile=p.id),'[]') AS access FROM profiles p ORDER BY id`);
+ coalesce((SELECT json_agg(json_build_object('account',x.account,'settings',x.settings,'sources',x.sources) ORDER BY account) FROM profile_access x WHERE profile=p.id),'[]') AS access FROM profiles p ORDER BY id`);
   });
   app.post("/api/admin/profiles", async (req) => {
     const actor = await auth(req, true),
@@ -241,7 +241,6 @@ export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth)
         watch: z.boolean(),
         settings: z.boolean(),
         sources: z.boolean(),
-        record: z.boolean().optional(),
         revision: number,
       }),
       req.body,
@@ -253,13 +252,13 @@ export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth)
       );
       if (!row) throw new Failure(409, "Reload profiles and users");
       await q(
-        "UPDATE accounts SET can_import=$1,can_record=coalesce($3,can_record) WHERE id=$2 AND EXISTS(SELECT 1 FROM profiles WHERE id=$4 AND created_for=$2)",
-        [v.watch && v.sources, v.account, v.watch ? (v.record ?? null) : false, id],
+        "UPDATE accounts SET can_import=$1 WHERE id=$2 AND EXISTS(SELECT 1 FROM profiles WHERE id=$3 AND created_for=$2)",
+        [v.watch && v.sources, v.account, id],
       );
       if (v.watch)
         await q(
-          "INSERT INTO profile_access(account,profile,settings,sources,can_record) VALUES($1,$2,$3,$4,coalesce($5,false)) ON CONFLICT(account,profile) DO UPDATE SET settings=$3,sources=$4,can_record=coalesce($5,profile_access.can_record)",
-          [v.account, id, v.settings, v.sources, v.record ?? null],
+          "INSERT INTO profile_access(account,profile,settings,sources) VALUES($1,$2,$3,$4) ON CONFLICT(account,profile) DO UPDATE SET settings=$3,sources=$4",
+          [v.account, id, v.settings, v.sources],
         );
       else await q("DELETE FROM profile_access WHERE account=$1 AND profile=$2", [v.account, id]);
       await release(q, id, v.account);

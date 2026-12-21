@@ -50,15 +50,14 @@ test("profiles separate authentication, shared libraries, permissions and admini
   }
   const alice = users[0]!,
     bob = users[1]!;
-  assert.equal((await call(alice.cookie, "me")).canRecord, false);
-  assert.equal((await call(admin, "me")).canRecord, true);
+  assert.ok(!("canRecord" in (await call(alice.cookie, "me"))));
   const profile = await call(admin, "admin/profiles", { name: "Kids", pin: "5681" });
   const id = profile.id;
   const grant = (account: number, revision: number, settings: boolean, watch = true) =>
     call(
       admin,
       "admin/profiles/" + id + "/access",
-      { revision, account, settings, sources: settings, watch, record: account === alice.id },
+      { revision, account, settings, sources: settings, watch },
       200,
       "PUT",
     );
@@ -72,21 +71,19 @@ test("profiles separate authentication, shared libraries, permissions and admini
   await unlock(alice.cookie, "5681");
   await unlock(bob.cookie, "5681");
   assert.equal((await call(alice.cookie, "me")).profileId, id);
-  assert.equal((await call(alice.cookie, "me")).canRecord, true);
-  assert.equal((await call(bob.cookie, "me")).canRecord, false);
   await call(alice.cookie, "users/" + alice.id, { disabled: false }, 403, "PUT");
   await call(admin, "users/" + alice.id, { disabled: false }, 200, "PUT");
-  const data = '#EXTINF:-1 nuvora-record="true",News\nhttps://rec.invalid/live/a.m3u8';
+  const data = "#EXTINF:-1,News\nhttps://rec.invalid/live/a.m3u8";
   const upload = (await call(alice.cookie, "playlist-uploads", data)).upload;
   const list = (await call(alice.cookie, "playlists", { name: "Recorder", upload })).id;
   const channel = (await call(alice.cookie, "library?playlist=" + list)).items[0];
   const capture = "media/" + channel.id + "/capture";
   assert.equal((await call(alice.cookie, capture)).allowed, true);
-  assert.equal((await call(bob.cookie, capture)).allowed, false);
-  await call(bob.cookie, capture, {}, 403);
+  assert.equal((await call(bob.cookie, capture)).allowed, true);
+  const started = await call(bob.cookie, capture, {}, 201);
+  await call(bob.cookie, "playback/" + started.playbackId, undefined, 204, "DELETE");
   await call(alice.cookie, "playlists/" + list, { revision: 1 }, 200, "DELETE");
   await call(alice.cookie, "profiles/" + alice.id + "/unlock", {});
-  assert.equal((await call(alice.cookie, "me")).canRecord, false);
   await unlock(alice.cookie, "5681");
   await call(bob.cookie, "playlist", "https://example.test/1.ts", 403);
   await call(alice.cookie, "playlist", "#EXTINF:120,My film\nhttps://example.test/movie/a.mp4");
@@ -798,7 +795,7 @@ test("relay validates private networks and rewrites child manifests", () => {
   assert.ok(mpd.includes("/chunk/$Number$"));
 });
 
-test("migration 36 keeps recording rights on existing grants without enabling new grants", async (t) => {
+test("migration removes all recording flags while keeping existing profile grants", async (t) => {
   const db = new PGlite();
   t.after(() => db.close());
   await db.exec(migrations.slice(0, 35).join("\n"));
@@ -812,11 +809,10 @@ test("migration 36 keeps recording rights on existing grants without enabling ne
   await db.exec(
     "INSERT INTO profile_access(account,profile,settings,sources) VALUES(2,2,true,true)",
   );
-  const rows = await db.query<{ can_record: boolean }>(
-    "SELECT can_record FROM profile_access ORDER BY profile,account",
+  await db.exec(migrations.slice(36).join("\n"));
+  const rows = await db.query(
+    "SELECT column_name FROM information_schema.columns WHERE column_name IN ('can_record','recordable')",
   );
-  assert.deepEqual(
-    rows.rows.map((row) => row.can_record),
-    [true, true, false, false],
-  );
+  assert.deepEqual(rows.rows, []);
+  assert.equal((await db.query("SELECT * FROM profile_access")).rows.length, 4);
 });

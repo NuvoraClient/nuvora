@@ -50,9 +50,21 @@ internal class DirectLibrary(
         layout.saveChannels(true)
     }
     override val origin get()=remote.origin
-    override fun me()=member.copy(canImport=false,canRecord=false)
-    override fun canCapture(id:Int)=false
-    override fun capture(id:Int,recording:String?):Stream=throw ServerError(403)
+    override fun me()=member.copy(canImport=false)
+
+    override fun capture(id: Int, recording: String?): Stream {
+        val stream = local.capture(id, recording)
+        if (recording == null) return authorized(stream)
+        return Stream(recording, stream.position, remote.reserveDirect(service))
+    }
+
+    fun recordingSource(id: Int): DirectRecording {
+        val fingerprint = local.readableDatabase.rawQuery(
+            "SELECT fingerprint FROM media WHERE id=? AND visible=1 AND kind='live'",
+            arrayOf(id.toString())
+        ).use { if (it.moveToFirst()) it.getString(0) else throw ServerError(404) }
+        return DirectRecording(service.first, service.second, fingerprint)
+    }
     private fun authorized(stream:Stream):Stream{
         val before=SystemClock.elapsedRealtime()
         val slot=remote.reserveDirect(service)
@@ -61,7 +73,8 @@ internal class DirectLibrary(
                 val file=JSONObject(String(Base64.decode(stream.url.substringAfterLast('/').removeSuffix(".mp4"),Base64.URL_SAFE)))
                 runBlocking { cloud.resolve(CloudItem(file.getString("id"),file.getString("name"),parent=file.getString("parent"))) }
             }else stream.url
-            return Stream(playbackUrl(url),stream.position,slot,stream.episodes,stream.connections).also {
+            return Stream(playbackUrl(url),stream.position,slot,stream.episodes,stream.connections,
+                recordable=stream.recordable).also {
                 it.authorizedUntil=before+45000L
                 if(cloud==null)it.formats=stream.formats
                 else it.renew(remote)
@@ -147,6 +160,11 @@ internal class DirectLibrary(
     }
 }
 
+internal fun directScope(api: Connect, member: Member, request: JSONObject): String {
+    val name = libraryScope(api.origin, member) + "/" + request.getString("identity") + "/" + request.getInt("revision")
+    return "direct-" + UUID.nameUUIDFromBytes(name.toByteArray())
+}
+
 internal class DirectCatalog(private val context:Context,private val key:()->SecretKey,private val transport:DebridTransport){
     private val databases=mutableMapOf<String,LocalLibrary>()
     private val lock=Mutex()
@@ -162,7 +180,7 @@ internal class DirectCatalog(private val context:Context,private val key:()->Sec
         require(kind in directCatalogKinds)
         val name=row.getString("label")
         val parts=request.getInt("parts")
-        val scope="direct-"+UUID.nameUUIDFromBytes((libraryScope(api.origin,member)+"/"+request.getString("identity")+"/"+revision).toByteArray())
+        val scope=directScope(api,member,request)
         val db=library(scope)
         val url=request.getString("url")
         val xc=if(kind=="xtream")Xtream(url,request.getString("username"),request.getString("password")) else null

@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Added Direct device catalogs with profile activity, selective Xtream imports and lazy episode loading. Updated Dashboard source choices, recovery and playback renewal handling. Upgrade the server through migration 41 before installing the matching Android build.
+- Removed recording permissions and playlist opt-in tags. Anyone with Watch access can record or use timeshift on supported channels. Added Android Direct recording and scheduling. Upgrade connected installations through migration 42.
+
+- Added Direct device catalogs with profile activity, selective Xtream imports and lazy episode loading. Updated Dashboard source choices, recovery and playback renewal handling.
 
 - Added signed SMB 2/3 folder indexing and seeking through Full proxy.
 

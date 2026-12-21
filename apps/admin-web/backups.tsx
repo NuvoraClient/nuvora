@@ -34,7 +34,7 @@ type Preview = {
     target?: string;
     exists: boolean;
     protected: boolean;
-    grants: { login: string; settings: boolean; sources: boolean; record: boolean }[];
+    grants: { login: string; settings: boolean; sources: boolean }[];
     records: number;
     media: number;
   }[];
@@ -503,7 +503,6 @@ function BackupEditor({
                         <label key={g.login}>
                           {g.login} · Watch{g.settings ? " · Settings" : ""}
                           {g.sources ? " · Sources" : ""}
-                          {g.record ? " · Record" : ""}
                           <select name={"grant-" + i + "-" + j}>
                             <option value="">Skip access changes</option>
                             {preview.logins.map((user) => (

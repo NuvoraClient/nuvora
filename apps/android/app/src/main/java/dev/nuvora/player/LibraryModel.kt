@@ -3640,7 +3640,8 @@ class LibraryModel @JvmOverloads internal constructor(
                         if (!index.isFile) failCapture(RecordingStatus.INTERRUPTED)
                         android.net.Uri.fromFile(index).toString()
                     }
-                    val stream = api.capture(selected.id, file)
+                    val stream = saved?.openStream(getApplication(), api, file, localKey)
+                        ?: api.capture(selected.id)
                     acquired = stream
                     return@withContext stream to selected
                 }
@@ -3839,14 +3840,15 @@ class LibraryModel @JvmOverloads internal constructor(
     internal suspend fun scheduleRecording(plan: Recording, playing: Screen.Playing?) {
         val api = source ?: throw ServerError(403)
         if (plan.scope != recordingScope()) throw ServerError(403)
-        withContext(io) {
+        val booking = withContext(io) {
             plan.verify(api)
             recordings.preflight(plan)
+            plan.copy(direct = (api as? DirectLibrary)?.recordingSource(plan.media))
         }
         if (api !== source || playing != null && playing !== state.value) throw ServerError(403)
         // Release before an immediate job competes for the same provider slot.
         if (playing != null && plan.start <= epochSeconds()) reload()
-        withContext(io) { recordings.schedule(plan) }
+        withContext(io) { recordings.schedule(booking) }
     }
 
     fun play(item: Title, restart: Boolean = false) {

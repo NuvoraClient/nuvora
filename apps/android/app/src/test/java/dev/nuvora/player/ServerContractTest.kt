@@ -47,16 +47,16 @@ class ServerContractTest {
                 assertFalse(row.has("url"))
                 val device=kotlinx.coroutines.runBlocking {cache.open(api,api.me(),row)}
                 assertTrue(api.library(Filter()).items.isEmpty())
-                val title=device.library(Filter()).items.single()
+                val title=device.library(Filter("vod")).items.single()
                 assertEquals("Named movie",title.title)
                 val list=device.local.playlists().single()
                 device.layout.change(list,list.revision,"vod",null to false,null)
-                assertTrue(device.library(Filter()).items.isEmpty())
+                assertTrue(device.library(Filter("vod")).items.isEmpty())
                 val hidden=other.directService(row.getInt("id")).getJSONObject("layout").getJSONObject("selected")
                 assertEquals(0,hidden.getJSONArray("vod").length())
                 val current=device.local.playlists().single()
                 device.layout.change(current,current.revision,"vod",null to true,null)
-                assertEquals(1,device.library(Filter()).items.size)
+                assertEquals(1,device.library(Filter("vod")).items.size)
                 val play=device.stream(title.id)
                 assertEquals("https://media.invalid/demo.mp4",play.url)
                 val slot=requireNotNull(play.playbackId)
@@ -68,11 +68,35 @@ class ServerContractTest {
                     .getJSONArray("items").getJSONObject(0).getDouble("seconds"),0.01)
                 api.releasePlayback(slot)
                 val reopened=kotlinx.coroutines.runBlocking {cache.open(api,api.me(),row)}
-                assertEquals(14.0,reopened.library(Filter()).items.single().seconds,0.01)
+                assertEquals(14.0,reopened.library(Filter("vod")).items.single().seconds,0.01)
                 val snapshot=other.directActivity(device.service,org.json.JSONObject(),false).getJSONArray("items").getJSONObject(0)
                 assertTrue(snapshot.getBoolean("favorite"))
                 assertEquals(14.0,snapshot.getDouble("seconds"),0.01)
+                val channel = reopened.library(Filter("live")).items.single()
+                val shift = reopened.capture(channel.id)
+                assertTrue(shift.recordable)
+                assertEquals("$origin/live/news.m3u8",shift.url)
+                api.releasePlayback(requireNotNull(shift.playbackId))
+
+                val store = Recordings(context)
+                val now = epochSeconds()
+                val plan = Recording(requireNotNull(api.recordingScope),channel.id,channel.title,now,now+90,
+                    direct = reopened.recordingSource(channel.id))
+                assertFalse(plan.encode().contains("https:"))
+                val job = store.schedule(plan)
+                val worker = RecordingWorker(context, {other}, key = {key})
+                kotlinx.coroutines.runBlocking { worker.run(job.id) }
+                val recording = requireNotNull(store.get(job.id))
+                assertEquals(RecordingStatus.COMPLETE,recording.status)
+                val file = File(store.folder(recording),"index.m3u8")
+                assertTrue(file.isFile)
+                val playback = recording.openStream(context,api,file.toURI().toString()){key}
+                assertTrue(playback.url.startsWith("file:"))
+                api.releasePlayback(requireNotNull(playback.playbackId))
+                val next = store.schedule(plan)
                 api.service(row.getInt("id"),"enabled",org.json.JSONObject().put("enabled",false))
+                kotlinx.coroutines.runBlocking { worker.run(next.id) }
+                assertEquals(RecordingStatus.DENIED,store.get(next.id)?.status)
                 try{device.stream(title.id);fail("Disabled Direct source played")}catch(e:ServerError){assertEquals(404,e.status)}
             }finally{cache.close()}
         }

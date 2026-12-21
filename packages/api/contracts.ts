@@ -9,7 +9,6 @@ export const credentials = z.strictObject({
 const initialRights = z.strictObject({
   settings: z.boolean().optional(),
   sources: z.boolean().optional(),
-  record: z.boolean().optional(),
 });
 export const createUser = credentials.extend({
   newProfile: initialRights
@@ -33,7 +32,6 @@ export const passwordReset = z.strictObject({
 export const setup = credentials.extend({ code: z.string().max(256).optional() });
 export const policy = z.strictObject({
   canImport: z.boolean(),
-  canRecord: z.boolean().optional(),
   disabled: z.boolean(),
 });
 export const accountUpdate = policy.partial({ canImport: true });

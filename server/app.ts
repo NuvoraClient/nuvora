@@ -454,8 +454,8 @@ export async function createApp(
         );
         if (!row) throw new Failure(409, "Review the selected profiles and try again");
         await q(
-          "INSERT INTO profile_access(account,profile,settings,sources,can_record) VALUES($1,$2,$3,$4,$5)",
-          [created.id, grant.profile, !!grant.settings, !!grant.sources, !!grant.record],
+          "INSERT INTO profile_access(account,profile,settings,sources) VALUES($1,$2,$3,$4)",
+          [created.id, grant.profile, !!grant.settings, !!grant.sources],
         );
         await audit(q, actor.id, "profile_access", grant.profile, created.id);
       }
@@ -494,22 +494,22 @@ export async function createApp(
     { schema: { params, ...body(contract.accountUpdate) } },
     async (req) => {
       const actor = await current(req, true);
-      const { canImport, canRecord, disabled } = contract.accountUpdate.parse(req.body);
+      const { canImport, disabled } = contract.accountUpdate.parse(req.body);
       return db.transaction(async (q) => {
         const [user] = await q<Account>(
-          `UPDATE accounts SET can_import=coalesce($1,can_import), disabled=$2, can_record=coalesce($4,can_record) WHERE id=$3 AND NOT admin RETURNING ${accountFields}`,
-          [canImport ?? null, disabled, itemId(req), canRecord ?? null],
+          `UPDATE accounts SET can_import=coalesce($1,can_import), disabled=$2 WHERE id=$3 AND NOT admin RETURNING ${accountFields}`,
+          [canImport ?? null, disabled, itemId(req)],
         );
         if (!user) throw new Failure(404, "User not found");
-        if (canImport !== undefined || canRecord !== undefined)
+        if (canImport !== undefined)
           await q(
-            "UPDATE profile_access SET sources=coalesce($1,sources),can_record=coalesce($3,can_record) WHERE profile=(SELECT id FROM profiles WHERE created_for=$2) AND account=$2",
-            [canImport ?? null, user.id, canRecord ?? null],
+            "UPDATE profile_access SET sources=$1 WHERE profile=(SELECT id FROM profiles WHERE created_for=$2) AND account=$2",
+            [canImport ?? null, user.id],
           );
         if (disabled) await q("DELETE FROM sessions WHERE account=$1", [user.id]);
         await q("INSERT INTO audit(actor,action,subject) VALUES($1,$2,$3)", [
           actor.id,
-          JSON.stringify({ canImport, canRecord, disabled }),
+          JSON.stringify({ canImport, disabled }),
           user.id,
         ]);
         return user;

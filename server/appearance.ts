@@ -11,7 +11,7 @@ const preferences = `coalesce(locked_theme,preferred_theme,${groupThemeSql},${de
   appearance_group AS "groupId", ${groupThemeSql} AS "groupTheme",
   locked_theme AS "lockedTheme", preferred_theme AS "preferredTheme",
   coalesce(${defaultThemeSql},'dark') AS "defaultTheme"`;
-export const accountFields = `id,username,admin,can_import AS "canImport",(admin OR can_record) AS "canRecord",disabled,device_limit AS "deviceLimit",playback_limit AS "playbackLimit",${preferences}`;
+export const accountFields = `id,username,admin,can_import AS "canImport",disabled,device_limit AS "deviceLimit",playback_limit AS "playbackLimit",${preferences}`;
 const body = (type: Parameters<typeof contract.schema>[0]) => ({ body: contract.schema(type) });
 const params = contract.schema(contract.id);
 const itemId = (req: FastifyRequest) => contract.id.parse(req.params).id;

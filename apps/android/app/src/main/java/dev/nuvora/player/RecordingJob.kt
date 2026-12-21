@@ -71,6 +71,7 @@ internal class RecordingWorker(
         if (it.offlineScope()) LocalLibrary(context,it) else SessionStore(context).client()
     },
     private val sliceMs: Long = 360000,
+    private val key: () -> javax.crypto.SecretKey = ::libraryKey,
     private val reader: (CaptureFiles) -> HlsCapture = { HlsCapture(it) }
 ) {
     private val store = Recordings(context)
@@ -81,7 +82,6 @@ internal class RecordingWorker(
         try {
             val api = open(row.scope) ?: failCapture(RecordingStatus.DENIED)
             try {
-                row.verify(api)
                 val limit = store.quota(row.scope) * MIB - store.used(row.scope) + row.bytes
                 if (limit <= 0 || availableBytes(context.noBackupFilesDir) <= RESERVE)
                     failCapture(RecordingStatus.FULL)
@@ -90,7 +90,7 @@ internal class RecordingWorker(
                     files.recover()
                     if (files.nextSource == null) failCapture(RecordingStatus.INTERRUPTED)
                 }
-                val stream = api.capture(row.media)
+                val stream = row.openStream(context, api, key = key)
                 try {
                     if (api is LocalLibrary) LocalStreams.acquire(stream)
                     val coroutine = currentCoroutineContext()

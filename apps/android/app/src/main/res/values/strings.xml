@@ -547,7 +547,7 @@
     <string name="rec_stopped">Stopped</string>
     <string name="rec_interrupted">Interrupted. Check your connection or storage.</string>
     <string name="rec_missed">Missed recording</string>
-    <string name="rec_denied">Recording requires an authorized channel and account.</string>
+    <string name="rec_denied">Channel unavailable. Check your profile and playlist.</string>
     <string name="rec_changed">The programme changed. Choose it again in the guide.</string>
     <string name="rec_unsupported">Recording requires a clear HLS channel with MPEG-TS segments.</string>
     <string name="rec_full">Check available space, recording limits and active recordings.</string>
@@ -558,7 +558,7 @@
     <string name="rec_manual">Schedule a recording</string>
     <string name="rec_guide">Record programme</string>
     <string name="rec_confirm">Record</string>
-    <string name="rec_review">Record only with permission. This device can capture one channel at a time. Android may delay or interrupt recording.</string>
+    <string name="rec_review">This device can capture one channel at a time. Android may delay or interrupt recording.</string>
     <string name="rec_leave">Live playback will close to free its connection.</string>
     <string name="rec_limit">Storage limits</string>
     <string name="rec_used">%1$s of %2$s used · %3$s free on device</string>
@@ -572,7 +572,7 @@
     <string name="rec_minutes">%1$d min</string>
     <string name="rec_time_invalid">Choose a future start time.</string>
     <string name="rec_hint">Timeshift is on. Pause or rewind with the player controls. The oldest video expires as storage fills.</string>
-    <string name="rec_check">Checking recording permission…</string>
+    <string name="rec_check">Checking channel…</string>
     <string name="rec_saved">Recording scheduled. Check Recordings in the Home menu.</string>
     <string name="media_servers">Media servers</string>
     <string name="media_personal">Personal connections on this device. Your media server controls library access and saves progress.</string>

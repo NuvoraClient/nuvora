@@ -174,11 +174,13 @@ try {
     await viewerRow.click();
     await family.getByRole("button", { name: "Access", exact: true }).click();
   };
-  for (const enabled of [true, false]) {
+  for (let cycle = 0; cycle < 2; cycle++) {
     await openViewer();
-    const recording = viewerGrant.getByLabel(/Record & timeshift/);
-    assert.equal(await recording.isChecked(), !enabled);
-    await recording.click();
+    assert.equal(await viewerGrant.getByLabel(/Record & timeshift/).count(), 0);
+    const settings = viewerGrant.getByLabel(/Change settings/);
+    const wasChecked = await settings.isChecked();
+    await settings.click();
+    assert.equal(await settings.isChecked(), !wasChecked);
     await viewerGrant.getByRole("button", { name: "Apply", exact: true }).click();
     await family.getByText("Access updated").waitFor();
     await admin.keyboard.press("Escape");

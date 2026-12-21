@@ -51,7 +51,7 @@ data class Member(
     val defaultTheme: String? = null, val preferredTheme: String? = theme,
     val groupTheme: String? = null, val deviceTheme: String? = null,
     val supportsDeviceTheme: Boolean = false, val deviceLimit: Int? = null,
-    val playbackLimit: Int? = null, val accountId: Int = 0, val canRecord: Boolean = false,
+    val playbackLimit: Int? = null, val accountId: Int = 0,
     val profileId:Int=0,val profileName:String?=null,val canEdit:Boolean=true,val localScope:String="local"
 ) {
     val storageId get()=if(profileId>0)"profile-$profileId" else if(localScope!="local")localScope else name
@@ -120,7 +120,7 @@ internal fun JSONObject.member() = Member(
     if (isNull("groupTheme")) null else getString("groupTheme"),
     if (isNull("deviceTheme")) null else getString("deviceTheme"),
     has("deviceTheme"), if (isNull("deviceLimit")) null else getInt("deviceLimit"),
-    if (isNull("playbackLimit")) null else getInt("playbackLimit"), optInt("id"), optBoolean("canRecord"),optInt("profileId"),if(isNull("profileName"))null else getString("profileName"),optBoolean("canEdit",true)
+    if (isNull("playbackLimit")) null else getInt("playbackLimit"), optInt("id"), optInt("profileId"),if(isNull("profileName"))null else getString("profileName"),optBoolean("canEdit",true)
 )
 
 private class Response(val body: String, private val cookies: List<String>) {
@@ -900,7 +900,6 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         val slot = json.getInt("playbackId")
         try {
             if (recording != null) return Stream(recording, Position(0.0, 0), slot)
-            if (!json.optBoolean("recordable")) throw ServerError(403)
             return Stream(playbackUrl(json.getString("url")), json.position(), slot,
                 connections = json.optInt("connections").takeIf { it > 0 }, recordable = true)
         } catch (e: Exception) {

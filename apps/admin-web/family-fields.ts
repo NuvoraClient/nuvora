@@ -1,4 +1,4 @@
-type Access = { account: number; settings: boolean; sources: boolean; record: boolean };
+type Access = { account: number; settings: boolean; sources: boolean };
 export type Profile = {
   id: number;
   revision: number;

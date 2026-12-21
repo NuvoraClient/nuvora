@@ -5,6 +5,7 @@ import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
 import java.io.File
+import javax.crypto.SecretKey
 import org.json.JSONObject
 
 internal fun epochSeconds() = System.currentTimeMillis() / 1000
@@ -19,22 +20,66 @@ internal enum class RecordingStatus(val label: Int) {
     UNSUPPORTED(R.string.rec_unsupported), FULL(R.string.rec_full), CONFLICT(R.string.rec_conflict)
 }
 
+// IDs in a Direct index are local to one connection. Never interpret them as server media IDs.
+internal data class DirectRecording(val connection: Int, val revision: Int, val fingerprint: String) {
+    fun encode(): JSONObject = JSONObject().put("connection", connection)
+        .put("revision", revision).put("fingerprint", fingerprint)
+}
+
 internal data class Recording(
     val scope: String, val media: Int, val title: String, val start: Long, val stop: Long,
     val playlist: Int? = null, val programmeStart: Long? = null,
-    val id: Int = 0, val status: RecordingStatus = RecordingStatus.PLANNED, val bytes: Long = 0
+    val id: Int = 0, val status: RecordingStatus = RecordingStatus.PLANNED, val bytes: Long = 0,
+    val direct: DirectRecording? = null
 ) {
     val pending get() = status == RecordingStatus.PLANNED || status == RecordingStatus.RUNNING
 
     fun encode(): String = JSONObject().put("scope", scope).put("id", id).put("media", media)
         .put("title", title).put("start", start).put("stop", stop).put("playlist", playlist)
-        .put("programme", programmeStart).put("status", status.name).put("bytes", bytes).toString()
+        .put("programme", programmeStart).put("status", status.name).put("bytes", bytes)
+        .put("direct", direct?.encode()).toString()
 
     companion object {
         fun decode(value: String) = JSONObject(value).run {
             Recording(getString("scope"), getInt("media"), getString("title"), getLong("start"),
                 getLong("stop"), optInt("playlist").takeIf { it > 0 }, optLong("programme").takeIf { it > 0 },
-                getInt("id"), RecordingStatus.valueOf(getString("status")), getLong("bytes"))
+                getInt("id"), RecordingStatus.valueOf(getString("status")), getLong("bytes"),
+                optJSONObject("direct")?.run {
+                    DirectRecording(getInt("connection"), getInt("revision"), getString("fingerprint"))
+                })
+        }
+    }
+
+    // Background jobs and saved-file playback start from the profile, even when
+    // the guide that created this booking has been closed.
+    fun openStream(context: Context, api: LibrarySource, file: String? = null,
+                   key: () -> SecretKey = ::libraryKey): Stream {
+        val link = direct
+        if (link == null) {
+            if (api is DirectLibrary) failCapture(RecordingStatus.CHANGED)
+            if (file == null) verify(api)
+            return api.capture(media, file)
+        }
+        val server = when (api) {
+            is Connect -> api
+            is DirectLibrary -> api.remote
+            else -> failCapture(RecordingStatus.DENIED)
+        }
+        val member = server.me()
+        if (recordingScope(server.origin, member) != scope) failCapture(RecordingStatus.DENIED)
+        val route = server.directService(link.connection)
+        if (route.getInt("revision") != link.revision || route.optInt("parts") and 1 == 0)
+            failCapture(RecordingStatus.CHANGED)
+        val database = directScope(server, member, route)
+        if (!context.getDatabasePath("$database.db").exists()) failCapture(RecordingStatus.CHANGED)
+        return LocalLibrary(context, database, key).use { local ->
+            val source = DirectLibrary(server, local, link.connection to link.revision,
+                member, null, route.optJSONObject("layout") ?: JSONObject())
+            val playlist = local.playlists().singleOrNull() ?: failCapture(RecordingStatus.CHANGED)
+            source.layout.apply(playlist)
+            if (source.recordingSource(media) != link) failCapture(RecordingStatus.CHANGED)
+            if (file == null) verify(source)
+            source.capture(media, file)
         }
     }
 
