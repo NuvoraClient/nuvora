@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed false Xtream connection failures when a provider supports the player API but disables playlist exports. The Dashboard now distinguishes account, HTTP and network errors without displaying private request details. Large Xtream catalogs stream in batches up to 512 MiB per response.
+
 - Android keeps form inputs available after rejected sign-ins, PINs, provider submissions and edits. Android and the Dashboard warn about HTTP sign-in and provider connections. Compose keeps localhost:8787 available when an additional host address is configured.
 
 - Renamed API proxy to Server-managed in connection settings. Server-managed keeps browsing on Nuvora Server and streams video straight from the provider.

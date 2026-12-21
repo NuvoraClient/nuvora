@@ -2,6 +2,7 @@ import { createGunzip } from "node:zlib";
 import { DOMParser } from "@xmldom/xmldom";
 import { z } from "zod";
 import { bounded, type Provider, upstream } from "./transport.ts";
+import { XtreamUnavailable, xtreamAccount } from "./xtream.ts";
 
 export function feedUrl(provider: Provider, guide = false) {
   const { url, username, password } = provider.endpoint;
@@ -16,8 +17,8 @@ export function feedUrl(provider: Provider, guide = false) {
   }).toString();
   return target.href;
 }
-export async function* feed(provider: Provider, url: string) {
-  const response = await upstream(provider, url);
+export async function* feed(provider: Provider, url: string, signal?: AbortSignal) {
+  const response = await upstream(provider, url, undefined, signal);
   const source =
     response.headers["content-encoding"] === "gzip" || new URL(url).pathname.endsWith(".gz")
       ? response.pipe(createGunzip())
@@ -73,8 +74,22 @@ export async function testFeed(provider: Provider, signal: AbortSignal) {
       target = downloads(provider).href;
       break;
     case "xtream":
-      target = feedUrl(provider) as string;
-      break;
+      try {
+        await xtreamAccount(provider, signal);
+        return;
+      } catch (error) {
+        if (!(error instanceof XtreamUnavailable)) throw error;
+      }
+      // Legacy servers can offer only an M3U export. Never accept a login page as a playlist.
+      {
+        let prefix = Buffer.alloc(0);
+        for await (const chunk of feed(provider, feedUrl(provider) as string, signal)) {
+          prefix = Buffer.concat([prefix, chunk.subarray(0, 512 - prefix.length)]);
+          if (/^#EXT(?:M3U|INF:)/.test(prefix.toString("utf8").trimStart())) return;
+          if (prefix.length >= 512) break;
+        }
+      }
+      throw new Error("Invalid Xtream playlist");
   }
   const res = await upstream(
     provider,

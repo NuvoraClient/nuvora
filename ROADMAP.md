@@ -113,7 +113,7 @@ Android now navigates imported episodes, resumes across seasons and offers cance
 
 ## Goal 13.5 · Family integration
 
-Android supports retrying rejected forms in place and HTTP connections with a warning. Follow the [Compose procedure](docs/deployment.md#testing-with-real-data-via-compose) on localhost:8787 with optional LAN access. Verify SHIELD reachability and playback only after the operator confirms the firewall and test data are ready.
+Android supports retrying rejected forms in place and HTTP connections with a warning. Follow the [Compose procedure](docs/deployment.md#testing-with-real-data-via-compose) on localhost:8787 with optional LAN access. Verify SHIELD reachability and playback only after the operator confirms the firewall and test data are ready. Check Xtream account access, catalog import and XMLTV separately.
 
 Verify login creation with no access, a new profile and one or more existing profile grants. Check profile settings, source routing, activity retention and portable restore across Android and Dashboard before Goal 14.
 

@@ -250,6 +250,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
         guides = 0;
       let reports = 0;
       let episodeRequests = 0;
+      let exports = 0;
       const leases: string[] = [];
       const server = createServer((req, res) => {
         if (portalFixture(req, res, true)) return;
@@ -262,6 +263,18 @@ test("profiles separate authentication, shared libraries, permissions and admini
         if (req.url?.startsWith("/player_api.php?")) {
           const params = new URL(req.url, "http://fixture").searchParams;
           if (params.get("password") !== secret) return res.writeHead(401).end();
+          switch (params.get("username")) {
+            case "rejected":
+              return res.end(JSON.stringify({ user_info: { auth: 0, message: secret } }));
+            case "expired":
+              return res.end(JSON.stringify({ user_info: { auth: true, exp_date: "123" } }));
+            case "disabled":
+              return res.end(JSON.stringify({ user_info: { auth: "1", status: "Disabled" } }));
+            case "legacy":
+              return res.writeHead(404).end();
+            case "website":
+              return res.end("<html>sign in</html>");
+          }
           switch (params.get("action")) {
             case null:
               return res.end(JSON.stringify({ user_info: { auth: 1 } }));
@@ -331,8 +344,17 @@ test("profiles separate authentication, shared libraries, permissions and admini
           req.headers.authorization === "Bearer " + secret
         )
           return res.end("{}");
-        if (req.url?.startsWith("/get.php?username=viewer&password=" + secret + "&"))
-          return res.end("#EXTM3U");
+        if (req.url?.startsWith("/get.php?")) {
+          exports++;
+          if (req.url.startsWith("/get.php?username=legacy&password=" + secret + "&")) {
+            res.write("#EX");
+            setImmediate(() => res.end("TM3U\n"));
+            return;
+          }
+          if (req.url.startsWith("/get.php?username=website&"))
+            return res.end("<html>sign in</html>");
+          return res.writeHead(403).end();
+        }
         if (req.url?.startsWith("/live.m3u8?lease=") || req.url === "/portal-guide") {
           if (req.headers.cookie || req.headers.authorization) return res.writeHead(403).end();
           if (req.url === "/portal-guide")
@@ -410,6 +432,50 @@ test("profiles separate authentication, shared libraries, permissions and admini
       const addr = server.address();
       assert.ok(addr && typeof addr !== "string");
       const root = "http://" + local.address + ":" + addr.port;
+      await t.test(
+        "Xtream checks the account without exporting the catalog and rejects HTML and inactive accounts",
+        async () => {
+          for (const [username, expected] of [
+            ["viewer", null],
+            ["rejected", /rejected the login/],
+            ["expired", /expired/],
+            ["disabled", /not active/],
+            ["wrong", /HTTP 401/],
+            ["legacy", null],
+            ["website", /M3U playlist/],
+          ] as const) {
+            const { id: checkId } = await call(admin, "admin/connections", {
+              label: "Account check",
+              profiles: [id],
+              hours: 0,
+              guideHours: 0,
+              kind: "xtream",
+              mode: "api",
+              expose: true,
+              lan: true,
+              endpoint: { url: root, username, password: username === "wrong" ? "wrong" : secret },
+            });
+            const path = "admin/connections/" + checkId;
+            const before = exports;
+            const result = await call(admin, path + "/test", {}, expected ? 502 : 200);
+            if (expected) assert.match(result.error, expected);
+            else assert.equal(result.reachable, true);
+            assert.equal(JSON.stringify(result).includes(secret), false);
+            assert.equal(exports - before, ["legacy", "website"].includes(username) ? 1 : 0);
+            if (username === "rejected" || username === "wrong" || username === "website") {
+              const refresh = await call(admin, path + "/refresh", {}, 502);
+              assert.equal(refresh.error, result.error);
+              assert.equal(exports - before, username === "website" ? 2 : 0);
+              const [saved] = await db.query<{ last_error: string }>(
+                "SELECT last_error FROM connections WHERE id=$1",
+                [checkId],
+              );
+              assert.equal(saved?.last_error, result.error);
+            }
+            await call(admin, path + "?revision=1", undefined, 200, "DELETE");
+          }
+        },
+      );
       await t.test(
         "provider checks use the configured credentials and the correct API resource",
         async () => {

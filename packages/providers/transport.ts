@@ -85,6 +85,14 @@ export const providerJson: ProviderJson = async (provider, path, options = {}) =
   );
   return JSON.parse((await bounded(input, 8 * 1024 * 1024)).toString());
 };
+export class ProviderStatus extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super("Provider rejected request");
+    this.status = status;
+  }
+}
+
 export const finalAddress = new WeakMap<IncomingMessage, string>();
 export async function upstream(
   provider: Provider,
@@ -178,7 +186,7 @@ export async function upstream(
           ).includes(res.statusCode ?? 0)
         ) {
           res.destroy();
-          reject(Error("Provider rejected request"));
+          reject(new ProviderStatus(res.statusCode ?? 0));
           return;
         }
         resolve(res);

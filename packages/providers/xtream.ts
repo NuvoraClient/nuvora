@@ -1,5 +1,6 @@
 import type { Source } from "../../core/media.ts";
-import { bounded, type Provider, upstream } from "./transport.ts";
+import { bounded, type Provider, ProviderStatus, upstream } from "./transport.ts";
+import { catalogRows } from "./xtream-catalog.ts";
 
 type Fields = Record<string, unknown>;
 function text(value: unknown, limit = 250) {
@@ -21,17 +22,24 @@ function records(value: unknown): Fields[] {
 function client({ endpoint: { url, username, password }, ...scope }: Provider) {
   if (!username || !password) throw Error("Missing credentials");
   const provider = { ...scope, endpoint: { url, username, password } };
+  const request = (action: string, signal: AbortSignal, ref?: string) => {
+    const target = new URL("/player_api.php", url);
+    target.search = new URLSearchParams({
+      username,
+      password,
+      ...(action ? { action } : {}),
+      ...(ref ? { series_id: ref } : {}),
+    }).toString();
+    return upstream(provider, target.href, undefined, signal);
+  };
   return {
-    async query(action: string, ref?: string) {
-      const target = new URL("/player_api.php", url);
-      target.search = new URLSearchParams({
-        username,
-        password,
-        ...(action ? { action } : {}),
-        ...(ref ? { series_id: ref } : {}),
-      }).toString();
-      const res = await upstream(provider, target.href, undefined, AbortSignal.timeout(90000));
-      return JSON.parse((await bounded(res, 64 * 1024 * 1024)).toString());
+    async query(action: string, ref?: string, signal = AbortSignal.timeout(90000)) {
+      const res = await request(action, signal, ref);
+      return JSON.parse((await bounded(res, action ? 64 * 1024 * 1024 : 1024 * 1024)).toString());
+    },
+    async *rows(action: string) {
+      const res = await request(action, AbortSignal.timeout(600000));
+      yield* catalogRows(res);
     },
     stream(section: string, key: string, ext: unknown) {
       const type = text(ext);
@@ -51,12 +59,43 @@ function client({ endpoint: { url, username, password }, ...scope }: Provider) {
     },
   };
 }
+export class XtreamAccountError extends Error {}
+export class XtreamUnavailable extends Error {}
+
+export async function xtreamAccount(provider: Provider, signal?: AbortSignal) {
+  let profile: unknown;
+  try {
+    profile = await client(provider).query("", undefined, signal);
+  } catch (error) {
+    if (error instanceof Error && error.message === "Provider response too large")
+      throw new XtreamAccountError(
+        "The Xtream account response exceeded 1 MiB. Check the server address.",
+      );
+    if (
+      error instanceof SyntaxError ||
+      (error instanceof ProviderStatus && [404, 405, 501].includes(error.status))
+    )
+      throw new XtreamUnavailable();
+    throw error;
+  }
+  const info = (profile as { user_info?: Fields } | null)?.user_info;
+  if (!info || typeof info !== "object" || info.auth == null) throw new XtreamUnavailable();
+  const status = text(info.status).toLowerCase();
+  const expiry = Number(info.exp_date);
+  if (status === "expired" || (expiry > 0 && expiry <= Date.now() / 1000))
+    throw new XtreamAccountError("The Xtream account has expired.");
+  if (info.auth !== true && info.auth !== 1 && info.auth !== "1")
+    throw new XtreamAccountError("Xtream rejected the login. Check the username and password.");
+  if (status && status !== "active")
+    throw new XtreamAccountError(
+      "The Xtream account is not active. Check its status with the provider.",
+    );
+  return info;
+}
+
 export async function* xtreamCatalog(provider: Provider, parts: number): AsyncGenerator<Source> {
   const api = client(provider);
-  const profile = await api.query("");
-  if (!profile?.user_info || String(profile.user_info.auth) !== "1")
-    throw Error("Xtream API unavailable");
-  const available = profile.user_info.allowed_output_formats;
+  const available = (await xtreamAccount(provider)).allowed_output_formats;
   const formats = ["m3u8", "ts", "mpd"].filter(
     (f) => Array.isArray(available) && available.includes(f),
   );
@@ -65,13 +104,11 @@ export async function* xtreamCatalog(provider: Provider, parts: number): AsyncGe
       series = section === "series";
     if (!(parts & (live ? 9 : series ? 4 : 2))) continue;
     const groups = new Map<string, { name: string; order: number }>();
-    for (const row of records(await api.query("get_" + section + "_categories"))) {
+    for await (const row of api.rows("get_" + section + "_categories")) {
       const code = id(row.category_id);
       if (code) groups.set(code, { name: text(row.category_name), order: groups.size });
     }
-    for (const row of records(
-      await api.query(series ? "get_series" : "get_" + section + "_streams"),
-    )) {
+    for await (const row of api.rows(series ? "get_series" : "get_" + section + "_streams")) {
       const code = id(row.category_id) || "0",
         group = groups.get(code);
       const name = text(row.name, 470),

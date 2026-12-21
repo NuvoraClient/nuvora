@@ -912,6 +912,14 @@ Repository checks passed 96 cases with the optional SMB fixture skipped. Browser
 
 Compose keeps localhost:8787 and 127.0.0.1:8787 available when NUVORA_HOST adds the TV-facing address. HTTP writes and synchronization check the browser origin against the requested host and port. Verified the loopback-only Compose default, the two active bindings and all three health URLs on the host. The database container stayed running. Repository checks passed 96 cases with the optional SMB fixture skipped. Browser checks passed with disposable data. UFW, SHIELD and real provider tests remain with the operator until readiness is confirmed.
 
+## Xtream account verification
+
+Changed server connection checks to verify the Xtream player API before considering an M3U export. Account checks and catalog imports share validation for login, status and expiry. Credential failures and access refusals stop the import. Dashboard test and refresh errors use fixed descriptions without private URLs or provider response text. Legacy checks verify a bounded M3U prefix, including split reads.
+
+A scheduled refresh identified an oversized Xtream response. The importer now streams catalog arrays into the existing staged batches. A generated response over 64 MiB verified incremental processing. Malformed arrays, oversized entries, nested fields and fragmented UTF-8 have regression coverage. Repository checks passed 100 cases with the optional SMB fixture skipped.
+
+The host and container resolved the reported site to the same private address and received a valid HTTPS homepage. LAN access was enabled. The automatic refresh passed the download stage with streaming enabled and reached database publication. No manual requests using a saved account, playback or forced imports were performed.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Verify the family integration on physical devices and authorized services before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.

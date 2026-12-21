@@ -24,10 +24,16 @@ import { shareFiles } from "../packages/providers/smb.ts";
 import { portalSession } from "../packages/providers/stalker.ts";
 import {
   type ProviderJson,
+  ProviderStatus,
   providerAddress,
   providerJson,
 } from "../packages/providers/transport.ts";
-import { xtreamCatalog, xtreamEpisodes } from "../packages/providers/xtream.ts";
+import {
+  XtreamAccountError,
+  XtreamUnavailable,
+  xtreamCatalog,
+  xtreamEpisodes,
+} from "../packages/providers/xtream.ts";
 import { Failure } from "./failure.ts";
 import { publishGuide } from "./guide.ts";
 import { ingest, retainActivity } from "./library.ts";
@@ -59,6 +65,54 @@ async function load(q: Query, id: number, open: Vault["open"]) {
   return { ...row, endpoint: decrypt(row.secret, open) };
 }
 
+// Only fixed descriptions may reach the Dashboard or persisted refresh status.
+// Upstream errors and provider messages can include the complete credential URL.
+function xtreamProblem(error: unknown) {
+  if (error instanceof XtreamAccountError) return error.message;
+  if (error instanceof ProviderStatus)
+    return (
+      `Xtream returned HTTP ${error.status}. ` +
+      ([401, 403].includes(error.status)
+        ? "Check the account and provider access rules."
+        : "Check the server address and API availability.")
+    );
+  if (!(error instanceof Error)) return;
+  if (error.name === "AbortError" || error.message === "Provider timed out")
+    return "The Xtream request timed out.";
+  if (error.message === "Provider response too large")
+    return "An Xtream catalog exceeded the 512 MiB limit. Reduce the catalog size at the provider.";
+  if (error.message === "Unsafe provider redirect")
+    return "Xtream redirected to an insecure address. Check the provider’s final HTTPS URL.";
+  if (error.message === "Address unavailable")
+    return "The address is blocked. Check the connection’s server LAN permission and DNS.";
+  if (error.message === "Invalid Xtream playlist")
+    return "This address returned neither an Xtream account nor an M3U playlist. Check the Xtream server address.";
+  if (error.message === "Invalid Xtream catalog" || error instanceof SyntaxError)
+    return "Xtream returned an invalid catalog. Check the selected content types.";
+  switch ((error as NodeJS.ErrnoException).code) {
+    case "ENOTFOUND":
+    case "EAI_AGAIN":
+      return "Nuvora Server could not resolve the provider hostname.";
+    case "ECONNRESET":
+    case "ERR_STREAM_PREMATURE_CLOSE":
+      return "The Xtream server closed the connection before the response finished.";
+    case "ETIMEDOUT":
+      return "The Xtream request timed out.";
+    case "EHOSTUNREACH":
+    case "ENETUNREACH":
+      return "Nuvora Server cannot reach the Xtream server’s network.";
+    case "ECONNREFUSED":
+      return "The provider refused the connection. Check the address and port.";
+    case "UNABLE_TO_GET_ISSUER_CERT_LOCALLY":
+    case "SELF_SIGNED_CERT_IN_CHAIN":
+    case "UNABLE_TO_VERIFY_LEAF_SIGNATURE":
+    case "ERR_TLS_CERT_ALTNAME_INVALID":
+    case "CERT_HAS_EXPIRED":
+    case "DEPTH_ZERO_SELF_SIGNED_CERT":
+      return "Nuvora Server could not verify the provider’s HTTPS certificate.";
+  }
+}
+
 export async function refreshConnection(
   db: Database,
   box: Vault,
@@ -66,15 +120,21 @@ export async function refreshConnection(
   force = true,
   request: ProviderJson = providerJson,
 ) {
-  const [claim] = await db.query<{ revision: number; playlist: boolean; guide: boolean }>(
+  const [claim] = await db.query<{
+    kind: string;
+    revision: number;
+    playlist: boolean;
+    guide: boolean;
+  }>(
     `UPDATE connections SET lease=now()+interval '30 minutes',last_error=null
- WHERE id=$1 AND mode<>'direct' AND kind=ANY($3::text[]) AND (lease IS NULL OR lease<now() OR ($2 AND last_error IS NOT NULL)) RETURNING revision,
+ WHERE id=$1 AND mode<>'direct' AND kind=ANY($3::text[]) AND (lease IS NULL OR lease<now() OR ($2 AND last_error IS NOT NULL)) RETURNING kind,revision,
  (hours>0 AND (refreshed IS NULL OR refreshed+hours*interval '1 hour'<=now())) AS playlist,
  (guide_hours>0 AND (guided IS NULL OR guided+guide_hours*interval '1 hour'<=now())) AS guide`,
     [id, force, kinds.filter(isIndexed)],
   );
   if (!claim) throw new Failure(409, "This connection is busy or uses device browsing");
   const uploads: string[] = [];
+  let phase = "preparing the profile import";
   try {
     const service = await load(db.query, id, box.open);
     const url = feedUrl(service, true);
@@ -97,6 +157,7 @@ export async function refreshConnection(
       // stage, fingerprints, selections and activity. Memory is bounded by a batch.
       const source = async function* () {
         if (service.kind === "xtream") {
+          phase = "reading the Xtream player API";
           let started = false;
           try {
             for await (const row of xtreamCatalog(service, service.parts)) {
@@ -107,11 +168,15 @@ export async function refreshConnection(
           } catch (error) {
             if (
               started ||
-              !(error instanceof Error) ||
-              !["Xtream API unavailable", "Provider rejected request"].includes(error.message)
+              !(
+                error instanceof XtreamUnavailable ||
+                (error instanceof ProviderStatus && ![401, 403, 429].includes(error.status))
+              )
             )
               throw error;
+            phase = "reading the fallback M3U export";
             yield* parsePlaylist(libraryFeed(service), { skipped: 0 }, false, true);
+            if (!count && !files.length) throw new Error("Invalid Xtream playlist");
             return;
           }
         }
@@ -131,6 +196,8 @@ export async function refreshConnection(
       let count = 0;
       async function flush() {
         if (!files.length) return;
+        const reading = phase;
+        phase = "staging playlist entries";
         for (const [index, target] of needs.entries()) {
           const result = await ingest(
             db,
@@ -146,12 +213,14 @@ export async function refreshConnection(
           if (!index) count += result.processed;
         }
         files.length = 0;
+        phase = reading;
       }
       for await (const item of source()) {
         files.push(item);
         if (files.length === 500) await flush();
       }
       await flush();
+      phase = "saving the playlist";
       if (!count && !cloudFiles(service.kind))
         throw new Failure(422, "No titles found for the selected content types");
       for (const [index, row] of needs.entries()) {
@@ -168,6 +237,7 @@ export async function refreshConnection(
         );
       }
     }
+    phase = "loading the XMLTV guide";
     const guides = rows.filter((p) => force || claim.guide || !p.id).map((p) => p.owner);
     if (url && service.parts & 1 && guides.length) {
       const lists = await db.query<{ owner: number; id: number; revision: number }>(
@@ -194,12 +264,27 @@ export async function refreshConnection(
     );
     return { ok: true };
   } catch (error) {
+    const detail = claim.kind === "xtream" ? xtreamProblem(error) : undefined;
+    const savedError =
+      claim.kind !== "xtream"
+        ? "Refresh failed"
+        : (detail ??
+          (error instanceof Failure &&
+          error.message === "No titles found for the selected content types"
+            ? error.message
+            : `Refresh failed while ${phase}.`));
     await db.query(
-      "UPDATE connections SET lease=now()+interval '5 minutes',last_error='Refresh failed' WHERE id=$1",
-      [id],
+      "UPDATE connections SET lease=now()+interval '5 minutes',last_error=$2 WHERE id=$1",
+      [id, savedError],
     );
+    if (detail) throw new Failure(502, detail);
     if (error instanceof Failure) throw error;
-    throw new Failure(502, "Refresh failed. Check credentials, endpoint and network access.");
+    throw new Failure(
+      502,
+      claim.kind === "xtream"
+        ? savedError
+        : "Refresh failed. Check credentials, endpoint and network access.",
+    );
   } finally {
     if (uploads.length)
       await db.query("DELETE FROM playlist_uploads WHERE token=ANY($1::text[])", [uploads]);
@@ -460,7 +545,9 @@ export function registerConnections(
         else if (isMetadata(service.kind)) await testMetadata(service, request, signal);
         else await testFeed(service, signal);
         return { reachable: true };
-      } catch {
+      } catch (error) {
+        const detail = service.kind === "xtream" && xtreamProblem(error);
+        if (detail) throw new Failure(502, detail);
         throw new Failure(
           502,
           service.kind === "stalker"

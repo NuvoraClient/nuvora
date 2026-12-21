@@ -244,6 +244,10 @@ The worker uses a separate SQLite helper with write-ahead logging for standalone
 
 Playlist and guide commits are independent. The worker rejects partially parsed M3U content before publication and carries a successful handle and revision change into the next guide check. Local renames, visibility changes, manual refreshes and guide corrections advance the known revision. An unexpected revision or handle stops the old schedule. Transient network failures retry on a subsequent hourly check. Invalid data waits for the configured interval.
 
+## Managed Xtream checks
+
+Nuvora Server checks `player_api.php` with the same account validation used for catalog refresh. Validate the authentication flag, account status and expiry before requesting any catalog. Category and title arrays are decoded incrementally with backpressure from the existing staged importer. Each catalog is limited to 512 MiB and 500,000 entries. A truncated array fails before publication. Legacy checks read up to 512 bytes of the decoded playlist prefix if the account API is unavailable. An explicit login refusal stops the check. Only predefined error descriptions and HTTP status codes may appear in Dashboard results and saved refresh errors.
+
 ## Xtream Codes on Android
 
 The adapter uses the [Xtream-compatible player endpoints](https://xtreamcode.codes/guides/xtream-api-endpoints/) at the supplied HTTP or HTTPS origin. It checks account status and expiration before browsing or refreshing. Android reads provider JSON incrementally, keeps up to 50 choices per page and sorts season numbers numerically. Paging reads the provider response again. No full catalog is cached. The season reader checks cancellation and record shape for each episode. It skips fields outside the selected season and stores only nonempty season numbers during browsing.
