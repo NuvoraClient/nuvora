@@ -1,4 +1,6 @@
 export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
+  family         Offline restore, profile sync, cold-start PIN, grants, Direct and device revocation
+  direct         Direct playlist recording, offline edits and playback expiry (connected)
   sync           Offline backup restore, connected edits and immediate account sync
   unified        Version matching, playback, Discover seasons, watchlist and Back focus
   folders        WebDAV and optional Samba playback and rescan
@@ -36,6 +38,20 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
   switch (suite) {
     case "list":
       return [];
+    case "family":
+      return [
+        ...(local ? ["local-sync"] : []),
+        ...(connected
+          ? [
+              "connected-family-sync",
+              "connected-family-return",
+              "connected-direct",
+              "connected-lifecycle",
+              "connected-devices",
+            ]
+          : []),
+      ];
+    case "direct":
     case "devices":
     case "lifecycle":
       if (!connected) throw new Error(tvHelp);

@@ -54,9 +54,9 @@ class TvSmoke : Instrumentation() {
         return requireNotNull(result).getOrThrow()
     }
 
-    private fun await(label: String, condition: () -> Boolean) {
+    private fun await(label: String, timeout: Long = 15000L, condition: () -> Boolean) {
         step = label
-        val deadline = SystemClock.elapsedRealtime() + 15000
+        val deadline = SystemClock.elapsedRealtime() + timeout
         while (!ui(condition)) {
             val problem = model.screen.value as? Screen.Problem
             if (problem != null && problem.message != R.string.playback_expired) {
@@ -142,6 +142,39 @@ class TvSmoke : Instrumentation() {
     private fun focused(phase: String) {
         val connected = phase.startsWith("connected-")
         val origin = "https://127.0.0.1:${args.getString("port")}"
+        if (phase == "connected-family-return") {
+            await("Cold start requires profile selection again") {
+                (model.screen.value as? Screen.Profiles)?.viewers?.singleOrNull { it.name=="TV guest" }?.protected==true
+            }
+            fun select(pin:String) = ui {
+                val page=model.screen.value as Screen.Profiles
+                model.selectViewer(page,page.viewers.single { it.protected },pin)
+            }
+            select("")
+            await("Empty PIN rejected after restart") { (model.screen.value as? Screen.Profiles)?.error!=null }
+            select("1492")
+            await("Watch-only access after unlock") {
+                (model.screen.value as? Screen.Home)?.member?.let { it.profileName=="TV guest" && !it.canEdit && !it.canImport }==true
+            }
+            val request=java.net.URL("$origin/fixture/remove-grant").openConnection() as java.net.HttpURLConnection
+            try {
+                request.requestMethod="POST"
+                check(request.responseCode==204)
+            } finally { request.disconnect() }
+            await("Revoked grant closes only the affected profile") {
+                (model.screen.value as? Screen.Profiles)?.viewers?.singleOrNull()?.protected==false
+            }
+            ui {
+                val page=model.screen.value as Screen.Profiles
+                model.selectViewer(page,page.viewers.single(),"")
+            }
+            await("Original profile settings preserved") {
+                model.screen.value is Screen.Home && model.trackDefaults().rewindSeconds==60 && model.style.optString("side")=="Right"
+            }
+            ui { model.disconnect() }
+            await("Signed out") { model.screen.value is Screen.Welcome }
+            return
+        }
         if (phase.endsWith("-recording-restore")) {
             if (!connected) {
                 await("welcome after restart") { model.screen.value is Screen.Welcome }
@@ -225,6 +258,7 @@ class TvSmoke : Instrumentation() {
                 check(model.recordingScope()!=recordingScope(home.origin,home.member))
                 check(model.trackDefaults().rewindSeconds!=60)
                 check(!model.style.has("side"))
+                if (phase=="connected-family-sync") return
                 ui { model.switchProfiles() }
                 await("Switch back to first profile") { model.screen.value is Screen.Profiles }
                 ui {
@@ -303,8 +337,15 @@ class TvSmoke : Instrumentation() {
                 check(!model.style.has("accent"))
                 check((model.screen.value as Screen.Home).shelves.favorites.isEmpty())
                 results.appendLine("Settings, PIN and isolated profile verified")
-                ui { model.exitLocal() }
-                targetContext.getSharedPreferences("offline-profiles",0).edit().clear().apply()
+                val temporary=requireNotNull(model.recordingScope())
+                val file=targetContext.getDatabasePath(offlineDatabase(temporary))
+                check(temporary!="local" && file.exists())
+                ui { model.deleteLocalProfile(temporary) }
+                await("Deleted only the selected Offline profile") {
+                    (model.screen.value as? Screen.Profiles)?.viewers?.singleOrNull()?.id=="local" && !file.exists()
+                }
+                check(OfflineBackups(targetContext).names().isNotEmpty())
+                ui { model.leaveProfiles() }
             }
             await("Left test account") { model.screen.value is Screen.Welcome }
             return
@@ -352,6 +393,7 @@ class TvSmoke : Instrumentation() {
             await("Back restores Home") { model.cinemaRoute.page=="Home" && model.cinemaRoute.film==null }
         }
         if (phase == "connected-lifecycle") return playbackLifecycle(origin)
+        if (phase == "connected-direct") return directPlayback(origin)
 
         if (!phase.endsWith("-folders") && !phase.endsWith("-debrid") && !phase.endsWith("-addons") && !phase.endsWith("-servers") && phase != "connected-devices" && !phase.endsWith("-defaults")) {
             ui { model.playlists() }
@@ -3585,6 +3627,68 @@ class TvSmoke : Instrumentation() {
         }
     }
 
+    private fun directPlayback(origin: String) {
+        fun network(state: String) {
+            val request=java.net.URL("$origin/fixture/$state").openConnection() as java.net.HttpURLConnection
+            try {
+                request.requestMethod="POST"
+                check(request.responseCode==204)
+            } finally { request.disconnect() }
+        }
+        val api=Connect(requireNotNull(SessionStore(targetContext).restore()))
+        val service=api.services().single()
+        val scope=requireNotNull(model.recordingScope())
+        fun items()=(model.screen.value as? Screen.Library)?.page?.items.orEmpty()
+        ui { model.browseDirect(service) }
+        await("Direct catalog downloaded by TV") { items().size==2 }
+        val live=items().single { it.kind=="live" }
+        val movie=items().single { it.kind=="vod" }
+        val now=epochSeconds()
+        kotlinx.coroutines.runBlocking {
+            model.scheduleRecording(Recording(scope,live.id,live.title,now,now+120),null)
+        }
+        val rows=model.recordings
+        await("Direct recording finished",30000) { rows.list(scope).singleOrNull()?.pending==false }
+        val row=rows.list(scope).single()
+        results.appendLine("Direct recording ${row.status} ${row.bytes} bytes")
+        check(row.direct!=null && row.status==RecordingStatus.COMPLETE)
+        ui { model.watch(row) }
+        frames("Direct recording decoded")
+        check(ui { engine?.currentMediaItem?.localConfiguration?.uri?.scheme }=="file")
+        leaveRecordingPlayer()
+        await("Returned to Direct library") { items().size==2 }
+        rows.delete(row)
+        network("offline")
+        ui { model.favorite(movie) }
+        await("Cached Direct favorite changed during outage") { items().any { it.id==movie.id && it.favorite } }
+        val key=service.getInt("id") to service.getInt("revision")
+        check((runCatching {api.reserveDirect(key)}.exceptionOrNull() as? ServerError)?.status==503)
+        network("online")
+        ui { model.verifySession() }
+        await("Connection check returned") { !model.checking }
+        check(api.directActivity(key,org.json.JSONObject(),false).getJSONArray("items").let { rows ->
+            (0 until rows.length()).any { rows.getJSONObject(it).getBoolean("favorite") }
+        })
+        ui { model.play(movie) }
+        frames("Direct movie decoding")
+        val deadline=(model.screen.value as Screen.Playing).stream.authorizedUntil
+        network("offline")
+        await("Authorization expired during server outage",50000) {
+            (model.screen.value as? Screen.Problem)?.message==R.string.playback_expired && engine==null
+        }
+        val drift=SystemClock.elapsedRealtime()-deadline
+        results.appendLine("Player detached ${drift} ms after authorization deadline")
+        check(drift in 0..2000L)
+        network("online")
+        ui { model.reload() }
+        await("Direct catalog retained after reconnect") { items().any { it.id==movie.id && it.favorite } }
+        api.service(key.first,"enabled",org.json.JSONObject().put("enabled",false))
+        ui { model.verifySession() }
+        await("Disabled connection closes Direct catalog") { model.screen.value is Screen.Home }
+        ui { model.disconnect() }
+        await("Signed out") { model.screen.value is Screen.Welcome }
+    }
+
     private fun playbackLifecycle(origin: String) {
         val store = SessionStore(targetContext)
         fun current() = Connect(requireNotNull(store.restore()))
@@ -3604,10 +3708,15 @@ class TvSmoke : Instrumentation() {
             check(remote.devices().none { it.id == id })
         }
         fun expired(label: String) {
-            await(label) {
-                (model.screen.value as? Screen.Welcome)?.message == R.string.expired &&
-                    root.descendants.filterIsInstance<TextView>().any { it.text == activity.getString(R.string.expired) } &&
-                    engine == null && activity.window.attributes.flags and FLAG_KEEP_SCREEN_ON == 0
+            await(label) { model.screen.value is Screen.Welcome }
+            await("Session expiry reported") {
+                (model.screen.value as? Screen.Welcome)?.message == R.string.expired
+            }
+            await("Session expiry visible") {
+                root.descendants.filterIsInstance<TextView>().any { it.text == activity.getString(R.string.expired) }
+            }
+            await("Revocation detaches player and releases screen lock") {
+                engine == null && activity.window.attributes.flags and FLAG_KEEP_SCREEN_ON == 0
             }
             check(store.restore() == null)
         }
@@ -3722,6 +3831,7 @@ class TvSmoke : Instrumentation() {
                 "local-controls", "connected-controls", "local-controls-restore", "connected-controls-restore",
                 "local-seek-defaults", "connected-seek-defaults", "local-seek", "connected-seek",
                 "local-sync", "connected-sync", "local-unified", "connected-unified",
+                "connected-family-sync", "connected-family-return", "connected-direct",
                 "local-folders", "connected-folders",
                 "local-debrid", "connected-debrid",
                 "local-servers", "connected-servers", "local-addons", "connected-addons",

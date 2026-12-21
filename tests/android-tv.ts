@@ -21,6 +21,9 @@ import { catalogFixture } from "./xtream-benchmark.ts";
 import { xtreamFixture } from "./xtream-fixture.ts";
 
 const phases = tvPhases(process.argv.slice(2), process.env.NUVORA_TV_SUITE);
+const direct = phases.includes("connected-direct");
+let offline = false;
+let deniedRenewals = 0;
 if (!phases.length) {
   console.log(tvHelp);
   process.exit(0);
@@ -162,6 +165,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
         }
         denied = 0;
         const focusedAccount = phase.startsWith("connected-");
+        const returning = phase === "connected-family-return";
         const before =
           phase === "connected-devices" || phase === "connected-lifecycle"
             ? (await db.query<Checkpoint>("SELECT seconds,revision FROM media WHERE kind='vod'"))[0]
@@ -180,13 +184,22 @@ async function test(port: number, issueCode: () => Promise<string>) {
           "port",
           String(port),
           ...(samba ? ["-e", "samba", samba] : []),
-          ...(phase === "pair" || focusedAccount ? ["-e", "code", await issueCode()] : []),
+          ...(phase === "pair" || (focusedAccount && !returning)
+            ? ["-e", "code", await issueCode()]
+            : []),
           component,
         );
         console.log(output);
         assert.match(output, /INSTRUMENTATION_CODE: -1/);
-        if (phase === "connected-sync")
+        if (phase === "connected-sync" || returning)
           await db.query("DELETE FROM profiles WHERE name='TV guest'");
+        if (phase === "connected-direct") {
+          assert.ok(!offline && deniedRenewals > 0);
+          assert.equal(
+            (await db.query("SELECT ref FROM direct_activity WHERE favorite")).length,
+            1,
+          );
+        }
         if (phase.endsWith("-radio")) {
           assert.ok(denied > 0);
           assert.ok(radioRequests >= (focusedAccount ? 2 : 1));
@@ -204,6 +217,17 @@ async function test(port: number, issueCode: () => Promise<string>) {
           "SELECT seconds,revision FROM media WHERE kind='vod'",
         );
         assert.deepEqual(await db.query("SELECT id FROM playbacks"), []);
+        if (phase === "connected-family-sync") {
+          assert.equal(
+            (
+              await db.query(
+                "SELECT s.id FROM sessions s JOIN profiles p ON s.profile=p.id WHERE p.name='TV guest'",
+              )
+            ).length,
+            1,
+          );
+          continue;
+        }
         if (phase.endsWith("-recording")) continue;
         if (phase.startsWith("local") || focusedAccount) {
           if (!focusedAccount)
@@ -265,7 +289,7 @@ try {
     "-f",
     "lavfi",
     "-i",
-    "testsrc2=size=640x360:rate=24:duration=45",
+    "testsrc2=size=640x360:rate=24:duration=" + (direct ? 75 : 45),
     "-c:v",
     "libx264",
     "-preset",
@@ -656,9 +680,40 @@ try {
   const started = new Map<string, number>();
   const personal = mediaServerFixture();
   let otherDevice: () => Promise<void>;
+  let removeGrant: (() => Promise<void>) | undefined;
   const server = createServer(
     { cert: await readFile(cert), key: await readFile(key) },
     (req, res) => {
+      if (direct && req.url === "/fixture/direct.m3u") {
+        assert.ok(!req.headers.cookie && !req.headers.authorization && !req.headers["x-nuvora"]);
+        const base = "https://" + req.headers.host;
+        res
+          .writeHead(200)
+          .end(
+            `#EXTM3U\n#EXTINF:75,Direct movie\n${base}/movie.mp4\n#EXTINF:-1,Direct live\n${base}/live.m3u8`,
+          );
+        return;
+      }
+      if (
+        direct &&
+        req.method === "POST" &&
+        (req.url === "/fixture/offline" || req.url === "/fixture/online")
+      ) {
+        offline = req.url === "/fixture/offline";
+        res.writeHead(204).end();
+        return;
+      }
+      if (offline && req.url?.startsWith("/api/")) {
+        if (req.method === "PUT" && req.url.startsWith("/api/playback/")) deniedRenewals++;
+        res.writeHead(503).end();
+        return;
+      }
+      if (req.url === "/fixture/remove-grant" && removeGrant && req.method === "POST") {
+        void removeGrant()
+          .then(() => res.writeHead(204).end())
+          .catch(() => res.writeHead(500).end());
+        return;
+      }
       if (req.url === "/fixture/synchronize") {
         void otherDevice()
           .then(() => res.writeHead(204).end())
@@ -965,6 +1020,21 @@ try {
     });
     assert.equal(limit.statusCode, 200);
     const viewer = `nuvora=${(await post("login", member)).cookies[0]?.value}`;
+    if (direct)
+      await post(
+        "admin/connections",
+        {
+          label: "Direct fixture",
+          kind: "m3u",
+          mode: "direct",
+          expose: true,
+          parts: 3,
+          hours: 0,
+          endpoint: { url: origin + "/fixture/direct.m3u" },
+          profiles: [user.id],
+        },
+        admin,
+      );
     otherDevice = async () => {
       const snapshot = (
         await app.inject({ url: "/api/sync/snapshot", headers: { cookie: viewer } })
@@ -987,6 +1057,15 @@ try {
         payload: { account: user.id, revision: 1, watch: true, settings: false, sources: false },
       });
       assert.equal(access.statusCode, 200);
+      removeGrant = async () => {
+        const revoked = await app.inject({
+          method: "PUT",
+          url: "/api/admin/profiles/" + profile.id + "/access",
+          headers: { cookie: admin, "x-nuvora": "1" },
+          payload: { account: user.id, revision: 2, watch: false, settings: false, sources: false },
+        });
+        assert.equal(revoked.statusCode, 200);
+      };
       await post(
         "sync/push",
         {

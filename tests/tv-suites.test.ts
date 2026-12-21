@@ -12,6 +12,7 @@ test("TV checks require an explicit selection and reject invalid combinations", 
     ["guide", "connected"],
     ["live-focus", "connected"],
     ["devices", "standalone"],
+    ["direct", "standalone"],
     ["lifecycle", "standalone"],
   ])
     assert.throws(() => tvPhases(args), /Usage/);
@@ -26,6 +27,16 @@ test("focused TV checks skip unrelated setup, playback and restart phases", () =
   ]);
   assert.deepEqual(tvPhases(["live-focus"]), ["local-live-focus"]);
   assert.deepEqual(tvPhases(["sync"]), ["local-sync", "connected-sync"]);
+  assert.deepEqual(tvPhases(["family", "standalone"]), ["local-sync"]);
+  assert.deepEqual(tvPhases(["family"]), ["local-sync", ...tvPhases(["family", "connected"])]);
+  assert.deepEqual(tvPhases(["family", "connected"]), [
+    "connected-family-sync",
+    "connected-family-return",
+    "connected-direct",
+    "connected-lifecycle",
+    "connected-devices",
+  ]);
+  assert.deepEqual(tvPhases(["direct"]), ["connected-direct"]);
   assert.deepEqual(tvPhases(["servers"]), ["local-servers", "connected-servers"]);
   assert.deepEqual(tvPhases(["unified"]), ["local-unified", "connected-unified"]);
   assert.deepEqual(tvPhases(["folders"]), ["local-folders", "connected-folders"]);

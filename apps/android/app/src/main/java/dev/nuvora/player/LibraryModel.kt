@@ -642,18 +642,23 @@ class LibraryModel @JvmOverloads internal constructor(
         progress = null
         if (error is SessionStorageError || (error is ServerError && error.status == 401)) {
             val hadSession = client != null
+            // Sync and playback can both discover a revoked session on resume.
+            // Retire the other action before it can report a failed sign-in.
+            if (hadSession && action !== currentCoroutineContext()[Job]) action?.cancel()
             reset()
-            withContext(io) {
-                runCatching { recordings.signOut() }
-                refresh.signOut()
-                Reminders.signOut(getApplication())
-                store.clear()
+            withContext(NonCancellable) {
+                withContext(io) {
+                    runCatching { recordings.signOut() }
+                    refresh.signOut()
+                    Reminders.signOut(getApplication())
+                    store.clear()
+                }
+                state.value = Screen.Welcome(when {
+                    error is SessionStorageError -> R.string.storage_error
+                    hadSession -> R.string.expired
+                    else -> R.string.credentials_error
+                })
             }
-            state.value = Screen.Welcome(when {
-                error is SessionStorageError -> R.string.storage_error
-                hadSession -> R.string.expired
-                else -> R.string.credentials_error
-            })
             return
         }
         val message = failureMessage(error, state.value)

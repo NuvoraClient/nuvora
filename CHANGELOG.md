@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed an Android sign-in message after a device is revoked while the player is in the background. Returning to the player now explains that the session expired or was revoked.
+
 - Android movie and episode source cards show separate video and audio details from Jellyfin, Emby, Plex and Xtream metadata. Missing details stay hidden. The picker never probes a stream.
 
 - Removed the empty generic Playlist tab from the Android source picker. Matching playlists get named tabs. Cards show available provider, route, duration and group details. Direct media servers can offer separate playable versions.

@@ -98,6 +98,8 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `family` | Offline backup and profile removal, connected sync, protected profile restart, grant removal, Direct checks, playback and device revocation | Both |
+| `direct` | Import an M3U on the device, record and replay a live channel, queue a favorite during an outage, expire playback and disable the connection | Connected |
 | `unified` | Match versions, play, correct, refresh, resume, navigate Discover and manage the watchlist | Both |
 | `folders` | Read grant recovery, cancelled scans, playback, WebDAV disconnect, optional Samba and resume | Both |
 | `debrid` | Link four accounts, play cloud files, pause, reauthorize, resume and browse in priority order | Both |
