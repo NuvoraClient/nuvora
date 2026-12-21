@@ -950,7 +950,9 @@ Repository checks passed 104 tests with one optional fixture skipped. Android pa
 
 The shared version search no longer creates a generic Playlist tab. Matching playlists get named tabs. Version responses now carry group, runtime and managed routing information without a schema change or another provider request. Direct media server versions include available track and size information and keep the selected file ID for playback. Live TV settings filter non-playlist libraries out of the list and reorder editor, preserving their original positions in the full order. Dashboard guide selectors also exclude these libraries.
 
-Repository checks passed 104 tests with one optional fixture skipped. Android passed 343 JVM cases with 17 skipped, seven isolated HTTPS cases, APK assembly and lint with five existing warnings. Reviewed phone and TV source picker renders with synthetic sources. The Dashboard build passed. Interactive Dashboard checks, hardware playback of individual Direct versions and deployment of this build remain open.
+Repository checks passed 104 tests with one optional fixture skipped. Android passed 343 JVM cases with 17 skipped, seven isolated HTTPS cases, APK assembly and lint with five existing warnings. Reviewed phone and TV source picker renders with synthetic sources. The Dashboard build passed. Interactive Dashboard checks and hardware playback of individual Direct versions remain open.
+
+Deployed `bd588af` using Compose and an in-place SHIELD APK update. PostgreSQL stayed online. Verified the running image, APK hash, unchanged first installation time and successful launch. Both containers were healthy. The Dashboard and health endpoint returned HTTP 200 on the host and the SHIELD reached the health endpoint over the LAN. No profile playback was performed during deployment.
 
 The user confirmed Direct routing restored the fourth addon with the PC VPN active. The other addon's HLS delivery hostname resolved to loopback on the SHIELD during the prior test. The cause of that DNS answer remains unknown.
 
