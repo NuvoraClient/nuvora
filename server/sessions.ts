@@ -4,7 +4,7 @@ import { Failure } from "./failure.ts";
 import { digest, token } from "./security.ts";
 
 const accessSeconds = 15 * 60;
-const sessionSeconds = 12 * 60 * 60;
+const defaultSeconds = 12 * 60 * 60;
 const refreshCookie = "nuvora_refresh";
 export const session = (req: FastifyRequest) => digest(req.cookies.nuvora ?? "");
 const refreshDigest = (req: FastifyRequest) => digest(req.cookies[refreshCookie] ?? "");
@@ -36,14 +36,23 @@ export function sessions(db: Database, secure: boolean) {
         : null;
     const device = req.headers["user-agent"]?.slice(0, 160) || "Unknown device";
     await db.query("DELETE FROM sessions WHERE expires<=now()");
-    const created = await db.transaction(async (q) => {
+    const duration = await db.transaction(async (q) => {
       // Serialize sign-ins for this account. Count in a new statement after
       // acquiring the lock so READ COMMITTED includes the preceding sign-in.
-      const [account] = await q<{ device_limit: number | null }>(
-        "SELECT device_limit FROM accounts WHERE id=$1 AND NOT disabled AND password=$2 FOR UPDATE",
+      const [account] = await q<{ device_limit: number | null; admin: boolean }>(
+        "SELECT device_limit,admin FROM accounts WHERE id=$1 AND NOT disabled AND password=$2 FOR UPDATE",
         [user.id, user.password],
       );
       if (!account) return false;
+      // An opt-in determines lifetime only. Client headers never confer privileges.
+      const extended =
+        !account.admin &&
+        preferenceKey &&
+        req.headers["x-nuvora-stay-signed-in"] === "1" &&
+        !req.headers.origin &&
+        !req.headers["sec-fetch-mode"] &&
+        device.startsWith("Nuvora Android/");
+      const sessionSeconds = extended ? 30 * 86400 : defaultSeconds;
       if (pairing) {
         const used = await q(
           `DELETE FROM pairing p USING sessions s
@@ -84,10 +93,10 @@ export function sessions(db: Database, secure: boolean) {
       ) WHERE digest=$2`,
         [user.id, digest(access)],
       );
-      return true;
+      return sessionSeconds;
     });
-    if (!created) return false;
-    setCookies(reply, access, refresh, sessionSeconds);
+    if (!duration) return false;
+    setCookies(reply, access, refresh, duration);
     return digest(access);
   }
 

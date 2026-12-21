@@ -76,7 +76,7 @@ Migration 27 adds an optional positive `connections` field to successful playbac
 
 ## Session renewal
 
-Login and pairing redemption set two HttpOnly, SameSite=Strict cookies. `nuvora` grants up to 15 minutes of access. `nuvora_refresh` is scoped to `/api` and expires at the original 12-hour device deadline. HTTPS deployments set Secure. Clients must handle both Set-Cookie fields separately.
+Login and pairing redemption set two HttpOnly, SameSite=Strict cookies. `nuvora` grants up to 15 minutes of access. `nuvora_refresh` is scoped to `/api` and expires at the original device deadline. The default is 12 hours. A non-admin Android login or pairing redemption with a valid installation ID, a `Nuvora Android/` user agent and `X-Nuvora-Stay-Signed-In: 1` can request 30 days. Requests with Origin or Sec-Fetch-Mode stay at 12 hours. Refresh cannot extend the original deadline. Devices report `expires` in UTC. HTTPS deployments set Secure. Clients must handle both Set-Cookie fields separately.
 
 Send `POST /refresh` with the current refresh cookie and `X-Nuvora: 1`. A 204 response replaces both cookies. The old access cookie stops working immediately. Reusing any spent refresh token revokes this device, including its pending pairing code. Serialize exchanges across tabs and requests. A 401 from refresh requires a new sign-in. Sign-out clears both cookies even after access expiry.
 

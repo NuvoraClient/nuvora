@@ -8,6 +8,7 @@ import {
 } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { Failure } from "./failure.ts";
 
 export const token = () => randomBytes(32).toString("hex");
 export const digest = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -56,5 +57,26 @@ export function vault(secret: string) {
       cipher.setAuthTag(data.subarray(12, 28));
       return Buffer.concat([cipher.update(data.subarray(28)), cipher.final()]).toString();
     },
+  };
+}
+
+// A second, process-local budget across peer addresses. Reserve before the
+// expensive check so concurrent failures cannot exceed the same window.
+export function attemptBudget() {
+  const windows = new Map<string, { until: number; count: number }>();
+  return async (key: string, verify: () => Promise<boolean>) => {
+    const now = Date.now();
+    let bucket = windows.get(key);
+    if (!bucket || bucket.until <= now) {
+      windows.delete(key);
+      if (windows.size >= 4096) windows.delete(windows.keys().next().value as string);
+      bucket = { count: 0, until: now + 60_000 };
+      windows.set(key, bucket);
+    }
+    if (bucket.count >= 10) throw new Failure(429, "Too many attempts. Try again in a minute.");
+    bucket.count++;
+    const ok = await verify();
+    if (ok && windows.get(key) === bucket) windows.delete(key);
+    return ok;
   };
 }

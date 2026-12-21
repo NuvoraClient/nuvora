@@ -4,7 +4,7 @@ import type { Account } from "../core/media.ts";
 import { portable, validRecord } from "../core/sync.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { Failure } from "./failure.ts";
-import { digest, hash, matches } from "./security.ts";
+import { attemptBudget, digest, hash, matches } from "./security.ts";
 import { session } from "./sessions.ts";
 
 export type Auth = (req: FastifyRequest, admin?: boolean) => Promise<Account>;
@@ -117,6 +117,7 @@ export async function policy(q: Query, id: number) {
   return row;
 }
 export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth) {
+  const unlockAttempt = attemptBudget();
   app.get("/api/profiles", async (req) => {
     const user = await auth(req);
     return db.query(
@@ -135,7 +136,11 @@ export function registerProfiles(app: FastifyInstance, db: Database, auth: Auth)
         "SELECT p.pin FROM profiles p JOIN profile_access x ON x.profile=p.id WHERE p.id=$1 AND x.account=$2",
         [id, user.id],
       );
-      if (!entry || (entry.pin !== null && !(await matches(data.pin ?? "", entry.pin))))
+      if (
+        !entry ||
+        (entry.pin !== null &&
+          !(await unlockAttempt(String(id), () => matches(data.pin ?? "", entry.pin!))))
+      )
         throw new Failure(403, "Profile unavailable or incorrect PIN");
       await db.transaction(async (q) => {
         const [device] = await q<{ id: number }>(

@@ -36,7 +36,7 @@ import { audit, lockAssignments, profileInfo, provision, registerProfiles } from
 import { registerArt } from "./provider-art.ts";
 import { reportProgress } from "./provider-progress.ts";
 import { registerRelay } from "./relay.ts";
-import { digest, hash, matches, token, vault } from "./security.ts";
+import { attemptBudget, digest, hash, matches, token, vault } from "./security.ts";
 import { session, sessions } from "./sessions.ts";
 import { sourceTracks } from "./source-tracks.ts";
 import { registerSync } from "./sync.ts";
@@ -83,7 +83,9 @@ export async function createApp(
   const addresses = vault(options.key);
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
-  await app.register(swagger, { openapi: { info: { title: "Nuvora Server", version: "0.1.0" } } });
+  await app.register(swagger, {
+    openapi: { info: { title: "Nuvora Server", version: "0.2.0-beta.1" } },
+  });
   app.addHook("onClose", () => db.close());
   app.addHook("onRequest", async (req, reply) => {
     reply
@@ -116,6 +118,7 @@ export async function createApp(
     if (status >= 500) console.error(JSON.stringify({ event: "server_error", type: error.name }));
     reply.code(status).send({ error: message });
   });
+  const loginAttempt = attemptBudget();
   const devices = sessions(db, options.secure ?? false);
   async function signedIn(access: string) {
     const [user] = await db.query<Account>(
@@ -197,7 +200,13 @@ export async function createApp(
         "SELECT id,disabled,password FROM accounts WHERE username=$1",
         [username.toLowerCase()],
       );
-      if (!(await matches(password, user?.password)) || !user || user.disabled)
+      if (
+        !(await loginAttempt(
+          username.toLowerCase(),
+          async () => (await matches(password, user?.password)) && !!user && !user.disabled,
+        )) ||
+        !user
+      )
         throw new Failure(401, "Invalid username or password");
       return issue(req, reply, user);
     },
