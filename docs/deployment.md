@@ -1,25 +1,51 @@
 # Self-hosting Nuvora Server
 
-This is a development deployment. The Compose file keeps PostgreSQL private and publishes the application on loopback. Run commands at the repository root with Docker Compose v2 or newer. The standalone Compose executable accepts `docker-compose` in place of `docker compose`.
+This is a development deployment. The Compose file keeps PostgreSQL private and publishes the application on loopback by default. Run commands at the repository root with Docker Compose v2 or newer. The standalone Compose executable accepts `docker-compose` in place of `docker compose`.
 
 1. Copy `.env.example` to a new private `.env` file and restrict its permissions to the server operator. For each blank generate a different value with `openssl rand -hex 32`. The database password must be URL-safe. Preserve the media key across deployments.
 2. Run `docker compose config --quiet`, then `docker compose up -d --build`. Check `docker compose ps` and `curl -fsS http://127.0.0.1:8787/health`. Allow time for the initial migrations.
 3. Open `http://127.0.0.1:8787`, enter the setup code and create the administrator. The unique database constraint prevents a second owner.
-4. For a trusted HTTPS reverse proxy, set `NUVORA_ORIGIN` to the exact public origin without a trailing slash. Forward the Host header. Disable proxy buffering on playlist and TV guide uploads and match the API size and timeout limits. Keep direct access private. Changing `NUVORA_PORT` requires a matching origin for direct connections.
+4. For a trusted HTTPS reverse proxy, set `NUVORA_ORIGIN` to the exact public origin without a trailing slash. Forward the Host header. Disable proxy buffering on playlist and TV guide uploads and match the API size and timeout limits. Keep direct access private. For direct HTTP, leave `NUVORA_ORIGIN` unset so Compose derives it from the bind address and port.
 
 ## Private LAN access for Android
 
-The base Compose file publishes only on loopback. For temporary HTTP access on a trusted network, add these entries to the private `.env` file on Linux. Substitute the host’s actual private IPv4 address and keep the existing passwords and media key.
+Use the repository’s single `compose.yaml`. For an existing installation, edit only the network entries in the existing private `.env`. Remove any old `COMPOSE_FILE` or direct HTTP `NUVORA_ORIGIN` override. Substitute the host’s LAN IPv4 address for the example below.
 
 ```dotenv
-COMPOSE_FILE=compose.yaml:compose.lan.yaml
 NUVORA_LAN_IP=192.168.1.5
-NUVORA_PORT=3000
+NUVORA_PORT=8787
 ```
 
-Run `docker compose config --quiet`, then `docker compose up -d --build --no-deps server` with the database running. The additional file publishes the server on that interface, keeps the local Dashboard at `http://127.0.0.1:3000` and uses the LAN address for relay URLs and artwork. Browser sessions are separate for each address. Permit inbound TCP on that port only from trusted clients. Never forward it from the internet. Use the LAN address on Android, for example `http://192.168.1.5:3000`. Use HTTPS for remote access or untrusted networks. HTTP exposes passwords, session tokens and media to network observers.
+Compose binds only that interface and uses it for the Dashboard, Android, relay links and artwork. On both the host and SHIELD use **http://192.168.1.5:8787** with the actual host address. PostgreSQL stays private. To return to loopback, remove `NUVORA_LAN_IP` and recreate the server.
 
-To return to loopback, remove the two LAN entries, set `NUVORA_ORIGIN` to the loopback address with the matching port and recreate the server. Remove any temporary firewall rule.
+Allow incoming TCP 8787 only from the SHIELD or other trusted clients. Verify the effective network rules for your container runtime. Keep the port off the public internet. HTTP can expose passwords, session tokens and media. Use HTTPS on untrusted networks. Android asks before sending credentials over HTTP. The Dashboard also warns when you enter an HTTP provider or XMLTV address. A provider’s **Allow private addresses on the server’s LAN** option controls outbound server access and is independent of this port.
+
+## Testing with real data via Compose
+
+1. Keep the same Compose project, named database and backup volumes, database password and media key. Never replace an existing `.env` with the example. For a fresh install follow the initial setup above, using the LAN address throughout if enabled.
+2. With the database running, update the application from the repository root. This restarts only Nuvora Server. Allow active edits and playback to finish first.
+
+   ```sh
+   docker compose config --quiet
+   docker compose up -d --build --no-deps server
+   docker compose ps
+   curl -fsS http://192.168.1.5:8787/health
+   ```
+
+   On the development host using rootless Podman and standalone Compose, use the following commands.
+
+   ```sh
+   systemctl --user start podman.socket
+   export DOCKER_HOST="unix://${XDG_RUNTIME_DIR}/podman/podman.sock"
+   docker-compose config --quiet
+   podman build --format docker -f infrastructure/Dockerfile -t localhost/nuvora-server:local .
+   docker-compose up -d --no-deps --no-build --pull never --force-recreate server
+   docker-compose ps
+   ```
+
+3. Check for `{"status":"ok"}` at `/health`. The operator adds real connections, grants access to a test profile and confirms when testing can start. Until then, limit deployment checks to service health and bindings. Run automated tests separately with disposable fixtures. Never point `NUVORA_TEST_DATABASE_URL` or a reset script at this database.
+4. After the operator gives the go-ahead, use the agreed profile and authorized media. Check sign-in from the SHIELD, a provider refresh, guide and artwork, a short playback and resume. Respect stream limits and agree on any interruption, data changes or extra playback first. Record timings and symptoms without credentials, private URLs, viewing details or session data.
+5. Keep the data in place between runs. Use `docker compose stop` and `docker compose start` if needed. Avoid `down -v`, app data wipes and database resets. Back up PostgreSQL and the media key separately before any destructive work.
 
 ## Recover the owner password
 
