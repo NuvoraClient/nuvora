@@ -1,6 +1,6 @@
 # Self-hosting Nuvora Server
 
-This is a development deployment. The Compose file keeps PostgreSQL private and publishes the application on loopback by default. Run commands at the repository root with Docker Compose v2 or newer. The standalone Compose executable accepts `docker-compose` in place of `docker compose`.
+For the downloadable package, start with the [beta installation guide](beta.md). The following build commands apply to a source checkout. The Compose file keeps PostgreSQL private and publishes the application on loopback by default. Run commands at the repository root with Docker Compose v2 or newer. The standalone Compose executable accepts `docker-compose` in place of `docker compose`.
 
 1. Copy `.env.example` to a new private `.env` file and restrict its permissions to the server operator. For each blank generate a different value with `openssl rand -hex 32`. The database password must be URL-safe. Preserve the media key across deployments.
 2. Run `docker compose config --quiet`, then `docker compose up -d --build`. Check `docker compose ps` and `curl -fsS http://localhost:8787/health`. Allow time for the initial migrations.
@@ -20,6 +20,10 @@ With this example, enter `http://192.168.1.5:8787` on the SHIELD. On a TV, `loca
 `NUVORA_PORT` defaults to 8787. Compose uses the host and port to derive `NUVORA_ORIGIN`, the URL used for relay streams and artwork. Set an explicit origin only if clients use a different URL, such as a reverse proxy.
 
 Allow incoming TCP 8787 only from the SHIELD or other trusted clients. Verify the effective network rules for your container runtime. Keep the port off the public internet. HTTP can expose passwords, session tokens and media. Use HTTPS on untrusted networks. Android asks before sending credentials over HTTP. The Dashboard also warns when you enter an HTTP provider or XMLTV address. A provider’s **Allow private addresses on the server’s LAN** option controls outbound server access and is independent of this port.
+
+## Remote access
+
+Nuvora does not configure remote access. Arrange routing and access rules independently, for example through your own Tailscale or NetBird network. Use a single origin reachable by all Android clients for artwork, playlist relays and playback. With a trusted HTTPS proxy, preserve Host, both Set-Cookie fields and WebSocket upgrades for `/api/sync/events`. Disable access logging of private URLs. Do not expose the database or uninitialized Dashboard. Verify login, artwork, playback, revocation and reconnection from each network you choose to support.
 
 ## Testing with real data via Compose
 
@@ -73,7 +77,7 @@ The operation clears the incoming owner’s theme lock, group membership and dev
 
 For development recovery, stop writes with `docker compose stop server`, then run `docker compose exec -T db pg_dump -U nuvora -Fc nuvora > nuvora.dump` in a private location. Store the encrypted media key backup separately. Dumps include account hashes and session records. Never share them. Restart with `docker compose start server`.
 
-Rehearse restores in an isolated project with an empty database. Start only the database and pipe the dump into `docker compose exec -T db pg_restore -U nuvora -d nuvora --exit-on-error --single-transaction`. Use the original media key and revoke restored sessions before reconnecting clients. Verify accounts and playback. Full backup tooling and restore qualification remain open.
+Rehearse restores in an isolated project with an empty database. Start only the database and pipe the dump into `docker compose exec -T db pg_restore -U nuvora -d nuvora --exit-on-error --single-transaction`. Use the original media key and revoke restored sessions before reconnecting clients. Verify accounts and playback. For example, while the restored app is stopped, run `docker compose exec -T db psql -v ON_ERROR_STOP=1 -U nuvora -d nuvora -c 'DELETE FROM sessions'` against the isolated restore. Check that the signed-in device list starts fresh. This signs out every restored login.
 
 Before upgrading, keep the old image, configuration and a verified backup. Rebuild and start the new version. Migrations run at startup. Check health and logs. Restore into an empty database with the matching previous image if rollback is needed. Avoid removing the database volume.
 

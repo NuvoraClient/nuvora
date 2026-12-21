@@ -8,3 +8,6 @@
 !apps/web/**
 !apps/admin-web/**
 !infrastructure/Dockerfile
+!LICENSE
+!infrastructure/notices.mjs
+!apps/android/app/src/main/assets/licenses/**

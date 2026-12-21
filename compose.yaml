@@ -15,7 +15,7 @@ services:
       timeout: 5s
       retries: 12
   server:
-    image: nuvora-server:local
+    image: ${NUVORA_IMAGE:-nuvora-server:local}
     build:
       context: .
       dockerfile: infrastructure/Dockerfile

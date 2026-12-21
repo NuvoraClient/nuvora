@@ -23,3 +23,9 @@ DerivedData/
 *.mobileprovision
 *.p12
 *.dump
+*.jks
+*.apk
+*.aab
+*.idsig
+*.key
+release-artifacts/

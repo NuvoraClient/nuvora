@@ -7,7 +7,8 @@ FROM docker.io/library/node:24-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
-COPY tsconfig*.json ./
+COPY tsconfig*.json LICENSE ./
+COPY infrastructure/notices.mjs infrastructure/
 COPY server server
 COPY core core
 COPY packages packages
@@ -21,6 +22,8 @@ ENV NODE_ENV=production NUVORA_HOME=/data NUVORA_HOST=0.0.0.0 NUVORA_PORT=8787
 COPY --from=shares /opt/nuvora-smb /opt/nuvora-smb
 RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jre-headless && apt-get clean && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /data/backups && chown -R node:node /data
+COPY LICENSE ./
+COPY apps/android/app/src/main/assets/licenses licenses
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/dist dist
