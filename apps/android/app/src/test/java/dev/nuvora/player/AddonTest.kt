@@ -2,6 +2,8 @@ package dev.nuvora.player
 
 import android.content.Context
 import javax.crypto.KeyGenerator
+import java.net.InetAddress
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -26,6 +28,17 @@ class AddonTest {
     private val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     private val store get() = AddonStore(app) { key }
 
+    @Test fun managedDeliveryAllowsHttpsCdnButRejectsPrivateNetworksAndDowngrades() {
+        val source = "https://provider.invalid:9443/movie".toHttpUrl()
+        assertTrue(source.permittedDelivery(source))
+        assertTrue("https://cdn.invalid/part.ts".toHttpUrl().permittedDelivery(source))
+        for (link in listOf("http://cdn.invalid/a", "https://token@cdn.invalid/a", "https://cdn.invalid:9443/a"))
+            assertFalse(link.toHttpUrl().permittedDelivery(source))
+        for (ip in listOf("10.0.0.1","127.0.0.1","169.254.169.254","100.64.0.1","::1","fc00::1","::ffff:192.168.1.1"))
+            assertFalse(publicDeliveryAddress(InetAddress.getByName(ip)))
+        assertTrue(publicDeliveryAddress(InetAddress.getByName("8.8.8.8")))
+    }
+
     @Test fun selectedStreamOnlyFollowsBoundedPermittedHttpsRedirects() {
         val cdn = "https://cdn.invalid"
         val stream = AddonMedia("https://source.invalid")
@@ -34,11 +47,15 @@ class AddonTest {
         }
         assertTrue(runCatching { stream.connect("$cdn/a", 0) }.isFailure)
         assertTrue(runCatching { stream.connect("$cdn/a", 5) }.isFailure)
+        assertEquals(R.string.addon_media_redirect,stream.problem)
+        assertTrue(runCatching { stream.accepted("$cdn/a","text/html; charset=UTF-8") }.isFailure)
+        assertEquals(R.string.addon_media_page,stream.problem)
         val redirected = stream.connect("$cdn/a", 1)
         assertFalse(redirected.instanceFollowRedirects)
         assertNull(redirected.getRequestProperty("Authorization"))
         redirected.disconnect()
         stream.accepted("$cdn/a", "application/dash+xml; charset=utf-8")
+        assertNull(stream.problem)
         assertEquals(Delivery.DASH, stream.manifest)
         stream.connect("$cdn/segment.ts", 0).disconnect()
         assertTrue(runCatching { ServerTransport("https://source.invalid", emptyMap()).connection("$cdn/a") }.isFailure)

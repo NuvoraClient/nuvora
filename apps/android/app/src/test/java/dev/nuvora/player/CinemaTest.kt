@@ -310,7 +310,11 @@ class CinemaTest {
         val film=requireNotNull(Cinemeta.parse(JSONObject(series)))
         val ep=film.episodes.single()
         assertEquals("tt1234567:2:1",ep.id)
-        assertEquals(setOf("tvdb:78","tmdb:459:2:1","name:westward:2019:2:1"),film.matches(ep))
+        assertEquals(setOf("tt1234567:2:1","tvdb:78","tmdb:459:2:1","name:westward:2019:2:1"),film.matches(ep))
+        val keys=film.copy(tmdb=null).matches(ep.copy(tvdb=null))
+        assertTrue(MediaMatch.external("tt1234567:02:01",true) in keys)
+        assertFalse(MediaMatch.external("tt1234567:2:2",true) in keys)
+        assertNull(MediaMatch.external("tt1234567:2:1",false))
         assertEquals("",Cinemeta.art("https://images.metahub.space@elsewhere.invalid/file"))
         val poster="https://images.metahub.space/poster/small/tt1234567/img"
         val live=poster.replace("images.","live.")

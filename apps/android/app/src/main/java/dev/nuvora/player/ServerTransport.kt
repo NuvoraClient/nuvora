@@ -146,9 +146,15 @@ internal class ServerDataSource(private val transport: ServerTransport, private 
 internal class AddonMedia(origin: String) {
     private val hosts = mutableSetOf(origin)
 
+    @Volatile var problem: Int? = null
+        private set
+
     @Synchronized fun connect(url: String, hops: Int): HttpURLConnection {
         val origin = addonOrigin(url)
-        require(hops in 0..4 && (origin in hosts || hops > 0 && origin.startsWith("https://")))
+        if (hops !in 0..4 || origin !in hosts && (hops == 0 || !origin.startsWith("https://"))) {
+            problem = R.string.addon_media_redirect
+            throw MediaUnavailable()
+        }
         return ServerTransport(origin, emptyMap()).connection(url)
     }
 
@@ -157,6 +163,11 @@ internal class AddonMedia(origin: String) {
 
     @Synchronized fun accepted(url: String, contentType: String? = null) {
         val mime = contentType?.substringBefore(';')?.trim()?.lowercase()
+        if (mime == "text/html" || mime == "application/xhtml+xml") {
+            problem = R.string.addon_media_page
+            throw MediaUnavailable()
+        }
+        problem = null
         if (manifest == null) manifest = when (mime) {
             "application/dash+xml" -> Delivery.DASH
             "application/x-mpegurl", "application/vnd.apple.mpegurl", "audio/mpegurl" -> Delivery.HLS

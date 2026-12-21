@@ -2,10 +2,10 @@ package dev.nuvora.player
 
 import java.text.Normalizer
 
-// Episode IMDb and TVDB IDs identify the individual episode. TMDB uses show + coordinates.
+// Bare IMDb and TVDB IDs identify the episode. A series ID includes both coordinates.
 internal object MediaMatch {
     private val movieId = Regex("""(?:tt[0-9]{7,10}|(?:tmdb|tvdb):[1-9][0-9]{0,8})""")
-    private val episodeId = Regex("""(?:tt[0-9]{7,10}|tvdb:[1-9][0-9]{0,8}|tmdb:[1-9][0-9]{0,8}:[0-9]{1,4}:[0-9]{1,5})""")
+    private val episodeId = Regex("""(?:tt[0-9]{7,10}|tvdb:[1-9][0-9]{0,8}|(?:tt[0-9]{7,10}|tmdb:[1-9][0-9]{0,8}):[0-9]{1,4}:[0-9]{1,5})""")
     private val marker = Regex("""(?i)(?<![\p{L}\p{N}])s(\d{1,4})[ ._-]*e(\d{1,5})(?!\d)""")
     private val release = Regex("""(?<![\p{L}\p{N}])(?:18[89]\d|19\d\d|20\d\d)(?![\p{L}\p{N}])""")
     private val breaks = Regex("""[^\p{L}\p{N}]+""")
@@ -17,9 +17,10 @@ internal object MediaMatch {
     fun external(value: String, episode: Boolean): String? {
         val id = value.lowercase().removePrefix("imdb:")
         if (!(if (episode) episodeId else movieId).matches(id)) return null
-        if (!episode || !id.startsWith("tmdb:")) return id
-        val parts = id.split(':')
-        return "tmdb:${parts[1]}:${parts[2].toInt()}:${parts[3].toInt()}"
+        if (!episode || id.count { it == ':' } < 2) return id
+        val prefix = id.substringBeforeLast(':')
+        return prefix.substringBeforeLast(':') + ":" + prefix.substringAfterLast(':').toInt() +
+            ":" + id.substringAfterLast(':').toInt()
     }
 
     fun episode(name: String) = marker.containsMatchIn(name)

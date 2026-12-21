@@ -108,8 +108,9 @@ export async function ingest(
 // belong here. The owner is always bound separately from the query text.
 export async function home(db: Database, owner: number) {
   const shelf = (condition: string, order: string) => `(
-    SELECT COALESCE(jsonb_agg(items),'[]'::jsonb) FROM (
-      SELECT id,${channelTitle()} AS title,kind,category AS "group",seconds,favorite,duration,revision,completed AS watched
+    SELECT COALESCE(jsonb_agg(CASE WHEN items."movieId" IS NULL THEN to_jsonb(items)-'movieId' ELSE to_jsonb(items) END),'[]'::jsonb) FROM (
+      SELECT id,${channelTitle()} AS title,kind,category AS "group",seconds,favorite,duration,revision,completed AS watched,
+        CASE WHEN kind='vod' AND provider ~ '^tt[0-9]{7,10}$' THEN provider END AS "movieId"
       FROM media WHERE owner=$1 AND visible AND ${shownChannels()} ${condition} ORDER BY ${order} LIMIT 10
     ) items
   )`;

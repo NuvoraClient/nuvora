@@ -245,13 +245,20 @@ internal class Playback(
         }
     }
 
-    private val addonMedia = state.stream.addon?.let { AddonMedia(it.origin) }
+    // Managed HTTPS links may be extensionless too. Share manifest
+    // detection with directly installed addons.
+    private val addonOrigin = state.stream.addon?.origin ?: state.stream.url
+        .takeIf { state.stream.managed != null && it.startsWith("https://",true) }
+        ?.let { runCatching { providerOrigin(it) }.getOrNull() }
+    private val addonMedia = addonOrigin?.let { AddonMedia(it) }
+    private val managedMedia = if (state.stream.managed != null && addonMedia != null)
+        ManagedAddonMedia(state.stream.url, addonMedia) else null
     private var triedManifest = activeFormat == Delivery.HLS || activeFormat == Delivery.DASH
 
     private fun prepare(item: MediaItem, start: Long) {
         val subtitle = state.subtitle
         val remote = state.stream.external
-        val transport = remote?.server?.transport ?: state.stream.addon?.let { ServerTransport(it.origin, emptyMap()) }
+        val transport = remote?.server?.transport ?: addonOrigin?.let { ServerTransport(it, emptyMap()) }
             ?: state.stream.cloud?.let { ServerTransport(providerOrigin(state.stream.url), emptyMap()) }
         val folder = state.stream.folder
         if (folder != null) {
@@ -260,7 +267,7 @@ internal class Playback(
             }
             engine.setMediaSource(factory.createMediaSource(item), start)
         } else if (transport != null) {
-            val data = androidx.media3.datasource.DataSource.Factory { ServerDataSource(transport, addonMedia) }
+            val data = managedMedia?.factory ?: androidx.media3.datasource.DataSource.Factory { ServerDataSource(transport, addonMedia) }
             val factory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(data)
             val video = if (remote?.transcode == true) item.buildUpon().setMimeType(
                 androidx.media3.common.MimeTypes.APPLICATION_M3U8).build() else item
@@ -461,7 +468,11 @@ internal class Playback(
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES -> R.string.decoder_failed
-            else -> if (state.stream.folder != null) R.string.folder_failed else R.string.failed
+            else -> addonMedia?.problem ?: when {
+                state.stream.folder != null -> R.string.folder_failed
+                addonMedia != null -> R.string.addon_media_failed
+                else -> R.string.failed
+            }
         })
         capture?.cancel()
         model.liveFailed(state)

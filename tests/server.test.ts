@@ -1730,6 +1730,24 @@ https://media.invalid/manifest
       );
       assert.equal((await grid()).guide[0].hasArtwork, undefined);
       await api("GET", path, 404, client);
+      const lookup = path + "&library=1";
+      const poster = async () => (await api("GET", lookup, 200, client)).json().url;
+      assert.equal(await poster(), null);
+      const addFilm = async (year: number) => {
+        const row = `#EXTINF:90 tvg-logo="https://images.invalid/${year}.jpg",Arts (${year})\nhttps://media.invalid/${year}.mp4`;
+        const upload = (await api("POST", "playlist-uploads", 200, client, row)).json().upload;
+        return (
+          await api("POST", "playlists", 200, client, { name: "Film " + year, upload })
+        ).json().id;
+      };
+      const movie = await addFilm(2020);
+      assert.equal(await poster(), "https://images.invalid/2020.jpg");
+      await api("GET", lookup, 404, owner);
+      const remake = await addFilm(2024);
+      assert.equal(await poster(), null);
+      await api("DELETE", `playlists/${remake}`, 200, client, { revision: 1 });
+      await api("DELETE", `playlists/${movie}`, 200, client, { revision: 1 });
+      assert.equal(await poster(), null);
       await api("DELETE", `playlists/${id}`, 200, client, { revision: 4 });
     },
   );

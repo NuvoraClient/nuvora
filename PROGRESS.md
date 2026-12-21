@@ -936,6 +936,16 @@ A Jellyfin movie present in the index was absent from the source picker. The ser
 
 Deployed the server without replacing the database or APK. Jellyfin refreshed in 2.8 seconds and the movie appeared in its own source tab. Verified playback, a saved checkpoint, resuming from the same source, an advancing checkpoint, Continue Watching first on Home and no outstanding reservations. Used the open profile. Fresh sign-in, episodes without TVDB IDs, playback through individual addons, Emby, long sessions, audio quality and other physical devices remain unverified in this run.
 
+## 2026-12-21 · Connected playback and guide follow-up
+
+Deployed schema 43 on the existing Compose database and updated the regular SHIELD APK in place. Verified the installed hash and health from both the host and the TV. One Jellyfin refresh took 2.1 seconds. All 56 movies and 1,930 regular episodes have catalog identifiers after adding the series ID and episode coordinates fallback. Two season-zero entries remain excluded. Physical Emby and individual episode playback still need verification.
+
+The tested XMLTV feed supplied no programme images. Verified a poster lookup and download from the visible profile library and a populated SHIELD guide preview. Ambiguous titles are skipped. A failed provider logo can still return HTTP 502, so the guide also has a local station badge. There is no external programme title search. A live test measured 9,973 frames over 199.6 seconds with a largest observed gap of 150 ms.
+
+Verified movie playback on the updated SHIELD with three of four managed addons. One required an alternate HTTPS result because its HLS delivery hostname resolved to loopback on the TV. Extensionless manifest detection ran, but successful playback of that split-host HLS stream remains unverified. The fourth returned an IP refusal and no playable results. Verified the refusal message in the picker. Switching sources kept one Continue Watching card and advanced the resume time. Returned to Home with zero playback reservations. No DNS or routing changes.
+
+Repository checks passed 104 tests with one optional fixture skipped. Android passed 340 JVM tests with 17 skipped, seven isolated HTTPS cases, APK assembly and lint with five existing warnings. Audio quality, long movie sessions and a second device remain unverified.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Verify the family integration on physical devices and authorized services before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.

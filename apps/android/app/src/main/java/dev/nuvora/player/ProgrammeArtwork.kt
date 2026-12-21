@@ -1,12 +1,15 @@
 package dev.nuvora.player
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ProgressBar
+import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,6 +18,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal fun artworkLink(value: String?) = logoLink(value)?.takeIf { it.length <= 2048 }
+
+// Keep a recognizable station marker even when an upstream logo is broken.
+internal fun Design.stationBadge(title:String): Bitmap {
+    val letters = title.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+        .takeLast(2).joinToString("") { it.take(1) }.uppercase().ifEmpty { "TV" }
+    val image = createBitmap(144,96)
+    val canvas = Canvas(image)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color=surface
+        textAlign=Paint.Align.CENTER
+        textSize=48f
+        isFakeBoldText=true
+    }
+    canvas.drawRoundRect(4f,4f,140f,92f,16f,16f,paint)
+    paint.color=accent
+    canvas.drawText(letters,72f,48f-(paint.ascent()+paint.descent())/2,paint)
+    return image
+}
 
 // Keep slow hosts off the library queue and bound work left behind by rapid dialog changes.
 private val artworkIO = Dispatchers.IO.limitedParallelism(2)

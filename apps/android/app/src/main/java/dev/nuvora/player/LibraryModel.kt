@@ -1331,20 +1331,31 @@ class LibraryModel @JvmOverloads internal constructor(
     internal suspend fun programmeArtwork(item: Title, show: Programme): android.graphics.Bitmap? {
         val guide = state.value as? Screen.Timeline ?: return null
         val api = source ?: return null
-        if (!show.hasArtwork || item !in guide.page.items || show !in item.guide) return null
+        if (item !in guide.page.items || show !in item.guide) return null
         val playlist = guide.position.playlist
-        return try {
+        suspend fun fetch(library:Boolean): android.graphics.Bitmap? = try {
             val url = withContext(if (api is Connect) Dispatchers.IO else io) {
-                api.programmeArtwork(item.id, playlist, show)
-            } ?: return null
-            if (state.value !== guide) return null
-            downloadArtwork(url).takeIf { state.value === guide }
+                if (library && api is Connect) api.previewArtwork(item.id, playlist, show, true)
+                else api.programmeArtwork(item.id, playlist, show)
+            }
+            if (url == null || state.value !== guide) null else downloadArtwork(url).takeIf { state.value === guide }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             if (state.value === guide && (e is SessionStorageError || e is ServerError && e.status == 401))
                 handle(e)
             null
         }
+        if (show.hasArtwork) fetch(false)?.let { return it }
+        return if (api is Connect && state.value === guide) fetch(true) else null
+    }
+
+    internal suspend fun guideLogo(item:Title): android.graphics.Bitmap? {
+        val guide = state.value as? Screen.Timeline ?: return null
+        item.logo?.let { return it }
+        val url=artwork(guide,listOf(item),guide.position.playlist)[item.id] ?: return null
+        return try { downloadArtwork(url,160) }
+        catch (e:CancellationException) { throw e }
+        catch (_:Exception) { null }
     }
 
     fun editLogo(item: Title) {

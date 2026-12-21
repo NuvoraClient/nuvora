@@ -263,11 +263,35 @@ export async function replayZone(
   return row.archive_zone;
 }
 
+// Only the selected programme can trigger a lookup. Keep titles inside the
+// profile and decline ambiguous remakes or a movie and show with the same name.
+async function libraryPoster(db: Database, owner: number, title: string) {
+  const rows = await db.query<{ playlist: number; image: string }>(
+    `
+    WITH matches AS (
+      SELECT i.playlist,i.title,i.logo AS image,'movie' AS kind FROM active_items i
+        JOIN playlists p ON p.id=i.playlist JOIN media m ON m.id=i.media
+        WHERE p.owner=$1 AND p.enabled AND m.owner=$1 AND m.visible AND i.kind='vod'
+          AND i.logo IS NOT NULL AND guide_art_title(i.title)=guide_art_title($2)
+      UNION ALL
+      SELECT s.playlist,s.title,s.poster,'show' FROM playlist_shows s JOIN playlists p ON p.id=s.playlist
+        WHERE p.owner=$1 AND p.enabled AND s.poster IS NOT NULL AND guide_art_title(s.title)=guide_art_title($2)
+          AND (NOT EXISTS(SELECT 1 FROM lineup_selection WHERE playlist=p.id AND kind='episode' AND code='')
+          OR EXISTS(SELECT 1 FROM lineup_selection WHERE playlist=p.id AND kind='episode' AND code=s.code))
+    )
+    SELECT DISTINCT ON(kind,lower(btrim(title))) playlist,image FROM matches
+      WHERE lower(btrim($2))=guide_art_title($2) OR lower(btrim(title))=lower(btrim($2))
+      ORDER BY kind,lower(btrim(title)),playlist LIMIT 2`,
+    [owner, title],
+  );
+  return rows.length === 1 ? rows[0] : undefined;
+}
+
 // Resolve the preferred source before joining the listing. Never borrow art from a lower priority feed.
 export async function programmeArtwork(
   db: Database,
   owner: number,
-  { media, playlist, start }: z.infer<typeof contract.guideArtwork>,
+  { media, playlist, start, library }: z.infer<typeof contract.guideArtwork>,
   open: (value: string) => string,
   art?: (playlist: number, value: string) => string | null,
 ) {
@@ -277,16 +301,22 @@ export async function programmeArtwork(
     starts: number;
     stop: number;
     title: string;
-    artwork: string;
+    artwork: string | null;
   }>(
     `
     ${programmeSource(playlist)}
     SELECT g.playlist,g.channel,g.starts,g.ends+s.delta AS stop,g.title,g.artwork
     FROM source s JOIN programmes g ON g.playlist=s.playlist AND g.channel=s.channel
-    WHERE g.starts=$3::bigint-s.delta AND g.artwork IS NOT NULL`,
+    WHERE g.starts=$3::bigint-s.delta`,
     playlist ? [owner, media, start, playlist] : [owner, media, start],
   );
   if (!row) throw new Failure(404, "Programme artwork unavailable");
+  if (library) {
+    const match = await libraryPoster(db, owner, row.title);
+    const url = match ? art?.(match.playlist, open(match.image)) : null;
+    return { title: row.title, stop: Number(row.stop), url: url ?? null };
+  }
+  if (!row.artwork) throw new Failure(404, "Programme artwork unavailable");
   const tag = artworkTag(owner, row.playlist, Number(row.starts), row.channel);
   const link = open(row.artwork);
   const managed = link.startsWith("managed-art:") ? art?.(row.playlist, link) : null;

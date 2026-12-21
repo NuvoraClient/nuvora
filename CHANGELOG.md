@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Jellyfin and Emby libraries can match episodes missing TVDB IDs using the series ID, season and episode. Refresh the library after upgrading. Android combines duplicate Continue Watching cards for the same IMDb movie.
+- Guide previews can use a matching poster from the profile, then the channel logo or a local badge. Server migration 43 indexes poster lookups.
+- Managed addon playback recognizes extensionless HLS and DASH manifests and supports separate public HTTPS delivery hosts. The picker prioritizes web-ready options and explains recognized IP blocks.
+
 - Fixed missing Jellyfin and Emby sources in the Android movie and episode picker. Refresh server-indexed libraries to import available IMDb, TMDB movie and TVDB episode IDs.
 - Fixed false Xtream connection failures when a provider supports the player API but disables playlist exports. The Dashboard now distinguishes account, HTTP and network errors without displaying private request details. Large Xtream catalogs stream in batches up to 512 MiB per response. Bulk playlist imports refresh database statistics before applying group selections.
 - Managed guides accept the standard XMLTV declaration and additional timestamp formats. Guide failures keep the last successful playlist refresh time.

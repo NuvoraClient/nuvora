@@ -364,10 +364,28 @@ test("profiles separate authentication, shared libraries, permissions and admini
           leases.push(req.url);
           return res.end("#EXTM3U\n#EXTINF:5,\nsecret.ts\n");
         }
+        if (req.url === "/stream/movie/tt1234568.json")
+          return res.end(
+            JSON.stringify({
+              streams: [{ title: "⛔ Spammy IP — private", url: "https://cdn.invalid/support" }],
+            }),
+          );
         if (req.url === "/stream/movie/tt1234567.json")
           res.end(
             JSON.stringify({
-              streams: [{ name: "HD", url: "http://" + req.headers.host + "/private.m3u8" }],
+              streams: [
+                {
+                  name: "UHD\n2160p",
+                  description: "AAC\nhttps://private.invalid/\n" + secret,
+                  behaviorHints: { notWebReady: true },
+                  url: "https://cdn.invalid/movie",
+                },
+                {
+                  name: "HD",
+                  url: "http://" + req.headers.host + "/private.m3u8",
+                  behaviorHints: { notWebReady: false },
+                },
+              ],
             }),
           );
         else if (
@@ -384,28 +402,44 @@ test("profiles separate authentication, shared libraries, permissions and admini
         )
           res.end(
             JSON.stringify({
-              Items: [
-                {
-                  Id: "11",
-                  Name: "Fixture movie",
-                  ProviderIds: new URL(req.url, root).searchParams
-                    .get("Fields")
-                    ?.includes("ProviderIds")
-                    ? { Imdb: "tt7654321" }
-                    : {},
-                },
-                { Id: "12", Name: "Fixture fallback", ProviderIds: { Imdb: "bad", Tmdb: "123" } },
-                { Id: "13", Name: "Fixture unknown", ProviderIds: { Imdb: "invalid" } },
-                {
-                  Id: "10",
-                  SeriesId: "7",
-                  SeriesName: "Fixture",
-                  Name: "Pilot",
-                  ProviderIds: { Tvdb: "98765", Tmdb: "123", Imdb: "tt1234567" },
-                  ParentIndexNumber: 1,
-                  IndexNumber: 1,
-                },
-              ],
+              Items:
+                new URL(req.url, root).searchParams.get("IncludeItemTypes") === "Series"
+                  ? [{ Id: "7", Name: "Fixture", ProviderIds: { Imdb: "tt2345678" } }]
+                  : [
+                      {
+                        Id: "11",
+                        Name: "Fixture movie",
+                        ProviderIds: new URL(req.url, root).searchParams
+                          .get("Fields")
+                          ?.includes("ProviderIds")
+                          ? { Imdb: "tt7654321" }
+                          : {},
+                      },
+                      {
+                        Id: "12",
+                        Name: "Fixture fallback",
+                        ProviderIds: { Imdb: "bad", Tmdb: "123" },
+                      },
+                      { Id: "13", Name: "Fixture unknown", ProviderIds: { Imdb: "invalid" } },
+                      {
+                        Id: "10",
+                        SeriesId: "7",
+                        SeriesName: "Fixture",
+                        Name: "Pilot",
+                        ProviderIds: { Tvdb: "98765", Tmdb: "123", Imdb: "tt1234567" },
+                        ParentIndexNumber: 1,
+                        IndexNumber: 1,
+                      },
+                      {
+                        Id: "14",
+                        SeriesId: "7",
+                        SeriesName: "Fixture",
+                        Name: "Followup",
+                        ProviderIds: { Imdb: "tt8888888", Tmdb: "321" },
+                        ParentIndexNumber: 1,
+                        IndexNumber: 2,
+                      },
+                    ],
             }),
           );
         else if (
@@ -627,6 +661,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
       assert.equal(movie.connectionKind, "jellyfin");
       assert.equal(byTitle("Fixture fallback")?.provider, "tmdb:123");
       assert.equal(byTitle("Fixture unknown")?.provider, "");
+      assert.equal(byTitle("Fixture S01E02 Followup")?.provider, "tt2345678:1:2");
       assert.equal(
         versions.items.find((row: { kind: string }) => row.kind === "episode")?.provider,
         "tvdb:98765",
@@ -682,6 +717,14 @@ test("profiles separate authentication, shared libraries, permissions and admini
         video: "tt1234567",
       });
       assert.equal(choices.items[0].label, "HD");
+      assert.equal(choices.items[1].label, "UHD\n2160p\nAAC");
+      assert.deepEqual(
+        await call(alice.cookie, "connections/" + addon.id + "/streams", {
+          type: "movie",
+          video: "tt1234568",
+        }),
+        { items: [], unavailable: "ip_blocked" },
+      );
       assert.ok(!JSON.stringify(choices).includes("private"));
       const selected = { selection: choices.items[0].selection };
       await call(admin, "connections/playback", selected, 404);

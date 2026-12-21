@@ -69,7 +69,7 @@ data class Title(val id: Int, val title: String, val group: String, val kind: St
                  val seconds: Double, val favorite: Boolean, val duration: Int? = null,
                  val revision: Int? = null, val guide: List<Programme> = emptyList(),
                  val channelPosition: Int = id, val logo: Bitmap? = null, val watched: Boolean = false,
-                 val playlistName: String? = null) {
+                 val playlistName: String? = null, val movieId: String? = null) {
     val canResume get() = kind == "vod" || kind == "episode"
     val canRestart get() = canResume && seconds > 0 && revision != null
 }
@@ -411,7 +411,6 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         JSONObject().put("revision",service.second)).getInt("playbackId")
     internal fun managedStreams(id:Int, type:String,video:String)=
         call("connections/$id/streams","POST",JSONObject().put("type",type).put("video",video))
-            .getJSONArray("items").objectsList()
 
     internal fun managedPlayback(selection:String,position:Position):Stream {
         val data=call("connections/playback","POST",JSONObject().put("selection",selection))
@@ -527,7 +526,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
                             show.optInt("archiveDays"))
                     }
                 }.orEmpty(), row.optInt("channelPosition", row.getInt("id")), images[row.getInt("id")], row.optBoolean("watched"),
-                row.optString("playlistName").takeIf { it.isNotBlank() })
+                row.optString("playlistName").takeIf { it.isNotBlank() },row.opt("movieId") as? String)
         }
     }
 
@@ -553,9 +552,14 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     }
 
     override fun programmeArtwork(media: Int, playlist: Int?, show: Programme): String? {
+        return previewArtwork(media,playlist,show,false)
+    }
+
+    internal fun previewArtwork(media: Int, playlist: Int?, show: Programme, library:Boolean): String? {
         val scope = playlist?.let { "&playlist=$it" }.orEmpty()
-        val result = call("guide/artwork?media=$media&start=${show.start}$scope")
-        if (result.getLong("stop") != show.stop || result.getString("title") != show.title) return null
+        val lookup = if (library) "&library=1" else ""
+        val result = call("guide/artwork?media=$media&start=${show.start}$scope$lookup")
+        if (result.isNull("url") || result.getLong("stop") != show.stop || result.getString("title") != show.title) return null
         return connectArtwork(origin, result.getString("url"))?.takeIf { it.length <= 2048 }
     }
 

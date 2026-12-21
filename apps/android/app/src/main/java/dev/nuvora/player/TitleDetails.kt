@@ -61,8 +61,11 @@ internal fun titleDetails(
                     stack(text(range, 13, true).apply { setTextColor(accent) }, 0)
                     stack(text(show.title, 17, true), 0)
                 }
-                if (selectedTime != null && show.hasArtwork) {
-                    val art = ProgrammeArtwork(design) { loadArtwork(item, show) }
+                if (selectedTime != null && options.optBoolean("previewArt",true)) {
+                    val art = ProgrammeArtwork(design) {
+                        loadArtwork(item, show) ?: if(options.optBoolean("channelLogos",true))
+                            model.guideLogo(item) ?: stationBadge(item.title) else null
+                    }
                     if (wide) stack(row().apply {
                         addView(art, android.widget.LinearLayout.LayoutParams(dp(160), dp(90)).apply {
                             marginEnd = dp(16)

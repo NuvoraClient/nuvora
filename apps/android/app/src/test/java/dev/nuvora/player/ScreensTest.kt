@@ -928,7 +928,11 @@ class ScreensTest {
             open { try { kotlinx.coroutines.awaitCancellation() } finally { cancelled = true } }
             val failed = open { null }
             assertTrue(cancelled)
-            assertFalse(failed.descendants.filterIsInstance<ProgrammeArtwork>().single().isShown)
+            val fallback = failed.descendants.filterIsInstance<ProgrammeArtwork>().single()
+            assertTrue(fallback.isShown)
+            val station = fallback.descendants.filterIsInstance<ImageView>().single().drawable as BitmapDrawable
+            assertEquals(144, station.bitmap.width)
+            assertNotSame(image, station.bitmap)
             assertTrue(failed.button(activity.getString(R.string.watch_live)).isEnabled)
         }
     }

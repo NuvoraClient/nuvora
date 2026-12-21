@@ -1,6 +1,6 @@
 # Family setup
 
-Use server schema 42 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback, or use the [private LAN setup](deployment.md#private-lan-access-for-android) for a trusted home network. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
+Use server schema 43 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback, or use the [private LAN setup](deployment.md#private-lan-access-for-android) for a trusted home network. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
 
 ## Dashboard navigation
 
@@ -66,7 +66,9 @@ M3U, Xtream, download services, media servers and supported addons offer all thr
 | OMDb | Enter an [OMDb API key](https://www.omdbapi.com/). Adds a plot, title, year, rating and poster when available. |
 | Fanart.tv | Enter a project API key for posters, backgrounds and logos. |
 
-For server-indexed Jellyfin and Emby libraries, use **Refresh now** after upgrading to import catalog IDs. Android can match movies by IMDb ID or, when missing, TMDB ID. Episodes can match by TVDB episode ID. A title can be present in the index and still be absent from **Watch** if it lacks a matching ID or an unambiguous title and year.
+For server-indexed Jellyfin and Emby libraries, use **Refresh now** after upgrading to import catalog IDs. Android can match movies by IMDb ID or, when missing, TMDB ID. Episodes match by TVDB episode ID when available. If that field is missing, the server looks up the parent series and combines its IMDb or TMDB ID with the season and episode numbers. Season zero stays out of the episode picker. A title can be present in the index and still be absent from **Watch** if it lacks a matching ID or an unambiguous title and year.
+
+For guide previews, Android tries the programme image first. If it is missing or fails, a connected guide can use a matching poster from the profile’s enabled, server-indexed movies or series. Nuvora skips ambiguous titles and keeps programme titles on the server. With channel logos enabled the fallback is the channel logo or a locally generated station badge.
 
 When opening a movie or series, Android uses Cinemeta and requests extra details by IMDb ID from Nuvora Server. The server queries the first enabled connection of each metadata provider for the profile. A failed provider leaves the other results available. TMDB supplies the preferred synopsis, the licensed gateway takes precedence over OMDb for ratings, and Fanart.tv can replace artwork. Android downloads public artwork from supported image hosts. Changes from another device can take up to 15 minutes to appear on cached title pages.
 

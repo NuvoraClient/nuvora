@@ -139,6 +139,7 @@ export const channelScope = z.strictObject({ playlist: id.shape.id.optional() })
 // Apply the maximum manual guide offset to either end of the XMLTV time range.
 export const guideArtwork = channelScope.extend({
   media: id.shape.id,
+  library: z.literal("1").optional(),
   start: z
     .int()
     .min(-86400)

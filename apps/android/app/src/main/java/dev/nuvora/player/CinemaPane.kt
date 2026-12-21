@@ -377,7 +377,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             if(film.series && film.year!=null) MediaMatch.identify("${film.title} (${film.year})",false) else null
         }.toMutableSet()
         val unmatched=home.shelves.ongoing.filter { item ->
-            if(!item.canResume || resume.any { it.media==item.id }) return@filter false
+            if(!item.canResume || resume.any { it.media==item.id ||
+                (item.kind=="vod" && it.play.episode==null && item.movieId==it.play.film.id) }) return@filter false
             val key=if(item.kind=="episode") MediaMatch.identify(item.title,true) else null
             key==null || !key.startsWith("name:") || shows.add(key.substringBeforeLast(':').substringBeforeLast(':'))
         }

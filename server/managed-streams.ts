@@ -22,6 +22,10 @@ const media = z.strictObject({
 const stream = z.object({
   name: z.string().optional(),
   title: z.string().optional(),
+  description: z.string().optional(),
+  behaviorHints: z
+    .object({ notWebReady: z.boolean().optional(), proxyHeaders: z.unknown().optional() })
+    .nullish(),
   url: z.string().max(8192),
 });
 const ticket = z.strictObject({
@@ -222,26 +226,48 @@ export function registerManagedStreams(
       const { streams } = z
         .object({ streams: z.array(z.unknown()).max(1000) })
         .parse(JSON.parse(data.toString()));
-      const items: Array<{ label: string; selection: string }> = [];
+      const items: Array<{ label: string; selection: string; priority: number }> = [];
+      let blocked = false;
       for (const candidate of streams) {
         const result = stream.safeParse(candidate);
         if (!result.success) continue;
-        const { name, title, url } = result.data;
+        const { name, title, description, url, behaviorHints } = result.data;
+        // Some addons return an IP refusal and a support page as a stream.
+        // Never send that page or its query string to the media player.
+        if (
+          /\b(?:spammy ip|ip (?:address )?(?:blocked|banned)|blocked ip)\b/i.test(
+            [name, title, description].join(" "),
+          )
+        ) {
+          blocked = true;
+          continue;
+        }
         try {
           providerAddress(url, provider);
         } catch {
           continue;
         }
-        const details = [name, title].filter(Boolean).join(" · ").slice(0, 200);
-        const sensitive = [
+        const secrets = [
           provider.endpoint.key,
           provider.endpoint.password,
           provider.endpoint.url,
-        ].some((v) => v && details.includes(v));
+          url,
+        ];
+        const lines = [name, title || description]
+          .flatMap((part) => (part ?? "").split(/[\r\n]+/))
+          .map((line) => line.trim())
+          .filter(
+            (line) =>
+              line &&
+              !/https?:|magnet:|\p{Cc}|\p{Bidi_Control}|\b[a-f0-9]{32,}\b|\b(?:api[_-]?key|token|password|authorization)\s*[:=]/iu.test(
+                line,
+              ) &&
+              !secrets.some((value) => value && line.includes(value)),
+          );
         const label =
-          (!sensitive && !/https?:|\p{Cc}/iu.test(details) && details) ||
-          "Stream " + (items.length + 1);
+          lines.join("\n").slice(0, 200).toWellFormed() || "Stream " + (items.length + 1);
         items.push({
+          priority: behaviorHints?.proxyHeaders ? 2 : behaviorHints?.notWebReady === false ? 0 : 1,
           label,
           selection: box.seal(
             JSON.stringify({
@@ -255,7 +281,12 @@ export function registerManagedStreams(
         });
         if (items.length === 100) break;
       }
-      return { items };
+      return {
+        items: items
+          .sort((a, b) => a.priority - b.priority)
+          .map(({ label, selection }) => ({ label, selection })),
+        ...(blocked && !items.length ? { unavailable: "ip_blocked" } : {}),
+      };
     } catch {
       throw new Failure(502, "Could not check the addon");
     }

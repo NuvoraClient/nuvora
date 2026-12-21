@@ -88,6 +88,8 @@ Inside a `<programme>` element, supply a direct child such as `<icon src="https:
 
 The client accepts PNG, JPEG and WebP files up to 2 MiB and 4,096 pixels on each side. Redirects, fragments, embedded user information and provider authentication headers are unsupported. Android contacts the host when you focus a programme on a wide guide or open details, revealing the device address and any token already in the link. Nuvora session cookies stay on the account connection. Treat image URLs as private.
 
+Connected guides also check the profile’s enabled library for an unambiguous poster if the programme image is missing or fails. The lookup stays inside Nuvora Server. Android falls back to the channel logo or an initials badge when logos are enabled.
+
 ## Episode order
 
 For an episode path or on-demand video, supply all three attributes in the extended M3U record.
@@ -168,12 +170,14 @@ This subset follows the Stremio SDK [manifest](https://github.com/Stremio/stremi
 
 Follow the [installation guide](../README.md#use-nuvora-addons-on-android). The Android client implements the HTTP and HTTPS transport in the [Stremio protocol](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md). The [official SDK check](platforms.md#android-addon-checks) uses local synthetic media identifiers.
 
+For server-managed addons with direct HTTPS video, Android can detect HLS or DASH from the response type even when the link has no file extension. It follows up to four HTTPS redirects and allows separate public HTTPS delivery hosts on port 443 without forwarding login headers or cookies. A delivery host that resolves to loopback or a private network may prevent playback even when the playlist loads. Try another source. Nuvora does not change your DNS or routing. The picker prioritizes links marked web-ready without custom headers and reports recognized IP refusals when no links remain.
+
 | Resource | Android behavior |
 | --- | --- |
 | [Manifest](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/manifest.md) | Direct HTTP or HTTPS URL ending in `/manifest.json`. A configured path is supported. Use a dotted ID, name, three-part version, types, resources and catalogs. Include an empty catalog array for resource-only addons. Long resource declarations have their own types and optional prefixes. Short names inherit manifest restrictions. |
 | Catalog | The catalog array can declare a feed without a separate catalog resource. Android sends declared extras as encoded path arguments, with one value per field. Search, required fields, option lists and `skip` are supported. Skips count raw entries, including duplicates and rejected records. |
 | [Metadata](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/meta.md) | Exact type and ID, title, description, release information and video list. Episode selection uses the video ID. TV uses the channel ID. The catalog preview remains available when metadata fails. |
-| [Stream](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/stream.md) | HTTPS URLs or same-origin HTTP URLs from matching handlers or metadata videos. Use canonical lowercase hosts. Selected media can follow up to four HTTPS redirects. HLS variants, keys and segments must use the selected origin or a successfully resolved origin for this playback. Playback support depends on Media3 and the device. |
+| [Stream](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/stream.md) | HTTPS URLs or same-origin HTTP URLs from matching handlers or metadata videos. Use canonical lowercase hosts. Selected media can follow up to four HTTPS redirects. For locally installed addons, HLS variants, keys and segments must use the selected origin or a successfully resolved origin for this playback. Playback support depends on Media3 and the device. |
 | [Subtitles](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/subtitles.md) | Video-ID lookup and embedded stream lists with ID, language, URL and optional label. Choose one HTTPS UTF-8 WebVTT or SRT file. Android validates timing and size before playback. |
 
 Each library supports 12 personal installations. Manifest responses are limited to 128 KiB. Resource JSON and subtitle files are limited to 1 MiB each. JSON permits at most 24 nesting levels and 60,000 values. A catalog page can contain up to 10,000 rows. The screen builds 20 choices at a time. Each handler contributes at most 100 distinct direct links. The subtitle menu holds up to 500 choices.
@@ -201,7 +205,7 @@ Each scan accepts up to one million entries, 8,192 characters per document ID or
 
 ## Android video metadata
 
-[Playback sources](../README.md#choose-a-version-on-android) matches movies separately from episodes. A recognized external ID from a provider, M3U `tvg-id` or filename tag such as `[tt1234567]` takes precedence. Use individual episode IDs for IMDb and TVDB. A series ID reused on several episodes can group the wrong files. Use **Correct match** to fix the affected versions.
+[Playback sources](../README.md#choose-a-version-on-android) matches movies separately from episodes. A recognized external ID from a provider, M3U `tvg-id` or filename tag such as `[tt1234567]` takes precedence. Use individual episode IDs for IMDb and TVDB. Series IMDb IDs require coordinates, for example `tt1234567:2:1` for season 2, episode 1. A series ID reused on several episodes can group the wrong files. Use **Correct match** to fix the affected versions.
 
 Without such an ID, automatic grouping requires a normalized title and release year. Episodes also need a series year, season and episode number. For example, `Harbour (2024) S02E03` and `Harbour.2024.S2E3.mkv` match. Different years, missing years and unrecognized words after the year stay separate. Distinct works sharing the same normalized name and year can require a manual split. Android does not translate between ID systems. Assign a common ID to connect different identifiers or to replace a name match. Custom labels only group items locally.
 

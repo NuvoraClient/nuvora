@@ -197,10 +197,19 @@ internal fun timelineView(
                 }
             }
             val poster=android.widget.ImageView(context).apply {
-                scaleType=android.widget.ImageView.ScaleType.CENTER_CROP
+                scaleType=android.widget.ImageView.ScaleType.FIT_CENTER
                 visibility=View.GONE
             }
             var artwork:Job?=null
+            val showLogos=options.optBoolean("channelLogos",true)
+            val previews=options.optBoolean("previewArt",true) && !compact && wide
+            val stations=if(showLogos) state.page.items.associate { it.id to (it.logo ?: stationBadge(it.title)) }.toMutableMap()
+                else mutableMapOf<Int,android.graphics.Bitmap>()
+            var fallback:Int?=null
+            fun display(image:android.graphics.Bitmap?) {
+                poster.setImageBitmap(image)
+                poster.visibility=if(image==null) View.GONE else View.VISIBLE
+            }
             if(infoMode!="Off")stack(row().apply {
                 flex(column().apply {
                     stack(heading,0)
@@ -215,12 +224,14 @@ internal fun timelineView(
                 else open(item,time)
             }) { item, show ->
                 artwork?.cancel()
-                poster.visibility=View.GONE
-                if(options.optBoolean("previewArt",true) && !compact && wide && show?.hasArtwork==true) artwork=scope.launch {
+                fallback=if(previews) item.id else null
+                display(if(previews) stations[item.id] else null)
+                if(previews && show!=null) artwork=scope.launch {
                     delay(200)
                     val bitmap=model.programmeArtwork(item,show) ?: return@launch
-                    poster.setImageBitmap(bitmap)
-                    poster.visibility=View.VISIBLE
+                    ensureActive()
+                    fallback=null
+                    display(bitmap)
                 }
                 day.text = date.format(Date(pos.time * 1000))
                 heading.text = show?.guideLabel(context) ?: item.title
@@ -230,16 +241,19 @@ internal fun timelineView(
                 info.text = listOf(item.title, range).joinToString("   ·   ")
                 description.text = show?.description?.ifBlank { item.group } ?: item.group
             }
+            grid.logos.putAll(stations)
             grid.isLongClickable=true
             grid.details=open
             grid.sidebar={ livePicker(grid,model,state) }
             grid.doOnAttach {
                 grid.doOnDetach { scope.cancel() }
                 scope.launch {
-                    if(options.optBoolean("channelLogos",true))for((id,url) in model.artwork(state,state.page.items,pos.playlist)) launch {
+                    if(showLogos)for((id,url) in model.artwork(state,state.page.items,pos.playlist)) launch {
                         val image=runCatching { downloadArtwork(url,160) }.getOrNull() ?: return@launch
                         ensureActive()
                         grid.logos[id]=image
+                        stations[id]=image
+                        if(fallback==id) display(image)
                         grid.invalidate()
                     }
                 }

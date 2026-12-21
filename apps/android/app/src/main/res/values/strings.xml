@@ -1,5 +1,8 @@
 <resources>
     <string name="player">Nuvora Player</string>
+    <string name="addon_media_redirect">This addon sent an unsupported redirect. Choose another source.</string>
+    <string name="addon_media_page">This addon returned a web page. Choose another source.</string>
+    <string name="addon_media_failed">Couldn’t play this addon link. Choose another source.</string>
     <string name="play">Play</string>
     <string name="invalid">Enter an HTTP or HTTPS address without embedded credentials.</string>
     <string name="channel_last">Last</string>

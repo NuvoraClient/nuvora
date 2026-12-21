@@ -8,7 +8,7 @@ internal fun Film.card() = Card(if (series) VideoKind.SHOW else VideoKind.MOVIE,
 
 internal fun Film.matches(episode: Installment?) = buildSet {
     require(series == (episode != null))
-    if (episode == null) add(id)
+    if (episode == null) add(id) else add("$id:${episode.season}:${episode.number}")
     episode?.tvdb?.let { add("tvdb:$it") }
     tmdb?.let { add(if (episode == null) "tmdb:$it" else "tmdb:$it:${episode.season}:${episode.number}") }
     if (year != null) MediaMatch.identify("$title ($year)",series,season=episode?.season,number=episode?.number)?.let(::add)
@@ -245,7 +245,7 @@ internal class Cinema(
             for(service in assigned.filter { it.optBoolean("enabled") && it.optString("kind")=="addon" }){
                 val id=service.getInt("id")
                 val tab=WatchTab(Origin.ADDON,"server-$id",service.getString("label"))
-                checkSource("Addon · "+tab.name,tab){
+                checkSource("Addon · "+tab.name,tab){ step ->
                     if(service.optString("mode")=="direct"){
                         val route=api.directService(id)
                         val manifest=route.getString("url")
@@ -260,7 +260,12 @@ internal class Cinema(
                             })
                         return@checkSource true
                     }
-                    for(row in api.managedStreams(id,film.type,video)){
+                    val response=api.managedStreams(id,film.type,video)
+                    if(response.optString("unavailable")=="ip_blocked"){
+                        step.label="Addon · "+tab.name+" · Provider blocked this IP address"
+                        return@checkSource false
+                    }
+                    for(row in response.getJSONArray("items").objectsList()){
                         val selection=row.getString("selection")
                         offer(selection,WatchOption(row.getString("label"),Origin.ADDON,tab){
                             model.watchManaged(selection,CatalogPlay(film,episode),scope)

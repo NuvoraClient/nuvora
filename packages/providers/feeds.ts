@@ -41,13 +41,18 @@ function downloads({ endpoint }: Provider) {
   return address;
 }
 
-function libraryPage({ endpoint, kind }: Provider, start: number, limit: number) {
+function libraryPage(
+  { endpoint, kind }: Provider,
+  start: number,
+  limit: number,
+  types = "Movie,Episode",
+) {
   const user = encodeURIComponent(endpoint.username ?? "");
   const page = new URL(kind === "emby" ? "/emby/Users/" + user + "/Items" : "/Items", endpoint.url);
   page.search = new URLSearchParams({
     UserId: endpoint.username ?? "",
     Recursive: "true",
-    IncludeItemTypes: "Movie,Episode",
+    IncludeItemTypes: types,
     Fields: "ProviderIds",
     StartIndex: String(start),
     Limit: String(limit),
@@ -124,7 +129,10 @@ function entry(
     "#EXTINF:" +
       Math.max(1, Math.floor(seconds)) +
       tags +
-      (providerId && /^(?:\d+|tt\d{7,10}|(?:tmdb|tvdb):[1-9]\d{0,8})$/.test(providerId)
+      (providerId &&
+      /^(?:\d+|tvdb:[1-9]\d{0,8}|(?:tt\d{7,10}|tmdb:[1-9]\d{0,8})(?::\d{1,4}:\d{1,5})?)$/.test(
+        providerId,
+      )
         ? ' tvg-id="' + providerId + '"'
         : "") +
       ' group-title="' +
@@ -147,17 +155,37 @@ const item = z.object({
   ProviderIds: z.record(z.string(), z.unknown()).nullish(),
 });
 
-// Cinemeta identifies movies by IMDb and episodes by TVDB. A TMDB episode
-// ID is not a TMDB show ID and cannot be used with season/episode numbers.
-function catalogId(row: z.infer<typeof item>) {
-  const ids = row.ProviderIds;
-  if (!ids) return;
-  if (row.SeriesId || row.SeriesName) {
-    if (typeof ids.Tvdb === "string") return "tvdb:" + ids.Tvdb;
-    return;
+type LibraryItem = z.infer<typeof item>;
+
+function catalogId({ ProviderIds: ids }: LibraryItem) {
+  if (typeof ids?.Imdb === "string" && /^tt\d{7,10}$/.test(ids.Imdb)) return ids.Imdb;
+  if (typeof ids?.Tmdb === "string" && /^[1-9]\d{0,8}$/.test(ids.Tmdb)) return "tmdb:" + ids.Tmdb;
+}
+
+async function* libraryItems(provider: Provider, types: string) {
+  for (let start = 0; start < 1000000; start += 100) {
+    const page = libraryPage(provider, start, 100, types);
+    const data = z
+      .object({ Items: z.array(item).max(100), TotalRecordCount: z.number().optional() })
+      .parse(JSON.parse((await bounded(await upstream(provider, page.href))).toString()));
+    yield* data.Items;
+    if (data.Items.length < 100 || start + 100 >= (data.TotalRecordCount ?? Infinity)) return;
   }
-  if (typeof ids.Imdb === "string" && /^tt\d{7,10}$/.test(ids.Imdb)) return ids.Imdb;
-  if (typeof ids.Tmdb === "string") return "tmdb:" + ids.Tmdb;
+}
+
+// Fetch one paged series index, only if an episode needs it. Episode-level
+// IMDb and TMDB IDs cannot stand in for their parent's ID.
+async function seriesIds(provider: Provider) {
+  const ids = new Map<string, string>();
+  try {
+    for await (const show of libraryItems(provider, "Series")) {
+      const id = catalogId(show);
+      if (id) ids.set(show.Id, id);
+    }
+  } catch {
+    // Missing access to optional show metadata must not drop playable files.
+  }
+  return ids;
 }
 
 export async function* libraryFeed(provider: Provider) {
@@ -251,32 +279,38 @@ export async function* libraryFeed(provider: Provider) {
   if (provider.kind !== "jellyfin" && provider.kind !== "emby") throw Error("No library feed");
   const emby = provider.kind === "emby";
   const prefix = emby ? "/emby" : "";
-  for (let start = 0; start < 1000000; start += 100) {
-    const page = libraryPage(provider, start, 100);
-    const data = z
-      .object({ Items: z.array(item).max(100), TotalRecordCount: z.number().optional() })
-      .parse(JSON.parse((await bounded(await upstream(provider, page.href))).toString()));
-    for (const row of data.Items) {
-      const title = row.SeriesName
-        ? row.SeriesName +
-          " S" +
-          String(row.ParentIndexNumber ?? 1).padStart(2, "0") +
-          "E" +
-          String(row.IndexNumber ?? 1).padStart(2, "0") +
-          " " +
-          row.Name
-        : row.Name;
-      yield entry(
-        title,
-        new URL(prefix + "/Videos/" + row.Id + "/stream?Static=true", url).href,
-        row.SeriesName ?? "Movies",
-        (row.RunTimeTicks ?? 1e7) / 1e7,
-        row.SeriesId,
-        row.ParentIndexNumber,
-        row.IndexNumber,
-        catalogId(row),
-      );
+  let shows: Map<string, string> | undefined;
+  for await (const row of libraryItems(provider, "Movie,Episode")) {
+    let id: string | undefined;
+    if (!row.SeriesId && !row.SeriesName) id = catalogId(row);
+    else if (
+      typeof row.ProviderIds?.Tvdb === "string" &&
+      /^[1-9]\d{0,8}$/.test(row.ProviderIds.Tvdb)
+    )
+      id = "tvdb:" + row.ProviderIds.Tvdb;
+    else if (row.SeriesId && row.ParentIndexNumber && row.IndexNumber) {
+      shows ??= await seriesIds(provider);
+      const parent = shows.get(row.SeriesId);
+      if (parent) id = parent + ":" + row.ParentIndexNumber + ":" + row.IndexNumber;
     }
-    if (data.Items.length < 100 || start + 100 >= (data.TotalRecordCount ?? Infinity)) return;
+    const title = row.SeriesName
+      ? row.SeriesName +
+        " S" +
+        String(row.ParentIndexNumber ?? 1).padStart(2, "0") +
+        "E" +
+        String(row.IndexNumber ?? 1).padStart(2, "0") +
+        " " +
+        row.Name
+      : row.Name;
+    yield entry(
+      title,
+      new URL(prefix + "/Videos/" + row.Id + "/stream?Static=true", url).href,
+      row.SeriesName ?? "Movies",
+      (row.RunTimeTicks ?? 1e7) / 1e7,
+      row.SeriesId,
+      row.ParentIndexNumber,
+      row.IndexNumber,
+      id,
+    );
   }
 }
