@@ -393,6 +393,7 @@ class ScreensTest {
                 Thread.sleep(10)
             }
             root.button("Use a password").performClick()
+            assertFalse(root.descendants.filterIsInstance<android.widget.CheckBox>().single().isChecked)
             val inputs = root.descendants.filterIsInstance<EditText>().toList()
             val values = listOf("http://nuvora.local:8787", "viewer", "fixture-password")
             inputs.zip(values).forEach { (field, value) -> field.setText(value) }
@@ -445,6 +446,31 @@ class ScreensTest {
         }
     }
 
+    @Test @Config(qualifiers="w320dp-h640dp-port")
+    fun aboutShowsOnlyNumericPlaybackDiagnosticsAndLocalLicenses() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            BetaDiagnostics.onPlayerError(androidx.media3.common.PlaybackException(
+                "https://private.invalid/movie?token=fiction", Exception("credentials"), 2001
+            ))
+            val summary = BetaDiagnostics.summary(activity)
+            assertTrue(summary.contains("Last code 2001"))
+            assertFalse(summary.contains("private.invalid"))
+            assertFalse(summary.contains("fiction"))
+            assertFalse(summary.contains("credentials"))
+            activity.showAbout()
+            val about = ShadowAlertDialog.getLatestAlertDialog()
+            assertTrue(about.isShowing)
+            about.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            val message = dialog.findViewById<TextView>(android.R.id.message).text.toString()
+            assertTrue(message.contains("2026 NuvoraClient"))
+            assertTrue(message.contains("Apache License"))
+            dialog.dismiss()
+        }
+    }
+
     @Test @Config(qualifiers="w375dp-h780dp-port") fun welcomeValidatesAddressesAndNeverSavesSensitiveFields() {
         Robolectric.buildActivity(MainActivity::class.java).setup().use { controller ->
             val activity = controller.get()
@@ -456,6 +482,11 @@ class ScreensTest {
                 Thread.sleep(10)
             }
             capture(root, "welcome")
+            val remember = root.descendants.filterIsInstance<android.widget.CheckBox>().single()
+            assertFalse(remember.isChecked)
+            assertFalse(remember.isSaveEnabled)
+            remember.performClick()
+            assertTrue(remember.isChecked)
             val server = root.descendants.filterIsInstance<EditText>().first()
             server.setText("ftp://server.invalid")
             root.button("Check code").performClick()
@@ -697,6 +728,15 @@ class ScreensTest {
             assertTrue(settings.descendants.any { it.contentDescription=="Profiles" })
             assertTrue(settings.descendants.any { it.contentDescription=="Playback" })
             capture(settings,if(tv)"settings-tv" else "settings-phone")
+            val system=screens.home(empty.copy(settingsPage="System"),Design(activity)) as ViewGroup
+            activity.setContentView(system)
+            main.idle()
+            assertTrue(system.button("About Nuvora").isEnabled)
+            assertTrue(system.descendants.filterIsInstance<Button>().any { it.text.startsWith("Performance profile") })
+            val report=BetaDiagnostics.summary(activity)
+            assertFalse(report.contains("://"))
+            assertTrue(report.contains("Android API"))
+            assertFalse(report.contains("The Silent City"))
         }
     }
 

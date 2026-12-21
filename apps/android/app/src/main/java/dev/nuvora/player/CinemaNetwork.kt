@@ -5,11 +5,36 @@ import android.util.LruCache
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+
+// MiB. A profile follows the viewer, the hardware ceiling follows the device.
+internal fun artBudget(profile:String, heapMiB:Int, lowRam:Boolean):Int {
+    val requested = when(profile) {
+        "Low memory" -> 8
+        "High performance" -> 32
+        else -> 16
+    }
+    return minOf(requested, if(lowRam) 8 else 32, maxOf(1,heapMiB/8))
+}
 
 internal class CinemaNetwork(private val index:UnifiedStore.Index, private val online:Boolean, private val api:Connect?=null) {
     companion object {
-        private val workers=Dispatchers.IO.limitedParallelism(3)
+        @Volatile private var workers=Dispatchers.IO.limitedParallelism(3)
+        private val requests = Array(64) { Mutex() }
+        private fun lock(key:String) = requests[key.hashCode() and 63]
+        private var configured = 16
+        @Synchronized fun configure(context:android.content.Context, profile:String) {
+            val manager=context.getSystemService(android.app.ActivityManager::class.java)
+            val limit=artBudget(profile,manager.memoryClass,manager.isLowRamDevice)
+            if (limit==configured) return
+            configured=limit
+            bitmaps.resize(limit*1024*1024)
+            pages.resize(limit*3/2)
+            details.resize(limit*2)
+            workers=Dispatchers.IO.limitedParallelism(if(limit<=8) 2 else if(limit>=32) 4 else 3)
+        }
         private val bitmaps=object: LruCache<String,Bitmap>(16*1024*1024) {
             override fun sizeOf(key:String,value:Bitmap)=value.byteCount
         }
@@ -26,10 +51,14 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val o
             val now=android.os.SystemClock.elapsedRealtime()
             cache.get(key)?.takeIf { it.expires>now }?.let { return it.value }
             return withContext(workers) {
-                val value=fetch()
-                ensureActive()
-                cache.put(key,Cached(value,now+15*60*1000L))
-                value
+                lock(key).withLock {
+                    val time=android.os.SystemClock.elapsedRealtime()
+                    cache.get(key)?.takeIf { it.expires>time }?.let { return@withLock it.value }
+                    val value=fetch()
+                    ensureActive()
+                    cache.put(key,Cached(value,time+15*60*1000L))
+                    value
+                }
             }
         }
     }
@@ -110,9 +139,11 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val o
         permitted(address)
         val key=positionDigest(index.scope,address,side.toString())
         return bitmaps.get(key) ?: withContext(workers) {
-            bitmaps.get(key) ?: readImage(bytes(address,true,2*1024*1024).inputStream(),side) {
-                ensureActive()
-            }.also { bitmaps.put(key,it) }
+            lock(key).withLock {
+                bitmaps.get(key) ?: readImage(bytes(address,true,2*1024*1024).inputStream(),side) {
+                    ensureActive()
+                }.also { bitmaps.put(key,it) }
+            }
         }
     }
 }

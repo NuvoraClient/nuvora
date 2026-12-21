@@ -290,6 +290,7 @@ internal class Playback(
             styleSubtitles(view, defaults.appearance)
         }
         engine.addListener(this)
+        engine.addListener(BetaDiagnostics)
         reservation?.let(engine::addListener)
         val start = when {
             state.replay != null -> state.replayPosition

@@ -115,7 +115,7 @@ internal class Design(val context: Context, theme: String = "dark", val options:
         setHintTextColor(secondary)
         textSize = if (tv) 16f else 15f
         background = control()
-        minHeight = dp(52)
+        minHeight = maxOf(dp(52),(48*resources.displayMetrics.density).toInt())
         setPadding(dp(12), 0, dp(12), 0)
     }
 

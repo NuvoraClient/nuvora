@@ -946,3 +946,22 @@
   width: 62px;
   padding: 4px;
 }
+.dash-skip {
+  position: absolute;
+  z-index: 3;
+  padding: 12px 18px;
+  background: var(--raised);
+  color: var(--text);
+  transform: translateY(-200vh);
+}
+.dash-skip:focus {
+  transform: none;
+}
+.dashboard :is(button, input, select, a, [tabindex]):focus-visible {
+  scroll-margin-block: 4rem;
+}
+@media (forced-colors: active) {
+  .dash-nav > button[aria-current] {
+    border: 2px solid Highlight;
+  }
+}

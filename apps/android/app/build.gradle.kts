@@ -11,8 +11,14 @@ android {
         applicationId = providers.gradleProperty("nuvoraId").orElse("dev.nuvora.player").get()
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0-beta.1"
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.applicationId.set("io.github.nuvoraclient.nuvora")
     }
 }
 

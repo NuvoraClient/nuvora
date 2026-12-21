@@ -46,7 +46,7 @@ internal class SourcePicker(private val d: Design, title: String, retry: () -> U
                     isHorizontalScrollBarEnabled = false
                     addView(tabs, WRAP, WRAP)
                 }, 8)
-                stack(message.apply { setTextColor(accent) }, 2)
+                stack(message.apply { setTextColor(contrast(accent, d.background)); accessibilityLiveRegion=android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE }, 2)
                 flex(results)
             }
             dialog = AlertDialog.Builder(context).setView(layout).show()
@@ -70,12 +70,14 @@ internal class SourcePicker(private val d: Design, title: String, retry: () -> U
             selected = tab
             for ((key, control) in buttons) {
                 val active = key == tab
+                control.isSelected = active
                 control.background = control(if (active) context.getColor(R.color.violet) else surface)
                 control.setTextColor(if (active) context.getColor(R.color.text) else textColor)
             }
             update()
             results.scrollTo(0, 0)
         }.apply {
+            isSelected = tab == selected
             maxWidth = dp(232)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -143,9 +145,9 @@ internal class SourcePicker(private val d: Design, title: String, retry: () -> U
             card.stack(line, 0)
         }
         fun render(tracks: TrackLines) {
-            video.text = "Video    " + tracks.video
+            video.text = context.getString(R.string.source_video,tracks.video)
             video.isVisible = tracks.video.isNotEmpty()
-            audio.text = "Audio    " + tracks.audio
+            audio.text = context.getString(R.string.source_audio,tracks.audio)
             audio.isVisible = tracks.audio.isNotEmpty()
         }
         val known = source.known

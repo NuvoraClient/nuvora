@@ -1,0 +1,5 @@
+AndroidX (including Media3) · The Android Open Source Project
+Kotlin standard library and kotlinx.coroutines · JetBrains
+ZXing core · ZXing authors
+
+Apache License 2.0, reproduced in ZXing-Apache-2.0.txt.

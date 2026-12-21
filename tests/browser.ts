@@ -635,6 +635,10 @@ try {
   await admin.getByRole("button", { name: "Backups", exact: true }).click();
   await backups.getByText("Manual backup").waitFor();
   await capture(admin, "backups-mobile");
+  const skip = admin.getByRole("link", { name: "Skip to Backups" });
+  await skip.focus();
+  await admin.keyboard.press("Enter");
+  await admin.waitForFunction(() => document.activeElement?.id === "dashboard-page");
   await backups.getByRole("button", { name: "Restore from file" }).click();
   assert.ok(
     await admin
@@ -659,7 +663,7 @@ try {
   const sort = admin.getByLabel("Sort accounts");
   const names = admin.locator(".account-title strong");
   await admin.route(
-    "**/api/users/page?*",
+    (url) => url.pathname === "/api/users/page" && url.searchParams.get("q") === "TEAM_",
     (route) =>
       route.fulfill({
         status: 503,

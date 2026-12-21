@@ -81,6 +81,14 @@ internal class Screens(
             fields.stack(address)
             if (mode == Mode.LOGIN) fields.stack(user)
             fields.stack(secret)
+            val remember = android.widget.CheckBox(context).apply {
+                setText(R.string.stay_signed_in)
+                setTextColor(textColor)
+                minimumHeight = maxOf(dp(50),(48*resources.displayMetrics.density).toInt())
+                background = control(android.graphics.Color.TRANSPARENT)
+                isSaveEnabled = false
+            }
+            fields.stack(remember, 0)
             val action = when (mode) {
                 Mode.PAIR -> R.string.pair
                 Mode.LOGIN -> R.string.login
@@ -102,11 +110,12 @@ internal class Screens(
                     secret.error = string(R.string.credentials_error)
                     return@button
                 }
+                val extended = remember.isChecked
                 fun send() = secret.submitForm(model) {
-                    if (mode == Mode.PAIR) model.previewPair(origin, value)
+                    if (mode == Mode.PAIR) model.previewPair(origin, value, extended)
                     else model.authenticate {
                         val id = installation(context.applicationContext, origin)
-                        Connect.login(origin, name, value, id)
+                        Connect.login(origin, name, value, id, extended)
                     }
                 }
                 if (origin.startsWith("http://") && approved != origin) {
@@ -872,6 +881,18 @@ internal class Screens(
         return settingsPage(design,state,model) { choice ->
                     val editor=CustomizationEditor(design,model,state){ it.present() }
                     when (choice) {
+                        R.string.performance_profile -> {
+                            val options=arrayOf("Automatic","Low memory","Balanced","High performance")
+                            val locked=model.custom.locks(model.uiScope).has("performance")
+                            val dialog=AlertDialog.Builder(context).setTitle(R.string.performance_profile)
+                            if (locked) dialog.setMessage("Managed by your administrator")
+                            else dialog.setSingleChoiceItems(options,options.indexOf(model.style.optString("performance","Automatic"))) { window,index ->
+                                model.customize(org.json.JSONObject().put("performance",options[index]),listOf("performance"))
+                                window.dismiss()
+                            }
+                            dialog.setNegativeButton(android.R.string.cancel,null).present()
+                        }
+                        R.string.about_nuvora -> (context as? MainActivity)?.showAbout()
                         SERVICES -> connections(design,member)
                         MANAGED_METADATA -> connections(design,member,true)
                         SWITCH_PROFILE -> model.switchProfiles()

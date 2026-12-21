@@ -1876,7 +1876,10 @@ class ServerContractTest {
             assertEquals(standaloneTracks, restored.trackDefaults())
             assertNull(store.restore())
             assertEquals(401, assertThrows(ServerError::class.java) { paired.stream(item.id) }.status)
-            val login = Connect.login(origin, "viewer", env.getValue("NUVORA_FIXTURE_PASSWORD"), id)
+            val login = Connect.login(origin, "viewer", env.getValue("NUVORA_FIXTURE_PASSWORD"), id, staySignedIn = true)
+            val extended = login.devices().single { it.current }
+            assertEquals(30L, java.time.Duration.between(java.time.Instant.parse(extended.started),
+                java.time.Instant.parse(extended.expires)).toDays())
             assertEquals("light", login.me().theme)
             assertEquals("dark", login.setTheme(null).theme)
             val brokenStore = Connect(login.session) { throw java.io.IOException() }

@@ -11,6 +11,7 @@ const order = (ids: string[]) =>
 const interval = z.literal([5, 10, 15, 20, 30, 60]);
 export const portable = {
   ...customization,
+  performance: z.enum(["Automatic", "Low memory", "Balanced", "High performance"]),
   recordingQuality: z.enum(["Best", "1080p", "720p", "480p"]),
   recordingBuffer: z.literal([64, 256, 512, 1024]),
   recordingQuota: z.literal([512, 2048, 4096, 8192, 16384]),

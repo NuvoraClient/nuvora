@@ -61,7 +61,7 @@ data class Member(
 }
 data class Device(
     val id: Int, val description: String, val current: Boolean, val started: String,
-    val activePlaybacks: Int, val lastPlaybackId: Int?, val name: String? = null, val signOutReview: String? = null
+    val activePlaybacks: Int, val lastPlaybackId: Int?, val name: String? = null, val signOutReview: String? = null, val expires: String? = null
 )
 enum class DeviceAction { STOP, REVOKE }
 data class ImportSummary(val processed: Int, val skipped: Int)
@@ -144,7 +144,7 @@ class SessionStorageError : IOException()
 // belongs to Media3 and must never carry an account cookie.
 private fun request(
     origin: String, path: String, method: String, payload: JSONObject?, session: Session?,
-    installation: String? = null, upload: ((OutputStream) -> Unit)? = null
+    installation: String? = null, staySignedIn: Boolean = false, upload: ((OutputStream) -> Unit)? = null
 ): Response {
     val connection = connectionFor("$origin/api/$path")
     try {
@@ -160,12 +160,14 @@ private fun request(
             }
             useCaches = false
             requestMethod = method
-            setRequestProperty("User-Agent", "Nuvora Android/0.1")
+            setRequestProperty("User-Agent", "Nuvora Android/0.2.0-beta.1")
             setRequestProperty("X-Nuvora", "1")
             setRequestProperty("Accept", "application/json")
             if (installation != null) {
                 require(installation.matches(Regex("[a-f0-9]{32}")))
                 setRequestProperty("X-Nuvora-Installation", installation)
+                if (staySignedIn && path in setOf("login", "pairing/redeem"))
+                    setRequestProperty("X-Nuvora-Stay-Signed-In", "1")
             }
             if (session != null) {
                 require(session.origin == origin)
@@ -288,9 +290,9 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         private set
 
     companion object {
-        private fun authenticate(address: String, path: String, body: JSONObject, installation: String?): Connect {
+        private fun authenticate(address: String, path: String, body: JSONObject, installation: String?, staySignedIn: Boolean): Connect {
             val origin = serverOrigin(address)
-            val response = request(origin, path, "POST", body, null, installation)
+            val response = request(origin, path, "POST", body, null, installation, staySignedIn)
             return Connect(response.session(origin))
         }
 
@@ -303,15 +305,15 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             return name
         }
 
-        fun pair(address: String, code: String, installation: String? = null, username: String? = null): Connect {
+        fun pair(address: String, code: String, installation: String? = null, username: String? = null, staySignedIn: Boolean = false): Connect {
             require(code.matches(Regex("[0-9a-fA-F]{12}")))
             val body = JSONObject().put("code", code)
             if (username != null) body.put("username", username)
-            return authenticate(address, "pairing/redeem", body, installation)
+            return authenticate(address, "pairing/redeem", body, installation, staySignedIn)
         }
 
-        fun login(address: String, username: String, password: String, installation: String? = null): Connect =
-            authenticate(address, "login", JSONObject().put("username", username).put("password", password), installation)
+        fun login(address: String, username: String, password: String, installation: String? = null, staySignedIn: Boolean = false): Connect =
+            authenticate(address, "login", JSONObject().put("username", username).put("password", password), installation, staySignedIn)
     }
 
     // A concurrent request may have already renewed the same expired access token.
@@ -364,7 +366,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
                 if (row.isNull("lastPlaybackId")) null else row.getInt("lastPlaybackId"),
                 if (row.isNull("name")) null else row.getString("name"),
                 if (row.isNull("signOutReview")) null else row.getString("signOutReview")
-                    .takeIf { it.matches(Regex("[a-f0-9]{64}")) })
+                    .takeIf { it.matches(Regex("[a-f0-9]{64}")) }, row.optString("expires").takeIf { it.isNotBlank() })
         }
     }
 

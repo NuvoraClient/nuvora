@@ -43,7 +43,8 @@ internal fun deviceList(
                 val date = device.started.take(16).replace('T', ' ')
                 (row.getChildAt(0) as TextView).text = device.label(context)
                 (row.getChildAt(1) as TextView).text =
-                    context.getString(R.string.device_status, device.activePlaybacks, date)
+                    device.expires?.let { context.getString(R.string.device_expires, device.activePlaybacks, date, it.take(16).replace('T', ' ')) }
+                        ?: context.getString(R.string.device_status, device.activePlaybacks, date)
                 (row.getChildAt(2) as TextView).text = device.description
                 return row
             }

@@ -141,3 +141,11 @@ Run `npm run test:tv -- catalog standalone` on an idle authorized TV. After the 
 A separate synthetic segment request returned HTTP 503 with a body that continued for 18 seconds. Reading that body before retrying caused one stall and 359 rendered frames over 17.5 seconds. Closing the failed response immediately allowed Media3 to retry before the reserve ran out, rendering 420 frames with no stall.
 
 The longer window allowed a 16-second starting reserve. The shorter window kept its six-second starting reserve. Waiting for more data before resuming on the short window reduced repeated stops at the cost of a longer pause. These are individual synthetic runs. They do not measure provider reliability, total sports broadcast delay or a sustained bandwidth shortage.
+
+## Goal 14 baseline
+
+On Linux x86_64 with Node 24.22.1, the 2.6-million-entry parser fixture took 5.358 seconds and peaked at 253,380 KiB RSS. The embedded 100,000-channel library took 5.946 seconds, with search p95 of 5.45 ms and peak RSS of 1,157,368 KiB. These are isolated single runs.
+
+Run `node tests/guide-benchmark.ts` with `NUVORA_TEST_DATABASE_URL` pointing **only to an empty disposable database**. On PostgreSQL 18.7 with 4,000 channels and 2,016,000 programmes, guide paging measured 9.18 ms p95. Ten specific searches measured 23.87 ms median and 31.20 ms maximum. One broad prefix measured 78.87 ms for the first page and 3.46 ms for the second. Before the cursor optimization the latter took 895 ms. The quick path requires a full page plus one extra match at the same corrected start time. Other distributions use the general query and can take longer. These times exclude device rendering and network latency.
+
+On Android, Low memory, Balanced and High performance request 8, 16 and 32 MiB of decoded catalog art respectively. Automatic starts at 16 MiB. Low-RAM devices cap the request at 8 MiB. A further cap uses one eighth of the Android memory class. Effective budgets select two to four workers. Memory pressure releases cached artwork and metadata. This does not resize Media3 playback buffers.

@@ -77,6 +77,9 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
   const [adding, setAdding] = useState(false);
   return (
     <main className="dashboard">
+      <a className="dash-skip" href="#dashboard-page">
+        Skip to {page}
+      </a>
       <aside aria-label="Dashboard">
         <div className="dash-label">Dashboard</div>
         <div className="dash-nav">
@@ -142,7 +145,7 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
           ))}
         </div>
       </aside>
-      <section className="dash-content">
+      <section id="dashboard-page" tabIndex={-1} className="dash-content">
         {error && <p role="alert">{error}</p>}
         {page === "Backups" ? (
           <Backups />

@@ -17,6 +17,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.core.net.toUri
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +44,41 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val model by viewModels<LibraryModel>()
     private val screens by lazy { Screens(this, model, ::schedule, ::chooseSubtitle, ::choosePlaylist) }
+    private val diagnosticDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if(uri!=null) lifecycleScope.launch {
+            val report = BetaDiagnostics.summary(this@MainActivity)
+            val saved=withContext(Dispatchers.IO) {
+                runCatching { requireNotNull(contentResolver.openOutputStream(uri,"wt")).bufferedWriter().use { it.write(report) } }.isSuccess
+            }
+            Toast.makeText(this@MainActivity,if(saved) R.string.diagnostic_saved else R.string.diagnostic_failed,Toast.LENGTH_LONG).show()
+        }
+    }
+
+    internal fun showAbout() {
+        val report=BetaDiagnostics.summary(this)
+        android.app.AlertDialog.Builder(this).setTitle(R.string.about_nuvora)
+            .setMessage(getString(R.string.about_details,report,"https://github.com/NuvoraClient/nuvora/releases"))
+            .setNeutralButton(R.string.about_licenses) { _,_ ->
+                val notices=assets.list("licenses").orEmpty().sorted().joinToString("\n\n") { name ->
+                    assets.open("licenses/$name").bufferedReader().use { it.readText() }
+                }
+                android.app.AlertDialog.Builder(this).setTitle(R.string.about_licenses).setMessage(notices)
+                    .setPositiveButton(android.R.string.ok,null).show()
+            }
+            .setPositiveButton(R.string.export_diagnostics) { _,_ ->
+                try { diagnosticDocument.launch("nuvora-diagnostics.txt") }
+                catch (_:android.content.ActivityNotFoundException) {
+                    Toast.makeText(this,R.string.diagnostic_picker,Toast.LENGTH_LONG).show()
+                }
+            }.setNegativeButton(R.string.about_releases) { _,_ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/NuvoraClient/nuvora/releases".toUri()))
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(this,"github.com/NuvoraClient/nuvora/releases",Toast.LENGTH_LONG).show()
+                }
+            }.show()
+    }
+
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         val entry = model.permissionRequest
         model.permissionRequest = null
@@ -673,6 +709,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Provider -> state.lists.member.theme
             else -> "dark"
         },model.style)
+        CinemaNetwork.configure(this,design.options.optString("performance"))
         root.setBackgroundColor(design.background)
         if(state is Screen.Home || state is Screen.Timeline)backdrop(design)
         val content = when (state) {
@@ -1061,6 +1098,11 @@ class MainActivity : ComponentActivity() {
             model.stopPlayer()
         }
         super.onStop()
+    }
+
+    override fun onTrimMemory(level:Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) CinemaNetwork.clear()
     }
 
     override fun onDestroy() {

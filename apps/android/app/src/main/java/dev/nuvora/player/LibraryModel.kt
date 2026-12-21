@@ -116,7 +116,7 @@ sealed interface Screen {
         val review = rows.singleOrNull { it.current }?.signOutReview?.takeIf { rows.size > 1 }
     }
     data object CheckingCode : Screen
-    class ConfirmPair(val origin: String, val username: String, val code: String) : Screen
+    class ConfirmPair(val origin: String, val username: String, val code: String, val staySignedIn: Boolean = false) : Screen
     class Issuing(val previous: Devices) : Screen
     class Pairing(val previous: Devices, val origin: String, val code: String, val deadline: Long) : Screen
     data object OpeningPlayback : Screen
@@ -763,11 +763,11 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
-    fun previewPair(origin: String, code: String) {
+    fun previewPair(origin: String, code: String, staySignedIn: Boolean = false) {
         if (source != null || state.value !is Screen.Welcome) return
         runAction(Screen.CheckingCode) {
             val username = withContext(io) { Connect.preview(origin, code) }
-            Screen.ConfirmPair(origin, username, code)
+            Screen.ConfirmPair(origin, username, code, staySignedIn)
         }
     }
 
@@ -775,7 +775,7 @@ class LibraryModel @JvmOverloads internal constructor(
         if (source != null || state.value !== review) return
         authenticate {
             val id = installation(getApplication(), review.origin)
-            Connect.pair(review.origin, review.code, id, review.username)
+            Connect.pair(review.origin, review.code, id, review.username, review.staySignedIn)
         }
     }
 
