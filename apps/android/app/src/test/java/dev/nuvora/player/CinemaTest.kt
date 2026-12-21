@@ -306,6 +306,62 @@ class CinemaTest {
         model.exitLocal()
     }
 
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun phoneSourceCards() = sourceCards("phone")
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun televisionSourceCards() = sourceCards("tv")
+
+    private fun sourceCards(device: String) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val picker = SourcePicker(Design(controller.get()), "Westward") {}
+            val root = picker.dialog.window!!.decorView as ViewGroup
+            val lookup = WatchStep("Indexed sources")
+            picker.status(lookup, "Checking…")
+            fun buttons() = root.descendants.filterIsInstance<Button>().map { it.text.toString() }.toList()
+            assertFalse("Playlist" in buttons())
+            val archive = WatchTab(Origin.SERVER, "1", "Archive")
+            val cinema = WatchTab(Origin.PLAYLIST, "2", "Cinema")
+            val details = sourceDetails("jellyfin", "Archive", "direct", "Movies", 5040, 1080, "HEVC · AAC")
+            var played = false
+            picker.show(listOf(
+                WatchOption("Westward", Origin.SERVER, archive, details, 2147483648L) {},
+                WatchOption("Westward (2019)", Origin.PLAYLIST, cinema,
+                    sourceDetails("xtream", "Cinema", "api", "Drama", 5040)) { played = true }
+            ))
+            picker.status(lookup, "Done")
+            picker.finish(false)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(buttons().containsAll(listOf("Archive", "Cinema")))
+            assertFalse("Playlist" in buttons())
+            val labels = root.descendants.filterIsInstance<TextView>().toList()
+            val summary = labels.single { it.text.startsWith(details) }
+            assertTrue(summary.text.length > details.length)
+            System.getenv("NUVORA_SCREENSHOTS")?.let { dir ->
+                val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+                root.draw(Canvas(bitmap))
+                File(dir).mkdirs()
+                File(dir, "versions-$device.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            labels.single { it.text == "Cinema" }.performClick()
+            assertFalse(summary.isShown)
+            val group = labels.single { it.text.contains("Drama") }
+            assertTrue(group.isShown)
+            (group.parent as ViewGroup).performClick()
+            assertTrue(played)
+        }
+    }
+
+    @Test fun pickerOnlyShowsKnownSourceDetails() {
+        assertEquals("Jellyfin · Full proxy · 1h 24m · Movies",
+            sourceDetails("jellyfin", "Family", "full", "Movies", 5040))
+        assertEquals("Direct · 1080p · HEVC · AAC · 45m · Drama",
+            sourceDetails("plex", "Plex", "direct", "Drama", 2700, 1080, "HEVC · AAC"))
+        assertEquals("Xtream Codes · Server-managed · 2160p · Sports",
+            sourceDetails("xtream", "Home", "api", "Sports", 1, 2160))
+        assertEquals("", sourceDetails("", "Cinema", "", "Cinema", 0))
+    }
+
     @Test fun exactEpisodeAndAllowlistedArtwork() {
         val film=requireNotNull(Cinemeta.parse(JSONObject(series)))
         val ep=film.episodes.single()
@@ -332,7 +388,7 @@ class CinemaTest {
     @Test fun watchChecksIndexedSourcesAndExcludesRemakesAndCorrections()=runBlocking {
         LocalLibrary(app) { key }.use { library ->
             library.publish(PlaylistTarget("Cinema"),"""
-                #EXTINF:90,Westward (2019)
+                #EXTINF:5400 group-title="Drama",Westward (2019)
                 https://example.invalid/a.mp4
                 #EXTINF:90,Westward (2024)
                 https://example.invalid/b.mp4
@@ -341,7 +397,10 @@ class CinemaTest {
             val film=Film("tt1234567","Westward",false,2019)
             val progress=java.util.concurrent.ConcurrentHashMap<WatchStep,String>()
             val result=cinema.watch(film,null,status={ source,status -> progress[source]=status })
-            assertEquals(setOf("Saved matches","Playlist · Cinema · movies"),progress.keys.map { it.label }.toSet())
+            assertEquals(setOf("Saved matches","Indexed sources"),progress.keys.map { it.label }.toSet())
+            assertTrue(progress.keys.all { it.tab == null })
+            assertEquals("Cinema", result.choices.single().tab.name)
+            assertEquals("1h 30m · Drama", result.choices.single().details)
             assertTrue(progress.values.all { it=="Done" })
             assertFalse(result.partial)
             assertTrue(result.choices.single().label.contains("2019"))

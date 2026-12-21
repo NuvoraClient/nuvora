@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
+import { isPlaylist, type ProviderKind } from "../../core/connections.ts";
 import { appearance, destination, source } from "../../core/customization.ts";
 import { api } from "../../packages/api/client.ts";
 import { settingName } from "./family-fields.ts";
 
 type Fields = Record<string, unknown>;
 type Channel = { id: number; title: string; name: string; playlist: number; identity: string };
-type SourceChoice = { name: string; ref: string; kind: string | null };
+type SourceChoice = { name: string; ref: string; kind: ProviderKind | null };
+function guidePlaylist(row: SourceChoice) {
+  return row.kind === null || isPlaylist(row.kind);
+}
 type Choices = {
   playlists: (SourceChoice & { id: number })[];
   channels: Channel[];
@@ -156,7 +160,7 @@ function GuideFields({
           onChange={(e) => save({ playlist: Number(e.target.value) || undefined })}
         >
           <option value="">All playlists</option>
-          {choices.playlists.map((p) => (
+          {choices.playlists.filter(guidePlaylist).map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
             </option>
@@ -413,7 +417,14 @@ export function VisualSetting({
     ["jellyfin", "emby", "plex", "webdav", "smb"].includes(row.kind ?? ""),
   );
   const current = nav ? fields.page : fields.source;
-  const sources = current === "addon" ? addons : current === "server" ? servers : choices.playlists;
+  const sources =
+    current === "addon"
+      ? addons
+      : current === "server"
+        ? servers
+        : ["now", "upcoming", "liveFavorites"].includes(String(current))
+          ? choices.playlists.filter(guidePlaylist)
+          : choices.playlists;
   const remove = (id: string) => {
     const copy = { ...data };
     delete copy[id];

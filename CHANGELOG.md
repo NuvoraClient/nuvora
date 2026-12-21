@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Removed the empty generic Playlist tab from the Android source picker. Matching playlists get named tabs. Cards show available provider, route, duration and group details. Direct media servers can offer separate playable versions.
+- Removed media servers, downloads and network shares from Android Live TV playlist settings and Dashboard guide choices. Playlist reordering preserves other libraries.
+
 - Jellyfin and Emby libraries can match episodes missing TVDB IDs using the series ID, season and episode. Refresh the library after upgrading. Android combines duplicate Continue Watching cards for the same IMDb movie.
 - Guide previews can use a matching poster from the profile, then the channel logo or a local badge. Server migration 43 indexes poster lookups.
 - Managed addon playback recognizes extensionless HLS and DASH manifests and supports separate public HTTPS delivery hosts. The picker prioritizes web-ready options and explains recognized IP blocks.

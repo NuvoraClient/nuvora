@@ -123,6 +123,7 @@ internal class UnifiedSources(private val folders: FolderStore, private val serv
                         val label = "${account.system.label} · ${account.label} · ${library.name}"
                         for (cut in video.cuts.ifEmpty { listOf(null) }) {
                             val info = JSONObject().put("library", library.id).put("video", video.id)
+                                .put("duration", video.duration / 1000)
                                 .put("show", video.show).put("season", video.season).put("number", video.number)
                                 .put("series", video.series?.let { positionDigest(owner, it) })
                                 .put("year", video.year).put("cut", cut?.id).put("size", cut?.size).put("height", cut?.height)

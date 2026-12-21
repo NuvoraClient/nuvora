@@ -409,6 +409,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
                       {
                         Id: "11",
                         Name: "Fixture movie",
+                        RunTimeTicks: 54_000_000_000,
                         ProviderIds: new URL(req.url, root).searchParams
                           .get("Fields")
                           ?.includes("ProviderIds")
@@ -659,6 +660,9 @@ test("profiles separate authentication, shared libraries, permissions and admini
       const movie = byTitle("Fixture movie");
       assert.equal(movie?.provider, "tt7654321");
       assert.equal(movie.connectionKind, "jellyfin");
+      assert.equal(movie.category, "Movies");
+      assert.equal(movie.duration, 5400);
+      assert.equal(movie.mode, "full");
       assert.equal(byTitle("Fixture fallback")?.provider, "tmdb:123");
       assert.equal(byTitle("Fixture unknown")?.provider, "");
       assert.equal(byTitle("Fixture S01E02 Followup")?.provider, "tt2345678:1:2");

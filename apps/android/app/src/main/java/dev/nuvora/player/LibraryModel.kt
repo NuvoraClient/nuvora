@@ -92,7 +92,16 @@ sealed interface Screen {
     data class Playlists(
         val member: Member, val origin: String?, val rows: List<Playlist>,
         val focusId: Int? = null, val result: ImportSummary? = null, val notice: Int? = null, val guide: Boolean = false
-    ) : Screen
+    ) : Screen {
+        val visibleRows = rows.filter { it.isPlaylist }
+
+        // The server compares the full order for concurrent changes. Keep
+        // non-playlist libraries in their slots when saving a visible reorder.
+        internal fun orderedIds(order: List<Playlist>): List<Int> {
+            val ids = order.map { it.id }.iterator()
+            return rows.map { if (it.isPlaylist) ids.next() else it.id }
+        }
+    }
     data class PlaylistOrder(val lists: Playlists, val draft: OrderDraft) : Screen
     data class Provider(
         val lists: Playlists, val parent: Choice?, var options: Choices,
@@ -2863,13 +2872,14 @@ class LibraryModel @JvmOverloads internal constructor(
 
     fun editPlaylistOrder(row: Playlist? = null) {
         val lists = state.value as? Screen.Playlists ?: return
-        if (!lists.member.canImport || lists.rows.size < 2 || row != null && row !in lists.rows) return
+        val visible = lists.visibleRows
+        if (!lists.member.canImport || visible.size < 2 || row != null && row !in visible) return
         if (lists.rows.size > MAX_ORDER_SIZE) {
             state.value = lists.copy(notice = R.string.order_limit)
             return
         }
-        val index = lists.rows.indexOfFirst { it.id == (row?.id ?: lists.focusId) }.coerceAtLeast(0)
-        state.value = Screen.PlaylistOrder(lists, OrderDraft(lists.rows, index, row != null))
+        val index = visible.indexOfFirst { it.id == (row?.id ?: lists.focusId) }.coerceAtLeast(0)
+        state.value = Screen.PlaylistOrder(lists, OrderDraft(visible, index, row != null))
     }
 
     fun cancelPlaylistOrder() {
@@ -2882,7 +2892,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val draft = editor.draft
         if (!editor.lists.member.canImport || draft.moving || !draft.changed) return
         val expected = editor.lists.rows.map { it.id }
-        val order = draft.rows.map { it.id }
+        val order = editor.lists.orderedIds(draft.rows)
         managePlaylists(draft.selectedId, success = R.string.order_saved) { api, _, _ ->
             api.reorderPlaylists(expected, order)
             null

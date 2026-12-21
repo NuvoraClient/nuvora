@@ -605,9 +605,11 @@ export async function createApp(
       const { after, word, providers } = contract.catalogCursor.parse(req.query);
       // One playable version per address. Resolve the same membership as episode playback.
       const items = await db.query<Record<string, unknown>>(
-        `SELECT m.id,m.title,m.kind,m.provider,pick.name,pick.connection,pick."connectionKind",pick.series,pick.season,pick.episode
+        `SELECT m.id,m.title,m.kind,m.provider,pick.name,pick.connection,pick."connectionKind",pick.mode,
+                pick.category,pick.duration,pick.series,pick.season,pick.episode
          FROM media m JOIN LATERAL (
-           SELECT p.name,p.connection,(SELECT kind FROM connections WHERE id=p.connection) AS "connectionKind",i.series,i.season,i.episode FROM active_items i JOIN playlists p ON p.id=i.playlist
+           SELECT p.name,p.connection,c.kind AS "connectionKind",c.mode,i.category,i.duration,i.series,i.season,i.episode
+           FROM active_items i JOIN playlists p ON p.id=i.playlist LEFT JOIN connections c ON c.id=p.connection
            WHERE i.media=m.id AND p.enabled AND p.owner=m.owner ORDER BY p.quick DESC,p.id LIMIT 1
          ) pick ON true
          WHERE m.owner=$1 AND m.id>$2 AND m.visible AND m.kind IN ('vod','episode')
@@ -618,8 +620,8 @@ export async function createApp(
         [owner, after, word ?? null, providers ?? null],
       );
       return {
-        items: items.map(({ connection, connectionKind, ...item }) =>
-          connection ? { ...item, connection, connectionKind } : item,
+        items: items.map(({ connection, connectionKind, mode, ...item }) =>
+          connection ? { ...item, connection, connectionKind, mode } : item,
         ),
       };
     },

@@ -93,7 +93,11 @@ internal class SourcePicker(private val d: Design, title: String, retry: () -> U
     private fun update() {
         for ((key, section) in sections) {
             section.box.isVisible = section.count > 0 && (selected == null || selected == key)
-            val prefix = if (key.origin == Origin.ADDON) "Addon   /   " else ""
+            val prefix = when (key.origin) {
+                Origin.ADDON, Origin.SERVER, Origin.PLAYLIST ->
+                    if (key.name == key.origin.display) "" else "${key.origin.display}   /   "
+                else -> ""
+            }
             section.heading.text = d.context.getString(R.string.source_status, prefix + key.name, section.count.toString())
         }
         for ((step, label) in labels) {
@@ -135,6 +139,14 @@ internal class SourcePicker(private val d: Design, title: String, retry: () -> U
                 isFocusable = true
                 setPadding(dp(16), dp(6), dp(16), dp(6))
                 stack(text(lines.first(), 16, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 0)
+                val details = listOfNotNull(choice.details.takeIf { it.isNotBlank() },
+                    choice.bytes.takeIf { it > 0 }?.let { android.text.format.Formatter.formatShortFileSize(context, it) })
+                if (details.isNotEmpty()) stack(text(details.joinToString(" · "), 14, true).apply {
+                    setTextColor(accent)
+                    setPadding(0, 0, 0, dp(4))
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                }, 0)
                 lines.getOrNull(1)?.let {
                     stack(text(it, 14).apply {
                         setPadding(0, 0, 0, dp(5))

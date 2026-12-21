@@ -845,6 +845,9 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             playlistVersion(id, row.getString("title"), row.getString("name"), row.getString("kind"),
                 row.optString("provider"), row.optInt("season",-1).takeIf { it >= 0 },
                 row.optInt("episode",-1).takeIf { it >= 0 }, row.opt("series") as? String).also {
+                it.extra.put("category", row.opt("category") as? String)
+                it.extra.put("duration", row.optInt("duration"))
+                it.extra.put("mode", row.opt("mode") as? String)
                 it.extra.put("connectionKind",row.opt("connectionKind") as? String)
                 it.extra.put("connection",row.optInt("connection"))
             }

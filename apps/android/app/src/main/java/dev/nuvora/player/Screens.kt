@@ -428,7 +428,7 @@ internal class Screens(
                 if (!row.radioOnly) add(R.string.import_guide)
                 if (row.linked && (row.enabled || row.refresh.hours > 0)) add(R.string.auto_playlist)
                 if (row.guideRefresh != null && (row.enabled && !row.radioOnly || row.guideRefresh.hours > 0)) add(R.string.auto_guide)
-                if (state.rows.size > 1) add(R.string.move_playlist)
+                if (state.visibleRows.size > 1) add(R.string.move_playlist)
                 if(state.origin==null)add(R.string.replace_url)
                 add(R.string.replace_file)
                 add(R.string.playlist_rename)

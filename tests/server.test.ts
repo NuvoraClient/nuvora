@@ -406,6 +406,8 @@ https://media.invalid/manifest
       {
         id: Number(media.split("/")[1]),
         title: "Demo movie",
+        category: "",
+        duration: 30,
         kind: "vod",
         provider: "",
         name: "Imported files",

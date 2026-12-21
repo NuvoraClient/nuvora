@@ -6,7 +6,7 @@
 
 Validate profile layouts, adaptive recording quality and recording limits with two different physical devices. Check extended MPEG-TS capture across job changes and rolling DASH with authorized providers.
 
-Expand the SHIELD checks to a second device, concurrent shared refresh and profile-only progress reporting to a real media server. Verify the guide artwork fallback on a second device and repeat the managed addon HLS test with a reachable delivery host. Check episode matching against a real Emby library.
+Expand the SHIELD checks to a second device, concurrent shared refresh and profile-only progress reporting to a real media server. Verify the guide artwork fallback on a second device and repeat the managed addon HLS test with a reachable delivery host. Check episode matching against a real Emby library and file selection on a Direct media server with multiple versions of one title.
 
 Test the signed SMB reader against a family NAS and verify long playback on Android TV.
 

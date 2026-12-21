@@ -1176,7 +1176,7 @@ internal class LocalLibrary(
             append(")")
         }
         return readableDatabase.rawQuery("""
-            SELECT m.id,m.title,p.name,m.kind,m.provider,i.ordinal,i.series FROM media m
+            SELECT m.id,m.title,p.name,m.kind,m.provider,i.ordinal,i.series,i.category,i.duration FROM media m
             JOIN active_items i ON i.media=m.id AND i.playlist=(SELECT x.playlist FROM active_items x
                 JOIN playlists a ON a.id=x.playlist WHERE x.media=m.id AND a.enabled=1 ORDER BY a.quick DESC,a.id LIMIT 1)
             JOIN playlists p ON p.id=i.playlist
@@ -1186,7 +1186,9 @@ internal class LocalLibrary(
                 while (rows.moveToNext()) {
                     val n = if (rows.isNull(5)) null else rows.getInt(5)
                     add(playlistVersion(rows.getInt(0),rows.getString(1),rows.getString(2),rows.getString(3),
-                        rows.getString(4),n?.div(100000),n?.rem(100000),rows.getString(6)))
+                        rows.getString(4),n?.div(100000),n?.rem(100000),rows.getString(6)).also {
+                        it.extra.put("category", rows.getString(7)).put("duration", rows.getInt(8))
+                    })
                 }
             }
         }

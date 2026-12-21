@@ -2212,7 +2212,13 @@ class ScreensTest {
             val screens = Screens(activity, model) { pending = it }
             val rows = listOf(Playlist(7, "World News", true, 2, "private-handle", 138, true),
                 Playlist(9, "Local sports", false, 1, "other", 12))
-            val connected=screens.playlists(Screen.Playlists(member,"https://server.invalid",rows,9),Design(activity)) as ViewGroup
+            val managed = listOf("jellyfin", "emby", "plex", "smb", "webdav", "debrid", "xtream", "m3u", "stalker")
+                .mapIndexed { i, kind -> Playlist(20+i, kind, true, 1, "service-$i", 12, connection = i+1, connectionKind = kind) }
+            val mixed = Screen.Playlists(member, "https://server.invalid", listOf(rows.first()) + managed + rows.last(), 9)
+            val connected = screens.playlists(mixed, Design(activity)) as ViewGroup
+            val adapter = connected.descendants.filterIsInstance<ListView>().single().adapter
+            assertEquals(listOf(7, 26, 27, 28, 9), List(adapter.count) { (adapter.getItem(it) as Playlist).id })
+            assertEquals(listOf(9,20,21,22,23,24,25,28,27,26,7), mixed.orderedIds(mixed.visibleRows.reversed()))
             assertFalse(connected.descendants.filterIsInstance<TextView>().any { it.text in setOf("Add M3U URL","Xtream","Stalker Portal") })
             val screen = Screen.Playlists(member, null, rows, 9)
             val root = screens.playlists(screen, Design(activity)) as ViewGroup

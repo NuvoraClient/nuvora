@@ -73,7 +73,10 @@ internal suspend fun Cinema.sourcesFor(type:String,model:LibraryModel):List<Shel
                 }
             }
         }
-        else -> api.playlists().filter { it.enabled && !it.radioOnly }.map {
+        else -> api.playlists().filter {
+            it.enabled && !it.radioOnly && (type !in setOf("now", "upcoming", "liveFavorites") ||
+                it.isPlaylist && it.parts.includes("live"))
+        }.map {
             ShelfSource(syncHash(it.connectionRef ?: it.handle.ifBlank { it.id.toString() }),it.name,playlist=it.id)
         }
     }

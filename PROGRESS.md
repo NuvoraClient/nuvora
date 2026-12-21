@@ -946,6 +946,14 @@ Verified movie playback on the updated SHIELD with three of four managed addons.
 
 Repository checks passed 104 tests with one optional fixture skipped. Android passed 340 JVM tests with 17 skipped, seven isolated HTTPS cases, APK assembly and lint with five existing warnings. Audio quality, long movie sessions and a second device remain unverified.
 
+## 2026-12-21 · Source picker and Live TV settings
+
+The shared version search no longer creates a generic Playlist tab. Matching playlists get named tabs. Version responses now carry group, runtime and managed routing information without a schema change or another provider request. Direct media server versions include available track and size information and keep the selected file ID for playback. Live TV settings filter non-playlist libraries out of the list and reorder editor, preserving their original positions in the full order. Dashboard guide selectors also exclude these libraries.
+
+Repository checks passed 104 tests with one optional fixture skipped. Android passed 343 JVM cases with 17 skipped, seven isolated HTTPS cases, APK assembly and lint with five existing warnings. Reviewed phone and TV source picker renders with synthetic sources. The Dashboard build passed. Interactive Dashboard checks, hardware playback of individual Direct versions and deployment of this build remain open.
+
+The user confirmed Direct routing restored the fourth addon with the PC VPN active. The other addon's HLS delivery hostname resolved to loopback on the SHIELD during the prior test. The cause of that DNS answer remains unknown.
+
 ## Resume here
 
 [Goal 13](docs/goals.md#goal-13--customization) has implementation and focused verification. Verify the family integration on physical devices and authorized services before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). See the [goal index](docs/goals.md) for all 14 goals.

@@ -46,6 +46,8 @@ For weekly trending and popular movies and shows, configure a [TMDB read access 
 
 ### Choose a version on Android
 
+When you choose Watch, the picker searches indexed movies and episodes together. Matching playlist results appear under the playlist name. Source cards show the provider, routing mode, runtime and group or library when known. A Direct media server can return multiple versions with separate resolution, track details and file size. Select the version you want to play.
+
 From **Home**, open **Settings**, then **Playback sources → Refresh**. Connected accounts need the current Nuvora Server. Refresh reads your enabled movie and episode playlists, scanned media folders and available media server libraries. For cloud files and addon videos, open the individual selection and choose **Link for playback**. Refresh again after changing a playlist, folder scan or server library.
 
 - Open a title to compare versions. **Play automatically** prefers the highest known resolution. Select the resolution preference to switch to lower quality, or choose **Play** beside a specific source. If playback fails, choose another version. Each source keeps its own resume rules.
@@ -104,6 +106,8 @@ Choose a library, then a movie or episode. **Direct play** opens the original vi
 Select a saved connection to browse again or remove it from this device. Removing it keeps the server library and history intact. Revoke the session at the provider to invalidate its token. Connections are separate for each Nuvora account and Offline mode. Connected playback needs the updated Nuvora Server and counts against its playback limit. See [supported configurations and limits](docs/providers.md#android-media-servers).
 
 ### Manage playlists on Android
+
+This page lists imported playlists and assigned M3U, Xtream and Stalker playlists. Manage connected media servers, downloads and network shares in **Settings → Sources → Server connections**. Reordering playlists leaves those libraries in place.
 
 From Home open **Settings → Live TV → Playlists**. Choose **Add file** or **Add M3U URL**, enter a display name and select an authorized file or direct HTTP or HTTPS playlist URL. Links that redirect require the final address. Android saves the refresh URL encrypted on this device. Connected imports upload the playlist contents, including media links, to the displayed server. Members need import permission.
 

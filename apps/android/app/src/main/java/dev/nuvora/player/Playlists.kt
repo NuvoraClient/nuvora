@@ -21,6 +21,9 @@ data class Playlist(val id: Int, val name: String, val enabled: Boolean, val rev
                     val handle: String, val entries: Int, val linked: Boolean = false, val xtream: Boolean = false,
                     val portal: Boolean = false, val refresh: RefreshStatus = RefreshStatus(),
                     val guideRefresh: RefreshStatus? = null, val radioOnly: Boolean = false, val parts: Int = 15, val quick: Boolean = false,val connectionRef:String?=null,val connection:Int?=null,val connectionKind:String?=null) {
+    // Connected libraries share playlist storage, but have their own settings.
+    internal val isPlaylist get() = connection == null && connectionKind == null ||
+        managedProviders.any { it.kind == connectionKind && it.live }
     val remotePlaylist get() = linked && !xtream && !portal
 }
 data class PlaylistTarget(val name: String, val previous: Playlist? = null, val guide: Boolean = false,

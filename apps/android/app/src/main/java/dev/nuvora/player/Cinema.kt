@@ -23,7 +23,43 @@ internal class VersionFilter(film:Film, matches:Set<String>) {
 
 internal data class WatchTab(val origin:Origin, val addon:String="", val name:String=origin.display)
 internal class WatchStep(var label:String, val tab:WatchTab?=null)
-internal class WatchOption(val label:String, val source:Origin, val tab:WatchTab=WatchTab(source), val play:()->Unit)
+internal class WatchOption(
+    val label: String, val source: Origin, val tab: WatchTab = WatchTab(source),
+    val details: String = "", val bytes: Long = 0, val play: () -> Unit
+)
+
+internal fun sourceDetails(
+    kind: String, name: String, mode: String, category: String, seconds: Long,
+    height: Int = 0, formats: String = ""
+): String = buildList {
+    val provider = managedProviders.firstOrNull { it.kind == kind }?.label
+    if (provider != null && !name.equals(provider, true)) add(provider)
+    when (mode) {
+        "api" -> add("Server-managed")
+        "direct" -> add("Direct")
+        "full" -> add("Full proxy")
+    }
+    if (height > 0) add("${height}p")
+    if (formats.isNotBlank()) add(formats)
+    // Provider imports use one second as a placeholder when runtime is unknown.
+    if (seconds > 1) {
+        val hours = seconds / 3600
+        val minutes = seconds / 60 % 60
+        add(when {
+            hours > 0 && minutes > 0 -> "${hours}h ${minutes}m"
+            hours > 0 -> "${hours}h"
+            minutes > 0 -> "${minutes}m"
+            else -> "${seconds}s"
+        })
+    }
+    if (category.isNotBlank() && !category.equals(name, true)) add(category)
+}.joinToString(" · ")
+
+private fun Version.details(kind: String, name: String, mode: String) = sourceDetails(
+    kind, name, mode, extra.optString("category"), extra.optLong("duration"),
+    if (source == Origin.PLAYLIST) quality else 0
+)
+
 internal val Origin.display get()=when(this) {
     Origin.PLAYLIST -> "Playlist"
     Origin.ADDON -> "Addon"
@@ -125,8 +161,14 @@ internal class Cinema(
             }
             val tab=if(row.source==Origin.ADDON) WatchTab(row.source,row.owner,row.label)
                 else if(kind.isNotBlank())WatchTab(origin,"connection-"+row.extra.optInt("connection"),row.label)
+                else if(origin == Origin.PLAYLIST) WatchTab(origin, row.owner, row.label)
                 else WatchTab(origin)
-            offer(row.id,WatchOption("${origin.display} · ${row.label}\n${row.title}",origin,tab) { model.watchVersion(row,CatalogPlay(film,episode)) })
+            val details = if (origin == Origin.SERVER || origin == Origin.PLAYLIST)
+                row.details(kind, row.label, row.extra.optString("mode")) else ""
+            val label = if (origin in setOf(Origin.SERVER, Origin.PLAYLIST) && tab.name == row.label)
+                row.title else "${origin.display} · ${row.label}\n${row.title}"
+            offer(row.id, WatchOption(label, origin, tab,
+                details, row.extra.optLong("size")) { model.watchVersion(row,CatalogPlay(film,episode)) })
         }
         suspend fun checkSource(label:String, tab:WatchTab?=null, action:suspend (WatchStep)->Boolean) {
             val step=WatchStep(label,tab)
@@ -157,6 +199,7 @@ internal class Cinema(
                             val kind=if(row.episode) "episode" else "vod"
                             val item=api.library(Filter(kind,after=ref-1)).items.firstOrNull()
                             if(item?.id!=ref || item.title!=row.title) continue
+                            row.extra.put("category", item.group).put("duration", item.duration)
                         }
                         version(row)
                     }
@@ -165,16 +208,9 @@ internal class Cinema(
             }
             true
         }
-        checkSource("Playlists",WatchTab(Origin.PLAYLIST)) { step ->
-            val names=runCatching {
-                api.playlists().filter { it.enabled && it.parts.includes(if(film.series) "episode" else "vod") }
-                    .map { it.name }.distinct()
-            }.getOrDefault(emptyList())
-            currentCoroutineContext().ensureActive()
-            if(names.isNotEmpty()) {
-                step.label="Playlist · "+names.joinToString(", ",limit=6)+if(film.series) " · episodes" else " · movies"
-                status(step,"Checking…")
-            }
+        // A single index covers playlists, media servers, downloads and shares.
+        // Only a matching version can identify the tab it belongs to.
+        checkSource("Indexed sources") {
             val complete=!film.series || expand(film)
             val filter=VersionFilter(film,matches)
             var last=0
@@ -220,9 +256,15 @@ internal class Cinema(
                             val batch=account.api.page(library,page++,true)
                             for(item in batch.videos)if(item.episode==film.series && item.match in matches){
                                 val selection=ServerBrowser(member,scope,account=account,libraries=libraries,library=library,page=page-1,rows=batch)
-                                offer(tab.addon+"/"+item.id,WatchOption(tab.name+" · Direct\n"+item.name,Origin.SERVER,tab){
-                                    model.watchDirectServer(selection,item,CatalogPlay(film,episode))
-                                })
+                                for (cut in item.cuts.ifEmpty { listOf(null) }) {
+                                    val details = sourceDetails(service.getString("kind"), tab.name, "direct",
+                                        library.name, item.duration / 1000, cut?.height ?: 0, cut?.formats.orEmpty())
+                                    val key = tab.addon + "/" + item.id + "/" + cut?.id.orEmpty()
+                                    offer(key, WatchOption(item.name, Origin.SERVER,
+                                        tab, details, cut?.size ?: 0) {
+                                        model.watchDirectServer(selection, item.copy(selectedCut = cut?.id), CatalogPlay(film, episode))
+                                    })
+                                }
                             }
                         }while(batch.more)
                     }
@@ -233,11 +275,15 @@ internal class Cinema(
                 val origin=if(service.optString("kind") in setOf("m3u","xtream"))Origin.PLAYLIST else Origin.CLOUD
                 if(origin==Origin.PLAYLIST && !service.optInt("parts",15).includes(if(film.series)"episode" else "vod"))continue
                 val tab=WatchTab(origin,"direct-"+service.getInt("id"),service.getString("label"))
-                checkSource(origin.display+" · "+tab.name,tab){
+                checkSource(origin.display+" · "+tab.name,tab.takeUnless { origin == Origin.PLAYLIST }){
                     model.directVersions(api,member,service,film,VersionFilter(film,matches)){shelf,row->
-                        if(row.episode==film.series && row.match in matches)offer(tab.addon+"/"+row.id,WatchOption(tab.name+" · Direct\n"+row.title,origin,tab){
-                            model.watchDirect(shelf,row,CatalogPlay(film,episode),scope)
-                        })
+                        if(row.episode==film.series && row.match in matches) {
+                            val details = if (origin == Origin.PLAYLIST) row.details(service.getString("kind"), tab.name, "direct") else "Direct"
+                            val label = if (origin == Origin.PLAYLIST) row.title else "${origin.display} · ${tab.name}\n${row.title}"
+                            offer(tab.addon+"/"+row.id, WatchOption(label, origin, tab, details) {
+                                model.watchDirect(shelf,row,CatalogPlay(film,episode),scope)
+                            })
+                        }
                     }
                     true
                 }
