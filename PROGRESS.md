@@ -1072,9 +1072,15 @@ Combined the unsigned build and Release workflows. A manual run on `main` reuses
 
 Repository checks passed 119 tests with the optional SMB integration skipped. Both workflows passed actionlint and the shell scripts passed syntax checks. Local tests used a disposable Git remote and simulated GitHub, registry and download commands. They covered missing CI, incorrect environments, tag conflicts, failed public access and a corrupted download. No live signing or publication was exercised.
 
+## 2026-12-22 · Android tools in release jobs
+
+The hosted Release run reached signing on `e719a17` and stopped with exit 127 before reading the signing credentials. The signing and publication runners each assumed `sdkmanager` was on PATH. Both now set up Temurin 17 and explicitly install Android Build Tools 36.0.0 using the pinned Android action. Signing still runs without a repository checkout.
+
+Both job configurations passed a local simulation of the pinned action using a stub SDK manager outside PATH. The installed Build Tools passed the unsigned APK checks. Both workflows passed actionlint. No signing credentials were used.
+
 ## Resume here
 
-Goal 14.5 awaits a hosted run of the [combined Release workflow](docs/release.md#publish-a-beta). Apply the [one-time environment and tag rule changes](docs/release.md#maintainer-setup), merge to main and use Actions → Release after Verify Nuvora succeeds. Review the signed APK and scan reports before approving publication. The owner retains control of signing credentials and GitHub settings. No tag or release has been created. Physical touch devices and operator-managed remote access remain unverified. Keep the provider checklist below open.
+Goal 14.5 awaits hosted signing and publication. After the SDK fix reaches main and Verify Nuvora succeeds, start a new [Release workflow](docs/release.md#publish-a-beta) on main. Retrying the old run uses the previous workflow. Review the signed APK and scan reports before approving publication. The owner retains control of signing credentials and GitHub settings. Physical touch devices and operator-managed remote access remain unverified. Keep the provider checklist below open.
 
 Goal 13.5 passed focused checks on SHIELD, Dashboard and disposable servers. Only one physical Android device was available. For broader hardware coverage, follow the [second-device checks](docs/family.md#rehearse-family-setup) on a phone or tablet with the same test profile and a second login. Repeat provider-specific checks with authorized services, including a real NAS, Emby, Plex, cloud downloads, Stalker, multi-version Direct playback and the split-host addon HLS case. See the [hardware and provider checklist](ROADMAP.md#family-verification-before-goal-14) before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness).
 

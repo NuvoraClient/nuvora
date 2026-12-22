@@ -75,6 +75,8 @@ Treat the Base64 file as a copy of the keystore. Use a private local editor to c
 
 ## Recovery
 
+After a workflow fix, start a new **Release** run on `main` once the updated commit passes CI. Rerunning the previous attempt uses its original commit.
+
 - **Build or scan failed** — Inspect the failed job and the `grype-amd64` and `grype-arm64` reports. Both architecture jobs finish independently. Fix the issue on `main` and start Release again after CI passes.
 - **Package is private** — When first publishing, GitHub may create a private package. Make the reviewed server package public, then rerun the failed job if no release tag or versioned image was created.
 - **Tag or version already exists** — Stop and inspect the tag, registry and GitHub release. The workflow rejects existing versions. Use a new version and Android versionCode for a replacement. Restore an earlier deployment using the [rollback guide](deployment.md).
