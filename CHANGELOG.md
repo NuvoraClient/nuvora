@@ -4,6 +4,8 @@
 
 ### 0.2.0-beta.1 candidate
 
+- Moved iOS and tvOS simulator builds into a separate workflow so a queued macOS runner cannot block Android and server verification or beta builds.
+
 - Fixed Android verification and beta builds requesting the obsolete SDK package `tools`.
 
 - Manual beta builds now stop before signing. Publishing requires a protected annotated tag that matches the SHIELD-tested commit. Added checks for version consistency, Compose packaging, the APK certificate and both server image architectures.

@@ -65,7 +65,7 @@ Treat the Base64 file as a copy of the keystore. Use a private local editor to c
 
 Once the reviewed workflow is on the default branch, open **Actions → Prepare public beta → Run workflow** and choose the candidate branch. [Manual runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) never enter either protected environment. They need no signing credentials or release tag.
 
-The workflow checks version consistency and the packaged Compose file, runs CI, builds the unsigned Android APK and tests native Linux amd64 and arm64 server images. Each image gets playback, revocation, restart, restore, vulnerability scanning and SPDX inventory checks. Inspect the `unsigned`, `deployment`, `image-amd64` and `image-arm64` artifacts. The unsigned APK is for inspection only.
+The workflow checks version consistency and the packaged Compose file, runs the server, PostgreSQL and Android checks, builds the unsigned Android APK and tests native Linux amd64 and arm64 server images. Each image gets playback, revocation, restart, restore, vulnerability scanning and SPDX inventory checks. Inspect the `unsigned`, `deployment`, `image-amd64` and `image-arm64` artifacts. The unsigned APK is for inspection only.
 
 ## Request a release
 

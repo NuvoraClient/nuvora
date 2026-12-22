@@ -62,13 +62,3 @@ jobs:
       - run: ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
         working-directory: apps/android
       - run: npm run test:android
-  apple:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: brew install xcodegen
-      - run: |
-          xcodegen generate
-          xcodebuild -project Nuvora.xcodeproj -target Nuvora -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
-          xcodebuild -project Nuvora.xcodeproj -target NuvoraTV -sdk appletvsimulator CODE_SIGNING_ALLOWED=NO build
-        working-directory: apps/apple

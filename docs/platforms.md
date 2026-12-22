@@ -219,7 +219,7 @@ The Shield check used 640×360 H.264 at 24 fps. Each successful playback asserti
 
 ## Apple
 
-On macOS install Xcode with iOS and tvOS simulator runtimes and XcodeGen. In `apps/apple` run `xcodegen generate` and open `Nuvora.xcodeproj`. Select Nuvora or NuvoraTV. Set `NUVORA_BUNDLE_PREFIX` and a signing team for device builds. Test HTTPS playback and unavailable media. The workflow includes unsigned simulator builds.
+On macOS install Xcode with iOS and tvOS simulator runtimes and XcodeGen. In `apps/apple` run `xcodegen generate` and open `Nuvora.xcodeproj`. Select Nuvora or NuvoraTV. Set `NUVORA_BUNDLE_PREFIX` and a signing team for device builds. Test HTTPS playback and unavailable media. The separate **Verify Apple simulators** workflow builds both simulator targets without signing. It runs on branch pushes and pull requests that touch `apps/apple/` or the Apple workflow. You can also run it from Actions. It runs independently of the Android and server beta.
 
 The Apple client currently supports direct addresses only. Neither native app has an offline library yet. Use short-lived URLs without embedded credentials. Never submit playlist secrets in screenshots or diagnostics.
 
