@@ -48,6 +48,10 @@ For Jellyfin or Emby, enter the server address, username and password. Nuvora sa
 
 On connected Android devices, **Settings → Metadata → Server metadata** controls assigned TMDB, TheTVDB, licensed IMDb gateway, OMDb and Fanart.tv services. In Offline mode, open **Metadata providers** for [device lookups](docs/providers.md#android-video-metadata).
 
+## Release builds
+
+Maintainers can [rehearse a beta build](docs/release.md#rehearse-without-publishing) from GitHub Actions without signing credentials. Follow the [manual setup guide](docs/release.md#maintainer-setup) before pushing any beta tag. A protected release tag requests separate signing and publication approvals.
+
 ## Local development
 
 Source is available under the [MIT license](LICENSE). See [third-party notices](docs/third-party.md), [contributing](CONTRIBUTING.md) and [security](SECURITY.md). Project references include the [specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [current status](PROGRESS.md).

@@ -6,7 +6,7 @@
 
 [Qualification is in progress](docs/release.md). Scope is English Android, family Dashboard and Nuvora Server. The first beta requires SHIELD evidence, a signed universal APK, verified amd64 and arm64 images, migration and restore rehearsals, an operator-approved release and anonymous download checks. Phone and tablet support remains experimental. Remote networking belongs to the operator.
 
-Goal 14.5 covers the [first-run review](docs/family.md#first-connection), release infrastructure, candidate testing and publication. Track two-factor authentication, parental controls and automatic upgrades separately. The web build covers administration, profiles and pairing. Keep playback on Android for the beta. Retain the following provider checks as coverage gaps.
+Goal 14.5 covers the [first-run review](docs/family.md#first-connection), release infrastructure, candidate testing and publication. The [release workflow](docs/release.md#maintainer-setup) has local checks. Owner configuration, hosted rehearsal and final hardware evidence remain open. Track two-factor authentication, parental controls and automatic upgrades separately. The web build covers administration, profiles and pairing. Keep playback on Android for the beta. Retain the following provider checks as coverage gaps.
 
 ## Family verification before Goal 14
 

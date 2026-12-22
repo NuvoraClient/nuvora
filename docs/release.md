@@ -13,10 +13,79 @@ The first target is `v0.2.0-beta.1`. [Install instructions](beta.md) describe th
 
 ## Maintainer setup
 
-Use the repository `NuvoraClient/nuvora` and package `ghcr.io/nuvoraclient/nuvora-server`. Restrict release tags and both GitHub environments to trusted releases. Require independent reviewers and disallow self-approval. Review the workflow on the tagged commit before allowing credentials. No secrets belong in pull requests, comments or test logs.
+Use Git for source and tags. Use the GitHub website for approvals and manual secret entry. No GitHub CLI login is needed on your computer. The hosted runner uses its own workflow token to publish releases and packages.
 
-- In `beta-signing` store `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_STORE_PASSWORD` and `ANDROID_KEY_PASSWORD`. Set the environment variable `ANDROID_CERT_SHA256` to the expected lowercase 64-digit fingerprint without colons. Keep an encrypted, recoverable offline copy of the key. Share the trusted public fingerprint separately. The signing job receives an unsigned artifact and has no repository checkout.
-- In `beta-publication` require approval after reviewing the signed APK and native image checks. The job uses the workflow token for release and package writes. Confirm repository and package visibility before announcing downloads. Publication is a separate operator action.
-- From the approved tag, manually dispatch **Prepare public beta** with the full tested SHIELD commit ID. A mismatched ref or commit skips the release jobs. The workflow reuses CI and verifies the APK manifest, embedded license, signature and alignment. The image matrix runs on native Linux amd64 and arm64 runners and produces SPDX inventories. Signed artifacts use a separate job from image builds.
-- Before approving publication, compare the certificate and version against the reviewed values. Check the signed APK on a clean SHIELD with permission. The workflow pushes commit-specific images, checks anonymous registry visibility, creates the version manifest, uploads a GitHub prerelease and advances only the `beta` alias. If anonymous pulls fail on initial setup, review GHCR visibility and rerun the failed job after the owner enables public access. Never overwrite an existing version tag.
-- Verify downloads from a clean environment. Check SHA256SUMS, certificate.txt, the image digest and both architectures in images.txt. A failed publication after the version manifest exists requires manual review of the registry and release assets. Preserve the immutable version and use a new beta version for changed artifacts.
+### 1. Protect release tags and approvals
+
+Do this before adding credentials to [NuvoraClient/nuvora](https://github.com/NuvoraClient/nuvora).
+
+1. In **Settings → Rules → Rulesets**, create two active [tag rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository) targeting `v*-beta.*`. Restrict creation in the first ruleset and give the repository administrator role bypass permission for that rule only. Restrict updates and deletions in the second ruleset, with no bypass. Check that the release tag pattern is protected before pushing it.
+2. Open [Settings → Environments](https://github.com/NuvoraClient/nuvora/settings/environments). Create `beta-signing` and `beta-publication`. In each, enable **Required reviewers** and add `NuvoraClient`. Leave **Prevent self-review** unchecked so the sole maintainer can approve each step. Disable **Allow administrators to bypass configured protection rules**. Save the rules.
+3. For each environment choose **Selected branches and tags**. Add a **Tag** rule for `v*-beta.*` only. Remove any branch patterns. Review [GitHub's environment protections](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) before entering any credentials. Stop if the repository cannot enforce these controls.
+
+### 2. Generate the Android key yourself
+
+Only do this once, on a private Linux computer with JDK 17. If you already have the release key for `io.github.nuvoraclient.nuvora`, keep using it. Future updates depend on the same signing identity. See [Android app signing](https://developer.android.com/studio/publish/app-signing).
+
+The commands below refuse to reuse an existing directory. Run them in your own terminal. Enter two different strong passwords when prompted and save both in a password manager. Neither belongs in a command, chat or Git.
+
+```bash
+(
+  set -euo pipefail
+  umask 077
+  mkdir -p "$HOME/.local/share/nuvora"
+  mkdir "$HOME/.local/share/nuvora/signing"
+  cd "$HOME/.local/share/nuvora/signing"
+  keytool -genkeypair -storetype JKS -keystore release.jks -alias nuvora \
+    -keyalg RSA -keysize 4096 -validity 14610 -dname "CN=Nuvora, O=NuvoraClient"
+  keytool -exportcert -keystore release.jks -alias nuvora -file certificate.der
+  sha256sum certificate.der | cut -d ' ' -f 1 > certificate.sha256
+  base64 -w 0 release.jks > release.jks.b64
+)
+```
+
+The final `keytool` prompt asks for the **store** password again. Keep an encrypted offline backup of `~/.local/share/nuvora/signing/release.jks`, the alias, both passwords and the public fingerprint. Verify you can restore the backup before the first release. If a command fails after creating the keystore, inspect the existing files before proceeding.
+
+### 3. Enter credentials manually
+
+In **Settings → Environments → beta-signing**, use **Add environment secret** for the four entries below. Keep these out of repository secrets, organization secrets and `beta-publication`.
+
+| Signing environment secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | Entire single line from `release.jks.b64` |
+| `ANDROID_KEY_ALIAS` | `nuvora` |
+| `ANDROID_STORE_PASSWORD` | Keystore password |
+| `ANDROID_KEY_PASSWORD` | Private key password |
+
+Use **Add environment variable** in **both** environments to set `ANDROID_CERT_SHA256` to the same 64 lowercase hex characters from `certificate.sha256`. This public fingerprint allows publication to check the APK independently. Share the trusted fingerprint separately with testers.
+
+Treat the Base64 file as a copy of the keystore. Use a private local editor to copy the value. Clear clipboard history and discard the temporary Base64 copy after entry. Keep the original keystore and backup.
+
+## Rehearse without publishing
+
+Once the reviewed workflow is on the default branch, open **Actions → Prepare public beta → Run workflow** and choose the candidate branch. [Manual runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) never enter either protected environment. They need no signing credentials or release tag.
+
+The workflow checks version consistency and the packaged Compose file, runs CI, builds the unsigned Android APK and tests native Linux amd64 and arm64 server images. Each image gets playback, revocation, restart, restore, vulnerability scanning and SPDX inventory checks. Inspect the `unsigned`, `deployment`, `image-amd64` and `image-arm64` artifacts. The unsigned APK is for inspection only.
+
+## Request a release
+
+Only after completing the [candidate checklist](#before-creating-a-tag), review the workflow at the exact tested commit and record the hardware evidence. The tag message is a maintainer attestation. The workflow compares the SHA and cannot independently observe the TV tests.
+
+On the clean, tested checkout, substitute the full SHA from the SHIELD report. **Pushing this tag requests a real release.** Never use it to rehearse.
+
+```bash
+(
+  set -euo pipefail
+  tested='PASTE_FULL_TESTED_SHA_HERE'
+  test -z "$(git status --porcelain)"
+  test "$(git rev-parse HEAD)" = "$tested"
+  tag="v$(bash infrastructure/check-version.sh)"
+  git tag -a "$tag" "$tested" -m "SHIELD-Commit: $tested"
+  git push origin "refs/tags/$tag"
+)
+```
+
+1. The workflow rejects an unprotected, lightweight, wrong-version or mismatched tag. Once CI and both native images pass, review the run and approve **beta-signing**. The signing job receives only the unsigned APK and has no repository checkout.
+2. Download `beta-apk`, verify the certificate and version against your backup and check the signed build on an authorized SHIELD. Review both native image reports. Approve **beta-publication** only when ready to publish. The job verifies the signed APK, packaged deployment files and image revisions before writing to GitHub.
+3. Publication pushes commit-specific images to `ghcr.io/nuvoraclient/nuvora-server`, checks anonymous visibility of both architectures, creates the version manifest, uploads a GitHub prerelease and advances the `beta` alias. For a new private package, review visibility and enable public access before retrying the failed job. If the version already exists, stop and inspect the registry and release assets. Never overwrite a version or move a release tag.
+4. Verify clean downloads, SHA256SUMS, certificate.txt and both architectures in images.txt. Use a new version and increment the Android version code for changed artifacts.

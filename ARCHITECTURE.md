@@ -488,7 +488,7 @@ Remote dispatch checks the active screen and visible controls before assigning D
 
 ## Goal 14 beta boundaries
 
-Release Android uses `io.github.nuvoraclient.nuvora` with the existing Kotlin namespace. Local debug and randomized instrumentation builds keep distinct identities and data. A protected job signs the verified release artifact. A separate protected job publishes the same signed APK and the two tested image architectures. See the [runbook](docs/release.md).
+Release Android uses `io.github.nuvoraclient.nuvora` with the existing Kotlin namespace. Local debug and randomized instrumentation builds keep distinct identities and data. Manual workflow runs stop after unsigned qualification. A protected annotated beta tag records the SHIELD-tested commit and requests approval. A protected job signs the verified release artifact. A separate protected job publishes the same signed APK and the two tested image architectures. See the [runbook](docs/release.md).
 
 Member Android clients can opt into a 30-day absolute deadline during login or pairing. Check role and session capacity under the same account lock. All other sessions get 12 hours. Refresh preserves the deadline. The client signal grants no authority. Login and profile PIN budgets supplement peer limits and reserve attempts before password verification.
 

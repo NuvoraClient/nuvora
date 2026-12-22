@@ -4,6 +4,8 @@
 
 ### 0.2.0-beta.1 candidate
 
+- Manual beta builds now stop before signing. Publishing requires a protected annotated tag that matches the SHIELD-tested commit. Added checks for version consistency, Compose packaging, the APK certificate and both server image architectures.
+
 - Removed the web library. Administrators open Connections at setup and Users on later sign-ins. Members keep profile tools, device pairing and authorized M3U uploads. Empty Connections now reads “No connections yet.”
 - Added Android TV and Dashboard screenshots and a feature overview to the README.
 - Android explains Offline mode and offers source settings to people with permission when a title has no matches.

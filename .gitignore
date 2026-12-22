@@ -24,6 +24,7 @@ DerivedData/
 *.p12
 *.dump
 *.jks
+*.jks.b64
 *.apk
 *.aab
 *.idsig
