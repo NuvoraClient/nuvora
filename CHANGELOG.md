@@ -2,9 +2,11 @@
 
 ## Unreleased
 
-### 0.2.0-beta.1 candidate
-
 - Retry individual GHCR uploads when the registry reports a missing blob. Keep permission failures and duplicate versions visible.
+
+## [0.2.0-beta.1](https://github.com/NuvoraClient/nuvora/releases/tag/v0.2.0-beta.1) · 2026-12-22
+
+- Published the first public beta with a signed universal Android APK, Nuvora Server images for Linux amd64 and arm64, Compose files and checksums. See the [installation guide](docs/beta.md) and [publication record](PROGRESS.md#2026-12-22--beta-1-publication).
 
 - Fixed release signing and APK verification on runners where `sdkmanager` is missing from PATH.
 
@@ -25,7 +27,7 @@
 - Added a profile performance setting, bounded artwork cache and faster broad TV guide search. Added keyboard access to Dashboard content and improved Android Settings focus and sizing.
 - On Android TV, closing Tracks or Playback options restores focus to the button that opened the menu, even if the movie controls timed out. Fixed intermittent missing MPEG-TS bitrate readings.
 - Added a local, opt-in diagnostics export and license information under About Nuvora.
-- Prepared an MIT source release, separate Android release ID, protected signing workflow, versioned Linux images, packaged Compose deployment and recovery checks. See [release status](PROGRESS.md#resume-here).
+- Released the source under the MIT license and gave the signed Android app a separate application ID so it can run alongside the development build.
 
 - Fixed an Android sign-in message after a device is revoked while the player is in the background. Returning to the player now explains that the session expired or was revoked.
 

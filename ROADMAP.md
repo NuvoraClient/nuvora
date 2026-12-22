@@ -2,13 +2,13 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
-## Goal 14 · Public self-hosted beta
+## Goal 14 · Production readiness
 
-[Qualification is in progress](docs/release.md). Scope is English Android, family Dashboard and Nuvora Server. The first beta requires SHIELD evidence, a signed universal APK, verified amd64 and arm64 images, migration and restore rehearsals, an operator-approved release and anonymous download checks. Phone and tablet support remains experimental. Remote networking belongs to the operator.
+**Goal 14.5 is complete.** [Nuvora 0.2.0-beta.1](https://github.com/NuvoraClient/nuvora/releases/tag/v0.2.0-beta.1) shipped on 2026-12-22 with a signed universal Android APK, Nuvora Dashboard and Nuvora Server images for Linux amd64 and arm64. The [candidate report](PROGRESS.md#2026-12-22--beta-1-candidate-report) covers the SHIELD checks and deployment rehearsals. The [publication record](PROGRESS.md#2026-12-22--beta-1-publication) confirms signing, approval and anonymous downloads.
 
-Goal 14.5 covers the [first-run review](docs/family.md#first-connection), release infrastructure and publication. The [candidate report](PROGRESS.md#2026-12-22--beta-1-candidate-report) records the verified builds, SHIELD checks and retries. Use SHIELD suites during development as changes warrant. The [manual Release workflow](docs/release.md) reuses the main commit’s CI result and requires one publication approval. Hosted validation of the combined workflow, production signing and public downloads remain open. Track two-factor authentication, parental controls and automatic upgrades separately. The web build covers administration, profiles and pairing. Keep playback on Android for the beta.
+Goal 14 remains open. Prioritize beta feedback and test playback and synchronization between SHIELD and a physical phone or tablet. Phone and tablet support remains experimental. Operators manage remote access. Track two-factor authentication, parental controls and automatic upgrades separately. The web build covers administration, profiles and pairing. Playback requires Android.
 
-## Family verification before Goal 14
+## Family verification after beta 1
 
 The [family verification suite](docs/family.md#rehearse-family-setup) covers profile access, Direct playback, sign-out and backup recovery. The SHIELD Watch picker showed Jellyfin video and both audio tracks, omitted empty Xtream details and left reservations at zero.
 
@@ -26,7 +26,7 @@ Repeat the isolated Stalker Portal checks with provider authorization. Verify re
 
 Check managed Jellyfin and Emby sign-in, Plex approval, cloud refresh and playback with real authorized services. Verify metadata fallbacks and connection visibility across phone, tablet and TV using the [Android checklist](docs/platforms.md#android).
 
-See [progress](PROGRESS.md#resume-here) for the remaining hardware and provider checks before Goal 14.
+See [progress](PROGRESS.md#resume-here) for the remaining hardware and provider checks.
 
 The Android redesign before Goal 12 spans phases 3–7. Check movie progress on posters and title pages, independent episode progress on series pages and in the player, separate addon tabs, redirected media, cached navigation, last-success refresh scheduling, held guide keys, playback speed and recovery from stalled live segments. Verify catalog artwork before adding sources, focus across scrolling lists, bounded playback checks, group filtering in provider order, background XMLTV recovery, reversible lineup selection and remote and touch playback controls in Offline mode and connected accounts. Also verify device-scoped resume cards, account identifier removal, episode and channel pickers, measured media speed, filtered guide totals, hourly refresh options and bulk playlist changes. See [verification status](PROGRESS.md#android-catalog-and-live-tv).
 
@@ -123,7 +123,7 @@ Android now navigates imported episodes, resumes across seasons and offers cance
 
 Android supports retrying rejected forms in place and HTTP connections with a warning. Follow the [Compose procedure](docs/deployment.md#testing-with-real-data-via-compose) on localhost:8787 with optional LAN access. Verify SHIELD reachability and playback only after the operator confirms the firewall and test data are ready. Check Xtream account access, catalog import and XMLTV separately.
 
-Chrome verified login creation without access, a later grant and combining multiple existing profiles with a new one. Isolated tests verified concurrent refresh, independent deletion, per-profile activity and encrypted transfer to a fresh server. SHIELD checks cover Offline profile cleanup, cold-start PIN enforcement, watch-only grants, revocation, Direct recording and authorization expiry. See the [remaining checks](#family-verification-before-goal-14).
+Chrome verified login creation without access, a later grant and combining multiple existing profiles with a new one. Isolated tests verified concurrent refresh, independent deletion, per-profile activity and encrypted transfer to a fresh server. SHIELD checks cover Offline profile cleanup, cold-start PIN enforcement, watch-only grants, revocation, Direct recording and authorization expiry. See the [remaining checks](#family-verification-after-beta-1).
 
 ## Goal 13 · Customization
 

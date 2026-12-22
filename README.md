@@ -31,7 +31,7 @@ Watch live TV, movies and series from your own sources on Android. Use Nuvora on
 
 Select a screenshot to enlarge it. These screens use sample data and artwork. Nuvora includes no channels or movies.
 
-**0.2.0-beta.1 is in qualification.** The English beta targets NVIDIA SHIELD. Physical phones and tablets are experimental. See the [release checklist](docs/release.md) and [GitHub Releases](https://github.com/NuvoraClient/nuvora/releases) for publication status.
+**[Download Nuvora 0.2.0-beta.1](https://github.com/NuvoraClient/nuvora/releases/tag/v0.2.0-beta.1)** for the signed Android APK, server setup files and checksums. The [beta guide](docs/beta.md) covers installation and verification. This English-language beta targets NVIDIA SHIELD. Phone and tablet support is experimental.
 
 ## Start watching
 
@@ -50,7 +50,7 @@ On connected Android devices, **Settings → Metadata → Server metadata** cont
 
 ## Release builds
 
-Merge to `main`, then open **Actions → Release → Run workflow**. Release reuses the successful CI result for the selected commit, builds and scans both server images and signs the Android APK. Approve **beta-publication** once to publish. The workflow creates the version tag and checks the public downloads. See the [one-time setup](docs/release.md#maintainer-setup) and [release guide](docs/release.md#publish-a-beta).
+For the next release, [update the version and increment the Android version code](docs/release.md#during-development) before merging to `main`. Open **Actions → Release → Run workflow**. Release reuses the successful CI result for the selected commit, builds and scans both server images and signs the Android APK. Approve **beta-publication** once to publish. The workflow creates the version tag and checks the public downloads. See the [one-time setup](docs/release.md#maintainer-setup) and [release guide](docs/release.md#publish-a-beta).
 
 ## Local development
 

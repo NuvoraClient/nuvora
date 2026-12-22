@@ -1084,11 +1084,19 @@ The hosted run on `11834ae` passed Android signing and reached the approved publ
 
 The publication script now retries the affected image or manifest upload after 5, 10 and 20 seconds on explicit missing-blob responses. Local simulations covered temporary and persistent failures, denied access and single creation of the Git tag and release. A missing version during the initial availability check now prints a normal status message.
 
+## 2026-12-22 · Beta 1 publication
+
+Goal 14.5 is complete. [Release attempt 3](https://github.com/NuvoraClient/nuvora/actions/runs/51123926213/attempts/3) succeeded on `11834ae`. The approved workflow published [v0.2.0-beta.1](https://github.com/NuvoraClient/nuvora/releases/tag/v0.2.0-beta.1) at 18:16 UTC with the signed Android APK and deployment files. It pulled both Linux images anonymously and verified the public downloads before promoting `beta`.
+
+An independent anonymous check matched the APK, `compose.yaml` and `env.example` against the published `SHA256SUMS`. Both `ghcr.io/nuvoraclient/nuvora-server:0.2.0-beta.1` and `:beta` listed amd64 and arm64 with the same manifest digest, `sha256:04c3c7c7d0ecbeb1fdeeb2f58c40a3189669ebd8389fa939d01995665de7c909`.
+
+The [SHIELD candidate checks](#2026-12-22--beta-1-candidate-report) ran on `687bcf6`. The registry retry change in `73947d7` [passed CI](https://github.com/NuvoraClient/nuvora/actions/runs/51167563996) separately. The successful release used the earlier upload script.
+
 ## Resume here
 
-Goal 14.5 awaits confirmed publication and anonymous downloads. Check the [recovery notes](docs/release.md#recovery) and current registry and tag state before retrying. A new [Release workflow](docs/release.md#publish-a-beta) on main is required to use the automated retries. The owner retains control of signing credentials and GitHub settings. Physical touch devices and operator-managed remote access remain unverified. Keep the provider checklist below open.
+Review beta feedback and continue [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). Keep the published tag and version intact. For a future release, [choose a new version and increment the Android version code](docs/release.md#during-development). Operator-managed remote access remains unverified.
 
-Goal 13.5 passed focused checks on SHIELD, Dashboard and disposable servers. Only one physical Android device was available. For broader hardware coverage, follow the [second-device checks](docs/family.md#rehearse-family-setup) on a phone or tablet with the same test profile and a second login. Repeat provider-specific checks with authorized services, including a real NAS, Emby, Plex, cloud downloads, Stalker, multi-version Direct playback and the split-host addon HLS case. See the [hardware and provider checklist](ROADMAP.md#family-verification-before-goal-14) before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness).
+Goal 13.5 passed focused checks on SHIELD, Dashboard and disposable servers. Only one physical Android device was available. Follow the [second-device checks](docs/family.md#rehearse-family-setup) on a phone or tablet with the same test profile and a second login. Verify that playback progress syncs between devices. Repeat the [provider checks](ROADMAP.md#family-verification-after-beta-1) with authorized services, including a real NAS, Emby, Plex, cloud downloads, Stalker, multi-version Direct playback and the split-host addon HLS case.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
