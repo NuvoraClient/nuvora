@@ -1,4 +1,4 @@
-import { Info, LibraryBig, Lock, LogOut, Users } from "lucide-react";
+import { ContactRound, Info, Lock, LogOut, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Account } from "../../core/media.ts";
@@ -8,7 +8,7 @@ import { Appearance } from "./appearance.tsx";
 import { ConfirmPair, readPairingLink } from "./confirm-pair.tsx";
 import { Credentials } from "./credentials.tsx";
 import { Devices, PairLogin } from "./devices.tsx";
-import { Library } from "./library.tsx";
+import { Profile } from "./profile.tsx";
 import "../../packages/design-system/style.css";
 import "../../packages/design-system/dashboard.css";
 
@@ -53,7 +53,7 @@ function ChooseViewer({ open }: { open: (account: Account) => void }) {
   }
   return (
     <main>
-      <h1>Who’s watching?</h1>
+      <h1>Choose a profile</h1>
       {error && <p role="alert">{error}</p>}
       {profiles?.length === 0 && <p>Ask your administrator to assign you a profile.</p>}
       {(!profiles?.length || error) && (
@@ -124,7 +124,7 @@ function App() {
     return () => window.removeEventListener("hashchange", scan);
   }, [status, userId]);
   const [error, setError] = useState("");
-  const [dashboard, setDashboard] = useState<false | "Users" | "Connections">(false);
+  const [page, setPage] = useState<"Profile" | "Users" | "Connections">("Users");
   useEffect(() => {
     async function init() {
       try {
@@ -153,7 +153,7 @@ function App() {
     void init();
     const expired = () => {
       setUser(undefined);
-      setDashboard(false);
+      setPage("Users");
     };
     window.addEventListener("expired", expired);
     return () => window.removeEventListener("expired", expired);
@@ -215,7 +215,7 @@ function App() {
                 <p>
                   {setup
                     ? "Create the administrator account for this server."
-                    : "Sign in to your media library."}
+                    : "Manage your account, pair a device or open the Dashboard."}
                 </p>
                 <Credentials
                   action={setup ? "Create administrator" : "Sign in"}
@@ -228,7 +228,7 @@ function App() {
                     }
                     const account = await api<Account>("login", "POST", { username, password });
                     setUser(account);
-                    if (setup && account.admin) setDashboard("Connections");
+                    if (setup && account.admin) setPage("Connections");
                   }}
                 />
                 {!setup && <PairLogin review={setPairing} />}
@@ -247,14 +247,13 @@ function App() {
       <header>
         <Brand />
         <nav>
-          {user.profileId && (user.profileCount ?? 0) > 1 ? (
+          {(!user.admin || page === "Profile") && user.profileId && (user.profileCount ?? 0) > 1 ? (
             <button
               type="button"
               onClick={async () => {
                 try {
                   await api("profiles/lock", "POST");
                   setUser(await api<Account>("me"));
-                  setDashboard(false);
                 } catch (e) {
                   setError(message(e));
                 }
@@ -263,7 +262,7 @@ function App() {
               Switch profile
             </button>
           ) : null}
-          {!dashboard && user.profileId && user.canEdit ? (
+          {(!user.admin || page === "Profile") && user.profileId && user.canEdit ? (
             <Appearance user={user} saved={setUser} />
           ) : null}
           <Devices>
@@ -281,9 +280,9 @@ function App() {
             )}
           </Devices>
           {user.admin && (
-            <button type="button" onClick={() => setDashboard(dashboard ? false : "Users")}>
-              {dashboard ? <LibraryBig /> : <Users />}
-              {dashboard ? "Library" : "Dashboard"}
+            <button type="button" onClick={() => setPage(page === "Profile" ? "Users" : "Profile")}>
+              {page === "Profile" ? <Users /> : <ContactRound />}
+              {page === "Profile" ? "Dashboard" : "My profile"}
             </button>
           )}
           <span>{user.username}</span>
@@ -295,7 +294,7 @@ function App() {
               try {
                 await api("logout", "POST");
                 setUser(undefined);
-                setDashboard(false);
+                setPage("Users");
               } catch (e) {
                 setError(message(e));
               }
@@ -306,10 +305,10 @@ function App() {
         </nav>
       </header>
       <WebNotice />
-      {user.admin && dashboard ? (
-        <Dashboard owner={user} saved={setUser} initialPage={dashboard} />
+      {user.admin && page !== "Profile" ? (
+        <Dashboard owner={user} saved={setUser} initialPage={page} />
       ) : user.profileId ? (
-        <Library key={user.profileId} user={user} />
+        <Profile key={user.profileId} user={user} />
       ) : (
         <ChooseViewer open={setUser} />
       )}

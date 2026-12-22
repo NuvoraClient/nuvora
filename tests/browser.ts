@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import jsQR from "jsqr";
 import { chromium, type Page } from "playwright";
+import { build } from "vite";
 import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
@@ -33,9 +34,9 @@ async function capture(page: Page, name: string) {
   );
   assert.ok(
     await page
-      .locator(".tabs button")
+      .locator("header nav button")
       .evaluateAll((buttons) => buttons.every((b) => b.scrollWidth <= b.clientWidth + 1)),
-    "Tabs must not overlap",
+    "Header actions must fit",
   );
   if (process.env.NUVORA_SCREENSHOTS)
     await page.screenshot({
@@ -50,6 +51,12 @@ async function account(page: Page, username: string, action: string) {
 }
 try {
   await cp("dist/web", web, { recursive: true });
+  await build({
+    root: "tests/browser-player",
+    base: "/player-test/",
+    logLevel: "error",
+    build: { outDir: join(web, "player-test"), emptyOutDir: false },
+  });
   execFileSync("ffmpeg", [
     "-loglevel",
     "error",
@@ -93,6 +100,17 @@ try {
     await page.goto(url);
     return page;
   }
+  async function playbackFixture(session: Page) {
+    const page = await session.context().newPage();
+    page.setDefaultTimeout(7500);
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(url + "/player-test/index.html");
+    return page;
+  }
+  async function noLibrary(page: Page) {
+    assert.equal(await page.getByRole("button", { name: "Library", exact: true }).count(), 0);
+    assert.equal(await page.locator("video, .library, [aria-label='Search library']").count(), 0);
+  }
   const admin = await open();
   await admin.getByText("Set up Nuvora").waitFor();
   await admin.getByText(/NUVORA_SETUP_CODE/).waitFor();
@@ -105,9 +123,11 @@ try {
   assert.ok((await admin.getByLabel("Password").inputValue()) === password);
   await setupField.fill(setupCode);
   await admin.getByRole("button", { name: "Create administrator" }).click();
-  const firstSource = admin.getByRole("region", { name: "Connect your first source" });
-  await firstSource.getByText("owner", { exact: true }).waitFor();
-  await firstSource.getByText(/Localhost only works/).waitFor();
+  const firstSource = admin.getByText("No connections yet.", { exact: true });
+  await firstSource.waitFor();
+  await noLibrary(admin);
+  assert.equal(await admin.getByText("Watch on Android").count(), 0);
+  await admin.mouse.move(0, 0);
   await capture(admin, "first-source");
   await admin.setViewportSize({ width: 375, height: 800 });
   await capture(admin, "first-source-mobile");
@@ -246,29 +266,29 @@ try {
     mimeType: "text/plain",
     buffer: Buffer.from(playlist),
   });
-  await first.getByText("Live TV", { exact: true }).click();
-  await first.getByText("Station One").click();
+  await first.getByText(/2 processed/).waitFor();
+  await noLibrary(first);
+  await capture(first, "profile");
   assert.equal(rotations, 2);
-  await first.waitForFunction(() => {
+  const primary = await playbackFixture(first);
+  await primary.getByText("live", { exact: true }).click();
+  await primary.waitForFunction(() => {
     const v = document.querySelector("video");
     return v && v.currentTime > 0.1 && v.videoWidth === 256;
   });
-  await first.getByText("Movies", { exact: true }).click();
-  await first.getByRole("button", { name: /Station One/ }).waitFor({ state: "hidden" });
-  await first.getByLabel("Add favorite").click();
-  await first.getByLabel("Remove favorite").waitFor();
-  await first.getByText("Test pattern", { exact: true }).click();
-  await first.waitForFunction(() => {
+  await primary.getByText("vod", { exact: true }).click();
+  await primary.waitForFunction(() => {
     const v = document.querySelector("video");
     return v && v.currentTime > 0.1 && v.videoWidth === 320;
   });
-  const saved = first.waitForResponse((r) => r.url().endsWith("/progress") && r.ok());
-  await first.locator("video").evaluate((v: HTMLVideoElement) => {
+  await primary.getByText("Favorite", { exact: true }).click();
+  await primary.getByText("Saved", { exact: true }).waitFor();
+  const saved = primary.waitForResponse((r) => r.url().endsWith("/progress") && r.ok());
+  await primary.locator("video").evaluate((v: HTMLVideoElement) => {
     v.currentTime = 8;
     v.pause();
   });
   await saved;
-  await capture(first, "library");
   await first.getByRole("button", { name: "Devices" }).click();
   const rename = first.getByRole("button", { name: /Rename device #/ });
   await rename.click();
@@ -308,7 +328,8 @@ try {
   await second.getByText("viewer", { exact: true }).waitFor();
   await capture(second, "manual-confirmation");
   await second.getByRole("button", { name: "Confirm sign-in" }).click();
-  await second.getByText("Continue watching", { exact: true }).waitFor();
+  await second.getByText("Playlist import").waitFor();
+  await noLibrary(second);
   assert.equal(manualAttempts, 1);
   await second.getByRole("button", { name: "Devices", exact: true }).click();
   const mobileDevices = second.getByRole("dialog", { name: "Nuvora Connect" });
@@ -333,29 +354,29 @@ try {
   await saveName.click();
   await mobileDevices.getByText(/Name removed/).waitFor();
   await mobileDevices.getByLabel("Close", { exact: true }).click();
-  await second.getByText("Continue watching", { exact: true }).click();
-  await second.getByText("Test pattern", { exact: true }).click();
-  await second.waitForFunction(() => {
+  const resumed = await playbackFixture(second);
+  await resumed.getByText("continue", { exact: true }).click();
+  await resumed.waitForFunction(() => {
     const v = document.querySelector("video");
     return v && v.currentTime >= 8 && v.readyState >= 2;
   });
-  await capture(second, "resumed");
-  await first.locator("video").evaluate((v: HTMLVideoElement) => {
+
+  await primary.locator("video").evaluate((v: HTMLVideoElement) => {
     void v.play().catch(() => {});
   });
-  await first.getByText(/Playback limit reached/).waitFor();
+  await primary.getByText(/Playback limit reached/).waitFor();
   assert.ok(
-    await first
+    await primary
       .locator("video")
       .evaluate((v: HTMLVideoElement) => v.paused && !v.hasAttribute("src") && v.readyState === 0),
   );
-  const freed = second.waitForResponse(
+  const freed = resumed.waitForResponse(
     (r) => r.url().includes("/api/playback/") && r.request().method() === "DELETE" && r.ok(),
   );
-  await second.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+  await resumed.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
   await freed;
-  await first.getByRole("button", { name: "Reopen" }).click();
-  await first.waitForFunction(() => {
+  await primary.getByRole("button", { name: "Reopen" }).click();
+  await primary.waitForFunction(() => {
     const v = document.querySelector("video");
     return v && !v.paused && v.readyState >= 2;
   });
@@ -372,20 +393,20 @@ try {
   });
   await stop.click();
   assert.match(stopTarget, /device #\d+ .*Living room TV/);
-  const paused = first.waitForResponse(
+  const paused = primary.waitForResponse(
     (r) => r.url().includes("/api/playback/") && r.request().method() === "DELETE" && r.ok(),
   );
-  await first.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
+  await primary.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
   await paused;
-  const restarted = first.waitForResponse(
+  const restarted = primary.waitForResponse(
     (r) => r.url().endsWith("/playback") && r.status() === 201,
   );
-  await first.locator("video").evaluate((v: HTMLVideoElement) => {
+  await primary.locator("video").evaluate((v: HTMLVideoElement) => {
     v.currentTime = 0;
     void v.play().catch(() => {});
   });
   await restarted;
-  await first.waitForFunction(() => {
+  await primary.waitForFunction(() => {
     const v = document.querySelector("video");
     return v && !v.paused && v.currentTime > 0;
   });
@@ -402,12 +423,14 @@ try {
   await playerSettings.getByText("No active players").first().waitFor();
   assert.equal(await stop.count(), 0);
   await playerSettings.getByLabel("Close", { exact: true }).click();
-  await first.getByText(/Playback stopped or expired/).waitFor({ timeout: 15000 });
+  await primary.getByText(/Playback stopped or expired/).waitFor({ timeout: 15000 });
   assert.ok(
-    await first
+    await primary
       .locator("video")
       .evaluate((v: HTMLVideoElement) => v.paused && !v.hasAttribute("src") && v.readyState === 0),
   );
+  await primary.close();
+  await resumed.close();
   await second.getByRole("button", { name: "Appearance", exact: true }).click();
   await second.getByText("Light", { exact: true }).click();
   await second.locator('html[data-theme="light"]').waitFor();
@@ -469,7 +492,7 @@ try {
   await admin.keyboard.press("Escape");
   await usersPage.click();
   await first.reload();
-  await first.getByText("Test pattern", { exact: true }).waitFor();
+  await first.getByText("Playlist import", { exact: true }).waitFor();
   await first.locator('html[data-theme="light"]').waitFor();
   await admin.getByRole("button", { name: "Reset password", exact: true }).click();
   const dialog = admin.getByRole("dialog", { name: "Reset user password" });
@@ -491,7 +514,7 @@ try {
   await first.getByLabel("Username").fill("viewer");
   await first.getByLabel("Password", { exact: true }).fill(nextPassword);
   await first.getByRole("button", { name: "Sign in", exact: true }).click();
-  await first.getByText("Test pattern", { exact: true }).waitFor();
+  await first.getByText("Playlist import", { exact: true }).waitFor();
   const memberDevices = admin.getByRole("button", { name: "Devices for viewer" });
   const sessions = admin.getByRole("dialog", { name: "Devices for viewer" });
   await admin.route(
@@ -565,7 +588,7 @@ try {
   await first.getByLabel("Username").fill("viewer");
   await first.getByLabel("Password", { exact: true }).fill(nextPassword);
   await first.getByRole("button", { name: "Sign in", exact: true }).click();
-  await first.getByText("Test pattern", { exact: true }).waitFor();
+  await first.getByText("Playlist import", { exact: true }).waitFor();
   await first.getByRole("button", { name: "Devices", exact: true }).click();
   await first.getByText("Pair a device", { exact: true }).click();
   const withdrawn = await first.locator("output").innerText();
@@ -608,7 +631,7 @@ try {
   const activeTab = await admin.context().newPage();
   activeTab.setDefaultTimeout(7500);
   await activeTab.goto(link);
-  await activeTab.getByRole("button", { name: "Dashboard" }).waitFor();
+  await activeTab.getByRole("button", { name: "Users", exact: true }).waitFor();
   assert.equal(new URL(activeTab.url()).hash, "");
   await activeTab.close();
 
@@ -631,7 +654,7 @@ try {
   await target.getByText("Welcome back").waitFor();
   await target.goto(link);
   await target.getByRole("button", { name: "Confirm sign-in" }).click();
-  await target.getByText("Test pattern", { exact: true }).waitFor();
+  await target.getByText("Playlist import", { exact: true }).waitFor();
   assert.equal(attempts, 1);
   assert.equal(leaked, false);
   await first.getByText(/Code no longer active/).waitFor({ timeout: 10000 });
@@ -754,6 +777,7 @@ try {
   await admin.setViewportSize({ width: 1280, height: 800 });
   await capture(admin, "overview");
   await overview.getByLabel("Close overview").click();
+  await admin.mouse.move(0, 0);
   await capture(admin, "directory");
   await admin.getByRole("button", { name: "Profiles", exact: true }).click();
   await admin.getByRole("button", { name: "Add profile" }).click();
@@ -772,7 +796,7 @@ try {
   await guest.getByRole("button", { name: "Kids" }).click();
   await guest.getByLabel("PIN for Kids").fill("0432");
   await guest.getByRole("button", { name: "Unlock" }).click();
-  await guest.getByLabel("Search library").waitFor();
+  await guest.getByText("Playlist import").waitFor();
   assert.equal(await guest.getByLabel("Playlist file").count(), 0);
   await guest.context().close();
   const ownerGrant = family
@@ -988,18 +1012,23 @@ try {
   await admin.keyboard.press("Escape");
   await admin.setViewportSize({ width: 1280, height: 800 });
   await admin.reload();
+  await usersPage.waitFor();
+  await noLibrary(admin);
+  await admin.getByRole("button", { name: "My profile" }).click();
   await admin.getByRole("button", { name: "Kids" }).click();
   await admin.locator("input[name=pin]").fill("0432");
   await admin.getByRole("button", { name: "Unlock" }).click();
   await admin.getByRole("button", { name: "Switch profile" }).waitFor();
   await admin.reload();
-  await admin.getByText("Who’s watching?").waitFor();
+  await usersPage.waitFor();
+  await admin.getByRole("button", { name: "My profile" }).click();
+  await admin.getByText("Choose a profile").waitFor();
   await first.getByRole("button", { name: "Sign out", exact: true }).click();
   await first.getByText("Welcome back", { exact: true }).waitFor();
   assert.ok(!(await context.cookies()).some((c) => c.name.startsWith("nuvora")));
   assert.deepEqual(errors, []);
   console.log(
-    "Verified administrator setup, manual and QR pairing, account policy, import, filtering, favorites, HLS and WebM decode, resume, playback limits and remote stop across two browser profiles, password reset, member device revocation, audit history, template application, account search, server statistics and sign-in.",
+    "Verified administrator setup, manual and QR pairing, account policy, profile import, test-only playback fixtures for favorites, HLS and WebM decode, resume, playback limits and remote stop across two browser profiles, password reset, member device revocation, audit history, template application, account search, server statistics and sign-in.",
   );
 } finally {
   await browser.close();

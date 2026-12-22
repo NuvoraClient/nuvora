@@ -4,7 +4,6 @@ import { type Connection, isMetadata } from "../../core/connections.ts";
 import type { Account } from "../../core/media.ts";
 
 import { api, message } from "../../packages/api/client.ts";
-import { isLocalDashboard } from "../web/server-address.ts";
 import { ConnectionEditor, routes } from "./connection-editor.tsx";
 import {
   Avatar,
@@ -153,42 +152,9 @@ export function Family({ services }: { services: boolean }) {
           </button>
         </p>
       ) : services && connections.length === 0 ? (
-        <section className="connection-start" aria-label="Connect your first source">
-          <h2>Watch on Android</h2>
-          <ol>
-            <li>
-              <strong>Add a source</strong>
-              <p>Choose Add connection and enter your playlist, media server or addon details.</p>
-            </li>
-            <li>
-              <strong>Choose who can watch</strong>
-              <p>
-                {profiles.length === 1 ? (
-                  <>
-                    Select <bdi>{profiles[0]?.name}</bdi> under Assign to profiles, then save.
-                  </>
-                ) : profiles.length ? (
-                  "Select the profiles that should have access under Assign to profiles, then save."
-                ) : (
-                  "Open Profiles to create a profile and grant access before assigning a source."
-                )}
-              </p>
-            </li>
-            <li>
-              <strong>Sign in on Android</strong>
-              <p>
-                {isLocalDashboard() ? (
-                  "Localhost only works on this computer. For Compose, set NUVORA_HOST in .env to the server’s LAN address and restart the service with docker compose up -d. Enter the full address and port on Android."
-                ) : (
-                  <>
-                    Enter <bdi>{location.origin}</bdi> as the server address.
-                  </>
-                )}{" "}
-                Use your password or open Devices → Pair a device here.
-              </p>
-            </li>
-          </ol>
-        </section>
+        <p className="empty-directory" role="status">
+          No connections yet.
+        </p>
       ) : (
         <>
           <div className="account-filters">

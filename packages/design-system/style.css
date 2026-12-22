@@ -48,7 +48,7 @@ h2 {
 p,
 small,
 footer,
-:where(nav, .user, .bar, .idle) span {
+:where(nav, .user, .bar) span {
   color: var(--muted);
 }
 p {
@@ -131,8 +131,6 @@ form .primary {
 header,
 nav,
 .bar,
-.tabs,
-.row,
 .search,
 .user {
   display: flex;
@@ -233,23 +231,17 @@ footer {
   border-bottom-width: 1px;
   opacity: 0.5;
 }
-.tabs button {
-  flex-shrink: 0;
+.profile-tools {
+  max-width: 860px;
+  overflow-wrap: anywhere;
 }
-.tabs {
-  gap: 4px;
-  overflow: auto;
-  white-space: nowrap;
-  margin: 24px 0 32px;
-  padding: 6px;
+.profile-tools h1 {
+  margin-top: 6px;
 }
-.columns {
-  display: grid;
-  gap: clamp(22px, 4vw, 64px);
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  align-items: start;
-}
-.dashboard-heading {
+.profile-tools .bar {
+  margin-top: 28px;
+  border-top: 1px solid var(--edge);
+  padding-top: 24px;
   flex-wrap: wrap;
 }
 .user {
@@ -274,81 +266,13 @@ footer {
   border: 0;
   color: var(--text);
 }
-.row {
-  border-bottom: 1px solid var(--edge);
-  padding: 4px 0;
-}
-.title {
-  flex: 1;
-  justify-content: flex-start;
-  gap: 16px;
-  text-align: left;
-  color: var(--text);
-}
-.title span {
-  overflow: hidden;
-}
-.title strong,
-.title small {
-  display: block;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-.title svg,
-.playing .title {
-  color: var(--highlight);
-}
-.empty {
-  padding: 40px 10px;
-}
-.idle,
-.screen {
-  position: sticky;
-  top: 24px;
-}
-.idle,
-video {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  background: var(--surface);
-  border-radius: var(--radius);
-}
-.idle {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: flex-start;
-  padding: 6%;
-  isolation: isolate;
-  overflow: hidden;
-}
-.idle .orbit div {
-  right: -2%;
-  width: 48%;
-}
 dialog h2 {
   overflow-wrap: anywhere;
-}
-.screen h2 {
-  margin-top: 12px;
 }
 [role="alert"] {
   color: color-mix(in srgb, var(--error) 66%, var(--text));
 }
 @media (max-width: 900px) {
-  .columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .library .screen {
-    grid-row: 1;
-    top: 0;
-    background: var(--bg);
-    z-index: 1;
-  }
-  .idle {
-    display: none;
-  }
   .access .orbit {
     opacity: 0.42;
   }
@@ -374,9 +298,6 @@ dialog h2 {
   }
   .bar {
     flex-wrap: wrap;
-  }
-  .tabs {
-    margin: 16px 0;
   }
   .access .orbit div {
     width: 110%;
@@ -492,9 +413,6 @@ summary {
 :root[data-theme="light"] button.primary {
   color: var(--surface);
   background: var(--accent);
-}
-:root[data-theme="light"] .idle .orbit {
-  opacity: 0.42;
 }
 select {
   font: inherit;
