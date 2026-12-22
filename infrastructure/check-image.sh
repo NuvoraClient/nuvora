@@ -3,6 +3,16 @@
 set -euo pipefail
 engine=${CONTAINER_ENGINE:-docker}
 image=${1:?Pass the image tag to test}
+# The runtime needs Node and the Java SMB reader, without the builder's npm installation.
+"$engine" run --rm --network none "$image" sh -ec '
+  test "$(id -u):$(id -g)" = 1000:1000
+  test -w /data/backups
+  test -s /usr/local/LICENSE
+  test -s /opt/nuvora-smb/NuvoraShare.class
+  java -version
+  node -e "require(\"node:assert\").match(process.version, /^v24[.]/)"
+  if command -v npm >/dev/null; then exit 1; fi
+'
 prefix=nuvora-test-$(openssl rand -hex 8)
 tmp=$(mktemp -d)
 db=$prefix-db

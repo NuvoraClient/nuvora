@@ -71,6 +71,8 @@ Once the reviewed workflow is on the default branch, open **Actions → Prepare 
 
 After verification succeeds, the workflow checks version consistency and the packaged Compose file, builds the unsigned Android APK and tests native Linux amd64 and arm64 server images. Each image gets playback, revocation, restart, restore, vulnerability scanning and SPDX inventory checks. Inspect the `unsigned`, `deployment`, `image-amd64` and `image-arm64` artifacts. The unsigned APK is for inspection only.
 
+Both architecture jobs run to completion independently. In **Scan server image**, Grype prints the affected packages, versions and available fixes. The run also saves `grype-amd64` and `grype-arm64` reports when the scanner produces output, including on a failed severity check. A High or Critical finding on either architecture blocks release. Resolve the finding and run a new rehearsal on the updated commit. For local comparison, scan the final image with `grype IMAGE --fail-on high -o table` and check the scanner version and database date against CI.
+
 ## Request a release
 
 Only after completing the [candidate checklist](#before-creating-a-tag), review the workflow at the exact tested commit and record the hardware evidence. The tag message is a maintainer attestation. The workflow compares the SHA and cannot independently observe the TV tests.

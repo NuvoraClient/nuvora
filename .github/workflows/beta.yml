@@ -61,6 +61,7 @@ jobs:
   image:
     needs: preflight
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { runner: ubuntu-24.04, arch: amd64 }
@@ -76,12 +77,22 @@ jobs:
           test "$(docker image inspect nuvora-server:$ARCH --format '{{.Architecture}}')" = "$ARCH"
           bash infrastructure/check-image.sh nuvora-server:$ARCH
           docker run --rm nuvora-server:$ARCH cat dist/web/THIRD_PARTY.txt > "notices-$ARCH.txt"
-          docker save nuvora-server:$ARCH -o "$ARCH.tar"
-      - uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6
+      - name: Scan server image
+        id: scan
+        uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6
         with:
           image: nuvora-server:${{ matrix.arch }}
+          output-format: table
+          output-file: grype-${{ matrix.arch }}.txt
           severity-cutoff: high
           fail-build: true
+      - name: Retain scan report even when findings block the build
+        if: ${{ !cancelled() && (steps.scan.outcome == 'success' || steps.scan.outcome == 'failure') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: grype-${{ matrix.arch }}
+          path: grype-${{ matrix.arch }}.txt
+          if-no-files-found: error
       - uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
           image: nuvora-server:${{ matrix.arch }}
@@ -89,6 +100,7 @@ jobs:
           output-file: server-${{ matrix.arch }}.spdx.json
           upload-artifact: false
           upload-release-assets: false
+      - run: docker save nuvora-server:$ARCH -o "$ARCH.tar"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: image-${{ matrix.arch }}

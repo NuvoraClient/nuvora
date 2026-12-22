@@ -50,7 +50,7 @@ On connected Android devices, **Settings → Metadata → Server metadata** cont
 
 ## Release builds
 
-After pushing a branch, maintainers can [rehearse a beta build](docs/release.md#rehearse-without-publishing) without signing credentials. The manual build reuses the successful verification for that exact branch and commit. Follow the [manual setup guide](docs/release.md#maintainer-setup) before pushing any beta tag. A protected release tag requests separate signing and publication approvals.
+After pushing a branch, maintainers can [rehearse a beta build](docs/release.md#rehearse-without-publishing) without signing credentials. The manual build reuses the successful verification for that exact branch and commit. Follow the [manual setup guide](docs/release.md#maintainer-setup) before pushing any beta tag. Both server architectures have separate Grype reports in the workflow artifacts. A protected release tag requests separate signing and publication approvals.
 
 ## Local development
 
