@@ -11,6 +11,8 @@ The first target is `v0.2.0-beta.1`. [Install instructions](beta.md) describe th
 5. On each supported server CPU, check clean startup, generated playback through the proxy, release of access, restart and restore. Run `bash infrastructure/check-image.sh IMAGE` with FFmpeg, OpenSSL and Docker. Set `CONTAINER_ENGINE=podman` for Podman. Set `PREVIOUS_IMAGE` to an existing trusted image for the populated upgrade and rollback rehearsal. The script creates a separate network and empty PostgreSQL instance and removes them on exit. Never use an operator database.
 6. Rehearse a new installation with the packaged Compose file, playback through the LAN origin and any independently managed network path you claim to support. Review [known limitations](beta.md#limitations-and-recovery) including hardware and service coverage. Two-factor authentication, parental controls and other playback clients have separate milestones.
 
+**Beta 1 exception.** For `v0.2.0-beta.1` at `687bcf6` only, the maintainer accepted the earlier two-hour SHIELD run together with the candidate regression, family and upgrade results. See the [candidate report](../PROGRESS.md#2026-12-22--beta-1-candidate-report) for the fixes since the soak, retries and remaining checks. Any other candidate requires its own soak.
+
 ## Maintainer setup
 
 Use Git for source and tags. Use the GitHub website for approvals and manual secret entry. No GitHub CLI login is needed on your computer. The hosted runner uses its own workflow token to publish releases and packages.
@@ -77,7 +79,7 @@ Both architecture jobs run to completion independently. In **Scan server image**
 
 Only after completing the [candidate checklist](#before-creating-a-tag), review the workflow at the exact tested commit and record the hardware evidence. The tag message is a maintainer attestation. The workflow compares the SHA and cannot independently observe the TV tests.
 
-On the clean, tested checkout, substitute the full SHA from the SHIELD report. **Pushing this tag requests a real release.** Never use it to rehearse.
+On the clean, tested checkout, substitute the full SHA from the SHIELD report. If the report was committed afterward, check out the tested commit before running these commands. **Pushing this tag requests a real release.** Never use it to rehearse.
 
 ```bash
 (

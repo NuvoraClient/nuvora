@@ -4,6 +4,8 @@
 
 ### 0.2.0-beta.1 candidate
 
+- Verified both native server images and the SHIELD regression, family and upgrade suites on `687bcf6`. The [candidate report](PROGRESS.md#2026-12-22--beta-1-candidate-report) records retries and the earlier two-hour stability run accepted for this build.
+
 - Switched the server runtime to Alpine with Node.js 24 and OpenJDK 17. npm stays in the build stage. AMD64 and ARM64 scans now report independently and retain package details when findings block release.
 
 - Removed Apple simulator CI while Apple development is deferred. Manual beta builds reuse successful verification for the same branch and commit. Protected beta tags start a separate Release workflow with fresh verification.

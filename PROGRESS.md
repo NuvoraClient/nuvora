@@ -1042,9 +1042,29 @@ The final image now uses Alpine 3.24, distribution Node.js 24 and OpenJDK 17, re
 
 AMD64 passed startup, generated playback, revocation, restart, backup restore, upgrade from the Debian build and rollback on isolated PostgreSQL. The new runtime listed a signed Samba test share and read a byte range. Workflow lint and 117 repository tests passed with the optional SMB integration test skipped. No operator data or running services changed.
 
+## 2026-12-22 · Beta 1 candidate report
+
+**Tested commit** `687bcf6a2752c2338bf8b0e9829567691e7a91e3` for `v0.2.0-beta.1`. The report is a later documentation change. Keep the tag on the tested commit.
+
+**One-time soak exception.** The maintainer approved carrying forward the [earlier SHIELD run](#2026-12-22--shield-beta-verification) for this candidate only. It alternated 223 HLS and MP4 sessions over 7,214,760 ms. All 669 ten-second intervals exceeded 120 rendered frames. The 44 PSS samples ranged from 141,869 to 175,541 KiB, median 159,796 KiB. That run preceded the menu focus and MPEG-TS bitrate fixes. The original soak SHA was not recorded. On the candidate, the playback menus restored focus and the fixtures reported about 1.85 Mbps for MPEG-TS and 1.83 Mbps for HLS. No second soak ran. Uninterrupted long streams remain unverified.
+
+**SHIELD Android TV, Android 11 (API 30).** Used generated media, isolated accounts and temporary app IDs. Matched the ordered phase logs against the suite definitions.
+
+| Suite | Passed | Evidence |
+| --- | ---: | --- |
+| Regression | 51/51 across five runs | 24 Offline and 27 connected phases. Checked artwork, guide updates, playback, tracks, recording, pairing, revocation and resume after an unavailable source. |
+| Family | 6/6 | Encrypted local restore, PIN after restart, grant removal, Direct recording and sign-out. Direct playback detached 94 ms after authorization expired. Live revocation took 8.48 s. |
+| Upgrade | 2/2 | Updated a test install from `7dbd02c` in place. The favorite, history and playback position survived. The movie resumed and saved progress. |
+
+The full regression did not pass in a single invocation. The first run passed two phases before the artwork check timed out after an empty catalog had been served at the same URL. Restarting with fresh fixtures at `local-guide-refresh` passed 22 phases before the runner's 15-minute access cookie expired at pairing. Resuming at `connected-guide-refresh` passed three phases before a radio import error. Resuming at `connected-radio` passed 19 before an automatic guide refresh timeout. Starting at `pair` passed the last five phases. Each retry used `npm run test:tv -- remaining ID` with unchanged code. The radio and refresh failures need investigation if they recur. No test package or reverse port remained. The regular installation was untouched.
+
+**Build and deployment.** [Verify Nuvora](https://github.com/NuvoraClient/nuvora/actions/runs/50958244906) and [Prepare public beta](https://github.com/NuvoraClient/nuvora/actions/runs/50958276538) passed on the tested SHA. Both native Linux images passed startup, proxy playback, revocation, restart, restore and the Grype High severity gate. The local unsigned APK passed release lint and packaging checks for `io.github.nuvoraclient.nuvora`, version code 2.
+
+A clean packaged Compose deployment with PostgreSQL 18 and the local amd64 image served video to a second container on an isolated network. FFmpeg decoded the received video on the host. Revocation blocked playback and the settings survived a server restart. The generated playlist benchmark processed 2.6 million entries in 5.288 s with 251,276 KiB peak RSS.
+
 ## Resume here
 
-Goal 14.5 remains in qualification. After the image change reaches main, start a new Prepare public beta run. Confirm both native scans and inspect both Grype reports alongside the unsigned build artifacts. Freeze a candidate and repeat the [release checklist](docs/release.md), including SHIELD regression and stability on that exact commit. Require the reviewed public source and protected environments, both native image jobs, the permanent signature and final approval before announcing downloads. No tag or release has been published. ARM64, hosted release jobs, actual release signing, clean public downloads, physical touch devices and an operator remote-access path remain unverified. Keep the provider checklist below open.
+Goal 14.5 remains in qualification. Use the [candidate report](#2026-12-22--beta-1-candidate-report) and [release checklist](docs/release.md). Review the hosted unsigned artifacts and both Grype reports with an authenticated maintainer account. Anonymous artifact downloads returned HTTP 401. Finish the manual picture, sound, navigation and LAN checks before requesting release. No tag, signing or publication was performed. Verify the signed APK on SHIELD and compare its certificate with the owner's backup before approving publication. Check anonymous downloads and both public image architectures afterward. Physical touch devices and operator-managed remote access remain unverified. Keep the provider checklist below open.
 
 Goal 13.5 passed focused checks on SHIELD, Dashboard and disposable servers. Only one physical Android device was available. For broader hardware coverage, follow the [second-device checks](docs/family.md#rehearse-family-setup) on a phone or tablet with the same test profile and a second login. Repeat provider-specific checks with authorized services, including a real NAS, Emby, Plex, cloud downloads, Stalker, multi-version Direct playback and the split-host addon HLS case. See the [hardware and provider checklist](ROADMAP.md#family-verification-before-goal-14) before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness).
 
