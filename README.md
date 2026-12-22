@@ -1,16 +1,37 @@
-# Nuvora
+<h1 align="center"><img src="apps/web/public/nuvora.svg" width="38" alt=""> Nuvora</h1>
+<p align="center"><strong>Your entertainment. Your universe.</strong></p>
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#showcase">Screenshots</a> ·
+  <a href="#start-watching">Get started</a> ·
+  <a href="docs/deployment.md">Self-host</a> ·
+  <a href="docs/beta.md">Beta guide</a>
+</p>
 
-Your entertainment. Your universe.
+Watch live TV, movies and series from your own sources on Android. Use Nuvora on a single device or self-host Nuvora Server to share access with your family.
 
-Nuvora is an Android media player for live TV, movies and series. Browse the catalog without a key, then choose among your own authorized sources. Use Offline mode on one device or self-host Nuvora Server to share profiles, settings and progress with family.
+![Nuvora Home on Android TV showing Westward, a lighthouse at sunset and a row of series posters](docs/images/android-home.png)
 
-**0.2.0-beta.1 is in qualification.** See the [install guide](docs/beta.md), [release gates](docs/release.md) and [GitHub Releases](https://github.com/NuvoraClient/nuvora/releases) for published builds. The English beta targets SHIELD. Physical phones and tablets are experimental. The browser player is unfinished.
+## Features
 
-| Android TV settings | Family Dashboard |
+- **Discover movies and series.** Browse by genre or year without an API key. Save titles to My list and pick up unfinished movies and episodes from Continue watching.
+- **Compare sources before you play.** Check Jellyfin, Emby, Plex, playlists, addons and cloud downloads for a title. Compare resolution, HDR and audio tracks when providers supply them.
+- **Build your TV guide.** Connect M3U, Xtream Codes or Stalker, load XMLTV listings and organize channels into favorites and groups. Follow two channels at once with Multiview.
+- **Control playback.** Play HLS, MPEG-TS and DASH, switch audio and subtitles, and adjust movie speed. Use timeshift or schedule recordings on supported channels.
+- **Make it yours.** Rearrange Home rows, create themes and map remote buttons. Use Offline mode to keep your setup on one device without a server account.
+- **Share with family.** Assign connections once in the Dashboard. Give each profile its own PIN, preferences, watch history and synced progress.
+
+## Showcase
+
+| Live TV guide | Movie and episode sources |
 | --- | --- |
-| ![Settings categories on TV with Appearance focused](docs/images/android-tv-settings.png) | ![User management with synthetic accounts](docs/images/dashboard-users.png) |
+| [![Channel grid with the current programme and upcoming listings](docs/images/android-tv-guide.png)](docs/images/android-tv-guide.png) | [![Jellyfin and Xtream results with video and audio details](docs/images/android-sources.png)](docs/images/android-sources.png) |
+| **Android TV settings** | **Family Dashboard** |
+| [![Settings categories with Appearance focused](docs/images/android-tv-settings.png)](docs/images/android-tv-settings.png) | [![Dashboard showing logins and profile access](docs/images/dashboard-users.png)](docs/images/dashboard-users.png) |
 
-Source is available under the [MIT license](LICENSE). See [third-party notices](docs/third-party.md). Read the [specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [current status](PROGRESS.md). See [contributing](CONTRIBUTING.md) and [security](SECURITY.md) before testing.
+Select a screenshot to enlarge it. These screens use sample data and artwork. Nuvora includes no channels or movies.
+
+**0.2.0-beta.1 is in qualification.** The English beta targets NVIDIA SHIELD. Physical phones and tablets are experimental. See the [release checklist](docs/release.md) and [GitHub Releases](https://github.com/NuvoraClient/nuvora/releases) for publication status.
 
 ## Start watching
 
@@ -28,6 +49,8 @@ For Jellyfin or Emby, enter the server address, username and password. Nuvora sa
 On connected Android devices, **Settings → Metadata → Server metadata** controls assigned TMDB, TheTVDB, licensed IMDb gateway, OMDb and Fanart.tv services. In Offline mode, open **Metadata providers** for [device lookups](docs/providers.md#android-video-metadata).
 
 ## Local development
+
+Source is available under the [MIT license](LICENSE). See [third-party notices](docs/third-party.md), [contributing](CONTRIBUTING.md) and [security](SECURITY.md). Project references include the [specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [current status](PROGRESS.md).
 
 Use Node.js 24.12 or newer within 24.x and npm. Run `npm ci`, then `npm run check` for Biome, strict type checking, builds and tests. Run `npm run bench` to stream 2.6 million synthetic M3U entries through the parser. Use `npm run bench:xtream -- --small` with the [Android toolchain](docs/platforms.md) to exercise both Android modes. See the [full catalog benchmark](docs/performance.md#android-xtream-catalogs) for PostgreSQL setup and dataset sizes.
 
@@ -491,7 +514,7 @@ For the deployment database integration test, set `NUVORA_TEST_DATABASE_URL` to 
 
 Open the local address and create the administrator. The Dashboard opens on **Connections** after setup. Assign your first source to the profile created for the administrator. To give someone else access, open **Users → Add user** and choose an existing profile or **Create a new profile**. A login with no profiles cannot watch. Family members sharing a profile also share progress and favorites.
 
-The web client is still in development. Use Android for the full viewing experience. Opening **Dashboard** from the browser library takes you to **Users**. Select a row to manage devices, reset a password or disable a login. Open **Profiles** to set PINs, grant access and manage profile settings. Open **Connections** to share a provider. On narrow screens the menu beside **Connections** opens the customization and server tools.
+Use Android for playback. After setup, administrators signing in through a browser land on **Dashboard → Users**. Select a row to manage devices, reset a password or disable a login. Open **Profiles** to set PINs, grant access and manage profile settings. Open **Connections** to share a provider. On narrow screens the menu beside **Connections** opens the customization and server tools.
 
 Open **Dashboard → Overview** to check server resources, accounts, signed-in devices and library counts. Choose **Refresh** for a new reading. Devices include idle sessions. CPU and memory describe the server process. Local disk space refers to the filesystem holding `NUVORA_HOME`. A separate PostgreSQL server may use different storage.
 
@@ -501,11 +524,11 @@ Open **Dashboard → Audit log** to review administrative changes, newest first.
 
 To replace a regular user’s password, open **Dashboard → Users → select a user → Reset password**. Confirm your administrator password and enter the new user password twice. The user must sign in again on each device. Their library, settings and playback progress remain available. For a lost administrator password use [local owner recovery](docs/deployment.md#recover-the-owner-password).
 
-Run `npm run e2e` after building with Chrome and FFmpeg (libvpx and libx264) installed. The test starts an isolated server, generates HLS and WebM fixtures and checks setup, filtering, playback, progress and an enforced import policy. Set `NUVORA_SCREENSHOTS` to an output directory for UI captures. Streams must be accessible from the client. HLS providers may need CORS and HTTPS.
+Run `npm run e2e` after building with Chrome and FFmpeg (libvpx and libx264) installed. The test starts an isolated server and checks setup, pairing, profile access and import permissions. A separate test page checks generated HLS and WebM playback, resume points and stream limits. This page is excluded from the web build. Set `NUVORA_SCREENSHOTS` to an output directory for UI captures. Streams must be accessible from the client. HLS providers may need CORS and HTTPS.
 
 ## Deployment and native players
 
-See [Compose setup and recovery](docs/deployment.md) and [platform builds and verification](docs/platforms.md). Android supports an on-device library, direct HTTPS links and Nuvora Connect. For a connected phone or TV, prefer HTTPS with a trusted certificate. For [real-data checks with Compose](docs/deployment.md#testing-with-real-data-via-compose), open [localhost:8787](http://localhost:8787) on the host. Setting `NUVORA_HOST` to the host’s LAN IP in `.env` also makes that address available to Android on the same port. Android and the Dashboard warn about unencrypted HTTP connections. Failed submissions keep the active form and masked fields available to edit. Enter the origin without a path, then use a pairing code or your account credentials. Choose **Import M3U** to send an authorized playlist to the displayed server. Devices without a document picker can use the browser to import. Search the Android library and select a title to play, resume or change its favorite status.
+See [Compose setup and recovery](docs/deployment.md) and [platform builds and verification](docs/platforms.md). Android supports an on-device library, direct HTTPS links and Nuvora Connect. For a connected phone or TV, prefer HTTPS with a trusted certificate. For [real-data checks with Compose](docs/deployment.md#testing-with-real-data-via-compose), open [localhost:8787](http://localhost:8787) on the host. Setting `NUVORA_HOST` to the host’s LAN IP in `.env` also makes that address available to Android on the same port. Android and the Dashboard warn about unencrypted HTTP connections. Failed submissions keep the active form and masked fields available to edit. Enter the origin without a path, then use a pairing code or your account credentials. Choose **Import M3U** to send an authorized playlist to the displayed server. If your Android device lacks a file picker, sign in through a browser and select **Import M3U** on your profile page. Administrators open **My profile** first. Imports require permission. Search the Android library and select a title to play, resume or change its favorite status.
 
 Pair without retyping your password by opening **Devices → Pair a device** in a signed-in browser or the Android library. Scan the QR code with a trusted camera, check the server and username, then select **Confirm sign-in** in the other browser. To enter the code manually, choose **Sign in with a pairing code** in a browser or enter the server address and code on Android. Select **Check code**, verify the account and server, then choose **Confirm sign-in**. Going back leaves the code unused. Use a shared HTTPS address for different devices. A loopback address works only on the same computer. Codes grant account access, expire after two minutes and work once. Choose **Cancel code** to invalidate the displayed code immediately. Closing the browser dialog or leaving the Android screen only hides it. On Android, **New code** replaces the previous one. Refresh Devices to review and revoke sessions.
 
@@ -519,7 +542,7 @@ In the same dialog, enter a positive **Device limit** and choose **Save limit**.
 
 In a browser or the connected Android library, open **Devices** and choose **Refresh** to see how many players each signed-in device has open. Select **Stop playback** and confirm to release all playback slots for that device. Its players stop at their next server check. The device stays signed in and can start again. If the list changed, reload it and review the new counts. On Android, select a device to see the actions. **Sign out** on another device also invalidates its pairing code. Administrators can use the same controls under a member’s **Devices** in the Dashboard.
 
-Set **Playback limit** and choose **Save playback** to limit simultaneous players separately from sign-ins. Each tab counts. Pausing, closing or ending playback frees the slot. After a lost connection, allow up to 45 seconds before retrying. Lowering a limit affects new starts. Leave it blank for unlimited playback. **Overview** shows the number of active players, including streams still opening or buffering.
+Set **Playback limit** and choose **Save playback** to limit simultaneous players separately from sign-ins. Each active player counts. Pausing, closing or ending playback frees the slot. After a lost connection, allow up to 45 seconds before retrying. Lowering a limit affects new starts. Leave it blank for unlimited playback. **Overview** shows the number of active players, including streams still opening or buffering.
 
 On Android, switching away while a title is opening cancels the request. Select the title again when you return. Switching away during connected movie playback saves your position and frees the slot. Returning requests a new slot. If another device signed you out, sign in again to continue.
 

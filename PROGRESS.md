@@ -1004,6 +1004,14 @@ Chrome passed setup with a required code, invalid-code retry, desktop and narrow
 
 Reviewed the original 185 reachable commits for author and committer identity, suspicious filenames, private-key markers, common token patterns, known local identifiers and embedded credential URLs. Checked matches against synthetic fixtures, configuration references and Kotlin identifiers. No private material was identified in that targeted review. The only binary files in that history were the Gradle wrapper JAR and two fixture screenshots. Repeat the privacy review before publishing. The pattern checks do not cover every secret format.
 
+## 2026-12-22 · Browser entry and Android showcase
+
+Removed the web library and its navigation. Administrators start in Connections after setup and Users on later sign-ins. Members keep profile selection, pairing, appearance and permitted M3U imports. Empty Connections reads “No connections yet.” Browser playback regression checks now use a test page built inside the disposable server directory.
+
+The README opens with Android Home, a feature list and four additional screenshots. Screens use synthetic data and original sample posters. Reviewed the Android TV Home capture from a native-graphics JVM test and the Chrome Dashboard captures. All local links in the updated guides resolved.
+
+Repository checks passed 111 tests with one optional SMB skip. The Chrome suite passed setup, sign-in, pairing, profile tools, permissions and isolated HLS and WebM playback checks. No change to Android application code, running services or installed apps.
+
 ## Resume here
 
 Goal 14.5 remains in qualification. Next prepare the protected signing and publication environments and confirm the permanent key custody arrangements. Freeze a candidate and repeat the [release checklist](docs/release.md), including SHIELD regression and stability on that exact commit. Require the reviewed public source and protected environments, both native image jobs, the permanent signature and final approval before announcing downloads. No tag or release has been published. ARM64, hosted workflows, actual release signing, clean public downloads, physical touch devices and an operator remote-access path remain unverified. Keep the provider checklist below open.

@@ -14,6 +14,6 @@ On Android choose **Use a password** or enter the one-time code from **Devices �
 
 ## Limitations and recovery
 
-SHIELD is the reference TV. Physical phones and tablets are experimental. Video and audio capabilities depend on hardware and connected equipment. Browser playback is under development. DRM, parental controls, two-factor authentication and automatic updates are outside this beta.
+SHIELD is the reference TV. Physical phones and tablets are experimental. Video and audio capabilities depend on hardware and connected equipment. Use the browser for the Dashboard, profile tools and pairing. Playback requires Android. DRM, parental controls, two-factor authentication and automatic updates are outside this beta.
 
 Before any upgrade, save the previous image, configuration and a verified PostgreSQL dump. Preserve the existing media key and volumes. Follow the [deployment and rollback guide](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.1/docs/deployment.md). For help, include versions, a synthetic reproduction and the optional summary from **Settings → System → About Nuvora → Export**. Keep private links, pairing codes, logs and credentials out of public issues. See [security reporting](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.1/SECURITY.md).

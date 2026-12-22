@@ -4,7 +4,9 @@
 
 ### 0.2.0-beta.1 candidate
 
-- First-time administrator setup opens Connections with instructions for assigning a provider and signing in on Android. Android explains Offline mode and offers source settings to people with permission when a title has no matches.
+- Removed the web library. Administrators open Connections at setup and Users on later sign-ins. Members keep profile tools, device pairing and authorized M3U uploads. Empty Connections now reads “No connections yet.”
+- Added Android TV and Dashboard screenshots and a feature overview to the README.
+- Android explains Offline mode and offers source settings to people with permission when a title has no matches.
 - Regular Android members can stay signed in for 30 days when signing in or pairing. Devices shows the expiry. Administrator and browser sessions keep the 12-hour limit. Added per-account and per-profile attempt limits.
 - Added a profile performance setting, bounded artwork cache and faster broad TV guide search. Added keyboard access to Dashboard content and improved Android Settings focus and sizing.
 - On Android TV, closing Tracks or Playback options restores focus to the button that opened the menu, even if the movie controls timed out. Fixed intermittent missing MPEG-TS bitrate readings.

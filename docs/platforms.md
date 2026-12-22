@@ -339,7 +339,8 @@ Before release, test custom colors and enlarged fonts with a physical remote and
 | Other Android TV, phones and tablets | Experimental, API 24+ | Simulated layouts and JVM checks so far. Check touch, rotation, accessibility and hardware decode on devices |
 | Dashboard | Family administration | Chrome setup, keyboard access, narrow layouts and two-session tests |
 | Nuvora Server | Linux amd64 and arm64 | Startup, generated video relay and decode, revocation and database recovery for each image |
-| Browser player, desktop and Apple | Development only | Outside beta playback qualification |
+| Browser | Dashboard and profile tools | Playback checks use a test-only page |
+| Desktop and Apple | Development only | Outside beta playback qualification |
 
 For the TV checks above, set `ANDROID_SERIAL` as described under [Android TV hardware test](#android-tv-hardware-test). Each suite interrupts foreground playback. Use an authorized idle device. The regular APK and stored library remain separate. Use only a trusted old source tree for the upgrade check because Gradle executes build scripts.
 
