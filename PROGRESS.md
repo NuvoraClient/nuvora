@@ -976,9 +976,31 @@ Chrome verified delayed grants, combined new and existing profiles, device suppo
 
 Repository checks passed 109 tests with the optional SMB integration skipped. Both SMB checks passed separately with a signed, disposable Samba share. All 59 server checks passed on disposable PostgreSQL 18.7. Android debug build and lint passed with nine warnings, 345 JVM tests passed with 17 skipped and all seven HTTPS contract checks passed. The Android fix is in the local build and has not been installed over the regular APK.
 
+## 2026-12-21 · Goal 14 beta candidate
+
+Added opt-in member Android sessions, sign-in and PIN failure limits, profile performance budgets, guide search improvements, local diagnostics, accessibility updates and distribution files. See [measurements](docs/performance.md#goal-14-baseline) and the [release checklist](docs/release.md).
+
+Local checks passed for 111 repository tests with both SMB checks passing separately against a disposable Samba fixture, 59 PostgreSQL 18.7 server tests, Chrome Dashboard and playback, Android debug and release builds, 347 JVM tests with 17 optional skips, seven HTTPS contract checks and Android lint (five debug warnings, one release warning). Inspected generated layouts. Checked the release ID, manifest, APK alignment and temporary signature. No release key used.
+
+On amd64, a disposable PostgreSQL server and generated MPEG-TS verified setup, proxy playback, revocation, restart, backup and restore. Repeated with the preceding local image, upgrading its populated database and restoring the pre-upgrade dump with the old image. Verified the saved provider endpoint was decryptable. No regular app, Compose service or operator data was changed.
+
+## 2026-12-22 · SHIELD beta verification
+
+On SHIELD Android TV running Android 11 (API 30), the isolated two-hour run completed 223 sessions alternating between live HLS and MP4 in 7,214,760 ms. All 669 ten-second playback intervals cleared the rendered-frame threshold. The 44 between-session PSS samples ranged from 141,869 to 175,541 KiB with a median of 159,796 KiB. This measures repeated starts and exits. Long uninterrupted streams from live providers require separate checks. The stability run preceded the final playback menu and bitrate fixes.
+
+During regression, Tracks and Playback options could lose their opening button when the controller timed out. Restored TV focus when the menu closes. Changed the MPEG-TS bitrate meter to sample the buffered endpoint directly and tolerate one millisecond of rounding. Verified the combined audio and video fixture on SHIELD.
+
+Installed a temporary build from 7dbd02c, saved an Offline favorite and playback position, then updated that test ID in place. Verified history, favorite and resumed video. This exercised the device database and app update path under a test identity. It does not qualify the production signing key.
+
+All six family phases passed on SHIELD. They covered encrypted local restore, account settings, PIN, grant removal, Direct recording and playback authorization, app switches, live revocation and device sign-out. The Direct player detached 81 ms after its authorization deadline. The live player detected remote sign-out in 8.43 s. Activity starts under instrumentation ranged from 580 to 965 ms. Software Home draws measured 32,503 µs median for the default fixture and 4,548 µs for one row. Physical frame pacing, full launch and warm start targets require separate profiling.
+
+All 51 distinct regression phases passed across isolated suites with generated media. Repeated the failed checks after correcting stale UI expectations and playlist fixture cleanup. Verified Offline and connected track selection, forced and external subtitles, restored menu focus, scheduled refresh and movie recovery. An unavailable source preserved the saved checkpoint. The final restart fixture showed MPEG-TS at about 1.85 Mbps and HLS at 1.83 Mbps. Confirmed no temporary test package or reverse port remained. The runs span development builds through player commit e2acda7.
+
 ## Resume here
 
-Goal 13.5 passed focused checks on SHIELD, Dashboard and disposable servers. Only one physical Android device was available. Next, follow the [second-device checks](docs/family.md#rehearse-family-setup) on a phone or tablet with the same test profile and a second login. Repeat provider-specific checks with authorized services, including a real NAS, Emby, Plex, cloud downloads, Stalker, multi-version Direct playback and the split-host addon HLS case. See the [hardware and provider checklist](ROADMAP.md#family-verification-before-goal-14) before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness).
+Goal 14 remains in qualification. Freeze a candidate and repeat the [release checklist](docs/release.md), including SHIELD regression and stability on that exact commit. Require the reviewed public source and protected environments, both native image jobs, the permanent signature and final approval before announcing downloads. No tag or release has been published. ARM64, hosted workflows, actual release signing, clean public downloads, physical touch devices and an operator remote-access path remain unverified. Keep the provider checklist below open.
+
+Goal 13.5 passed focused checks on SHIELD, Dashboard and disposable servers. Only one physical Android device was available. For broader hardware coverage, follow the [second-device checks](docs/family.md#rehearse-family-setup) on a phone or tablet with the same test profile and a second login. Repeat provider-specific checks with authorized services, including a real NAS, Emby, Plex, cloud downloads, Stalker, multi-version Direct playback and the split-host addon HLS case. See the [hardware and provider checklist](ROADMAP.md#family-verification-before-goal-14) before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness).
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 

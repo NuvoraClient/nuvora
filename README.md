@@ -2,7 +2,15 @@
 
 Your entertainment. Your universe.
 
-Nuvora is a cross-platform media application in early development. Read the [specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [current status](PROGRESS.md). See [contributing](CONTRIBUTING.md) and [security](SECURITY.md) before testing.
+Nuvora is an Android media player for live TV, movies and series. Browse the catalog without a key, then choose among your own authorized sources. Use Offline mode on one device or self-host Nuvora Server to share profiles, settings and progress with family.
+
+**0.2.0-beta.1 is in qualification.** See the [install guide](docs/beta.md), [release gates](docs/release.md) and [GitHub Releases](https://github.com/NuvoraClient/nuvora/releases) for published builds. The English beta targets SHIELD. Physical phones and tablets are experimental. The browser player is unfinished.
+
+| Android TV settings | Family Dashboard |
+| --- | --- |
+| ![Settings categories on TV with Appearance focused](docs/images/android-tv-settings.png) | ![User management with synthetic accounts](docs/images/dashboard-users.png) |
+
+Source is available under the [MIT license](LICENSE). See [third-party notices](docs/third-party.md). Read the [specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [current status](PROGRESS.md). See [contributing](CONTRIBUTING.md) and [security](SECURITY.md) before testing.
 
 ## Family profiles and managed services
 
@@ -23,6 +31,12 @@ For playback checks on an authorized TV, see the [Android TV hardware test](docs
 Active development targets Android phones, tablets and TV alongside Nuvora Server and the Dashboard. Other playback clients are on hold.
 
 See [Android session goals](docs/goals.md) for 14 numbered goals, copyable `/goal` commands and verification steps.
+
+### Performance and support
+
+Open **Settings → System → Performance profile**. Automatic adapts the catalog cache to the device. Low memory reduces artwork memory and concurrent work. Balanced requests 16 MiB and High performance requests 32 MiB for decoded artwork. Hardware limits still apply. The selected profile syncs in connected mode.
+
+**Settings → System → About Nuvora** shows version, licenses, release links and playback counters. **Export** writes the displayed diagnostic summary to a file you select. A TV without a document picker can still display the summary. Buffering events include startup and seeks. Review the file before sharing it.
 
 ### Standalone Android
 
@@ -506,7 +520,7 @@ On Android, switching away while a title is opening cancels the request. Select 
 
 Upgrade connected clients with the server. Older clients that read stream addresses directly from the media details endpoint need the new [playback API](docs/api.md#connected-playback).
 
-Browser and Android sessions automatically renew access for up to 12 hours from sign-in. Sign in again when prompted. On shared devices use **Sign out** before leaving. See [session renewal](docs/api.md#session-renewal).
+Browser and administrator sessions renew for up to 12 hours. On a trusted Android device, regular members can choose **Stay signed in for 30 days** when signing in or pairing. Leave it unchecked for 12 hours. Check the deadline under **Devices**. Sign in again when prompted. On shared devices use **Sign out** before leaving. See [session renewal](docs/api.md#session-renewal).
 
 Only the local server operator can [transfer ownership](docs/deployment.md#transfer-ownership) with the current owner’s password and an active member account.
 

@@ -2,6 +2,12 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
+## Goal 14 · Public self-hosted beta
+
+[Qualification is in progress](docs/release.md). Scope is English Android, family Dashboard and Nuvora Server. The first beta requires SHIELD evidence, a signed universal APK, verified amd64 and arm64 images, migration and restore rehearsals, an operator-approved release and anonymous download checks. Phone and tablet support remains experimental. Remote networking belongs to the operator.
+
+Track two-factor authentication, parental controls and automatic upgrades separately. Keep the other playback clients deferred. Retain the following provider checks as coverage gaps.
+
 ## Family verification before Goal 14
 
 The [family verification suite](docs/family.md#rehearse-family-setup) covers profile access, Direct playback, sign-out and backup recovery. The SHIELD Watch picker showed Jellyfin video and both audio tracks, omitted empty Xtream details and left reservations at zero.

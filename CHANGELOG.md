@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 0.2.0-beta.1 candidate
+
+- Regular Android members can stay signed in for 30 days when signing in or pairing. Devices shows the expiry. Administrator and browser sessions keep the 12-hour limit. Added per-account and per-profile attempt limits.
+- Added a profile performance setting, bounded artwork cache and faster broad TV guide search. Added keyboard access to Dashboard content and improved Android Settings focus and sizing.
+- On Android TV, closing Tracks or Playback options restores focus to the button that opened the menu, even if the movie controls timed out. Fixed intermittent missing MPEG-TS bitrate readings.
+- Added a local, opt-in diagnostics export and license information under About Nuvora.
+- Prepared an MIT source release, separate Android release ID, protected signing workflow, versioned Linux images, packaged Compose deployment and recovery checks. See [release status](PROGRESS.md#resume-here).
+
 - Fixed an Android sign-in message after a device is revoked while the player is in the background. Returning to the player now explains that the session expired or was revoked.
 
 - Android movie and episode source cards show separate video and audio details from Jellyfin, Emby, Plex and Xtream metadata. Missing details stay hidden. The picker never probes a stream.

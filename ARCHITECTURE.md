@@ -60,7 +60,7 @@ Android uses a monotonic display deadline and its existing foreground session ch
 
 ## Device sessions
 
-Keep the device ID stable across rotation. Migration 4 separates access expiry from the 12-hour session deadline and links used refresh digests to the device. Use a conditional update and a second statement at READ COMMITTED to detect concurrent reuse. Commit revocation before returning a rejection. This follows the replay handling in [RFC 9700 section 4.14](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14).
+Keep the device ID stable across rotation. Migration 4 separates access expiry from the absolute session deadline and links used refresh digests to the device. Use a conditional update and a second statement at READ COMMITTED to detect concurrent reuse. Commit revocation before returning a rejection. This follows the replay handling in [RFC 9700 section 4.14](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14).
 
 Each listed device is one unexpired session. Owners can inspect regular members’ sessions and revoke a single session. The delete checks the member, session and non-administrator role together. It commits with an audit event. Pairing and token history cascade on deletion. Persistent device preferences survive revocation.
 
@@ -485,3 +485,11 @@ Migration 33 adds settings templates and server and group preference maps. The D
 Android keeps the previous layout order as the initial configuration. An optional private Home and navigation layout replaces those two categories for one account on one device, below administrator locks. Offline mode has its own scope. Private artwork, remote bindings and the most recent channel stay local. The catalog loads custom rows near the viewport using a limited dispatcher and per-source cursors. Layouts refer to provider selections by digest. Provider adapters continue to enforce availability, policy and playback authorization.
 
 Remote dispatch checks the active screen and visible controls before assigning D-pad events. The five-second hardware Back recovery clears only the current scope’s mappings. Standard channel opening, first focus and player loading text are unchanged.
+
+## Goal 14 beta boundaries
+
+Release Android uses `io.github.nuvoraclient.nuvora` with the existing Kotlin namespace. Local debug and randomized instrumentation builds keep distinct identities and data. A protected job signs the verified release artifact. A separate protected job publishes the same signed APK and the two tested image architectures. See the [runbook](docs/release.md).
+
+Member Android clients can opt into a 30-day absolute deadline during login or pairing. Check role and session capacity under the same account lock. All other sessions get 12 hours. Refresh preserves the deadline. The client signal grants no authority. Login and profile PIN budgets supplement peer limits and reserve attempts before password verification.
+
+The selected performance setting follows the profile. Apply device ceilings when allocating caches. Catalog requests use bounded workers, scoped cache keys and a second cache check under a striped mutex. Diagnostics export uses an allowlist of process counters and version numbers. No provider data or raw exception messages are collected for that report.

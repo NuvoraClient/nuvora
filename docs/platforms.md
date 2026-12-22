@@ -169,7 +169,7 @@ Use `npm run test:tv -- radio` to exercise a synthetic mixed category and silent
 
 Run `npm run test:tv -- catchup` on Android 10 or newer. A synthetic Xtream channel and XMLTV guide exercise past programme selection, explicit replay, HLS decoding, pause, resume and focus after Back. The fixture checks the encoded path, duration and time, and rejects account credentials. On touch devices also verify the replay action is absent for live and expired listings.
 
-Run `npm run test:tv -- artwork` on Android 10 or newer. The test inspects the open dialog, checks a 640 × 360 image and verifies focus after an image redirect fails. A third, unopened listing must generate no image request. On a phone or tablet, try a slow connection and close the dialog during loading. Check a portrait image, an unsupported format and an offline host.
+Run `npm run test:tv -- artwork` on Android 10 or newer. The test inspects the open dialog, checks a 640 × 360 image and the local 144 × 96 fallback badge, and verifies focus after an image redirect fails. A third, unopened listing must generate no image request. On a phone or tablet, try a slow connection and close the dialog during loading. Check a portrait image, an unsupported format and an offline host.
 
 The harness starts a temporary HTTPS server on loopback with two disposable accounts and generated silent video. It installs a uniquely named test APK, forwards one port with ADB reverse and removes both after the run. Only the test APK trusts the temporary certificate for the loopback address. No changes to the TV trust store or an existing Nuvora installation are required.
 
@@ -330,3 +330,28 @@ On an authorized idle SHIELD use the [isolated package](#android-tv-hardware-tes
 - Timings are the median of seven software draws after warmup. The Home runs intentionally draw different content. These numbers exclude loading and hardware composition. Use larger, equivalent selections on target devices for release budgets.
 
 Before release, test custom colors and enlarged fonts with a physical remote and touch input. Check image selection, Android 12+ blur, rotation and system animation preferences. Try multiple authorized catalogs, missing providers, revoked access, offline changes during policy updates and a second physical device. Rehearse upgrades and restores on disposable copies first.
+
+## Goal 14 qualification
+
+| Platform | Beta scope | Evidence required |
+| --- | --- | --- |
+| NVIDIA SHIELD | Required Android TV reference | Physical regression, family, update and two-hour playback checks |
+| Other Android TV, phones and tablets | Experimental, API 24+ | Simulated layouts and JVM checks so far. Check touch, rotation, accessibility and hardware decode on devices |
+| Dashboard | Family administration | Chrome setup, keyboard access, narrow layouts and two-session tests |
+| Nuvora Server | Linux amd64 and arm64 | Startup, generated video relay and decode, revocation and database recovery for each image |
+| Browser player, desktop and Apple | Development only | Outside beta playback qualification |
+
+For the TV checks above, set `ANDROID_SERIAL` as described under [Android TV hardware test](#android-tv-hardware-test). Each suite interrupts foreground playback. Use an authorized idle device. The regular APK and stored library remain separate. Use only a trusted old source tree for the upgrade check because Gradle executes build scripts.
+
+```sh
+npm run test:tv -- all
+npm run test:tv -- family
+NUVORA_TV_BASELINE=/path/to/previous/source npm run test:tv -- upgrade
+npm run test:tv -- soak
+```
+
+Use `npm run test:tv -- restart` to repeat the offline library, cold start, pairing and movie recovery checks. After a failed full run, fix and repeat the failed suite. To continue from an independent phase with fresh fixtures, use `npm run test:tv -- remaining local-guide-refresh` with the appropriate phase ID. Always include the initial phase for paired restart checks. Keep results for every phase.
+
+The December 2026 SHIELD checks used Android 11 (API 30) and generated media. All 51 regression phases passed across separate suites, plus the family, upgrade and stability checks. See [measurements and limitations](../PROGRESS.md#2026-12-22--shield-beta-verification). Repeat the required suites on the frozen candidate before signing off a release.
+
+The upgrade check installs an earlier build under a new random test ID, imports a generated movie, saves a favorite and position, then installs the new test APK in place and resumes playback. The soak alternates generated HLS live and MP4 playback through the guide and library for at least two hours. Each 10-second interval must advance by more than 120 rendered frames. It records process PSS after every five cycles. This measures a repeated short-session workload. Check uninterrupted long streams, live providers, HDR and audible output separately.
