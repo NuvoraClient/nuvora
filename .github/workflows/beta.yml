@@ -42,9 +42,11 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          # The pinned action defaults to the obsolete "tools" package.
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
       - run: |
           version=$(node -p "require('./package.json').version")
-          sdkmanager "platforms;android-36" "build-tools;36.0.0"
           (cd apps/android && ./gradlew :app:assembleRelease :app:lintRelease)
           bash infrastructure/check-apk.sh apps/android/app/build/outputs/apk/release/app-release-unsigned.apk "$version"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

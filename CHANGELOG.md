@@ -4,6 +4,8 @@
 
 ### 0.2.0-beta.1 candidate
 
+- Fixed Android verification and beta builds requesting the obsolete SDK package `tools`.
+
 - Manual beta builds now stop before signing. Publishing requires a protected annotated tag that matches the SHIELD-tested commit. Added checks for version consistency, Compose packaging, the APK certificate and both server image architectures.
 
 - Removed the web library. Administrators open Connections at setup and Users on later sign-ins. Members keep profile tools, device pairing and authorized M3U uploads. Empty Connections now reads “No connections yet.”
