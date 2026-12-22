@@ -12,6 +12,13 @@ Nuvora is an Android media player for live TV, movies and series. Browse the cat
 
 Source is available under the [MIT license](LICENSE). See [third-party notices](docs/third-party.md). Read the [specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [current status](PROGRESS.md). See [contributing](CONTRIBUTING.md) and [security](SECURITY.md) before testing.
 
+## Start watching
+
+- **On one Android device**, choose **Offline mode**. Browse the catalog, then add a media server, addon or folder in **Settings → Sources**. Add IPTV in **Settings → Live TV → Playlists**. Online content requires a network.
+- **For a family**, [start the server](docs/deployment.md) and create the administrator in a browser. Use [Connections](docs/family.md#first-connection) to assign a provider to your first profile. Enter the server address on Android and choose **Use a password** or pair from **Devices** in the browser.
+
+The catalog shows titles even when no source has them. Select a movie or episode to check availability. If no match is found, people with Manage sources access can open source settings directly.
+
 ## Family profiles and managed services
 
 Upgrade Nuvora Server through migration 43 before connecting the matching Android build. See [Family setup](docs/family.md) for user grants, PINs, server connections, proxy coverage and the searchable Android settings page. Use **Dashboard → Profiles** for support and **Dashboard → Connections** to assign a provider. On Android use **Settings → Profiles** to switch, **Settings → Live TV → Playlists** for imports and **Settings → Sources → Server connections** for managed services.
@@ -470,9 +477,7 @@ The alert shows the scheduled time. Opening it checks the current guide before s
 
 ### Connected Android
 
-Update the server before connecting the Android client. After sign-in, Home shows recent imports, favorites and saved playback. On TV, press Left from Play to reach the sidebar. On a phone, use the bottom tabs. Select **Settings** to change appearance, import an authorized playlist or sign out. Back from the first Library page returns to Home.
-
-Open a movie or episode card to resume, restart or change its favorite status. Connected playlist management requires server migration 13. Migration 12 added runtime support. Reimport older playlists to populate runtimes where the M3U includes a duration. Matching URLs keep their saved progress.
+After sign-in, choose a profile if prompted. Home shows Continue watching above the catalog when a movie or episode has saved progress. Open a title to see details and check sources. For a profile with Manage sources access, open **Settings → Sources → Server connections** to add providers. Use **Settings → Profiles** to switch profiles and **Settings → System** to sign out.
 
 ## Standalone desktop
 
@@ -484,9 +489,9 @@ Run `npm run build` then `npm start` from the repository root. The default local
 
 For the deployment database integration test, set `NUVORA_TEST_DATABASE_URL` to an **empty disposable PostgreSQL database** and run `node tests/server.test.ts` once. The suite creates a schema and test accounts.
 
-Open the local address and create the administrator. Choose **Dashboard → Users → Add user** to create a login. Sign in as that user, select **Import playlist** and choose an authorized M3U file. Select a channel or movie. The server stores VOD progress every five seconds and on pause. Sign in through another browser profile and select **Continue watching** to resume. The selected profile owns its imports.
+Open the local address and create the administrator. The Dashboard opens on **Connections** after setup. Assign your first source to the profile created for the administrator. To give someone else access, open **Users → Add user** and choose an existing profile or **Create a new profile**. A login with no profiles cannot watch. Family members sharing a profile also share progress and favorites.
 
-The web client is still in development. Use Android for the full viewing experience. The Dashboard opens on **Users**. Select a row to manage devices, reset a password or disable a login. Open **Profiles** to set PINs, grant access and manage profile settings. Open **Connections** to share a provider. On narrow screens the menu beside **Connections** opens the customization and server tools.
+The web client is still in development. Use Android for the full viewing experience. Opening **Dashboard** from the browser library takes you to **Users**. Select a row to manage devices, reset a password or disable a login. Open **Profiles** to set PINs, grant access and manage profile settings. Open **Connections** to share a provider. On narrow screens the menu beside **Connections** opens the customization and server tools.
 
 Open **Dashboard → Overview** to check server resources, accounts, signed-in devices and library counts. Choose **Refresh** for a new reading. Devices include idle sessions. CPU and memory describe the server process. Local disk space refers to the filesystem holding `NUVORA_HOME`. A separate PostgreSQL server may use different storage.
 

@@ -2,6 +2,17 @@
 
 Use server schema 43 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback, or use the [private LAN setup](deployment.md#private-lan-access-for-android) for a trusted home network. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
 
+## First connection
+
+1. Open Nuvora in a browser on the server. With Compose, use `http://localhost:8787` and the value of `NUVORA_SETUP_CODE` in your private `.env` file. Create the administrator. Setup creates a matching profile and opens **Connections**.
+2. Select **Add connection**. Choose a provider you can access, enter its details and select your profile under **Assign to profiles**. Save the connection. For a server-indexed source, wait for the import to finish.
+3. [Enable LAN access](deployment.md#private-lan-access-for-android) if you use a separate TV or phone. On Android enter the full server address, including the scheme and port. Choose **Use a password**, or open **Devices → Pair a device** in a signed-in browser and enter the one-time code in the Android app. The QR code opens a browser session.
+4. Choose a title you own or open the Live TV guide. If a family member cannot see the same source, check their profile grant and the connection’s assigned profiles.
+
+| First connection in the Dashboard | Android TV sign-in |
+| --- | --- |
+| ![Connections before adding a source](images/first-source.png) | ![Nuvora Connect with pairing, password and Offline mode options](images/android-connect.png) |
+
 ## Dashboard navigation
 
 Live TV playlist controls show imported playlists and IPTV connections. Jellyfin, Emby, Plex, cloud downloads and shares use the same internal catalog index and remain available to the playback picker. Manage them under Connections. Direct server results can show different files for the same movie or episode. Server-indexed results use the metadata stored during import.
