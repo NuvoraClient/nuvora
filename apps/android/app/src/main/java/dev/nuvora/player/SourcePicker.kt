@@ -12,12 +12,18 @@ import kotlinx.coroutines.*
 
 // Tabs and result views stay mounted as the other providers finish. This keeps
 // D-pad focus on the same row, even when two addons return the same URL.
-internal class SourcePicker(private val d: Design, title: String, retry: () -> Unit) {
+internal class SourcePicker(
+    private val d: Design,
+    title: String,
+    private val manageSources: (() -> Unit)? = null,
+    retry: () -> Unit
+) {
     private class Section(val box: LinearLayout, val heading: TextView, var count: Int = 0)
     private val tabs = d.row()
     private val options = d.column()
     private val checks = d.column()
-    private val results = d.scroll(d.column().apply { addView(options); addView(checks) })
+    private val empty = d.column().apply { isVisible = false }
+    private val results = d.scroll(d.column().apply { addView(options); addView(empty); addView(checks) })
     private val message = d.text("Checking sources…", 14)
     private val sections = linkedMapOf<WatchTab, Section>()
     private val buttons = linkedMapOf<WatchTab?, Button>()
@@ -112,6 +118,7 @@ internal class SourcePicker(private val d: Design, title: String, retry: () -> U
                 (step in pending || step.tab?.let { sections[it]?.count } == 0 || step in failed)
         }
         val count = selected?.let { sections[it]?.count } ?: shown
+        empty.isVisible = done && !partial && shown == 0 && selected == null
         val busy = !done && (selected == null || pending.any { it.tab == selected || it.tab == null })
         message.text = when {
             count > 0 -> "$count " + (if (count == 1) "source" else "sources") + if (busy) "    ·    Checking…" else ""
@@ -205,6 +212,17 @@ internal class SourcePicker(private val d: Design, title: String, retry: () -> U
         if (done) return
         done = true
         partial = incomplete
+        if (!partial && shown == 0) with(d) {
+            if (manageSources == null) {
+                empty.stack(text(context.getString(R.string.source_ask_admin), 15))
+            } else {
+                empty.stack(text(context.getString(R.string.source_setup_help), 15))
+                empty.stack(button(context.getString(R.string.source_open_settings), true) {
+                    close()
+                    manageSources.invoke()
+                })
+            }
+        }
         for (step in pending) {
             labels[step]?.text = d.context.getString(R.string.source_status, step.label,
                 d.context.getString(R.string.source_expired))

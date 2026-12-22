@@ -867,7 +867,10 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     }
 
     private fun watch(film:Film,ep:Installment?):Unit=with(d) {
-        val picker=SourcePicker(d,ep?.title ?: film.title) { watch(film,ep) }
+        val manageSources: (() -> Unit)? = if (home.member.canImport) {
+            { model.settings(context.getString(R.string.settings_sources)) }
+        } else null
+        val picker = SourcePicker(d, ep?.title ?: film.title, manageSources) { watch(film, ep) }
         val dialog=picker.dialog
         // Keep the UI deadline independent from blocking provider sockets.
         val job=jobs.launch {

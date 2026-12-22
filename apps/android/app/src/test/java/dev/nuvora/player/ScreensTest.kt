@@ -471,7 +471,13 @@ class ScreensTest {
         }
     }
 
-    @Test @Config(qualifiers="w375dp-h780dp-port") fun welcomeValidatesAddressesAndNeverSavesSensitiveFields() {
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun welcomeTv() = checkWelcome("welcome-tv")
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun welcomeValidatesAddressesAndNeverSavesSensitiveFields() = checkWelcome("welcome")
+
+    private fun checkWelcome(name: String) {
         Robolectric.buildActivity(MainActivity::class.java).setup().use { controller ->
             val activity = controller.get()
             val root = activity.findViewById<ViewGroup>(android.R.id.content)
@@ -481,7 +487,8 @@ class ScreensTest {
                 if (root.descendants.any { it is EditText }) break
                 Thread.sleep(10)
             }
-            capture(root, "welcome")
+            capture(root, name)
+            assertTrue(root.descendants.filterIsInstance<TextView>().any { it.text == activity.getString(R.string.offline_help) })
             val remember = root.descendants.filterIsInstance<android.widget.CheckBox>().single()
             assertFalse(remember.isChecked)
             assertFalse(remember.isSaveEnabled)
@@ -497,8 +504,19 @@ class ScreensTest {
             assertTrue(inputs.none { it.isSaveEnabled })
             assertTrue(root.descendants.filterIsInstance<Button>().none { it.text=="Play a direct link" })
             assertTrue(root.button("Offline mode").isEnabled)
+            server.setText("https://server.invalid")
+            root.button("Sign in").performClick()
+            assertEquals(activity.getString(R.string.username_required), inputs[1].error.toString())
+            inputs[1].setText("viewer")
+            root.button("Sign in").performClick()
+            assertEquals(activity.getString(R.string.password_required), inputs[2].error.toString())
+            inputs[2].setText("temporary")
             root.button("Use a pairing code").performClick()
             assertEquals(2, root.descendants.filterIsInstance<EditText>().count())
+            assertTrue(root.descendants.filterIsInstance<EditText>().last().text.isEmpty())
+            root.button("Use a password").performClick()
+            val restored = root.descendants.filterIsInstance<EditText>().toList()
+            assertEquals(listOf("https://server.invalid", "viewer", ""), restored.map { it.text.toString() })
         }
     }
 

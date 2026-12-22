@@ -11,7 +11,7 @@
     <string name="channel_boundary">No matching channel. Check the guide or change filters.</string>
     <string name="channel_lookup_failed">Couldn’t load channels. Try again.</string>
     <string name="player_options">Playback options</string>
-    <string name="player_options_help">Changes are saved on this device. Positive delays make sound or captions later.</string>
+    <string name="player_options_help">Positive delays make sound or captions appear later.</string>
     <string name="audio_delay">Audio delay</string>
     <string name="subtitle_delay">Subtitle delay</string>
     <string name="delay_zero">0 ms</string>
@@ -42,7 +42,7 @@
     <string name="stats_progress">%1$s · %2$s · %3$.2f×</string>
     <string name="format_active">Stream type · %1$s</string>
     <string name="format_playing">%1$s · Playing</string>
-    <string name="format_hint">Your choice is saved for this channel on this device. Automatic uses the provider’s available formats.</string>
+    <string name="format_hint">This choice applies to the current channel. Automatic uses the provider’s available formats.</string>
     <string name="format_only">The source lists one format for this channel.</string>
     <string name="format_fallback">Selected format unavailable. Trying the original stream.</string>
     <string name="stats_stream_type">Stream type</string>
@@ -74,7 +74,7 @@
         <item quantity="one">%1$d second</item>
         <item quantity="other">%1$d seconds</item>
     </plurals>
-    <string name="track_defaults_help">Saved on this device. Automatic follows Android captions when available. Reset also clears picture and delay changes.</string>
+    <string name="track_defaults_help">Automatic follows Android captions when available. Reset also clears picture and delay changes.</string>
     <string name="caption_size">Subtitle size</string>
     <string name="caption_style">Subtitle style</string>
     <string name="caption_outline">White with outline</string>
@@ -115,7 +115,11 @@
     <string name="server">Server address</string>
     <string name="invalid_server">Enter an HTTP or HTTPS origin without a path, query or credentials.</string>
     <string name="code">12-character pairing code</string>
-    <string name="code_help">On a signed-in device, choose Devices → Pair a device.</string>
+    <string name="code_help">Sign in to Nuvora in a browser. Open Devices → Pair a device to get your code.</string>
+    <string name="login_help">Use the address and login for your Nuvora Server. Ask your administrator if you need an account.</string>
+    <string name="offline_help">No Nuvora Server? Offline mode keeps your profiles and sources on this device. Online content still needs a network.</string>
+    <string name="username_required">Enter your username.</string>
+    <string name="password_required">Enter your password.</string>
     <string name="code_error">Enter the 12 letters and numbers from your other device.</string>
     <string name="pair">Check code</string>
     <string name="review_pair">Pair this device?</string>
@@ -206,6 +210,9 @@
     <string name="named_cancelled">Import stopped. Reload to check the latest playlist status.</string>
     <string name="source_failed">Could not complete the import. Check the file or direct link, then reload to review your playlists.</string>
     <string name="open_local">Offline mode</string>
+    <string name="source_open_settings">Open source settings</string>
+    <string name="source_setup_help">The catalog includes titles outside your sources. Add a media server, addon or folder to find more titles.</string>
+    <string name="source_ask_admin">The catalog includes titles outside your sources. Ask your administrator to assign a source with this title to your profile.</string>
     <string name="local_device">Offline mode</string>
     <string name="exit_local">Exit offline mode</string>
     <string name="clear_history">Clear history</string>

@@ -70,14 +70,15 @@ internal class Screens(
             gravity = Gravity.CENTER_VERTICAL
             addView(brand())
             addView(text(string(R.string.tagline)))
+            if (wide) stack(text(string(R.string.offline_help), 15), 18)
         }
+        val user = input(R.string.username, limit = 48)
         fun render(mode: Mode) {
             fields.removeAllViews()
             fields.addView(text(string(R.string.connect), 25, true))
-            val user = input(R.string.username, limit = 48)
             val secret = input(if (mode == Mode.PAIR) R.string.code else R.string.password,
                 SECRET, if (mode == Mode.PAIR) 12 else 256)
-            if (mode == Mode.PAIR) fields.addView(text(string(R.string.code_help)))
+            fields.addView(text(string(if (mode == Mode.PAIR) R.string.code_help else R.string.login_help)))
             fields.stack(address)
             if (mode == Mode.LOGIN) fields.stack(user)
             fields.stack(secret)
@@ -106,8 +107,14 @@ internal class Screens(
                     secret.error = string(R.string.code_error)
                     return@button
                 }
-                if (mode == Mode.LOGIN && (name.isBlank() || value.isEmpty())) {
-                    secret.error = string(R.string.credentials_error)
+                if (mode == Mode.LOGIN && name.isBlank()) {
+                    user.error = string(R.string.username_required)
+                    user.requestFocus()
+                    return@button
+                }
+                if (mode == Mode.LOGIN && value.isEmpty()) {
+                    secret.error = string(R.string.password_required)
+                    secret.requestFocus()
                     return@button
                 }
                 val extended = remember.isChecked
@@ -136,6 +143,7 @@ internal class Screens(
                 setTextColor(accent)
                 setCompoundDrawablesRelative(icon(R.drawable.ic_devices, accent), null, null, null)
             })
+            if (!wide) fields.stack(text(string(R.string.offline_help), 14), 0)
             if (tv) address.requestFocus()
         }
         render(Mode.PAIR)

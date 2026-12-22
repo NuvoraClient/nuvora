@@ -210,6 +210,21 @@ class CinemaTest {
         }
     }
 
+    @Test fun emptySourcesRespectAccessAndDistinguishIncompleteChecks() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val design = Design(controller.get())
+            for (incomplete in listOf(false, true)) {
+                val picker = SourcePicker(design, "Westward") {}
+                val root = picker.dialog.window!!.decorView as ViewGroup
+                picker.finish(incomplete)
+                val labels = root.descendants.filterIsInstance<TextView>().map { it.text }.toList()
+                assertEquals(!incomplete, design.context.getString(R.string.source_ask_admin) in labels)
+                assertFalse(design.context.getString(R.string.source_open_settings) in labels)
+                picker.dialog.dismiss()
+            }
+        }
+    }
+
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun addonTabsKeepIndependentResultsWhileOtherChecksFinish() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
@@ -605,7 +620,12 @@ class CinemaTest {
             val dialog=ShadowAlertDialog.getLatestAlertDialog()
             waitFor { (dialog.window!!.decorView as ViewGroup).descendants.filterIsInstance<TextView>()
                 .any { it.text=="Unavailable in your sources" } }
-            dialog.dismiss()
+            (dialog.window!!.decorView as ViewGroup).descendants.filterIsInstance<Button>()
+                .single { it.text == activity.getString(R.string.source_open_settings) }.performClick()
+            assertFalse(dialog.isShowing)
+            assertEquals("Sources", (model.screen.value as Screen.Home).settingsPage)
+            assertTrue(model.settingsBack())
+            assertTrue(model.settingsBack())
             assertTrue(model.cinemaBack!!.invoke())
             assertEquals("Series",model.cinemaRoute.page)
         }
