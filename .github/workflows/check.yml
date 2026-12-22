@@ -2,7 +2,6 @@ name: Verify Nuvora
 on:
   push:
     branches: ["**"]
-    tags-ignore: ["v*-beta.*"] # beta.yml calls this workflow after validating the tag
   pull_request:
   workflow_call:
 permissions:

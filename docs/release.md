@@ -63,9 +63,13 @@ Treat the Base64 file as a copy of the keystore. Use a private local editor to c
 
 ## Rehearse without publishing
 
+**Verify Nuvora** runs the Android, server, Dashboard and PostgreSQL checks on branch pushes and pull requests. Push the candidate branch so GitHub records verification of the commit you want to build.
+
 Once the reviewed workflow is on the default branch, open **Actions → Prepare public beta → Run workflow** and choose the candidate branch. [Manual runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) never enter either protected environment. They need no signing credentials or release tag.
 
-The workflow checks version consistency and the packaged Compose file, runs the server, PostgreSQL and Android checks, builds the unsigned Android APK and tests native Linux amd64 and arm64 server images. Each image gets playback, revocation, restart, restore, vulnerability scanning and SPDX inventory checks. Inspect the `unsigned`, `deployment`, `image-amd64` and `image-arm64` artifacts. The unsigned APK is for inspection only.
+**Prepare public beta** checks the latest Verify Nuvora push run for the selected branch and exact commit. If verification is in progress, it waits up to 30 minutes. A missing run, unsuccessful result or API failure stops the build. A green pull request check alone does not qualify. If verification was canceled, rerun Verify Nuvora on the same commit, then retry the rehearsal. If you push a fix, start a new rehearsal for the new commit.
+
+After verification succeeds, the workflow checks version consistency and the packaged Compose file, builds the unsigned Android APK and tests native Linux amd64 and arm64 server images. Each image gets playback, revocation, restart, restore, vulnerability scanning and SPDX inventory checks. Inspect the `unsigned`, `deployment`, `image-amd64` and `image-arm64` artifacts. The unsigned APK is for inspection only.
 
 ## Request a release
 
@@ -85,7 +89,7 @@ On the clean, tested checkout, substitute the full SHA from the SHIELD report. *
 )
 ```
 
-1. The workflow rejects an unprotected, lightweight, wrong-version or mismatched tag. Once CI and both native images pass, review the run and approve **beta-signing**. The signing job receives only the unsigned APK and has no repository checkout.
+1. **Release** rejects an unprotected, lightweight, wrong-version or mismatched tag. It runs Verify Nuvora once on the tagged commit, then calls the same unsigned build jobs used for rehearsal. Once CI and both native images pass, review the run and approve **beta-signing**. The signing job receives only the unsigned APK and has no repository checkout.
 2. Download `beta-apk`, verify the certificate and version against your backup and check the signed build on an authorized SHIELD. Review both native image reports. Approve **beta-publication** only when ready to publish. The job verifies the signed APK, packaged deployment files and image revisions before writing to GitHub.
 3. Publication pushes commit-specific images to `ghcr.io/nuvoraclient/nuvora-server`, checks anonymous visibility of both architectures, creates the version manifest, uploads a GitHub prerelease and advances the `beta` alias. For a new private package, review visibility and enable public access before retrying the failed job. If the version already exists, stop and inspect the registry and release assets. Never overwrite a version or move a release tag.
 4. Verify clean downloads, SHA256SUMS, certificate.txt and both architectures in images.txt. Use a new version and increment the Android version code for changed artifacts.
