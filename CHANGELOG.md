@@ -4,6 +4,8 @@
 
 ### 0.2.0-beta.1 candidate
 
+- Retry individual GHCR uploads when the registry reports a missing blob. Keep permission failures and duplicate versions visible.
+
 - Fixed release signing and APK verification on runners where `sdkmanager` is missing from PATH.
 
 - Verified both native server images and the SHIELD regression, family and upgrade suites on `687bcf6`. The [candidate report](PROGRESS.md#2026-12-22--beta-1-candidate-report) records retries and the earlier two-hour stability run accepted for this build.

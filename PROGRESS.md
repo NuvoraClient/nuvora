@@ -1078,9 +1078,15 @@ The hosted Release run reached signing on `e719a17` and stopped with exit 127 be
 
 Both job configurations passed a local simulation of the pinned action using a stub SDK manager outside PATH. The installed Build Tools passed the unsigned APK checks. Both workflows passed actionlint. No signing credentials were used.
 
+## 2026-12-22 · Registry upload recovery
+
+The hosted run on `11834ae` passed Android signing and reached the approved publication step. The first architecture push reported its layers as pushed, then failed with `unknown blob`. At inspection time there was no public beta tag or prerelease. Anonymous access could not establish the state of private registry data.
+
+The publication script now retries the affected image or manifest upload after 5, 10 and 20 seconds on explicit missing-blob responses. Local simulations covered temporary and persistent failures, denied access and single creation of the Git tag and release. A missing version during the initial availability check now prints a normal status message.
+
 ## Resume here
 
-Goal 14.5 awaits hosted signing and publication. After the SDK fix reaches main and Verify Nuvora succeeds, start a new [Release workflow](docs/release.md#publish-a-beta) on main. Retrying the old run uses the previous workflow. Review the signed APK and scan reports before approving publication. The owner retains control of signing credentials and GitHub settings. Physical touch devices and operator-managed remote access remain unverified. Keep the provider checklist below open.
+Goal 14.5 awaits confirmed publication and anonymous downloads. Check the [recovery notes](docs/release.md#recovery) and current registry and tag state before retrying. A new [Release workflow](docs/release.md#publish-a-beta) on main is required to use the automated retries. The owner retains control of signing credentials and GitHub settings. Physical touch devices and operator-managed remote access remain unverified. Keep the provider checklist below open.
 
 Goal 13.5 passed focused checks on SHIELD, Dashboard and disposable servers. Only one physical Android device was available. For broader hardware coverage, follow the [second-device checks](docs/family.md#rehearse-family-setup) on a phone or tablet with the same test profile and a second login. Repeat provider-specific checks with authorized services, including a real NAS, Emby, Plex, cloud downloads, Stalker, multi-version Direct playback and the split-host addon HLS case. See the [hardware and provider checklist](ROADMAP.md#family-verification-before-goal-14) before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness).
 

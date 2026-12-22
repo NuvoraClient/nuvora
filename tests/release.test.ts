@@ -126,6 +126,7 @@ ${src}
       { mode: 0o700 },
     );
   fake("infrastructure/check-version.sh", `echo "${version}"`);
+  fake("sleep", "exit 0");
   fake(
     "gh",
     `case "$*" in
@@ -147,7 +148,21 @@ ${src}
         echo "manifest unknown"; exit 1
       fi
       echo ok ;;
-    "buildx imagetools create "*) touch created ;;
+    "push "*-amd64)
+      echo "layer: Pushed"
+      if [ "$SCENARIO" = push-denied ]; then echo "denied" >&2; exit 1; fi
+      if [ "$SCENARIO" = missing ] || { [ "$SCENARIO" = retry ] && [ ! -f pushed ]; }; then
+        touch pushed
+        echo "unknown blob" >&2
+        exit 1
+      fi ;;
+    "buildx imagetools create "*)
+      if [ "$SCENARIO" = retry ] && [ ! -f created ]; then
+        touch created
+        echo "unknown: blob unknown to registry"
+        exit 1
+      fi
+      touch created ;;
     "pull --platform linux/arm64 "*) test "$SCENARIO" != private ;;
     *--raw) echo manifests ;;
     *) ;;
@@ -164,7 +179,7 @@ ${src}
   const sha = "a".repeat(40);
   const run = (scenario: string) => {
     writeFileSync(join(dir, "calls"), "");
-    for (const name of ["created", "downloads", "assets/SHA256SUMS"])
+    for (const name of ["created", "pushed", "downloads", "assets/SHA256SUMS"])
       rmSync(join(dir, name), { recursive: true, force: true });
     const result = spawnSync("bash", [resolve("infrastructure/publish.sh")], {
       cwd: dir,
@@ -181,7 +196,11 @@ ${src}
       },
     });
     const calls = readFileSync(join(dir, "calls"), "utf8");
-    assert.equal(result.status === 0, scenario === "success", scenario + result.stderr);
+    assert.equal(
+      result.status === 0,
+      ["success", "retry"].includes(scenario),
+      scenario + result.stderr,
+    );
     return calls;
   };
   for (const scenario of ["existing", "denied", "duplicate", "mismatch"]) {
@@ -191,6 +210,19 @@ ${src}
   }
   assert.doesNotMatch(run("corrupt"), /:beta /);
   assert.doesNotMatch(run("private"), /gh release create|:beta /);
+  const denied = run("push-denied");
+  assert.equal(denied.match(/^docker push /gm)?.length, 1);
+  assert.doesNotMatch(denied, /sleep |POST|gh release create/);
+  const missing = run("missing");
+  assert.equal(missing.match(/^docker push /gm)?.length, 4);
+  assert.deepEqual(missing.match(/^sleep .+$/gm), ["sleep 5", "sleep 10", "sleep 20"]);
+  assert.doesNotMatch(missing, /POST|gh release create|imagetools create/);
+  const retry = run("retry");
+  assert.equal(retry.match(/^docker push .*amd64$/gm)?.length, 2);
+  assert.equal(retry.match(/^docker push .*arm64$/gm)?.length, 1);
+  assert.equal(retry.match(/^docker buildx imagetools create /gm)?.length, 3);
+  assert.equal(retry.match(/POST repos/g)?.length, 1);
+  assert.equal(retry.match(/gh release create/g)?.length, 1);
   const calls = run("success");
   for (const arch of ["amd64", "arm64"])
     assert.ok(

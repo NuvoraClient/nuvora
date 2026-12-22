@@ -11,6 +11,27 @@ test "$(gh api "$repo" --jq .visibility)" = public
 loginToContainerRegistry() {
   printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 }
+
+# GHCR can reject a manifest just after accepting the blobs it references.
+# Retry the same upload only, never tag creation or the release itself.
+pushWithBlobRetries() {
+  local delay output status
+  for delay in 5 10 20 0; do
+    if output=$("$@" 2>&1); then
+      printf '%s\n' "$output"
+      return 0
+    else
+      status=$?
+    fi
+    printf '%s\n' "$output" >&2
+    if (( delay == 0 )) || ! grep -Eiq 'unknown[ _-]blob|blob[ _-]unknown' <<<"$output"; then
+      return "$status"
+    fi
+    echo "::warning::Registry reported a missing blob. Retrying this upload in ${delay}s." >&2
+    sleep "$delay"
+  done
+}
+
 loginToContainerRegistry
 trap 'docker logout ghcr.io >/dev/null' EXIT
 if docker buildx imagetools inspect "$IMAGE:$VERSION" >check.log 2>&1; then
@@ -18,22 +39,29 @@ if docker buildx imagetools inspect "$IMAGE:$VERSION" >check.log 2>&1; then
   exit 1
 fi
 # Reject transport and authorization failures as well as existing versions.
-grep -Ei 'manifest unknown|manifest_unknown|: not found$' check.log
+if ! grep -Eiq 'manifest unknown|manifest_unknown|: not found$' check.log; then
+  cat check.log >&2
+  exit 1
+fi
+echo "Version $VERSION is available for publication."
 for arch in amd64 arm64; do
   docker tag "nuvora-server:$arch" "$IMAGE:$GITHUB_SHA-$arch"
-  docker push "$IMAGE:$GITHUB_SHA-$arch"
+  pushWithBlobRetries docker push "$IMAGE:$GITHUB_SHA-$arch"
 done
 # New packages can be private until the owner changes visibility.
 docker logout ghcr.io
 for arch in amd64 arm64; do
-  docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA-$arch"
+  if ! docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA-$arch"; then
+    echo "::error::Anonymous access failed for $arch. Check package visibility in GHCR before retrying." >&2
+    exit 1
+  fi
 done
 
 # Create only. A concurrent tag creation fails instead of moving a release.
 gh api --method POST "$repo/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
 test "$(gh api "$repo/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
 loginToContainerRegistry
-docker buildx imagetools create -t "$IMAGE:$VERSION" "$IMAGE:$GITHUB_SHA-amd64" "$IMAGE:$GITHUB_SHA-arm64"
+pushWithBlobRetries docker buildx imagetools create -t "$IMAGE:$VERSION" "$IMAGE:$GITHUB_SHA-amd64" "$IMAGE:$GITHUB_SHA-arm64"
 docker logout ghcr.io
 docker buildx imagetools inspect "$IMAGE:$VERSION" > images.txt
 docker buildx imagetools inspect "$IMAGE:$VERSION" --raw | jq -e '
@@ -55,4 +83,4 @@ done
 cmp assets/SHA256SUMS downloads/SHA256SUMS
 (cd downloads && sha256sum -c SHA256SUMS)
 loginToContainerRegistry
-docker buildx imagetools create -t "$IMAGE:beta" "$IMAGE:$VERSION"
+pushWithBlobRetries docker buildx imagetools create -t "$IMAGE:beta" "$IMAGE:$VERSION"

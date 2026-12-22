@@ -78,6 +78,7 @@ Treat the Base64 file as a copy of the keystore. Use a private local editor to c
 After a workflow fix, start a new **Release** run on `main` once the updated commit passes CI. Rerunning the previous attempt uses its original commit.
 
 - **Build or scan failed** — Inspect the failed job and the `grype-amd64` and `grype-arm64` reports. Both architecture jobs finish independently. Fix the issue on `main` and start Release again after CI passes.
+- **Registry reports `unknown blob`** — The workflow retries the affected upload after 5, 10 and 20 seconds. If an architecture upload still fails before the Git tag and versioned image exist, choose **Re-run failed jobs** to reuse the signed APK and image archives. If a tag or version exists, inspect the partial release before taking further action.
 - **Package is private** — When first publishing, GitHub may create a private package. Make the reviewed server package public, then rerun the failed job if no release tag or versioned image was created.
 - **Tag or version already exists** — Stop and inspect the tag, registry and GitHub release. The workflow rejects existing versions. Use a new version and Android versionCode for a replacement. Restore an earlier deployment using the [rollback guide](deployment.md).
 - **Download check failed** — The prerelease may already be visible. Check anonymous access to the package and release assets and compare `SHA256SUMS`. Investigate before promoting the version. A failed download check leaves the previous `beta` alias in place.
