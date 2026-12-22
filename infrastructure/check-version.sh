@@ -7,13 +7,18 @@ grep -Fq "versionName = \"$version\"" apps/android/app/build.gradle.kts
 grep -Fq "title: \"Nuvora Server\", version: \"$version\"" server/app.ts
 grep -Fxq "# Nuvora $version" docs/beta.md
 grep -Fxq "# NUVORA_IMAGE=ghcr.io/nuvoraclient/nuvora-server:$version" .env.example
-if [[ "${1:-}" == publish ]]; then
+if [[ $# -gt 0 ]]; then
+  test "$1" = release
+  test "$GITHUB_EVENT_NAME" = workflow_dispatch
   test "$GITHUB_REPOSITORY" = NuvoraClient/nuvora
-  test "$GITHUB_REF" = "refs/tags/v$version"
+  test "$GITHUB_REF" = refs/heads/main
   test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
-  test "$(git cat-file -t "$GITHUB_REF")" = tag
-  test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$GITHUB_SHA"
-  test "$(git for-each-ref --format='%(contents:subject)' "$GITHUB_REF")" = "SHIELD-Commit: $GITHUB_SHA"
-  test "$GITHUB_REF_PROTECTED" = true
+  # Only exit status 2 means the exact tag is absent. Fail closed on network errors.
+  if git ls-remote --exit-code --refs origin "refs/tags/v$version" >/dev/null; then
+    echo "Tag v$version already exists. Choose a new version." >&2
+    exit 1
+  else
+    test "$?" -eq 2
+  fi
 fi
 printf '%s\n' "$version"

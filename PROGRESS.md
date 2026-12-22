@@ -1044,7 +1044,7 @@ AMD64 passed startup, generated playback, revocation, restart, backup restore, u
 
 ## 2026-12-22 · Beta 1 candidate report
 
-**Tested commit** `687bcf6a2752c2338bf8b0e9829567691e7a91e3` for `v0.2.0-beta.1`. The report is a later documentation change. Keep the tag on the tested commit.
+**Tested commit** `687bcf6a2752c2338bf8b0e9829567691e7a91e3` for `v0.2.0-beta.1`. These measurements predate the change to manual releases from main.
 
 **One-time soak exception.** The maintainer approved carrying forward the [earlier SHIELD run](#2026-12-22--shield-beta-verification) for this candidate only. It alternated 223 HLS and MP4 sessions over 7,214,760 ms. All 669 ten-second intervals exceeded 120 rendered frames. The 44 PSS samples ranged from 141,869 to 175,541 KiB, median 159,796 KiB. That run preceded the menu focus and MPEG-TS bitrate fixes. The original soak SHA was not recorded. On the candidate, the playback menus restored focus and the fixtures reported about 1.85 Mbps for MPEG-TS and 1.83 Mbps for HLS. No second soak ran. Uninterrupted long streams remain unverified.
 
@@ -1062,9 +1062,19 @@ The full regression did not pass in a single invocation. The first run passed tw
 
 A clean packaged Compose deployment with PostgreSQL 18 and the local amd64 image served video to a second container on an isolated network. FFmpeg decoded the received video on the host. Revocation blocked playback and the settings survived a server restart. The generated playlist benchmark processed 2.6 million entries in 5.288 s with 251,276 KiB peak RSS.
 
+Reviewed all six hosted artifacts from the earlier rehearsal. The unsigned APK and deployment files matched the local build byte for byte. Verified both image architectures, commit labels, configuration and layer digests, notices and SPDX inventories. Both Grype reports listed one Medium match for `ada-libs`. The images identify it as the [Ada URL parser](https://github.com/ada-url/ada). [CVE-2024-9410](https://www.cve.org/CVERecord?id=2024-9410) describes Ada.cx’s Sentry configuration. This looks like a product mismatch. No match was suppressed.
+
+The SHIELD played generated audio and video from an isolated candidate deployment over the physical LAN. It rendered 624 frames with zero drops and the viewer confirmed that the picture and sound were clear and synchronized. Verified the original server was healthy after restoring it. Reviewed synthetic Home, Search and guide captures on the SHIELD. Light, dark and OLED themes, larger text, disabled motion, keyboard search and held D-pad paging passed. The first navigation check expected Home too soon. The retry allowed Back to dismiss the keyboard and return to the sidebar first.
+
+## 2026-12-22 · Single manual release
+
+Combined the unsigned build and Release workflows. A manual run on `main` reuses the successful push verification for its exact commit. Signing follows Android packaging and both native image checks. The sole approval belongs to `beta-publication`. After approval, the workflow creates the version tag, publishes the images and prerelease, and checks anonymous pulls and downloaded files before promoting `beta`. SHIELD testing now follows changes during development. No mandatory full regression or soak is attached to publication.
+
+Repository checks passed 119 tests with the optional SMB integration skipped. Both workflows passed actionlint and the shell scripts passed syntax checks. Local tests used a disposable Git remote and simulated GitHub, registry and download commands. They covered missing CI, incorrect environments, tag conflicts, failed public access and a corrupted download. No live signing or publication was exercised.
+
 ## Resume here
 
-Goal 14.5 remains in qualification. Use the [candidate report](#2026-12-22--beta-1-candidate-report) and [release checklist](docs/release.md). Review the hosted unsigned artifacts and both Grype reports with an authenticated maintainer account. Anonymous artifact downloads returned HTTP 401. Finish the manual picture, sound, navigation and LAN checks before requesting release. No tag, signing or publication was performed. Verify the signed APK on SHIELD and compare its certificate with the owner's backup before approving publication. Check anonymous downloads and both public image architectures afterward. Physical touch devices and operator-managed remote access remain unverified. Keep the provider checklist below open.
+Goal 14.5 awaits a hosted run of the [combined Release workflow](docs/release.md#publish-a-beta). Apply the [one-time environment and tag rule changes](docs/release.md#maintainer-setup), merge to main and use Actions → Release after Verify Nuvora succeeds. Review the signed APK and scan reports before approving publication. The owner retains control of signing credentials and GitHub settings. No tag or release has been created. Physical touch devices and operator-managed remote access remain unverified. Keep the provider checklist below open.
 
 Goal 13.5 passed focused checks on SHIELD, Dashboard and disposable servers. Only one physical Android device was available. For broader hardware coverage, follow the [second-device checks](docs/family.md#rehearse-family-setup) on a phone or tablet with the same test profile and a second login. Repeat provider-specific checks with authorized services, including a real NAS, Emby, Plex, cloud downloads, Stalker, multi-version Direct playback and the split-host addon HLS case. See the [hardware and provider checklist](ROADMAP.md#family-verification-before-goal-14) before [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness).
 

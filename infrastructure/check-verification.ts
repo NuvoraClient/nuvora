@@ -23,7 +23,7 @@ export async function requireVerification(
     const run = (await response.json()).workflow_runs?.[0];
     if (!run)
       throw Error(
-        `No Verify Nuvora push run for ${branch} at ${sha}. Push the branch before preparing a beta.`,
+        `No Verify Nuvora push run for ${branch} at ${sha}. Push the branch before requesting a release.`,
       );
     if (
       run.path !== ".github/workflows/check.yml" ||
@@ -47,6 +47,39 @@ export async function requireVerification(
   }
 }
 
+export async function checkEnvironments(
+  repository: string,
+  request: (url: URL) => Promise<Response>,
+) {
+  for (const name of ["beta-signing", "beta-publication"]) {
+    const endpoint = new URL(`https://api.github.com/repos/${repository}/environments/${name}`);
+    const response = await request(endpoint);
+    if (!response.ok) throw Error(`Cannot check ${name} (GitHub HTTP ${response.status}).`);
+    const environment = await response.json();
+    const reviewers = environment.protection_rules?.find(
+      (rule: { type: string }) => rule.type === "required_reviewers",
+    );
+    if (name === "beta-signing" && reviewers)
+      throw Error(
+        "Remove required reviewers from beta-signing. Keep approval on beta-publication.",
+      );
+    if (name === "beta-publication" && !reviewers?.reviewers?.length)
+      throw Error("Configure a required reviewer on beta-publication before releasing.");
+    const policies = await request(new URL(endpoint.href + "/deployment-branch-policies"));
+    if (!policies.ok)
+      throw Error(`Cannot check deployment branches for ${name} (GitHub HTTP ${policies.status}).`);
+    const { total_count, branch_policies } = await policies.json();
+    const policy = branch_policies?.[0];
+    if (
+      !environment.deployment_branch_policy?.custom_branch_policies ||
+      total_count !== 1 ||
+      policy?.name !== "main" ||
+      policy?.type !== "branch"
+    )
+      throw Error(`Restrict ${name} to the main branch alone. See docs/release.md.`);
+  }
+}
+
 if (import.meta.main) {
   const {
     GITHUB_REPOSITORY: repository,
@@ -55,14 +88,21 @@ if (import.meta.main) {
     GITHUB_TOKEN: token,
     GITHUB_REF_TYPE,
   } = process.env;
-  if (!repository || !branch || !sha || !token || GITHUB_REF_TYPE !== "branch")
-    throw Error("Run Prepare public beta on a verified branch.");
-  const link = await requireVerification({ repository, branch, sha }, (url) =>
+  if (
+    repository !== "NuvoraClient/nuvora" ||
+    branch !== "main" ||
+    !sha ||
+    !token ||
+    GITHUB_REF_TYPE !== "branch"
+  )
+    throw Error("Run Release on the main branch of NuvoraClient/nuvora.");
+  const request = (url: URL) =>
     fetch(url, {
       headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}` },
       redirect: "error",
       signal: AbortSignal.timeout(15000),
-    }),
-  );
+    });
+  await checkEnvironments(repository, request);
+  const link = await requireVerification({ repository, branch, sha }, request);
   console.log(`Using successful verification of ${sha}: ${link}`);
 }

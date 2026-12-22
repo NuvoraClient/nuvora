@@ -50,7 +50,7 @@ On connected Android devices, **Settings → Metadata → Server metadata** cont
 
 ## Release builds
 
-After pushing a branch, maintainers can [rehearse a beta build](docs/release.md#rehearse-without-publishing) without signing credentials. The manual build reuses the successful verification for that exact branch and commit. Follow the [manual setup guide](docs/release.md#maintainer-setup) before pushing any beta tag. Both server architectures have separate Grype reports in the workflow artifacts. A protected release tag requests separate signing and publication approvals.
+Merge to `main`, then open **Actions → Release → Run workflow**. Release reuses the successful CI result for the selected commit, builds and scans both server images and signs the Android APK. Approve **beta-publication** once to publish. The workflow creates the version tag and checks the public downloads. See the [one-time setup](docs/release.md#maintainer-setup) and [release guide](docs/release.md#publish-a-beta).
 
 ## Local development
 

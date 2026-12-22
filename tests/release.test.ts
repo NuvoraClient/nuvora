@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
 const version = JSON.parse(readFileSync("package.json", "utf8")).version;
 
-test("beta rehearsal checks versions without a tag and publication requires a tested, protected commit", (t) => {
+test("only manual releases from the verified main checkout may reserve an unused version", (t) => {
   const script = "infrastructure/check-version.sh";
   assert.equal(execFileSync("bash", [script], { encoding: "utf8" }).trim(), version);
   const dir = mkdtempSync(join(tmpdir(), "nuvora-tag-"));
@@ -22,34 +22,35 @@ test("beta rehearsal checks versions without a tag and publication requires a te
   git("init", "-q", "-b", "main");
   git("commit", "-qm", "fixture", "--allow-empty");
   const sha = git("rev-parse", "HEAD");
+  git("remote", "add", "origin", dir);
   const tag = `v${version}`;
   const candidate = {
     GITHUB_REPOSITORY: "NuvoraClient/nuvora",
-    GITHUB_REF: `refs/tags/v${version}`,
+    GITHUB_REF: "refs/heads/main",
     GITHUB_SHA: sha,
-    GITHUB_REF_PROTECTED: "true",
+    GITHUB_EVENT_NAME: "workflow_dispatch",
   };
   function passes(changes: Partial<typeof candidate>) {
     return (
-      spawnSync("bash", [script, "publish"], {
+      spawnSync("bash", [script, "release"], {
         env: { ...env, GIT_DIR: join(dir, ".git"), ...candidate, ...changes },
       }).status === 0
     );
   }
-  git("tag", tag);
-  assert.equal(passes({}), false);
-  git("tag", "-fa", tag, "-m", `SHIELD-Commit: ${sha.slice(0, 8)}`);
-  assert.equal(passes({}), false);
-  git("tag", "-fa", tag, "-m", `SHIELD-Commit: ${sha}`);
   assert.ok(passes({}));
   for (const change of [
-    { GITHUB_REF: "refs/heads/main" },
+    { GITHUB_REF: "refs/heads/feature" },
     { GITHUB_REPOSITORY: "other/nuvora" },
-    { GITHUB_REF: "refs/tags/v0.0.0-beta.0" },
-    { GITHUB_REF_PROTECTED: "false" },
+    { GITHUB_REF: `refs/tags/${tag}` },
+    { GITHUB_EVENT_NAME: "push" },
+    { GITHUB_EVENT_NAME: "pull_request" },
     { GITHUB_SHA: "0".repeat(40) },
   ])
     assert.equal(passes(change), false, JSON.stringify(change));
+  git("tag", tag);
+  assert.equal(passes({}), false);
+  git("remote", "remove", "origin");
+  assert.equal(passes({}), false);
 });
 
 test("packaged Compose pins the release image and contains only the example configuration", (t) => {
@@ -94,4 +95,115 @@ esac
   assert.equal(verify(), 0);
   assert.notEqual(verify("wrong"), 0);
   assert.notEqual(verify("revision", "amd64"), 0);
+});
+
+test("publication creates the exact tag once and promotes only verified public downloads", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nuvora-publish-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "infrastructure"));
+  mkdirSync(join(dir, "docs"));
+  mkdirSync(join(dir, "assets"));
+  for (const file of [
+    "docs/third-party.md",
+    "docs/beta.md",
+    "assets/compose.yaml",
+    "assets/env.example",
+    "certificate.txt",
+    "LICENSE",
+    "server-amd64.spdx.json",
+    "notices-amd64.txt",
+    `Nuvora-${version}.apk`,
+  ])
+    writeFileSync(join(dir, file), file);
+  const fake = (name: string, src: string) =>
+    writeFileSync(
+      join(dir, name),
+      `#!/bin/bash
+set -eu
+echo "${name} $*" >> calls
+${src}
+`,
+      { mode: 0o700 },
+    );
+  fake("infrastructure/check-version.sh", `echo "${version}"`);
+  fake(
+    "gh",
+    `case "$*" in
+    *visibility) echo public ;;
+    *POST*) test "$SCENARIO" != duplicate ;;
+    *object.sha*) if [ "$SCENARIO" = mismatch ]; then echo wrong; else echo "$GITHUB_SHA"; fi ;;
+    "release create "*) ;;
+    *) exit 1 ;;
+  esac`,
+  );
+  fake(
+    "docker",
+    `case "$*" in
+    login*) cat >/dev/null ;;
+    "buildx imagetools inspect $IMAGE:$VERSION")
+      if [ ! -f created ]; then
+        if [ "$SCENARIO" = existing ]; then exit 0; fi
+        if [ "$SCENARIO" = denied ]; then echo "access denied"; exit 1; fi
+        echo "manifest unknown"; exit 1
+      fi
+      echo ok ;;
+    "buildx imagetools create "*) touch created ;;
+    "pull --platform linux/arm64 "*) test "$SCENARIO" != private ;;
+    *--raw) echo manifests ;;
+    *) ;;
+  esac`,
+  );
+  fake("jq", "grep -q manifests");
+  fake(
+    "curl",
+    `[[ "$*" == *"https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/"* ]]
+  dest="\${!#}"
+  cp "assets/\${dest##*/}" "$dest"
+  if [[ "$SCENARIO" = corrupt && "$dest" == *.apk ]]; then echo corrupt >> "$dest"; fi`,
+  );
+  const sha = "a".repeat(40);
+  const run = (scenario: string) => {
+    writeFileSync(join(dir, "calls"), "");
+    for (const name of ["created", "downloads", "assets/SHA256SUMS"])
+      rmSync(join(dir, name), { recursive: true, force: true });
+    const result = spawnSync("bash", [resolve("infrastructure/publish.sh")], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        VERSION: version,
+        GH_TOKEN: "test",
+        GITHUB_REPOSITORY: "NuvoraClient/nuvora",
+        GITHUB_SHA: sha,
+        GITHUB_ACTOR: "test",
+        IMAGE: "ghcr.io/nuvoraclient/nuvora-server",
+        SCENARIO: scenario,
+      },
+    });
+    const calls = readFileSync(join(dir, "calls"), "utf8");
+    assert.equal(result.status === 0, scenario === "success", scenario + result.stderr);
+    return calls;
+  };
+  for (const scenario of ["existing", "denied", "duplicate", "mismatch"]) {
+    const calls = run(scenario);
+    assert.doesNotMatch(calls, /gh release create|imagetools create/);
+    if (["existing", "denied"].includes(scenario)) assert.doesNotMatch(calls, /docker push|POST/);
+  }
+  assert.doesNotMatch(run("corrupt"), /:beta /);
+  assert.doesNotMatch(run("private"), /gh release create|:beta /);
+  const calls = run("success");
+  for (const arch of ["amd64", "arm64"])
+    assert.ok(
+      calls.includes(
+        `docker pull --platform linux/${arch} ghcr.io/nuvoraclient/nuvora-server:${version}`,
+      ),
+    );
+  assert.ok(
+    calls.includes(
+      `POST repos/NuvoraClient/nuvora/git/refs -f ref=refs/tags/v${version} -f sha=${sha}`,
+    ),
+  );
+  assert.ok(calls.includes(`gh release create v${version} --verify-tag --prerelease`));
+  assert.ok(calls.includes(`/download/v${version}/Nuvora-${version}.apk`));
+  assert.ok(calls.indexOf(":beta ") > calls.lastIndexOf("curl "));
 });

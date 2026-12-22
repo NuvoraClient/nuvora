@@ -1,29 +1,39 @@
-# Goal 14 release checklist
+# Release Nuvora
 
-The first target is `v0.2.0-beta.1`. [Install instructions](beta.md) describe the published package. Check [Progress](../PROGRESS.md#resume-here) for the actual qualification state. A green local run does not publish anything.
+The first target is `v0.2.0-beta.1`. See [current progress](../PROGRESS.md#resume-here) and the [installation guide](beta.md).
 
-## Before creating a tag
+## Publish a beta
 
-1. Review the source and Git history for private material. Confirm the MIT grant, dependency notices and APK branding. Review the [security boundaries](../SECURITY.md), setup, PINs, account recovery, device revocation, provider exposure and backup key handling. Keep logs, credentials and signing files outside Git. Resolve high severity dependency or image findings before publishing.
-2. Keep package.json, package-lock.json, OpenAPI version, Android client version, release notes and packaged image examples in step. Increment Android versionCode for each replacement. Keep the release ID and signing key stable.
-3. Run `npm ci`, `npm run check`, `npm audit`, `npm run e2e`, `npm run test:android` and the Android Gradle debug tests, release assembly and both lint tasks. Run the server suite against disposable PostgreSQL 18. Check [performance](performance.md) and [SHIELD](platforms.md#android-tv-hardware-test). Record the candidate commit, device, OS, suite results, number of cycles, PSS range, failures and remaining limitations without private data.
-4. Require the physical SHIELD checks before publication. Test the temporary APK with `npm run test:tv -- all`, `family`, `upgrade` and `soak` on an authorized TV. Inspect Home, search, guide scrolling, menu responsiveness and audio sync. Check TV focus, large text, light, dark and OLED themes, reduced motion and keyboard navigation. Capture release screenshots with fixture accounts only. Label phone and tablet results as simulated until hardware is verified.
-5. On each supported server CPU, check clean startup, generated playback through the proxy, release of access, restart and restore. Run `bash infrastructure/check-image.sh IMAGE` with FFmpeg, OpenSSL and Docker. Set `CONTAINER_ENGINE=podman` for Podman. Set `PREVIOUS_IMAGE` to an existing trusted image for the populated upgrade and rollback rehearsal. The script creates a separate network and empty PostgreSQL instance and removes them on exit. Never use an operator database.
-6. Rehearse a new installation with the packaged Compose file, playback through the LAN origin and any independently managed network path you claim to support. Review [known limitations](beta.md#limitations-and-recovery) including hardware and service coverage. Two-factor authentication, parental controls and other playback clients have separate milestones.
+Complete the [one-time setup](#maintainer-setup) before the first run. Each release takes one manual start and one publication approval.
 
-**Beta 1 exception.** For `v0.2.0-beta.1` at `687bcf6` only, the maintainer accepted the earlier two-hour SHIELD run together with the candidate regression, family and upgrade results. See the [candidate report](../PROGRESS.md#2026-12-22--beta-1-candidate-report) for the fixes since the soak, retries and remaining checks. Any other candidate requires its own soak.
+1. Merge the reviewed changes into `main`. **Verify Nuvora** runs on pushes and pull requests. The release uses the push result for the exact commit selected when you start the workflow.
+2. Open **Actions → [Release](https://github.com/NuvoraClient/nuvora/actions/workflows/release.yml) → Run workflow** and select `main`. The workflow reads the version from the repository. It waits up to 30 minutes for pending CI and rejects missing, failed or mismatched runs. Fix failed CI or rerun it before trying again.
+3. Review the version, commit, image scans and signed `beta-apk` in the run. Approve **beta-publication** once to create the tag, publish the GitHub prerelease and publish both server architectures. Reject the deployment to stop here. Signing has already happened and the signed APK is available to people who can download workflow artifacts.
+4. Check the final job result. It pulls the versioned images anonymously, downloads the public release files, verifies their checksums and then updates the `beta` alias. Follow the [recovery notes](#recovery) if it fails.
+
+The workflow builds the release APK and runs release lint. Both native Linux builds test startup, proxy playback, revocation, restart and restore. Grype blocks High and Critical findings. The run retains separate scan reports, SPDX inventories, notices and image archives. The signing job receives only the unsigned APK and has no repository checkout. Publication rechecks the certificate, APK, deployment package, image architectures and commit before publishing.
+
+## During development
+
+- Review changes for credentials and private data. Check the MIT license, dependency notices, [security boundaries](../SECURITY.md), setup and backup handling. Keep logs, credentials and signing files outside Git.
+- Keep package.json, package-lock.json, OpenAPI, Android versionName, release notes and packaged image examples in step. Increment versionCode for each replacement. Keep the application ID and signing identity stable.
+- Run the applicable checks before merging. See [development](../README.md#local-development), [performance](performance.md) and [SHIELD suites](platforms.md#android-tv-hardware-test). Exercise TV focus and navigation for interface changes, upgrade for persistence changes, family for access changes, and extended playback for stability risks. Record device, software version, results and limitations. Use generated fixtures for screenshots. Hardware regression and the two-hour soak are development tools. Dispatching a release does not require repeating them.
+- For deployment changes, check a clean Compose install and playback over the intended LAN origin. Use `bash infrastructure/check-image.sh IMAGE` with FFmpeg, OpenSSL and Docker or set `CONTAINER_ENGINE=podman`. Set `PREVIOUS_IMAGE` to a trusted image for a populated upgrade and rollback rehearsal. Use disposable storage. Check [limitations](beta.md#limitations-and-recovery) for hardware and service coverage.
 
 ## Maintainer setup
 
-Use Git for source and tags. Use the GitHub website for approvals and manual secret entry. No GitHub CLI login is needed on your computer. The hosted runner uses its own workflow token to publish releases and packages.
+Use the GitHub website for the following settings. The hosted runner uses its own workflow token. No personal access token or local GitHub CLI login is required.
 
-### 1. Protect release tags and approvals
+### 1. Configure main and the approval
 
-Do this before adding credentials to [NuvoraClient/nuvora](https://github.com/NuvoraClient/nuvora).
+If you used the previous tag-based setup, keep both environments and their existing credentials. No key rotation is needed.
 
-1. In **Settings → Rules → Rulesets**, create two active [tag rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository) targeting `v*-beta.*`. Restrict creation in the first ruleset and give the repository administrator role bypass permission for that rule only. Restrict updates and deletions in the second ruleset, with no bypass. Check that the release tag pattern is protected before pushing it.
-2. Open [Settings → Environments](https://github.com/NuvoraClient/nuvora/settings/environments). Create `beta-signing` and `beta-publication`. In each, enable **Required reviewers** and add `NuvoraClient`. Leave **Prevent self-review** unchecked so the sole maintainer can approve each step. Disable **Allow administrators to bypass configured protection rules**. Save the rules.
-3. For each environment choose **Selected branches and tags**. Add a **Tag** rule for `v*-beta.*` only. Remove any branch patterns. Review [GitHub's environment protections](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) before entering any credentials. Stop if the repository cannot enforce these controls.
+1. Protect `main` against untrusted changes. Require the **Verify Nuvora** jobs on pull requests and review workflow changes carefully. Code merged to `main` can request access to the signing environment.
+2. In [Settings → Environments](https://github.com/NuvoraClient/nuvora/settings/environments), configure `beta-signing` and `beta-publication`. In **both**, choose **Selected branches and tags**, add a **Branch** rule for exactly `main` and remove every other pattern, including the old tag rule. Keep administrator bypass disabled.
+3. Once the branch restrictions are saved, turn off **Required reviewers** for `beta-signing`. Keep **Required reviewers** on `beta-publication` and add `NuvoraClient`. Leave **Prevent self-review** unchecked for the sole maintainer. The workflow checks both environments before building.
+4. Under **Settings → Rules → Rulesets**, keep the `v*-beta.*` protections against tag updates and deletions. The release job must be able to create a new tag with its workflow token. If the old **Restrict creations** rule permits only administrators, allow the release workflow to create these tags or disable that creation rule for this pattern. A tag push no longer starts Release. Never move a published tag.
+
+See GitHub's [environment settings](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) and [ruleset controls](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets). If the signing credentials and fingerprint are already configured, continue to [Publish a beta](#publish-a-beta).
 
 ### 2. Generate the Android key yourself
 
@@ -63,37 +73,9 @@ Use **Add environment variable** in **both** environments to set `ANDROID_CERT_S
 
 Treat the Base64 file as a copy of the keystore. Use a private local editor to copy the value. Clear clipboard history and discard the temporary Base64 copy after entry. Keep the original keystore and backup.
 
-## Rehearse without publishing
+## Recovery
 
-**Verify Nuvora** runs the Android, server, Dashboard and PostgreSQL checks on branch pushes and pull requests. Push the candidate branch so GitHub records verification of the commit you want to build.
-
-Once the reviewed workflow is on the default branch, open **Actions → Prepare public beta → Run workflow** and choose the candidate branch. [Manual runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) never enter either protected environment. They need no signing credentials or release tag.
-
-**Prepare public beta** checks the latest Verify Nuvora push run for the selected branch and exact commit. If verification is in progress, it waits up to 30 minutes. A missing run, unsuccessful result or API failure stops the build. A green pull request check alone does not qualify. If verification was canceled, rerun Verify Nuvora on the same commit, then retry the rehearsal. If you push a fix, start a new rehearsal for the new commit.
-
-After verification succeeds, the workflow checks version consistency and the packaged Compose file, builds the unsigned Android APK and tests native Linux amd64 and arm64 server images. Each image gets playback, revocation, restart, restore, vulnerability scanning and SPDX inventory checks. Inspect the `unsigned`, `deployment`, `image-amd64` and `image-arm64` artifacts. The unsigned APK is for inspection only.
-
-Both architecture jobs run to completion independently. In **Scan server image**, Grype prints the affected packages, versions and available fixes. The run also saves `grype-amd64` and `grype-arm64` reports when the scanner produces output, including on a failed severity check. A High or Critical finding on either architecture blocks release. Resolve the finding and run a new rehearsal on the updated commit. For local comparison, scan the final image with `grype IMAGE --fail-on high -o table` and check the scanner version and database date against CI.
-
-## Request a release
-
-Only after completing the [candidate checklist](#before-creating-a-tag), review the workflow at the exact tested commit and record the hardware evidence. The tag message is a maintainer attestation. The workflow compares the SHA and cannot independently observe the TV tests.
-
-On the clean, tested checkout, substitute the full SHA from the SHIELD report. If the report was committed afterward, check out the tested commit before running these commands. **Pushing this tag requests a real release.** Never use it to rehearse.
-
-```bash
-(
-  set -euo pipefail
-  tested='PASTE_FULL_TESTED_SHA_HERE'
-  test -z "$(git status --porcelain)"
-  test "$(git rev-parse HEAD)" = "$tested"
-  tag="v$(bash infrastructure/check-version.sh)"
-  git tag -a "$tag" "$tested" -m "SHIELD-Commit: $tested"
-  git push origin "refs/tags/$tag"
-)
-```
-
-1. **Release** rejects an unprotected, lightweight, wrong-version or mismatched tag. It runs Verify Nuvora once on the tagged commit, then calls the same unsigned build jobs used for rehearsal. Once CI and both native images pass, review the run and approve **beta-signing**. The signing job receives only the unsigned APK and has no repository checkout.
-2. Download `beta-apk`, verify the certificate and version against your backup and check the signed build on an authorized SHIELD. Review both native image reports. Approve **beta-publication** only when ready to publish. The job verifies the signed APK, packaged deployment files and image revisions before writing to GitHub.
-3. Publication pushes commit-specific images to `ghcr.io/nuvoraclient/nuvora-server`, checks anonymous visibility of both architectures, creates the version manifest, uploads a GitHub prerelease and advances the `beta` alias. For a new private package, review visibility and enable public access before retrying the failed job. If the version already exists, stop and inspect the registry and release assets. Never overwrite a version or move a release tag.
-4. Verify clean downloads, SHA256SUMS, certificate.txt and both architectures in images.txt. Use a new version and increment the Android version code for changed artifacts.
+- **Build or scan failed** — Inspect the failed job and the `grype-amd64` and `grype-arm64` reports. Both architecture jobs finish independently. Fix the issue on `main` and start Release again after CI passes.
+- **Package is private** — When first publishing, GitHub may create a private package. Make the reviewed server package public, then rerun the failed job if no release tag or versioned image was created.
+- **Tag or version already exists** — Stop and inspect the tag, registry and GitHub release. The workflow rejects existing versions. Use a new version and Android versionCode for a replacement. Restore an earlier deployment using the [rollback guide](deployment.md).
+- **Download check failed** — The prerelease may already be visible. Check anonymous access to the package and release assets and compare `SHA256SUMS`. Investigate before promoting the version. A failed download check leaves the previous `beta` alias in place.

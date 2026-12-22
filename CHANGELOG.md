@@ -8,11 +8,11 @@
 
 - Switched the server runtime to Alpine with Node.js 24 and OpenJDK 17. npm stays in the build stage. AMD64 and ARM64 scans now report independently and retain package details when findings block release.
 
-- Removed Apple simulator CI while Apple development is deferred. Manual beta builds reuse successful verification for the same branch and commit. Protected beta tags start a separate Release workflow with fresh verification.
+- Removed Apple simulator CI while Apple development is deferred.
 
 - Fixed Android verification and beta builds requesting the obsolete SDK package `tools`.
 
-- Manual beta builds now stop before signing. Publishing requires a protected annotated tag that matches the SHIELD-tested commit. Added checks for version consistency, Compose packaging, the APK certificate and both server image architectures.
+- Combined preparation and publication into one manual Release workflow on `main`. It reuses CI, checks the APK and both native images, signs automatically and waits for one approval before creating the tag and publishing. Added public download checks. Existing maintainers need to [update GitHub environments and tag rules](docs/release.md#maintainer-setup) once.
 
 - Removed the web library. Administrators open Connections at setup and Users on later sign-ins. Members keep profile tools, device pairing and authorized M3U uploads. Empty Connections now reads “No connections yet.”
 - Added Android TV and Dashboard screenshots and a feature overview to the README.

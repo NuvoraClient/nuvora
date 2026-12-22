@@ -172,4 +172,4 @@ See [Android synchronization](../README.md#synchronization-on-android), [backup 
 
 **Verify** clean installation, upgrades with retained data, recovery and the applicable release checks in the specification. List outstanding release blockers and platforms still awaiting hardware validation.
 
-See the [Goal 14 release checklist](release.md), [beta installation guide](beta.md) and [current status](../PROGRESS.md#resume-here). Publication requires physical SHIELD checks and verified native amd64 and arm64 images.
+See the [Goal 14 release guide](release.md), [beta installation guide](beta.md) and [current status](../PROGRESS.md#resume-here). Exercise relevant changes on SHIELD during development. Release verifies native amd64 and arm64 images.

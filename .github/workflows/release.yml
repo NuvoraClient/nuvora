@@ -1,31 +1,130 @@
 name: Release
 on:
-  push:
-    tags: ["v*-beta.*"]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency: nuvora-release
 jobs:
-  validate:
+  preflight:
+    outputs:
+      version: ${{ steps.candidate.outputs.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Validate release source and version
+        id: candidate
+        run: |
+          version=$(bash infrastructure/check-version.sh release)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "## Nuvora $version · $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check environments and reuse Verify Nuvora
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node infrastructure/check-verification.ts
+      - name: Check release versions and deployment package
+        run: |
+          bash infrastructure/package-compose.sh deployment
+          cd deployment
+          export NUVORA_MEDIA_KEY=check NUVORA_DB_PASSWORD=check NUVORA_SETUP_CODE=check
+          docker compose config --quiet
+          NUVORA_HOST=192.0.2.10 docker compose config --quiet
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: deployment
+          path: deployment/
+          if-no-files-found: error
+  android:
+    needs: preflight
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - run: bash infrastructure/check-version.sh publish
-  verify:
-    needs: validate
-    uses: ./.github/workflows/check.yml
-  build:
-    needs: verify
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/beta.yml
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          # The pinned action defaults to the obsolete "tools" package.
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
+      - env:
+          version: ${{ needs.preflight.outputs.version }}
+        run: |
+          (cd apps/android && ./gradlew :app:assembleRelease :app:lintRelease)
+          bash infrastructure/check-apk.sh apps/android/app/build/outputs/apk/release/app-release-unsigned.apk "$version"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned
+          path: apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+  image:
+    needs: preflight
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          docker build --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" --label org.opencontainers.image.revision="$GITHUB_SHA" -t nuvora-server:$ARCH -f infrastructure/Dockerfile .
+          test "$(docker image inspect nuvora-server:$ARCH --format '{{.Architecture}}')" = "$ARCH"
+          bash infrastructure/check-image.sh nuvora-server:$ARCH
+          docker run --rm nuvora-server:$ARCH cat dist/web/THIRD_PARTY.txt > "notices-$ARCH.txt"
+      - name: Scan server image
+        id: scan
+        uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6
+        with:
+          image: nuvora-server:${{ matrix.arch }}
+          output-format: table
+          output-file: grype-${{ matrix.arch }}.txt
+          severity-cutoff: high
+          fail-build: true
+      - name: Retain scan report even when findings block the build
+        if: ${{ !cancelled() && (steps.scan.outcome == 'success' || steps.scan.outcome == 'failure') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: grype-${{ matrix.arch }}
+          path: grype-${{ matrix.arch }}.txt
+          if-no-files-found: error
+      - uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          image: nuvora-server:${{ matrix.arch }}
+          format: spdx-json
+          output-file: server-${{ matrix.arch }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - run: docker save nuvora-server:$ARCH -o "$ARCH.tar"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: image-${{ matrix.arch }}
+          path: |
+            *.tar
+            *.spdx.json
+            notices-*.txt
+          if-no-files-found: error
   sign:
-    if: github.event_name == 'push' && github.repository == 'NuvoraClient/nuvora' && github.ref_type == 'tag' && github.ref_protected
-    needs: build
+    needs: [preflight, android, image]
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'NuvoraClient/nuvora' && github.ref == 'refs/heads/main'
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
     runs-on: ubuntu-24.04
     environment: beta-signing
     steps:
@@ -46,7 +145,8 @@ jobs:
           file="$RUNNER_TEMP/release.jks"
           trap 'rm -f "$file"' EXIT
           printf %s "$STORE" | base64 -d > "$file"
-          apk="Nuvora-${GITHUB_REF_NAME#v}.apk"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          apk="Nuvora-$VERSION.apk"
           "$tools/apksigner" sign --ks "$file" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk" app-release-unsigned.apk
           "$tools/zipalign" -c 4 "$apk"
           "$tools/apksigner" verify --verbose --print-certs "$apk" > certificate.txt
@@ -60,14 +160,15 @@ jobs:
             certificate.txt
           if-no-files-found: error
   publish:
-    if: github.event_name == 'push' && needs.sign.result == 'success'
-    needs: sign
+    needs: [preflight, sign]
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'NuvoraClient/nuvora' && github.ref == 'refs/heads/main'
     environment: beta-publication
     permissions:
       contents: write
       packages: write
     runs-on: ubuntu-24.04
     env:
+      VERSION: ${{ needs.preflight.outputs.version }}
       IMAGE: ghcr.io/nuvoraclient/nuvora-server
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -88,7 +189,8 @@ jobs:
         env:
           EXPECTED: ${{ vars.ANDROID_CERT_SHA256 }}
         run: |
-          version=${GITHUB_REF_NAME#v}
+          version=$(bash infrastructure/check-version.sh release)
+          test "$version" = "$VERSION"
           apk="Nuvora-$version.apk"
           [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
           sdkmanager "build-tools;36.0.0"
@@ -103,34 +205,4 @@ jobs:
       - name: Publish reviewed artifacts
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          version=${GITHUB_REF_NAME#v}
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = public
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          if docker buildx imagetools inspect "$IMAGE:$version" >check.log 2>&1; then
-            echo "Version already exists"
-            exit 1
-          fi
-          # Reject transport and authorization failures as well as existing tags.
-          grep -Ei 'manifest unknown|manifest_unknown|: not found$' check.log
-          for arch in amd64 arm64; do
-            docker tag "nuvora-server:$arch" "$IMAGE:$GITHUB_SHA-$arch"
-            docker push "$IMAGE:$GITHUB_SHA-$arch"
-          done
-          # New packages can be private until the owner changes visibility.
-          # Verify anonymous access before publishing download instructions.
-          docker logout ghcr.io
-          for arch in amd64 arm64; do
-            docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA-$arch"
-          done
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker buildx imagetools create -t "$IMAGE:$version" "$IMAGE:$GITHUB_SHA-amd64" "$IMAGE:$GITHUB_SHA-arm64"
-          docker buildx imagetools inspect "$IMAGE:$version" > images.txt
-          docker buildx imagetools inspect "$IMAGE:$version" --raw | jq -e '
-            [.manifests[].platform | select(.os=="linux") | .architecture] | sort == ["amd64","arm64"]'
-          cp Nuvora-*.apk certificate.txt *.spdx.json notices-*.txt LICENSE images.txt docs/third-party.md docs/beta.md assets/
-          (cd assets && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "Nuvora $version" --notes-file docs/beta.md assets/*
-          docker buildx imagetools create -t "$IMAGE:beta" "$IMAGE:$version"
+        run: bash infrastructure/publish.sh
