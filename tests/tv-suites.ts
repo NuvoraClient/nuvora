@@ -1,4 +1,7 @@
 export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
+  restart        Library, guide, pairing and resume through cold starts
+  upgrade        Retain local favorites and resume across a test APK update (standalone)
+  soak           Two-hour live and movie playback loop with guide navigation (standalone)
   family         Offline restore, profile sync, cold-start PIN, grants, Direct and device revocation
   direct         Direct playlist recording, offline edits and playback expiry (connected)
   sync           Offline backup restore, connected edits and immediate account sync
@@ -27,9 +30,24 @@ export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
   guide          Portal, XMLTV, filters and reminders (standalone)
   xtream         Provider import, refresh and movie playback (standalone)
   all            Full regression including process restarts
+  remaining ID   Run from an independent phase of all in a fresh test application
   list           Show this help without contacting a TV`;
 
 export function tvPhases(args: string[], legacyMode?: string): string[] {
+  if (args[0] === "remaining" && args.length === 2) {
+    const phases = tvPhases(["all"]);
+    const start = phases.indexOf(args[1] ?? "");
+    const phase = phases[start];
+    if (
+      !phase ||
+      phase === "restore" ||
+      phase === "unavailable" ||
+      phase.endsWith("-restore") ||
+      /-(seek|tracks)$/.test(phase)
+    )
+      throw new Error(tvHelp);
+    return phases.slice(start);
+  }
   const [suite = legacyMode ? "all" : "list", mode = legacyMode ?? "all"] = args;
   if (args.length > 2 || !["all", "standalone", "connected"].includes(mode))
     throw new Error(tvHelp);
@@ -56,6 +74,15 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
     case "lifecycle":
       if (!connected) throw new Error(tvHelp);
       return [`connected-${suite}`];
+    case "restart":
+      return [
+        ...(local ? ["local", "local-restore"] : []),
+        ...(connected ? ["pair", "unavailable", "restore"] : []),
+      ];
+    case "upgrade":
+      if (!local) throw new Error(tvHelp);
+      return ["local-upgrade", "local-upgrade-restore"];
+    case "soak":
     case "live-focus":
     case "guide":
     case "xtream":

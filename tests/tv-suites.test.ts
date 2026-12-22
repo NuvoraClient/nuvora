@@ -25,6 +25,10 @@ test("focused TV checks skip unrelated setup, playback and restart phases", () =
     "connected-recording",
     "connected-recording-restore",
   ]);
+  assert.deepEqual(tvPhases(["restart", "standalone"]), ["local", "local-restore"]);
+  assert.deepEqual(tvPhases(["restart", "connected"]), ["pair", "unavailable", "restore"]);
+  assert.deepEqual(tvPhases(["soak"]), ["local-soak"]);
+  assert.deepEqual(tvPhases(["upgrade"]), ["local-upgrade", "local-upgrade-restore"]);
   assert.deepEqual(tvPhases(["live-focus"]), ["local-live-focus"]);
   assert.deepEqual(tvPhases(["sync"]), ["local-sync", "connected-sync"]);
   assert.deepEqual(tvPhases(["family", "standalone"]), ["local-sync"]);
@@ -145,4 +149,14 @@ test("explicit regression runs preserve playback checkpoint dependencies in each
   assert.deepEqual(tvPhases([], "standalone"), local);
   assert.deepEqual(tvPhases(["all", "connected"]), connected);
   assert.deepEqual(tvPhases(["all"]), [...local, ...connected]);
+  assert.deepEqual(tvPhases(["remaining", "connected-guide-refresh"]), connected);
+  for (const phase of [
+    "unknown",
+    "restore",
+    "unavailable",
+    "local-restore",
+    "connected-tracks",
+    "local-seek",
+  ])
+    assert.throws(() => tvPhases(["remaining", phase]), /Usage/);
 });

@@ -21,6 +21,9 @@ import { catalogFixture } from "./xtream-benchmark.ts";
 import { xtreamFixture } from "./xtream-fixture.ts";
 
 const phases = tvPhases(process.argv.slice(2), process.env.NUVORA_TV_SUITE);
+const upgrade = phases.includes("local-upgrade");
+const baseline = process.env.NUVORA_TV_BASELINE;
+if (upgrade) assert.ok(baseline, "Set NUVORA_TV_BASELINE to a trusted earlier source tree");
 const direct = phases.includes("connected-direct");
 let offline = false;
 let deniedRenewals = 0;
@@ -36,7 +39,13 @@ const run = promisify(execFile);
 const adb = async (...args: string[]) =>
   (
     await run("adb", ["-s", serial, ...args], {
-      timeout: args.includes("instrument") ? 180000 : 120000,
+      timeout: args.includes("local-soak")
+        ? 7500000
+        : args.includes("local-restore") || args.includes("pair")
+          ? 480000
+          : args.includes("instrument")
+            ? 180000
+            : 120000,
     })
   ).stdout.trim();
 assert.equal(await adb("get-state"), "device");
@@ -47,7 +56,7 @@ const web = join(dir, "media");
 const db = await connect();
 
 // Keep the instrumentation and fixture trust anchor out of all normal APKs.
-async function build(cert: string) {
+async function build(cert: string, dir: string, sourceTree = ".") {
   for (const file of [
     "gradlew",
     "gradle",
@@ -56,10 +65,10 @@ async function build(cert: string) {
     "app/build.gradle.kts",
     "app/src/main",
   ])
-    await cp(join("apps/android", file), join(dir, file), { recursive: true });
+    await cp(join(sourceTree, "apps/android", file), join(dir, file), { recursive: true });
   const main = join(dir, "app/src/main");
   for (const source of ["core/kotlin", "packages/metadata/kotlin"])
-    await cp(source, join(main, "java/dev/nuvora/player"), { recursive: true });
+    await cp(join(sourceTree, source), join(main, "java/dev/nuvora/player"), { recursive: true });
   const manifest = join(main, "AndroidManifest.xml");
   await writeFile(
     manifest,
@@ -139,10 +148,9 @@ async function test(port: number, issueCode: () => Promise<string>) {
       await adb("reverse", "--no-rebind", `tcp:${samba}`, `tcp:${samba}`);
       forwarded = true;
     }
-    assert.match(
-      await adb("install", "-t", join(dir, "app/build/outputs/apk/debug/app-debug.apk")),
-      /Success/,
-    );
+    const apk = "app/build/outputs/apk/debug/app-debug.apk";
+    const original = join(dir, upgrade ? "baseline" : ".", apk);
+    assert.match(await adb("install", "-t", original), /Success/);
     try {
       if (Number(await adb("shell", "getprop", "ro.build.version.sdk")) >= 33)
         await adb("shell", "pm", "grant", pkg, "android.permission.POST_NOTIFICATIONS");
@@ -150,6 +158,9 @@ async function test(port: number, issueCode: () => Promise<string>) {
       let saved: Checkpoint | undefined;
       for (const phase of phases) {
         console.log(`Running ${phase}`);
+        if (phase === "local-upgrade-restore") {
+          assert.match(await adb("install", "-r", "-t", join(dir, apk)), /Success/);
+        }
         artworkRequests.length = 0;
         replays = 0;
         radioRequests = 0;
@@ -281,7 +292,8 @@ async function test(port: number, issueCode: () => Promise<string>) {
 
 try {
   const { cert, key } = androidTLS(dir);
-  await build(cert);
+  if (upgrade) await build(cert, join(dir, "baseline"), baseline);
+  await build(cert, dir);
   await mkdir(web);
   execFileSync("ffmpeg", [
     "-loglevel",
@@ -305,7 +317,10 @@ try {
     "error",
     "-i",
     join(web, "movie.mp4"),
-    ...(phases.some((phase) => phase.endsWith("-advanced") || phase.endsWith("-guide-refresh"))
+    ...(phases.some(
+      (phase) =>
+        phase === "local" || phase.endsWith("-advanced") || phase.endsWith("-guide-refresh"),
+    )
       ? [
           "-f",
           "lavfi",
