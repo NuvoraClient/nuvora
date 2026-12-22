@@ -18,7 +18,15 @@ import { PasswordReset } from "./password-reset.tsx";
 import { SettingsTemplates } from "./settings-templates.tsx";
 import { Synchronization } from "./synchronization.tsx";
 
-export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Account) => void }) {
+export function Dashboard({
+  owner,
+  saved,
+  initialPage,
+}: {
+  owner: Account;
+  saved: (value: Account) => void;
+  initialPage: "Users" | "Connections";
+}) {
   const [version, setVersion] = useState(0);
   const [created, setCreated] = useState(0);
   const refreshAccounts = useCallback(() => setVersion((v) => v + 1), []);
@@ -68,7 +76,7 @@ export function Dashboard({ owner, saved }: { owner: Account; saved: (value: Acc
   }
 
   const [page, setPage] = useState<"Users" | "Profiles" | "Connections" | "Backups" | "Audit log">(
-    "Users",
+    initialPage,
   );
   const [tools, setTools] = useState(false);
   const [expanded, expand] = useState<number>();

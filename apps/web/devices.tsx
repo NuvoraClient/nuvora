@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { displayNamePattern } from "../../core/accounts.ts";
 import type { Account } from "../../core/media.ts";
 import { api, message } from "../../packages/api/client.ts";
+import { isLocalDashboard } from "./server-address.ts";
 
 interface Device {
   id: number;
@@ -97,9 +98,14 @@ function PairCode() {
   return (
     <>
       <p>
-        {["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)
-          ? "This address only works on this computer. For phone pairing, open Nuvora at an HTTPS address both devices can reach."
-          : "Scan with your other device’s camera or enter the code manually. Keep both private."}
+        {isLocalDashboard() ? (
+          "Localhost only works on this computer. On Android, enter the server’s LAN address and the code. To scan the QR code, first open this page at an address both devices can reach."
+        ) : (
+          <>
+            On Android, enter <bdi>{location.origin}</bdi> and the code. To sign in through a
+            browser, scan the QR code. Keep both codes private.
+          </>
+        )}
       </p>
       {ticket ? (
         <div className="pair-code">
@@ -342,7 +348,7 @@ export function Devices({ member, children }: { member?: Account; children?: Rea
         }}
       >
         <MonitorSmartphone />
-        {member && "Devices"}
+        {member ? "Devices" : <span className="device-label">Devices</span>}
       </button>
       <dialog ref={modal} onClose={() => setOpen(false)} aria-label={title}>
         <div className="bar">

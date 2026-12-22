@@ -158,6 +158,14 @@ nav > span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.device-label {
+  color: inherit;
+}
+@media (max-width: 1100px) {
+  .device-label {
+    display: none;
+  }
+}
 .access {
   position: relative;
   overflow: hidden;

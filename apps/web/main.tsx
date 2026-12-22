@@ -124,7 +124,7 @@ function App() {
     return () => window.removeEventListener("hashchange", scan);
   }, [status, userId]);
   const [error, setError] = useState("");
-  const [dashboard, setDashboard] = useState(false);
+  const [dashboard, setDashboard] = useState<false | "Users" | "Connections">(false);
   useEffect(() => {
     async function init() {
       try {
@@ -226,7 +226,9 @@ function App() {
                       await api("setup", "POST", fields);
                       setStatus({ ...status, setupRequired: false });
                     }
-                    setUser(await api<Account>("login", "POST", { username, password }));
+                    const account = await api<Account>("login", "POST", { username, password });
+                    setUser(account);
+                    if (setup && account.admin) setDashboard("Connections");
                   }}
                 />
                 {!setup && <PairLogin review={setPairing} />}
@@ -279,7 +281,7 @@ function App() {
             )}
           </Devices>
           {user.admin && (
-            <button type="button" onClick={() => setDashboard(!dashboard)}>
+            <button type="button" onClick={() => setDashboard(dashboard ? false : "Users")}>
               {dashboard ? <LibraryBig /> : <Users />}
               {dashboard ? "Library" : "Dashboard"}
             </button>
@@ -305,7 +307,7 @@ function App() {
       </header>
       <WebNotice />
       {user.admin && dashboard ? (
-        <Dashboard owner={user} saved={setUser} />
+        <Dashboard owner={user} saved={setUser} initialPage={dashboard} />
       ) : user.profileId ? (
         <Library key={user.profileId} user={user} />
       ) : (

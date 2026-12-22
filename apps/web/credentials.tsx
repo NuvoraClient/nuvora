@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { message } from "../../packages/api/client.ts";
+import { isLocalDashboard } from "./server-address.ts";
 export function Credentials({
   action,
   code = false,
@@ -41,13 +42,12 @@ export function Credentials({
         }
       }}
     >
-      {location.protocol === "http:" &&
-        !["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) && (
-          <p role="alert">
-            Unencrypted HTTP. Only sign in on a trusted network. Passwords and session tokens can be
-            intercepted.
-          </p>
-        )}
+      {location.protocol === "http:" && !isLocalDashboard() && (
+        <p role="alert">
+          Unencrypted HTTP. Only sign in on a trusted network. Passwords and session tokens can be
+          intercepted.
+        </p>
+      )}
       <label>
         Username
         <input
@@ -72,8 +72,19 @@ export function Credentials({
       </label>
       {code && (
         <label>
-          Setup code
-          <input name="code" type="password" required />
+          <span id="setup-label">Setup code</span>
+          <input
+            name="code"
+            type="password"
+            autoComplete="off"
+            maxLength={256}
+            aria-labelledby="setup-label"
+            aria-describedby="setup-help"
+            required
+          />
+          <small id="setup-help">
+            Use NUVORA_SETUP_CODE from your server’s .env file. You only need it for setup.
+          </small>
         </label>
       )}
       {children}

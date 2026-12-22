@@ -12,7 +12,14 @@ import { fakePlex } from "./managed-fixture.ts";
 
 const web = await mkdtemp(join(tmpdir(), "nuvora-web-"));
 const db = await connect();
-const app = await createApp(db, { key: token(), web, home: web, providerRequest: fakePlex });
+const setupCode = token();
+const app = await createApp(db, {
+  key: token(),
+  code: setupCode,
+  web,
+  home: web,
+  providerRequest: fakePlex,
+});
 const browser = await chromium.launch({
   channel: process.env.NUVORA_BROWSER || "chrome",
   headless: true,
@@ -88,9 +95,23 @@ try {
   }
   const admin = await open();
   await admin.getByText("Set up Nuvora").waitFor();
+  await admin.getByText(/NUVORA_SETUP_CODE/).waitFor();
   await capture(admin, "setup");
+  const setupField = admin.getByLabel("Setup code");
+  await setupField.fill("incorrect");
   await account(admin, "owner", "Create administrator");
-  await admin.getByText("Dashboard", { exact: true }).click();
+  await admin.getByText("Invalid setup code").waitFor();
+  assert.equal(await admin.getByLabel("Username").inputValue(), "owner");
+  assert.ok((await admin.getByLabel("Password").inputValue()) === password);
+  await setupField.fill(setupCode);
+  await admin.getByRole("button", { name: "Create administrator" }).click();
+  const firstSource = admin.getByRole("region", { name: "Connect your first source" });
+  await firstSource.getByText("owner", { exact: true }).waitFor();
+  await firstSource.getByText(/Localhost only works/).waitFor();
+  await capture(admin, "first-source");
+  await admin.setViewportSize({ width: 375, height: 800 });
+  await capture(admin, "first-source-mobile");
+  await admin.setViewportSize({ width: 1280, height: 800 });
   const log = admin.getByRole("region", { name: "Audit log" });
   const usersPage = admin.getByRole("button", { name: "Users", exact: true });
   const tools = admin.getByRole("button", { name: "More tools" });
@@ -865,6 +886,7 @@ try {
     .fill("https://tv.invalid/guide.xml");
   await services.getByRole("button", { name: "Save connection" }).click();
   await services.getByText("Connection saved").waitFor();
+  assert.equal(await firstSource.count(), 0);
   await services.getByText("Reveal stored credentials").click();
   await services.getByLabel("Confirm administrator password").fill(password);
   await services.getByRole("button", { name: "Reveal for 30 seconds" }).click();
