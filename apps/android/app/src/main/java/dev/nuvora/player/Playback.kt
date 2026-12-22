@@ -89,7 +89,24 @@ internal class Playback(
             formats.takeIf { broadcast && it.choices.isNotEmpty() }, { activeFormat }, ::changeFormat) { model.saveVideoSettings(state, it) }
     }
     fun showFormats() = options.value.showFormats()
-    fun showOptions() = options.value.show()
+    fun showOptions() = showMenu(options.value, R.string.player_options)
+
+    private fun showMenu(dialog: android.app.Dialog, label: Int) {
+        if (dialog.isShowing) return
+        // The VOD controller can time out while a menu owns the remote.
+        val controls = (view as? VideoView)?.takeIf { design.tv }
+        val anchor = controls?.findFocus()?.takeIf {
+            it.contentDescription == design.context.getString(label)
+        }
+        dialog.setOnDismissListener {
+            if (controls != null && anchor?.isAttachedToWindow == true &&
+                controls.player === engine && model.screen.value === state) {
+                controls.showController()
+                anchor.requestFocus()
+            }
+        }
+        dialog.show()
+    }
     fun summary()=info.summary(design.context, engine, matching?.measuredFps)
     val speed = PlaybackSpeed.forTitle(design, engine, state)?.apply {
         change = ::changeSpeed
@@ -127,7 +144,7 @@ internal class Playback(
     }
 
     private val tracks = lazy { TrackDialog(design, engine) }
-    fun showTracks() = tracks.value.show()
+    fun showTracks() = showMenu(tracks.value, R.string.track_menu)
     fun controlsInset(pixels:Int) { skip?.aboveControls(pixels) }
 
     private var pendingRestart = state.restart || state.title?.canResume == true && state.stream.position.watched

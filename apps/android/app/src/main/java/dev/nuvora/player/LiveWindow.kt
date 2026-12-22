@@ -94,10 +94,14 @@ internal class ContinuousBitrate : TransferListener {
         if (isNetwork) total.addAndGet(bytesTransferred.toLong())
     }
 
-    fun read(player: ExoPlayer) = sample(total.get(), player.currentPosition + player.totalBufferedDuration)
+    // Continuous sources have one progressive timeline. Read its buffered end
+    // directly so the playback clock cannot advance between two position reads.
+    fun read(player: ExoPlayer) = sample(total.get(), player.bufferedPosition)
 
     fun sample(bytes: Long, endMs: Long): Double? {
         val duration = endMs - lastEndMs
+        // Rounding at an audio/video boundary can move the endpoint back 1 ms.
+        if (duration == -1L && bytes >= lastBytes) return mbps
         if (duration < 0 || bytes < lastBytes) {
             mbps = null
         } else {

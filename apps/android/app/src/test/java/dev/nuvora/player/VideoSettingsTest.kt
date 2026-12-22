@@ -116,6 +116,7 @@ class VideoSettingsTest {
         assertEquals(4.0, rate.sample(2_500_000, 4_000))
         assertEquals(2.0, rate.sample(3_000_000, 8_000))
         assertEquals(2.0, rate.sample(3_000_000, 8_000))
+        assertEquals(2.0, rate.sample(3_000_000, 7_999))
         assertNull(rate.sample(3_500_000, 0))
         assertEquals(3.0, rate.sample(5_000_000, 4_000))
     }
