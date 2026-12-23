@@ -33,8 +33,15 @@ internal fun trackOptions(design: Design, tracks: Tracks, type: Int): List<Track
             for (index in 0 until group.length) {
                 if (!group.isTrackSupported(index)) continue
                 val format = group.getTrackFormat(index)
-                val label = listOf(names.getTrackName(format),format.trackDetails())
-                    .filter(String::isNotBlank).distinct().joinToString(" · ")
+                val name=names.getTrackName(format)
+                val details=buildList {
+                    add(format.trackDetails())
+                    if(format.sampleRate>0) add("${format.sampleRate/1000.0} kHz")
+                    if(format.frameRate>0) add("%.2f fps".format(java.util.Locale.ROOT,format.frameRate))
+                    if(format.bitrate>0 && !name.contains("bps",true))add("${format.bitrate/1000} kbps")
+                    if(format.selectionFlags and C.SELECTION_FLAG_DEFAULT!=0)add("Default")
+                }.filter { it.isNotBlank() && !name.contains(it,true) }.distinct()
+                val label = listOf(name,details.joinToString(" · ")).filter(String::isNotBlank).joinToString("\n")
                 val forced = format.selectionFlags and C.SELECTION_FLAG_FORCED != 0
                 add(TrackOption(if (forced) context.getString(R.string.track_forced, label) else label,
                     group.isTrackSelected(index), TrackSelectionOverride(group.mediaTrackGroup, index)))
@@ -57,12 +64,31 @@ internal fun trackOptions(design: Design, tracks: Tracks, type: Int): List<Track
 internal fun trackMenu(design: Design, tracks: Tracks, loading: Boolean, failed: Boolean,
                        close: () -> Unit, captions: AddonCaptions? = null, choose: (TrackOption) -> Unit) = with(design) {
     val exit = button(context.getString(R.string.mini_close), click = close)
-    val list = column()
+    val panels=row().apply { gravity=Gravity.TOP }
+    val split=wide && context.resources.configuration.screenWidthDp>=760
+    val stack=column()
+    var list=stack
     var first: View? = null
     var active: View? = null
     fun section(type: Int, title: Int, empty: Int) {
-        list.stack(text(context.getString(title), 15, true).apply { setTextColor(accent) })
         val options = trackOptions(design, tracks, type)
+        val heading=text(context.getString(title),16,true).apply { setTextColor(contrast(accent,design.background)) }
+        if(split) {
+            list=column()
+            val panel=column().apply {
+                stack(heading,0)
+                flex(scroll(list).apply { isFillViewport=false; isVerticalScrollBarEnabled=true },1f,3)
+            }
+            panels.addView(panel,android.widget.LinearLayout.LayoutParams(0,MATCH,1f).apply {
+                if(panels.childCount>0)marginStart=dp(12)
+            })
+        } else list.stack(heading,8)
+        if(type==C.TRACK_TYPE_TEXT && captions!=null)
+            list.stack(button(captions.label) { close(); captions.show() }.apply {
+                gravity=Gravity.START or Gravity.CENTER_VERTICAL
+                setSingleLine(false)
+                ellipsize=null
+            },4)
         if (options.isEmpty()) {
             val message = if (tracks.containsType(type)) R.string.track_unsupported else empty
             list.stack(text(context.getString(message)), 0)
@@ -70,6 +96,10 @@ internal fun trackMenu(design: Design, tracks: Tracks, loading: Boolean, failed:
         for (option in options) {
             val row = button(option.label, option.selected) { choose(option) }.apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setSingleLine(false)
+                ellipsize=null
+                setPadding(dp(12),dp(8),dp(12),dp(8))
+                compoundDrawablePadding=dp(6)
                 if (option.selected) {
                     setCompoundDrawablesRelative(null, null, icon(R.drawable.ic_check, textColor), null)
                     contentDescription = context.getString(R.string.track_selected, option.label)
@@ -81,11 +111,10 @@ internal fun trackMenu(design: Design, tracks: Tracks, loading: Boolean, failed:
         }
     }
     if (failed || loading) {
-        list.stack(text(context.getString(if (failed) R.string.failed else R.string.track_loading)))
+        stack.stack(text(context.getString(if (failed) R.string.failed else R.string.track_loading)))
     } else {
         section(C.TRACK_TYPE_AUDIO, R.string.track_audio, R.string.track_none_audio)
         section(C.TRACK_TYPE_TEXT, R.string.track_subtitles, R.string.track_none_subtitles)
-        if(captions!=null) list.stack(button(captions.label) { close(); captions.show() },5)
         if(tracks.containsType(C.TRACK_TYPE_VIDEO)) section(C.TRACK_TYPE_VIDEO,R.string.stats_video,R.string.track_unsupported)
     }
     column().apply {
@@ -96,7 +125,8 @@ internal fun trackMenu(design: Design, tracks: Tracks, loading: Boolean, failed:
             flex(text(context.getString(R.string.track_menu), 19, true))
             addView(exit)
         })
-        addView(scroll(list).apply { isFillViewport = false }, MATCH, WRAP)
+        if(split && panels.childCount>0)flex(panels,1f,8)
+        else flex(scroll(stack).apply { isFillViewport=false },1f,4)
         if (tv) {
             val target = active ?: first ?: exit
             target.post {
@@ -141,6 +171,8 @@ internal class TrackDialog(private val design: Design, private val player: Playe
             } else render()
         }
         setContentView(content)
-        window?.setLayout(minOf(design.dp(420), context.resources.displayMetrics.widthPixels - design.dp(32)), WRAP)
+        val metrics=context.resources.displayMetrics
+        window?.setLayout(minOf(design.dp(if(design.wide)960 else 540),metrics.widthPixels-design.dp(28)),
+            minOf(design.dp(680),metrics.heightPixels-design.dp(40)))
     }
 }
