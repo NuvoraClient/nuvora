@@ -932,7 +932,7 @@ internal class Screens(
                         R.string.about_nuvora -> (context as? MainActivity)?.showAbout()
                         SERVICES -> connections(design,member)
                         R.string.title_provider -> {
-                            val prefs=SourcePreferences(context,recordingScope(state.origin,member))
+                            val prefs=model.sourcePreferences(recordingScope(state.origin,member))
                             val waiting=AlertDialog.Builder(context).setMessage("Checking metadata providers…")
                                 .setNegativeButton(android.R.string.cancel,null).present()
                             model.titleProviders { providers ->

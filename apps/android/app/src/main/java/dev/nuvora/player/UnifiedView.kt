@@ -66,7 +66,8 @@ internal fun unifiedView(design: Design, state: Screen.Unified, model: LibraryMo
         if (MediaMatch.external(current.match, current.episode) != null || current.match.startsWith("custom:"))
             note(context.getString(R.string.unified_match, current.match))
         action(label(R.string.unified_auto), true) { model.playVersion(scroll = panel.scrollY) }
-        action(label(if (view.small) R.string.unified_low else R.string.unified_high)) { model.toggleQuality() }
+        val quality=label(if (view.small) R.string.unified_low else R.string.unified_high)
+        if("small" in view.locked)note("$quality · Managed by administrator") else action(quality) { model.toggleQuality() }
         note(label(R.string.unified_auto_help))
         fun append(source:UnifiedBrowser, start:Int) {
             val end = minOf(source.versions.size, source.start+UNIFIED_PAGE)
@@ -100,6 +101,10 @@ internal fun unifiedView(design: Design, state: Screen.Unified, model: LibraryMo
                 val type = if (key in listOf("language", "imdbOrigin")) InputType.TYPE_TEXT_VARIATION_URI
                     else InputType.TYPE_TEXT_VARIATION_PASSWORD
                 input(id, InputType.TYPE_CLASS_TEXT or type, 2048).also { field ->
+                    if(key in view.locked) {
+                        field.hint="Managed by administrator"
+                        field.isEnabled=false
+                    }
                     with(body) { stack(field, 0) }
                     if (focus == null) focus = field
                 }

@@ -160,7 +160,9 @@ internal fun trackDefaultsDialog(
             val label = context.getString(R.string.track_preference, context.getString(title), options[selected])
             val field=mapOf(R.string.track_audio to "audio",R.string.track_subtitles to "subtitles",
                 R.string.caption_size to "size",R.string.caption_style to "style",R.string.seek_rewind to "rewind",
-                R.string.seek_forward to "forward",R.string.episode_autoplay to "autoplay",R.string.live_buffer to "buffer")[title]
+                R.string.seek_forward to "forward",R.string.episode_autoplay to "autoplay",R.string.live_buffer to "buffer",
+                R.string.display_match to "matchDisplay",R.string.video_decoder to "decoder",
+                R.string.passthrough to "passthrough")[title] ?: Segment.entries.find { it.label==title }?.setting
             val locked=field!=null && field in locks
             return button(if(locked)"🔒 $label · Managed by administrator" else label) {
                 if(locked)return@button
@@ -203,7 +205,7 @@ internal fun trackDefaultsDialog(
             else actions.flex(control, gap = if (actions.isEmpty()) 0 else 8)
         }
         action(R.string.guide_reset) {
-            draft = TrackDefaults()
+            draft = TrackDefaults().overlay { if(it in locks)saved.portable()[it] else null }
             editor()
         }
         action(android.R.string.cancel) { dialog.dismiss() }

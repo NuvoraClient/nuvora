@@ -40,6 +40,12 @@ The administrator gets the same grant checks when watching. Support includes set
 
 Open **Dashboard → Profiles**, choose a profile and open **Settings**. Choose a setting and inspect its saved value, inherited default and lock. Set a profile preference or choose **All profiles** for server defaults. Enforce a value at either scope. A server lock has the highest priority. Legacy group data and template records remain on the server for compatibility. Clearing a lock restores the underlying choice. Use the preview to check Home rows, navigation, remote controls and channel settings. Reset an override to inherit the default. Use **Settings templates** for bulk changes.
 
+Under **Sources**, choose a **Metadata provider** or edit **Source picker order**. Add providers in priority order, move them with the arrows and remove them with ×. Unlisted providers keep their relative order after the ranked ones. Only assigned and enabled sources can supply results. Each provider keeps its own stream ranking.
+
+Under **Playback segments**, set recap, intro, credits and preview independently to **Show button**, **Skip automatically** or **Disabled**. The first sync with an updated server imports existing device choices where the profile has no saved choice. A profile lock or server lock takes priority.
+
+**Settings templates** covers the same 84 portable preferences. Choose **Include** to edit an ordered list or a structured setting. Select a profile to browse its channels and playlists when building a layout. Applying a template leaves assignments unchanged. Each recipient needs access to referenced sources.
+
 Android Settings has a searchable category grid. Appearance, Home and navigation, output, track defaults, guide preferences, remote mappings and per-channel format and backup choices use the profile. Hardware must still support the chosen output. Android file grants, local wallpaper files, recordings, OS notifications and local integrations stay on their device. A file path cannot grant another device access.
 
 **Synchronization** shows device contact times. Use **Profiles → Settings** to edit playback defaults and locks. **Settings templates** has a Delete action beside each saved entry. Deleting the template leaves previously applied settings intact.

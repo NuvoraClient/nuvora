@@ -46,6 +46,41 @@ class PlaybackBehaviorTest {
         assertTrue(prefs.read("one").skips.isEmpty())
     }
 
+    @Test fun segmentLocksKeepUnderlyingChoicesAndSourceLocksBlockEditsUntilReleased() {
+        val app=org.robolectric.RuntimeEnvironment.getApplication()
+        val prefs=TrackPreferences(app)
+        val choice=TrackDefaults(skips=mapOf(Segment.INTRO to SkipMode.OFF))
+        assertEquals(choice,TrackDefaults().overlay { choice.portable()[it] })
+        prefs.save("policy",choice)
+        prefs.policy("policy",JSONObject().put("skipIntro","AUTO").put("skipCredits","OFF"))
+        prefs.save("policy",TrackDefaults())
+        assertEquals(mapOf(Segment.INTRO to SkipMode.AUTO,Segment.CREDITS to SkipMode.OFF),prefs.read("policy").skips)
+        prefs.policy("policy",JSONObject())
+        assertEquals(choice,prefs.read("policy"))
+
+        val pending=mutableListOf<String>()
+        val sources=SourcePreferences(app,"policy") { name,_->pending.add(name) }
+        val a=WatchTab(Origin.ADDON,"server-5")
+        val b=WatchTab(Origin.PLAYLIST,"connection-6")
+        val order=org.json.JSONArray().put("PLAYLIST:connection-6")
+        val policy=JSONObject().put("metadataProvider","cinemeta").put("sourceOrder",order)
+        sources.sync(policy,null,policy::opt)
+        sources.metadata="auto"
+        sources.save(listOf(a,b))
+        sources.reset()
+        assertTrue(pending.isEmpty())
+        assertEquals("cinemeta",sources.metadata)
+        assertEquals(listOf(b,a),sources.ordered(listOf(a,b)))
+        sources.sync(JSONObject(),policy,policy::opt)
+        sources.metadata="managed:1"
+        sources.save(listOf(a,b))
+        assertEquals(listOf(a,b),sources.ordered(listOf(a,b)))
+        sources.reset()
+        assertEquals(listOf(b,a),sources.ordered(listOf(a,b)))
+        assertEquals(listOf("metadataProvider","sourceOrder","sourceOrder"),pending)
+        assertTrue(SourcePreferences(app,"policy",false).orderLocked)
+    }
+
     @Test fun completionRespectsDurationAndPostCreditsScenes() {
         assertEquals(Long.MAX_VALUE,completionAt(-1,true,emptyList()))
         assertEquals(570000L,completionAt(600000,true,emptyList()))

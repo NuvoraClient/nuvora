@@ -52,7 +52,7 @@ internal suspend fun UnifiedStore.Index.discover(view: UnifiedBrowser, destinati
     if (items.isEmpty() && offset > 0) return discover(view,destination.copy(offset=0),fetch)
     val page = destination.copy(items=items, saved=card?.let(discover::membership).orEmpty(),
         lists=if (destination.section in listOf(Section.COLLECTIONS,Section.ORGANIZE)) discover.collections() else emptyList())
-    return UnifiedBrowser(view.member,scope,configured=settings.keys().asSequence().toSet(),small=small,
+    return UnifiedBrowser(view.member,scope,configured=settings.keys().asSequence().toSet(),small=small,locked=libraryLocks(view.member),
         versions=versions,discovery=page,details=when {
             detail && card != null -> details(card.id)
             destination.section == Section.DISCOVER -> items.firstOrNull()?.let { details(it.id) }

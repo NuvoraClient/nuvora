@@ -234,6 +234,11 @@ class LibraryModel @JvmOverloads internal constructor(
         state.value=screen.copy(layout=screen.layout+1)
     }
 
+    internal fun sourcePreferences(scope:String)=SourcePreferences(getApplication(),scope,
+        client?.profile?.optBoolean("canEdit",true)!=false) { name,value ->
+        if(scope==recordingScope() && (client?.profile?.optInt("syncVersion") ?: 0)>=3)queuePreference(name,value)
+    }
+
     private fun queuePreference(name:String,value:Any?) {
         val api=client?.takeIf { it.supportsSync } ?: return
         val scope=api.recordingScope ?: return
@@ -247,7 +252,9 @@ class LibraryModel @JvmOverloads internal constructor(
         if(client?.profile?.optBoolean("canEdit",true)==false)return
         val previous=trackPreferences.read(scope).portable()
         trackPreferences.save(scope,value)
-        for((name,v) in value.portable())if(previous[name]!=v)queuePreference(name,v)
+        val modern=(client?.profile?.optInt("syncVersion") ?: 0)>=3
+        for((name,v) in trackPreferences.read(scope).portable())
+            if(previous[name]!=v && (modern || name !in segmentSettings))queuePreference(name,v)
     }
 
     private fun transfer(api:LibrarySource,member:Member,index:UnifiedStore.Index)=ProviderTransfer(
@@ -441,8 +448,16 @@ class LibraryModel @JvmOverloads internal constructor(
                         val scope=requireNotNull(api.accountScope)
                         val index=withContext(io) { catalog.library(requireNotNull(api.recordingScope)) }
                         val journal=index.journal
+                        val modern=(api.profile?.optInt("syncVersion") ?: 0)>=3
+                        val sources=sourcePreferences(index.scope)
                         val changes=withContext(Dispatchers.IO) {
-                            if(!journal.state().has("epoch")) {
+                            val snapshot=journal.state()
+                            if(modern && snapshot.optInt("settingsVersion")<3 && remote.canEdit) {
+                                sources.seed(journal)
+                                val saved=trackPreferences.raw(scope).portable()
+                                for(key in segmentSettings)if(saved[key]!=SkipMode.BUTTON.name)journal.edit(key,saved[key],true)
+                            }
+                            if(!snapshot.has("epoch")) {
                                 index.discover.seed()
                                 for(card in index.continuing().asReversed()) {
                                     val data=org.json.JSONObject(String(card.encode())).put("watched",false)
@@ -453,8 +468,9 @@ class LibraryModel @JvmOverloads internal constructor(
                                 val metadata=index.settings()
                                 for(field in listOf("language","small"))if(metadata.has(field))journal.edit(field,metadata.get(field),true)
                                 for((field,value) in trackPreferences.raw(scope).portable())
-                                    if(value!=TrackDefaults().portable()[field])journal.edit(field,value,true)
-                                for(name in listOf("rows","tabs"))journal.edit(name,org.json.JSONArray(layouts.order(scope,name)),true)
+                                    if(field !in segmentSettings && value!=TrackDefaults().portable()[field])journal.edit(field,value,true)
+                                for(name in listOf("rows","tabs"))if(layouts.customized(scope,name))
+                                    journal.edit(name,org.json.JSONArray(layouts.order(scope,name)),true)
                             }
                             if((api.profile?.optInt("syncVersion") ?: 0)>=2 && !journal.state().has("defaults")) {
                                 val saved=custom.account(scope)
@@ -479,27 +495,27 @@ class LibraryModel @JvmOverloads internal constructor(
                             if(recordings.buffer(index.scope)!=desiredBuffer||recordings.quota(index.scope)!=desiredQuota||
                                 recordings.quality(index.scope)!=quality)
                                 recordings.applyLimits(index.scope,desiredBuffer,desiredQuota,quality)
+                            val inherited=journal.state().optJSONObject("defaults")
+                            fun effective(key:String):Any? = if(locks.has(key)) {
+                                if(locks.isNull(key))inherited?.opt(key) else locks.get(key)
+                            } else journal.get(key) ?: inherited?.opt(key)
+                            if(modern)sources.sync(locks,inherited,::effective)
                             for (name in listOf("small","language")) {
                                 if (name in changes || changes.any { it in setOf("locks","defaults","reset","rejected") }) {
-                                    val value=locks.opt(name) ?: journal.get(name) ?: journal.state().optJSONObject("defaults")?.opt(name)
-                                    index.applySynced(name,value)
+                                    index.applySynced(name,effective(name))
                                 }
                             }
                             val playbackLocks=locks.copyKeys(TrackDefaults().portable().keys.toList())
                             for(key in playbackLocks.keys())if(playbackLocks.isNull(key))playbackLocks.put(key,
                                 journal.state().optJSONObject("defaults")?.opt(key) ?: TrackDefaults().portable()[key])
                             trackPreferences.policy(scope,playbackLocks)
-                            val defaults=if("reset" in changes)trackPreferences.raw(scope).copy().overlay { TrackDefaults().portable()[it] }
-                                else trackPreferences.raw(scope)
-                            val inherited=journal.state().optJSONObject("defaults")
-                            trackPreferences.saveRaw(scope,defaults.overlay { key ->
-                                val base=TrackDefaults().portable()[key]
-                                if(locks.has(key) && locks.isNull(key))journal.get(key) ?: base
-                                else journal.get(key) ?: inherited?.opt(key) ?: base.takeIf { key in changes || "defaults" in changes }
+                            val base=TrackDefaults().portable()
+                            trackPreferences.saveRaw(scope,trackPreferences.raw(scope).overlay { key ->
+                                if(!modern && key in segmentSettings)null
+                                else journal.get(key) ?: inherited?.opt(key) ?: base[key]
                             })
                             for(name in listOf("rows","tabs")) {
-                                if("reset" in changes)layouts.reset(scope,name)
-                                layouts.apply(scope,name,(locks.opt(name) ?: journal.get(name) ?: inherited?.opt(name)) as? org.json.JSONArray)
+                                layouts.apply(scope,name,effective(name) as? org.json.JSONArray)
                             }
                             journal.count()
                         }
@@ -517,7 +533,7 @@ class LibraryModel @JvmOverloads internal constructor(
                         if(visible is Screen.Home && shelves!=null) {
                             withContext(io) { store.remember(api) }
                             if(state.value===visible && (visible.settingsPage == null || visible.member != remote)) {
-                                val redraw=disconnected || changes.any { it in styleKeys || it=="locks" || it=="defaults" || it=="reset" ||  it=="tabs" || it=="rows" || it.startsWith("watch:") || it.startsWith("pick:") }
+                                val redraw=disconnected || changes.any { it in styleKeys || it=="metadataProvider" || it=="locks" || it=="defaults" || it=="reset" ||  it=="tabs" || it=="rows" || it.startsWith("watch:") || it.startsWith("pick:") }
                                 syncHome(visible, remote, shelves, redraw)
                             }
                         }
@@ -2326,6 +2342,7 @@ class LibraryModel @JvmOverloads internal constructor(
     internal fun toggleQuality() {
         val view = unifiedView() ?: return
         unifiedRequest(view) { _, _ ->
+            if("small" in libraryLocks(view.member))return@unifiedRequest view
             preferSmall(!view.small)
             val next = view.copy(small = !view.small)
             if (view.versions.isEmpty()) next else open(next, view.versions.first())

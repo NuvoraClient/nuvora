@@ -107,7 +107,7 @@ internal class Cinema(
     private val online:Boolean, val addons:AddonStore, private val clouds:DebridStore,
     private val transport:DebridTransport
 ) {
-    val preferences=SourcePreferences(model.getApplication(),index.scope)
+    val preferences=model.sourcePreferences(index.scope)
     val videoIds=java.util.concurrent.ConcurrentHashMap<String,AddonVideoRef>()
     val directory=AddonDirectory(addons,index.scope,api as? Connect)
     val net=CinemaNetwork(index,online,api as? Connect)

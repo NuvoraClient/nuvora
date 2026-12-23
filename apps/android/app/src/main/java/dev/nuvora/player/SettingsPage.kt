@@ -46,7 +46,8 @@ internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,acti
         val editable=if(key==R.string.performance_profile && model.custom.locks(model.uiScope).has("performance")) false else when(key) {
             R.string.metadata_settings,R.string.media_servers,R.string.folders,R.string.debrid,R.string.addons->member.canImport
             R.string.playlists->member.canImport||member.canEdit
-            R.string.title_provider,R.string.about_nuvora,SERVICES,MANAGED_METADATA,SWITCH_PROFILE,EDIT_PROFILE,DELETE_PROFILE,R.string.devices,R.string.sync_settings,R.string.logout,R.string.recordings,R.string.exit_local->true
+            R.string.title_provider->!model.sourcePreferences(recordingScope(home.origin,member)).metadataLocked
+            R.string.about_nuvora,SERVICES,MANAGED_METADATA,SWITCH_PROFILE,EDIT_PROFILE,DELETE_PROFILE,R.string.devices,R.string.sync_settings,R.string.logout,R.string.recordings,R.string.exit_local->true
             else->member.canEdit
         }
         val suffix=when {

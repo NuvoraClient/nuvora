@@ -17,7 +17,8 @@ internal data class UnifiedBrowser(
     val links: AddonBrowser? = null, val linkPage: Int = 0, val selected: String? = null,
     val editing: Version? = null, val settings: Boolean = false, val configured: Set<String> = emptySet(),
     val small: Boolean = false, val details: CachedDetails? = null, val notice: Int? = null,
-    val discovery: DiscoveryPage? = null, val fromCatalog:Boolean=false, val playing:CatalogPlay?=null
+    val discovery: DiscoveryPage? = null, val fromCatalog:Boolean=false, val playing:CatalogPlay?=null,
+    val locked:Set<String> = emptySet()
 ) {
     fun back() = when {
         links != null -> copy(links = null, linkPage = 0)
@@ -33,7 +34,7 @@ internal fun UnifiedStore.Index.list(view: UnifiedBrowser, offset: Int = view.of
     val rows = page(offset)
     return UnifiedBrowser(view.member, scope, if (rows.isEmpty() && offset > 0) page(0) else rows,
         if (rows.isEmpty()) 0 else offset, view.focus, configured = settings.keys().asSequence().toSet(),
-        small = settings.optBoolean("small"))
+        small = settings.optBoolean("small"), locked=libraryLocks(view.member))
 }
 
 internal fun UnifiedStore.Index.open(view: UnifiedBrowser, row: Version, start: Int = 0): UnifiedBrowser {
@@ -52,9 +53,19 @@ internal fun UnifiedStore.Index.details(work: String): CachedDetails? =
     }
 
 
+internal fun UnifiedStore.Index.libraryLocks(member:Member):Set<String> {
+    val policy=journal.state().optJSONObject("locks")
+    return setOf("language","small").filterTo(mutableSetOf()) { !member.canEdit || policy?.has(it)==true }
+}
+
 internal fun UnifiedStore.Index.updateSettings(changes: Map<String, String>, clear: Boolean) {
-    val data = if (clear) JSONObject() else settings()
+    val saved=settings()
+    val data = if (clear) JSONObject() else saved
+    val policy=journal.state().optJSONObject("locks")
+    val locked=policy?.has("language")==true
+    if(clear)for(key in listOf("small","language"))if(policy?.has(key)==true)data.put(key,saved.opt(key))
     for ((key, input) in changes) {
+        if(locked && key=="language")continue
         val value = input.trim()
         if (value.isEmpty()) continue
         if (value == "-") { data.remove(key); continue }
@@ -68,7 +79,7 @@ internal fun UnifiedStore.Index.updateSettings(changes: Map<String, String>, cle
     if (changes["imdbOrigin"]?.isNotEmpty() == true && changes["imdb"].isNullOrBlank()) data.remove("imdb")
     require(data.has("imdbOrigin") == data.has("imdb"))
     configure(data)
-    journal.edit("language",data.opt("language"))
+    if(!locked && (clear || !changes["language"].isNullOrBlank()))journal.edit("language",data.opt("language"))
 }
 
 internal object MetadataLimit {

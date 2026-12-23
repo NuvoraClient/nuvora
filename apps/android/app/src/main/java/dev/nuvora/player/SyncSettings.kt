@@ -11,14 +11,27 @@ internal val homeRows=linkedMapOf("list" to "My list","movies" to "Popular movie
     "newMovies" to "New movies","newSeries" to "New series")
 internal val navTabs=linkedMapOf("home" to "Home","movies" to "Movies","series" to "Series","live" to "Live TV")
 
+internal val Segment.setting get()=when(this) {
+    Segment.RECAP -> "skipRecap"
+    Segment.INTRO -> "skipIntro"
+    Segment.CREDITS -> "skipCredits"
+    Segment.PREVIEW -> "skipPreview"
+}
+internal val segmentSettings=Segment.entries.map { it.setting }.toSet()
+
 internal fun TrackDefaults.portable()=mapOf("audio" to audio,"subtitles" to subtitles,
     "size" to appearance.size.name,"style" to appearance.style.name,"rewind" to rewindSeconds,
     "forward" to forwardSeconds,"autoplay" to autoplay,"buffer" to buffer.name,
     "audioDelay" to video.audioMs,"subtitleDelay" to video.subtitleMs,"ratio" to video.ratio.name,
     "crop" to video.crop,"zoom" to video.zoom,"matchDisplay" to output.match.name,
-    "decoder" to output.decoder.name,"passthrough" to output.passthrough)
+    "decoder" to output.decoder.name,"passthrough" to output.passthrough) +
+    Segment.entries.associate { it.setting to (skips[it] ?: SkipMode.BUTTON).name }
 
 internal fun TrackDefaults.overlay(read:(String)->Any?)=copy(
+    skips=Segment.entries.associateWith { kind ->
+        val mode=read(kind.setting)
+        SkipMode.entries.find { it.name==mode } ?: skips[kind] ?: SkipMode.BUTTON
+    }.filterValues { it!=SkipMode.BUTTON },
     audio=read("audio") as? String ?: audio, subtitles=read("subtitles") as? String ?: subtitles,
     appearance=SubtitleAppearance(SubtitleSize.entries.find { it.name==read("size") } ?: appearance.size,
         SubtitleStyle.entries.find { it.name==read("style") } ?: appearance.style),
@@ -40,10 +53,11 @@ internal class LayoutSettings(context:Context) {
             it.size==fields.size && it.toSet()==fields.keys
         } ?: fields.keys.toList()
     }
+    fun customized(scope:String,name:String)=prefs.contains("$scope.$name")
     fun save(scope:String,name:String,order:List<String>)=prefs.edit { putString("$scope.$name",order.joinToString(",")) }
     fun reset(scope:String,name:String)=prefs.edit { remove("$scope.$name") }
     fun apply(scope:String,name:String,array:JSONArray?) {
-        if(array!=null)save(scope,name,List(array.length()){ array.getString(it) })
+        if(array!=null)save(scope,name,List(array.length()){ array.getString(it) }) else reset(scope,name)
     }
 }
 

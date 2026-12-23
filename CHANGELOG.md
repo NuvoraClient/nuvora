@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Dashboard now manages all 84 portable Android preferences through profiles, server defaults, locks and reusable templates. Connected devices share metadata provider selection, source picker order and separate skip modes for recaps, intros, credits and previews.
+
 - Android filters the source picker and reorder menu by addon stream support. Subtitle-only addons such as OpenSubtitles remain available in Tracks.
 
 - Android loads addon subtitle lists when playback starts. Tracks are grouped by language, and a matching addon file can start automatically when the video lacks your preferred language.
@@ -9,7 +11,7 @@
 - The source picker skips full playlist counts, limits lookups to the requested media kind and displays addon results in batches.
 - Search focuses on movies and series. Live TV searches channels and schedules together, including channels without guide data.
 
-- Choose a title metadata provider and reorder playback sources per Android profile and device.
+- Choose a title metadata provider and reorder playback sources per Android profile.
 - Browse enabled custom and TV catalogs on Home and in Search. Assigned addons now have a catalog browser. Large channel lists and schedules load in pages.
 - Android checks the server for managed Xtream episodes after a playlist refresh. The wide player menu now gives audio, subtitles and video separate scrolling columns.
 

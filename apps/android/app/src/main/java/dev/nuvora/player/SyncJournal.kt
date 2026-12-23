@@ -100,6 +100,7 @@ internal class SyncJournal(private val db:SQLiteDatabase, private val scope:Stri
                         }
                     }
                     page.remove("records")
+                    page.put("settingsVersion",api.profile?.optInt("syncVersion") ?: 0)
                     store("_state",page.put("time",System.currentTimeMillis()))
                 }
             }while(page.getBoolean("more"))

@@ -164,7 +164,7 @@ internal class SourcePicker(
                         addView(message,WRAP,WRAP)
                     }
                     val size=if(tv)dp(38) else WRAP
-                    if(preferences!=null)addView(action(context.getString(R.string.source_order),R.drawable.ic_order,::reorder),
+                    if(preferences?.orderLocked==false)addView(action(context.getString(R.string.source_order),R.drawable.ic_order,::reorder),
                         LinearLayout.LayoutParams(size,size).apply { marginEnd=dp(6) })
                     addView(action("Refresh", R.drawable.ic_refresh) { close(); retry() },size,size)
                     addView(action("Close", R.drawable.ic_close) { close() }, LinearLayout.LayoutParams(size, size).apply { marginStart = dp(6) })
