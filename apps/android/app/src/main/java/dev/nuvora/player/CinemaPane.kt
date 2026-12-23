@@ -831,7 +831,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     private fun browse(target:CinemaRoute) = with(d) {
         val search=target.page=="Search"
         if(search) {
-            val field=input(R.string.search_hint,limit=120).apply {
+            val field=input(R.string.search_movies_series,limit=120).apply {
                 setText(target.query)
                 setSelection(text.length)
                 imeOptions=EditorInfo.IME_ACTION_SEARCH
@@ -1205,10 +1205,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         } else null
         val picker = SourcePicker(d, ep?.title ?: film.title, manageSources, cinema.preferences) { watch(film, ep) }
         val dialog=picker.dialog
-        // Coalesce bursts from large catalogs without delaying the first playable result.
-        var latest=emptyList<WatchOption>()
-        val publish=Runnable { if(dialog.isShowing)picker.show(latest) }
-        var scheduled=false
+        // The resolver batches results before crossing to the main thread.
         val job=jobs.launch {
             val request=launch(Dispatchers.IO) {
                 val result=try {
@@ -1220,22 +1217,11 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                             if(same!=null && dialog.isShowing && !picker.interacted) {
                                 dialog.dismiss()
                                 same.play()
-                            } else {
-                                val first=latest.isEmpty()
-                                latest=choices
-                                if(first)picker.show(choices)
-                                else if(!scheduled) {
-                                    scheduled=true
-                                    pages.postOnAnimation {
-                                        scheduled=false
-                                        publish.run()
-                                    }
-                                }
-                            }
+                            } else if(dialog.isShowing) picker.show(choices)
                         }
                     }
                 } catch (_:Exception) { ensureActive(); WatchResult(emptyList(),true) }
-                withContext(Dispatchers.Main) { publish.run(); picker.finish(result.partial) }
+                withContext(Dispatchers.Main) { if(dialog.isShowing)picker.finish(result.partial) }
             }
             request.join()
         }

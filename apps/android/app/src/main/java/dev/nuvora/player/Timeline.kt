@@ -26,6 +26,7 @@ data class GuideRequest(val start: Long, val after: Int = 0, val favorites: Bool
                         val playlist: Int? = null, val group: String? = null, val customGroup: Int? = null,
                         val anchor: Int? = null, val nowNext: Boolean = false)
 
+data class ChannelHit(val id:Int, val name:String)
 data class ProgrammeCursor(val start: Long, val channel: Int)
 data class ProgrammeHit(val id: Int, val channel: String, val show: Programme) {
     val cursor get() = ProgrammeCursor(show.start, id)

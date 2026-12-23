@@ -25,7 +25,7 @@ internal fun GuidePosition.filterLabel(context: Context) =
 internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: LibraryModel): View = with(design) {
     val search = state.query != null
     val pos = state.guide.position
-    val resultCount = if (search) state.hits.items.size else state.groups.items.size
+    val resultCount = if (search) state.channels.items.size + state.hits.items.size else state.groups.items.size
     val back = button(context.getString(R.string.back), click = model::leaveLookup)
     val field = input(R.string.programme_hint, limit = 120).apply {
         if(!search) hint="Filter groups"
@@ -56,21 +56,25 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
         selector = control(Color.TRANSPARENT)
         setDrawSelectorOnTop(true)
         adapter = object : BaseAdapter() {
-            override fun getCount() = if (search) state.hits.items.size else state.groups.items.size
-            override fun getItem(position: Int) = if (search) state.hits.items[position].show.title
-                else groupName(context, state.groups.items[position])
+            override fun getCount() = if (search) state.channels.items.size + state.hits.items.size else state.groups.items.size
+            override fun getItem(position: Int) = when {
+                !search -> groupName(context, state.groups.items[position])
+                position < state.channels.items.size -> state.channels.items[position].name
+                else -> state.hits.items[position-state.channels.items.size].show.title
+            }
             override fun getItemId(position: Int) = position.toLong()
             override fun getView(position: Int, recycled: View?, parent: ViewGroup): View {
                 val row = recycled as? LinearLayout ?: titleRow()
                 val name = row.getChildAt(0) as TextView
                 val detail = row.getChildAt(1) as TextView
                 name.text = getItem(position)
-                val icon = if (search) R.drawable.ic_guide else R.drawable.ic_live
+                val icon = if (search && position>=state.channels.items.size) R.drawable.ic_guide else R.drawable.ic_live
                 name.setCompoundDrawablesRelative(design.icon(icon, accent), null, null, null)
                 name.compoundDrawablePadding = dp(8)
                 if (search) {
-                    val hit = state.hits.items[position]
-                    detail.text = context.getString(R.string.programme_result, programmeRange(context, hit.show), hit.channel)
+                    val hit = state.hits.items.getOrNull(position-state.channels.items.size)
+                    detail.text = if(hit==null) context.getString(R.string.live_tv)
+                        else context.getString(R.string.programme_result, programmeRange(context, hit.show), hit.channel)
                     detail.setPadding(dp(28), 0, 0, dp(4))
                 } else {
                     detail.visibility = View.GONE
@@ -138,8 +142,16 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
                 empty.setText(R.string.guide_lookup_loading)
                 try {
                     if(search) {
-                        state.hits=if(query.none(Char::isLetterOrDigit)) GuidePage()
-                            else model.readMore(state) { it.searchGuide(pos.request,query,null) }
+                        if(query.none(Char::isLetterOrDigit)) {
+                            state.channels=GuidePage()
+                            state.hits=GuidePage()
+                        } else {
+                            val (channels,programmes)=model.readMore(state) {
+                                it.searchChannels(pos.request,query,0) to it.searchGuide(pos.request,query,null)
+                            }
+                            state.channels=channels
+                            state.hits=programmes
+                        }
                         state.query=query
                         empty.setText(if(query.isBlank()) R.string.programme_prompt else R.string.no_programmes)
                     } else {
@@ -157,8 +169,14 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
                 }
             }
         }
-        if (!state.loading) list.loadOnScroll({ if (search) state.hits.more else state.groups.more }) {
-            if (search) {
+        if (!state.loading) list.loadOnScroll({ if (search) state.channels.more || state.hits.more else state.groups.more }) {
+            if (search && state.channels.more) {
+                val rows=state.channels.items
+                val query=requireNotNull(state.query)
+                val next=model.readMore(state) { it.searchChannels(pos.request,query,rows.last().id) }
+                if(query!=state.query) return@loadOnScroll
+                state.channels=next.copy(items=rows+next.items)
+            } else if (search) {
                 val hits = state.hits.items
                 val query=requireNotNull(state.query)
                 val next = model.readMore(state) { it.searchGuide(pos.request,query,hits.last().cursor) }

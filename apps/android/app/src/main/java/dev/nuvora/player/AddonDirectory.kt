@@ -30,21 +30,25 @@ internal fun addonHeaders(hints:JSONObject):Map<String,String> {
     }
 }
 
-internal suspend fun Connect.assignedAddon(row:JSONObject):Addon {
+internal suspend fun Connect.assignedAddon(row:JSONObject, known:Addon?=null):Addon {
     val id=row.getInt("id")
     val ref=id to row.getInt("revision")
     val direct=row.optString("mode")=="direct"
-    val config=if(direct) directService(id) else addonResource(ref,"manifest")
-    val address=if(direct) addonAddress(config.getString("url")) else "https://assigned-$id.invalid/manifest.json"
-    val raw=if(direct) AddonTransport().manifest(address).raw else config
-    return Addon(address,raw,row.strings("addonDisabled")+row.strings("addonHidden"),ref,
-        if(direct)null else this,if(direct)config.optString("playlist").ifBlank { null } else null)
+    // Recheck Direct credentials and per-profile restrictions for every lookup.
+    val config=if(direct)directService(id) else null
+    val address=if(config!=null) addonAddress(config.getString("url")) else "https://assigned-$id.invalid/manifest.json"
+    val hidden=row.strings("addonDisabled")+row.strings("addonHidden")
+    val raw=known?.takeIf { it.service==ref && it.address==address && it.hidden==hidden }?.raw
+        ?: if(direct) AddonTransport().manifest(address).raw else addonResource(ref,"manifest")
+    return Addon(address,raw,hidden,ref,if(direct)null else this,config?.optString("playlist")?.ifBlank { null })
 }
 
 internal class AddonDirectory(private val store:AddonStore,private val scope:String,private val api:Connect?) {
     private val lock=Mutex()
-    private var cached:List<Addon>?=null
-    private var expires=0L
+    @Volatile private var cached:List<Addon>?=null
+    @Volatile private var expires=0L
+    fun known(id:Int):Addon? = if(android.os.SystemClock.elapsedRealtime()<expires)
+        cached?.firstOrNull { it.service?.first==id } else null
     private val workers=Dispatchers.IO.limitedParallelism(4)
     suspend fun all():List<Addon> = withContext(workers) {
         lock.withLock {

@@ -160,6 +160,7 @@ private fun request(
             readTimeout = when {
                 payload?.has("upload") == true -> 120_000
                 path.startsWith("media/") && path.endsWith("/playback") -> 35_000
+                path.endsWith("/addon") && payload?.optString("resource")=="stream" -> 40_000
                 path.endsWith("/streams") || path.endsWith("/episodes") ||
                     path.startsWith("library/versions?") || path.contains("/shows?") -> 40_000
                 path.startsWith("connections") && method != "GET" -> 25_000
@@ -255,6 +256,7 @@ interface LibrarySource {
     fun chooseGroup(id: Int, revision: Int, kind: String, code: String?, enabled: Boolean): Int = throw UnsupportedOperationException()
     fun shows(id: Int, query: String, offset: Int, provider:String?=null): List<ProviderShow> = emptyList()
     fun playlists(): List<Playlist>
+    fun pickerPlaylists(): List<Playlist> = playlists()
     fun reorderPlaylists(expected: List<Int>, order: List<Int>)
     fun changePlaylist(previous: Playlist, name: String?, enabled: Boolean)
     fun publish(target: PlaylistTarget, input: InputStream, report: (Int) -> Unit, checkActive: () -> Unit): Published
@@ -280,6 +282,7 @@ interface LibrarySource {
     fun changeChannelGroup(group: ChannelGroup, name: String?)
     fun setChannelGroup(group: ChannelGroup, media: Int, member: Boolean)
     fun guideGroups(request: GuideRequest, after: String?, query: String = ""): GuidePage<String>
+    fun searchChannels(request:GuideRequest, query:String, after:Int):GuidePage<ChannelHit> = GuidePage()
     fun searchGuide(request: GuideRequest, query: String, after: ProgrammeCursor?): GuidePage<ProgrammeHit>
     fun replay(id: Int, request: Replay): Stream
     fun episode(item: Title, playlist: Int?, from: EpisodeStep? = null): Stream
@@ -623,12 +626,15 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         } }
     }
 
-    override fun playlists(): List<Playlist> {
-        val rows = JSONArray(exchange(if(profile?.optBoolean("canImport")==false)"profile-playlists" else "playlists").body)
+    override fun playlists() = readPlaylists(false)
+    override fun pickerPlaylists() = readPlaylists(catalogFilters)
+    private fun readPlaylists(picker:Boolean): List<Playlist> {
+        val path=if(profile?.optBoolean("canImport")==false)"profile-playlists" else "playlists"
+        val rows = JSONArray(exchange(if(picker)"$path?picker=1" else path).body)
         return List(rows.length()) { index ->
             val item = rows.getJSONObject(index)
             Playlist(item.getInt("id"), item.getString("name"), item.getBoolean("enabled"),
-                item.getInt("revision"), item.getString("handle"), item.getInt("entries"),
+                item.getInt("revision"), item.getString("handle"), if(picker) 0 else item.getInt("entries"),
                 radioOnly = item.optBoolean("radioOnly"),parts=item.optInt("parts",15),quick=item.optBoolean("quick"),connectionRef=item.opt("connectionRef") as? String,connection=item.optInt("connection").takeIf { it>0 },connectionKind=item.opt("connectionKind") as? String)
         }
     }
@@ -777,6 +783,17 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         return GuidePage(List(groups.length()) { groups.getString(it) }, json.getBoolean("more"))
     }
 
+    override fun searchChannels(request:GuideRequest, query:String, after:Int):GuidePage<ChannelHit> {
+        if(!catalogFilters)return GuidePage()
+        val json=call("guide/channels?${request.scope()}&q=${encoded(query)}&after=$after")
+        val rows=json.getJSONArray("items")
+        require(rows.length()<=GUIDE_RESULTS)
+        return GuidePage(List(rows.length()) {
+            val row=rows.getJSONObject(it)
+            ChannelHit(row.getInt("id"),row.getString("channel"))
+        },json.getBoolean("more"))
+    }
+
     override fun searchGuide(request: GuideRequest, query: String, after: ProgrammeCursor?): GuidePage<ProgrammeHit> {
         val cursor = after?.let { "&afterStart=${it.start}&afterChannel=${it.channel}" }.orEmpty()
         val json = call("guide/search?${request.scope()}&q=${encoded(query)}$cursor")
@@ -853,7 +870,8 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     internal fun versions(after: Int, filter: VersionFilter? = null): List<Version> {
         val word = filter?.let { "&word=${encoded(it.word)}" + (it.playlist?.takeIf { scopedCatalog }?.let { id -> "&playlist=$id" } ?: "") }.orEmpty()
         val ids = filter?.ids?.takeIf { it.isNotEmpty() }?.let { "&providers=${encoded(it.joinToString(","))}" }.orEmpty()
-        val rows = call("library/versions?after=$after$word$ids").getJSONArray("items")
+        val kind = if(catalogFilters && filter!=null)"&kind=${filter.kind}" else ""
+        val rows = call("library/versions?after=$after$word$ids$kind").getJSONArray("items")
         require(rows.length() <= 200)
         var last = after
         return List(rows.length()) { i ->
@@ -968,6 +986,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     internal fun reserveServer(origin: String) = call("media-server/playback", "POST",
         JSONObject().put("origin", origin)).getInt("playbackId")
 
+    private val catalogFilters get()=(profile?.optInt("catalogVersion") ?: 0)>=3
     private val scopedCatalog get()=(profile?.optInt("catalogVersion") ?: 0)>=2
     internal val bufferedPause get()=profile?.optBoolean("bufferedPause")==true
     internal fun pauseStream(id:Int,paused:Boolean) {

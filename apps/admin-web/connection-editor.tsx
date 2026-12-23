@@ -307,6 +307,7 @@ export function ConnectionEditor({
                   )}
                   {manifest.catalogs.some(
                     (c) =>
+                      (c.type === "movie" || c.type === "series") &&
                       c.extra?.some((e) => e.name === "search") &&
                       c.extra.every((e) => !e.isRequired || ["skip", "search"].includes(e.name)),
                   ) && toggle("search", "Include in Search")}
@@ -323,7 +324,10 @@ export function ConnectionEditor({
                   )}
                 </>
               )}
-              <small>Enabled search catalogs receive search terms. Review before sharing.</small>
+              <small>
+                Enabled movie and series search catalogs receive global search terms. Review before
+                sharing.
+              </small>
             </div>
           )}
           {!service?.owner && (

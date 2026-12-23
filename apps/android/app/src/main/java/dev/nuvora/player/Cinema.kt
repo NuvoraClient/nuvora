@@ -47,6 +47,7 @@ internal fun Version.inSeries(shows:List<ProviderShow>,episode:Installment?):Boo
 }
 
 internal class VersionFilter(film:Film, matches:Set<String>,val playlist:Int?=null) {
+    val kind=if(film.series)"episode" else "vod"
     // A broad candidate query. MediaMatch still verifies the year, IDs and episode coordinates.
     val word=Regex("""[\p{L}\p{N}]+""").findAll(film.title).map { it.value }.maxByOrNull { it.length }
         ?.take(120).orEmpty()
@@ -112,7 +113,7 @@ internal class Cinema(
     val net=CinemaNetwork(index,online,api as? Connect)
     private val scope=index.scope
     private val lock=Mutex()
-    private fun playlists() = links.list(api.playlists(),emptySet())
+    private fun playlists() = links.list(api.pickerPlaylists(),emptySet())
         .filter { it.enabled && (it.xtream || it.connectionKind=="xtream") && it.parts.includes("episode") }
 
     fun shows(query:String, offset:Int,limit:Int)=playlists().flatMap { row ->
@@ -178,7 +179,7 @@ internal class Cinema(
             library is DirectLibrary && library.xtream != null ->
                 ({ library.xtream.tracks(library.local, row) })
             library is LocalLibrary -> ({
-                val playlist = library.playlists().firstOrNull { it.id == row.extra.optInt("playlist") }
+                val playlist = library.pickerPlaylists().firstOrNull { it.id == row.extra.optInt("playlist") }
                 playlist?.let { links.xtream(it.handle)?.tracks(library, row) } ?: TrackLines()
             })
             else -> null
@@ -193,13 +194,18 @@ internal class Cinema(
         status:suspend (WatchStep,String)->Unit={_,_->},
         ready:suspend (List<WatchOption>)->Unit={}):WatchResult=supervisorScope {
         val matches=film.matches(episode)
-        val playlists=runCatching { links.list(api.playlists(),emptySet()) }
+        val assignedRequest=async(Dispatchers.IO) {
+            if(api is Connect) runCatching { api.services().filter { it.optBoolean("enabled") } } else null
+        }
+        val playlists=runCatching {
+            links.list(api.pickerPlaylists(),emptySet())
+        }
         val libraryRows=playlists.getOrDefault(emptyList())
             .filter { it.enabled && it.parts.includes(if(film.series)"episode" else "vod") }
         val byId=libraryRows.associateBy { it.id }
         val xtream=libraryRows.filter { film.series && (it.xtream || it.connectionKind=="xtream") }
         fun Playlist.tab()=WatchTab(Origin.PLAYLIST,connection?.let { "connection-$it" } ?: "playlist-$id",name)
-        val assigned=if(api is Connect) runCatching { api.services().filter { it.optBoolean("enabled") } } else null
+        val assigned=assignedRequest.await()
         val key=episode?.id ?: film.id
         if(online && film.id.startsWith("addon:") && key !in videoIds.keys) {
             runCatching { details(film) }
@@ -212,10 +218,19 @@ internal class Cinema(
         val serial=Mutex()
         var partial=assigned?.isFailure==true || playlists.isFailure
         val tasks=mutableListOf<Job>()
-        suspend fun offer(key:String, option:WatchOption) = serial.withLock {
-            currentCoroutineContext().ensureActive()
-            if(options.putIfAbsent(key,option)==null) ready(options.values.toList())
+        // Publish one batch per addon. Never hold the option lock during UI work.
+        val changed=kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        val publisher=launch {
+            for(signal in changed) ready(serial.withLock { options.values.toList() })
         }
+        suspend fun offerBatch(batch:List<Pair<String,WatchOption>>) = serial.withLock {
+            currentCoroutineContext().ensureActive()
+            val before=options.size
+            for((key,option) in batch) options.putIfAbsent(key,option)
+            if(before!=options.size) changed.trySend(Unit)
+            Unit
+        }
+        suspend fun offer(key:String, option:WatchOption) = offerBatch(listOf(key to option))
         suspend fun version(row:Version) {
             val kind=row.extra.optString("connectionKind")
             val origin=when(kind) {
@@ -260,13 +275,13 @@ internal class Cinema(
         }
         suspend fun checkSource(label:String, tab:WatchTab?=null, action:suspend (WatchStep)->Boolean) {
             val step=WatchStep(label,tab)
-            status(step,"Checking…")
             val task=async(Dispatchers.IO) {
                 try { if(action(step)) "Done" else "Incomplete" }
                 catch(e:java.net.SocketTimeoutException) { "Timed out" }
                 catch(e:Exception) { ensureActive(); "Unavailable" }
             }
             tasks+=launch {
+                status(step,"Checking…")
                 val result=withTimeoutOrNull(45000) { task.await() } ?: "Timed out"
                 if(result!="Done") {
                     task.cancel()
@@ -277,13 +292,13 @@ internal class Cinema(
         }
 
         suspend fun offerLinks(addon:Addon,tab:WatchTab,rows:List<AddonLink>) {
-            for(link in rows) {
+            offerBatch(rows.map { link ->
                 link.videoId=video
                 val group=link.hints.optString("bingeGroup").ifBlank { null }
                 val play=CatalogPlay(film,episode,tab.copy(binge=group))
                 val label=listOfNotNull(link.unsupported?.let { "Unavailable · $it" },link.name,link.detail)
                     .distinct().joinToString("\n")
-                offer(positionDigest(tab.addon,link.url),WatchOption(label,Origin.ADDON,tab,
+                positionDigest(tab.addon,link.url) to WatchOption(label,Origin.ADDON,tab,
                     bytes=link.hints.optLong("videoSize"),playable=link.unsupported==null,binge=group) {
                     if(link.selection!=null)model.watchManaged(link.selection,play,scope,link=link)
                     else {
@@ -292,8 +307,8 @@ internal class Cinema(
                             video=AddonVideo(video,episode?.title ?: film.title),streams=rows)
                         model.watchAddon(link,view,play)
                     }
-                })
-            }
+                }
+            })
         }
 
         val installed=runCatching { addons.read(scope) }.getOrElse { partial=true; emptyList() }
@@ -461,9 +476,9 @@ internal class Cinema(
                         }
                         return@checkSource !response.has("unavailable")
                     }
-                    val addon=api.assignedAddon(service)
+                    val addon=api.assignedAddon(service,directory.known(id))
                     if(addon.supports("stream",film.type,video))
-                        offerLinks(addon,tab,AddonTransport().links(addon,film.type,video,"stream"))
+                        offerLinks(addon,tab,AddonTransport(20_000).links(addon,film.type,video,"stream"))
                     true
                 }
             }
@@ -474,7 +489,7 @@ internal class Cinema(
         } else for(addon in browser.active.filter { it.supports("stream",film.type,video) }) {
             val tab=WatchTab(Origin.ADDON,addon.identity,addon.name)
             checkSource("Addon · "+addon.name,tab) {
-                offerLinks(addon,tab,AddonTransport().links(addon,film.type,video,"stream"))
+                offerLinks(addon,tab,AddonTransport(20_000).links(addon,film.type,video,"stream"))
                 true
             }
         }
@@ -506,6 +521,8 @@ internal class Cinema(
             true
         }
         tasks.joinAll()
+        changed.close()
+        publisher.join()
         WatchResult(options.values.sortedBy { tabs.indexOf(it.tab).takeIf { n -> n>=0 } ?: Int.MAX_VALUE },partial)
     }
 }

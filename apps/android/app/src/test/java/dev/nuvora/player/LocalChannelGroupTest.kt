@@ -346,6 +346,11 @@ class LocalChannelGroupTest {
             }
             val scope = GuideRequest(now, favorites = true, playlist = list.id, group = "Local", customGroup = id)
             val expected = hits.filterIndexed { index, _ -> index % 2 == 1 && index < 103 }
+            val channels=db.searchChannels(scope,"STATION",0)
+            assertTrue(channels.more)
+            val more=db.searchChannels(scope,"station",channels.items.last().id)
+            assertFalse(more.more)
+            assertEquals(expected.map { it.id },(channels.items+more.items).map { it.id })
             val first = db.searchGuide(scope, "News", null)
             assertTrue(first.more)
             val next = db.searchGuide(scope, "News", first.items.last().cursor)

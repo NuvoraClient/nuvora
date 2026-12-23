@@ -267,7 +267,7 @@ internal class SourcePicker(
         }
     }
 
-    private fun update() {
+    private fun update(listChanged:Boolean=true) {
         for ((key, section) in sections) {
             section.box.isVisible = section.count > 0 && (selected == null || selected == key)
             val prefix = when (key.origin) {
@@ -281,7 +281,7 @@ internal class SourcePicker(
             label.isVisible = (selected == null || step.tab == selected) &&
                 (step in pending || step.tab?.let { sections[it]?.count } == 0 || step in failed)
         }
-        displayList()
+        if(listChanged)displayList()
         val count = selected?.let { sections[it]?.count } ?: shown
         empty.isVisible = done && !partial && shown == 0 && selected == null
         val busy = !done && (selected == null || pending.any { it.tab == selected || it.tab == null })
@@ -306,7 +306,7 @@ internal class SourcePicker(
         if (state !in listOf("Checking…","Done")) failed.add(step)
         val result = if (state == "Done" && step.tab?.let { sections[it]?.count } == 0) "No matches" else state
         label.text = context.getString(R.string.source_status, step.label, result)
-        update()
+        update(listChanged=false)
     }
 
     // TextView supports this strategy since API 23. LineBreaker inlines the

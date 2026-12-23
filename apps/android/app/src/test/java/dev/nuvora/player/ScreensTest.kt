@@ -1137,9 +1137,12 @@ class ScreensTest {
                 val from = pos.start + TICK * i
                 ProgrammeHit(i + 1, "Discovery", Programme(from, from + TICK, "Across Europe · Part ${i+1}", ""))
             }
-            val found = show(search.copy(query = "Across", hits = GuidePage(results, true)))
+            val found = show(search.copy(query = "Across", hits = GuidePage(results, true),
+                channels=GuidePage(listOf(ChannelHit(44,"Across TV")))))
             val list = found.descendants.filterIsInstance<ListView>().single()
-            assertEquals(7, list.count)
+            assertEquals(8, list.count)
+            assertEquals("Across TV",list.getItemAtPosition(0))
+            assertEquals(results.first().show.title,list.getItemAtPosition(1))
             if (tv) assertTrue(list.hasFocus())
             found.assertNoPaging()
             capture(found, if (tv) "search-tv" else "search-phone")

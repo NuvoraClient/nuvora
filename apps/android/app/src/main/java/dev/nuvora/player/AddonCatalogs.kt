@@ -40,7 +40,7 @@ internal suspend fun Cinema.catalogs()=directory.all().flatMap { addon ->
 
 internal val AddonCatalog.standard get()=type=="movie" || type=="series"
 internal val AddonCatalog.defaultRow get()=extra.none { it.required && it.name!="skip" }
-internal val AddonCatalog.searchable get()=extra.any { it.name=="search" } &&
+internal val AddonCatalog.searchable get()=standard && extra.any { it.name=="search" } &&
     extra.none { it.required && it.name !in setOf("search","skip") }
 
 // Non-title catalogs can contain folders, channels or unnumbered videos. Keep

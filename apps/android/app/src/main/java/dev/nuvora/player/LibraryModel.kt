@@ -84,6 +84,7 @@ sealed interface Screen {
         var query: String? = null,
         var groups: GuidePage<String> = GuidePage(),
         var hits: GuidePage<ProgrammeHit> = GuidePage(),
+        var channels: GuidePage<ChannelHit> = GuidePage(),
         val groupCursors: List<String> = emptyList(),
         val hitCursors: List<ProgrammeCursor> = emptyList(),
         var groupFilter: String = "",
@@ -1971,7 +1972,11 @@ class LibraryModel @JvmOverloads internal constructor(
             withContext(io) {
                 if (request.query == null)
                     request.copy(groups = api.guideGroups(scope, request.groupCursors.lastOrNull()))
-                else request.copy(hits = api.searchGuide(scope, requireNotNull(request.query), request.hitCursors.lastOrNull()))
+                else {
+                    val query=requireNotNull(request.query)
+                    request.copy(channels=if(request.hitCursors.isEmpty())api.searchChannels(scope,query,0) else GuidePage(),
+                        hits=api.searchGuide(scope,query,request.hitCursors.lastOrNull()))
+                }
             }
         }
     }
@@ -2003,8 +2008,10 @@ class LibraryModel @JvmOverloads internal constructor(
         if (current.loading) return
         val api = source ?: return
         val pos = current.guide.position
-        val hit = current.hits.items.getOrNull(index)
+        val channel = current.channels.items.getOrNull(index)
+        val hit = current.hits.items.getOrNull(index-current.channels.items.size)
         val target = when {
+            channel != null -> pos.page(0).copy(channel=channel.id,anchor=channel.id)
             hit != null -> pos.locate(hit)
             current.query != null -> return
             index == -1 -> pos.page(0).copy(group = null, custom = null)
@@ -2012,6 +2019,8 @@ class LibraryModel @JvmOverloads internal constructor(
         }
         runAction(current.copy(loading = true)) {
             val result = readGuidePage(api, target)
+            if(channel!=null && result.page.items.none { it.id==channel.id })
+                return@runAction result.copy(notice=R.string.guide_changed)
             val listing = result.page.items.firstOrNull { it.id == hit?.id }?.programmeAt(target.time)
             if (hit != null && (listing?.start != hit.show.start || listing.stop != hit.show.stop ||
                 listing.title != hit.show.title)) {

@@ -399,7 +399,11 @@ internal class LocalLibrary(
         return ImportSummary(committed,result.skipped)
     }
 
-    override fun playlists(): List<Playlist> = readableDatabase.rawQuery(
+    override fun playlists() = readPlaylists(false)
+    override fun pickerPlaylists() = readPlaylists(true)
+    private fun readPlaylists(picker:Boolean):List<Playlist> = readableDatabase.rawQuery(
+        if(picker) """SELECT p.id,p.name,p.enabled,p.revision,p.handle,0,0,p.parts,p.quick
+           FROM playlists p ORDER BY $PLAYLIST_ORDER""" else
         """SELECT p.id,p.name,p.enabled,p.revision,p.handle,count(i.media)+(SELECT count(*) FROM playlist_shows WHERE playlist=p.id),min(i.kind='radio'),p.parts,p.quick
            FROM playlists p
            LEFT JOIN playlist_items i ON i.playlist=p.id GROUP BY p.id ORDER BY $PLAYLIST_ORDER""", null
@@ -1131,6 +1135,20 @@ internal class LocalLibrary(
         }
     }
 
+    override fun searchChannels(request:GuideRequest, query:String, after:Int):GuidePage<ChannelHit> {
+        val args=listOfNotNull(request.playlist?.toString(),request.group,request.customGroup?.toString(),
+            after.toString(),query,query)
+        val rows=readableDatabase.rawQuery("""
+            SELECT id,title FROM ${mediaSource(request.playlist!=null)}
+            WHERE visible=1 AND ${shownChannels()} AND ${request.liveFilter()} AND id>?
+              AND (instr(lower(title),lower(?))>0 OR instr(lower(original),lower(?))>0)
+            ORDER BY id LIMIT ${GUIDE_RESULTS+1}
+        """,args.toTypedArray()).use { cursor ->
+            buildList { while(cursor.moveToNext())add(ChannelHit(cursor.getInt(0),cursor.getString(1))) }
+        }
+        return GuidePage(rows.take(GUIDE_RESULTS),rows.size>GUIDE_RESULTS)
+    }
+
     override fun searchGuide(request: GuideRequest, query: String, after: ProgrammeCursor?): GuidePage<ProgrammeHit> {
         val tokens = words.findAll(query).joinToString(" ") { "\"${it.value}*\"" }
         if (tokens.isEmpty()) return GuidePage()
@@ -1174,7 +1192,8 @@ internal class LocalLibrary(
                 WHERE x.media=m.id AND a.enabled=1 ORDER BY a.quick DESC,a.id LIMIT 1)"""
         args.add(after.toString())
         val where = if (filter == null) "" else buildString {
-            append(" AND (instr(lower(m.title),lower(?))>0")
+            append(" AND m.kind=? AND (instr(lower(m.title),lower(?))>0")
+            args.add(filter.kind)
             args.add(filter.word)
             for (id in filter.ids) {
                 append(" OR lower(m.provider)=? OR instr(m.title,?)>0")

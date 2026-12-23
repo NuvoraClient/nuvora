@@ -37,6 +37,13 @@ class AddonTest {
         assertTrue("name:westward:2015:3:1" in film.matches(ep))
     }
 
+    @Test fun globalSearchOnlyUsesMovieAndSeriesCatalogs() {
+        for(type in listOf("movie","series","tv","other","channel")) {
+            val catalog=AddonCatalog(JSONObject("""{"id":"test","type":"$type","extra":[{"name":"search"}]}"""))
+            assertEquals(type in setOf("movie","series"),catalog.searchable)
+        }
+    }
+
     @Test fun liveReviewRequiresAChannelCatalogOrALinkedPlaylist() {
         val sample=sampleAddon()
         val raw=JSONObject(sample.raw.toString()).put("types",org.json.JSONArray().put("tv"))

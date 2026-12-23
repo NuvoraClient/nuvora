@@ -735,6 +735,14 @@ class ServerContractTest {
         assertEquals(channel, filtered.page.items.single())
         assertFalse(filtered.member.canImport)
         model.findProgramme()
+        model.searchGuide(channel.title)
+        val channels=await<Screen.GuideLookup>(model) { !it.loading }
+        assertEquals(channel.id,channels.channels.items.single().id)
+        model.selectGuideResult(0)
+        val channelJump=await<Screen.Timeline>(model)
+        assertEquals(channel.id,channelJump.position.channel)
+        assertEquals(added.id,channelJump.position.custom?.id)
+        model.findProgramme()
         model.searchGuide("Forecast")
         assertEquals(channel.id, await<Screen.GuideLookup>(model) { !it.loading }.hits.items.single().id)
 
@@ -1225,6 +1233,7 @@ class ServerContractTest {
         assertTrue(api.guideGroups(scope, "Local news").items.isEmpty())
         assertTrue(api.searchGuide(scope.copy(group = "Missing"), "news", null).items.isEmpty())
         val filtered = scope.copy(group = "Local news")
+        assertEquals(api.playlists().map { it.id },api.pickerPlaylists().map { it.id })
         val match = api.searchGuide(filtered, "NEWS & spo", null).items.single()
         assertTrue(api.searchGuide(filtered, "news", match.cursor).items.isEmpty())
         assertEquals(entry.id, match.id)

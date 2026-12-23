@@ -476,7 +476,7 @@ class CinemaTest {
         }
     }
 
-    @Test fun customCatalogKeepsItsOwnTypeAndPageWhenOpenedFromHomeOrSearch() {
+    @Test fun customCatalogKeepsItsOwnTypeAndPageOutsideGlobalSearch() {
         val state=home()
         val cinema=runBlocking { model.cinema(state) }
         val template=sampleAddon()
@@ -484,8 +484,10 @@ class CinemaTest {
             .put("types",org.json.JSONArray().put("other"))
             .put("catalogs",org.json.JSONArray("""[{"id":"files","type":"other","extra":[{"name":"search"}]}]""")))
         val feed=CatalogFeed(addon,addon.catalogs.single())
-        assertTrue(feed.catalog.defaultRow && feed.catalog.searchable)
-        assertTrue(addon.options().keys.containsAll(listOf("home","search","catalog:other:files")))
+        assertTrue(feed.catalog.defaultRow)
+        assertFalse(feed.catalog.searchable)
+        assertFalse("search" in addon.options())
+        assertTrue(addon.options().keys.containsAll(listOf("home","catalog:other:files")))
         val item=JSONObject("""{"type":"other","id":"folder:17","name":"Folder"}""").item(addon,"other",true)
         val entries=mutableMapOf<String,Pair<AddonBrowser,AddonItem>>()
         val tile=cinema.catalogTiles(feed,AddonPage(listOf(item),1),20,mapOf("search" to "Folder"),entries).single()
@@ -841,6 +843,19 @@ class CinemaTest {
         assertThrows(IllegalArgumentException::class.java) {
             Cinemeta.redirect(Cinemeta.page(false),"https://elsewhere.invalid/")
         }
+    }
+
+    @Test fun addonResultsArriveInOneRankedBatchWithoutDuplicates()=runBlocking {
+        val cinema=model.cinema(home())
+        val addon=sampleAddon()
+        val film=Film("tt1234567","Westward",false,2019)
+        val links=List(100) { AddonLink(addon,"https://addon.invalid/$it","Link $it",emptyList()) }
+        cinema.videoIds[film.id]=AddonVideoRef(film.id,addon,links+links.first(),film.id)
+        val batches=mutableListOf<List<String>>()
+        val result=cinema.watch(film,null) { choices -> batches.add(choices.map { it.label }) }
+        assertEquals(listOf(links.map { it.name }),batches)
+        assertEquals(batches.single(),result.choices.map { it.label })
+        model.exitLocal()
     }
 
     @Test fun watchChecksIndexedSourcesAndExcludesRemakesAndCorrections()=runBlocking {
