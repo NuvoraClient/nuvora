@@ -98,3 +98,46 @@ test("Plex technical details come from the matching playable part", async () => 
   assert.equal(result?.video.codec, "h264");
   assert.equal(result?.audio[0]?.channels, 2);
 });
+
+test("Xtream matches flat episode lists and decodes nested ffprobe streams without exposing paths", async () => {
+  const result = await providerTracks(
+    { endpoint, kind: "xtream", lan: false },
+    async () => ({
+      episodes: [
+        { id: 76, video: { codec_name: "av1" } },
+        {
+          id: "77",
+          info: JSON.stringify({
+            streams: [
+              { codec_type: "video", codec_name: "hevc", height: "2160", path: "private" },
+              { codec_type: "audio", codec_name: "ac3", channels: "6" },
+            ],
+          }),
+        },
+      ],
+    }),
+    url + "/series/viewer/private/77.mkv",
+    "",
+    "27",
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), {
+    video: { codec: "hevc", height: 2160 },
+    audio: [{ codec: "ac3", channels: 6 }],
+  });
+});
+
+test("Xtream accepts JSON-encoded audio and video arrays", async () => {
+  const result = await providerTracks(
+    { endpoint, kind: "xtream", lan: false },
+    async () => ({
+      info: {
+        video: '[{"codec_name":"hevc","fps":24}]',
+        audio: '[{"codec_name":"aac","channels":2}]',
+      },
+    }),
+    url + "/movie/viewer/private/88.mp4",
+    "",
+  );
+  assert.equal(result?.video.fps, 24);
+  assert.equal(result?.audio[0]?.codec, "aac");
+});

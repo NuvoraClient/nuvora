@@ -30,6 +30,7 @@ export function trackInfo(video: Fields, audio: Fields[]) {
       video.avg_frame_rate ??
       video.r_frame_rate ??
       video.frameRate ??
+      video.fps ??
       "",
   ).split("/");
   const fps = Number(ratio[0]) / Number(ratio[1] ?? 1);
@@ -54,6 +55,48 @@ export function trackInfo(video: Fields, audio: Fields[]) {
       profile: token(a.Profile ?? a.profile, profile),
     })),
   };
+}
+
+// Some Xtream panels wrap the ffprobe result or individual track lists
+// in JSON strings. Decode at most once per field and still apply trackInfo.
+function unpack(value: unknown): unknown {
+  if (typeof value !== "string" || value.length > 131072) return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+}
+
+function xtreamTracks(entry: Fields) {
+  const info = fields(unpack(entry.info));
+  const read = (key: string) => unpack(info[key]) ?? unpack(entry[key]);
+  const streams = rows(read("streams"));
+  const v = read("video"),
+    a = read("audio");
+  const video = Array.isArray(v) ? rows(v)[0] : fields(v);
+  const audio = Array.isArray(a)
+    ? rows(a)
+    : a
+      ? [fields(a)]
+      : streams.filter((t) => t.codec_type === "audio");
+  return trackInfo(
+    {
+      codec: info.videoCodec ?? info.video_codec ?? entry.videoCodec,
+      width: info.width,
+      height: info.height,
+      ...streams.find((t) => t.codec_type === "video"),
+      ...video,
+    },
+    audio.length
+      ? audio
+      : [
+          {
+            codec: info.audioCodec ?? info.audio_codec ?? entry.audioCodec,
+            channels: info.audioChannels,
+          },
+        ],
+  );
 }
 
 export async function providerTracks(
@@ -89,7 +132,12 @@ export async function providerTracks(
       ? rows(source?.MediaStreams)
       : rows(item.MediaStreams);
     return trackInfo(
-      streams.find((t) => t.Type === "Video" && !t.IsExternal && !t.IsImage) ?? {},
+      {
+        Width: source?.Width,
+        Height: source?.Height,
+        Codec: source?.VideoCodec,
+        ...streams.find((t) => t.Type === "Video" && !t.IsExternal && !t.IsImage),
+      },
       streams.filter((t) => t.Type === "Audio"),
     );
   }
@@ -128,14 +176,14 @@ export async function providerTracks(
       [movie ? "vod_id" : "series_id"]: movie ? match[2] : String(show),
     });
     const result = await get("/player_api.php?" + params);
-    const episode = movie
-      ? undefined
-      : (Array.isArray(result.episodes) ? result.episodes : Object.values(fields(result.episodes)))
-          .flatMap(rows)
-          .find((row) => String(row.id) === match[2]);
-    const info = fields(movie ? result.info : episode?.info);
-    const video = Array.isArray(info.video) ? rows(info.video)[0] : fields(info.video);
-    const audio = Array.isArray(info.audio) ? rows(info.audio) : [fields(info.audio)];
-    return trackInfo(video ?? {}, audio);
+    if (movie) return xtreamTracks(result);
+    const seasons = Array.isArray(result.episodes)
+      ? result.episodes
+      : Object.values(fields(result.episodes));
+    for (const season of seasons) {
+      const episodes = Array.isArray(season) ? season : [season];
+      const episode = episodes.find((value) => String(fields(value).id) === match[2]);
+      if (episode) return xtreamTracks(fields(episode));
+    }
   }
 }
