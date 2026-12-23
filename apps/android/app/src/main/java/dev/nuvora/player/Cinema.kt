@@ -273,23 +273,29 @@ internal class Cinema(
                 model.watchVersion(row,CatalogPlay(film,episode,tab,video))
             })
         }
-        suspend fun checkSource(label:String, tab:WatchTab?=null, action:suspend (WatchStep)->Boolean) {
-            val step=WatchStep(label,tab)
-            val task=async(Dispatchers.IO) {
-                try { if(action(step)) "Done" else "Incomplete" }
-                catch(e:java.net.SocketTimeoutException) { "Timed out" }
-                catch(e:Exception) { ensureActive(); "Unavailable" }
-            }
-            tasks+=launch {
-                status(step,"Checking…")
-                val result=withTimeoutOrNull(45000) { task.await() } ?: "Timed out"
-                if(result!="Done") {
-                    task.cancel()
-                    serial.withLock { partial=true }
-                }
-                status(step,result)
+        // Preserve the saved slot while the manifest loads. Only announce a
+        // provider once it can handle this type and publisher video ID.
+        fun <T : Any> checkCandidate(label: String, tab: WatchTab?, resolve: suspend () -> T?,
+                                     action: suspend (T) -> Boolean) {
+            val step = WatchStep(label, tab)
+            tasks += launch(Dispatchers.IO) {
+                var announced = false
+                val result = try {
+                    withTimeoutOrNull(45000) {
+                        val source = resolve() ?: return@withTimeoutOrNull "Done"
+                        announced = true
+                        status(step, "Checking…")
+                        if (action(source)) "Done" else "Incomplete"
+                    } ?: "Timed out"
+                } catch (_: java.net.SocketTimeoutException) { "Timed out" }
+                catch (_: Exception) { ensureActive(); "Unavailable" }
+                if (result != "Done") serial.withLock { partial = true }
+                if (announced) status(step, result)
             }
         }
+
+        fun checkSource(label: String, tab: WatchTab? = null, action: suspend () -> Boolean) =
+            checkCandidate(label, tab, { Unit }) { action() }
 
         suspend fun offerLinks(addon:Addon,tab:WatchTab,rows:List<AddonLink>) {
             offerBatch(rows.map { link ->
@@ -313,14 +319,17 @@ internal class Cinema(
 
         val installed=runCatching { addons.read(scope) }.getOrElse { partial=true; emptyList() }
         val browser=AddonBrowser(member,scope,if (online) installed else emptyList())
+        val streaming = browser.active.filter {
+            if (exclusive != null) it.identity == ref.owner.identity else it.supports("stream", film.type, video)
+        }
+        val personal = streaming.map { it.identity }.toSet()
         val profiles=runCatching { clouds.profiles(scope) }.getOrElse { partial=true; emptyList() }
         val context=currentCoroutineContext()
         val scans=runCatching { sources.scans(scope) { context.ensureActive() }.toList() }
             .getOrElse { partial=true; emptyList() }
         val tabs=buildList {
             addAll(libraryRows.filter { it.isPlaylist }.map { it.tab() })
-            for(addon in browser.active.filter { it.supports("stream",film.type,video) })
-                add(WatchTab(Origin.ADDON,positionDigest(addon.origin,addon.id),addon.name))
+            for (addon in streaming) add(WatchTab(Origin.ADDON, addon.identity, addon.name))
             for(service in assigned?.getOrNull().orEmpty()) {
                 val kind=service.optString("kind")
                 val origin=when(kind) {
@@ -331,6 +340,9 @@ internal class Cinema(
                     "smb","webdav" -> Origin.FOLDER
                     else -> continue
                 }
+                if (origin == Origin.ADDON && (film.type in service.strings("addonDisabled") ||
+                    film.type in service.strings("addonHidden") ||
+                    exclusive != null && ref.owner.service?.first != service.getInt("id"))) continue
                 if(origin==Origin.PLAYLIST && !service.optInt("parts",15).includes(if(film.series)"episode" else "vod")) continue
                 val prefix=when {
                     kind=="addon" -> "server-"
@@ -351,6 +363,8 @@ internal class Cinema(
                     for(row in rows.take(UNIFIED_PAGE)) {
                         // Re-read playlist rows from the authorized index, including current membership.
                         if(row.source==Origin.PLAYLIST) continue
+                        // A saved catalog match alone does not make its publisher a stream provider.
+                        if (row.source == Origin.ADDON && (exclusive != null || row.owner !in personal)) continue
                         version(row)
                     }
                     offset+=UNIFIED_PAGE
@@ -463,22 +477,28 @@ internal class Cinema(
             }
             if(exclusive==null)for(service in assigned.filter { it.optBoolean("enabled") && it.optString("kind")=="addon" }){
                 val id=service.getInt("id")
-                val tab=WatchTab(Origin.ADDON,"server-$id",service.getString("label"))
-                if(film.type in (service.strings("addonDisabled")+service.strings("addonHidden")))continue
-                checkSource("Addon · "+tab.name,tab){
-                    if(!service.has("addonDisabled") && service.optString("mode")!="direct" && film.id.imdb) {
-                        val response=api.managedStreams(id,film.type,video)
+                val tab = tabs.find { it.origin == Origin.ADDON && it.addon == "server-$id" } ?: continue
+                if (!service.has("addonDisabled") && service.optString("mode") != "direct" && film.id.imdb) {
+                    // Older servers only expose the combined stream lookup.
+                    checkCandidate("Addon · " + tab.name, tab, {
+                        val response = api.managedStreams(id, film.type, video)
+                        if (response.has("unavailable")) serial.withLock { partial = true }
+                        response.takeIf { it.getJSONArray("items").length() > 0 }
+                    }) { response ->
                         for(row in response.getJSONArray("items").objectsList()){
                             val selection=row.getString("selection")
                             offer(selection,WatchOption(row.getString("label"),Origin.ADDON,tab){
                                 model.watchManaged(selection,CatalogPlay(film,episode,tab,video),scope)
                             })
                         }
-                        return@checkSource !response.has("unavailable")
+                        !response.has("unavailable")
                     }
-                    val addon=api.assignedAddon(service,directory.known(id))
-                    if(addon.supports("stream",film.type,video))
-                        offerLinks(addon,tab,AddonTransport(20_000).links(addon,film.type,video,"stream"))
+                    continue
+                }
+                checkCandidate("Addon · " + tab.name, tab, {
+                    api.assignedAddon(service, directory.known(id)).takeIf { it.supports("stream", film.type, video) }
+                }) { addon ->
+                    offerLinks(addon, tab, AddonTransport(20_000).links(addon, film.type, video, "stream"))
                     true
                 }
             }
@@ -486,7 +506,7 @@ internal class Cinema(
         if(exclusive!=null) {
             val addon=ref.owner
             offerLinks(addon,tabs.firstOrNull { it.addon==addon.identity } ?: WatchTab(Origin.ADDON,addon.identity,addon.name),exclusive)
-        } else for(addon in browser.active.filter { it.supports("stream",film.type,video) }) {
+        } else for(addon in streaming) {
             val tab=WatchTab(Origin.ADDON,addon.identity,addon.name)
             checkSource("Addon · "+addon.name,tab) {
                 offerLinks(addon,tab,AddonTransport(20_000).links(addon,film.type,video,"stream"))

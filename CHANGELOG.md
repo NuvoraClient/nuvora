@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Android filters the source picker and reorder menu by addon stream support. Subtitle-only addons such as OpenSubtitles remain available in Tracks.
+
 - Android loads addon subtitle lists when playback starts. Tracks are grouped by language, and a matching addon file can start automatically when the video lacks your preferred language.
 
 - The source picker skips full playlist counts, limits lookups to the requested media kind and displays addon results in batches.

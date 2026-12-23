@@ -516,6 +516,46 @@ class CinemaTest {
     }
 
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun unconfirmedAddonSlotsStayOutOfTabsAndReorderingWithoutMovingLateProviders() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val prefs = SourcePreferences(activity, "eligible")
+            val picker = SourcePicker(Design(activity), "Westward", preferences = prefs) {}
+            val root = picker.dialog.window!!.decorView as ViewGroup
+            val tabs = listOf("Captions", "First", "Last").map { WatchTab(Origin.ADDON, "server-$it", it) }
+            val main = WatchTab(Origin.PLAYLIST, "playlist", "Main")
+            fun names() = root.descendants.filterIsInstance<Button>().map { it.text.toString() }
+                .filter { it in tabs.map { tab -> tab.name } + main.name }.toList()
+            picker.order(tabs + main)
+            assertEquals(listOf("Main"), names())
+            picker.status(WatchStep("Addon · Last", tabs.last()), "Checking…")
+            assertEquals(listOf("Last", "Main"), names())
+            root.descendants.first { it.contentDescription == "Reorder sources" }.performClick()
+            val editor = ShadowAlertDialog.getLatestAlertDialog()
+            val panel = editor.window!!.decorView as ViewGroup
+            assertFalse(panel.descendants.filterIsInstance<TextView>().any { it.text == "Captions" })
+            editor.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).performClick()
+            picker.show(listOf(WatchOption("Inline", Origin.ADDON, tabs[1]) {}))
+            picker.finish(false)
+            assertEquals(listOf("First", "Last", "Main"), names())
+            picker.dialog.dismiss()
+        }
+    }
+
+    @Test fun subtitleOnlyInstallCannotReturnThroughSavedCatalogMatches() = runBlocking {
+        val cinema = model.cinema(home())
+        val original = sampleAddon("Captions")
+        val captions = Addon(original.address, original.raw.put("resources", org.json.JSONArray().put("subtitles")))
+        cinema.addons.save("local", listOf(Installation(captions)))
+        val film = Film("tt1234567", "Westward", false)
+        cinema.index.save(Version(Origin.ADDON, captions.identity, "saved", film.title, captions.name, false, film.id))
+        val result = cinema.watch(film, null, order = { assertTrue(it.none { tab -> tab.origin == Origin.ADDON }) })
+        assertTrue(result.choices.isEmpty())
+        assertFalse(result.partial)
+        model.exitLocal()
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun addonTabsKeepIndependentResultsWhileOtherChecksFinish() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val picker = SourcePicker(Design(controller.get()), "Westward · S2E1") {}

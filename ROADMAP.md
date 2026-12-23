@@ -4,6 +4,8 @@
 
 ## Addon integration
 
+Check that movie and episode source tabs and the reorder menu exclude incompatible addons while enabled subtitle resources remain available in Tracks.
+
 Android groups subtitle results by language and uses addon fallback for a preferred language. Verify delayed providers, embedded track priority, manual overrides and long release names on TV and small phones.
 
 Check source lookup latency on large libraries and preserve provider ranking as results arrive. Global Search covers movies and series. Verify channel and programme matches in Live TV with playlist, group and favorites filters.

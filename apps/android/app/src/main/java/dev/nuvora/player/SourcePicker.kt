@@ -80,26 +80,29 @@ internal class SourcePicker(
 
     fun order(tabs:List<WatchTab>) {
         original.addAll(tabs)
-        (preferences?.ordered(tabs) ?: tabs).forEach { section(it) }
+        // Reserve provider order without exposing unverified addon assignments.
+        (preferences?.ordered(tabs) ?: tabs).forEach { section(it, reveal = it.origin != Origin.ADDON) }
         update()
     }
 
     private fun reorder() {
         val prefs=preferences ?: return
-        if(sections.isEmpty())return
+        val draft = sections.keys.filter { it in buttons }.toMutableList()
+        if (draft.isEmpty()) return
         interacted=true
-        val draft=sections.keys.toMutableList()
         fun applyOrder(reset:Boolean) {
             if(reset)prefs.reset() else prefs.save(draft)
             val ordered=prefs.ordered(original.toList())
             val before=sections.toMap()
             sections.clear()
+            var buttonIndex = 1
             for((index,tab) in ordered.withIndex()) {
                 val group=before.getValue(tab)
                 sections[tab]=group
-                val button=buttons.getValue(tab)
-                tabs.removeView(button)
-                tabs.addView(button,index+1)
+                buttons[tab]?.let { button ->
+                    tabs.removeView(button)
+                    tabs.addView(button, buttonIndex++)
+                }
                 options.removeView(group.box)
                 options.addView(group.box,index)
             }
@@ -211,7 +214,7 @@ internal class SourcePicker(
 
     private fun close() = dialog.dismiss()
 
-    private fun addTab(tab: WatchTab?) = with(d) {
+    private fun addTab(tab: WatchTab?, index: Int = tabs.childCount) = with(d) {
         val button = button(tab?.name ?: "All", tab == selected) {
             if(selected==tab)return@button
             interacted=true
@@ -252,19 +255,28 @@ internal class SourcePicker(
             }
         }
         buttons[tab] = button
-        tabs.addView(button, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(7) })
+        tabs.addView(button, index, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(7) })
     }
 
-    private fun section(tab: WatchTab) = sections.getOrPut(tab) {
-        original.add(tab)
-        with(d) {
-            addTab(tab)
-            val heading = text("", 13, true).apply { setPadding(dp(4),dp(3),0,0);setTextColor(contrast(accent,d.background)) }
-            val box = column()
-            box.stack(heading, 0)
-            this@SourcePicker.options.stack(box, 3)
-            Section(box, heading)
+    private fun section(tab: WatchTab, reveal: Boolean = true): Section {
+        val section = sections.getOrPut(tab) {
+            original.add(tab)
+            with(d) {
+                val heading = text("", 13, true).apply {
+                    setPadding(dp(4), dp(3), 0, 0)
+                    setTextColor(contrast(accent, d.background))
+                }
+                val box = column()
+                box.stack(heading, 0)
+                this@SourcePicker.options.stack(box, 3)
+                Section(box, heading)
+            }
         }
+        if (reveal && tab !in buttons) {
+            val earlier = sections.keys.takeWhile { it != tab }.count { it in buttons }
+            addTab(tab, earlier + 1)
+        }
+        return section
     }
 
     private fun update(listChanged:Boolean=true) {

@@ -217,6 +217,43 @@ class ServerContractTest {
         }
     }
 
+    private fun checkAssignedStreamTabs(model: LibraryModel, home: Screen.Home, api: Connect) {
+        api.me()
+        for (name in listOf("captions", "episodes")) {
+            val endpoint = org.json.JSONObject().put("url", "https://$name.example/manifest.json")
+            api.service(null, "save", org.json.JSONObject().put("kind", "addon").put("label", name)
+                .put("hours", 0).put("endpoint", endpoint))
+        }
+        val assignments = api.services().filter { it.optString("kind") == "addon" }
+        assertEquals(2, assignments.size)
+        try {
+            kotlinx.coroutines.runBlocking {
+                val cinema = model.cinema(home)
+                val episode = Installment("tt1234567:1:2", 1, 2, "West", "", "", "", null)
+                suspend fun checkPicker(id: String, ep: Installment?, expected: List<String>) {
+                    val tabs = java.util.concurrent.ConcurrentHashMap.newKeySet<WatchTab>()
+                    val steps = java.util.concurrent.ConcurrentHashMap<String, String>()
+                    val result = cinema.watch(Film(id, "West", ep != null), ep, status = { step, status ->
+                        steps[step.label] = status
+                        step.tab?.takeIf { it.origin == Origin.ADDON }?.let(tabs::add)
+                    })
+                    assertFalse("$id $steps", result.partial)
+                    assertEquals(expected, tabs.map { it.name })
+                    assertEquals(expected, result.choices.map { it.tab.name })
+                }
+                checkPicker("tt1234567", episode, listOf("episodes"))
+                checkPicker("tt1234567", null, emptyList())
+                checkPicker("custom", episode.copy(id = "custom:1:2"), emptyList())
+                val row = assignments.single { it.getString("label") == "episodes" }
+                api.hideAddon(row.getInt("id") to row.getInt("revision"), setOf("series"))
+                checkPicker("tt1234567", episode, emptyList())
+                assertEquals("eng", model.addonDirectory().captions("series", episode.id, null).last().single().lang)
+            }
+        } finally {
+            for (row in assignments) api.service(row.getInt("id"), "remove", row)
+        }
+    }
+
     private fun checkManagedConnections(first: Connect, other: Connect) {
         val code = first.linkPlex(null)
         assertEquals("C7VF",code.getString("code"))
@@ -1533,6 +1570,7 @@ class ServerContractTest {
             model.confirmPair(await<Screen.ConfirmPair>(model))
             val pairedHome = await<Screen.Home>(model)
             assertNull(pairedHome.shelves.featured)
+            checkAssignedStreamTabs(model, pairedHome, Connect(requireNotNull(store.restore())))
             val cloudStore = DebridStore(app) { key }
             val personal = CloudProfile(DebridService.PREMIUMIZE, "local-only", "Premium", null)
             cloudStore.link("local", personal, CloudToken("local-secret"))

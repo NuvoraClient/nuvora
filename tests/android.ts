@@ -32,6 +32,27 @@ const app = await createApp(db, {
   key: token(),
   secure: true,
   providerRequest: async (provider, path, options) => {
+    if (provider.kind === "addon") {
+      const name = new URL(provider.endpoint.url).hostname.split(".")[0];
+      if (path.endsWith("manifest.json")) {
+        return {
+          id: "fixture." + name,
+          name,
+          version: "1.0.0",
+          types: ["movie", "series"],
+          resources:
+            name === "captions"
+              ? ["subtitles"]
+              : [{ name: "stream", types: ["series"], idPrefixes: ["tt"] }],
+          catalogs: [],
+        };
+      }
+      if (path.startsWith("subtitles/"))
+        return { subtitles: [{ id: "en", lang: "eng", url: "https://cdn.example/en.srt" }] };
+      if (name === "episodes" && path.startsWith("stream/series/"))
+        return { streams: [{ name: "HD", url: "https://cdn.example/episode.mp4" }] };
+      throw Error("Unexpected addon resource");
+    }
     if (
       provider.kind === "jellyfin" &&
       path === "/Users/AuthenticateByName" &&
