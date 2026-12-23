@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Choose a title metadata provider and reorder playback sources per Android profile and device.
+- Browse enabled custom and TV catalogs on Home and in Search. Assigned addons now have a catalog browser. Large channel lists and schedules load in pages.
+- Android checks the server for managed Xtream episodes after a playlist refresh. The wide player menu now gives audio, subtitles and video separate scrolling columns.
+
 - The Android source picker fits more results on screen, wraps long file details and supports paging through large result lists with a TV remote.
 - Choose which Stremio addon catalogs and features appear on Android. Dashboard administrators can limit imports and profiles can hide more.
 - Browse enabled catalogs in Home, Movies, Series and Search. Watch supports addon metadata, stream hints and in-player subtitles.

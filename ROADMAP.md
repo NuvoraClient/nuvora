@@ -4,6 +4,8 @@
 
 ## Addon integration
 
+Verify profile-specific provider choices and source ordering, catalog access from Home and assigned connections, large TV catalogs with paged schedules, and independent track scrolling on wide screens.
+
 The source picker uses compact, variable-height rows. Check both phone and TV layouts with long filenames, several audio tracks and late results from other providers.
 
 Android and Dashboard support resource selection, default Home rows, global Search, metadata priority, playback links, subtitle switching and addon playlists with schedules. See [compatibility and limits](docs/providers.md#android-addon-compatibility). Physical phone, tablet and third-party provider coverage remain ongoing checks.
