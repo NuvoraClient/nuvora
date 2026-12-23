@@ -336,7 +336,11 @@ export function registerConnections(
     const address = r.data.endpoint ?? (existing?.kind === "addon" ? existing.endpoint : undefined);
     if (!address || !new URL(address.url).pathname.endsWith("/manifest.json")) throw unavailable();
     try {
-      return await inspectAddon({ kind: "addon", endpoint: address, lan: r.data.lan }, request);
+      const info = await inspectAddon(
+        { kind: "addon", endpoint: address, lan: r.data.lan },
+        request,
+      );
+      return { ...info, playlist: Boolean(address.playlist) };
     } catch (e) {
       if (e instanceof Failure) throw e;
       throw new Failure(502, "Check your addon manifest and configuration");

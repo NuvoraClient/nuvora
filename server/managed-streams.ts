@@ -336,11 +336,22 @@ export function registerManagedStreams(
     const profile = (await auth(req)).id;
     const imdb = (req.params as { imdb: string }).imdb;
     if (!/^tt[0-9]{7,10}$/.test(imdb)) throw missing();
-    const type = (req.query as { type?: string }).type;
-    if (type !== undefined && type !== "movie" && type !== "series") throw missing();
+    const params = z
+      .object({
+        type: z.enum(["movie", "series"]).optional(),
+        provider: z
+          .string()
+          .regex(/^[1-9]\d{0,9}$/)
+          .transform(Number)
+          .pipe(z.int().max(2147483647))
+          .optional(),
+      })
+      .safeParse(req.query);
+    if (!params.success) throw missing();
+    const { type, provider } = params.data;
     const rows = await q<Connection & { secret: string }>(
-      "SELECT DISTINCT ON (c.kind) c.kind,c.lan,c.secret FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.enabled AND x.profile=$1 AND c.kind=ANY($2::text[]) ORDER BY c.kind,c.id",
-      [profile, metadataKinds],
+      "SELECT DISTINCT ON (c.kind) c.kind,c.lan,c.secret FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.enabled AND x.profile=$1 AND c.kind=ANY($2::text[]) AND ($3::int IS NULL OR c.id=$3) ORDER BY c.kind,c.id",
+      [profile, metadataKinds, provider ?? null],
     );
     if (!rows.length) return { available: false };
     const services = metadataKinds.flatMap((kind) =>

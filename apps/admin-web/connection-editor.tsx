@@ -41,9 +41,21 @@ export function ConnectionEditor({
     name: string;
     types: string[];
     resources: (string | { name: string; types: string[] })[];
-    catalogs: { id: string; type: string; name?: string; extra?: { name: string }[] }[];
+    playlist: boolean;
+    catalogs: {
+      id: string;
+      type: string;
+      name?: string;
+      extra?: { name: string; isRequired?: boolean }[];
+    }[];
     behaviorHints?: { epgProvider?: boolean };
   }>();
+  const [linked, setLinked] = useState(false);
+  const hasPlaylist = replace ? linked : manifest?.playlist;
+  const hasChannels = manifest?.catalogs.some((c) => c.type === "tv");
+  const hasSchedule =
+    manifest?.behaviorHints?.epgProvider &&
+    manifest.catalogs.some((c) => c.type === "tv" && c.extra?.some((e) => e.name === "date"));
   function supports(key: string, type?: string) {
     return manifest?.resources.some(
       (r) =>
@@ -213,6 +225,8 @@ export function ConnectionEditor({
                 type="checkbox"
                 checked={replace}
                 onChange={(e) => {
+                  setManifest(undefined);
+                  setLinked(false);
                   setReplace(e.target.checked);
                   setLan(service.lan);
                   setCustom(false);
@@ -242,6 +256,7 @@ export function ConnectionEditor({
                   Live TV playlist URL (optional)
                   <input
                     name="addonPlaylist"
+                    onChange={(e) => setLinked(Boolean(e.target.value.trim()))}
                     type="password"
                     autoComplete="new-password"
                     placeholder="https://example.org/channels.m3u"
@@ -282,16 +297,26 @@ export function ConnectionEditor({
                   {supports("stream", "series") && toggle("series", "Series streams")}
                   {supports("meta") && toggle("meta", "Metadata")}
                   {supports("subtitles") && toggle("subtitles", "Subtitles")}
-                  {toggle("live", "Live TV")}
-                  {toggle("playlist", "Linked M3U channels")}
-                  {manifest.behaviorHints?.epgProvider && toggle("guide", "Programme guide")}
-                  {manifest.catalogs.some((c) => c.extra?.some((e) => e.name === "search")) &&
-                    toggle("search", "Include in Search")}
-                  {manifest.catalogs.length > 0 && (
-                    <>
-                      {toggle("home", "Show default Home rows")}
-                      <h3>Catalogs</h3>
-                    </>
+                  {(hasChannels || hasPlaylist) && toggle("live", "Live TV")}
+                  {hasPlaylist && toggle("playlist", "Linked M3U channels")}
+                  {hasSchedule && toggle("guide", "Programme guide")}
+                  {!hasChannels && !hasPlaylist && (
+                    <small>
+                      No TV channel catalog. Link an M3U playlist to add channels to Live TV.
+                    </small>
+                  )}
+                  {manifest.catalogs.some(
+                    (c) =>
+                      c.extra?.some((e) => e.name === "search") &&
+                      c.extra.every((e) => !e.isRequired || ["skip", "search"].includes(e.name)),
+                  ) && toggle("search", "Include in Search")}
+                  {manifest.catalogs.some(
+                    (c) => !c.extra?.some((e) => e.isRequired && e.name !== "skip"),
+                  ) && toggle("home", "Show default Home rows")}
+                  {manifest.catalogs.length > 0 ? (
+                    <h3>Catalogs</h3>
+                  ) : (
+                    <small>No catalogs published by this configuration.</small>
                   )}
                   {manifest.catalogs.map((c) =>
                     toggle("catalog:" + c.type + ":" + c.id, (c.name ?? c.id) + " · " + c.type),

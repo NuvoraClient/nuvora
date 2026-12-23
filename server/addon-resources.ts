@@ -83,6 +83,7 @@ export async function inspectAddon(source: Source, request: ProviderJson) {
   const info = declaration.parse(raw);
   if (info.behaviorHints?.configurationRequired)
     throw new Failure(400, "Configure this addon with its publisher first");
+  info.catalogs = info.catalogs.filter((c) => supports(info, "catalog", c.type, c.id));
   return JSON.parse(
     JSON.stringify(info, (_, v: unknown) => (typeof v === "string" ? safeText(v, source) : v)),
   ) as typeof info;
@@ -361,7 +362,11 @@ export async function addonResource(
     encodeURIComponent(id) +
     (args ? "/" + args : "") +
     ".json";
-  const data = map.parse(await request(source, path));
+  // TV aggregators may spend more than 12 seconds collecting live links.
+  // Leave headroom for the Android connection deadline and manifest lookup.
+  const options =
+    resource === "stream" && type === "tv" ? { signal: AbortSignal.timeout(20000) } : undefined;
+  const data = map.parse(await request(source, path, options));
   if (resource === "subtitles") return { subtitles: captions(data.subtitles) };
   if (resource === "stream") return { streams: streams(data.streams, type) };
   function item(row: Record<string, unknown>, video = false): Record<string, unknown> {
@@ -381,7 +386,7 @@ export async function addonResource(
       "posterShape",
     ])
       fields[k] = clean(row[k]);
-    for (const k of ["season", "episode", "number"])
+    for (const k of ["season", "episode", "number", "year"])
       if (typeof row[k] === "number") fields[k] = row[k];
     for (const k of ["genres", "cast", "director"])
       if (Array.isArray(row[k])) fields[k] = row[k].slice(0, 100).map(clean).filter(Boolean);

@@ -419,7 +419,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
           return res.end("#EXTM3U\n#EXTINF:2,\nhinted.ts\n");
         if (req.url === "/hinted.ts" && req.headers["user-agent"] === "TV")
           return res.end("segment");
-        if (req.url === "/stream/series/custom%3A1.json")
+        if (req.url === "/stream/series/custom%3A1.json" || req.url === "/stream/tv/demo%3Atv.json")
           return res.end(
             JSON.stringify({
               streams: [
@@ -827,6 +827,14 @@ test("profiles separate authentication, shared libraries, permissions and admini
         endpoint: { url: root + "/manifest.json", playlist: root + "/channels.m3u" },
         addonDisabled: ["catalog:movie:private"],
       });
+      const review = await call(admin, "admin/connections/inspect-addon", {
+        id: addon.id,
+        lan: true,
+      });
+      assert.equal(review.playlist, true);
+      assert.equal(review.catalogs[0].type, "tv");
+      assert.equal(review.behaviorHints.epgProvider, true);
+      assert.ok(!JSON.stringify(review).includes("channels.m3u"));
       const addonPath = "connections/" + addon.id + "/addon";
       const fetchAddon = (body: object, status = 200) =>
         call(alice.cookie, addonPath, { revision: 1, ...body }, status);
@@ -840,6 +848,15 @@ test("profiles separate authentication, shared libraries, permissions and admini
       await fetchAddon({ resource: "manifest", revision: 2 }, 404);
       const guide = { resource: "catalog", type: "tv", id: "main", extra: { date: "2026-12-23" } };
       assert.equal((await fetchAddon(guide)).metasDetailed[0].videos[0].title, "Evening");
+      const live = await fetchAddon({ resource: "stream", type: "tv", id: "demo:tv" });
+      const tuned = await call(
+        alice.cookie,
+        "connections/playback",
+        { selection: live.streams[0].selection },
+        201,
+      );
+      assert.equal((await app.inject({ url: new URL(tuned.url).pathname })).statusCode, 200);
+      await call(alice.cookie, "playback/" + tuned.playbackId, undefined, 204, "DELETE");
       const playlist = await fetchAddon({ resource: "playlist" });
       assert.equal(playlist.metas[0].name, "Station");
       assert.ok(playlist.metas[0].streams[0].selection);
@@ -1053,6 +1070,13 @@ test("profiles separate authentication, shared libraries, permissions and admini
             (await call(alice.cookie, "library?playlist=" + row.id)).items[0].title,
             "Garden S01E01 Pilot",
           );
+          // Managed refresh can evict the expanded episodes while the title remains.
+          await call(admin, path + "/refresh", {});
+          assert.deepEqual((await call(alice.cookie, match)).items, []);
+          const beforeReload = episodeRequests;
+          assert.equal((await call(alice.cookie, shows + "/12/episodes", {})).episodes, 1);
+          assert.equal((await call(alice.cookie, match)).items.length, 1);
+          assert.equal(episodeRequests, beforeReload + 1);
           await call(admin, path + "?revision=1", undefined, 200, "DELETE");
         },
       );

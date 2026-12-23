@@ -264,6 +264,9 @@ test("managed connections use scoped sign-in, cloud file identities and independ
         if (kind === "fanart") fanart = id;
         if (kind === "tvdb" || kind === "omdb") await call("connections/" + id + "/test", {});
       }
+      const selected = await call(path + "&provider=" + fanart);
+      assert.deepEqual(selected.movie, { poster: "https://assets.fanart.tv/poster.jpg" });
+      await call(path + "&provider=invalid", undefined, 404);
       const details = await call(path);
       assert.deepEqual(details.movie, {
         title: "Movie",
@@ -274,6 +277,7 @@ test("managed connections use scoped sign-in, cloud file identities and independ
       });
       assert.equal((await call("metadata/tt1234567?type=series")).available, false);
       await call("connections/" + fanart + "/enabled", { enabled: false }, 200, "PUT");
+      assert.equal((await call(path + "&provider=" + fanart)).available, false);
       assert.equal((await call(path)).movie.poster, "https://artworks.thetvdb.com/movie.jpg");
       await call("metadata/tt1234567?type=invalid", undefined, 404);
     },
