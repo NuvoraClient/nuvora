@@ -26,7 +26,7 @@ internal class LocalLibrary(
     private val context: Context,
     val localScope:String="local",
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, if(localScope.startsWith("direct-"))"$localScope.db" else offlineDatabase(localScope), null, 20), LibrarySource {
+) : SQLiteOpenHelper(context, if(localScope.startsWith("direct-"))"$localScope.db" else offlineDatabase(localScope), null, 21), LibrarySource {
     constructor(context:Context,wrappingKey:()->SecretKey):this(context,"local",wrappingKey)
     private val viewer by lazy { LocalProfiles(context).list().find { it.id==localScope } }
     init { setWriteAheadLoggingEnabled(true) }
@@ -68,6 +68,7 @@ internal class LocalLibrary(
         db.createLineup()
         db.createGroupOrder()
         db.createFeedSnapshots()
+        db.execSQL("ALTER TABLE playlist_shows ADD COLUMN provider TEXT")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -92,6 +93,7 @@ internal class LocalLibrary(
             db.createFeedSnapshots()
             db.execSQL("DELETE FROM feed_snapshots")
         }
+        if(oldVersion<21) db.execSQL("ALTER TABLE playlist_shows ADD COLUMN provider TEXT")
     }
 
     override fun canCapture(id: Int) = readableDatabase.rawQuery("""
@@ -320,7 +322,7 @@ internal class LocalLibrary(
                 if (target == null) startBatch()
                 val entries = BatchInsert(this, "INSERT INTO entries", "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
                 val updates = mutableListOf<Pair<Long, LocalEntry>>()
-                val addShow=BatchInsert(this,"INSERT OR REPLACE INTO playlist_shows","(?,?,?,?,?,?)")
+                val addShow=BatchInsert(this,"INSERT OR REPLACE INTO playlist_shows","(?,?,?,?,?,?,?)")
                 val addresses = batch.map { (it.config?.encode(it.url) ?: it.url).toByteArray() }
                 val hashes=addresses.map { Base64.encodeToString(digest.digest(it),Base64.NO_WRAP) }
                 val known=HashMap<String,Long>()
@@ -335,7 +337,7 @@ internal class LocalLibrary(
                     if (item.show != null) {
                         if (target == null || append) throw InvalidPlaylist()
                         val poster = item.logo?.let { Envelope.encrypt(secret,it.toByteArray(),"show:$playlist:${item.show}".toByteArray(),cipher) }
-                        addShow.write(playlist,item.show,item.title,item.code,item.group,poster)
+                        addShow.write(playlist,item.show,item.title,item.code,item.group,poster,item.provider)
                         continue
                     }
                     if (append && item.kind != "episode") throw InvalidPlaylist()
@@ -413,12 +415,12 @@ internal class LocalLibrary(
         buildList { while (it.moveToNext()) add(LiveList(it.getInt(0),it.getString(1))) }
     }
 
-    override fun shows(id: Int,query: String,offset: Int) = readableDatabase.rawQuery("""
-        SELECT ref,title,code,category,poster FROM (SELECT *,'episode' AS kind FROM playlist_shows) g
-        WHERE playlist=? AND $selectedGroup AND instr(lower(title),lower(?))>0 ORDER BY title,ref LIMIT 50 OFFSET ?
-    """,arrayOf(id.toString(),query,offset.toString())).use {
+    override fun shows(id: Int,query: String,offset: Int, provider:String?) = readableDatabase.rawQuery("""
+        SELECT ref,title,code,category,poster,provider FROM (SELECT *,'episode' AS kind FROM playlist_shows) g
+        WHERE playlist=? AND $selectedGroup AND (instr(lower(title),lower(?))>0 OR provider=nullif(?,'')) ORDER BY title,ref LIMIT 50 OFFSET ?
+    """,arrayOf(id.toString(),query,provider.orEmpty(),offset.toString())).use {
         buildList { while (it.moveToNext()) add(ProviderShow(id,it.getString(0),it.getString(1),it.getString(2),it.getString(3),
-            if(it.isNull(4)) null else String(Envelope.decrypt(key,it.getBlob(4),"show:$id:${it.getString(0)}".toByteArray())))) }
+            if(it.isNull(4)) null else String(Envelope.decrypt(key,it.getBlob(4),"show:$id:${it.getString(0)}".toByteArray())),it.getString(5))) }
     }
 
     override fun sections(id: Int,kind: String,query: String,offset: Int): GroupChoices {
@@ -1164,7 +1166,13 @@ internal class LocalLibrary(
     }
 
     fun versions(after: Int, filter: VersionFilter? = null): List<Version> {
-        val args = mutableListOf(after.toString())
+        val args = mutableListOf<String>()
+        val membership=filter?.playlist?.let {
+            args.add(it.toString())
+            "?"
+        } ?: """(SELECT x.playlist FROM active_items x JOIN playlists a ON a.id=x.playlist
+                WHERE x.media=m.id AND a.enabled=1 ORDER BY a.quick DESC,a.id LIMIT 1)"""
+        args.add(after.toString())
         val where = if (filter == null) "" else buildString {
             append(" AND (instr(lower(m.title),lower(?))>0")
             args.add(filter.word)
@@ -1177,9 +1185,8 @@ internal class LocalLibrary(
         }
         return readableDatabase.rawQuery("""
             SELECT m.id,m.title,p.name,m.kind,m.provider,i.ordinal,i.series,i.category,i.duration,p.id FROM media m
-            JOIN active_items i ON i.media=m.id AND i.playlist=(SELECT x.playlist FROM active_items x
-                JOIN playlists a ON a.id=x.playlist WHERE x.media=m.id AND a.enabled=1 ORDER BY a.quick DESC,a.id LIMIT 1)
-            JOIN playlists p ON p.id=i.playlist
+            JOIN active_items i ON i.media=m.id AND i.playlist=$membership
+            JOIN playlists p ON p.id=i.playlist AND p.enabled=1
             WHERE m.id>? AND m.visible=1 AND m.kind IN ('vod','episode') $where ORDER BY m.id LIMIT 200""",
             args.toTypedArray()).use { rows ->
             buildList {

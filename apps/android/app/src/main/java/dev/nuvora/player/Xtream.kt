@@ -53,7 +53,7 @@ private fun JsonReader.record(stationsOnly: Boolean = false): Map<String, String
 
 private val stationKeys = setOf("category_id", "stream_id", "stream_type", "radio", "is_radio")
 private val keys = stationKeys + setOf("category_name", "series_id", "name", "id",
-    "episode_num", "title", "container_extension", "duration_secs", "epg_channel_id",
+    "episode_num", "season", "title", "container_extension", "duration_secs", "epg_channel_id",
     "tv_archive", "tv_archive_duration", "year","tmdb","tmdb_id")
 
 private fun String?.enabled() = this == "1" || equals("true", ignoreCase = true)
@@ -389,9 +389,10 @@ internal class Xtream(address: String, private val username: String, private val
             .digest("$user/${show.ref}".toByteArray()).joinToString("") { "%02x".format(it) }
         return request("&action=get_series_info&series_id=${show.ref}") { json ->
             val entries = sequence {
-                for (season in json.seasons(check)) while(json.hasNext()) {
+                for (bucket in json.seasons(check)) while(json.hasNext()) {
                     check()
                     val item = json.record()
+                    val season=item["season"]?.toIntOrNull()?.takeIf { it in 0..9999 } ?: bucket
                     val episode = item["episode_num"]?.toIntOrNull()?.takeIf { it in 0..99999 } ?: continue
                     val ext = item["container_extension"]?.takeIf(extension::matches) ?: throw InvalidPlaylist()
                     val id = item["id"]?.takeIf(number::matches) ?: throw InvalidPlaylist()
@@ -399,7 +400,8 @@ internal class Xtream(address: String, private val username: String, private val
                     require(number.matches(key))
                     val title = "${label(show.title)} S${season}E$episode ${label(item["title"].orEmpty())}"
                     val group = label(show.category).replace('"','\'')
-                    val meta = "#EXTINF:-1 nuvora-category=\"$key\" series-id=\"$series\" season=\"$season\" episode=\"$episode\" group-title=\"$group\",$title"
+                    val external=show.provider?.takeIf { it.matches(Regex("tmdb:[1-9][0-9]{0,8}")) }?.let { "tvg-id=\"$it:$season:$episode\" " }.orEmpty()
+                    val meta = "#EXTINF:-1 ${external}nuvora-category=\"$key\" series-id=\"$series\" season=\"$season\" episode=\"$episode\" group-title=\"$group\",$title"
                     yield("$meta\n$origin/series/$user/$secret/$id.$ext\n".toByteArray())
                 }
                 if (json.peek()!=JsonToken.END_DOCUMENT) throw InvalidPlaylist()

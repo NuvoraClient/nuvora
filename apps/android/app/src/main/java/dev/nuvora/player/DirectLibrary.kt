@@ -34,6 +34,7 @@ internal class DirectLibrary(
     private val member:Member, private val cloud:DebridApi?,preferences:JSONObject, val xtream: Xtream? = null
 ) : LibrarySource by local {
     val layout=DirectLayout(this,preferences)
+    var matchedShows:List<ProviderShow> = emptyList()
     override fun hideChannel(media:Int,playlist:Int?,group:String?){
         if(!member.canEdit)throw ServerError(403)
         local.hideChannel(media,playlist,group)
@@ -167,11 +168,12 @@ internal fun directScope(api: Connect, member: Member, request: JSONObject): Str
 
 internal class DirectCatalog(private val context:Context,private val key:()->SecretKey,private val transport:DebridTransport){
     private val databases=mutableMapOf<String,LocalLibrary>()
-    private val lock=Mutex()
+    private val locks=mutableMapOf<Int,Mutex>()
+    @Synchronized private fun lock(id:Int)=locks.getOrPut(id) { Mutex() }
     private val times=context.getSharedPreferences("direct-refresh",0)
     @Synchronized fun close(){ databases.values.forEach { it.close() }; databases.clear() }
     @Synchronized private fun library(scope:String)=databases.getOrPut(scope){ LocalLibrary(context,scope,key) }
-    suspend fun open(api:Connect,member:Member,row:JSONObject,force:Boolean=false,show:Film?=null)=lock.withLock {
+    suspend fun open(api:Connect,member:Member,row:JSONObject,force:Boolean=false,show:Film?=null)=lock(row.getInt("id")).withLock {
         val id=row.getInt("id")
         val request=api.directService(id)
         val revision=request.getInt("revision")
@@ -213,17 +215,15 @@ internal class DirectCatalog(private val context:Context,private val key:()->Sec
         val list=db.playlists().single()
         if(kind=="xtream" || kind=="m3u")library.layout.apply(list)
         val guide=request.opt("guide") as? String ?: xc?.guideUrl
-        if(guide!=null && parts and 1!=0 && (old==null || due("guideHours"))){
+        if(show==null && guide!=null && parts and 1!=0 && (old==null || due("guideHours"))){
             try{
                 downloadPlaylist(guide){db.importGuide(list,it,{},check)}
                 times.edit { putLong(scope+"guideHours",now) }
             }catch(e:Exception){check()}
         }
         if(xc!=null && show?.series==true){
-            val series=db.shows(list.id,show.title.take(100),0).singleOrNull {
-                it.title.equals(show.title,true) || show.year!=null && MediaMatch.identify(it.title,false)==MediaMatch.identify(show.title+" ("+show.year+")",false)
-            }
-            if(series!=null){
+            library.matchedShows=db.matchingShows(list.id,show,check)
+            for(series in library.matchedShows) {
                 val marker=scope+"/"+list.handle+"/"+series.ref
                 if(!times.getBoolean(marker,false)){
                     xc.episodes(series,check){db.publish(PlaylistTarget(name,db.playlists().single(),append=true),it,{},check)}

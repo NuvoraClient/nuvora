@@ -46,7 +46,8 @@ private fun entry(line: String, info: Metadata?, group: String): LocalEntry? {
     val order = info?.tags?.get("nuvora-order")?.toIntOrNull()?.takeIf { it in 0..9999 }
     if (line.startsWith("nuvora-show:") && info != null && id != null) {
         val ref = line.removePrefix("nuvora-show:").takeIf { categoryId(it) } ?: return null
-        return LocalEntry(line, info.title.take(512), info.tags["group-title"].orEmpty().take(256), "", "episode", null,
+        val provider=info.tags["tvg-id"]?.takeIf { it.matches(Regex("tmdb:[1-9][0-9]{0,8}")) }.orEmpty()
+        return LocalEntry(line, info.title.take(512), info.tags["group-title"].orEmpty().take(256), provider, "episode", null,
             logoLink(info.tags["tvg-logo"]), code="i:$id", show=ref, groupOrder=order)
     }
     val uri = try { webUri(line) } catch (_: Exception) { return null }

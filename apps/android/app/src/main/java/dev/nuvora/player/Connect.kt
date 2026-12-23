@@ -108,6 +108,8 @@ class Stream(val url: String, val position: Position, val playbackId: Int? = nul
         liveHandle = json.optString("liveHandle").takeIf { it.isNotBlank() }
         return this
     }
+    internal var catalogPosition:Position?=null
+    internal var linkedPlay:CatalogPlay?=null
     internal var managed:String?=null
     internal var folder: FolderPlayback? = null
     internal var cloud: CloudSelection? = null
@@ -155,6 +157,8 @@ private fun request(
             readTimeout = when {
                 payload?.has("upload") == true -> 120_000
                 path.startsWith("media/") && path.endsWith("/playback") -> 35_000
+                path.endsWith("/streams") || path.endsWith("/episodes") ||
+                    path.startsWith("library/versions?") || path.contains("/shows?") -> 40_000
                 path.startsWith("connections") && method != "GET" -> 25_000
                 else -> 12_000
             }
@@ -200,7 +204,7 @@ private fun request(
             .firstOrNull { it.key.equals("Set-Cookie", ignoreCase = true) }?.value.orEmpty()
         if (status == 204) return Response("{}", cookies)
         val limit = when {
-            path.startsWith("sync/") || path == "playlists" || path.startsWith("guide?") -> 4_194_304
+            path.startsWith("sync/") || path == "playlists" || path.endsWith("/streams") || path.startsWith("guide?") -> 4_194_304
             path == "channel-logos" -> 2_097_152
             else -> 1_048_576
         }
@@ -246,7 +250,7 @@ interface LibrarySource {
     fun guidePlaylists(): List<LiveList> = playlists().filter { it.enabled && !it.radioOnly }.map { LiveList(it.id,it.name) }
     fun sections(id: Int, kind: String, query: String, offset: Int): GroupChoices = throw UnsupportedOperationException()
     fun chooseGroup(id: Int, revision: Int, kind: String, code: String?, enabled: Boolean): Int = throw UnsupportedOperationException()
-    fun shows(id: Int, query: String, offset: Int): List<ProviderShow> = emptyList()
+    fun shows(id: Int, query: String, offset: Int, provider:String?=null): List<ProviderShow> = emptyList()
     fun playlists(): List<Playlist>
     fun reorderPlaylists(expected: List<Int>, order: List<Int>)
     fun changePlaylist(previous: Playlist, name: String?, enabled: Boolean)
@@ -601,10 +605,11 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
             .put("code",code).put("enabled",enabled)).getInt("revision")
 
     internal fun expandManaged(id:Int,ref:String)=call("playlists/$id/shows/"+encoded(ref)+"/episodes","POST").getInt("episodes")
-    override fun shows(id: Int, query: String, offset: Int): List<ProviderShow> {
-        val rows = call("playlists/$id/shows?kind=episode&q=${encoded(query)}&offset=$offset").getJSONArray("items")
+    override fun shows(id: Int, query: String, offset: Int, provider:String?): List<ProviderShow> {
+        val match=provider?.takeIf { scopedCatalog }?.let { "&provider="+encoded(it) }.orEmpty()
+        val rows = call("playlists/$id/shows?kind=episode&q=${encoded(query)}&offset=$offset$match").getJSONArray("items")
         return List(rows.length()) { rows.getJSONObject(it).run {
-            ProviderShow(id,getString("ref"),getString("title"),getString("code"),getString("category"),logoLink(optString("poster")))
+            ProviderShow(id,getString("ref"),getString("title"),getString("code"),getString("category"),logoLink(optString("poster")),opt("provider") as? String)
         } }
     }
 
@@ -836,7 +841,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     internal fun sourceTracks(id: Int) = trackLines(call("media/$id/tracks"))
 
     internal fun versions(after: Int, filter: VersionFilter? = null): List<Version> {
-        val word = filter?.let { "&word=${encoded(it.word)}" }.orEmpty()
+        val word = filter?.let { "&word=${encoded(it.word)}" + (it.playlist?.takeIf { scopedCatalog }?.let { id -> "&playlist=$id" } ?: "") }.orEmpty()
         val ids = filter?.ids?.takeIf { it.isNotEmpty() }?.let { "&providers=${encoded(it.joinToString(","))}" }.orEmpty()
         val rows = call("library/versions?after=$after$word$ids").getJSONArray("items")
         require(rows.length() <= 200)
@@ -853,7 +858,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
                 it.extra.put("duration", row.optInt("duration"))
                 it.extra.put("mode", row.opt("mode") as? String)
                 it.extra.put("connectionKind",row.opt("connectionKind") as? String)
-                it.extra.put("connection",row.optInt("connection"))
+                it.extra.put("connection",row.optInt("connection")).put("playlist",row.optInt("playlist"))
             }
         }
     }
@@ -952,6 +957,12 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
 
     internal fun reserveServer(origin: String) = call("media-server/playback", "POST",
         JSONObject().put("origin", origin)).getInt("playbackId")
+
+    private val scopedCatalog get()=(profile?.optInt("catalogVersion") ?: 0)>=2
+    internal val bufferedPause get()=profile?.optBoolean("bufferedPause")==true
+    internal fun pauseStream(id:Int,paused:Boolean) {
+        call("playback/$id/"+if(paused)"pause" else "resume","POST")
+    }
 
     fun renewPlayback(id: Int) { call("playback/$id", "PUT") }
     fun releasePlayback(id: Int) { call("playback/$id", "DELETE") }

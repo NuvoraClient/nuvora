@@ -182,6 +182,23 @@ class LocalLibraryTest {
         }
     }
 
+    @Test fun seriesMatchesAcrossPagesByIdOrUniqueBareTitleWithoutGuessingRemakes() {
+        library().use { db ->
+            val rows=(1..51).map { "#EXTINF:-1,A Garden $it\nnuvora-show:$it" }+
+                listOf("#EXTINF:-1,Garden\nnuvora-show:52",
+                    "#EXTINF:-1 tvg-id=\"tmdb:459\",Another name\nnuvora-show:53",
+                    "#EXTINF:-1,Island (1990)\nnuvora-show:54",
+                    "#EXTINF:-1,Island\nnuvora-show:55")
+            db.publish(PlaylistTarget("Series",parts=4),rows.joinToString("\n").replace("#EXTINF:-1","#EXTINF:-1 nuvora-category=\"10\"").byteInputStream(),{},{})
+            val id=db.playlists().single().id
+            val film=Film("tt1234567","Garden",true,2019)
+            assertEquals("52",db.matchingShows(id,film) {}.single().ref)
+            assertEquals("53",db.matchingShows(id,film.copy(tmdb=459)) {}.single().ref)
+            assertTrue(db.matchingShows(id,film.copy(title="Island")) {}.isEmpty())
+            assertTrue(db.shows(id,"Not present",0).isEmpty())
+        }
+    }
+
     @Test fun wholePlaylistSelectsGroupsAndCachesShowsSeparately() {
         library().use { db ->
             fun load(groups: List<String>) {
@@ -581,7 +598,7 @@ class LocalLibraryTest {
         val moved = listOf(original.last(), original.first(), original[1])
         library().use { local ->
             assertEquals(original, local.playlists())
-            assertEquals(20, local.readableDatabase.version)
+            assertEquals(21, local.readableDatabase.version)
             local.reorderPlaylists(original.map { it.id }, moved.map { it.id })
         }
         library().use { local ->

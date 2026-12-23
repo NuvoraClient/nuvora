@@ -262,6 +262,83 @@ class CinemaTest {
         }
     }
 
+    @Test fun upgradingKeepsThePreviousEpisodeWhenAnotherVersionStarts() {
+        val film=requireNotNull(Cinemeta.parse(JSONObject(series)))
+        val ep=film.episodes.single()
+        val point=ContinueItem(CatalogPlay(film,ep),30,12,100)
+        UnifiedStore(app){ key }.use { store ->
+            store.library("local").progress(point)
+            store.writableDatabase.apply {
+                execSQL("DROP TABLE play_points")
+                execSQL("DROP TABLE play_sources")
+                execSQL("DROP TABLE pending_points")
+                version=6
+            }
+        }
+        UnifiedStore(app){ key }.use { store ->
+            val index=store.library("local")
+            val second=CatalogPlay(film,ep.copy(id="tt1234567:2:2",number=2))
+            index.progress(ContinueItem(second,16,19,100))
+            assertEquals(30.0,index.position(index.linked(12)!!)!!.seconds,0.0)
+            index.mark(listOf(second),true)
+            assertEquals(ep.id,index.continuing().single().play.episode?.id)
+        }
+    }
+
+    @Test fun sharedProgressPersistsAcrossVersionsAndSeasonResetDoesNotAffectOtherTitles() {
+        val film=requireNotNull(Cinemeta.parse(JSONObject(series)))
+        val ep=film.episodes.single()
+        val first=CatalogPlay(film,ep)
+        val second=CatalogPlay(film,ep.copy(id="tt1234567:2:2",number=2))
+        val movie=CatalogPlay(Film("tt1234568","Sea",false),null)
+        UnifiedStore(app){ key }.use { store ->
+            val index=store.library("local")
+            index.progress(ContinueItem(first,15,12,100))
+            index.progress(ContinueItem(first,30,17,100))
+            assertEquals(30L,index.continuing().single().seconds)
+            assertEquals(30.0,index.position(index.linked(12)!!)!!.seconds,0.0)
+            index.progress(ContinueItem(second,60,21,100))
+            index.progress(ContinueItem(movie,10,35,100))
+            val backup=index.savedEpisodes()
+            index.clearProgress()
+            assertNull(index.linked(12))
+            index.loadEpisodes(backup)
+            assertEquals(30.0,index.position(first)!!.seconds,0.0)
+            assertEquals(60.0,index.position(second)!!.seconds,0.0)
+            index.mark(listOf(first,second),true)
+            assertTrue(index.position(index.linked(17)!!)!!.watched)
+            assertEquals(movie.film.id,index.continuing().single().play.film.id)
+            index.mark(listOf(first,second),false)
+            assertFalse(index.position(second)!!.watched)
+            assertTrue(index.episodeProgress(film).isEmpty())
+            assertEquals(10.0,index.position(index.linked(35)!!)!!.seconds,0.0)
+        }
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun largePickerUsesProviderOrderAndFiltersOnFocus() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val picker=SourcePicker(Design(controller.get()),"Westward") {}
+            val root=picker.dialog.window!!.decorView as ViewGroup
+            val tabs=listOf("First","Last").map { WatchTab(Origin.ADDON,it,it) }
+            picker.order(tabs)
+            val choices=(0..60).map { i ->
+                WatchOption("HD $i\nEnglish\n1080p",Origin.ADDON,if(i<30)tabs.last() else tabs.first()) {}
+            }
+            picker.show(choices)
+            picker.finish(false)
+            val list=root.descendants.filterIsInstance<android.widget.ListView>().single()
+            assertSame(choices[30],list.adapter.getItem(0))
+            assertSame(choices[31],list.adapter.getItem(1))
+            val last=root.descendants.filterIsInstance<Button>().single { it.text=="Last" }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(last.requestFocusFromTouch())
+            assertEquals(30,list.count)
+            assertSame(choices.first(),list.adapter.getItem(0))
+            picker.dialog.dismiss()
+        }
+    }
+
     @Test fun episodeBarsSurviveAnotherEpisodeAndCompletionButRespectResetAndScope() {
         val film = requireNotNull(Cinemeta.parse(JSONObject(series)))
         val ep = film.episodes.single()
@@ -280,7 +357,7 @@ class CinemaTest {
             val index = it.library("local")
             assertEquals(mapOf(ep.id to .25f, second.id to .5f), index.episodeProgress(film))
             index.progress(nextPoint.copy(seconds = 0), watched = true)
-            assertTrue(index.continuing().isEmpty())
+            assertEquals(firstPoint.play.episode?.id,index.continuing().single().play.episode?.id)
             assertEquals(mapOf(ep.id to .25f, second.id to 1f), index.episodeProgress(film))
             index.progress(nextPoint.copy(seconds = 0))
             assertEquals(mapOf(ep.id to .25f), index.episodeProgress(film))

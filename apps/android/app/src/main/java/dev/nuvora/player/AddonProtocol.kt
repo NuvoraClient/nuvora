@@ -129,9 +129,10 @@ private fun JSONObject.links(source: Addon, captions: Boolean): List<AddonLink> 
             require(link.optJSONObject("behaviorHints")?.has("proxyHeaders") != true)
             link.optional("name") ?: link.optional("title") ?: link.optional("description") ?: source.name
         }
-        val description = if (captions) null else listOfNotNull(link.optional("title",512),
-            link.optional("description",512), link.optJSONObject("behaviorHints")?.optional("filename"))
-            .firstOrNull { it != name && !it.contains("://") && !it.contains("?") }
+        val description = if (captions) null else listOfNotNull(link.optional("title",4096),
+            link.optional("description",4096), link.optJSONObject("behaviorHints")?.optional("filename"))
+            .filter { it != name && !it.contains("://") && !it.contains("?") }
+            .distinct().joinToString("\n").take(4096).ifBlank { null }
         AddonLink(source, url, name, if (captions) emptyList() else
             runCatching { link.links(source, true).take(32) }.getOrDefault(emptyList()), description)
     }.distinctBy { it.url }.take(100)

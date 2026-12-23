@@ -13,7 +13,7 @@ import org.json.JSONArray
 internal const val UNIFIED_PAGE = 24
 internal enum class Origin { PLAYLIST, FOLDER, SERVER, CLOUD, ADDON }
 
-// Only stable provider references enter this index. The original source still owns progress and playback.
+// Keep stable source references here. Every playback still requires fresh source authorization.
 internal class Version(val source: Origin, val owner: String, val ref: String, val title: String,
     val label: String, val episode: Boolean, val automatic: String?, val extra: JSONObject = JSONObject(),
     val correction: String? = null) {
@@ -28,9 +28,14 @@ internal class Version(val source: Origin, val owner: String, val ref: String, v
 
 internal data class Edition(val version: Version, val count: Int)
 internal class UnifiedStore(context: Context, databaseName:String, private val master: () -> SecretKey) :
-    SQLiteOpenHelper(context, databaseName, null, 6) {
+    SQLiteOpenHelper(context, databaseName, null, 7) {
     constructor(context:Context,master:()->SecretKey):this(context,"unified.db",master)
     private fun feeds(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS pending_points(scope TEXT PRIMARY KEY)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS play_points(
+            scope TEXT, work TEXT, playable TEXT, partial INTEGER, data BLOB, PRIMARY KEY(scope,work,playable))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS play_sources(
+            scope TEXT, media INTEGER, work TEXT, playable TEXT, PRIMARY KEY(scope,media))""")
         db.execSQL("""CREATE TABLE IF NOT EXISTS episode_progress(
             scope TEXT, work TEXT, episode TEXT, data BLOB, PRIMARY KEY(scope, work, episode))""")
         db.execSQL("CREATE TABLE IF NOT EXISTS continuing(scope TEXT,work TEXT,data BLOB,PRIMARY KEY(scope,work))")
@@ -56,6 +61,7 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         feeds(db)
         createJournal(db)
+        if(oldVersion<7)db.execSQL("INSERT OR IGNORE INTO pending_points SELECT DISTINCT scope FROM continuing")
         if (oldVersion < 4) {
             // Previous versions included a provider username or customer number in the label.
             db.rawQuery("SELECT scope,key FROM keys WHERE scope IN (SELECT scope FROM versions WHERE source='CLOUD')",null).use { keys ->
@@ -74,7 +80,7 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
 
     fun removeProfile(scope:String) {
         writableDatabase.transaction {
-            for(table in listOf("episode_progress","continuing","feeds","expansions","journal","versions",
+            for(table in listOf("pending_points","play_points","play_sources","episode_progress","continuing","feeds","expansions","journal","versions",
                 "corrections","cache","settings","catalog","words","collections","picks","pending_catalog","keys")) {
                 delete(table,"scope=?",arrayOf(scope))
             }
@@ -124,10 +130,13 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
             } else if(name.startsWith("episode:") && value is JSONObject) {
                 val item=ContinueItem.decode(value)
                 if(name!="episode:"+syncHash(item.play.episode?.id ?: return))return
-                progress(item,value.optBoolean("watched"),true,true)
+                progress(item,value.optBoolean("watched"),true)
             } else if(name.startsWith("watch:") && value is JSONObject) {
                 val item=ContinueItem.decode(value)
                 if(name!="watch:"+syncHash(item.play.film.id))return
+                // Episode records take precedence over a stale series summary.
+                val episode=item.play.episode
+                if(episode!=null && journal.get("episode:"+syncHash(episode.id)) is JSONObject)return
                 val old=continuing().firstOrNull { it.play.film.id==item.play.film.id }
                 val play=if(old!=null && old.play.episode?.id==item.play.episode?.id) old.play else item.play
                 progress(item.copy(play=play),value.optBoolean("watched"),true)
@@ -149,6 +158,21 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
         }
 
         fun migrate() = db.transaction {
+            // Decrypt the old single-card records only when their profile opens.
+            if(delete("pending_points","scope=?",arrayOf(scope))>0) {
+                rawQuery("SELECT work,data FROM continuing WHERE scope=? ORDER BY rowid",arrayOf(scope)).use { rows ->
+                    while(rows.moveToNext()) {
+                        val work=rows.getString(0)
+                        val bytes=read(rows.getBlob(1),"continue:$work")
+                        val item=ContinueItem.decode(JSONObject(bytes))
+                        val playable=positionDigest(work,item.play.episode?.id ?: item.play.film.id)
+                        execSQL("INSERT OR IGNORE INTO play_points VALUES(?,?,?,1,?)",
+                            arrayOf(scope,work,playable,seal(bytes.toByteArray(),"point:$playable")))
+                        if(item.media>0)execSQL("INSERT OR IGNORE INTO play_sources VALUES(?,?,?,?)",
+                            arrayOf<Any>(scope,item.media,work,playable))
+                    }
+                }
+            }
             if (delete("pending_catalog","scope=?",arrayOf(scope)) == 0) return@transaction
             rawQuery("""SELECT v.id,v.data,c.data,v.work FROM versions v LEFT JOIN corrections c
                 ON c.scope=v.scope AND c.id=v.id WHERE v.scope=?""", arrayOf(scope)).use {
@@ -269,21 +293,63 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
             }
         }
 
-        // Continue Watching drops finished titles and keeps only one episode per show.
-        // Keep a compact fraction per playable ID so completed cards still show a full bar.
-        fun progress(item: ContinueItem, watched: Boolean = false, remote:Boolean=false,episodeOnly:Boolean=false) = db.transaction {
-            if(!remote && !scope.offlineScope()) {
-                val value=JSONObject(String(item.encode())).put("watched",watched)
-                for(field in listOf("poster","art","description","image"))value.remove(field)
-                value.put("title",item.play.film.title.take(512))
-                item.play.episode?.let {
-                    value.put("name",it.title.take(512))
-                    journal.edit("episode:"+syncHash(it.id),value)
-                }
-                journal.edit("watch:"+syncHash(item.play.film.id),value)
+        fun position(play:CatalogPlay):Position? {
+            val work=positionDigest(scope,play.film.id)
+            val playable=positionDigest(work,play.episode?.id ?: play.film.id)
+            val point=db.rawQuery("SELECT data FROM play_points WHERE scope=? AND work=? AND playable=?",
+                arrayOf(scope,work,playable)).use {
+                if(it.moveToFirst()) JSONObject(read(it.getBlob(0),"point:$playable")) else null
             }
+            if(point!=null)return Position(point.getLong("seconds").toDouble(),0,point.optBoolean("watched"))
+            val prior=continuing().firstOrNull { it.play.film.id==play.film.id && it.play.episode?.id==play.episode?.id }
+            if(prior!=null)return Position(prior.seconds.toDouble(),0)
+            val name=play.episode?.let { "episode:"+syncHash(it.id) } ?: "watch:"+syncHash(play.film.id)
+            val saved=journal.get(name) as? JSONObject ?: return null
+            return Position(saved.getLong("seconds").toDouble(),0,saved.optBoolean("watched"))
+        }
+
+        fun linked(media:Int):CatalogPlay?=db.rawQuery("""SELECT p.playable,p.data FROM play_sources s
+            JOIN play_points p USING(scope,work,playable) WHERE s.scope=? AND s.media=?""",
+            arrayOf(scope,media.toString())).use {
+            if(it.moveToFirst())ContinueItem.decode(JSONObject(read(it.getBlob(1),"point:"+it.getString(0)))).play else null
+        }
+
+        fun mark(plays:List<CatalogPlay>,watched:Boolean)=db.transaction {
+            require(plays.isNotEmpty() && plays.all { it.film.id==plays.first().film.id && it.film.series==(it.episode!=null) })
+            plays.forEach { progress(ContinueItem(it,0),watched) }
+        }
+
+        // Each episode has an independent checkpoint. Only the newest partial one goes on Home.
+        // Keep a compact fraction per playable ID so completed cards still show a full bar.
+        fun progress(item: ContinueItem, watched: Boolean = false, remote:Boolean=false) = db.transaction {
             val id=positionDigest(scope,item.play.film.id)
             val playable = item.play.episode?.id ?: item.play.film.id.takeUnless { item.play.film.series }
+            if(playable!=null) {
+                val key=positionDigest(id,playable)
+                val point=JSONObject(String(item.encode())).put("watched",watched)
+                execSQL("INSERT OR REPLACE INTO play_points VALUES(?,?,?,?,?)",arrayOf(scope,id,key,
+                    if(item.seconds>0 && !watched)1 else 0,seal(point.toString().toByteArray(),"point:$key")))
+                if(item.media>0)execSQL("INSERT OR REPLACE INTO play_sources VALUES(?,?,?,?)",arrayOf<Any>(scope,item.media,id,key))
+            }
+            val latest=if(item.seconds>0 && !watched)item else db.rawQuery(
+                "SELECT playable,data FROM play_points WHERE scope=? AND work=? AND partial=1 ORDER BY rowid DESC LIMIT 1",
+                arrayOf(scope,id)).use {
+                    if(it.moveToFirst())ContinueItem.decode(JSONObject(read(it.getBlob(1),"point:"+it.getString(0)))) else null
+                }
+            if(!remote && !scope.offlineScope()) {
+                fun portable(row:ContinueItem,completed:Boolean):JSONObject {
+                    val value=JSONObject(String(row.encode())).put("watched",completed)
+                    for(field in listOf("poster","art","description","image"))value.remove(field)
+                    value.put("title",row.play.film.title.take(512))
+                    row.play.episode?.let { value.put("name",it.title.take(512)) }
+                    return value
+                }
+                val value=portable(item,watched)
+                item.play.episode?.let {
+                    journal.edit("episode:"+syncHash(it.id),value)
+                }
+                journal.edit("watch:"+syncHash(item.play.film.id),if(latest!=null && latest!==item)portable(latest,false) else value)
+            }
             if (playable != null) {
                 val key = positionDigest(id, playable)
                 val fraction = if (watched) 1f else item.fraction
@@ -295,10 +361,9 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
                     delete("episode_progress", "scope=? AND work=? AND episode=?", arrayOf(scope, id, key))
                 }
             }
-            if(episodeOnly)return@transaction
-            if(item.seconds<=0) db.delete("continuing","scope=? AND work=?",arrayOf(scope,id))
+            if(latest==null) db.delete("continuing","scope=? AND work=?",arrayOf(scope,id))
             else db.execSQL("INSERT OR REPLACE INTO continuing VALUES(?,?,?)",
-                arrayOf(scope,id,seal(item.encode(),"continue:$id")))
+                arrayOf(scope,id,seal(latest.encode(),"continue:$id")))
         }
 
         fun continuing()=db.rawQuery("SELECT work,data FROM continuing WHERE scope=? ORDER BY rowid DESC LIMIT 50",
@@ -340,10 +405,17 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
 
         fun savedEpisodes():JSONArray {
             require(scope.offlineScope())
-            return db.rawQuery("SELECT work,episode,data FROM episode_progress WHERE scope=?",arrayOf(scope)).use { rows ->
+            return db.rawQuery("""SELECT e.work,e.episode,e.data,p.data FROM episode_progress e
+                LEFT JOIN play_points p ON p.scope=e.scope AND p.work=e.work AND p.playable=e.episode
+                WHERE e.scope=? ORDER BY p.rowid""",arrayOf(scope)).use { rows ->
                 val result=JSONArray()
                 while(rows.moveToNext()) {
                     val point=JSONObject(read(rows.getBlob(2),"episode:"+rows.getString(1)))
+                    if(!rows.isNull(3)) {
+                        val value=JSONObject(read(rows.getBlob(3),"point:"+rows.getString(1)))
+                        for(field in listOf("poster","image","art","description"))value.remove(field)
+                        point.put("checkpoint",value)
+                    }
                     result.put(point.put("work",rows.getString(0)))
                 }
                 result
@@ -358,6 +430,11 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
                 val episode=positionDigest(work,id)
                 val fraction=row.getDouble("fraction")
                 require(work.length==44 && fraction in 0.0..1.0)
+                row.optJSONObject("checkpoint")?.let { value ->
+                    val item=ContinueItem.decode(value)
+                    require(work==positionDigest(scope,item.play.film.id) && id==(item.play.episode?.id ?: item.play.film.id))
+                    progress(item,value.optBoolean("watched"))
+                }
                 val point=JSONObject().put("id",id).put("fraction",fraction)
                 db.execSQL("INSERT OR REPLACE INTO episode_progress VALUES(?,?,?,?)",arrayOf(scope,work,episode,
                     seal(point.toString().toByteArray(),"episode:$episode")))
@@ -365,6 +442,8 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
         }
 
         fun clearProgress() = db.transaction {
+            delete("play_points","scope=?",arrayOf(scope))
+            delete("play_sources","scope=?",arrayOf(scope))
             delete("episode_progress", "scope=?", arrayOf(scope))
             delete("continuing", "scope=?", arrayOf(scope))
         }

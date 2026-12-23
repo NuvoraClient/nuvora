@@ -6,7 +6,7 @@ data class LiveList(val id: Int, val name: String)
 data class SourceGroup(val code: String, val name: String, val entries: Int, val enabled: Boolean)
 data class GroupChoices(val revision: Int, val all: Boolean, val items: List<SourceGroup>)
 data class ProviderShow(val playlist: Int, val ref: String, val title: String, val code: String, val category: String,
-    val poster:String?=null) {
+    val poster:String?=null, val provider:String?=null) {
     override fun toString()="ProviderShow($playlist,$ref)"
 }
 

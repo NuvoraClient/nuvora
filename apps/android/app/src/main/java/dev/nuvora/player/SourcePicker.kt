@@ -1,6 +1,10 @@
 package dev.nuvora.player
 
 import android.app.AlertDialog
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ListView
+import android.widget.BaseAdapter
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.widget.Button
@@ -30,7 +34,43 @@ internal class SourcePicker(
     private val labels = linkedMapOf<WatchStep, TextView>()
     private val pending = mutableSetOf<WatchStep>()
     private var selected: WatchTab? = null
-    private var shown = 0
+    var interacted=false
+        private set
+    private val choices=mutableListOf<WatchOption>()
+    private val ids=mutableMapOf<WatchOption,Long>()
+    private val cards=mutableMapOf<WatchOption,View>()
+    private val shown get()=choices.size
+    private val list=ListView(d.context).apply {
+        isVisible=false
+        divider=null
+        dividerHeight=d.dp(10)
+        selector=d.control(android.graphics.Color.TRANSPARENT)
+        setDrawSelectorOnTop(true)
+        clipToPadding=false
+        setPadding(d.dp(4),d.dp(6),d.dp(4),d.dp(8))
+    }
+    private val adapter=object:BaseAdapter(){
+        var rows=listOf<WatchOption>()
+        override fun getCount()=rows.size
+        override fun getItem(position:Int)=rows[position]
+        override fun getItemId(position:Int)=ids.getValue(rows[position])
+        override fun hasStableIds()=true
+        override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
+            val item=rows[position]
+            val view=convertView as? LinearLayout ?: d.column()
+            if(view.tag!==item) {
+                view.removeAllViews()
+                view.tag=item
+                bind(view,item,true)
+            }
+            return view
+        }
+    }
+
+    fun order(tabs:List<WatchTab>) {
+        tabs.forEach { section(it) }
+        update()
+    }
     private val jobs = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val metadata = Dispatchers.IO.limitedParallelism(3)
     private var done = false
@@ -54,6 +94,13 @@ internal class SourcePicker(
                 }, 8)
                 stack(message.apply { setTextColor(contrast(accent, d.background)); accessibilityLiveRegion=android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE }, 2)
                 flex(results)
+                list.adapter=adapter
+                list.setOnItemClickListener { _,_,index,_ ->
+                    val choice=adapter.getItem(index)
+                    close()
+                    choice.play()
+                }
+                flex(list)
             }
             dialog = AlertDialog.Builder(context).setView(layout).show()
             dialog.window?.apply {
@@ -62,7 +109,7 @@ internal class SourcePicker(
                     cornerRadius = dp(18).toFloat()
                 })
                 val metrics = context.resources.displayMetrics
-                setLayout(minOf(dp(760), metrics.widthPixels - dp(24)), minOf(dp(650), metrics.heightPixels - dp(40)))
+                setLayout(minOf(dp(960), metrics.widthPixels - dp(24)), minOf(dp(650), metrics.heightPixels - dp(40)))
             }
             dialog.setOnDismissListener { jobs.cancel(); onDismiss() }
             if (tv) buttons.getValue(null).requestFocus()
@@ -73,6 +120,8 @@ internal class SourcePicker(
 
     private fun addTab(tab: WatchTab?) = with(d) {
         val button = button(tab?.name ?: "All", tab == selected) {
+            if(selected==tab)return@button
+            interacted=true
             selected = tab
             for ((key, control) in buttons) {
                 val active = key == tab
@@ -82,11 +131,12 @@ internal class SourcePicker(
             }
             update()
             results.scrollTo(0, 0)
+            list.setSelection(0)
         }.apply {
             isSelected = tab == selected
-            maxWidth = dp(232)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+            setOnFocusChangeListener { _,focused ->
+                if(focused && !isInTouchMode && selected!=tab) performClick()
+            }
         }
         buttons[tab] = button
         tabs.addView(button, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(7) })
@@ -117,13 +167,16 @@ internal class SourcePicker(
             label.isVisible = (selected == null || step.tab == selected) &&
                 (step in pending || step.tab?.let { sections[it]?.count } == 0 || step in failed)
         }
+        displayList()
         val count = selected?.let { sections[it]?.count } ?: shown
         empty.isVisible = done && !partial && shown == 0 && selected == null
         val busy = !done && (selected == null || pending.any { it.tab == selected || it.tab == null })
         message.text = when {
+            count > 0 && !busy && (partial || failed.isNotEmpty()) && selected==null -> "$count sources · Some checks failed"
             count > 0 -> "$count " + (if (count == 1) "source" else "sources") + if (busy) "    ·    Checking…" else ""
             busy -> "Checking sources…"
-            partial && (selected == null || failed.any { it.tab == selected }) -> "Some sources couldn’t be checked"
+            selected!=null && failed.any { it.tab==selected } -> labels[failed.first { it.tab==selected }]?.text.toString()
+            partial && selected==null -> "Some sources couldn’t be checked"
             selected != null -> "No matching sources"
             else -> "Unavailable in your sources"
         }
@@ -136,7 +189,7 @@ internal class SourcePicker(
         step.tab?.let(::section)
         val label = labels.getOrPut(step) { text("", 14).also { checks.stack(it, 2) } }
         if (state == "Checking…") pending.add(step) else pending.remove(step)
-        if (state == "Incomplete") failed.add(step)
+        if (state !in listOf("Checking…","Done")) failed.add(step)
         val result = if (state == "Done" && step.tab?.let { sections[it]?.count } == 0) "No matches" else state
         label.text = context.getString(R.string.source_status, step.label, result)
         update()
@@ -147,8 +200,6 @@ internal class SourcePicker(
         val audio = text("", 14)
         for (line in listOf(video, audio)) {
             line.setPadding(0, 0, 0, dp(4))
-            line.maxLines = 3
-            line.ellipsize = TextUtils.TruncateAt.END
             card.stack(line, 0)
         }
         fun render(tracks: TrackLines) {
@@ -157,6 +208,7 @@ internal class SourcePicker(
             audio.text = context.getString(R.string.source_audio,tracks.audio)
             audio.isVisible = tracks.audio.isNotEmpty()
         }
+        val sourceOwner=card.tag
         val known = source.known
         render(known)
         val lookup = source.lookup ?: return@with
@@ -168,42 +220,63 @@ internal class SourcePicker(
                 ensureActive()
                 return@launch
             }
+            if(card.tag!==sourceOwner) return@launch
             render(TrackLines(found.video.ifBlank { known.video }, found.audio.ifBlank { known.audio }))
+        }
+    }
+
+    private fun bind(card:LinearLayout,choice:WatchOption,recycled:Boolean) = with(d) {
+        val lines=choice.label.split('\n',limit=2)
+        card.apply {
+            background=control()
+            isFocusable=!recycled
+            setPadding(dp(18),dp(12),dp(18),dp(12))
+            if(recycled)stack(text(choice.tab.name,13,true).apply { setTextColor(accent) },0)
+            stack(text(lines.first(),16,true),0)
+            val details=listOfNotNull(choice.details.takeIf { it.isNotBlank() },choice.bytes.takeIf { it>0 }?.let {
+                android.text.format.Formatter.formatShortFileSize(context,it)
+            })
+            if(details.isNotEmpty())stack(text(details.joinToString(" · "),14,true).apply { setTextColor(accent) },0)
+            lines.getOrNull(1)?.let { stack(text(it,14),0) }
+            choice.tracks?.let { bindTracks(card,it) }
+            if(!recycled)setOnClickListener { close();choice.play() }
+        }
+    }
+
+    private fun displayList() {
+        val large=shown>24 && (selected==null || (sections[selected]?.count ?: 0)>0)
+        val previous=if(large && results.hasFocus())cards.entries.firstOrNull { it.value.hasFocus() }?.key else null
+        results.isVisible=!large
+        list.isVisible=large
+        if(!large)return
+        val focused=adapter.rows.getOrNull(list.selectedItemPosition)
+        val top=list.selectedView?.top
+        val rank=sections.keys.withIndex().associate { it.value to it.index }
+        adapter.rows=choices.filter { selected==null || it.tab==selected }.sortedBy { rank[it.tab] }
+        adapter.notifyDataSetChanged()
+        if(previous!=null && previous in adapter.rows) {
+            list.requestFocus()
+            list.setSelection(adapter.rows.indexOf(previous))
+        }
+        if(focused!=null && top!=null) {
+            val index=adapter.rows.indexOf(focused)
+            if(index>=0)list.setSelectionFromTop(index,top)
         }
     }
 
     fun show(choices: List<WatchOption>) = with(d) {
         if (done) return@with
-        for (i in shown until choices.size) {
-            val choice = choices[i]
-            val group = section(choice.tab)
-            val lines = choice.label.split('\n', limit = 2)
-            val card = column().apply {
-                background = control()
-                isFocusable = true
-                setPadding(dp(16), dp(6), dp(16), dp(6))
-                stack(text(lines.first(), 16, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 0)
-                val details = listOfNotNull(choice.details.takeIf { it.isNotBlank() },
-                    choice.bytes.takeIf { it > 0 }?.let { android.text.format.Formatter.formatShortFileSize(context, it) })
-                if (details.isNotEmpty()) stack(text(details.joinToString(" · "), 14, true).apply {
-                    setTextColor(accent)
-                    setPadding(0, 0, 0, dp(4))
-                    maxLines = 2
-                    ellipsize = TextUtils.TruncateAt.END
-                }, 0)
-                lines.getOrNull(1)?.let {
-                    stack(text(it, 14).apply {
-                        setPadding(0, 0, 0, dp(5))
-                        maxLines = 3
-                        ellipsize = TextUtils.TruncateAt.END
-                    }, 0)
-                }
-                setOnClickListener { close(); choice.play() }
-            }
+        val before=shown
+        for (i in before until choices.size) {
+            val choice=choices[i]
+            val group=section(choice.tab)
             group.count++
-            group.box.stack(card, 5)
-            choice.tracks?.let { bindTracks(card, it) }
-            shown++
+            ids[choice]=i.toLong()
+            this@SourcePicker.choices.add(choice)
+            if(choices.size<=24) group.box.stack(column().also {
+                cards[choice]=it
+                bind(it,choice,false)
+            },10)
         }
         update()
     }

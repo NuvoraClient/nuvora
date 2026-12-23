@@ -14,9 +14,41 @@ internal fun Film.matches(episode: Installment?) = buildSet {
     if (year != null) MediaMatch.identify("$title ($year)",series,season=episode?.season,number=episode?.number)?.let(::add)
 }
 
-internal class VersionFilter(film:Film, matches:Set<String>) {
+
+private fun normalizedSeries(value:String) = java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFKC)
+    .lowercase().replace(Regex("""[^\p{L}\p{N}]+""")," ").trim()
+
+// Prefer an exact series ID. A bare title is usable only within a single unambiguous series.
+internal fun LibrarySource.matchingShows(playlist:Int,film:Film,check:()->Unit):List<ProviderShow> {
+    val provider=film.tmdb?.let { "tmdb:$it" }
+    val rows=mutableListOf<ProviderShow>()
+    val query=normalizedSeries(film.title).split(' ').maxByOrNull { it.length }.orEmpty().take(100)
+    if(query.isEmpty())return emptyList()
+    do {
+        check()
+        val batch=shows(playlist,query,rows.size,provider)
+        rows+=batch
+        require(rows.size<=10000)
+    } while(batch.size==50)
+    val ids=if(provider==null) emptyList() else rows.filter { it.provider==provider }
+    val candidates=rows.filter { it.provider?.startsWith("tmdb:")!=true || provider==null }
+    val name=normalizedSeries(film.title)
+    val dated=candidates.filter { film.year!=null &&
+        MediaMatch.identify(it.title,false)=="name:$name:${film.year}" }
+    if(ids.isNotEmpty() || dated.isNotEmpty()) return (ids+dated).distinctBy { it.ref }
+    val bare=candidates.filter { normalizedSeries(it.title)==name }
+    return if(bare.size==1 && rows.none { MediaMatch.identify(it.title,false)?.startsWith("name:$name:")==true }) bare else emptyList()
+}
+
+internal fun Version.inSeries(shows:List<ProviderShow>,episode:Installment?):Boolean {
+    if(episode==null || !this.episode || !match.startsWith("single:") ||
+        extra.optInt("season",-1)!=episode.season || extra.optInt("number",-1)!=episode.number) return false
+    return shows.any { title.startsWith(it.title+" S",true) }
+}
+
+internal class VersionFilter(film:Film, matches:Set<String>,val playlist:Int?=null) {
     // A broad candidate query. MediaMatch still verifies the year, IDs and episode coordinates.
-    val word=Regex("""[A-Za-z0-9]+""").findAll(film.title).map { it.value }.maxByOrNull { it.length }
+    val word=Regex("""[\p{L}\p{N}]+""").findAll(film.title).map { it.value }.maxByOrNull { it.length }
         ?.take(120).orEmpty()
     val ids=matches.filterNot { it.startsWith("name:") }.flatMap { if(it.startsWith("tt")) listOf(it,"imdb:$it") else listOf(it) }
 }
@@ -106,24 +138,13 @@ internal class Cinema(
         expand(playlists().single { it.id==show.playlist },show)
     }
 
-    suspend fun expand(film:Film)=lock.withLock {
-        var complete=true
-        for(row in playlists()) {
-            try {
-                val candidates=api.shows(row.id,film.title.take(100),0)
-                val show=candidates.singleOrNull { it.title.equals(film.title,true) ||
-                    film.year!=null && MediaMatch.identify(it.title,false)==MediaMatch.identify("${film.title} (${film.year})",false) }
-                if (show!=null) expand(row,show)
-                else if (candidates.size==50) complete=false
-            } catch (e:CancellationException) { throw e }
-            catch (_:Exception) { complete=false }
-        }
-        complete
-    }
-
     // Older playlist checkpoints predate the catalog. Only use unambiguous title/year matches.
     suspend fun recover(item:Title):ContinueItem? {
         val series=item.kind=="episode"
+        item.movieId?.takeIf { !series && it.matches(Regex("tt[0-9]{7,10}")) }?.let {
+            val seed=Film(it,item.title,false)
+            return recoverPoint(item,CatalogPlay(runCatching { net.details(seed) }.getOrDefault(seed),null))
+        }
         val key=MediaMatch.identify(item.title,series) ?: return null
         if(!key.startsWith("name:")) return null
         val tokens=key.split(':')
@@ -133,9 +154,16 @@ internal class Cinema(
         val film=if(series) net.details(seed) else seed
         val ep=if(series) film.episodes.singleOrNull { it.season==tokens[3].toInt() && it.number==tokens[4].toInt() }
             ?: return null else null
-        val point=ContinueItem(CatalogPlay(film,ep),item.seconds.toLong(),item.id,item.duration?.toLong() ?: 0)
-        withContext(Dispatchers.IO) { index.progress(point) }
-        return point
+        return recoverPoint(item,CatalogPlay(film,ep))
+    }
+
+    private suspend fun recoverPoint(item:Title,play:CatalogPlay):ContinueItem {
+        val point=ContinueItem(play,item.seconds.toLong(),item.id,item.duration?.toLong() ?: 0)
+        return withContext(Dispatchers.IO) {
+            val existing=index.position(point.play)
+            if(existing==null)point.also { index.progress(it) }
+            else point.copy(seconds=if(existing.watched)0 else existing.seconds.toLong())
+        }
     }
 
     private fun playlistTracks(row: Version, library: LibrarySource, kind: String): SourceTracks? {
@@ -156,15 +184,24 @@ internal class Cinema(
 
     // Each check publishes independently. A slow cloud account must never hold up a playable link.
     suspend fun watch(film:Film,episode:Installment?,
+        order:suspend (List<WatchTab>)->Unit={},
         status:suspend (WatchStep,String)->Unit={_,_->},
         ready:suspend (List<WatchOption>)->Unit={}):WatchResult=supervisorScope {
         val matches=film.matches(episode)
+        val playlists=runCatching { links.list(api.playlists(),emptySet()) }
+        val libraryRows=playlists.getOrDefault(emptyList())
+            .filter { it.enabled && it.parts.includes(if(film.series)"episode" else "vod") }
+        val byId=libraryRows.associateBy { it.id }
+        val xtream=libraryRows.filter { film.series && (it.xtream || it.connectionKind=="xtream") }
+        fun Playlist.tab()=WatchTab(Origin.PLAYLIST,connection?.let { "connection-$it" } ?: "playlist-$id",name)
+        val assigned=if(api is Connect) runCatching { api.services().filter { it.optBoolean("enabled") } } else null
         val video=episode?.id ?: film.id
         val options=linkedMapOf<String,WatchOption>()
         val serial=Mutex()
-        var partial=false
+        var partial=assigned?.isFailure==true || playlists.isFailure
         val tasks=mutableListOf<Job>()
         suspend fun offer(key:String, option:WatchOption) = serial.withLock {
+            currentCoroutineContext().ensureActive()
             if(options.putIfAbsent(key,option)==null) ready(options.values.toList())
         }
         suspend fun version(row:Version) {
@@ -177,7 +214,7 @@ internal class Cinema(
             }
             val tab=if(row.source==Origin.ADDON) WatchTab(row.source,row.owner,row.label)
                 else if(kind.isNotBlank())WatchTab(origin,"connection-"+row.extra.optInt("connection"),row.label)
-                else if(origin == Origin.PLAYLIST) WatchTab(origin, row.owner, row.label)
+                else if(origin == Origin.PLAYLIST) byId[row.extra.optInt("playlist")]?.tab() ?: WatchTab(origin, row.owner, row.label)
                 else WatchTab(origin)
             val localServer = row.source == Origin.SERVER && row.extra.has("serverLabel")
             val details = when {
@@ -197,17 +234,25 @@ internal class Cinema(
                     playlistTracks(row, api, kind)
                 else -> null
             }
-            offer(row.id, WatchOption(label, origin, tab, details, row.extra.optLong("size"), tracks) {
-                model.watchVersion(row,CatalogPlay(film,episode))
+            offer(tab.addon+"/"+row.id, WatchOption(label, origin, tab, details, row.extra.optLong("size"), tracks) {
+                model.watchVersion(row,CatalogPlay(film,episode,tab))
             })
         }
         suspend fun checkSource(label:String, tab:WatchTab?=null, action:suspend (WatchStep)->Boolean) {
             val step=WatchStep(label,tab)
             status(step,"Checking…")
-            tasks+=launch(Dispatchers.IO) {
-                val complete=try { action(step) } catch(e:Exception) { ensureActive(); false }
-                if(!complete) serial.withLock { partial=true }
-                status(step,if(complete) "Done" else "Incomplete")
+            val task=async(Dispatchers.IO) {
+                try { if(action(step)) "Done" else "Incomplete" }
+                catch(e:java.net.SocketTimeoutException) { "Timed out" }
+                catch(e:Exception) { ensureActive(); "Unavailable" }
+            }
+            tasks+=launch {
+                val result=withTimeoutOrNull(45000) { task.await() } ?: "Timed out"
+                if(result!="Done") {
+                    task.cancel()
+                    serial.withLock { partial=true }
+                }
+                status(step,result)
             }
         }
 
@@ -217,6 +262,30 @@ internal class Cinema(
         val context=currentCoroutineContext()
         val scans=runCatching { sources.scans(scope) { context.ensureActive() }.toList() }
             .getOrElse { partial=true; emptyList() }
+        val tabs=buildList {
+            addAll(libraryRows.filter { it.isPlaylist }.map { it.tab() })
+            for(addon in browser.active.filter { it.supports("stream",film.type,video) })
+                add(WatchTab(Origin.ADDON,positionDigest(addon.origin,addon.id),addon.name))
+            for(service in assigned?.getOrNull().orEmpty()) {
+                val kind=service.optString("kind")
+                val origin=when(kind) {
+                    "addon" -> Origin.ADDON
+                    "xtream","m3u" -> Origin.PLAYLIST
+                    "jellyfin","plex","emby" -> Origin.SERVER
+                    "debrid","alldebrid","premiumize","torbox" -> Origin.CLOUD
+                    "smb","webdav" -> Origin.FOLDER
+                    else -> continue
+                }
+                if(origin==Origin.PLAYLIST && !service.optInt("parts",15).includes(if(film.series)"episode" else "vod")) continue
+                val prefix=when {
+                    kind=="addon" -> "server-"
+                    service.optString("mode")=="direct" -> "direct-"
+                    else -> "connection-"
+                }
+                add(WatchTab(origin,prefix+service.getInt("id"),service.getString("label")))
+            }
+        }.distinctBy { it.addon }
+        order(tabs)
         checkSource("Saved matches") {
             sources.reconcile(index)
             for(match in matches) {
@@ -225,13 +294,8 @@ internal class Cinema(
                     currentCoroutineContext().ensureActive()
                     val rows=index.versions(positionDigest(film.series.toString(),match),offset,false)
                     for(row in rows.take(UNIFIED_PAGE)) {
-                        if(row.source==Origin.PLAYLIST) {
-                            val ref=row.ref.toInt()
-                            val kind=if(row.episode) "episode" else "vod"
-                            val item=api.library(Filter(kind,after=ref-1)).items.firstOrNull()
-                            if(item?.id!=ref || item.title!=row.title) continue
-                            row.extra.put("category", item.group).put("duration", item.duration)
-                        }
+                        // Re-read playlist rows from the authorized index, including current membership.
+                        if(row.source==Origin.PLAYLIST) continue
                         version(row)
                     }
                     offset+=UNIFIED_PAGE
@@ -239,11 +303,8 @@ internal class Cinema(
             }
             true
         }
-        // A single index covers playlists, media servers, downloads and shares.
-        // Only a matching version can identify the tab it belongs to.
-        checkSource("Indexed sources") {
-            val complete=!film.series || expand(film)
-            val filter=VersionFilter(film,matches)
+        suspend fun indexed(playlist:Playlist?=null,shows:List<ProviderShow> = emptyList()) {
+            val filter=VersionFilter(film,matches,playlist?.id)
             var last=0
             do {
                 currentCoroutineContext().ensureActive()
@@ -254,12 +315,33 @@ internal class Cinema(
                 }
                 for(row in rows) {
                     last=row.ref.toInt()
-                    if(row.episode==film.series && row.match in matches && index.corrected(row) in matches) {
+                    val owner=byId[row.extra.optInt("playlist")] ?: libraryRows.firstOrNull {
+                        it.connection!=null && it.connection==row.extra.optInt("connection")
+                    }
+                    if(playlist!=null && owner!=playlist || playlist==null && owner in xtream)continue
+                    val match=index.corrected(row)
+                    if(row.episode==film.series && (match in matches || match==row.match && row.inSeries(shows,episode))) {
                         index.save(row)
                         version(row)
                     }
                 }
             } while(rows.size==200)
+        }
+        checkSource("Indexed sources") { indexed(); true }
+        for(row in xtream)checkSource(row.name,row.tab()) {
+            val context=currentCoroutineContext()
+            var complete=true
+            val shows=try { api.matchingShows(row.id,film) { context.ensureActive() } }
+            catch(e:Exception) {
+                context.ensureActive()
+                complete=false
+                emptyList()
+            }
+            for(show in shows) {
+                try { expand(row,show) }
+                catch(e:Exception) { context.ensureActive(); complete=false }
+            }
+            indexed(row,shows)
             complete
         }
         for(scan in scans) checkSource("${scan.kind.display} · ${scan.label}",WatchTab(scan.kind)) {
@@ -268,11 +350,11 @@ internal class Cinema(
                 context.ensureActive()
                 if(row.episode==film.series && row.match in matches && index.corrected(row) in matches) found.add(row)
             }
-            for(row in found.sortedByDescending { it.quality }) { index.save(row); version(row) }
+            for(row in found) { index.save(row); version(row) }
             true
         }
         if(api is Connect) {
-            val assigned=runCatching { api.services() }.getOrElse { partial=true; emptyList() }
+            val assigned=assigned?.getOrNull().orEmpty()
             for(service in assigned.filter {it.optBoolean("enabled") && it.optString("mode")=="direct" && it.optString("kind") in setOf("plex","jellyfin","emby")}){
                 val tab=WatchTab(Origin.SERVER,"direct-"+service.getInt("id"),service.getString("label"))
                 checkSource("Media server · "+tab.name,tab){
@@ -297,7 +379,7 @@ internal class Cinema(
                                     val key = tab.addon + "/" + item.id + "/" + cut?.id.orEmpty()
                                     offer(key, WatchOption(item.name, Origin.SERVER,
                                         tab, details, cut?.size ?: 0, tracks) {
-                                        model.watchDirectServer(selection, item.copy(selectedCut = cut?.id), CatalogPlay(film, episode))
+                                        model.watchDirectServer(selection, item.copy(selectedCut = cut?.id), CatalogPlay(film, episode,tab))
                                     })
                                 }
                             }
@@ -310,14 +392,14 @@ internal class Cinema(
                 val origin=if(service.optString("kind") in setOf("m3u","xtream"))Origin.PLAYLIST else Origin.CLOUD
                 if(origin==Origin.PLAYLIST && !service.optInt("parts",15).includes(if(film.series)"episode" else "vod"))continue
                 val tab=WatchTab(origin,"direct-"+service.getInt("id"),service.getString("label"))
-                checkSource(origin.display+" · "+tab.name,tab.takeUnless { origin == Origin.PLAYLIST }){
+                checkSource(origin.display+" · "+tab.name,tab){
                     model.directVersions(api,member,service,film,VersionFilter(film,matches)){shelf,row->
-                        if(row.episode==film.series && row.match in matches) {
+                        if(row.episode==film.series && (row.match in matches || row.inSeries(shelf.matchedShows,episode))) {
                             val details = if (origin == Origin.PLAYLIST) row.details(service.getString("kind"), tab.name, "direct") else "Direct"
                             val label = if (origin == Origin.PLAYLIST) row.title else "${origin.display} · ${tab.name}\n${row.title}"
                             val tracks = if (origin == Origin.PLAYLIST) playlistTracks(row, shelf, service.getString("kind")) else null
                             offer(tab.addon+"/"+row.id, WatchOption(label, origin, tab, details, tracks = tracks) {
-                                model.watchDirect(shelf,row,CatalogPlay(film,episode),scope)
+                                model.watchDirect(shelf,row,CatalogPlay(film,episode,tab),scope)
                             })
                         }
                     }
@@ -338,7 +420,7 @@ internal class Cinema(
                             video=AddonVideo(video,episode?.title ?: film.title),streams=rows)
                         for(link in rows)offer(positionDigest(tab.addon,link.url),
                             WatchOption(listOfNotNull(link.name,link.detail).joinToString("\n"),Origin.ADDON,tab){
-                                model.watchAddon(link,view,CatalogPlay(film,episode))
+                                model.watchAddon(link,view,CatalogPlay(film,episode,tab))
                             })
                         return@checkSource true
                     }
@@ -350,7 +432,7 @@ internal class Cinema(
                     for(row in response.getJSONArray("items").objectsList()){
                         val selection=row.getString("selection")
                         offer(selection,WatchOption(row.getString("label"),Origin.ADDON,tab){
-                            model.watchManaged(selection,CatalogPlay(film,episode),scope)
+                            model.watchManaged(selection,CatalogPlay(film,episode,tab),scope)
                         })
                     }
                     true
@@ -366,7 +448,7 @@ internal class Cinema(
                         video=AddonVideo(video,episode?.title ?: film.title),streams=rows)
                     val label=listOfNotNull(link.name,link.detail).joinToString("\n")
                     offer(positionDigest(tab.addon,link.url),WatchOption(label,Origin.ADDON,tab) {
-                        model.watchAddon(link,view,CatalogPlay(film,episode))
+                        model.watchAddon(link,view,CatalogPlay(film,episode,tab))
                     })
                 }
                 true
@@ -400,6 +482,6 @@ internal class Cinema(
             true
         }
         tasks.joinAll()
-        WatchResult(options.values.toList(),partial)
+        WatchResult(options.values.sortedBy { tabs.indexOf(it.tab).takeIf { n -> n>=0 } ?: Int.MAX_VALUE },partial)
     }
 }
