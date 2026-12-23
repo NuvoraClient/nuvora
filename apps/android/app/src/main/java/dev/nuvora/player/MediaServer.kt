@@ -154,6 +154,17 @@ internal class MediaServer(val account: ServerAccount) {
 
     fun current(library: ServerLibrary, id: String) = requireNotNull(video(checkAccess(library, id)))
 
+    fun tracks(library: ServerLibrary, id: String, cut: String?): TrackLines {
+        val item=checkAccess(library,id)
+        val versions=cuts(item)
+        versions.firstOrNull { cut.isNullOrEmpty() || it.id==cut }?.let { return it.tracks }
+        if(plex || versions.isNotEmpty() || !cut.isNullOrEmpty() && cut!=id) return TrackLines()
+        val streams=item.optJSONArray("MediaStreams")?.objects().orEmpty()
+        val video=streams.firstOrNull { it.optString("Type")=="Video" && !it.optBoolean("IsImage") && !it.optBoolean("IsExternal") }
+        val audio=streams.filter { it.optString("Type")=="Audio" }
+        return TrackLines(video?.let { videoLine(it) }.orEmpty(),audio.map(::audioLine).audioSummary())
+    }
+
     fun resolve(library: ServerLibrary, id: String, transcode: Boolean, cut: String? = null): ServerPlayback {
         val item = checkAccess(library, id)
         val current = requireNotNull(video(item)).copy(selectedCut = cut)

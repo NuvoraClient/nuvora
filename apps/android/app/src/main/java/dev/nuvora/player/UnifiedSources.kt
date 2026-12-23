@@ -20,7 +20,7 @@ internal fun CloudSelection.version(scope: String): Version {
             .put("parent", file.parent).put("size", file.size))
 }
 
-private fun ServerAccount.identity() = positionDigest(system.name, origin, user, device)
+internal fun ServerAccount.identity() = positionDigest(system.name, origin, user, device)
 private fun Addon.identity() = positionDigest(origin, id)
 
 internal fun AddonBrowser.version(): Version {

@@ -34,11 +34,11 @@ internal fun View.showFraction(fraction: Float?) {
 internal fun Float?.watchLabel() = this?.let { " · ${(it * 100).toInt()}% watched" }.orEmpty()
 
 internal data class CatalogPlay(val film:Film,val episode:Installment?,val provider:WatchTab?=null) {
-    fun next(today:String):Installment? {
+    fun next(today:String, completed:Set<String> = emptySet()):Installment? {
         val current=episode ?: return null
         val index=film.episodes.indexOfFirst { it.id==current.id }
         if(index<0)return null
-        return film.episodes.drop(index+1).firstOrNull { it.season>0 && it.number>0 }
+        return film.episodes.drop(index+1).firstOrNull { it.season>0 && it.number>0 && it.id !in completed }
             ?.takeIf { it.date.isBlank() || it.date<=today }
     }
     val label get()=episode?.let {
@@ -52,6 +52,10 @@ internal data class CatalogPlay(val film:Film,val episode:Installment?,val provi
 // The work owns the checkpoint. Each source still authorizes playback independently.
 internal data class ContinueItem(val play:CatalogPlay,val seconds:Long,val media:Int=0,val duration:Long=0) {
     val fraction get()=watchFraction(seconds.toDouble(), duration)
+    val remaining get()=if(duration>seconds) {
+        val minutes=(duration-seconds+59)/60
+        if(minutes<60) "$minutes min left" else "${minutes/60}h ${minutes%60}m left"
+    } else elapsed
     val elapsed get()=DateUtils.formatElapsedTime(seconds)
     val action get()=play.episode?.let { "Resume S${it.season}E${it.number} · $elapsed" } ?: "Resume · $elapsed"
     fun encode():ByteArray {

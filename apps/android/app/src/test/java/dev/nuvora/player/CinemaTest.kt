@@ -43,6 +43,18 @@ class CinemaTest {
         }
         fail("UI did not reach expected state")
     }
+    private fun captureActivity(root:ViewGroup,name:String) {
+        System.getenv("NUVORA_SCREENSHOTS")?.let { dir ->
+            shadowOf(Looper.getMainLooper()).idleFor(350,java.util.concurrent.TimeUnit.MILLISECONDS)
+            val bitmap=Bitmap.createBitmap(root.width,root.height,Bitmap.Config.ARGB_8888)
+            val canvas=Canvas(bitmap)
+            canvas.drawColor(Design(root.context).background)
+            root.draw(canvas)
+            File(dir).mkdirs()
+            File(dir,"$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
+        }
+    }
+
     private fun home():Screen.Home {
         waitFor { model.screen.value is Screen.Welcome }
         model.openLocal()
@@ -92,12 +104,75 @@ class CinemaTest {
             field.append("st")
             assertEquals("",model.cinemaRoute.query)
             waitFor { root.descendants.any { it.contentDescription=="Westward" } }
+            assertEquals(6,root.descendants.filterIsInstance<PosterGrid>().single().numColumns)
             assertSame(field,input())
             assertTrue(field.hasFocus())
             field.setText("")
             waitFor { root.descendants.none { it.contentDescription=="Westward" } }
         }
         model.exitLocal()
+    }
+
+    @Test fun nextUpUsesWatchedEpisodesAcrossSeasonsAndSkipsResumableOrFutureEntries() {
+        CinemaNetwork.clear()
+        val state=home()
+        val cinema=runBlocking { model.cinema(state) }
+        val fields=JSONObject(series)
+        val episodes=fields.getJSONArray("videos")
+        for(i in 2..4) episodes.put(JSONObject().put("season",if(i==2)2 else 3).put("episode",i)
+            .put("released",if(i==4)"2999-01-01" else "2022-01-01"))
+        val film=requireNotNull(Cinemeta.parse(fields))
+        cinema.index.cacheFeed(positionDigest(Cinemeta.details(film)),JSONObject().put("meta",fields).toString().toByteArray())
+        val plays=film.episodes.map { CatalogPlay(film,it) }
+        fun next()=runBlocking { cinema.nextUp().map { it.episode?.id } }
+        cinema.index.mark(plays.take(2),true)
+        assertEquals(listOf(plays[2].episode!!.id),next())
+        cinema.index.progress(ContinueItem(plays[2],20,duration=120))
+        assertTrue(next().isEmpty())
+        cinema.index.mark(listOf(plays[2]),true)
+        assertTrue(next().isEmpty())
+        cinema.index.mark(listOf(plays[2]),false)
+        assertEquals(listOf(plays[2].episode!!.id),next())
+        cinema.index.mark(plays,false)
+        assertTrue(next().isEmpty())
+        model.exitLocal()
+    }
+
+    @Test fun alternateTrackFormatsUseExplicitFieldsAndNeverInventDetails() {
+        assertTrue(titleTracks("Westward (2019)").empty)
+        assertEquals(TrackLines("1080p · HEVC (H.265)","E-AC-3"), titleTracks("Westward.1080p.x265.EAC3"))
+        val streams=JSONObject("""{"streams":[{"codec_type":"video","height":720},{"codec_type":"audio","codec_name":"ac3"}]}""")
+        assertEquals(TrackLines("720p","AC-3"),xtreamTrackLines(JSONObject().put("info",streams.toString())))
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun sourceTabRestoresSelectionAndReusesMetadataAfterRecycling() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val picker=SourcePicker(Design(controller.get()),"Westward") {}
+            val root=picker.dialog.window!!.decorView as ViewGroup
+            val tabs=listOf("Cinema","Library").map { WatchTab(Origin.PLAYLIST,it,it) }
+            val requests=java.util.concurrent.atomic.AtomicInteger()
+            val tracks=SourceTracks { requests.incrementAndGet(); TrackLines("1080p","AAC") }
+            picker.order(tabs)
+            picker.show(listOf(WatchOption("Film",Origin.PLAYLIST,tabs.last(),tracks=tracks) {})+
+                (1..25).map { WatchOption("Film $it",Origin.PLAYLIST,tabs.first()) {} })
+            picker.finish(false)
+            val list=root.descendants.filterIsInstance<android.widget.ListView>().single()
+            fun tab(name:String)=root.descendants.filterIsInstance<Button>().single { it.text==name }
+            shadowOf(Looper.getMainLooper()).idle()
+            tab("Library").requestFocusFromTouch()
+            waitFor { list.descendants.filterIsInstance<TextView>().any { it.text=="Audio    AAC" } }
+            list.requestFocus()
+            val candidates=ArrayList<android.view.View>()
+            (tab("All").parent as ActionRow).addFocusables(candidates,android.view.View.FOCUS_UP,0)
+            assertEquals(listOf(tab("Library")),candidates)
+            tab("Cinema").requestFocus()
+            waitFor { list.count==25 && list.descendants.filterIsInstance<TextView>().none { it.text=="Audio    AAC" } }
+            tab("Library").requestFocus()
+            waitFor { list.descendants.filterIsInstance<TextView>().any { it.text=="Audio    AAC" } }
+            assertEquals(1,requests.get())
+            picker.dialog.dismiss()
+        }
     }
 
     @Test fun codecUsesActiveFormatOnly() {
@@ -162,6 +237,7 @@ class CinemaTest {
 
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun continueCardOpensSeriesOnSavedSeason() {
+        CinemaNetwork.clear()
         val film=requireNotNull(Cinemeta.parse(JSONObject(series)))
         val point=ContinueItem(CatalogPlay(film,film.episodes.single()),65,duration=130)
         UnifiedStore(app){ key }.use {
@@ -170,7 +246,15 @@ class CinemaTest {
             for(year in listOf(null,java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)))
                 for(show in listOf(true,false)) index.cacheFeed(positionDigest(Cinemeta.page(show,year=year)),
                     """{"metas":[$series]}""".toByteArray())
-            index.cacheFeed(positionDigest(Cinemeta.details(film)), """{"meta":$series}""".toByteArray())
+            val art="https://image.tmdb.org/t/p/w780/westward.png"
+            val image=Bitmap.createBitmap(640,360,Bitmap.Config.ARGB_8888)
+            Panorama(app).apply { layout(0,0,640,360); draw(Canvas(image)) }
+            val buffer=java.io.ByteArrayOutputStream()
+            image.compress(Bitmap.CompressFormat.PNG,100,buffer)
+            index.cacheFeed(positionDigest(art),buffer.toByteArray())
+            val meta=JSONObject(series).put("background",art)
+            meta.getJSONArray("videos").put(JSONObject("""{"season":3,"episode":1,"title":"Second harbour"}"""))
+            index.cacheFeed(positionDigest(Cinemeta.details(film)),JSONObject().put("meta",meta).toString().toByteArray())
         }
         val state=home()
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
@@ -179,6 +263,12 @@ class CinemaTest {
             activity.setContentView(root)
             fun card()=root.descendants.firstOrNull { it.contentDescription==point.play.label+" · 01:05 · 50% watched" }
             waitFor { card()!=null }
+            waitFor { card()!!.width>0 && root.descendants.filterIsInstance<TextView>().any { it.text=="2 min left" } }
+            card()!!.requestFocus()
+            waitFor { root.descendants.filterIsInstance<android.widget.ImageView>().count {
+                it.drawable is android.graphics.drawable.BitmapDrawable && it.width>=200
+            } >= 2 }
+            captureActivity(root,"continue")
             card()!!.performClick()
             waitFor { root.descendants.filterIsInstance<TextView>().any { it.text=="Resume · 01:05" } }
             assertEquals(2,model.cinemaRoute.season)
@@ -186,7 +276,19 @@ class CinemaTest {
                 it.contentDescription == "Episode 1 · Home again · 50% watched"
             }
             assertEquals(5000, episode.getChildAt(1).foreground.level)
+            episode.requestFocus()
+            captureActivity(root,"episode")
             assertTrue(root.descendants.filterIsInstance<Button>().any { it.text==point.action })
+            val change=root.descendants.filterIsInstance<IconAction>().single { it.contentDescription=="Mark watched" }
+            assertSame(change,episode.focusSearch(android.view.View.FOCUS_DOWN))
+            change.requestFocus()
+            shadowOf(Looper.getMainLooper()).idleFor(350,java.util.concurrent.TimeUnit.MILLISECONDS)
+            change.performClick()
+            waitFor { change.contentDescription=="Mark unwatched" }
+            assertTrue(model.cinemaBack!!.invoke())
+            waitFor { root.descendants.filterIsInstance<TextView>().any { it.text=="Next up" } }
+            assertTrue(root.descendants.any { it.contentDescription?.contains("Second harbour · Play next")==true })
+            assertNull(card())
         }
         model.exitLocal()
     }
@@ -307,9 +409,11 @@ class CinemaTest {
             assertEquals(60.0,index.position(second)!!.seconds,0.0)
             index.mark(listOf(first,second),true)
             assertTrue(index.position(index.linked(17)!!)!!.watched)
+            assertEquals(second.episode!!.id,index.completedSeries().single().episode!!.id)
             assertEquals(movie.film.id,index.continuing().single().play.film.id)
             index.mark(listOf(first,second),false)
             assertFalse(index.position(second)!!.watched)
+            assertTrue(index.completedSeries().isEmpty())
             assertTrue(index.episodeProgress(film).isEmpty())
             assertEquals(10.0,index.position(index.linked(35)!!)!!.seconds,0.0)
         }
@@ -414,7 +518,7 @@ class CinemaTest {
             assertFalse("Playlist" in buttons())
             val archive = WatchTab(Origin.SERVER, "1", "Archive")
             val cinema = WatchTab(Origin.PLAYLIST, "2", "Cinema")
-            val details = sourceDetails("jellyfin", "Archive", "full", "Movies", 5040)
+            val details = sourceDetails("jellyfin", "Archive", "Movies", 5040)
             val libraryTracks = SourceTracks(lookup = {
                 trackLines(JSONObject("""{"video":{"codec":"hevc","range":"dovi","width":3840,"height":2160,"fps":23.976},
                     "audio":[{"codec":"eac3","channels":6,"language":"eng"},{"codec":"aac","channels":2,"language":"fra"}]}"""))
@@ -427,7 +531,7 @@ class CinemaTest {
             picker.show(listOf(
                 WatchOption("Westward", Origin.SERVER, archive, details, 2147483648L, libraryTracks) {},
                 WatchOption("Westward (2019)", Origin.PLAYLIST, cinema,
-                    sourceDetails("xtream", "Cinema", "api", "Drama", 5040), tracks = playlistTracks) { played = true }
+                    sourceDetails("xtream", "Cinema", "Drama", 5040), tracks = playlistTracks) { played = true }
             ))
             picker.status(lookup, "Done")
             picker.finish(false)
@@ -478,13 +582,13 @@ class CinemaTest {
     }
 
     @Test fun pickerOnlyShowsKnownSourceDetails() {
-        assertEquals("Jellyfin · Full proxy · 1h 24m · Movies",
-            sourceDetails("jellyfin", "Family", "full", "Movies", 5040))
-        assertEquals("Direct · 1080p · HEVC · AAC · 45m · Drama",
-            sourceDetails("plex", "Plex", "direct", "Drama", 2700, 1080, "HEVC · AAC"))
-        assertEquals("Xtream Codes · Server-managed · 2160p · Sports",
-            sourceDetails("xtream", "Home", "api", "Sports", 1, 2160))
-        assertEquals("", sourceDetails("", "Cinema", "", "Cinema", 0))
+        assertEquals("Jellyfin · 1h 24m · Movies",
+            sourceDetails("jellyfin", "Family", "Movies", 5040))
+        assertEquals("1080p · HEVC · AAC · 45m · Drama",
+            sourceDetails("plex", "Plex", "Drama", 2700, 1080, "HEVC · AAC"))
+        assertEquals("Sports",
+            sourceDetails("xtream", "Home", "Sports", 1, 2160))
+        assertEquals("", sourceDetails("", "Cinema", "Cinema", 0))
     }
 
     @Test fun exactEpisodeAndAllowlistedArtwork() {
@@ -525,7 +629,7 @@ class CinemaTest {
             assertEquals(setOf("Saved matches","Indexed sources"),progress.keys.map { it.label }.toSet())
             assertTrue(progress.keys.all { it.tab == null })
             assertEquals("Cinema", result.choices.single().tab.name)
-            assertEquals("1h 30m · Drama", result.choices.single().details)
+            assertEquals("Drama", result.choices.single().details)
             assertTrue(progress.values.all { it=="Done" })
             assertFalse(result.partial)
             assertTrue(result.choices.single().label.contains("2019"))
@@ -568,6 +672,9 @@ class CinemaTest {
             assertTrue(root.descendants.filterIsInstance<Button>().none {
                 it.text in setOf("In library","Library","Next","Previous")
             })
+            assertEquals(6,list.numColumns)
+            assertEquals(list.getChildAt(0).top,list.getChildAt(5).top)
+            assertTrue(list.getChildAt(6).top>list.getChildAt(5).top)
             val first=list.getChildAt(0) as ViewGroup
             assertEquals("Movie 0 · 100% watched",first.contentDescription)
             assertEquals(10000,first.getChildAt(1).foreground.level)
@@ -692,7 +799,9 @@ class CinemaTest {
             shadowOf(Looper.getMainLooper()).idleFor(80,java.util.concurrent.TimeUnit.MILLISECONDS)
             find("Episodes")!!.performClick()
             assertTrue(episode.parent.parent.parent is android.widget.HorizontalScrollView)
-            assertNotNull(find("Mark watched"))
+            assertNull(find("Mark watched"))
+            assertTrue(root.descendants.filterIsInstance<IconAction>().any { it.contentDescription=="Mark watched" })
+            if(Design(activity).tv) assertEquals(6,grid.numColumns)
             assertTrue(episode.height>0)
             assertTrue(episode.hasFocus())
             episode.performClick()

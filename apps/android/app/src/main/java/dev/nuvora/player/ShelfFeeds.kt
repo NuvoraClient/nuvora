@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 internal val shelfSources=homeRows+linkedMapOf(
     "trendingMovies" to "Trending movies · TMDB","trendingSeries" to "Trending series · TMDB",
-    "next" to "Next episodes","recommended" to "Recommended","history" to "History","favorites" to "Favorites",
+    "next" to "Next up","recommended" to "Recommended","history" to "History","favorites" to "Favorites",
     "liveHistory" to "Recent channels","liveFavorites" to "Favorite channels","now" to "On now","upcoming" to "Up next",
     "collection" to "Collection","addon" to "Addon catalog","server" to "Media server library",
     "vod" to "Playlist movies","shows" to "Playlist series","added" to "Recently added")
@@ -86,6 +86,20 @@ internal data class ShelfTile(val id:String,val title:String,val film:Film?=null
 internal data class ShelfBatch(val tiles:List<ShelfTile>,val more:Boolean=false)
 private val feedWorkers=Dispatchers.IO.limitedParallelism(3)
 
+internal suspend fun Cinema.nextUp(): List<CatalogPlay> = withContext(feedWorkers) {
+    val today=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date())
+    index.completedSeries().map { point ->
+        async {
+            val film=runCatching { net.details(point.film) }.getOrNull() ?: return@async null
+            val completed=index.episodeProgress(film).filterValues { it==1f }.keys
+            val next=point.copy(film=film).next(today,completed) ?: return@async null
+            val play=CatalogPlay(film,next)
+            val position=index.position(play)
+            play.takeUnless { position?.watched==true || (position?.seconds ?: 0.0)>0 }
+        }
+    }.awaitAll().filterNotNull()
+}
+
 // Each provider owns its cursor. Save opaque references in the layout, never links or login fields.
 internal class ShelfFeed(private val definition:JSONObject,private val cinema:Cinema,
     private val model:LibraryModel,private val home:Screen.Home) {
@@ -148,18 +162,14 @@ internal class ShelfFeed(private val definition:JSONObject,private val cinema:Ci
             }
             "next" -> {
                 advance(null)
-                val points=index.continuing().filter { it.play.episode!=null }.take(12)
-                val episodes=points.mapNotNull { item ->
-                    val current=item.play.episode ?: return@mapNotNull null
-                    val film=runCatching { cinema.net.details(item.play.film) }.getOrNull() ?: return@mapNotNull null
-                    val position=film.episodes.indexOfFirst { it.id==current.id }
-                    if(position<0)return@mapNotNull null
-                    val next=film.episodes.drop(position+1).firstOrNull { it.season>0 } ?: return@mapNotNull null
-                    ShelfTile(next.id,film.title,film,"S${next.season}E${next.number} · ${next.title}",art=next.image) {
-                        model.openNext(film,next)
+                val episodes=cinema.nextUp().map { play ->
+                    val next=requireNotNull(play.episode)
+                    ShelfTile(next.id,play.film.title,play.film,"S${next.season}E${next.number} · ${next.title}",art=next.image) {
+                        model.openNext(play.film,next)
                     }
                 }
-                episodes+home.shelves.history.filter { it.kind=="episode" }.mapNotNull { index.nextEpisode(it.id) }.map { saved(it) }
+                episodes+home.shelves.history.filter { it.kind=="episode" && it.watched && index.linked(it.id)==null }
+                    .mapNotNull { index.nextEpisode(it.id) }.map { saved(it) }
             }
             "addon" -> {
                 val view=requireNotNull(source.addon)

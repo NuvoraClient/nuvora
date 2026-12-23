@@ -366,6 +366,20 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
                 arrayOf(scope,id,seal(latest.encode(),"continue:$id")))
         }
 
+        // A completed episode has a saved meter and no partial checkpoint.
+        // An explicit reset removes the meter. Keep the payload encrypted at rest.
+        fun completedSeries() = db.rawQuery("""SELECT p.playable,p.data FROM play_points p
+            JOIN episode_progress e ON e.scope=p.scope AND e.work=p.work AND e.episode=p.playable
+            WHERE p.scope=? AND p.partial=0 GROUP BY p.work ORDER BY MAX(p.rowid) DESC LIMIT 100""",
+            arrayOf(scope)).use { rows ->
+            buildList {
+                while(size<12 && rows.moveToNext()) {
+                    val value=JSONObject(read(rows.getBlob(1),"point:"+rows.getString(0)))
+                    if(value.optBoolean("watched") && value.has("video")) add(ContinueItem.decode(value).play)
+                }
+            }
+        }
+
         fun continuing()=db.rawQuery("SELECT work,data FROM continuing WHERE scope=? ORDER BY rowid DESC LIMIT 50",
             arrayOf(scope)).use { rows ->
             buildList {

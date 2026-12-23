@@ -542,7 +542,7 @@ class ScreensTest {
             val actions = ShadowAlertDialog.getLatestAlertDialog()
             val panel = actions.window!!.decorView as ViewGroup
             assertTrue(panel.button("Resume at 00:18").isEnabled)
-            assertTrue(panel.button("Remove favorite").isEnabled)
+            assertTrue(panel.descendants.filterIsInstance<IconAction>().single { it.contentDescription=="Remove favorite" }.isEnabled)
             actions.dismiss()
             root.button("viewer  ·  Dark").performClick()
             val dialog = ShadowAlertDialog.getLatestAlertDialog()
@@ -728,9 +728,9 @@ class ScreensTest {
             val dialog = ShadowAlertDialog.getLatestAlertDialog()
             main.idle()
             val details = dialog.window!!.decorView as ViewGroup
-            assertTrue(details.button("Remove favorite").isEnabled)
+            assertTrue(details.descendants.filterIsInstance<IconAction>().single { it.contentDescription=="Remove favorite" }.isEnabled)
             assertTrue(details.button("Play from beginning").isEnabled)
-            assertTrue(details.button("Mark watched").isEnabled)
+            assertTrue(details.descendants.filterIsInstance<IconAction>().single { it.contentDescription=="Mark watched" }.isEnabled)
             assertTrue(details.descendants.filterIsInstance<TextView>().any { it.text == "11:12 of 1:30:00" })
             if (tv) assertTrue(details.button("Resume at 11:12").hasFocus())
             capture(details, if (tv) "details-tv" else "details-phone")
@@ -1878,7 +1878,7 @@ class ScreensTest {
                 val details = titleDetails(design, title, model, {})
                 activity.setContentView(details)
                 loop.idle()
-                assertEquals(title.canResume, details.descendants.filterIsInstance<Button>().any { it.text == "Mark unwatched" })
+                assertEquals(title.canResume, details.descendants.filterIsInstance<IconAction>().any { it.contentDescription == "Mark unwatched" })
                 assertEquals(title.canResume, design.category(title).endsWith("Watched"))
             }
         }

@@ -71,7 +71,7 @@ internal class Design(val context: Context, theme: String = "dark", val options:
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
-    fun scroll(content: View) = ContentScroll(context).apply {
+    fun scroll(content: View) = ContentScroll(context, scrollDuration).apply {
         isFillViewport = true
         addView(content, MATCH, WRAP)
     }

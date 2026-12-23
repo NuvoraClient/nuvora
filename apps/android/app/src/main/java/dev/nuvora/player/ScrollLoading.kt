@@ -16,7 +16,15 @@ import androidx.core.view.doOnLayout
 import androidx.core.view.doOnDetach
 
 @android.annotation.SuppressLint("ViewConstructor")
-internal class ContentScroll(context: Context) : ScrollView(context) {
+internal class ContentScroll(context: Context, duration: Long = 0) : ScrollView(context) {
+    private val motion = FocusMotion(duration) { super.scrollTo(0, it) }
+    override fun requestChildFocus(child: View, focused: View) =
+        motion.focus { super.requestChildFocus(child, focused) }
+    override fun scrollTo(x: Int, y: Int) {
+        if (motion.focusing) motion.animate(scrollY, y)
+        else { motion.cancel(); super.scrollTo(x, y) }
+    }
+    override fun onDetachedFromWindow() { motion.cancel(); super.onDetachedFromWindow() }
     val edges = mutableSetOf<() -> Unit>()
     override fun onScrollChanged(x:Int, y:Int, oldX:Int, oldY:Int) {
         super.onScrollChanged(x,y,oldX,oldY)

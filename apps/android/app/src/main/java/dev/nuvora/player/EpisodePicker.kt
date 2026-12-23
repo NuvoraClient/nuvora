@@ -6,7 +6,6 @@ import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.core.view.doOnDetach
@@ -28,7 +27,7 @@ internal fun Design.episodePicker(anchor: View, state: Screen.Playing, model: Li
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
-        addView(button("Close") { dialog.dismiss() })
+        addView(action("Close",R.drawable.ic_close) { dialog.dismiss() })
     }, 0)
     panel.stack(content, 2)
     dialog.setOnDismissListener { scope.cancel() }
@@ -43,7 +42,7 @@ internal fun Design.episodePicker(anchor: View, state: Screen.Playing, model: Li
         setLayout(minOf(dp(900), context.resources.displayMetrics.widthPixels - dp(16)), WRAP)
     }
 
-    fun rail(line: LinearLayout) = HorizontalScrollView(context).apply {
+    fun rail(line: LinearLayout) = carousel().apply {
         isHorizontalScrollBarEnabled = false
         addView(line, WRAP, WRAP)
     }
@@ -55,7 +54,7 @@ internal fun Design.episodePicker(anchor: View, state: Screen.Playing, model: Li
             content.stack(text("No other episodes available"))
             return
         }
-        val tabs = row()
+        val tabs = ActionRow(context)
         val episodes = row()
         val visible = rail(episodes)
         val synopsis = text("", 14).apply {
@@ -69,11 +68,15 @@ internal fun Design.episodePicker(anchor: View, state: Screen.Playing, model: Li
         val active = play?.episode?.season ?: items.firstOrNull { it.id == state.title?.id }?.season
         val current = active?.takeIf { it in bySeason } ?: bySeason.firstKey()
         val width = dp(if (wide) 174 else 148)
+        var visibleSeason: Int? = null
         fun select(season: Int, moveFocus: Boolean) {
+            if(visibleSeason==season && !moveFocus) return
+            visibleSeason=season
             var selected = tabs.getChildAt(0)
             for (i in 0 until tabs.childCount) {
                 val tab = tabs.getChildAt(i)
                 if (tab.tag == season) selected = tab
+                tab.isSelected = tab.tag == season
                 tab.background = control(if (tab.tag == season) context.getColor(R.color.violet) else surface)
             }
             episodes.removeAllViews()

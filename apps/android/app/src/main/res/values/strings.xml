@@ -687,7 +687,6 @@
     <string name="series">Series</string>
     <string name="settings">Settings</string>
     <string name="save_short">+ My list</string>
-    <string name="saved_short">✓ My list</string>
     <string name="no_titles">No titles found</string>
     <string name="import_content">Content  ·  %1$s</string>
     <string name="source_status">%1$s   ·   %2$s</string>

@@ -210,16 +210,18 @@ internal class Xtream(address: String, private val username: String, private val
         return providerRead(endpoint, { connectTimeout = 3500; readTimeout = 4500 }, 8L * MIB) { input ->
             val response = JSONObject(input.bufferedReader().readText())
             val entry = if (!row.episode) response else {
-                val episodes = when (val all = response.opt("episodes")) {
-                    is JSONObject -> all.optJSONArray(season.toString())
-                    is org.json.JSONArray -> all.optJSONArray(season)
+                fun org.json.JSONArray.findEpisode(): JSONObject? {
+                    for(i in 0 until length()) optJSONObject(i)?.takeIf { it.optString("id")==ref }?.let { return it }
+                    return null
+                }
+                when(val all=response.opt("episodes")) {
+                    is JSONObject -> all.optJSONArray(season.toString())?.findEpisode()
+                    is org.json.JSONArray -> all.findEpisode() ?: (0 until minOf(all.length(),1000))
+                        .firstNotNullOfOrNull { all.optJSONArray(it)?.findEpisode() }
                     else -> null
-                } ?: return@providerRead TrackLines()
-                (0 until episodes.length()).firstNotNullOfOrNull { index ->
-                    episodes.optJSONObject(index)?.takeIf { it.optString("id") == ref }
                 }
             }
-            entry?.optJSONObject("info")?.let(::trackLines) ?: TrackLines()
+            entry?.let(::xtreamTrackLines) ?: TrackLines()
         }
     }
 

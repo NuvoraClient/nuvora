@@ -9,7 +9,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.view.ViewTreeObserver
@@ -214,7 +213,7 @@ internal fun homeView(
             strip.addView(card, LinearLayout.LayoutParams(dp(if (wide) 204 else 159),
                 dp(if (tv) 139 else 128)).apply { if (index > 0) marginStart = dp(12) })
         }
-        body.stack(HorizontalScrollView(context).apply {
+        body.stack(carousel().apply {
             isHorizontalScrollBarEnabled = false
             addView(strip, WRAP, WRAP)
         },2)
@@ -327,6 +326,6 @@ internal fun homeView(
     } else column().apply {
         setPadding(inset,dp(10),inset,dp(6))
         flex(area)
-        if(options.itemsFor("navigation").size>5)stack(HorizontalScrollView(context).apply { addView(rail,WRAP,WRAP) },4) else stack(rail,4)
+        if(options.itemsFor("navigation").size>5)stack(carousel().apply { addView(rail,WRAP,WRAP) },4) else stack(rail,4)
     }
 }

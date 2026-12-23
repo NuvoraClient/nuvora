@@ -8,7 +8,6 @@ import android.widget.BaseAdapter
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.widget.Button
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
@@ -23,7 +22,7 @@ internal class SourcePicker(
     retry: () -> Unit
 ) {
     private class Section(val box: LinearLayout, val heading: TextView, var count: Int = 0)
-    private val tabs = d.row()
+    private val tabs = ActionRow(d.context)
     private val options = d.column()
     private val checks = d.column()
     private val empty = d.column().apply { isVisible = false }
@@ -73,6 +72,10 @@ internal class SourcePicker(
     }
     private val jobs = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val metadata = Dispatchers.IO.limitedParallelism(3)
+    // A card can move between the small view, the recycled list and several tabs.
+    // Share the request and its result until this picker is dismissed.
+    private val lookups = mutableMapOf<SourceTracks, Deferred<TrackLines>>()
+    private val resolved = mutableMapOf<SourceTracks, TrackLines>()
     private var done = false
     private var partial = false
     var onDismiss: () -> Unit = {}
@@ -85,10 +88,10 @@ internal class SourcePicker(
                 setPadding(dp(18), dp(12), dp(18), dp(12))
                 stack(row().apply {
                     flex(text(title, 20, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-                    addView(button("Refresh") { close(); retry() })
-                    addView(button("Close") { close() }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
+                    addView(action("Refresh", R.drawable.ic_refresh) { close(); retry() })
+                    addView(action("Close", R.drawable.ic_close) { close() }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
                 }, 0)
-                stack(HorizontalScrollView(context).apply {
+                stack(carousel().apply {
                     isHorizontalScrollBarEnabled = false
                     addView(tabs, WRAP, WRAP)
                 }, 8)
@@ -133,6 +136,7 @@ internal class SourcePicker(
             results.scrollTo(0, 0)
             list.setSelection(0)
         }.apply {
+            id = View.generateViewId()
             isSelected = tab == selected
             setOnFocusChangeListener { _,focused ->
                 if(focused && !isInTouchMode && selected!=tab) performClick()
@@ -145,7 +149,7 @@ internal class SourcePicker(
     private fun section(tab: WatchTab) = sections.getOrPut(tab) {
         with(d) {
             addTab(tab)
-            val heading = text("", 15, true)
+            val heading = text("", 15, true).apply { setPadding(0,dp(5),0,0) }
             val box = column()
             box.stack(heading, 0)
             this@SourcePicker.options.stack(box, 3)
@@ -157,7 +161,7 @@ internal class SourcePicker(
         for ((key, section) in sections) {
             section.box.isVisible = section.count > 0 && (selected == null || selected == key)
             val prefix = when (key.origin) {
-                Origin.ADDON, Origin.SERVER, Origin.PLAYLIST ->
+                Origin.ADDON ->
                     if (key.name == key.origin.display) "" else "${key.origin.display}   /   "
                 else -> ""
             }
@@ -209,19 +213,20 @@ internal class SourcePicker(
             audio.isVisible = tracks.audio.isNotEmpty()
         }
         val sourceOwner=card.tag
-        val known = source.known
+        val known = resolved[source] ?: source.known
         render(known)
         val lookup = source.lookup ?: return@with
-        if (known.complete) return@with
-        jobs.launch {
-            val found = try {
-                withContext(metadata) { lookup() }
-            } catch (e: Exception) {
-                ensureActive()
-                return@launch
+        if (source in resolved) return@with
+        val pending = lookups.getOrPut(source) {
+            jobs.async(metadata) {
+                val found = try { lookup() } catch (_: Exception) { ensureActive(); TrackLines() }
+                TrackLines(found.video.ifBlank { known.video }, found.audio.ifBlank { known.audio })
             }
-            if(card.tag!==sourceOwner) return@launch
-            render(TrackLines(found.video.ifBlank { known.video }, found.audio.ifBlank { known.audio }))
+        }
+        jobs.launch {
+            val result = pending.await()
+            resolved[source] = result
+            if (card.tag === sourceOwner) render(result)
         }
     }
 
@@ -232,11 +237,14 @@ internal class SourcePicker(
             isFocusable=!recycled
             setPadding(dp(18),dp(12),dp(18),dp(12))
             if(recycled)stack(text(choice.tab.name,13,true).apply { setTextColor(accent) },0)
-            stack(text(lines.first(),16,true),0)
+            stack(text(lines.first(),16,true).apply { setPadding(0,dp(1),0,dp(3)) },0)
             val details=listOfNotNull(choice.details.takeIf { it.isNotBlank() },choice.bytes.takeIf { it>0 }?.let {
                 android.text.format.Formatter.formatShortFileSize(context,it)
             })
-            if(details.isNotEmpty())stack(text(details.joinToString(" · "),14,true).apply { setTextColor(accent) },0)
+            if(details.isNotEmpty())stack(text(details.joinToString(" · "),14,true).apply {
+                setTextColor(accent)
+                setPadding(0,dp(2),0,dp(6))
+            },0)
             lines.getOrNull(1)?.let { stack(text(it,14),0) }
             choice.tracks?.let { bindTracks(card,it) }
             if(!recycled)setOnClickListener { close();choice.play() }
@@ -244,6 +252,7 @@ internal class SourcePicker(
     }
 
     private fun displayList() {
+        list.nextFocusUpId=buttons.getValue(selected).id
         val large=shown>24 && (selected==null || (sections[selected]?.count ?: 0)>0)
         val previous=if(large && results.hasFocus())cards.entries.firstOrNull { it.value.hasFocus() }?.key else null
         results.isVisible=!large

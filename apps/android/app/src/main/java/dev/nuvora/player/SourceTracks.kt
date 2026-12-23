@@ -92,3 +92,30 @@ internal fun trackLines(info: JSONObject): TrackLines {
         if (audio == null) info.optJSONObject("audio")?.let(::audioLine).orEmpty()
         else (0 until minOf(audio.length(),16)).mapNotNull { audio.optJSONObject(it)?.let(::audioLine) }.audioSummary())
 }
+
+// Some playlists publish only a release name. Use explicit tags as a fallback,
+// never assume channel layout, language or a codec from resolution alone.
+internal fun titleTracks(title: String): TrackLines {
+    val name = title.replace('_', ' ')
+    val video = Regex("""(?i)\b(hevc|[xh]\.?26[45]|av1|vp9)\b""").find(name)?.value
+    val audio = Regex("""(?i)\b(e-?ac-?3|ac-?3|aac|truehd|dts(?:-hd(?:-ma)?)?|opus|flac)\b""").find(name)?.value
+    return TrackLines(
+        videoLine(JSONObject().put("height", MediaMatch.quality(name)).put("codec", video?.lowercase()?.replace("x", "h"))),
+        audioLine(JSONObject().put("codec", audio?.lowercase()?.replace("e-ac", "eac")))
+    )
+}
+
+internal fun xtreamTrackLines(entry: JSONObject): TrackLines {
+    fun unpack(value: Any?): Any? {
+        if (value !is String || value.length > 131072) return value
+        return runCatching { org.json.JSONTokener(value).nextValue() }.getOrNull()
+    }
+    val info = unpack(entry.opt("info")) as? JSONObject ?: entry
+    fun field(key: String) = unpack(info.opt(key)) ?: unpack(entry.opt(key))
+    val streams = field("streams") as? org.json.JSONArray
+    val rows = (0 until minOf(streams?.length() ?: 0, 64)).mapNotNull { streams?.optJSONObject(it) }
+    val video = field("video") ?: rows.firstOrNull { it.optString("codec_type") == "video" } ?: info
+    val audio = field("audio") ?: rows.filter { it.optString("codec_type") == "audio" }
+        .takeIf { it.isNotEmpty() }?.let { org.json.JSONArray(it) } ?: info
+    return trackLines(JSONObject().put("video", video).put("audio", audio))
+}

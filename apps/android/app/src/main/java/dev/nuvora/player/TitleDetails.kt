@@ -93,7 +93,18 @@ internal fun titleDetails(
                 else context.getString(R.string.runtime, runtime)
             stack(text(detail,14),0)
         }
-        stack(play,16)
+        stack(ActionRow(design.context).apply {
+            flex(play)
+            addView(action(context.getString(if(item.favorite) R.string.unfavorite else R.string.favorite),
+                if(item.favorite) R.drawable.ic_heart_filled else R.drawable.ic_heart) {
+                close()
+                model.favorite(item)
+            }, android.widget.LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart=dp(8) })
+            if(item.canResume && item.revision!=null) addView(IconAction(design).apply {
+                watched(item.watched)
+                setOnClickListener { close(); model.toggleWatched(item) }
+            }, android.widget.LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart=dp(8) })
+        },16)
         val past = selectedTime?.let(item::programmeAt)
         if (past != null && past.canReplay(System.currentTimeMillis() / 1000)) {
             stack(button(context.getString(R.string.replay)) {
@@ -105,26 +116,11 @@ internal fun titleDetails(
             close()
             model.play(item, restart = true)
         })
-        stack(button(context.getString(if (item.favorite) R.string.unfavorite else R.string.favorite)) {
-            close()
-            model.favorite(item)
-        }.apply {
-            setCompoundDrawablesRelative(icon(if (item.favorite) R.drawable.ic_heart_filled else R.drawable.ic_heart,
-                accent),null,null,null)
-            compoundDrawablePadding = dp(8)
-        })
         if (item.canResume && chooseSubtitle != null) {
             val action = if (resume) R.string.resume_with_subtitles else R.string.play_with_subtitles
             stack(button(context.getString(action)) {
                 close()
                 chooseSubtitle(item)
-            })
-        }
-        if (item.canResume && item.revision != null) {
-            val label = if (item.watched) R.string.mark_unwatched else R.string.mark_watched
-            stack(button(context.getString(label)) {
-                close()
-                model.toggleWatched(item)
             })
         }
         if (editGuide) stack(button(context.getString(R.string.edit_channel_guide)) {

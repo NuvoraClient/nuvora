@@ -61,16 +61,15 @@ internal class WatchOption(
 )
 
 internal fun sourceDetails(
-    kind: String, name: String, mode: String, category: String, seconds: Long,
+    kind: String?, name: String, category: String, seconds: Long,
     height: Int = 0, formats: String = ""
 ): String = buildList {
+    if(kind!=null && kind !in setOf("plex","jellyfin","emby")) {
+        if(category.isNotBlank() && !category.equals(name,true)) add(category)
+        return@buildList
+    }
     val provider = managedProviders.firstOrNull { it.kind == kind }?.label
     if (provider != null && !name.equals(provider, true)) add(provider)
-    when (mode) {
-        "api" -> add("Server-managed")
-        "direct" -> add("Direct")
-        "full" -> add("Full proxy")
-    }
     if (height > 0) add("${height}p")
     if (formats.isNotBlank()) add(formats)
     // Provider imports use one second as a placeholder when runtime is unknown.
@@ -87,8 +86,8 @@ internal fun sourceDetails(
     if (category.isNotBlank() && !category.equals(name, true)) add(category)
 }.joinToString(" · ")
 
-private fun Version.details(kind: String, name: String, mode: String) = sourceDetails(
-    kind, name, mode, extra.optString("category"), extra.optLong("duration"),
+private fun Version.details(kind: String, name: String) = sourceDetails(
+    kind, name, extra.optString("category"), extra.optLong("duration"),
     if (source == Origin.PLAYLIST) quality else 0
 )
 
@@ -179,7 +178,8 @@ internal class Cinema(
             })
             else -> null
         }
-        return lookup?.let { SourceTracks(lookup = it) }
+        val known = titleTracks(row.title)
+        return if (lookup == null && known.empty) null else SourceTracks(known, lookup)
     }
 
     // Each check publishes independently. A slow cloud account must never hold up a playable link.
@@ -218,9 +218,9 @@ internal class Cinema(
                 else WatchTab(origin)
             val localServer = row.source == Origin.SERVER && row.extra.has("serverLabel")
             val details = when {
-                localServer -> listOf(row.details(kind, row.label, ""), row.extra.optString("other"))
+                localServer -> listOf(sourceDetails(null, "", "", row.extra.optLong("duration")), row.extra.optString("other"))
                     .filter(String::isNotBlank).joinToString(" · ")
-                origin == Origin.SERVER || origin == Origin.PLAYLIST -> row.details(kind, row.label, row.extra.optString("mode"))
+                origin == Origin.SERVER || origin == Origin.PLAYLIST -> row.details(kind, row.label)
                 else -> ""
             }
             val label = when {
@@ -229,7 +229,15 @@ internal class Cinema(
                 else -> "${origin.display} · ${row.label}\n${row.title}"
             }
             val tracks = when {
-                localServer -> SourceTracks(TrackLines(row.extra.optString("videoLine"), row.extra.optString("audioLine")))
+                localServer -> {
+                    val known=TrackLines(row.extra.optString("videoLine"), row.extra.optString("audioLine"))
+                    if(known.complete) SourceTracks(known) else SourceTracks(known) {
+                        val account=model.serverAccounts.read(scope).firstOrNull { it.identity()==row.owner }
+                        val cut=row.extra.optString("cut")
+                        account?.api?.tracks(ServerLibrary(row.extra.getString("library"),""),row.extra.getString("video"),cut)
+                            ?: TrackLines()
+                    }
+                }
                 row.source == Origin.PLAYLIST && origin in setOf(Origin.PLAYLIST, Origin.SERVER) ->
                     playlistTracks(row, api, kind)
                 else -> null
@@ -370,12 +378,12 @@ internal class Cinema(
                             for(item in batch.videos)if(item.episode==film.series && item.match in matches){
                                 val selection=ServerBrowser(member,scope,account=account,libraries=libraries,library=library,page=page-1,rows=batch)
                                 for (cut in item.cuts.ifEmpty { listOf(null) }) {
-                                    val details = sourceDetails(service.getString("kind"), tab.name, "direct",
+                                    val details = sourceDetails(service.getString("kind"), tab.name,
                                         library.name, item.duration / 1000, formats = cut?.other.orEmpty())
-                                    val tracks = SourceTracks(cut?.tracks ?: TrackLines(), lookup = {
-                                        val current = account.api.current(library, item.id)
-                                        current.cuts.firstOrNull { cut == null || it.id == cut.id }?.tracks ?: TrackLines()
-                                    })
+                                    val tracks = if(cut?.tracks?.complete==true) SourceTracks(cut.tracks)
+                                        else SourceTracks(cut?.tracks ?: TrackLines(), lookup = {
+                                            account.api.tracks(library,item.id,cut?.id)
+                                        })
                                     val key = tab.addon + "/" + item.id + "/" + cut?.id.orEmpty()
                                     offer(key, WatchOption(item.name, Origin.SERVER,
                                         tab, details, cut?.size ?: 0, tracks) {
@@ -395,7 +403,7 @@ internal class Cinema(
                 checkSource(origin.display+" · "+tab.name,tab){
                     model.directVersions(api,member,service,film,VersionFilter(film,matches)){shelf,row->
                         if(row.episode==film.series && (row.match in matches || row.inSeries(shelf.matchedShows,episode))) {
-                            val details = if (origin == Origin.PLAYLIST) row.details(service.getString("kind"), tab.name, "direct") else "Direct"
+                            val details = if (origin == Origin.PLAYLIST) row.details(service.getString("kind"), tab.name) else "Direct"
                             val label = if (origin == Origin.PLAYLIST) row.title else "${origin.display} · ${tab.name}\n${row.title}"
                             val tracks = if (origin == Origin.PLAYLIST) playlistTracks(row, shelf, service.getString("kind")) else null
                             offer(tab.addon+"/"+row.id, WatchOption(label, origin, tab, details, tracks = tracks) {
