@@ -439,6 +439,65 @@ class CinemaTest {
         }
     }
 
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun pickerReordersProvidersAndKeepsStreamOrderAndProfileIsolation() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity=controller.get()
+            val prefs=SourcePreferences(activity,"primary")
+            val a=WatchTab(Origin.ADDON,"addon-1","Cinema")
+            val b=WatchTab(Origin.PLAYLIST,"connection-2","Main")
+            val c=WatchTab(Origin.SERVER,"connection-3","Archive")
+            val tabs=listOf(a,b,c)
+            val picker=SourcePicker(Design(activity),"Westward",preferences=prefs) {}
+            picker.order(tabs)
+            val root=picker.dialog.window!!.decorView as ViewGroup
+            val choices=(0..35).map {
+                val tab=tabs[it%3]
+                WatchOption("Result $it",tab.origin,tab) {}
+            }
+            picker.show(choices)
+            picker.finish(false)
+            val list=root.descendants.filterIsInstance<android.widget.ListView>().single()
+            waitFor { list.childCount>1 }
+            root.descendants.first { it.contentDescription=="Reorder sources" }.performClick()
+            val dialog=ShadowAlertDialog.getLatestAlertDialog()
+            val editor=dialog.window!!.decorView as ViewGroup
+            editor.descendants.first { it.contentDescription=="Move up Main" }.performClick()
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            waitFor { list.adapter.getItem(0)===choices[1] }
+            assertSame(choices[4],list.adapter.getItem(1))
+            assertEquals(listOf(b,a,c),SourcePreferences(activity,"primary").ordered(tabs))
+            assertEquals(tabs,SourcePreferences(activity,"another").ordered(tabs))
+            prefs.save(listOf(c,b))
+            assertEquals(listOf(c,a,b),prefs.ordered(tabs))
+            prefs.reset()
+            assertEquals(tabs,prefs.ordered(tabs))
+            picker.dialog.dismiss()
+        }
+    }
+
+    @Test fun customCatalogKeepsItsOwnTypeAndPageWhenOpenedFromHomeOrSearch() {
+        val state=home()
+        val cinema=runBlocking { model.cinema(state) }
+        val template=sampleAddon()
+        val addon=Addon(template.address,JSONObject(template.raw.toString())
+            .put("types",org.json.JSONArray().put("other"))
+            .put("catalogs",org.json.JSONArray("""[{"id":"files","type":"other","extra":[{"name":"search"}]}]""")))
+        val feed=CatalogFeed(addon,addon.catalogs.single())
+        assertTrue(feed.catalog.defaultRow && feed.catalog.searchable)
+        assertTrue(addon.options().keys.containsAll(listOf("home","search","catalog:other:files")))
+        val item=JSONObject("""{"type":"other","id":"folder:17","name":"Folder"}""").item(addon,"other",true)
+        val entries=mutableMapOf<String,Pair<AddonBrowser,AddonItem>>()
+        val tile=cinema.catalogTiles(feed,AddonPage(listOf(item),1),20,mapOf("search" to "Folder"),entries).single()
+        val (view,entry)=entries.getValue(tile.id)
+        assertSame(item,entry)
+        assertSame(addon,view.source)
+        assertEquals(20,view.offsets.last())
+        assertSame(item,view.page!!.rows.single())
+        assertEquals("other",view.catalog!!.type)
+        model.exitLocal()
+    }
+
     @Test fun emptySourcesRespectAccessAndDistinguishIncompleteChecks() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val design = Design(controller.get())

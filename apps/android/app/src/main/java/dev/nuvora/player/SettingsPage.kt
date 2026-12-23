@@ -23,7 +23,7 @@ internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,acti
         section(context.getString(R.string.settings_playback),context.getString(R.string.settings_audio_subtitles_and_controls),R.drawable.ic_play,R.string.track_defaults)
         section(context.getString(R.string.settings_live_tv),context.getString(R.string.settings_guide_channels_and_playlists),R.drawable.ic_live,R.string.custom_live,if(member.canImport||member.canEdit)R.string.playlists else 0)
         section(context.getString(R.string.settings_sources),context.getString(R.string.settings_servers_addons_and_folders),R.drawable.ic_library,if(!offline)SERVICES else 0,if(offline)R.string.media_servers else 0,if(offline)R.string.addons else 0,if(offline)R.string.debrid else 0,R.string.folders)
-        section(context.getString(R.string.settings_metadata),context.getString(R.string.settings_providers_and_title_matching),R.drawable.ic_discover,if(!offline)MANAGED_METADATA else 0,if(offline)R.string.metadata_settings else 0,R.string.unified)
+        section(context.getString(R.string.settings_metadata),context.getString(R.string.settings_providers_and_title_matching),R.drawable.ic_discover,R.string.title_provider,if(!offline)MANAGED_METADATA else 0,if(offline)R.string.metadata_settings else 0,R.string.unified)
         section(context.getString(R.string.settings_remote),context.getString(R.string.settings_buttons_and_shortcuts),R.drawable.ic_order,R.string.custom_remote)
         section(context.getString(R.string.settings_recordings),context.getString(R.string.settings_schedules_and_saved_video),R.drawable.ic_history,R.string.recordings)
         section(context.getString(R.string.settings_profiles),member.profileName ?: member.name,R.drawable.ic_account,SWITCH_PROFILE,if(offline)EDIT_PROFILE else R.string.devices,if(offline)DELETE_PROFILE else 0)
@@ -46,7 +46,7 @@ internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,acti
         val editable=if(key==R.string.performance_profile && model.custom.locks(model.uiScope).has("performance")) false else when(key) {
             R.string.metadata_settings,R.string.media_servers,R.string.folders,R.string.debrid,R.string.addons->member.canImport
             R.string.playlists->member.canImport||member.canEdit
-            R.string.about_nuvora,SERVICES,MANAGED_METADATA,SWITCH_PROFILE,EDIT_PROFILE,DELETE_PROFILE,R.string.devices,R.string.sync_settings,R.string.logout,R.string.recordings,R.string.exit_local->true
+            R.string.title_provider,R.string.about_nuvora,SERVICES,MANAGED_METADATA,SWITCH_PROFILE,EDIT_PROFILE,DELETE_PROFILE,R.string.devices,R.string.sync_settings,R.string.logout,R.string.recordings,R.string.exit_local->true
             else->member.canEdit
         }
         val suffix=when {

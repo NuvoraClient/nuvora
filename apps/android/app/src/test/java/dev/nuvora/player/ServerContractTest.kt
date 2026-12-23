@@ -425,7 +425,12 @@ class ServerContractTest {
                     assertEquals(setOf("News","Sports"),channels.map { it.title }.toSet())
                     val channel=channels.single { it.title=="News" }
                     assertEquals("Morning news",channel.guide.single().title)
-                    assertEquals("$origin/live.m3u8",live.stream(channel.id){_,_->error("Unexpected")}.url)
+                    val first=live.stream(channel.id){_,_->error("Unexpected")}
+                    assertEquals("$origin/live.m3u8",first.url)
+                    assertEquals(1,first.liveAlternatives.size)
+                    val alternate=live.tune(first.liveAlternatives)
+                    assertEquals("$origin/alternate.m3u8",alternate.url)
+                    assertTrue(alternate.liveAlternatives.isEmpty())
                     assertEquals("$origin/sport.m3u8",live.stream(channels.single { it.title=="Sports" }.id){_,_->error("Unexpected")}.url)
                 }
                 val addon = transport.manifest(address("cinema"))

@@ -361,7 +361,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     }
 
     private fun strip(box:LinearLayout,title:String,initial:CinemaNetwork.CatalogPage,select:((Film)->Unit)?,
-                      step:Int,more:suspend (Int)->CinemaNetwork.CatalogPage) = with(d) {
+                      step:Int,open:((Film)->Unit)?=null,more:suspend (Int)->CinemaNetwork.CatalogPage) = with(d) {
         if(initial.films.isEmpty()) return@with
         val heading=text(title,18,true)
         box.stack(heading,14)
@@ -378,8 +378,10 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 if(!seen.add(film.id)) continue
                 val tile=card(width).apply {
                     isFocusable=true
-                    setOnClickListener { show(route.copy(film=film,focus=film.id,offset=offset,shelf=title)) }
-                    if(!film.series) setOnLongClickListener { movieMenu(it,film) { show(route) } }
+                    setOnClickListener {
+                        if(open!=null)open(film) else show(route.copy(film=film,focus=film.id,offset=offset,shelf=title))
+                    }
+                    if(open==null && !film.series) setOnLongClickListener { movieMenu(it,film) { show(route) } }
                     setOnFocusChangeListener { _,focused ->
                         if(focused) {
                             model.cinemaRoute=route.copy(focus=film.id,offset=offset,shelf=title)
@@ -694,20 +696,25 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             val assigned=if(refs.isEmpty())emptyList() else cinema.sourcesFor("addon",model)
             for(feed in feeds) {
                 val c=feed.catalog
-                if("home" in feed.source.hidden || c.extra.any { it.required && it.name!="skip" })continue
+                if("home" in feed.source.hidden || !c.defaultRow)continue
                 if(assigned.any { it.id in refs && it.addon?.source?.identity==feed.source.identity && it.addon.catalog?.key==c.key })continue
                 val slot=column()
                 box.stack(slot,0)
                 jobs.launch {
                     var skip=0
+                    val entries=mutableMapOf<String,Pair<AddonBrowser,AddonItem>>()
                     suspend fun fetch():CinemaNetwork.CatalogPage {
                         val page=feed.load(skip,emptyMap())
+                        val tiles=cinema.catalogTiles(feed,page,skip,emptyMap(),entries)
                         skip+=page.count
-                        return CinemaNetwork.CatalogPage(page.rows.map { it.film(feed.source) },c.pages && page.count>0)
+                        return CinemaNetwork.CatalogPage(tiles,c.pages && page.count>0)
                     }
                     val page=runCatching { fetch() }.getOrElse { ensureActive();return@launch }
                     loadMovieBars(page.films)
-                    strip(slot,feed.label,page,select,1) { fetch() }
+                    val open:((Film)->Unit)?=if(c.standard)null else { film ->
+                        entries[film.id]?.let { model.openAddonShelf(it.first,it.second) }
+                    }
+                    strip(slot,feed.label,page,select.takeIf { c.standard },1,open) { fetch() }
                 }
             }
         }
@@ -740,7 +747,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 select=if(options.optBoolean("hero",true)) banner(hero,featured ?: page.films.first(),false) else ({ _:Film -> })
                 if(hero==catalog) { catalog.removeView(box); catalog.stack(box,0) }
             }
-            strip(slots[slot],title,page,select,step,more)
+            strip(slots[slot],title,page,select,step,more=more)
         }
         val progress=column()
         box.addView(progress,0)
@@ -888,7 +895,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     // Keep only the most recent grid per destination. No views, bitmaps or profile data
     // survive the enclosing Home screen. Back can bind a grid before the next frame.
     private data class GridPage(val key:CinemaRoute,val films:List<Film>,val offsets:List<Int>,
-        val pending:Set<Boolean>,val offset:Int,val cursors:MutableMap<String,Int>,var selected:Int=0,var top:Int=0)
+        val pending:Set<Boolean>,val offset:Int,val cursors:MutableMap<String,Int>,val entries:MutableMap<String,Pair<AddonBrowser,AddonItem>>,var selected:Int=0,var top:Int=0)
     private val grids=mutableMapOf<String,GridPage>()
 
     private fun results(target:CinemaRoute) = with(d) {
@@ -899,6 +906,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val seen=mutableSetOf<String>()
         val key=target.copy(offset=0,focus=null)
         val saved=grids[target.page]?.takeIf { it.key==key }
+        val entries=saved?.entries ?: mutableMapOf<String,Pair<AddonBrowser,AddonItem>>()
         val cursors=saved?.cursors ?: mutableMapOf<String,Int>()
         val pending=if(search) mutableSetOf(false,true) else mutableSetOf(series)
         val films=mutableListOf<Film>()
@@ -939,7 +947,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             }
             setOnItemLongClickListener { _,tile,index,_ ->
                 val film=films[index]
-                !film.series && movieMenu(tile,film) {
+                film.id !in entries && !film.series && movieMenu(tile,film) {
                     if(tile.tag==film) (tile as LinearLayout).bindProgress(film.title,movieFraction(film))
                 }
             }
@@ -949,7 +957,9 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                     selected=index
                     top=getChildAt(index-firstVisiblePosition)?.top ?: 0
                 }
-                show(target.copy(film=film,focus=film.id,offset=offsets[index]))
+                val entry=entries[film.id]
+                if(entry!=null)model.openAddonShelf(entry.first,entry.second)
+                else show(target.copy(film=film,focus=film.id,offset=offsets[index]))
             }
         }
         suspend fun batch() {
@@ -959,10 +969,9 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             for(isShow in pending.toList()) {
                 val page=try {
                     val list=if(search||target.feed!=null)cinema.catalogs().filter { feed->
-                        feed.catalog.type==(if(isShow)"series" else "movie") && (if(search)
-                            "search" !in feed.source.hidden && feed.catalog.extra.any { it.name=="search" } &&
-                            feed.catalog.extra.none { it.required && it.name !in setOf("search","skip") }
-                            else feed.key==target.feed)
+                        (feed.catalog.type=="series")==isShow && (if(search)
+                            "search" !in feed.source.hidden && feed.catalog.searchable
+                            else feed.key==target.feed && feed.catalog.standard)
                     } else emptyList()
                     val builtin=if(target.feed==null)runCatching { cinema.net.page(isShow,target.query,target.genre,target.year,offset) }.getOrElse {
                         currentCoroutineContext().ensureActive()
@@ -978,7 +987,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                             null
                         }
                         cursors[feed.key]=if(result!=null&&result.count>0&&feed.catalog.pages)skip+result.count else -1
-                        result?.rows.orEmpty().map { it.film(feed.source) }
+                        if(result==null)emptyList() else cinema.catalogTiles(feed,result,skip,
+                            if(search)mapOf("search" to target.query)else target.filters,entries)
                     } }.awaitAll().flatten() }
                     CinemaNetwork.CatalogPage(builtin?.films.orEmpty()+extra,builtin?.more==true||list.any { (cursors[it.key]?:-1)>=0 })
                 }
@@ -1003,7 +1013,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             films.addAll(added)
             repeat(added.size) { offsets.add(offset) }
             offset+=50
-            if(films.isNotEmpty())grids[target.page]=GridPage(key,films,offsets,pending.toSet(),offset,cursors)
+            if(films.isNotEmpty())grids[target.page]=GridPage(key,films,offsets,pending.toSet(),offset,cursors,entries)
         }
         load(results) {
             if(saved==null)do { batch() } while(pending.isNotEmpty() && (offset<=target.offset || films.isEmpty()))
@@ -1193,7 +1203,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val manageSources: (() -> Unit)? = if (home.member.canImport) {
             { model.settings(context.getString(R.string.settings_sources)) }
         } else null
-        val picker = SourcePicker(d, ep?.title ?: film.title, manageSources) { watch(film, ep) }
+        val picker = SourcePicker(d, ep?.title ?: film.title, manageSources, cinema.preferences) { watch(film, ep) }
         val dialog=picker.dialog
         // Coalesce bursts from large catalogs without delaying the first playable result.
         var latest=emptyList<WatchOption>()

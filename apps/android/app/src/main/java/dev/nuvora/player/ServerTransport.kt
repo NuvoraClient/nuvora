@@ -13,7 +13,7 @@ import java.net.URI
 import org.json.JSONObject
 
 internal class MediaDenied : IOException()
-internal class MediaUnavailable : IOException()
+internal class MediaUnavailable(reason:String?=null) : IOException(reason)
 
 internal fun mediaOrigin(address: String): String {
     val uri = URI(serverOrigin(address))

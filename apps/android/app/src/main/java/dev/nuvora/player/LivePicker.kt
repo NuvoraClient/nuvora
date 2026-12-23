@@ -139,7 +139,20 @@ internal fun Design.livePicker(anchor:View,model:LibraryModel,position:GuidePosi
                 }
                 if(extras && model.screen.value is Screen.Timeline) {
                     if(model.inDirectGuide)listsBox.stack(button(if(model.standalone)"Local playlists" else "Server playlists"){panel.dismiss();model.connectedGuide()},4)
-                    for(addon in model.addonDirectory().all().filter { it.liveEnabled }) {
+                    model.currentLiveAddon?.let { active ->
+                        fun page(label:String,value:LivePage) {
+                            listsBox.stack(button(label+" · "+value.catalog.name) {
+                                panel.dismiss()
+                                model.browseAddonLive(active.sourceAddon,value)
+                            },4)
+                        }
+                        for(current in active.pages)if(current.offset>0)
+                            page("Previous channels",current.copy(offsets=current.offsets.dropLast(1)))
+                        for(next in active.next)page("More channels",next)
+                    }
+                    val addons=model.addonDirectory().all().filter { it.liveEnabled }
+                    if(addons.isNotEmpty())listsBox.stack(text("Addon playlists",15,true))
+                    for(addon in addons) {
                         listsBox.stack(button(addon.name){panel.dismiss();model.browseAddonLive(addon)},4)
                     }
                     for(service in model.directOptions()){

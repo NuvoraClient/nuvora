@@ -754,4 +754,6 @@
     <string name="about_releases">Releases</string>
     <string name="about_details">%1$s\nMIT · NuvoraClient\nExport saves the counters above to a text file. Nothing is sent automatically. Search and artwork may contact catalog providers.\n\n%2$s</string>
     <string name="season_progress">Season %1$d · Watched %2$d/%3$d</string>
+    <string name="title_provider">Title metadata provider</string>
+    <string name="source_order">Reorder sources</string>
 </resources>

@@ -565,6 +565,8 @@ internal class Playback(
             view.post(restore)
             return
         }
+        if (broadcast && !ready && engine.playWhenReady && reservation?.closed != true &&
+            model.tryNextLiveLink(state)) return
         val expired = state.timeshift && (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ||
             error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND)
         if ((!state.timeshift || expired) && state.title?.kind == "live" && engine.playWhenReady && reservation?.closed != true) {

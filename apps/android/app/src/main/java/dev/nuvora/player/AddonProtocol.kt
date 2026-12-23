@@ -111,7 +111,7 @@ internal class Addon(val address: String, val raw: JSONObject, val hidden:Set<St
 }
 
 internal class AddonItem(val id: String, val type: String, val name: String,
-    val description: String?, val year: String?, val videos: List<AddonVideo>, val raw:JSONObject=JSONObject())
+    val description: String?, val year: String?, val videos: List<AddonVideo>, val raw:JSONObject=JSONObject(),val publisher:Addon?=null)
 internal class AddonVideo(val id: String, val name: String, val inline: List<AddonLink> = emptyList())
 internal class AddonLink(val source: Addon, val url: String, val name: String, val captions: List<AddonLink>,
                          val detail: String? = null,val hints:JSONObject=JSONObject(),val selection:String?=null,
@@ -174,15 +174,17 @@ internal fun JSONObject.item(source: Addon, type: String, details: Boolean): Add
         val prefix = if (season >= 0 && episode >= 0) "S$season E$episode · " else ""
         AddonVideo(key, prefix + (row.optional("title") ?: row.optional("name") ?: title), if(source.enabled("stream",type))row.links(source,false) else emptyList())
     }.distinctBy { it.id }
-    return AddonItem(id, type, title, optional("description", 2048), optional("releaseInfo"), videos,this)
+    return AddonItem(id, type, title, optional("description", 2048), optional("releaseInfo") ?: optInt("year").takeIf { it in 1880..2099 }?.toString() ?: optional("released"), videos,this,source)
 }
 
 internal suspend fun AddonTransport.catalog(source: Addon, catalog: AddonCatalog,
     filters: Map<String, String>, skip: Int): AddonPage {
     require(catalog in source.catalogs && skip >= 0)
+    require("search" !in filters || "search" !in source.hidden)
+    require("date" !in filters || "guide" !in source.hidden)
     val rows = resource(source,"catalog", catalog.type, catalog.id, catalog.parameters(filters, skip))
         .entries("metas", 10000)
-    val items = rows.valid { it.item(source, catalog.type, false) }.distinctBy { it.id }
+    val items = rows.valid { it.item(source, catalog.type, !catalog.standard) }.distinctBy { it.id }
     require(rows.isEmpty() || items.isNotEmpty())
     return AddonPage(items, rows.size)
 }

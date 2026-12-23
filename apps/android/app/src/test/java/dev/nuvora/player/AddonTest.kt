@@ -28,6 +28,39 @@ class AddonTest {
     private val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     private val store get() = AddonStore(app) { key }
 
+    @Test fun seriesRangesMatchThePremiereYearInXtream() {
+        val source=sampleAddon()
+        val film=JSONObject("""{"type":"series","id":"tt1234567","releaseInfo":"2015–2022","name":"Westward"}""")
+            .item(source,"series",true).film(source)
+        assertEquals(2015,film.year)
+        val ep=Installment("tt1234567:3:1",3,1,"Home","","","",null)
+        assertTrue("name:westward:2015:3:1" in film.matches(ep))
+    }
+
+    @Test fun liveReviewRequiresAChannelCatalogOrALinkedPlaylist() {
+        val sample=sampleAddon()
+        val raw=JSONObject(sample.raw.toString()).put("types",org.json.JSONArray().put("tv"))
+            .put("behaviorHints",JSONObject().put("epgProvider",true)).put("catalogs",org.json.JSONArray())
+        val handler=Addon(sample.address,raw)
+        assertFalse(handler.liveEnabled)
+        assertFalse("live" in handler.options() || "guide" in handler.options())
+        val tv=Addon(sample.address,raw.put("catalogs",org.json.JSONArray("""[{"id":"tv","type":"tv","extra":[{"name":"date"}]}]""")))
+        assertTrue(tv.liveEnabled)
+        assertTrue("guide" in tv.options())
+        assertTrue("home" in tv.options())
+        assertFalse(tv.configured(setOf("live")).liveEnabled)
+        assertFalse(tv.configured(setOf("catalog:tv:tv")).liveEnabled)
+    }
+
+    @Test fun metadataSelectionPersistsOnlyWithinTheCurrentProfile() {
+        val prefs=SourcePreferences(app,"one")
+        prefs.metadata="cinemeta"
+        assertEquals("cinemeta",SourcePreferences(app,"one").metadata)
+        assertEquals("auto",SourcePreferences(app,"two").metadata)
+        prefs.metadata="managed:45"
+        assertEquals("managed:45",SourcePreferences(app,"one").metadata)
+    }
+
     @Test fun importChoicesAndPlaylistStayWithTheInstallation() {
         val addon=sampleAddon().configured(setOf("movie","catalog:movie:featured","search"),"https://tv.invalid/private")
         store.save("family",listOf(Installation(addon)))

@@ -60,7 +60,7 @@ internal class ManagedAddonMedia(address: String, detection: AddonMedia,headers:
             if (request.url == source) initial.getAndSet(null)?.let { return@addInterceptor it }
             var url = request.url
             for (hop in 0..4) {
-                if (!url.permittedDelivery(source)) throw MediaUnavailable()
+                if (!url.permittedDelivery(source)) throw MediaUnavailable("Unsupported delivery origin")
                 val response = chain.proceed(request.newBuilder().url(url)
                     .apply { if(url.scheme==source.scheme && url.host==source.host && url.port==source.port)
                         headers.forEach { (key,value)->header(key,value) } }
@@ -72,7 +72,7 @@ internal class ManagedAddonMedia(address: String, detection: AddonMedia,headers:
                 }
                 if (!response.isSuccessful) {
                     response.close()
-                    throw MediaUnavailable()
+                    throw MediaUnavailable("HTTP ${response.code}")
                 }
                 try {
                     val before = detection.manifest

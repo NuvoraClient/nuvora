@@ -10,7 +10,7 @@ internal val Addon.identity get()=service?.let { "server-"+it.first } ?: positio
 internal fun AddonItem.film(source:Addon):Film {
     val key=if(id.imdb) id else "addon:"+syncHash(source.identity)+":"+id
     fun art(field:String)=Cinemeta.art(raw.optString(field))
-    return Film(key,name,type=="series",year?.let(Discovery::year),poster=art("poster"),background=art("background"),
+    return Film(key,name,type=="series",year?.trim()?.take(4)?.let(Discovery::year),poster=art("poster"),background=art("background"),
         description=description.orEmpty(),rating=raw.optString("imdbRating"),runtime=raw.optString("runtime"),
         genres=raw.strings("genres").joinToString(", "),credits=(raw.strings("director")+raw.strings("cast")).take(8).joinToString(", "),
         logo=art("logo"),trailer=raw.optJSONArray("trailers")?.optJSONObject(0)?.optString("source")?.takeIf { it.matches(Regex("[\\w-]{11}")) },
@@ -29,11 +29,33 @@ internal data class CatalogFeed(val source:Addon,val catalog:AddonCatalog) {
     val label=source.name+" · "+catalog.name
     val key=syncHash(source.identity+"|"+catalog.key)
     suspend fun load(skip:Int,args:Map<String,String>):AddonPage=withContext(addonWorkers) {
-        AddonTransport().catalog(source,catalog,args,skip)
+        val params=if(catalog.pages && "limit" !in args && catalog.extra.any { it.name=="limit" && it.options.isEmpty() })
+            args+("limit" to "50") else args
+        AddonTransport().catalog(source,catalog,params,skip)
     }
 }
 internal suspend fun Cinema.catalogs()=directory.all().flatMap { addon ->
-    addon.catalogs.filter { it.type=="movie" || it.type=="series" }.map { CatalogFeed(addon,it) }
+    addon.catalogs.map { CatalogFeed(addon,it) }
+}
+
+internal val AddonCatalog.standard get()=type=="movie" || type=="series"
+internal val AddonCatalog.defaultRow get()=extra.none { it.required && it.name!="skip" }
+internal val AddonCatalog.searchable get()=extra.any { it.name=="search" } &&
+    extra.none { it.required && it.name !in setOf("search","skip") }
+
+// Non-title catalogs can contain folders, channels or unnumbered videos. Keep
+// their original item, publisher and page for the addon browser on selection.
+internal fun Cinema.catalogTiles(feed:CatalogFeed,page:AddonPage,skip:Int,filters:Map<String,String>,
+                                 entries:MutableMap<String,Pair<AddonBrowser,AddonItem>>):List<Film> {
+    val source=feed.source
+    if(feed.catalog.standard)return page.rows.map { it.film(source) }
+    val view=AddonBrowser(member,index.scope,listOf(Installation(source)),source=source,
+        service=source.service,fromShelf=true,catalog=feed.catalog,filters=filters,page=page,offsets=listOf(skip))
+    return page.rows.map { item ->
+        val id="entry:"+feed.key+":"+item.id
+        entries[id]=view to item
+        item.film(source).copy(id=id)
+    }
 }
 
 internal fun Film.fillFrom(other:Film)=copy(
@@ -50,10 +72,24 @@ internal fun Film.fillFrom(other:Film)=copy(
     })
 
 internal suspend fun Cinema.details(seed:Film):Film = supervisorScope {
-    val fallback=async { if(seed.id.imdb)runCatching { net.details(seed) }.getOrNull() else null }
+    val preference=preferences.metadata
+    val automatic=preference=="auto"
+    val provider=preference.removePrefix("managed:").toIntOrNull()
+    // Custom identifiers belong to the originating catalog. Never forward them
+    // to unrelated metadata providers when a viewer has pinned a provider.
+    val owner=seed.id.takeIf { it.startsWith("addon:") }?.substringAfter(':')?.substringBefore(':')
+    val useAddon=owner!=null || automatic || preference.startsWith("addon:")
+    val fallback=async(start=CoroutineStart.LAZY) {
+        if(!seed.id.imdb)null else runCatching { net.details(seed,automatic || provider!=null,provider) }
+            .getOrElse { ensureActive();null }
+    }
+    if(automatic)fallback.start()
     val raw=seed.resourceId
     val stub=AddonItem(raw,seed.type,seed.title,null,null,emptyList())
-    val choices=directory.all().filter { it.supports("meta",seed.type,raw) }.map { addon->
+    val choices=(if(useAddon)directory.all() else emptyList()).filter {
+        (automatic || if(owner!=null)syncHash(it.identity)==owner else preference=="addon:"+it.identity) &&
+            it.supports("meta",seed.type,raw)
+    }.map { addon->
         async(addonWorkers) {
             runCatching { AddonTransport().details(addon,stub) }.getOrElse { ensureActive();null }?.let { addon to it }
         }
@@ -78,7 +114,10 @@ internal suspend fun Cinema.details(seed:Film):Film = supervisorScope {
             parsed.copy(id=seed.id,episodes=parsed.episodes.map { it.copy(id=seed.id+":"+it.season+":"+it.number) })
         }.getOrNull()
     }
-    val film=fallback.await()
+    val film=if(automatic || from.isEmpty() || (seed.series && from.all { it.episodes.isEmpty() }))fallback.await() else {
+        fallback.cancel()
+        null
+    }
     if(from.isEmpty()&&film==null&&seed.id.imdb&&seed.episodes.isEmpty()&&seed.series)error("Missing series")
     (from+listOfNotNull(film)+seed).reduce { a,b->a.fillFrom(b) }
 }

@@ -112,6 +112,7 @@ class Stream(val url: String, val position: Position, val playbackId: Int? = nul
     internal var linkedPlay:CatalogPlay?=null
     internal var managed:String?=null
     internal var addonHints=JSONObject()
+    internal var liveAlternatives: List<AddonLink> = emptyList()
     internal var addonLink:AddonLink?=null
     internal var folder: FolderPlayback? = null
     internal var cloud: CloudSelection? = null
@@ -437,9 +438,10 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         }
     }
 
-    internal fun enrich(film:Film):Film {
+    internal fun enrich(film:Film,provider:Int?=null):Film {
         if(!film.id.matches(Regex("tt[0-9]{7,10}")))return film
-        val data=call("metadata/"+film.id+"?type="+film.type).optJSONObject(film.type) ?: return film
+        val filter=provider?.let { "&provider=$it" }.orEmpty()
+        val data=call("metadata/"+film.id+"?type="+film.type+filter).optJSONObject(film.type) ?: return film
         return film.withManagedDetails(data)
     }
 

@@ -264,6 +264,28 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
+    internal fun titleProviders(result:(List<Pair<String,String>>)->Unit) {
+        val owner=state.value
+        val directory=addonDirectory()
+        val api=client
+        viewModelScope.launch {
+            val choices=mutableListOf("auto" to "Automatic · Combine enabled providers","cinemeta" to "Cinemeta")
+            val services=withContext(io) { runCatching { api?.services().orEmpty() }.getOrDefault(emptyList()) }
+            for(row in services) {
+                val kind=row.optString("kind")
+                if(row.optBoolean("enabled") && managedProviders.any { it.metadata && it.kind==kind })
+                    choices.add("managed:"+row.getInt("id") to row.getString("label"))
+            }
+            val sources=runCatching { directory.all() }.getOrDefault(emptyList())
+            for(addon in sources) {
+                if("meta" in addon.hidden || !addon.resources.any { it.name=="meta" && it.types.any { type -> type=="movie" || type=="series" } })continue
+                val label=services.find { it.optInt("id")==addon.service?.first }?.optString("label") ?: addon.name
+                choices.add("addon:"+addon.identity to "$label · Addon")
+            }
+            if(state.value===owner && client===api)result(choices)
+        }
+    }
+
     internal fun addonOptions(row:org.json.JSONObject,show:(Addon?)->Unit) {
         val api=client ?: return
         val owner=state.value
@@ -528,16 +550,22 @@ class LibraryModel @JvmOverloads internal constructor(
     private val baseSource get()=(source as? AddonLive)?.parent ?: (source as? DirectLibrary)?.remote ?: source
     private val client get() = baseSource as? Connect
     private val liveIndexes by lazy { AddonLiveIndexes(getApplication(),localKey) }
-    internal fun browseAddonLive(addon:Addon) {
+    internal val currentLiveAddon get()=source as? AddonLive
+    internal fun browseAddonLive(addon:Addon,page:LivePage?=null) {
         val visible=state.value as? Screen.Timeline ?: return
         val parent=baseSource ?: return
         val scope=recordingScope() ?: return
         runAction {
             try {
                 val shelf=withContext(io) {
-                    AddonLive.open(parent,liveIndexes.index(scope,addon),parent.me(),scope,addon)
+                    val db=liveIndexes.index(scope,addon)
+                    if(page==null)AddonLive.open(parent,db,parent.me(),scope,addon)
+                    else {
+                        val pages=requireNotNull(currentLiveAddon).pages.map { if(it.catalog===page.catalog)page else it }
+                        AddonLive.open(parent,db,parent.me(),scope,addon,pages)
+                    }
                 }
-                val result=readGuidePage(shelf,GuidePosition(),shelf.me())
+                val result=readGuidePage(shelf,GuidePosition(group=page?.catalog?.name),shelf.me())
                 currentCoroutineContext().ensureActive()
                 source=shelf
                 result
@@ -754,6 +782,7 @@ class LibraryModel @JvmOverloads internal constructor(
 
     private fun failureMessage(error: Exception, pending: Screen) = when {
             error is ServerError && error.status == 401 -> R.string.credentials_error
+            error is AddonFailure -> error.messageId
             error is CaptureFailure -> error.reason.label
             error is PortalUnavailable -> R.string.portal_unavailable
             error is ProviderDenied -> R.string.provider_denied
@@ -1359,7 +1388,7 @@ class LibraryModel @JvmOverloads internal constructor(
                                       member: Member? = null): Screen.Timeline {
         val snapshot = position.copy()
         val result = withContext(io) {
-            if(api is AddonLive)api.schedule(snapshot.start)
+            if(api is AddonLive)api.schedule(snapshot.start,snapshot.request)
             api.guidePage(snapshot, member ?: api.me())
         }
         timeline = result.position
@@ -1383,7 +1412,7 @@ class LibraryModel @JvmOverloads internal constructor(
         if (!current()) return
         val result = try {
             withContext(if (api is Connect) Dispatchers.IO else io) {
-                if(api is AddonLive)api.schedule(snapshot.start)
+                if(api is AddonLive)api.schedule(snapshot.start,snapshot.request)
                 val fresh = api.guidePage(snapshot, visible.member)
                 if (fresh.page.sameGuide(visible.page) && fresh.position == snapshot &&
                     visible.notice != R.string.guide_refresh_failed) null else fresh
@@ -1416,7 +1445,7 @@ class LibraryModel @JvmOverloads internal constructor(
         runAction(visible) {
             val result = try {
                 withContext(io) {
-                    if(api is AddonLive)api.schedule(position.start)
+                    if(api is AddonLive)api.schedule(position.start,position.request)
                     api.guidePage(position, visible.member)
                 }
             } catch (e: Exception) {
@@ -2565,7 +2594,8 @@ class LibraryModel @JvmOverloads internal constructor(
     private var returnToAddon: AddonBrowser? = null
     internal val addons = AddonActions(addonStore,
         { (state.value as? Screen.Addons)?.takeUnless { it.loading }?.browser },
-        { state.value = Screen.Addons(it) }) { back, request ->
+        { state.value = Screen.Addons(it) },
+        preference={ scope -> SourcePreferences(getApplication(),scope).metadata }) { back, request ->
         runAction(Screen.Addons(back, loading = true)) {
             val result = try {
                 withContext(addonIo) { request() }
@@ -3733,6 +3763,23 @@ class LibraryModel @JvmOverloads internal constructor(
         return stream
     }
 
+    internal fun tryNextLiveLink(playing:Screen.Playing):Boolean {
+        val api=source as? AddonLive ?: return false
+        val item=playing.title ?: return false
+        val alternatives=playing.stream.liveAlternatives
+        if(state.value!==playing || activeStream!==playing.stream || alternatives.isEmpty() ||
+            item.kind!="live" || playing.replay!=null || secondStream!=null)return false
+        val request=liveScope().copy(start=System.currentTimeMillis()/1000)
+        releasePlayback(playing.stream)
+        runAction(Screen.Tuning(item)) {
+            val (stream,selected)=openStream(api,item,request,null,null,null,alternatives=alternatives)
+                ?: return@runAction Screen.Tuning(item,R.string.guide_selection_lost)
+            activeStream=stream
+            Screen.Playing(stream,selected).also { it.backupAttempt=playing.backupAttempt }
+        }
+        return true
+    }
+
     internal fun liveFailed(playing: Screen.Playing) {
         val title = playing.title ?: return
         if (state.value !== playing) return
@@ -3827,7 +3874,8 @@ class LibraryModel @JvmOverloads internal constructor(
     private suspend fun openStream(api: LibrarySource, item: Title,
                                    scope: GuideRequest?, replay: Replay?,
                                    playlist: Int?, from: EpisodeStep?, primary: Stream? = null,
-                                   shift: Boolean = false, saved: Recording? = null): Pair<Stream, Title>? = opening.withLock {
+                                   shift: Boolean = false, saved: Recording? = null,
+                                   alternatives:List<AddonLink> = emptyList()): Pair<Stream, Title>? = opening.withLock {
         var acquired: Stream? = null
         try {
             val result = withContext(io) {
@@ -3859,6 +3907,11 @@ class LibraryModel @JvmOverloads internal constructor(
                     acquired = stream
                     return@withContext stream to selected.copy(seconds = stream.position.seconds,
                         revision = stream.position.revision, watched = stream.position.watched)
+                }
+                if(api is AddonLive && alternatives.isNotEmpty()) {
+                    val stream=api.tune(alternatives)
+                    acquired=stream
+                    return@withContext stream to selected
                 }
                 api.stream(selected.id) { handle, reference ->
                     if (primary?.portal == true) throw ServerError(409)
@@ -4106,6 +4159,8 @@ class LibraryModel @JvmOverloads internal constructor(
                 when {
                     item.kind == "episode" && (e.status == 412 || e.status == 404) ->
                         return@runAction Screen.Problem(R.string.episode_changed)
+                    scope != null && api is AddonLive && e.status == 404 ->
+                        return@runAction Screen.Tuning(item,error=R.string.addon_no_streams)
                     scope != null && e.status == 404 -> null
                     e.status == 409 && pending is Screen.Tuning ->
                         return@runAction pending.copy(error = R.string.playback_limit)

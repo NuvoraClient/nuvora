@@ -124,13 +124,17 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val o
     }
     suspend fun titles(series:Boolean,year:Int?=null)=page(series,year=year).films
 
-    suspend fun details(item:Film):Film {
+    suspend fun details(item:Film,managed:Boolean=true,provider:Int?=null):Film {
         val url=Cinemeta.details(item)
         permitted(url)
-        return cached(details,index.scope+url) {
-            requireNotNull(Cinemeta.parse(json(url).getJSONObject("meta")))
-                .also { require(it.id==item.id && it.type==item.type) }
-                .let { film -> runCatching { api?.enrich(film) ?: film }.getOrElse { currentCoroutineContext().ensureActive();film } }
+        return cached(details,index.scope+"|$managed|$provider|"+url) {
+            // Managed metadata services do not supply episode lists. Keep the
+            // catalog seed for movies and load episode coordinates for series.
+            val base=if(provider!=null && !item.series)item else
+                requireNotNull(Cinemeta.parse(json(url).getJSONObject("meta")))
+                    .also { require(it.id==item.id && it.type==item.type) }
+            if(!managed)base else runCatching { api?.enrich(base,provider) ?: base }
+                .getOrElse { currentCoroutineContext().ensureActive();base }
         }
     }
 

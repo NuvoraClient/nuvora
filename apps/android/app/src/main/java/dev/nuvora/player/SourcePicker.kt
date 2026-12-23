@@ -21,6 +21,7 @@ internal class SourcePicker(
     private val d: Design,
     title: String,
     private val manageSources: (() -> Unit)? = null,
+    private val preferences:SourcePreferences?=null,
     retry: () -> Unit
 ) {
     private class Section(val box: LinearLayout, val heading: TextView, var count: Int = 0)
@@ -75,9 +76,63 @@ internal class SourcePicker(
         }
     }
 
+    private val original=linkedSetOf<WatchTab>()
+
     fun order(tabs:List<WatchTab>) {
-        tabs.forEach { section(it) }
+        original.addAll(tabs)
+        (preferences?.ordered(tabs) ?: tabs).forEach { section(it) }
         update()
+    }
+
+    private fun reorder() {
+        val prefs=preferences ?: return
+        if(sections.isEmpty())return
+        interacted=true
+        val draft=sections.keys.toMutableList()
+        fun applyOrder(reset:Boolean) {
+            if(reset)prefs.reset() else prefs.save(draft)
+            val ordered=prefs.ordered(original.toList())
+            val before=sections.toMap()
+            sections.clear()
+            for((index,tab) in ordered.withIndex()) {
+                val group=before.getValue(tab)
+                sections[tab]=group
+                val button=buttons.getValue(tab)
+                tabs.removeView(button)
+                tabs.addView(button,index+1)
+                options.removeView(group.box)
+                options.addView(group.box,index)
+            }
+            update()
+            resetResults()
+            buttons[selected]?.requestFocus()
+        }
+        val editor=d.column()
+        val panel=AlertDialog.Builder(d.context).setTitle(R.string.source_order)
+            .setView(d.scroll(editor)).setNegativeButton(android.R.string.cancel,null)
+            .setNeutralButton("Reset") { _,_->applyOrder(true) }
+            .setPositiveButton("Save") { _,_->applyOrder(false) }.create()
+        fun render(focus:Int=-1,direction:Int=0):Unit = with(d) {
+            editor.removeAllViews()
+            for((i,tab) in draft.withIndex())editor.stack(row().apply {
+                flex(text(tab.name,15,true))
+                for(delta in listOf(-1,1)) {
+                    val destination=i+delta
+                    val up=delta<0
+                    val move=button(if(up)"↑" else "↓") {
+                        draft.add(destination,draft.removeAt(i))
+                        render(destination,if(destination+delta in draft.indices)delta else -delta)
+                    }
+                    move.contentDescription=(if(up)"Move up " else "Move down ")+tab.name
+                    move.isEnabled=destination in draft.indices
+                    move.alpha=if(move.isEnabled)1f else .3f
+                    addView(move)
+                    if(i==focus && direction==delta)move.post { move.requestFocus() }
+                }
+            },4)
+        }
+        render()
+        panel.show()
     }
     private val jobs = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val metadata = Dispatchers.IO.limitedParallelism(3)
@@ -106,6 +161,8 @@ internal class SourcePicker(
                         addView(message,WRAP,WRAP)
                     }
                     val size=if(tv)dp(38) else WRAP
+                    if(preferences!=null)addView(action(context.getString(R.string.source_order),R.drawable.ic_order,::reorder),
+                        LinearLayout.LayoutParams(size,size).apply { marginEnd=dp(6) })
                     addView(action("Refresh", R.drawable.ic_refresh) { close(); retry() },size,size)
                     addView(action("Close", R.drawable.ic_close) { close() }, LinearLayout.LayoutParams(size, size).apply { marginStart = dp(6) })
                 }, 0)
@@ -199,6 +256,7 @@ internal class SourcePicker(
     }
 
     private fun section(tab: WatchTab) = sections.getOrPut(tab) {
+        original.add(tab)
         with(d) {
             addTab(tab)
             val heading = text("", 13, true).apply { setPadding(dp(4),dp(3),0,0);setTextColor(contrast(accent,d.background)) }

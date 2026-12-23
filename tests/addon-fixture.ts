@@ -29,10 +29,16 @@ export function addonFixture(req: IncomingMessage, res: ServerResponse, adaptive
         types: ["tv"],
         behaviorHints: { epgProvider: true },
         resources: ["catalog", "stream"],
-        catalogs: [{ type: "tv", id: "channels", extra: [{ name: "date" }] }],
+        catalogs: [
+          {
+            type: "tv",
+            id: "channels",
+            extra: [{ name: "skip" }, { name: "limit" }, { name: "date" }],
+          },
+        ],
       });
-    else if (route === "catalog/tv/channels.json") send({ metas: [channel] });
-    else if (route === "catalog/tv/channels/date=2026-12-23.json")
+    else if (route === "catalog/tv/channels/limit=1000.json") send({ metas: [channel] });
+    else if (route === "catalog/tv/channels/limit=40&date=2026-12-23.json")
       send({
         metasDetailed: [
           {
@@ -49,7 +55,14 @@ export function addonFixture(req: IncomingMessage, res: ServerResponse, adaptive
         ],
       });
     else if (route === "stream/tv/test%3Anews.json")
-      send({ streams: [{ url: origin + "/live.m3u8" }] });
+      send({
+        streams: [
+          { externalUrl: "https://example.invalid/invite" },
+          { url: origin + "/live.m3u8" },
+          { url: origin + "/live.m3u8" },
+          { url: origin + "/alternate.m3u8" },
+        ],
+      });
     else if (route === "channels.m3u")
       res.end('#EXTM3U\n#EXTINF:-1 group-title="Extra",Sports\n' + origin + "/sport.m3u8\n");
     else res.writeHead(404).end();

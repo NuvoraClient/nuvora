@@ -18,7 +18,7 @@ internal data class AddonBrowser(
     val page: AddonPage? = null, val item: AddonItem? = null, val video: AddonVideo? = null,
     val streams: List<AddonLink> = emptyList(), val captions: List<AddonLink> = emptyList(),
     val caption: AddonLink? = null, val progress: Long = 0,
-    val service:Pair<Int,Int>?=null,
+    val service:Pair<Int,Int>?=null, val fromShelf:Boolean=false,
     val focus: Int = 0, val notice: Int? = null, val issues: List<String> = emptyList()
 ) {
     val active get() = rows.filter { it.enabled }.map { it.addon }
@@ -32,7 +32,7 @@ internal data class AddonBrowser(
             notice = null, issues = emptyList())
         page != null && catalog?.extra?.any { it.name != "skip" } == true ->
             copy(page = null, offsets = listOf(0), notice = null, focus = 0)
-        service!=null -> null
+        service!=null || fromShelf -> null
         catalog != null -> root().copy(source = source, focus = source?.catalogs?.indexOf(catalog) ?: 0)
         source != null || form -> root()
         else -> null
@@ -46,6 +46,7 @@ internal class AddonActions(
     private val store: AddonStore, private val current: () -> AddonBrowser?,
     private val show: (AddonBrowser) -> Unit,
     private val transport: AddonTransport = AddonTransport(),
+    private val preference: (String)->String = { "auto" },
     private val run: (AddonBrowser, suspend () -> AddonBrowser) -> Unit,
 ) {
     private val workers = Dispatchers.IO.limitedParallelism(4)
@@ -207,13 +208,31 @@ internal class AddonActions(
         if (item !in view.page?.rows.orEmpty()) return
         change(view) {
             val issues = mutableSetOf<Addon>()
-            val sources = view.active.filter { it.supports("meta", item.type, item.id) }
+            val selected=preference(view.scope)
+            val sources = view.active.filter {
+                it.supports("meta",item.type,item.id) && when {
+                    selected=="auto" -> true
+                    !item.id.imdb -> it===view.source
+                    else -> selected=="addon:"+it.identity
+                }
+            }
             val matches = collect(sources, issues) {
                 transport.details(it, item)
             }
             val meta = matches.firstOrNull() ?: item
+            val source=matches.firstOrNull()?.let { result ->
+                // Keep sealed inline streams bound to the publisher that supplied them.
+                result.publisher
+            } ?: view.source
+            val videos=matches.firstOrNull { it.videos.isNotEmpty() }?.videos ?: item.videos
+            val fallback=if(videos.isNotEmpty() || source==null)videos else {
+                val default=meta.raw.optJSONObject("behaviorHints")?.optString("defaultVideoId").orEmpty()
+                val inline=if(source.enabled("stream",item.type))meta.raw.links(source,false) else emptyList()
+                if(default.isBlank() && inline.isEmpty())emptyList()
+                else listOf(AddonVideo(default.ifBlank { item.id },meta.name,inline))
+            }
             view.checked(sources, issues).copy(item = AddonItem(item.id, item.type, meta.name, meta.description ?: item.description,
-                meta.year ?: item.year, matches.firstOrNull { it.videos.isNotEmpty() }?.videos.orEmpty()),
+                meta.year ?: item.year, fallback,meta.raw),
                 focus = 0, notice = null)
         }
     }

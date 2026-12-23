@@ -262,7 +262,10 @@ internal class Screens(
                     val row=rows[index]
                     val actions=buildList {
                         add("Test connection")
-                        if(member.canEdit && row.optBoolean("enabled") && row.optString("kind")=="addon")add("Choose what to import")
+                        if(row.optBoolean("enabled") && row.optString("kind")=="addon") {
+                            add("Browse catalogs")
+                            if(member.canEdit)add("Choose what to import")
+                        }
                         if(row.optBoolean("enabled") && row.optString("mode")=="direct" &&
                             row.getString("kind") in (directCatalogKinds+setOf("plex","jellyfin","emby"))) {
                             add("Browse directly")
@@ -280,7 +283,21 @@ internal class Screens(
                         else -> "Full proxy · Server handles catalog and video"
                     }
                     AlertDialog.Builder(context).setTitle(row.getString("label")+"\n"+path).setItems(actions.toTypedArray()){_,i->
-                        if(actions[i]=="Choose what to import") {
+                        if(actions[i]=="Browse catalogs") {
+                            val busy=AlertDialog.Builder(context).setMessage("Checking catalogs…").setNegativeButton("Close",null).present()
+                            model.addonOptions(row) { addon ->
+                                if(!busy.isShowing)return@addonOptions
+                                if(addon==null)busy.setMessage("Could not read the addon")
+                                else if(addon.catalogs.isEmpty())busy.setMessage("No catalogs available for this profile")
+                                else AlertDialog.Builder(context).setTitle(addon.name)
+                                    .setItems(addon.catalogs.map { it.name+" · "+it.type }.toTypedArray()) { _,index ->
+                                        val scope=model.recordingScope() ?: return@setItems
+                                        model.openAddonShelf(AddonBrowser(member,scope,listOf(Installation(addon)),
+                                            source=addon,catalog=addon.catalogs[index],service=addon.service))
+                                    }.setNegativeButton("Close",null).present()
+                            }
+                        }
+                        else if(actions[i]=="Choose what to import") {
                             val busy=AlertDialog.Builder(context).setMessage("Checking addon…").setNegativeButton("Close",null).present()
                             model.addonOptions(row){ addon ->
                                 if(busy.isShowing)if(addon==null)busy.setMessage("Could not read the addon") else {
@@ -914,6 +931,21 @@ internal class Screens(
                         }
                         R.string.about_nuvora -> (context as? MainActivity)?.showAbout()
                         SERVICES -> connections(design,member)
+                        R.string.title_provider -> {
+                            val prefs=SourcePreferences(context,recordingScope(state.origin,member))
+                            val waiting=AlertDialog.Builder(context).setMessage("Checking metadata providers…")
+                                .setNegativeButton(android.R.string.cancel,null).present()
+                            model.titleProviders { providers ->
+                                if(waiting.isShowing) {
+                                    val selected=providers.indexOfFirst { it.first==prefs.metadata }
+                                    AlertDialog.Builder(context).setTitle(R.string.title_provider)
+                                        .setSingleChoiceItems(providers.map { it.second }.toTypedArray(),selected) { dialog,index ->
+                                            prefs.metadata=providers[index].first
+                                            dialog.dismiss()
+                                        }.setNegativeButton(android.R.string.cancel,null).present()
+                                }
+                            }
+                        }
                         MANAGED_METADATA -> connections(design,member,true)
                         SWITCH_PROFILE -> model.switchProfiles()
                         EDIT_PROFILE -> profileForm(design,member.profileName)

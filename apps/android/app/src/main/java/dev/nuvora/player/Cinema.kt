@@ -106,6 +106,7 @@ internal class Cinema(
     private val online:Boolean, val addons:AddonStore, private val clouds:DebridStore,
     private val transport:DebridTransport
 ) {
+    val preferences=SourcePreferences(model.getApplication(),index.scope)
     val videoIds=java.util.concurrent.ConcurrentHashMap<String,AddonVideoRef>()
     val directory=AddonDirectory(addons,index.scope,api as? Connect)
     val net=CinemaNetwork(index,online,api as? Connect)
@@ -119,14 +120,16 @@ internal class Cinema(
     }
 
     private suspend fun expand(row:Playlist,show:ProviderShow) {
+        // The server checks its current episode index before contacting Xtream.
+        // A device marker can outlive that index after a managed refresh.
+        if(row.connectionKind=="xtream" && api is Connect){
+            api.expandManaged(row.id,show.ref)
+            return
+        }
         val key=positionDigest("episodes",row.handle,show.ref)
         if (index.expanded(key)) return
         val context=currentCoroutineContext()
         val check={ context.ensureActive() }
-        if(row.connectionKind=="xtream" && api is Connect){
-            if(api.expandManaged(row.id,show.ref)>0)index.rememberShow(key)
-            return
-        }
         val account=links.account(row).first as Xtream
         account.test()
         account.episodes(show,check) { input ->
@@ -144,7 +147,7 @@ internal class Cinema(
         val series=item.kind=="episode"
         item.movieId?.takeIf { !series && it.matches(Regex("tt[0-9]{7,10}")) }?.let {
             val seed=Film(it,item.title,false)
-            return recoverPoint(item,CatalogPlay(runCatching { net.details(seed) }.getOrDefault(seed),null))
+            return recoverPoint(item,CatalogPlay(runCatching { details(seed) }.getOrDefault(seed),null))
         }
         val key=MediaMatch.identify(item.title,series) ?: return null
         if(!key.startsWith("name:")) return null
@@ -152,7 +155,7 @@ internal class Cinema(
         val seed=net.page(series,query=tokens[1].take(100)).films.singleOrNull {
             it.year?.toString()==tokens[2] && MediaMatch.identify("${it.title} (${it.year})",false)==tokens.take(3).joinToString(":")
         } ?: return null
-        val film=if(series) net.details(seed) else seed
+        val film=if(series) details(seed) else seed
         val ep=if(series) film.episodes.singleOrNull { it.season==tokens[3].toInt() && it.number==tokens[4].toInt() }
             ?: return null else null
         return recoverPoint(item,CatalogPlay(film,ep))
