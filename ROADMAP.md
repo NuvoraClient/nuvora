@@ -4,6 +4,8 @@
 
 ## Addon integration
 
+Android groups subtitle results by language and uses addon fallback for a preferred language. Verify delayed providers, embedded track priority, manual overrides and long release names on TV and small phones.
+
 Check source lookup latency on large libraries and preserve provider ranking as results arrive. Global Search covers movies and series. Verify channel and programme matches in Live TV with playlist, group and favorites filters.
 
 Verify profile-specific provider choices and source ordering, catalog access from Home and assigned connections, large TV catalogs with paged schedules, and independent track scrolling on wide screens.

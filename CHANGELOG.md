@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Android loads addon subtitle lists when playback starts. Tracks are grouped by language, and a matching addon file can start automatically when the video lacks your preferred language.
+
 - The source picker skips full playlist counts, limits lookups to the requested media kind and displays addon results in batches.
 - Search focuses on movies and series. Live TV searches channels and schedules together, including channels without guide data.
 
