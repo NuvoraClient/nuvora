@@ -1110,6 +1110,14 @@ Node 24 passed `npm run check` with 121 tests passing and one optional SMB test 
 
 Updated the local Compose server without replacing PostgreSQL and upgraded the debug package in place on SHIELD. The original beta remains installed separately. Both services reported healthy, the SHIELD received HTTP 200 from the health endpoint and the updated app opened the profile chooser. No profile was selected for private provider checks. Physical phone and tablet navigation, remote scrolling feel and per-provider availability of track metadata remain unverified.
 
+## 2026-12-23 · Android TV focus and watched menus
+
+Down from a provider tab enters at the first result. Late arrivals preserve a deliberately focused source. Home brings the selected row’s heading into view in both directions. [Episode cards and season tabs](docs/images/android-episode.png) now open watched menus on a long press. Movies support the same gesture. Only partial progress draws a bar. The completion record still drives the check mark, season count and Next up.
+
+The Android debug build and lint passed with five toolchain and dependency warnings. The JVM suite passed 362 tests and skipped 17 environment-dependent cases. Coverage includes 108 results arriving out of order, returning to Continue watching, marking and unmarking an episode and canceling a season change. Node 24 passed 121 tests with one optional test skipped. The initial concurrent checks were interrupted and passed when run separately.
+
+The connected guide-refresh suite on SHIELD verified both long-press menus, moving Up to the selected season, returning to the episode and opening sources with a short press. The temporary test app and forwarding were removed. The debug app was updated in place and reopened with its original installation time. The signed beta and healthy Compose services were left in place. Home heading alignment and late source arrivals were tested in Robolectric. Physical phone and tablet navigation and the private provider list remain unverified.
+
 ## Resume here
 
 Review beta feedback and continue [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). Keep the published tag and version intact. For a future release, [choose a new version and increment the Android version code](docs/release.md#during-development). Operator-managed remote access remains unverified.

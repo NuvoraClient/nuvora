@@ -86,9 +86,11 @@ On connected Android, open **Devices → Sign out other devices** with two or mo
 
 ### Android TV hardware test
 
-Check six posters per row in Movies, Series and Search. Move down several rows, then reverse direction. Repeat with motion disabled. Enter a season or source tab from above and below and confirm that the previous selection survives. Move left and right to change tabs. Focus an eye or circled check and confirm that its label appears without moving the card.
+Check six posters per row in Movies, Series and Search. Move down several rows, then reverse direction. Repeat with motion disabled. Enter a season or source tab from above and below and confirm that the previous selection survives. Move left and right to change tabs. Move down and back up between Continue watching, Next up and other Home rows. Check that the entire heading stays visible as later rows load.
 
-With a disposable profile, finish or mark an episode watched and verify the next released episode appears under Next up. Start it, leave partway through and check that it moves to Continue watching. Revisit a playlist and media server tab in a picker with more than 24 results. Confirm that previously loaded track details remain on the correct title.
+Hold Select on an episode, mark it watched and verify the check replaces the partial bar. Hold again to mark it unwatched. Move Up to the selected season, hold Select and test both season actions, including canceling the confirmation. Verify a short press still opens sources on the episode. Repeat the watched toggle on a movie poster. The connected guide-refresh suite tests episode and season menus using a temporary profile.
+
+With a disposable profile, finish or mark an episode watched and verify the next released episode appears under Next up. Start it, leave partway through and check that it moves to Continue watching. Revisit a playlist and media server tab in a picker with more than 24 results. Confirm that previously loaded track details remain on the correct title. Let higher-priority providers arrive late. Check that Down from a tab selects the first result, then focus a lower source and confirm that it remains selected as providers finish.
 
 Use `npm run test:tv` to list suites without contacting a device. For each milestone, choose the smallest relevant suite. Add a focused case when needed. Reserve `all` for explicit regression runs.
 

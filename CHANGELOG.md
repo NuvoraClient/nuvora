@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- On Android TV, moving between Home rows keeps each heading visible. Down from a source tab starts at the first result even when providers finish out of order.
+- Hold Select on an episode, season tab or movie poster to change watched status. Completed videos lose their progress bar.
+
 - Android TV eases scrolling, restores tab selection on vertical navigation and displays six posters per row in Movies, Series and Search. Icon actions show labels on focus or hover.
 - Continue watching restores catalog artwork for synced progress. Next up finds the next unwatched episode after a completed episode or season.
 - Source cards retain track details across tab changes and support additional Xtream response formats. Playlist labels show the group and media server cards omit routing modes.
