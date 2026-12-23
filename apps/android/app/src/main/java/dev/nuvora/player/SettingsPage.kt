@@ -77,9 +77,10 @@ internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,acti
                 return
             }
             val configuration=context.resources.configuration
-            val preferred=when { tv->4;wide->3;else->2 }
-            val columns=(configuration.screenWidthDp/(165*maxOf(1f,configuration.fontScale*fontScale))).toInt().coerceIn(1,preferred)
+            val preferred=if(wide)3 else 2
+            val columns=(configuration.screenWidthDp/(190*maxOf(1f,configuration.fontScale*fontScale))).toInt().coerceIn(1,preferred)
             for(group in categories.chunked(columns))list.stack(row().apply {
+                gravity=Gravity.TOP
                 for((i,section) in group.withIndex()){
                     val card=column().apply {
                         background=control()
@@ -87,17 +88,17 @@ internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,acti
                         contentDescription=section.name
                         androidx.core.view.ViewCompat.setTooltipText(this,section.hint)
                         setOnClickListener { model.settings(section.name) }
-                        setPadding(dp(14),dp(10),dp(12),dp(10))
+                        setPadding(dp(18),dp(12),dp(18),dp(12))
                         val title=text(section.name,15,true).apply {
-                            setCompoundDrawablesRelative(null,icon(section.icon,accent,23),null,null)
-                            gravity=Gravity.CENTER
+                            setCompoundDrawablesRelative(icon(section.icon,accent,21),null,null,null)
+                            gravity=Gravity.START or Gravity.CENTER_VERTICAL
                             compoundDrawablePadding=dp(8)
                         }
                         stack(title,0)
-                        stack(text(section.hint,12).apply {gravity=Gravity.CENTER;minLines=2},0)
+                        stack(text(section.hint,14).apply { minLines=if(columns==1 || wide)1 else 2 },0)
                         if(home.focusTile==section.name || home.focusTile==null && tv && section==categories.first())post { requestFocus() }
                     }
-                    flex(card,1f,if(i==0)0 else 10)
+                    flex(card,1f,if(i==0)0 else 14)
                 }
                 repeat(columns-group.size){flex(View(context),1f,10)}
             })

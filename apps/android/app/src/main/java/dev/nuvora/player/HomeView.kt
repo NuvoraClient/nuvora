@@ -243,7 +243,7 @@ internal fun homeView(
         for((name,tab) in destinations) {
             val color=if(name==page) accent else textColor
             tab.background=control(if(name==page) surface else Color.TRANSPARENT)
-            tab.setTextColor(color)
+            tab.setTextColor(if(tv && options.optBoolean("expand",true) && !rail.hasFocus())Color.TRANSPARENT else color)
             tab.compoundDrawablesRelative.forEach { it?.setTint(color) }
         }
     }
@@ -268,7 +268,7 @@ internal fun homeView(
         }
     }
     pane.attach()
-    if (side) object:LinearLayout(context) {
+    if (side) object:FrameLayout(context) {
         override fun focusSearch(focused:View?,direction:Int):View? {
             val next=super.focusSearch(focused,direction)
             if(direction==(if(right)View.FOCUS_RIGHT else View.FOCUS_LEFT) && next?.parent===rail && !rail.hasFocus())
@@ -276,26 +276,47 @@ internal fun homeView(
             return next
         }
     }.apply {
-        orientation=LinearLayout.HORIZONTAL
-        gravity=Gravity.CENTER_VERTICAL
         setPadding(inset,inset,inset,0)
+        val collapsed=tv && options.optBoolean("expand",true)
+        val gutter=dp(if(collapsed)60 else 166)+inset
+        addView(column().apply {
+            stack(pinned,0)
+            flex(area)
+        },FrameLayout.LayoutParams(MATCH,MATCH).apply {
+            if(right)marginEnd=gutter else marginStart=gutter
+        })
         rail.setPadding(0,0,0,inset)
         val sidebar=design.scroll(rail).apply { isVerticalScrollBarEnabled = false }
-        if(!right)addView(sidebar,LinearLayout.LayoutParams(dp(166),MATCH))
-        if(tv) {
+        addView(sidebar,FrameLayout.LayoutParams(dp(166),MATCH,if(right)Gravity.END else Gravity.START))
+        if(collapsed) {
+            val shade=View(context).apply {
+                background=GradientDrawable(if(right)GradientDrawable.Orientation.RIGHT_LEFT else GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(design.background,Color.TRANSPARENT))
+            }
+            addView(shade,FrameLayout.LayoutParams(dp(100),MATCH,if(right)Gravity.END else Gravity.START).apply {
+                if(right)marginEnd=dp(166) else marginStart=dp(166)
+            })
             fun resize() {
-                val expanded=rail.hasFocus() || !options.optBoolean("expand",true)
+                val expanded=rail.hasFocus()
                 val size=dp(if(expanded) 166 else 60)
                 if(sidebar.layoutParams.width==size) return
+                sidebar.setBackgroundColor(if(expanded)design.background else Color.TRANSPARENT)
+                shade.visibility=if(expanded)View.VISIBLE else View.GONE
+                if(expanded)design.reveal(sidebar)
                 sidebar.layoutParams=sidebar.layoutParams.apply { width=size }
                 for(i in 0 until rail.childCount) {
                     val label=rail.getChildAt(i) as TextView
                     label.setSingleLine()
                     label.ellipsize=TruncateAt.END
-                    label.setTextColor(if(expanded) textColor else Color.TRANSPARENT)
+                    label.setTextColor(when {
+                        !expanded -> Color.TRANSPARENT
+                        destinations[model.cinemaRoute.page]===label -> accent
+                        else -> textColor
+                    })
                     if(label is Button) label.setPadding(dp(if(expanded) 12 else 18),dp(7),dp(12),dp(7))
                 }
             }
+            resize()
             val focus=ViewTreeObserver.OnGlobalFocusChangeListener { _,_ -> resize() }
             sidebar.doOnAttach {
                 sidebar.viewTreeObserver.addOnGlobalFocusChangeListener(focus)
@@ -303,11 +324,6 @@ internal fun homeView(
                 sidebar.post { resize() }
             }
         }
-        addView(column().apply {
-            stack(pinned,0)
-            flex(area)
-        },LinearLayout.LayoutParams(0,MATCH,1f).apply { if(right)marginEnd=inset else marginStart=inset })
-        if(right)addView(sidebar,LinearLayout.LayoutParams(dp(166),MATCH))
     } else column().apply {
         setPadding(inset,dp(10),inset,dp(6))
         flex(area)

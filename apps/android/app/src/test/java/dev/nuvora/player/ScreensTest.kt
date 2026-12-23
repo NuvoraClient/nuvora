@@ -704,17 +704,26 @@ class ScreensTest {
             }
             val shelves = Shelves(items.take(2), listOf(items[1]), items.reversed())
             val state = Screen.Home(member, shelves, "https://server.invalid")
-            val root = screens.home(state, Design(activity)) as LinearLayout
+            val root = screens.home(state, Design(activity)) as ViewGroup
             activity.setContentView(root)
             val main = shadowOf(Looper.getMainLooper())
             main.idle()
             capture(root, if (tv) "home-tv" else "home-phone")
-            assertEquals(if (tv) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL, root.orientation)
+            if (!tv)assertEquals(LinearLayout.VERTICAL,(root as LinearLayout).orientation)
             val nav = root.button("Home")
             assertTrue(nav.isShown)
             assertTrue(root.descendants.filterIsInstance<Button>().none { it.text=="Library" })
             if (tv) assertTrue(nav.hasFocus())
             val card = root.descendants.first { it.contentDescription?.startsWith("The Silent City,") == true }
+            if(tv) {
+                val area=root.getChildAt(0)
+                val width=area.width
+                val left=area.left
+                assertTrue(card.requestFocus())
+                main.idle()
+                assertEquals(width,area.width)
+                assertEquals(left,area.left)
+            }
             card.performClick()
             val dialog = ShadowAlertDialog.getLatestAlertDialog()
             main.idle()
@@ -1848,7 +1857,7 @@ class ScreensTest {
             val panel = dialog.window!!.decorView as ViewGroup
             if (design.tv) assertTrue(panel.button("Cancel").hasFocus())
             capture(panel, "autoplay-$layout")
-            loop.idleFor(java.time.Duration.ofSeconds(2))
+            loop.idleFor(java.time.Duration.ofMillis(2100))
             assertTrue(panel.descendants.filterIsInstance<TextView>().any { it.text == "Next episode in 8 s" })
             panel.button("Cancel").performClick()
             loop.idleFor(java.time.Duration.ofSeconds(12))

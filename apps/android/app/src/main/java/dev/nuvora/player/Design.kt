@@ -59,7 +59,10 @@ internal class Design(val context: Context, theme: String = "dark", val options:
         typeface=font
         textSize = fontScale * (size * .91f + if (tv) 1.5f else 0f).coerceAtLeast(12f)
         setTextColor(if (bold) textColor else secondary)
-        if (bold) setTypeface(typeface, Typeface.BOLD)
+        if (bold) {
+            setTypeface(typeface, Typeface.BOLD)
+            if(size>=20)letterSpacing=-.018f
+        }
         setPadding(0, dp(6), 0, dp(6))
     }
 
@@ -79,13 +82,24 @@ internal class Design(val context: Context, theme: String = "dark", val options:
             setBounds(0, 0, dp(size), dp(size))
         }
 
+    fun reveal(view:View) {
+        val duration=150L*options.optInt("motion",100).coerceIn(0,150)/100
+        if(duration==0L || android.os.Build.VERSION.SDK_INT>=26 &&
+            !android.animation.ValueAnimator.areAnimatorsEnabled())return
+        view.animate().cancel()
+        view.alpha=.82f
+        view.animate().alpha(1f).setDuration(duration).start()
+    }
+
     private fun shape(fill: Int, focused: Boolean) = GradientDrawable().apply {
         cornerRadius = dp(options.optInt("radius",12).coerceIn(0,20)).toFloat()
-        setColor(fill)
+        val raised=focused && fill==surface
+        setColor(if(raised)androidx.core.graphics.ColorUtils.blendARGB(fill,accent,.085f) else fill)
         if (focused) setStroke(dp(3), contrast(color("focusColor",accent),if(fill==0) background else fill))
     }
     fun control(fill: Int = surface) = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), shape(fill, true))
+        addState(intArrayOf(android.R.attr.state_hovered), shape(fill, true))
         addState(intArrayOf(android.R.attr.state_pressed), shape(fill, true))
         addState(intArrayOf(android.R.attr.state_selected), shape(fill, true))
         addState(intArrayOf(), shape(fill, false))
@@ -101,7 +115,9 @@ internal class Design(val context: Context, theme: String = "dark", val options:
         minWidth = 0
         minimumWidth = 0
         minHeight = maxOf(dp(48),(48*resources.displayMetrics.density).toInt())
-        setPadding(dp(10), dp(4), dp(10), dp(4))
+        setPadding(dp(14), dp(7), dp(14), dp(7))
+        stateListAnimator=null
+        letterSpacing=0f
         setOnClickListener { click() }
     }
 
