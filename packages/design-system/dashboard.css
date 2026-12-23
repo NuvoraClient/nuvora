@@ -965,3 +965,33 @@
     border: 2px solid Highlight;
   }
 }
+
+.settings-templates .visual-setting {
+  grid-column: 1 / -1;
+}
+.source-setting {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  grid-column: 1 / -1;
+}
+.source-setting select {
+  max-width: 100%;
+  width: 100%;
+}
+.source-rank {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.source-rank span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.source-rank button {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px;
+}

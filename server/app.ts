@@ -398,7 +398,7 @@ export async function createApp(
     guideArtwork: true,
     bufferedPause: true,
     catalogVersion: 3,
-    syncVersion: 2,
+    syncVersion: 3,
   }));
   registerAppearance(app, db, current);
   registerTemplates(app, db, current);

@@ -9,6 +9,7 @@ import {
   endpointProblem,
   isIndexed,
   isMetadata,
+  isPlaylist,
   kinds,
   proxyOnly,
 } from "../core/connections.ts";
@@ -34,7 +35,7 @@ import {
   xtreamCatalog,
   xtreamEpisodes,
 } from "../packages/providers/xtream.ts";
-import { inspectAddon } from "./addon-resources.ts";
+import { declarationFor, inspectAddon } from "./addon-resources.ts";
 import { Failure } from "./failure.ts";
 import { publishGuide } from "./guide.ts";
 import { ingest, retainActivity } from "./library.ts";
@@ -326,6 +327,75 @@ export function registerConnections(
   box: Vault,
   request: ProviderJson,
 ) {
+  // Return labels and opaque picker keys only. Load manifests separately so a slow
+  // addon cannot block editing the order of every other provider.
+  app.get("/api/admin/setting-sources", async (req) => {
+    await auth(req, true);
+    const parsed = z
+      .object({ profile: z.coerce.number().int().positive().optional() })
+      .safeParse(req.query);
+    if (!parsed.success) throw unavailable();
+    const profile = parsed.data.profile;
+    const rows = await db.query<
+      Pick<Connection, "id" | "kind" | "label" | "mode" | "parts"> & { disabled: string[] }
+    >(
+      `SELECT c.id,c.kind,c.label,c.mode,c.parts,c.addon_disabled || coalesce(x.addon_hidden,'[]'::jsonb) AS disabled
+       FROM connections c LEFT JOIN profile_connections x ON x.connection=c.id AND x.profile=$1
+       WHERE CASE WHEN $1::integer IS NULL THEN c.owner IS NULL ELSE x.enabled END ORDER BY c.id`,
+      [profile ?? null],
+    );
+    const options: {
+      label: string;
+      metadata?: string;
+      order?: string;
+      addon?: number;
+      disabled?: string[];
+    }[] = [];
+    for (const { id, kind, label, mode, disabled, parts } of rows) {
+      if (isMetadata(kind)) options.push({ label, metadata: "managed:" + id });
+      else if (kind === "addon") options.push({ label, addon: id, disabled });
+      else {
+        if (isPlaylist(kind) && !(parts & 6)) continue;
+        const origin = isPlaylist(kind)
+          ? "PLAYLIST"
+          : kind === "debrid" || cloudFiles(kind)
+            ? "CLOUD"
+            : kind === "smb" || kind === "webdav"
+              ? "FOLDER"
+              : "SERVER";
+        options.push({
+          label,
+          order: origin + ":" + (mode === "direct" ? "direct-" : "connection-") + id,
+        });
+      }
+    }
+    if (profile) {
+      const playlists = await db.query<{ id: number; name: string }>(
+        "SELECT id,name FROM playlists WHERE owner=$1 AND enabled AND connection IS NULL ORDER BY id",
+        [profile],
+      );
+      for (const row of playlists)
+        options.push({ label: row.name, order: "PLAYLIST:playlist-" + row.id });
+    }
+    return options;
+  });
+  app.get("/api/admin/setting-sources/:id", async (req) => {
+    await auth(req, true);
+    const source = await load(db.query, idOf(req.params), box.open);
+    if (source.kind !== "addon") throw unavailable();
+    const info = await declarationFor(source, request);
+    const supports = (name: string, type: string) =>
+      info.resources.some(
+        (entry) =>
+          (typeof entry === "string" ? entry : entry.name) === name &&
+          (typeof entry === "string" ? info.types : entry.types).includes(type),
+      );
+    return {
+      meta: supports("meta", "movie") || supports("meta", "series"),
+      movie: supports("stream", "movie"),
+      series: supports("stream", "series"),
+    };
+  });
   app.post("/api/admin/connections/inspect-addon", async (req) => {
     await auth(req, true);
     const r = z

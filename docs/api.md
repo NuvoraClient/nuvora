@@ -297,10 +297,13 @@ Administrator routes include GET and POST /backups, GET and DELETE /backups/{nam
 
 ## Settings templates and customization
 
-With `syncVersion` 2, both snapshot and change pages include `defaults` in addition to `locks`. Apply group defaults over server values and use the member’s choices where present. Locks always win. A null lock uses the inherited value or built-in default. A null preference clears that choice. See [the portable schemas](../core/customization.ts) for supported settings and limits. Rows and navigation are separate ordered arrays. Clients without that data can use the earlier `rows` and `tabs` order.
+With `syncVersion` 2 or later, both snapshot and change pages include `defaults` in addition to `locks`. Apply group defaults over server values and use the member’s choices where present. Locks always win. A null lock uses the inherited value or built-in default. A null preference clears that choice. See [the portable schemas](../core/customization.ts) for supported settings and limits. Rows and navigation are separate ordered arrays. Clients without that data can use the earlier `rows` and `tabs` order.
+
+Version 3 adds `metadataProvider`, `sourceOrder`, `skipRecap`, `skipIntro`, `skipCredits` and `skipPreview`. Segment choices accept `BUTTON`, `AUTO` or `OFF`. Provider choices accept `auto`, `cinemeta` or a managed or addon reference. Source order is a list of up to 500 unique picker references. Use the [portable validation rules](../core/sync.ts) and omit these keys when writing to older servers.
 
 Administrator routes use the following operations.
 
+- `GET /api/admin/setting-sources` lists shared provider labels and selector keys. Pass `?profile={id}` for enabled profile assignments and personal playlists. For addons, `GET /api/admin/setting-sources/{id}` returns three support flags for metadata, movie streams and series streams. Apply import restrictions before offering choices.
 - `GET /api/settings-templates` lists saved templates and revisions. `GET /api/settings-templates/member/{id}` reads the eligible saved settings for a regular member.
 - `POST /api/settings-templates` with `action` set to `save` takes `name`, a nonempty `settings` object and optionally `version` containing the existing `id` and `revision`.
 - Other POST actions take top-level `id` and `revision`. Use `delete` to remove a template. Send `members` with 1–100 distinct regular account IDs for `preference`, `reset`, `lock` or `release`. For locks and releases, `whole: true` covers every key in the included categories.

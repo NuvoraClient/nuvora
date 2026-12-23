@@ -25,7 +25,14 @@ const settingNames: Record<string, string> = {
   forward: "Fast forward (seconds)",
   rewind: "Rewind (seconds)",
   autoplay: "Autoplay delay (seconds)",
-  language: "Interface language",
+  language: "Metadata language and region",
+  small: "Prefer lower resolution",
+  metadataProvider: "Metadata provider",
+  sourceOrder: "Source picker order",
+  skipIntro: "Skip intro",
+  skipRecap: "Skip recap",
+  skipCredits: "Skip credits",
+  skipPreview: "Skip preview",
   ink: "Text color",
   canvas: "Background color",
   panel: "Panel color",
@@ -41,3 +48,14 @@ const settingNames: Record<string, string> = {
 };
 export const settingName = (key: string) =>
   settingNames[key] ?? key.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
+
+export function settingValue(key: string, value: unknown) {
+  if (typeof value === "boolean") return value ? "On" : "Off";
+  if (value === "") return "Automatic";
+  if (key.startsWith("skip")) {
+    if (value === "BUTTON") return "Show button";
+    if (value === "AUTO") return "Skip automatically";
+    if (value === "OFF") return "Disabled";
+  }
+  return String(value);
+}

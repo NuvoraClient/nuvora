@@ -33,7 +33,8 @@ export function registerSettings(
     const target = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
     if (!target.success) throw new Failure(400, "Invalid member");
     const rows = await db.query<{ name: string; data: unknown }>(
-      "SELECT name,data FROM sync_records WHERE owner=$1 AND data IS NOT NULL AND name=ANY($2::text[])",
+      `SELECT name,data FROM sync_records WHERE owner=$1 AND data IS NOT NULL AND name=ANY($2::text[]) AND name<>'theme'
+       UNION ALL SELECT 'theme',to_jsonb(preferred_theme) FROM profiles WHERE id=$1 AND preferred_theme IS NOT NULL`,
       [target.data.id, configurable],
     );
     return Object.fromEntries(
@@ -113,6 +114,19 @@ export function registerSettings(
           for (const { id: owner } of members) {
             await q("INSERT INTO sync_state(owner) VALUES($1) ON CONFLICT DO NOTHING", [owner]);
             for (const [name, value] of Object.entries(values)) {
+              if (name === "theme") {
+                if (op.action === "lock" || op.action === "release") {
+                  await q("UPDATE profiles SET locked_theme=NULL WHERE id=$1", [owner]);
+                  await q(
+                    "UPDATE accounts SET locked_theme=NULL WHERE id=(SELECT created_for FROM profiles WHERE id=$1)",
+                    [owner],
+                  );
+                } else
+                  await q("UPDATE profiles SET preferred_theme=$1 WHERE id=$2", [
+                    op.action === "reset" ? null : value,
+                    owner,
+                  ]);
+              }
               if (op.action === "lock")
                 await q(
                   "INSERT INTO sync_policy VALUES($1,$2,$3) ON CONFLICT(owner,name) DO UPDATE SET data=excluded.data",

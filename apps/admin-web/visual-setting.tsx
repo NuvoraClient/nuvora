@@ -312,7 +312,7 @@ function Theme({ data, save }: { data: Fields; save: Update }) {
     </>
   );
 }
-function base(name: string): unknown {
+export function base(name: string): unknown {
   if (name === "navigation")
     return ["home", "movies", "series", "live"].map((page) => ({
       page,
@@ -333,12 +333,19 @@ export function VisualSetting({
   name,
   value,
   profile,
+  onChange,
 }: {
   name: string;
   value: unknown;
-  profile: number;
+  profile?: number;
+  onChange?: (value: unknown) => void;
 }) {
-  const [draft, set] = useState<unknown>(() => value ?? base(name));
+  const [local, store] = useState<unknown>(() => value ?? base(name));
+  const draft = onChange ? value : local;
+  function set(next: unknown) {
+    if (onChange) onChange(next);
+    else store(next);
+  }
   const [index, focus] = useState(0);
   const [term, search] = useState("");
   const [choices, show] = useState<Choices>({ playlists: [], channels: [], direct: [] });
@@ -354,6 +361,7 @@ export function VisualSetting({
   const list = nav ? (fields.scope as Fields)?.playlist : data.playlist;
   useEffect(() => {
     if (
+      !profile ||
       ![
         "navigation",
         "shelves",
@@ -661,15 +669,17 @@ export function VisualSetting({
           )}
         </>
       )}
-      <button
-        type="button"
-        onClick={() => {
-          focus(0);
-          set(value ?? base(name));
-        }}
-      >
-        Discard edits
-      </button>
+      {!onChange && (
+        <button
+          type="button"
+          onClick={() => {
+            focus(0);
+            set(value ?? base(name));
+          }}
+        >
+          Discard edits
+        </button>
+      )}
     </fieldset>
   );
 }

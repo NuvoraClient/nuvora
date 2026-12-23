@@ -1,15 +1,12 @@
 import { LockKeyhole } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { configurable, sections } from "../../core/customization.ts";
+import { sections } from "../../core/customization.ts";
 import { portable } from "../../core/sync.ts";
 import { api, message } from "../../packages/api/client.ts";
-import { type Profile, type Run, settingName, single } from "./family-fields.ts";
+import { type Profile, type Run, settingName, settingValue, single } from "./family-fields.ts";
+import { isSource, SourceSetting, useSettingSources } from "./source-setting.tsx";
 import { VisualSetting } from "./visual-setting.tsx";
 
-const categories = {
-  ...sections,
-  General: Object.keys(portable).filter((key) => !configurable.includes(key)),
-};
 type Values = Record<string, unknown>;
 type Settings = { values: Values; defaults: Values; locks: Values };
 export function Policy({
@@ -39,7 +36,12 @@ export function Policy({
   const value = state?.values[key];
   const lock = state?.locks[key];
   const base = state?.defaults[key];
-  const current = lock ?? value ?? base;
+  const current = lock === null ? base : (lock ?? value ?? base);
+  const source = isSource(key);
+  const sources = useSettingSources(
+    source && !clear,
+    target === "profile" ? profile.id : undefined,
+  );
   const numeric = schema.type === "integer" || schema.type === "number";
   const structured = schema.type === "object" || schema.type === "array";
   const hint =
@@ -55,10 +57,15 @@ export function Policy({
               ? String(schema.minimum) + " to " + schema.maximum
               : "Enter value";
   function describe(v: unknown) {
-    if (typeof v === "boolean") return v ? "On" : "Off";
-    if (v === "") return "Automatic";
+    if (key === "metadataProvider" && typeof v === "string") return sources.label(v);
+    if (key === "sourceOrder" && Array.isArray(v))
+      return v.length ? v.map(sources.label).join(" → ") : "Default order";
     if (v === undefined) return "Inherited";
-    return typeof v === "object" ? <span>{Object.keys(v ?? {}).length} entries</span> : String(v);
+    return typeof v === "object" ? (
+      <span>{Object.keys(v ?? {}).length} entries</span>
+    ) : (
+      settingValue(key, v)
+    );
   }
   return (
     <section>
@@ -92,7 +99,7 @@ export function Policy({
                 report("");
               }}
             >
-              {Object.entries(categories).map(([name, keys]) => (
+              {Object.entries(sections).map(([name, keys]) => (
                 <optgroup label={name} key={name}>
                   {keys.map((k) => (
                     <option key={k} value={k}>
@@ -122,7 +129,7 @@ export function Policy({
                   "In use"
                 )}
               </dt>
-              <dd>{describe(current ?? "App default")}</dd>
+              <dd>{current === undefined ? "App default" : describe(current)}</dd>
             </div>
           </dl>
           <form
@@ -195,7 +202,15 @@ export function Policy({
                 </select>
               </label>
             </div>
-            {!clear && structured && (
+            {!clear && source && (
+              <SourceSetting
+                key={key + target + String(enforce) + profile.id}
+                name={key}
+                sources={sources}
+                value={target === "all" ? base : current}
+              />
+            )}
+            {!clear && !source && structured && (
               <VisualSetting
                 key={key + target + String(enforce)}
                 profile={profile.id}
@@ -203,7 +218,7 @@ export function Policy({
                 value={target === "all" ? base : current}
               />
             )}
-            {!clear && !structured && (
+            {!clear && !source && !structured && (
               <label htmlFor="policy-value" key={target + String(enforce)}>
                 Value
                 {options ? (
@@ -212,7 +227,7 @@ export function Policy({
                     aria-label="Value"
                     name="value"
                     required
-                    defaultValue={JSON.stringify(current) ?? ""}
+                    defaultValue={JSON.stringify(target === "all" ? base : current) ?? ""}
                   >
                     <option value="" disabled>
                       Choose a value
@@ -234,7 +249,7 @@ export function Policy({
                     max={schema.maximum}
                     step={schema.multipleOf}
                     placeholder={hint}
-                    defaultValue={String(current ?? "")}
+                    defaultValue={String((target === "all" ? base : current) ?? "")}
                   />
                 )}
               </label>

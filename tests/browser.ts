@@ -152,6 +152,25 @@ try {
   await custom.getByLabel("Name", { exact: true }).fill("Night mode");
   await custom.locator("summary").filter({ hasText: "Appearance" }).click();
   await custom.getByLabel("Accent", { exact: true }).fill("#16AEDE");
+  await custom.locator("summary").filter({ hasText: "Playback segments" }).click();
+  await custom
+    .getByLabel("Skip intro", { exact: true })
+    .selectOption({ label: "Skip automatically" });
+  await custom.locator("summary").filter({ hasText: "Sources" }).click();
+  await custom.getByRole("button", { name: "Include Metadata provider" }).click();
+  await custom.getByLabel("Title details from").selectOption("cinemeta");
+  await custom.locator("summary").filter({ hasText: "General" }).click();
+  await custom.getByRole("button", { name: "Include Home row order" }).click();
+  await custom.getByRole("button", { name: "Later", exact: true }).click();
+  assert.equal(await custom.locator(".setting-preview button").first().innerText(), "movies");
+  await custom.locator("summary").filter({ hasText: "Navigation" }).click();
+  await custom.getByRole("button", { name: "Include Navigation", exact: true }).click();
+  await custom.getByRole("button", { name: "Add tab", exact: true }).click();
+  await custom
+    .locator("details")
+    .filter({ hasText: "Add tab" })
+    .getByRole("button", { name: "Exclude" })
+    .click();
   await custom.getByRole("button", { name: "Save", exact: true }).click();
   await custom.getByText("Saved. Previous recipients are unchanged.").waitFor();
   await custom.getByLabel("Change", { exact: true }).selectOption("default");
@@ -815,6 +834,35 @@ try {
   await family.getByRole("button", { name: "Earlier", exact: true }).click();
   await family.getByText("My tab", { exact: true }).first().waitFor();
   await capture(admin, "navigation-editor");
+  await admin.route("**/admin/setting-sources?profile=*", (route) =>
+    route.fulfill({
+      json: [
+        { label: "Studio", order: "SERVER:connection-12" },
+        { label: "Cinema", order: "PLAYLIST:connection-13" },
+        { label: "Captions", addon: 14 },
+      ],
+    }),
+  );
+  await admin.route("**/admin/setting-sources/14", (route) =>
+    route.fulfill({ json: { movie: false, series: false, meta: false } }),
+  );
+  await family.getByLabel("Setting", { exact: true }).selectOption("sourceOrder");
+  const add = family.getByLabel("Add a source");
+  await add.selectOption({ label: "Studio" });
+  await add.selectOption({ label: "Cinema" });
+  await family.getByRole("button", { name: "Move Cinema up" }).click();
+  await family.getByText("Checking provider support…").waitFor({ state: "hidden" });
+  assert.equal(await add.isDisabled(), true);
+  await capture(admin, "source-order");
+  await family.getByRole("button", { name: "Apply setting" }).click();
+  await family.getByText("Setting updated").waitFor();
+  await family.getByText("Cinema → Studio", { exact: true }).first().waitFor();
+  await admin.unroute("**/admin/setting-sources?profile=*");
+  await admin.unroute("**/admin/setting-sources/14");
+  await family.getByLabel("Setting", { exact: true }).selectOption("metadataProvider");
+  assert.equal(await family.getByLabel("Title details from").inputValue(), "cinemeta");
+  await family.getByLabel("Setting", { exact: true }).selectOption("skipIntro");
+  assert.equal(await family.locator("#policy-value").inputValue(), JSON.stringify("AUTO"));
   await family.getByLabel("Setting", { exact: true }).selectOption("decoder");
   await family.locator("#policy-value").selectOption({ label: "AUTO" });
   await family.getByRole("button", { name: "Apply setting" }).click();

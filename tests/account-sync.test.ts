@@ -1,9 +1,20 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { configurable } from "../core/customization.ts";
+import { portable, validRecord } from "../core/sync.ts";
 import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
+
+test("every Android sync preference is offered exactly once in templates", () => {
+  assert.deepEqual([...configurable].sort(), Object.keys(portable).sort());
+  assert.equal(validRecord("metadataProvider", "https://private/manifest.json"), false);
+  assert.equal(validRecord("sourceOrder", ["ADDON:server-1", "ADDON:server-1"]), false);
+  assert.equal(validRecord("sourceOrder", ["SERVER:https://private"]), false);
+  assert.equal(validRecord("skipIntro", "always"), false);
+  assert.ok(validRecord("metadataProvider", "addon:" + "A".repeat(43) + "="));
+});
 
 test("two installations reconcile offline edits, duplicates, locks and deleted records", async (t) => {
   const db = await connect();
@@ -73,6 +84,23 @@ test("two installations reconcile offline edits, duplicates, locks and deleted r
   assert.equal((await api(a, "sync/snapshot")).locks.autoplay, 0);
   const templates = "settings-templates";
   const settings = {
+    theme: "light",
+    small: true,
+    language: "en-US",
+    rows: ["movies", "series", "list", "newMovies", "newSeries"],
+    tabs: ["home", "live", "movies", "series"],
+    metadataProvider: "addon:server-3",
+    sourceOrder: [
+      "PLAYLIST:connection-7",
+      "ADDON:server-3",
+      "SERVER:direct-9",
+      "FOLDER:",
+      "CLOUD:",
+    ],
+    skipIntro: "AUTO",
+    skipPreview: "OFF",
+    skipRecap: "BUTTON",
+    skipCredits: "BUTTON",
     accent: "#16AEDE",
     hero: false,
     shelves: [{ id: "movies", title: "Movies", source: "movies" }],
@@ -93,11 +121,26 @@ test("two installations reconcile offline edits, duplicates, locks and deleted r
   const apply = { ...version, members: [id] };
   await api(admin, templates, { ...apply, action: "preference" });
   assert.equal((await api(admin, templates + "/member/" + id)).accent, settings.accent);
+  const saved = await api(admin, templates + "/member/" + id);
+  for (const [key, value] of Object.entries(settings)) assert.deepEqual(saved[key], value);
+  assert.equal((await api(b, "me")).theme, "light");
   await api(admin, templates, { ...apply, action: "lock" });
+  assert.equal((await api(b, "me")).lockedTheme, "light");
+  for (const result of (
+    await push(
+      b,
+      write("skipIntro", "BUTTON"),
+      write("metadataProvider", "auto"),
+      write("sourceOrder", []),
+    )
+  ).results)
+    assert.equal(result.status, "locked");
   assert.equal((await push(b, write("hero", true))).results[0].status, "locked");
   await api(admin, templates, { ...apply, action: "release" });
   assert.equal((await push(b, write("hero", true))).results[0].status, "ok");
+  assert.equal((await api(b, "me")).lockedTheme, null);
   await api(admin, templates, { ...apply, action: "reset" });
+  assert.equal((await api(admin, templates + "/member/" + id)).theme, undefined);
   assert.equal((await api(admin, templates + "/member/" + id)).accent, undefined);
   await api(admin, templates, { ...apply, action: "lock", revision: 2 }, 409);
   await api(admin, templates, { ...apply, action: "lock", members: [id, 999] }, 409);

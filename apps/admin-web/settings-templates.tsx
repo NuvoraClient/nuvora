@@ -3,7 +3,9 @@ import { useRef, useState } from "react";
 import { sections } from "../../core/customization.ts";
 import { portable } from "../../core/sync.ts";
 import { api, message } from "../../packages/api/client.ts";
-import { settingName as label } from "./family-fields.ts";
+import { settingName as label, settingValue } from "./family-fields.ts";
+import { isSource, SourceSetting, useSettingSources } from "./source-setting.tsx";
+import { base, VisualSetting } from "./visual-setting.tsx";
 
 type Values = Record<string, unknown>;
 type Item = { id: number; revision: number; name: string; settings: Values };
@@ -15,16 +17,12 @@ const actions = {
   default: "Set inherited defaults",
   inherit: "Clear inherited defaults",
 };
-function options(key: string) {
-  const schema = portable[key as keyof typeof portable].toJSONSchema();
-  if (schema.type === "boolean") return [true, false];
-  return schema.enum ?? [];
-}
 const path = "settings-templates";
 export function SettingsTemplates() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [members, setMembers] = useState<{ id: number; username: string }[]>([]);
+  const [lookup, setLookup] = useState<number>();
   const [selected, setSelected] = useState<number[]>([]);
   const [item, setItem] = useState<Item>();
   const [title, setTitle] = useState("");
@@ -33,11 +31,13 @@ export function SettingsTemplates() {
   const [whole, setWhole] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const sources = useSettingSources("sourceOrder" in values || "metadataProvider" in values);
   const shared = action === "default" || action === "inherit";
   const dirty =
     !item || title !== item.name || JSON.stringify(values) !== JSON.stringify(item.settings);
   function edit(row?: Item) {
     setItem(row);
+    setLookup(undefined);
     setTitle(row?.name ?? "");
     setValues(row?.settings ?? {});
     setSelected([]);
@@ -152,7 +152,11 @@ export function SettingsTemplates() {
               value=""
               onChange={(e) => {
                 const id = e.target.value;
-                if (id) void run(async () => setValues(await api<Values>(path + "/member/" + id)));
+                if (id)
+                  void run(async () => {
+                    setValues(await api<Values>(path + "/member/" + id));
+                    setLookup(Number(id));
+                  });
               }}
             >
               <option value="">Choose profile</option>
@@ -164,28 +168,74 @@ export function SettingsTemplates() {
             </select>
           </label>
           <p>
-            Only included settings change. Copy a profile’s saved configuration to include their
-            custom rows, shortcuts or themes.
+            Only included settings change. Referenced channels and sources require access on each
+            profile.
           </p>
+          {[
+            "shelves",
+            "navigation",
+            "startGroup",
+            "startChannel",
+            "backupChannels",
+            "channelFormats",
+          ].some((key) => key in values) && (
+            <label>
+              Browse channels and playlists from
+              <select
+                value={lookup ?? members[0]?.id ?? ""}
+                onChange={(event) => setLookup(Number(event.target.value))}
+              >
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.username}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {Object.entries(sections).map(([section, keys]) => (
             <details key={section}>
               <summary>
                 {section} · {keys.filter((k) => k in values).length} selected
               </summary>
               {keys.map((key) => {
-                const choices = options(key);
                 const value = values[key];
-                const complex = [
-                  "shelves",
-                  "navigation",
-                  "customThemes",
-                  "startGroup",
-                  "startChannel",
-                ].includes(key);
+                const schema = portable[key as keyof typeof portable].toJSONSchema();
+                const choices = schema.type === "boolean" ? [true, false] : (schema.enum ?? []);
+                const complex = schema.type === "object" || schema.type === "array";
+                const numeric = schema.type === "integer" || schema.type === "number";
+                const source = isSource(key);
                 return (
                   <div key={key} className="account-entry">
                     {label(key)}
-                    {choices.length ? (
+                    {source || complex ? (
+                      value === undefined ? (
+                        <button
+                          type="button"
+                          aria-label={"Include " + label(key)}
+                          onClick={() =>
+                            change(key, source ? (key === "sourceOrder" ? [] : "auto") : base(key))
+                          }
+                        >
+                          Include
+                        </button>
+                      ) : source ? (
+                        <SourceSetting
+                          name={key}
+                          sources={sources}
+                          value={value}
+                          onChange={(v) => change(key, v)}
+                        />
+                      ) : (
+                        <VisualSetting
+                          key={String(item?.id) + "-" + String(lookup)}
+                          profile={lookup ?? members[0]?.id}
+                          name={key}
+                          value={value}
+                          onChange={(v) => change(key, v)}
+                        />
+                      )
+                    ) : choices.length ? (
                       <select
                         aria-label={label(key)}
                         value={JSON.stringify(value) ?? ""}
@@ -196,12 +246,32 @@ export function SettingsTemplates() {
                         <option value="">Unchanged</option>
                         {choices.map((v) => (
                           <option key={String(v)} value={JSON.stringify(v)}>
-                            {typeof v === "boolean" ? (v ? "On" : "Off") : String(v)}
+                            {settingValue(key, v)}
                           </option>
                         ))}
                       </select>
-                    ) : complex ? (
-                      <small>{value ? JSON.stringify(value) : "Copy from a profile"}</small>
+                    ) : key === "audio" || key === "subtitles" ? (
+                      <div>
+                        <input
+                          aria-label={label(key)}
+                          placeholder={
+                            value === ""
+                              ? "Automatic"
+                              : key === "audio"
+                                ? "en"
+                                : "en, forced or off"
+                          }
+                          value={String(value ?? "")}
+                          onChange={(e) => change(key, e.target.value || undefined)}
+                        />
+                        <button
+                          type="button"
+                          aria-pressed={value === ""}
+                          onClick={() => change(key, "")}
+                        >
+                          Automatic
+                        </button>
+                      </div>
                     ) : (
                       <input
                         aria-label={label(key)}
@@ -211,8 +281,21 @@ export function SettingsTemplates() {
                             ? "#8B5CF6"
                             : "Unchanged"
                         }
+                        type={numeric ? "number" : "text"}
+                        min={schema.minimum}
+                        max={schema.maximum}
+                        step={schema.multipleOf}
                         value={String(value ?? "")}
-                        onChange={(e) => change(key, e.target.value || undefined)}
+                        onChange={(e) =>
+                          change(
+                            key,
+                            e.target.value
+                              ? numeric
+                                ? Number(e.target.value)
+                                : e.target.value
+                              : undefined,
+                          )
+                        }
                       />
                     )}
                     {value !== undefined && (

@@ -126,7 +126,7 @@ export function feature(type: string) {
 // Coalesce simultaneous Home, metadata and source requests for the same configuration.
 // Assignment and profile restrictions are checked independently for every request.
 const manifests = new Map<string, { expires: number; pending: ReturnType<typeof inspectAddon> }>();
-function declarationFor(source: Service, request: ProviderJson) {
+export function declarationFor(source: Service, request: ProviderJson) {
   const key = digest(JSON.stringify([source.id, source.revision, source.endpoint, source.lan]));
   const now = Date.now();
   const cached = manifests.get(key);

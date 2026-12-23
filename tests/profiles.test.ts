@@ -831,6 +831,20 @@ test("profiles separate authentication, shared libraries, permissions and admini
         id: addon.id,
         lan: true,
       });
+      const sources = "admin/setting-sources";
+      await call(alice.cookie, sources, undefined, 403);
+      await call(alice.cookie, sources + "/" + addon.id, undefined, 403);
+      const options = await call(admin, sources + "?profile=" + id);
+      assert.ok(options.some((row: { addon: number }) => row.addon === addon.id));
+      assert.ok(
+        options.some((row: { order: string }) => row.order === "SERVER:connection-" + jelly.id),
+      );
+      assert.ok(!JSON.stringify(options).includes(secret));
+      assert.deepEqual(await call(admin, sources + "/" + addon.id), {
+        movie: true,
+        series: true,
+        meta: true,
+      });
       assert.equal(review.playlist, true);
       assert.equal(review.catalogs[0].type, "tv");
       assert.equal(review.behaviorHints.epgProvider, true);

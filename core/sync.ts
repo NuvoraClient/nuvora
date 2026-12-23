@@ -9,7 +9,27 @@ const order = (ids: string[]) =>
     .length(ids.length)
     .refine((rows) => new Set(rows).size === ids.length);
 const interval = z.literal([5, 10, 15, 20, 30, 60]);
+const skipMode = z.enum(["BUTTON", "AUTO", "OFF"]);
+// IDs are hints for ranking existing sources. Never accept endpoints or provider credentials.
+const sourceKey = z
+  .string()
+  .regex(
+    /^(?:PLAYLIST:(?:playlist|connection|direct)-[1-9]\d{0,9}|ADDON:(?:server-[1-9]\d{0,9}|[A-Za-z0-9+/]{43}=)|(?:SERVER|CLOUD|FOLDER):(?:(?:connection|direct)-[1-9]\d{0,9})?)$/,
+  );
 export const portable = {
+  metadataProvider: z
+    .string()
+    .regex(
+      /^(?:auto|cinemeta|managed:[1-9]\d{0,9}|addon:(?:server-[1-9]\d{0,9}|[A-Za-z0-9+/]{43}=))$/,
+    ),
+  sourceOrder: z
+    .array(sourceKey)
+    .max(500)
+    .refine((keys) => new Set(keys).size === keys.length),
+  skipRecap: skipMode,
+  skipIntro: skipMode,
+  skipCredits: skipMode,
+  skipPreview: skipMode,
   ...customization,
   performance: z.enum(["Automatic", "Low memory", "Balanced", "High performance"]),
   recordingQuality: z.enum(["Best", "1080p", "720p", "480p"]),
