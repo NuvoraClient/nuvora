@@ -1149,3 +1149,15 @@ Android now integrates personal and Dashboard-assigned catalogs, Search, metadat
 - Built the local image with Podman in Docker format and replaced only the Compose server container. Schema 45 migrated to 46. Connection, assignment and playlist counts were unchanged. Server and database reported healthy.
 
 Remaining checks include the signed-in TV flow, a physical phone and tablet, a real publisher schedule and switching subtitle tracks during playback on hardware. Direct routing requires trusted clients. Existing debrid behavior is unchanged.
+
+## 2026-12-23 · Compact source picker and addon checks
+
+The picker uses a compact header and variable-height rows. Wide layouts align provider, size, title and technical details in columns. Narrow layouts stack the same information. Large lists support page and channel keys. External links and source ranking are unchanged.
+
+The TV fixture at 960 × 540 dp showed six complete rows including a three-line filename. Phone and TV track previews retained both video and audio. The tests cover paging, tab focus, metadata reuse and late results.
+
+Gradle assembled the debug APK and 367 Android tests passed with 17 skipped. Android lint reported zero errors and six warnings. The APK signature verified. `npm run check` passed including the four suites previously blocked by the sandbox, with 121 tests passing and one skipped.
+
+Checked configured manifests and supported handlers without changing imports. The one declared catalog returned entries, pagination and metadata with inline videos. Movie and episode metadata, subtitles, movie and series links, and a Kitsu anime lookup returned data. No configured manifest supplied searchable or TV catalog entries, schedules or linked M3U feeds. In the signed-in SHIELD check before the layout change, three providers presented video frames. One Direct provider was unavailable and a server-side comparison returned an IP refusal. No private provider responses were saved in the repository.
+
+Installed the debug APK in place on the idle SHIELD. The installed APK checksum matched the tested build, the original install time was unchanged and Nuvora opened successfully. The compact layout with a long list still needs a physical remote check.

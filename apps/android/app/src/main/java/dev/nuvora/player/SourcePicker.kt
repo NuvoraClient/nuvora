@@ -1,6 +1,7 @@
 package dev.nuvora.player
 
 import android.app.AlertDialog
+import android.view.Gravity
 import android.view.View
 import android.view.KeyEvent
 import android.view.ViewGroup
@@ -28,7 +29,12 @@ internal class SourcePicker(
     private val checks = d.column()
     private val empty = d.column().apply { isVisible = false }
     private val results = d.scroll(d.column().apply { addView(options); addView(empty); addView(checks) })
-    private val message = d.text("Checking sources…", 14)
+    private val spacious=d.wide && d.context.resources.displayMetrics.widthPixels>=d.dp(660)
+    private val message = d.text("Checking sources…", 13).apply {
+        setTextColor(d.contrast(d.accent,d.background))
+        accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+        setPadding(0,0,d.dp(12),0)
+    }
     private val sections = linkedMapOf<WatchTab, Section>()
     private val buttons = linkedMapOf<WatchTab?, Button>()
     private val labels = linkedMapOf<WatchStep, TextView>()
@@ -43,11 +49,13 @@ internal class SourcePicker(
     private val list=ListView(d.context).apply {
         isVisible=false
         divider=null
-        dividerHeight=d.dp(10)
+        dividerHeight=d.dp(5)
+        isVerticalScrollBarEnabled=true
+        isSmoothScrollbarEnabled=false
         selector=d.control(android.graphics.Color.TRANSPARENT)
         setDrawSelectorOnTop(true)
-        clipToPadding=false
-        setPadding(d.dp(4),d.dp(6),d.dp(4),d.dp(8))
+        clipToPadding=true
+        setPadding(d.dp(2),d.dp(4),d.dp(6),d.dp(4))
     }
     private val adapter=object:BaseAdapter(){
         var rows=listOf<WatchOption>()
@@ -86,19 +94,43 @@ internal class SourcePicker(
         with(d) {
             addTab(null)
             val layout = column().apply {
-                setPadding(dp(18), dp(12), dp(18), dp(12))
+                setPadding(dp(12), dp(8), dp(12), dp(8))
                 stack(row().apply {
-                    flex(text(title, 20, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-                    addView(action("Refresh", R.drawable.ic_refresh) { close(); retry() })
-                    addView(action("Close", R.drawable.ic_close) { close() }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
+                    flex(text(title, 18, true).apply {
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        setPadding(dp(4),0,dp(8),0)
+                    })
+                    if(spacious) {
+                        message.maxWidth=dp(320)
+                        addView(message,WRAP,WRAP)
+                    }
+                    val size=if(tv)dp(38) else WRAP
+                    addView(action("Refresh", R.drawable.ic_refresh) { close(); retry() },size,size)
+                    addView(action("Close", R.drawable.ic_close) { close() }, LinearLayout.LayoutParams(size, size).apply { marginStart = dp(6) })
                 }, 0)
                 stack(carousel().apply {
                     isHorizontalScrollBarEnabled = false
                     addView(tabs, WRAP, WRAP)
-                }, 8)
-                stack(message.apply { setTextColor(contrast(accent, d.background)); accessibilityLiveRegion=android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE }, 2)
+                }, 5)
+                if(!spacious)stack(message,4)
                 flex(results)
                 list.adapter=adapter
+                // Some TV remotes have channel keys but no page keys. Use the actual
+                // visible rows, since a wrapped filename can span several lines.
+                list.setOnKeyListener { _,code,event ->
+                    val direction=when(code) {
+                        KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> 1
+                        KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> -1
+                        else -> return@setOnKeyListener false
+                    }
+                    if(event.action==KeyEvent.ACTION_DOWN && adapter.count>0) {
+                        val page=(list.lastVisiblePosition-list.firstVisiblePosition).coerceAtLeast(1)
+                        val target=(list.selectedItemPosition+direction*page).coerceIn(0,adapter.count-1)
+                        list.setSelectionFromTop(target,0)
+                    }
+                    true
+                }
                 list.setOnItemClickListener { _,_,index,_ ->
                     val choice=adapter.getItem(index)
                     if(choice.playable) { close(); choice.play() }
@@ -112,7 +144,8 @@ internal class SourcePicker(
                     cornerRadius = dp(18).toFloat()
                 })
                 val metrics = context.resources.displayMetrics
-                setLayout(minOf(dp(960), metrics.widthPixels - dp(24)), minOf(dp(650), metrics.heightPixels - dp(40)))
+                setLayout(minOf(dp(880), metrics.widthPixels - dp(if(tv)64 else 24)),
+                    minOf(dp(640), metrics.heightPixels - dp(if(tv)56 else 40)))
             }
             dialog.setOnDismissListener { jobs.cancel(); onDismiss() }
             if (tv) buttons.getValue(null).requestFocus()
@@ -135,6 +168,11 @@ internal class SourcePicker(
             update()
             resetResults()
         }.apply {
+            if(tv) {
+                minHeight=dp(36)
+                minimumHeight=dp(36)
+                setPadding(dp(11),dp(4),dp(11),dp(4))
+            }
             id = View.generateViewId()
             isSelected = tab == selected
             setOnKeyListener { _,code,event ->
@@ -163,7 +201,7 @@ internal class SourcePicker(
     private fun section(tab: WatchTab) = sections.getOrPut(tab) {
         with(d) {
             addTab(tab)
-            val heading = text("", 15, true).apply { setPadding(0,dp(5),0,0) }
+            val heading = text("", 13, true).apply { setPadding(dp(4),dp(3),0,0);setTextColor(contrast(accent,d.background)) }
             val box = column()
             box.stack(heading, 0)
             this@SourcePicker.options.stack(box, 3)
@@ -213,18 +251,25 @@ internal class SourcePicker(
         update()
     }
 
+    // TextView supports this strategy since API 23. LineBreaker inlines the
+    // same integer as Layout.BREAK_STRATEGY_SIMPLE on older TVs.
+    @android.annotation.SuppressLint("InlinedApi")
+    private fun line(value:String,bold:Boolean=false,size:Int=13) = d.text(value,size,bold).apply {
+        setPadding(0,0,0,0)
+        includeFontPadding=false
+        breakStrategy=android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE
+    }
+
     private fun bindTracks(card: LinearLayout, source: SourceTracks) = with(d) {
-        val video = text("", 14)
-        val audio = text("", 14)
-        for (line in listOf(video, audio)) {
-            line.setPadding(0, 0, 0, dp(4))
-            card.stack(line, 0)
-        }
+        val video = line("")
+        val audio = line("")
+        for (line in listOf(video, audio)) card.stack(line,1)
         fun render(tracks: TrackLines) {
             video.text = context.getString(R.string.source_video,tracks.video)
             video.isVisible = tracks.video.isNotEmpty()
             audio.text = context.getString(R.string.source_audio,tracks.audio)
             audio.isVisible = tracks.audio.isNotEmpty()
+            if(spacious)card.isVisible=video.isVisible || audio.isVisible
         }
         val sourceOwner=card.tag
         val known = resolved[source] ?: source.known
@@ -245,23 +290,38 @@ internal class SourcePicker(
     }
 
     private fun bind(card:LinearLayout,choice:WatchOption,recycled:Boolean) = with(d) {
-        val lines=choice.label.split('\n',limit=2)
+        val title=choice.label.substringBefore('\n')
+        val description=choice.label.substringAfter('\n',"")
+        val size=choice.bytes.takeIf { it>0 }?.let { android.text.format.Formatter.formatShortFileSize(context,it) }
+        val tint=contrast(accent,surface)
         card.apply {
             background=control()
             isFocusable=!recycled
-            setPadding(dp(18),dp(12),dp(18),dp(12))
-            if(recycled)stack(text(choice.tab.name,13,true).apply { setTextColor(accent) },0)
-            stack(text(lines.first(),16,true).apply { setPadding(0,dp(1),0,dp(3)) },0)
-            val details=listOfNotNull(choice.details.takeIf { it.isNotBlank() },choice.bytes.takeIf { it>0 }?.let {
-                android.text.format.Formatter.formatShortFileSize(context,it)
-            })
-            if(details.isNotEmpty())stack(text(details.joinToString(" · "),14,true).apply {
-                setTextColor(accent)
-                setPadding(0,dp(2),0,dp(6))
-            },0)
-            lines.getOrNull(1)?.let { stack(text(it,14),0) }
-            choice.tracks?.let { bindTracks(card,it) }
+            orientation=if(spacious)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            gravity=Gravity.CENTER_VERTICAL
+            minimumHeight=if(tv)dp(44) else maxOf(dp(48),(48*resources.displayMetrics.density).toInt())
+            setPadding(dp(12),dp(7),dp(12),dp(7))
             if(!recycled)setOnClickListener { if(choice.playable){ close();choice.play() } }
+        }
+
+        // Wide screens align provider names down the left. Keep the centre column
+        // flexible so full filenames and descriptions can wrap at any text scale.
+        if(recycled && spacious) {
+            val provider=column().apply {
+                stack(line(choice.tab.name,true).apply { setTextColor(tint) },0)
+                if(size!=null)stack(line(size),1)
+            }
+            card.addView(provider,dp(116),WRAP)
+        }
+        val body=if(spacious)column().also { card.flex(it,1f,if(recycled)10 else 0) } else card
+        if(recycled && !spacious)body.stack(line(choice.tab.name,true).apply { setTextColor(tint) },0)
+        body.stack(line(title,true,15),0)
+        val details=listOfNotNull(choice.details.takeIf { it.isNotBlank() },size.takeUnless { recycled && spacious })
+        if(details.isNotEmpty())body.stack(line(details.joinToString(" · "),true).apply { setTextColor(tint) },1)
+        if(description.isNotBlank())body.stack(line(description),2)
+        choice.tracks?.let { source ->
+            val tracks=if(spacious)column().also { card.flex(it,1.35f,14) } else body
+            bindTracks(tracks,source)
         }
     }
 
@@ -309,7 +369,7 @@ internal class SourcePicker(
             if(choices.size<=24) group.box.stack(column().also {
                 cards[choice]=it
                 bind(it,choice,false)
-            },10)
+            },5)
         }
         update()
     }

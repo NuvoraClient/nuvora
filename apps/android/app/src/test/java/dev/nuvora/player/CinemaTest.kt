@@ -11,6 +11,7 @@ import android.view.KeyEvent
 import android.widget.Button
 import android.widget.TextView
 import androidx.core.view.descendants
+import androidx.core.view.ancestors
 import java.io.File
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.runBlocking
@@ -37,6 +38,12 @@ class CinemaTest {
     private val series="""{"id":"tt1234567","type":"series","name":"Westward","releaseInfo":"2019–2024",
         "imdbRating":"8.6","moviedb_id":459,"description":"A little harbour on the Atlantic coast.",
         "videos":[{"season":0,"episode":1,"title":"Behind the scenes"},{"season":2,"episode":1,"title":"Home again","tvdb_id":78}]}"""
+    private fun View.clickSourceRow() {
+        val row=ancestors.filterIsInstance<View>().first { it.isClickable }
+        assertTrue(row.isShown)
+        assertTrue(row.performClick())
+    }
+
     private fun waitFor(condition:()->Boolean) {
         repeat(400) {
             shadowOf(Looper.getMainLooper()).idleFor(40,java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -478,7 +485,7 @@ class CinemaTest {
                 File(dir).mkdirs()
                 File(dir,"source-tv.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
             }
-            (find("HD 1").parent as ViewGroup).performClick()
+            find("HD 1").clickSourceRow()
             assertEquals(1, played)
             assertFalse(picker.dialog.isShowing)
         }
@@ -559,6 +566,49 @@ class CinemaTest {
             assertTrue(last.requestFocusFromTouch())
             assertEquals(30,list.count)
             assertSame(choices.first(),list.adapter.getItem(0))
+            picker.dialog.dismiss()
+        }
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun compactPickerFitsMultipleCompleteRowsAndWrapsLongDetails() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val design=Design(controller.get())
+            val picker=SourcePicker(design,"Westward · S2E1") {}
+            val root=picker.dialog.window!!.decorView as ViewGroup
+            val tab=WatchTab(Origin.ADDON,"cinema","Cinema")
+            val title="Westward S02E01 · 2160p BluRay"
+            val long="Westward.S02E01.The.Journey.Home.2160p.WEB-DL.Dolby.Vision.HEVC.TrueHD.7.1.".repeat(3)+"mkv"
+            val options=(1..60).map { i ->
+                val detail=if(i==2)long else "English · HDR10 · HEVC · Dolby Atmos 7.1"
+                WatchOption("$title $i\n$detail",Origin.ADDON,tab,bytes=8589934592L) {}
+            }
+            picker.order(listOf(tab))
+            picker.show(options)
+            picker.finish(false)
+            val list=root.descendants.filterIsInstance<android.widget.ListView>().single()
+            waitFor { list.childCount>1 }
+            val complete=(0 until list.childCount).map { list.getChildAt(it) }.filter { it.bottom<=list.height-list.paddingBottom }
+            assertTrue("Expected at least five complete rows, got "+complete.size,complete.size>=5)
+            val detail=list.descendants.filterIsInstance<TextView>().single { it.text==long }
+            assertTrue(detail.lineCount>1)
+            assertEquals(0,detail.layout.getEllipsisCount(detail.lineCount-1))
+            assertEquals(long.length,detail.layout.getLineEnd(detail.lineCount-1))
+            assertTrue(detail.height>=detail.layout.height)
+            val all=root.descendants.filterIsInstance<Button>().single { it.text=="All" }
+            all.requestFocusFromTouch()
+            all.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_DOWN))
+            waitFor { list.hasFocus() }
+            System.getenv("NUVORA_SCREENSHOTS")?.let { dir ->
+                val bitmap=Bitmap.createBitmap(root.width,root.height,Bitmap.Config.ARGB_8888)
+                root.draw(Canvas(bitmap))
+                File(dir).mkdirs()
+                File(dir,"source-list-tv.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
+            }
+            list.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_CHANNEL_DOWN))
+            waitFor { list.selectedItemPosition>=4 }
+            list.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_CHANNEL_UP))
+            waitFor { list.selectedItemPosition==0 }
             picker.dialog.dismiss()
         }
     }
@@ -675,7 +725,7 @@ class CinemaTest {
             assertFalse(summary.isShown)
             val group = labels.single { it.text.contains("Drama") }
             assertTrue(group.isShown)
-            (group.parent as ViewGroup).performClick()
+            group.clickSourceRow()
             assertTrue(played)
         }
     }

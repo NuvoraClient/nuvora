@@ -102,6 +102,8 @@ When you choose Watch, the picker searches indexed movies and episodes together.
 
 From **Home**, open **Settings**, then **Playback sources → Refresh**. Connected accounts need the current Nuvora Server. Refresh reads your enabled movie and episode playlists, scanned media folders and available media server libraries. For cloud files and addon videos, open the individual selection and choose **Link for playback**. Refresh again after changing a playlist, folder scan or server library.
 
+On wide screens the source picker puts file details and track information side by side. Up and Down move one row at a time. In long lists, Channel Up and Down or Page Up and Down move by a screen. Long descriptions wrap to show all lines.
+
 The **Video** and **Audio** lines use metadata from Jellyfin, Emby, Plex and Xtream Codes. They can show resolution, codec, dynamic range, frame rate, audio channels and language. These describe the source file. Transcoding can change what plays. You can pick a source while its details load. The picker retains results while you switch tabs. Playlist titles can supply explicit codec and resolution tags, including on plain M3U entries. Nuvora leaves missing fields blank and never opens a video to identify tracks.
 
 - Open a title to compare versions. **Play automatically** prefers the highest known resolution. Select the resolution preference to switch to lower quality, or choose **Play** beside a specific source. If playback fails, choose another version. Each source keeps its own resume rules.
