@@ -143,8 +143,8 @@ internal class ServerDataSource(private val transport: ServerTransport, private 
 
 // One selected stream only. No account headers, no inherited authentication,
 // and adaptive stream children must belong to the initial or a successfully resolved origin.
-internal class AddonMedia(origin: String) {
-    private val hosts = mutableSetOf(origin)
+internal class AddonMedia(private val initial: String,private val headers:Map<String,String> = emptyMap(),private val mimeHint:String?=null) {
+    private val hosts = mutableSetOf(initial)
 
     @Volatile var problem: Int? = null
         private set
@@ -155,14 +155,14 @@ internal class AddonMedia(origin: String) {
             problem = R.string.addon_media_redirect
             throw MediaUnavailable()
         }
-        return ServerTransport(origin, emptyMap()).connection(url)
+        return ServerTransport(origin, if(origin==initial)headers else emptyMap()).connection(url)
     }
 
     @Volatile var manifest: Delivery? = null
         private set
 
     @Synchronized fun accepted(url: String, contentType: String? = null) {
-        val mime = contentType?.substringBefore(';')?.trim()?.lowercase()
+        val mime = (mimeHint?.takeIf { addonOrigin(url)==initial && manifest==null } ?: contentType)?.substringBefore(';')?.trim()?.lowercase()
         if (mime == "text/html" || mime == "application/xhtml+xml") {
             problem = R.string.addon_media_page
             throw MediaUnavailable()

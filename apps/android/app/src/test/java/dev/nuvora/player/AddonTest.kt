@@ -28,6 +28,29 @@ class AddonTest {
     private val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     private val store get() = AddonStore(app) { key }
 
+    @Test fun importChoicesAndPlaylistStayWithTheInstallation() {
+        val addon=sampleAddon().configured(setOf("movie","catalog:movie:featured","search"),"https://tv.invalid/private")
+        store.save("family",listOf(Installation(addon)))
+        val saved=store.read("family").single().addon
+        assertEquals(addon.hidden,saved.hidden)
+        assertTrue(saved.catalogs.isEmpty())
+        assertFalse(saved.supports("stream","movie","tt1234567"))
+        assertTrue(saved.supports("stream","series","tt1234567:1:1"))
+        assertTrue(saved.liveEnabled)
+        assertFalse(saved.configured(setOf("playlist")).liveEnabled)
+        assertEquals(saved.playlist,addon.playlist)
+        assertEquals("https://addon.invalid/manifest.json",addonAddress("stremio://addon.invalid/manifest.json"))
+    }
+
+    @Test fun streamHintsAreValidatedPerResultAndKeepTheirOrder() {
+        val links=JSONObject("""{"streams":[{"infoHash":"unavailable"},{"url":"https://cdn.invalid/video",
+            "behaviorHints":{"proxyHeaders":{"request":{"referer":"https://example.org/"}}}},
+            {"url":"https://cdn.invalid/reject","behaviorHints":{"proxyHeaders":{"request":{"Cookie":"bad"}}}}]}""")
+            .links(sampleAddon(),false)
+        assertEquals(listOf("Torrent",null,"Unsupported headers"),links.map { it.unsupported })
+        assertEquals("https://example.org/",links[1].headers["Referer"])
+    }
+
     @Test fun managedDeliveryAllowsHttpsCdnButRejectsPrivateNetworksAndDowngrades() {
         val source = "https://provider.invalid:9443/movie".toHttpUrl()
         assertTrue(source.permittedDelivery(source))

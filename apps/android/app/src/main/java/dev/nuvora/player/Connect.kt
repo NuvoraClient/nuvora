@@ -111,6 +111,8 @@ class Stream(val url: String, val position: Position, val playbackId: Int? = nul
     internal var catalogPosition:Position?=null
     internal var linkedPlay:CatalogPlay?=null
     internal var managed:String?=null
+    internal var addonHints=JSONObject()
+    internal var addonLink:AddonLink?=null
     internal var folder: FolderPlayback? = null
     internal var cloud: CloudSelection? = null
     internal var addon: AddonLink? = null
@@ -412,6 +414,12 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     internal fun directActivity(service:Pair<Int,Int>,body:JSONObject,write:Boolean)=
         call("connections/"+service.first+"/direct-activity",if(write)"PUT" else "POST",body.put("revision",service.second))
     internal fun directLayout(service:Pair<Int,Int>,layout:JSONObject)=call("connections/"+service.first+"/direct-layout","PUT",JSONObject().put("revision",service.second).put("layout",layout))
+    internal fun addonResource(service:Pair<Int,Int>,resource:String,type:String?=null,id:String?=null,
+        extra:Map<String,String> = emptyMap(),ticket:String?=null)=call("connections/"+service.first+"/addon","POST",
+        JSONObject().put("revision",service.second).put("resource",resource).put("type",type).put("id",id)
+            .put("extra",JSONObject(extra)).put("ticket",ticket))
+    internal fun hideAddon(service:Pair<Int,Int>,hidden:Set<String>)=call("connections/"+service.first+"/addon-hidden","PUT",
+        JSONObject().put("revision",service.second).put("hidden",JSONArray(hidden)))
     internal fun directService(id:Int)=call("connections/$id/direct","POST")
     internal fun reserveDirect(service:Pair<Int,Int>)=call("connections/"+service.first+"/direct-playback","POST",
         JSONObject().put("revision",service.second)).getInt("playbackId")
@@ -422,7 +430,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         val data=call("connections/playback","POST",JSONObject().put("selection",selection))
         val slot=data.getInt("playbackId")
         return try {
-            Stream(connectPlayback(origin, data.getString("url"), data.optBoolean("directHttp")),position,slot).also { it.managed=selection }
+            Stream(connectPlayback(origin, data.getString("url"), data.optBoolean("directHttp")),position,slot).also { it.managed=selection; it.addonHints=data.optJSONObject("addonMedia")?:JSONObject() }
         } catch(e:Exception) {
             runCatching { releasePlayback(slot) }
             throw e

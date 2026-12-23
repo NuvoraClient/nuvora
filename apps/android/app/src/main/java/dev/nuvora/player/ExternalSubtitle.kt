@@ -30,7 +30,8 @@ private val vttTime = Regex("""$CLOCK\.[0-9]{3}\s+-->\s+$CLOCK\.[0-9]{3}(?:\s+.*
 // Document grants are temporary. Keep the bounded copy with this player only,
 // so seeking and replacing a server reservation never reopen the provider.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal class ExternalSubtitle private constructor(private val bytes: ByteArray, val format: Format) {
+internal class ExternalSubtitle private constructor(private val bytes: ByteArray, val format: Format,
+    val cues: List<androidx.media3.extractor.text.CuesWithTiming>) {
     // Select before prepare so the first cue is available even when it starts at zero.
     fun preferFile(parameters: TrackSelectionParameters): TrackSelectionParameters = parameters.buildUpon()
         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -92,14 +93,16 @@ internal class ExternalSubtitle private constructor(private val bytes: ByteArray
                 .setSampleMimeType(if (vtt) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
                 .build()
             // Reject empty or unusable tracks before requesting a playback slot.
+            val cues = mutableListOf<androidx.media3.extractor.text.CuesWithTiming>()
             var visible = false
             DefaultSubtitleParserFactory().create(format).parse(bytes, SubtitleParser.OutputOptions.allCues()) {
                 job.ensureActive()
                 require(it.startTimeUs >= 0 && it.durationUs > 0 && it.cues.size <= 8)
+                cues.add(it)
                 if (it.cues.any { cue -> !cue.text.isNullOrBlank() }) visible = true
             }
             require(visible)
-            return ExternalSubtitle(bytes, format)
+            return ExternalSubtitle(bytes, format, cues)
         }
     }
 }

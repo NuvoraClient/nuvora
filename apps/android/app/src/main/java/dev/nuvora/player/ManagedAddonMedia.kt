@@ -31,7 +31,7 @@ internal fun HttpUrl.permittedDelivery(source: HttpUrl): Boolean =
         (port == 443 || host == source.host && port == source.port)
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal class ManagedAddonMedia(address: String, detection: AddonMedia) {
+internal class ManagedAddonMedia(address: String, detection: AddonMedia,headers:Map<String,String> = emptyMap()) {
     private val source = address.toHttpUrl()
     // Media3 initially selects a progressive extractor for extensionless URLs.
     // Reuse the initial manifest exactly once when switching to the right parser.
@@ -62,6 +62,8 @@ internal class ManagedAddonMedia(address: String, detection: AddonMedia) {
             for (hop in 0..4) {
                 if (!url.permittedDelivery(source)) throw MediaUnavailable()
                 val response = chain.proceed(request.newBuilder().url(url)
+                    .apply { if(url.scheme==source.scheme && url.host==source.host && url.port==source.port)
+                        headers.forEach { (key,value)->header(key,value) } }
                     .removeHeader("Authorization").removeHeader("Cookie").build())
                 if (response.isRedirect) {
                     response.close()

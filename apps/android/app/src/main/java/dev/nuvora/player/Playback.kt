@@ -166,7 +166,13 @@ internal class Playback(
         normalSpeedOnly()
     }
 
-    private val tracks = lazy { TrackDialog(design, engine) }
+    private val captions = if(view is PlayerView && state.title?.canResume==true &&
+        (play!=null || state.stream.addonLink!=null) && model.recordingScope()!=null)
+        AddonCaptions(view,engine,defaults.appearance,pauseScope,model.addonDirectory(),
+            if(state.title.kind=="episode") "series" else "movie",
+            state.stream.addonLink?.videoId ?: play?.episode?.id ?: play?.film?.resourceId.orEmpty(),
+            state.stream.addonLink) else null
+    private val tracks = lazy { TrackDialog(design, engine, captions) }
     fun showTracks() = showMenu(tracks.value, R.string.track_menu)
     fun controlsInset(pixels:Int) { skip?.aboveControls(pixels) }
 
@@ -290,9 +296,15 @@ internal class Playback(
     private val addonOrigin = state.stream.addon?.origin ?: state.stream.url
         .takeIf { state.stream.managed != null && it.startsWith("https://",true) }
         ?.let { runCatching { providerOrigin(it) }.getOrNull() }
-    private val addonMedia = addonOrigin?.let { AddonMedia(it) }
+    private val addonHeaders=state.stream.addon?.headers ?: addonHeaders(state.stream.addonHints)
+    private val mimeHint=state.stream.addonHints.optString("contentType").ifBlank {
+        state.stream.addon?.hints?.optJSONObject("proxyHeaders")?.optJSONObject("response")?.let { map->
+            map.keys().asSequence().firstOrNull { it.equals("Content-Type",true) }?.let(map::getString)
+        }
+    }
+    private val addonMedia = addonOrigin?.let { AddonMedia(it,addonHeaders,mimeHint) }
     private val managedMedia = if (state.stream.managed != null && addonMedia != null)
-        ManagedAddonMedia(state.stream.url, addonMedia) else null
+        ManagedAddonMedia(state.stream.url, addonMedia, addonHeaders) else null
     private var triedManifest = activeFormat == Delivery.HLS || activeFormat == Delivery.DASH
 
     private fun prepare(item: MediaItem, start: Long) {
@@ -625,6 +637,7 @@ internal class Playback(
     }
 
     fun release() {
+        captions?.release()
         pauseScope.cancel()
         gate?.release()
         cancelCountdown()

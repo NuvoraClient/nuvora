@@ -55,7 +55,7 @@ internal fun trackOptions(design: Design, tracks: Tracks, type: Int): List<Track
 }
 
 internal fun trackMenu(design: Design, tracks: Tracks, loading: Boolean, failed: Boolean,
-                       close: () -> Unit, choose: (TrackOption) -> Unit) = with(design) {
+                       close: () -> Unit, captions: AddonCaptions? = null, choose: (TrackOption) -> Unit) = with(design) {
     val exit = button(context.getString(R.string.mini_close), click = close)
     val list = column()
     var first: View? = null
@@ -85,6 +85,7 @@ internal fun trackMenu(design: Design, tracks: Tracks, loading: Boolean, failed:
     } else {
         section(C.TRACK_TYPE_AUDIO, R.string.track_audio, R.string.track_none_audio)
         section(C.TRACK_TYPE_TEXT, R.string.track_subtitles, R.string.track_none_subtitles)
+        if(captions!=null) list.stack(button(captions.label) { close(); captions.show() },5)
         if(tracks.containsType(C.TRACK_TYPE_VIDEO)) section(C.TRACK_TYPE_VIDEO,R.string.stats_video,R.string.track_unsupported)
     }
     column().apply {
@@ -105,7 +106,7 @@ internal fun trackMenu(design: Design, tracks: Tracks, loading: Boolean, failed:
     }
 }
 
-internal class TrackDialog(private val design: Design, private val player: Player) :
+internal class TrackDialog(private val design: Design, private val player: Player, private val captions:AddonCaptions?=null) :
     Dialog(design.context), Player.Listener {
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -132,8 +133,9 @@ internal class TrackDialog(private val design: Design, private val player: Playe
     private fun render() {
         val tracks = player.currentTracks
         val loading = tracks.isEmpty && player.playbackState == Player.STATE_BUFFERING
-        val content = trackMenu(design, tracks, loading, player.playerError != null, ::dismiss) { choice ->
+        val content = trackMenu(design, tracks, loading, player.playerError != null, ::dismiss,captions) { choice ->
             if (tracks == player.currentTracks) {
+                if(choice.selection==null || choice.selection.type==C.TRACK_TYPE_TEXT) captions?.clear()
                 player.trackSelectionParameters = choice.applyTo(player.trackSelectionParameters)
                 dismiss()
             } else render()

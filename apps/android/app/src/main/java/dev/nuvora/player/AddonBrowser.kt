@@ -58,7 +58,7 @@ internal class AddonActions(
         run(view) {
             val result = op()
             currentCoroutineContext().ensureActive()
-            if (view.rows != result.rows) store.save(view.scope, result.rows)
+            if (view.service==null && view.rows != result.rows) store.save(view.scope, result.rows)
             result
         }
     }
@@ -84,7 +84,16 @@ internal class AddonActions(
             view.replacing?.let { require(it.id == addon.id && it.origin == addon.origin) }
             if (view.rows.any { it.addon != view.replacing && (it.addon.id == addon.id || it.addon.address == address) })
                 throw AddonFailure(R.string.addon_duplicate)
-            view.root().copy(preview = addon, replacing = view.replacing)
+            view.root().copy(preview = view.replacing?.let { addon.configured(it.hidden,it.playlist) } ?: addon, replacing = view.replacing)
+        }
+    }
+
+    fun configure(source:Addon,disabled:Set<String>,playlist:String?) {
+        val view=current() ?: return
+        val fresh=source.configured(disabled,playlist)
+        if(view.preview===source)show(view.copy(preview=fresh))
+        else if(view.rows.any { it.addon===source }) change(view){
+            view.copy(source=fresh, rows=view.rows.map { if(it.addon===source)it.copy(addon=fresh) else it })
         }
     }
 
@@ -123,7 +132,7 @@ internal class AddonActions(
                 }
                 Edit.UPDATE -> {
                     try {
-                        val fresh = transport.manifest(source.address)
+                        val fresh = transport.manifest(source.address).configured(source.hidden,source.playlist)
                         require(fresh.id == source.id)
                         source = fresh
                         rows[index] = Installation(source, row.enabled)
@@ -220,13 +229,13 @@ internal class AddonActions(
             }, issues) { transport.links(it, item.type, video.id, key) }.flatten()
             val (streams, captions) = coroutineScope {
                 val text = async { resources("subtitles") }
-                resources("stream") to text.await()
+                if(video.inline.isNotEmpty()) emptyList<AddonLink>() to text.await() else resources("stream") to text.await()
             }
             val sources = view.active.filter {
                 it.supports("stream", item.type, video.id) || it.supports("subtitles", item.type, video.id)
             }
             val order = view.active
-            val links = (streams + video.inline).sortedBy { order.indexOf(it.source) }.distinctBy { it.url }
+            val links = (streams + video.inline).sortedBy { order.indexOf(it.source) }.distinctBy { it.source to it.url }
             val next = view.checked(sources, issues).copy(video = video, streams = links,
                 captions = (captions + links.flatMap { it.captions }).distinctBy { it.url }.take(500),
                 caption = null, focus = 0, notice = null)

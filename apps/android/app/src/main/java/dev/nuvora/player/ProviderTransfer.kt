@@ -53,7 +53,8 @@ internal class ProviderTransfer(private val context:Context,private val addons:A
     fun export(playlists:List<Playlist>,library:String):JSONObject {
         val personal=JSONArray()
         for(row in addons.read(scope))personal.put(JSONObject()
-            .put("address",row.addon.address).put("enabled",row.enabled))
+            .put("address",row.addon.address).put("enabled",row.enabled)
+            .put("hidden",JSONArray(row.addon.hidden)).put("playlist",row.addon.playlist))
         val sources=JSONArray()
         for(row in links.list(playlists,emptySet())) {
             if(row.portal)continue
@@ -80,7 +81,11 @@ internal class ProviderTransfer(private val context:Context,private val addons:A
         val incoming=data.getJSONArray("addons").objectsList().also { require(it.size<=12) }.map {
             val address=addonAddress(it.getString("address"))
             check()
-            Installation(AddonTransport().manifest(address),it.getBoolean("enabled"))
+            val previous=existing.find { old->old.addon.address==address }?.addon
+            val hidden=if(it.has("hidden"))it.strings("hidden") else previous?.hidden.orEmpty()
+            val playlist=if(it.has("hidden"))it.optString("playlist").ifBlank { null } else previous?.playlist
+            if(playlist!=null)addonOrigin(playlist)
+            Installation(AddonTransport().manifest(address).configured(hidden,playlist),it.getBoolean("enabled"))
         }
         val updated=(incoming+existing).distinctBy { it.addon.address }
         require(updated.size<=12)

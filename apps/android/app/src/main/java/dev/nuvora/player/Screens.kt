@@ -262,6 +262,7 @@ internal class Screens(
                     val row=rows[index]
                     val actions=buildList {
                         add("Test connection")
+                        if(member.canEdit && row.optBoolean("enabled") && row.optString("kind")=="addon")add("Choose what to import")
                         if(row.optBoolean("enabled") && row.optString("mode")=="direct" &&
                             row.getString("kind") in (directCatalogKinds+setOf("plex","jellyfin","emby"))) {
                             add("Browse directly")
@@ -279,7 +280,18 @@ internal class Screens(
                         else -> "Full proxy · Server handles catalog and video"
                     }
                     AlertDialog.Builder(context).setTitle(row.getString("label")+"\n"+path).setItems(actions.toTypedArray()){_,i->
-                        if(actions[i]=="Browse directly")model.browseDirect(row)
+                        if(actions[i]=="Choose what to import") {
+                            val busy=AlertDialog.Builder(context).setMessage("Checking addon…").setNegativeButton("Close",null).present()
+                            model.addonOptions(row){ addon ->
+                                if(busy.isShowing)if(addon==null)busy.setMessage("Could not read the addon") else {
+                                    busy.dismiss()
+                                    context.addonOptions(addon,row.strings("addonDisabled")) { hidden,_ ->
+                                        model.hideAddon(addon,hidden){ ok->android.widget.Toast.makeText(context,if(ok)"Saved" else "Could not save",android.widget.Toast.LENGTH_SHORT).show() }
+                                    }
+                                }
+                            }
+                        }
+                        else if(actions[i]=="Browse directly")model.browseDirect(row)
                         else if(actions[i]=="Manage groups"){
                             val busy=AlertDialog.Builder(context).setMessage("Loading groups…").setNegativeButton("Close",null).present()
                             model.directGroups(row){result->

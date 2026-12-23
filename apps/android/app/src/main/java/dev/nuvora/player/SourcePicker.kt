@@ -101,8 +101,7 @@ internal class SourcePicker(
                 list.adapter=adapter
                 list.setOnItemClickListener { _,_,index,_ ->
                     val choice=adapter.getItem(index)
-                    close()
-                    choice.play()
+                    if(choice.playable) { close(); choice.play() }
                 }
                 flex(list)
             }
@@ -262,7 +261,7 @@ internal class SourcePicker(
             },0)
             lines.getOrNull(1)?.let { stack(text(it,14),0) }
             choice.tracks?.let { bindTracks(card,it) }
-            if(!recycled)setOnClickListener { close();choice.play() }
+            if(!recycled)setOnClickListener { if(choice.playable){ close();choice.play() } }
         }
     }
 

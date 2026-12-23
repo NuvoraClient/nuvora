@@ -19,7 +19,41 @@ export function addonFixture(req: IncomingMessage, res: ServerResponse, adaptive
   else if (name === "malformed") send({ id: "broken", types: 23 });
   else if (name === "caption.vtt")
     res.end("WEBVTT\n\n00:00:00.000 --> 00:00:42.000\nAurora captions\n");
-  else if (route === "manifest.json")
+  else if (name === "television") {
+    const channel = { name: "News", id: "test:news", type: "tv" };
+    if (route === "manifest.json")
+      send({
+        id: "test.television",
+        name: "Channels",
+        version: "1.0.0",
+        types: ["tv"],
+        behaviorHints: { epgProvider: true },
+        resources: ["catalog", "stream"],
+        catalogs: [{ type: "tv", id: "channels", extra: [{ name: "date" }] }],
+      });
+    else if (route === "catalog/tv/channels.json") send({ metas: [channel] });
+    else if (route === "catalog/tv/channels/date=2026-12-23.json")
+      send({
+        metasDetailed: [
+          {
+            ...channel,
+            videos: [
+              {
+                id: "airing",
+                title: "Morning news",
+                startTime: "2026-12-23T00:00:00.000Z",
+                endTime: "2026-12-23T01:00:00Z",
+              },
+            ],
+          },
+        ],
+      });
+    else if (route === "stream/tv/test%3Anews.json")
+      send({ streams: [{ url: origin + "/live.m3u8" }] });
+    else if (route === "channels.m3u")
+      res.end('#EXTM3U\n#EXTINF:-1 group-title="Extra",Sports\n' + origin + "/sport.m3u8\n");
+    else res.writeHead(404).end();
+  } else if (route === "manifest.json")
     send({
       id: name === "configured" ? "test.cinema" : `test.${name}`,
       name: name === "offline" ? "Unavailable" : "Cinema",

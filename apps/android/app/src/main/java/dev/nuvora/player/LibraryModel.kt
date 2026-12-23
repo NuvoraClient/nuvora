@@ -264,6 +264,22 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
+    internal fun addonOptions(row:org.json.JSONObject,show:(Addon?)->Unit) {
+        val api=client ?: return
+        val owner=state.value
+        viewModelScope.launch {
+            val addon=runCatching { withContext(Dispatchers.IO){api.assignedAddon(row)} }.getOrNull()
+            if(client===api && state.value===owner)show(addon)
+        }
+    }
+    internal fun hideAddon(addon:Addon,hidden:Set<String>,done:(Boolean)->Unit) {
+        val api=client ?: return
+        viewModelScope.launch {
+            val ok=runCatching { withContext(io){api.hideAddon(requireNotNull(addon.service),hidden)} }.isSuccess
+            if(client===api)done(ok)
+        }
+    }
+
     internal fun services(id:Int?,operation:String?,data:org.json.JSONObject?,result:(List<org.json.JSONObject>?)->Unit){
         val api=client ?: return
         val current=uiScope
@@ -509,19 +525,39 @@ class LibraryModel @JvmOverloads internal constructor(
     private val state = MutableStateFlow<Screen>(Screen.Working)
     val screen = state.asStateFlow()
     @Volatile private var source: LibrarySource? = null
-    private val client get() = (source as? DirectLibrary)?.remote ?: source as? Connect
+    private val baseSource get()=(source as? AddonLive)?.parent ?: (source as? DirectLibrary)?.remote ?: source
+    private val client get() = baseSource as? Connect
+    private val liveIndexes by lazy { AddonLiveIndexes(getApplication(),localKey) }
+    internal fun browseAddonLive(addon:Addon) {
+        val visible=state.value as? Screen.Timeline ?: return
+        val parent=baseSource ?: return
+        val scope=recordingScope() ?: return
+        runAction {
+            try {
+                val shelf=withContext(io) {
+                    AddonLive.open(parent,liveIndexes.index(scope,addon),parent.me(),scope,addon)
+                }
+                val result=readGuidePage(shelf,GuidePosition(),shelf.me())
+                currentCoroutineContext().ensureActive()
+                source=shelf
+                result
+            } catch(e:Exception) {
+                if(e is CancellationException || e is ServerError && e.status==401)throw e
+                visible.copy(notice=R.string.addon_failed)
+            }
+        }
+    }
     private val directCatalog by lazy { DirectCatalog(getApplication(),localKey,cloudTransport) }
     internal suspend fun directOptions()=withContext(io) {
         client?.services()?.filter { it.optBoolean("enabled") && it.optString("mode")=="direct" &&
             it.optString("kind") in setOf("xtream","m3u") && (it.optInt("parts",15) and 1)!=0 }.orEmpty()
     }
     internal fun connectedGuide() {
-        val current=source as? DirectLibrary ?: return
-        source=current.remote
+        source=baseSource ?: return
         timeline=GuidePosition()
         reload()
     }
-    internal val inDirectGuide get()=source is DirectLibrary
+    internal val inDirectGuide get()=source is DirectLibrary || source is AddonLive
     internal suspend fun directVersions(api:Connect,member:Member,row:org.json.JSONObject,film:Film,filter:VersionFilter,offer:suspend(DirectLibrary,Version)->Unit) {
         val shelf=directCatalog.open(api,member,row,show=film)
         var after=0
@@ -542,7 +578,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val title=Title(version.ref.toInt(),play.label,version.label,if(version.episode)"episode" else "vod",0.0,false)
         start(title,false,episodePlaylist=if(version.episode)shelf.local.playlists().single().id else null)
     }
-    val standalone get() = source is LocalLibrary
+    val standalone get() = baseSource is LocalLibrary
     private var progress: ProgressWriter? = null
     private var leaseJob:Job?=null
     private var activeStream: Stream? = null
@@ -889,7 +925,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     private fun closeLocal() {
-        val library = source as? LocalLibrary ?: return
+        val library = baseSource as? LocalLibrary ?: return
         reset()
         // Close behind pending writes, including when viewModelScope was just cancelled.
         io.dispatch(EmptyCoroutineContext) { library.close() }
@@ -927,6 +963,7 @@ class LibraryModel @JvmOverloads internal constructor(
 
     override fun onCleared() {
         directCatalog.close()
+        io.dispatch(EmptyCoroutineContext) { liveIndexes.close() }
         synchronize(false)
         activeStream?.let(::releasePlayback)
         closeLocal()
@@ -1321,7 +1358,10 @@ class LibraryModel @JvmOverloads internal constructor(
     private suspend fun readGuidePage(api: LibrarySource, position: GuidePosition,
                                       member: Member? = null): Screen.Timeline {
         val snapshot = position.copy()
-        val result = withContext(io) { api.guidePage(snapshot, member ?: api.me()) }
+        val result = withContext(io) {
+            if(api is AddonLive)api.schedule(snapshot.start)
+            api.guidePage(snapshot, member ?: api.me())
+        }
         timeline = result.position
         recoverGuides(api,result)
         return result
@@ -1343,6 +1383,7 @@ class LibraryModel @JvmOverloads internal constructor(
         if (!current()) return
         val result = try {
             withContext(if (api is Connect) Dispatchers.IO else io) {
+                if(api is AddonLive)api.schedule(snapshot.start)
                 val fresh = api.guidePage(snapshot, visible.member)
                 if (fresh.page.sameGuide(visible.page) && fresh.position == snapshot &&
                     visible.notice != R.string.guide_refresh_failed) null else fresh
@@ -1374,7 +1415,10 @@ class LibraryModel @JvmOverloads internal constructor(
         val snapshot = visible.position.copy()
         runAction(visible) {
             val result = try {
-                withContext(io) { api.guidePage(position, visible.member) }
+                withContext(io) {
+                    if(api is AddonLive)api.schedule(position.start)
+                    api.guidePage(position, visible.member)
+                }
             } catch (e: Exception) {
                 if (!canRetryGuide(e)) throw e
                 return@runAction visible.copy(notice = R.string.guide_refresh_failed)
@@ -1956,7 +2000,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     fun home() {
-        (source as? DirectLibrary)?.let {source=it.remote}
+        source=baseSource
         timeline = null
         scopedList = null
         atHome = true
@@ -1984,7 +2028,7 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
-    internal fun watchManaged(selection:String,play:CatalogPlay,scope:String,resume:Screen.Playing?=null) {
+    internal fun watchManaged(selection:String,play:CatalogPlay,scope:String,resume:Screen.Playing?=null,link:AddonLink?=null) {
         val api=client ?: return
         if(scope!=recordingScope())return
         if(resume==null) {
@@ -1999,7 +2043,7 @@ class LibraryModel @JvmOverloads internal constructor(
                 try {
                     val opened=withContext(io) {
                         val position=Position(catalogPosition(scope,0L)/1000.0,0)
-                        api.managedPlayback(selection,position).also { stream=it }
+                        api.managedPlayback(selection,position).also { stream=it;it.addonLink=link ?: resume?.stream?.addonLink }
                     }
                     activeStream=opened
                     Screen.Playing(opened,Title(0,play.label,"Addon",if(play.episode!=null)"episode" else "vod",opened.position.seconds,false),false,tracks=resume?.tracks)
@@ -2514,6 +2558,8 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
+    internal fun addonDirectory()=AddonDirectory(addonStore,requireNotNull(recordingScope()),client)
+
     private val addonStore = AddonStore(application, addonKey)
     private val addonIo = Dispatchers.IO.limitedParallelism(1)
     private var returnToAddon: AddonBrowser? = null
@@ -2548,7 +2594,8 @@ class LibraryModel @JvmOverloads internal constructor(
             else (state.value as? Screen.Addons)?.takeUnless { it.loading }?.browser
         val video = view?.video ?: return
         val item = view.item ?: return
-        if (link !in view.streams || link.source !in view.active || view.scope != recordingScope()) return
+        if (link.unsupported!=null || link !in view.streams || link.source !in view.active || view.scope != recordingScope()) return
+        link.videoId=video.id
         val back = view.copy(focus = view.streams.indexOf(link), notice = null)
         returnToAddon = back
         activeStream?.let(::releasePlayback)
@@ -2561,16 +2608,22 @@ class LibraryModel @JvmOverloads internal constructor(
                     try {
                         val text = resume?.subtitle ?: view.caption?.let { caption ->
                             withContext(addonIo) {
-                                ExternalSubtitle.read(AddonTransport().bytes(caption.url).inputStream())
+                                caption.readCaption()
                             }
                         }
                         val key = view.key(addonStore)
                         val ms = withContext(io) {
-                            if (api != null) slot = view.service?.let(api::reserveDirect) ?: api.reserveAddon(view, link)
                             if (restart || item.type == "tv") 0L else catalogPosition(view.scope,addonStore.position(key))
                         }
                         val position = Position(ms / 1000.0, 0)
-                        val stream = Stream(link.url, position, slot).also { it.addon = link }
+                        val stream=withContext(io) {
+                            if(link.selection!=null)requireNotNull(api).managedPlayback(link.selection,position).also { slot=it.playbackId }
+                            else {
+                                if (api != null) slot = view.service?.let(api::reserveDirect) ?: api.reserveAddon(view, link)
+                                Stream(link.url,position,slot).also { it.addon=link }
+                            }
+                        }
+                        stream.addonLink=link
                         if (api == null) LocalStreams.acquire(stream)
                         activeStream = stream
                         val kind = when (item.type) {
@@ -3818,16 +3871,16 @@ class LibraryModel @JvmOverloads internal constructor(
                     }
                 }.also { stream ->
                     acquired = stream
-                    if (selected.kind == "live" && !stream.portal)
+                    if (selected.kind == "live" && api !is AddonLive && !stream.portal)
                         loadFormats(api, selected.id, stream, primary == null)
                 } to selected
             }
-            if (api is LocalLibrary && result != null) LocalStreams.acquire(result.first)
+            if ((api is LocalLibrary || api is AddonLive && api.parent is LocalLibrary) && result != null) LocalStreams.acquire(result.first)
             return@withLock result
         } catch (e: CancellationException) {
             val id = acquired?.playbackId
             if (id != null) withContext(NonCancellable + io) {
-                runCatching { ((api as? DirectLibrary)?.remote ?: api as? Connect)?.releasePlayback(id) }
+                runCatching { ((api as? DirectLibrary)?.remote ?: (api as? AddonLive)?.parent as? Connect ?: api as? Connect)?.releasePlayback(id) }
             }
             throw e
         }
@@ -3863,7 +3916,15 @@ class LibraryModel @JvmOverloads internal constructor(
 
     fun reopen(playing: Screen.Playing) {
         if (state.value !== playing) return
+        if(source is AddonLive && playing.title?.kind=="live") {
+            start(playing.title,false,resume=playing)
+            return
+        }
         playing.stream.managed?.let {
+            if(playing.catalogPlay==null) {
+                playing.stream.addonLink?.let { link -> playAddon(link,resume=playing) }
+                return
+            }
             watchManaged(it,playing.catalogPlay ?: return,recordingScope() ?: return,playing)
             return
         }

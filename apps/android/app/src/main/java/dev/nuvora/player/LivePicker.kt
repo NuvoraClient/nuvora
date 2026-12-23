@@ -138,7 +138,10 @@ internal fun Design.livePicker(anchor:View,model:LibraryModel,position:GuidePosi
                     if (row.id == position.playlist) reveal(item)
                 }
                 if(extras && model.screen.value is Screen.Timeline) {
-                    if(model.inDirectGuide)listsBox.stack(button("Server playlists"){panel.dismiss();model.connectedGuide()},4)
+                    if(model.inDirectGuide)listsBox.stack(button(if(model.standalone)"Local playlists" else "Server playlists"){panel.dismiss();model.connectedGuide()},4)
+                    for(addon in model.addonDirectory().all().filter { it.liveEnabled }) {
+                        listsBox.stack(button(addon.name){panel.dismiss();model.browseAddonLive(addon)},4)
+                    }
                     for(service in model.directOptions()){
                         listsBox.stack(button(service.getString("label")+" · Direct"){panel.dismiss();model.browseDirect(service,guide=true)},4)
                     }

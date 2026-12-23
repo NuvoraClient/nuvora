@@ -20,7 +20,7 @@ internal class AddonStore(context: Context, private val key: () -> SecretKey = {
             val row = rows.getJSONObject(it)
             // Ignore manifests previously installed by a server rule.
             if (row.optBoolean("managed")) return@mapNotNull null
-            Installation(Addon(row.getString("address"), row.getJSONObject("manifest")),
+            Installation(Addon(row.getString("address"), row.getJSONObject("manifest"),row.strings("hidden"),playlist=row.optString("playlist").ifBlank { null }),
                 row.getBoolean("enabled"), row.getLong("success"), row.getBoolean("failed"))
         }
     }
@@ -30,7 +30,7 @@ internal class AddonStore(context: Context, private val key: () -> SecretKey = {
         require(records.size <= 12)
         val rows = JSONArray()
         for (row in records) rows.put(JSONObject().put("address", row.addon.address)
-            .put("manifest", row.addon.raw).put("enabled", row.enabled)
+            .put("manifest", row.addon.raw).put("playlist",row.addon.playlist).put("hidden",JSONArray(row.addon.hidden)).put("enabled", row.enabled)
             .put("success", row.success).put("failed", row.failed))
         val data = Envelope.encrypt(key(), rows.toString().toByteArray(), scope.toByteArray())
         val editor = preferences.edit()

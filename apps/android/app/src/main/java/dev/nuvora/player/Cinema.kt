@@ -53,11 +53,11 @@ internal class VersionFilter(film:Film, matches:Set<String>,val playlist:Int?=nu
     val ids=matches.filterNot { it.startsWith("name:") }.flatMap { if(it.startsWith("tt")) listOf(it,"imdb:$it") else listOf(it) }
 }
 
-internal data class WatchTab(val origin:Origin, val addon:String="", val name:String=origin.display)
+internal data class WatchTab(val origin:Origin, val addon:String="", val name:String=origin.display,val binge:String?=null)
 internal class WatchStep(var label:String, val tab:WatchTab?=null)
 internal class WatchOption(
     val label: String, val source: Origin, val tab: WatchTab = WatchTab(source),
-    val details: String = "", val bytes: Long = 0, val tracks: SourceTracks? = null, val play: () -> Unit
+    val details: String = "", val bytes: Long = 0, val tracks: SourceTracks? = null, val playable:Boolean=true,val binge:String?=null, val play: () -> Unit
 )
 
 internal fun sourceDetails(
@@ -106,6 +106,8 @@ internal class Cinema(
     private val online:Boolean, val addons:AddonStore, private val clouds:DebridStore,
     private val transport:DebridTransport
 ) {
+    val videoIds=java.util.concurrent.ConcurrentHashMap<String,AddonVideoRef>()
+    val directory=AddonDirectory(addons,index.scope,api as? Connect)
     val net=CinemaNetwork(index,online,api as? Connect)
     private val scope=index.scope
     private val lock=Mutex()
@@ -195,7 +197,14 @@ internal class Cinema(
         val xtream=libraryRows.filter { film.series && (it.xtream || it.connectionKind=="xtream") }
         fun Playlist.tab()=WatchTab(Origin.PLAYLIST,connection?.let { "connection-$it" } ?: "playlist-$id",name)
         val assigned=if(api is Connect) runCatching { api.services().filter { it.optBoolean("enabled") } } else null
-        val video=episode?.id ?: film.id
+        val key=episode?.id ?: film.id
+        if(online && film.id.startsWith("addon:") && key !in videoIds.keys) {
+            runCatching { details(film) }
+            currentCoroutineContext().ensureActive()
+        }
+        val ref=videoIds[key]
+        val video=ref?.id ?: episode?.id?.removePrefix(film.id)?.let { film.resourceId+it } ?: film.resourceId
+        val exclusive=ref?.inline
         val options=linkedMapOf<String,WatchOption>()
         val serial=Mutex()
         var partial=assigned?.isFailure==true || playlists.isFailure
@@ -261,6 +270,26 @@ internal class Cinema(
                     serial.withLock { partial=true }
                 }
                 status(step,result)
+            }
+        }
+
+        suspend fun offerLinks(addon:Addon,tab:WatchTab,rows:List<AddonLink>) {
+            for(link in rows) {
+                link.videoId=video
+                val group=link.hints.optString("bingeGroup").ifBlank { null }
+                val play=CatalogPlay(film,episode,tab.copy(binge=group))
+                val label=listOfNotNull(link.unsupported?.let { "Unavailable · $it" },link.name,link.detail)
+                    .distinct().joinToString("\n")
+                offer(positionDigest(tab.addon,link.url),WatchOption(label,Origin.ADDON,tab,
+                    bytes=link.hints.optLong("videoSize"),playable=link.unsupported==null,binge=group) {
+                    if(link.selection!=null)model.watchManaged(link.selection,play,scope,link=link)
+                    else {
+                        val view=AddonBrowser(member,scope,listOf(Installation(addon)),source=addon,
+                            service=addon.service,item=AddonItem(film.resourceId,film.type,film.title,null,null,emptyList()),
+                            video=AddonVideo(video,episode?.title ?: film.title),streams=rows)
+                        model.watchAddon(link,view,play)
+                    }
+                })
             }
         }
 
@@ -414,51 +443,35 @@ internal class Cinema(
                     true
                 }
             }
-            for(service in assigned.filter { it.optBoolean("enabled") && it.optString("kind")=="addon" }){
+            if(exclusive==null)for(service in assigned.filter { it.optBoolean("enabled") && it.optString("kind")=="addon" }){
                 val id=service.getInt("id")
                 val tab=WatchTab(Origin.ADDON,"server-$id",service.getString("label"))
-                checkSource("Addon · "+tab.name,tab){ step ->
-                    if(service.optString("mode")=="direct"){
-                        val route=api.directService(id)
-                        val manifest=route.getString("url")
-                        val addon=AddonTransport().manifest(manifest)
-                        val rows=AddonTransport().links(addon,film.type,video,"stream")
-                        val view=browser.copy(rows=listOf(Installation(addon)),source=addon,
-                            service=id to route.getInt("revision"),item=AddonItem(film.id,film.type,film.title,null,null,emptyList()),
-                            video=AddonVideo(video,episode?.title ?: film.title),streams=rows)
-                        for(link in rows)offer(positionDigest(tab.addon,link.url),
-                            WatchOption(listOfNotNull(link.name,link.detail).joinToString("\n"),Origin.ADDON,tab){
-                                model.watchAddon(link,view,CatalogPlay(film,episode,tab))
+                if(film.type in (service.strings("addonDisabled")+service.strings("addonHidden")))continue
+                checkSource("Addon · "+tab.name,tab){
+                    if(!service.has("addonDisabled") && service.optString("mode")!="direct" && film.id.imdb) {
+                        val response=api.managedStreams(id,film.type,video)
+                        for(row in response.getJSONArray("items").objectsList()){
+                            val selection=row.getString("selection")
+                            offer(selection,WatchOption(row.getString("label"),Origin.ADDON,tab){
+                                model.watchManaged(selection,CatalogPlay(film,episode,tab),scope)
                             })
-                        return@checkSource true
+                        }
+                        return@checkSource !response.has("unavailable")
                     }
-                    val response=api.managedStreams(id,film.type,video)
-                    if(response.optString("unavailable")=="ip_blocked"){
-                        step.label="Addon · "+tab.name+" · Provider blocked this IP address"
-                        return@checkSource false
-                    }
-                    for(row in response.getJSONArray("items").objectsList()){
-                        val selection=row.getString("selection")
-                        offer(selection,WatchOption(row.getString("label"),Origin.ADDON,tab){
-                            model.watchManaged(selection,CatalogPlay(film,episode,tab),scope)
-                        })
-                    }
+                    val addon=api.assignedAddon(service)
+                    if(addon.supports("stream",film.type,video))
+                        offerLinks(addon,tab,AddonTransport().links(addon,film.type,video,"stream"))
                     true
                 }
             }
         }
-        for(addon in browser.active.filter { it.supports("stream",film.type,video) }) {
-            val tab=WatchTab(Origin.ADDON,positionDigest(addon.origin,addon.id),addon.name)
-            checkSource("Addon · ${addon.name}",tab) {
-                val rows=AddonTransport().links(addon,film.type,video,"stream")
-                for(link in rows) {
-                    val view=browser.copy(source=link.source,item=AddonItem(film.id,film.type,film.title,null,null,emptyList()),
-                        video=AddonVideo(video,episode?.title ?: film.title),streams=rows)
-                    val label=listOfNotNull(link.name,link.detail).joinToString("\n")
-                    offer(positionDigest(tab.addon,link.url),WatchOption(label,Origin.ADDON,tab) {
-                        model.watchAddon(link,view,CatalogPlay(film,episode,tab))
-                    })
-                }
+        if(exclusive!=null) {
+            val addon=ref.owner
+            offerLinks(addon,tabs.firstOrNull { it.addon==addon.identity } ?: WatchTab(Origin.ADDON,addon.identity,addon.name),exclusive)
+        } else for(addon in browser.active.filter { it.supports("stream",film.type,video) }) {
+            val tab=WatchTab(Origin.ADDON,addon.identity,addon.name)
+            checkSource("Addon · "+addon.name,tab) {
+                offerLinks(addon,tab,AddonTransport().links(addon,film.type,video,"stream"))
                 true
             }
         }

@@ -19,29 +19,18 @@ internal suspend fun Cinema.sourcesFor(type:String,model:LibraryModel):List<Shel
     when(type) {
         "collection" -> index.discover.collections().map { ShelfSource(syncHash(it.id),it.name,collection=it.id) }
         "addon" -> {
-            if(api is Connect)return@withContext api.services().filter {
-                it.optBoolean("enabled") && it.optString("mode")=="direct" && it.optString("kind")=="addon"
-            }.flatMap { row ->
-                try {
-                    val id=row.getInt("id")
-                    val request=api.directService(id)
-                    val addon=AddonTransport().manifest(request.getString("url"))
-                    val parent=syncHash(row.getString("connectionRef"))
-                    val view=AddonBrowser(member,scope,listOf(Installation(addon)),source=addon,service=id to request.getInt("revision"))
-                    addon.catalogs.map { catalog ->
-                        ShelfSource(syncHash(listOf(parent,catalog.type,catalog.id).joinToString("|")),
-                            row.getString("label")+" · "+catalog.name,catalog.extra.filter { it.name!="skip" },
-                            addon=view.copy(catalog=catalog),parentRef=parent)
-                    }
-                } catch(e:CancellationException){throw e}
-                catch(_:Exception){emptyList()}
+            val services=(api as? Connect)?.services().orEmpty().associateBy { it.getInt("id") }
+            directory.all().flatMap { addon ->
+                val row=addon.service?.first?.let { services[it] }
+                val parent=row?.let { syncHash(it.getString("connectionRef")) }
+                val installed=if(addon.service==null)addons.read(scope).map { if(it.addon.identity==addon.identity)it.copy(addon=addon)else it } else listOf(Installation(addon))
+                val view=AddonBrowser(member,scope,installed,source=addon,service=addon.service)
+                addon.catalogs.map { catalog ->
+                    val id=syncHash(listOf(parent ?: (addon.origin+"|"+addon.id),catalog.type,catalog.id).joinToString("|"))
+                    ShelfSource(id,(row?.optString("label")?:addon.name)+" · "+catalog.name+" · "+catalog.type,
+                        catalog.extra.filter { it.name!="skip" },addon=view.copy(catalog=catalog),parentRef=parent)
+                }
             }
-            val view=AddonBrowser(member,scope,addons.read(scope))
-            view.active.flatMap { addon -> addon.catalogs.map { catalog ->
-                ShelfSource(syncHash(listOf(addon.origin,addon.id,catalog.type,catalog.id).joinToString("|")),
-                    "${addon.name} · ${catalog.name} · ${catalog.type}",catalog.extra.filter { it.name!="skip" },
-                    addon=view.copy(source=addon,catalog=catalog))
-            } }
         }
         "server" -> {
             if(api is Connect) {
@@ -90,7 +79,7 @@ internal suspend fun Cinema.nextUp(): List<CatalogPlay> = withContext(feedWorker
     val today=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date())
     index.completedSeries().map { point ->
         async {
-            val film=runCatching { net.details(point.film) }.getOrNull() ?: return@async null
+            val film=runCatching { details(point.film) }.getOrNull() ?: return@async null
             val completed=index.episodeProgress(film).filterValues { it==1f }.keys
             val next=point.copy(film=film).next(today,completed) ?: return@async null
             val play=CatalogPlay(film,next)
@@ -118,7 +107,7 @@ internal class ShelfFeed(private val definition:JSONObject,private val cinema:Ci
     private suspend fun saved(card:Card):ShelfTile {
         if(card.match.matches(Regex("tt[0-9]{7,10}")) && card.kind in listOf(VideoKind.MOVIE,VideoKind.SHOW)) {
             val film=Film(card.match,card.title,card.kind==VideoKind.SHOW,card.year)
-            return tile(runCatching { cinema.net.details(film) }.getOrDefault(film))
+            return tile(runCatching { cinema.details(film) }.getOrDefault(film))
         }
         return ShelfTile(card.id,card.title,detail=card.year?.toString().orEmpty()) { model.openCard(card) }
     }
@@ -180,8 +169,7 @@ internal class ShelfFeed(private val definition:JSONObject,private val cinema:Ci
                 advance((offset+page.count).takeIf { catalog.pages })
                 val browser=view.copy(filters=filters,page=page,offsets=listOf(offset))
                 page.rows.map { entry ->
-                    if(entry.id.matches(Regex("tt[0-9]{7,10}")) && entry.type in listOf("movie","series"))
-                        tile(Film(entry.id,entry.name,entry.type=="series",entry.year?.let(Discovery::year),description=entry.description.orEmpty()))
+                    if(entry.type in listOf("movie","series"))tile(entry.film(requireNotNull(view.source)))
                     else ShelfTile("${entry.type}:${entry.id}",entry.name,detail=source.name) { model.openAddonShelf(browser,entry) }
                 }
             }

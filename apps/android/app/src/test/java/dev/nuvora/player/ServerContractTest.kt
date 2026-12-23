@@ -416,6 +416,18 @@ class ServerContractTest {
                     assertEquals("eng", transport.links(sdk, meta.type, meta.id, "subtitles").single().name)
                     println("Official SDK resources passed")
                 }
+                val tv=transport.manifest(address("television")).configured(emptySet(),"$origin/addon/television/channels.m3u")
+                LocalLibrary(app,"direct-tv-fixture"){key}.use { db->
+                    val live=AddonLive.open(db,db,db.me(),"test",tv)
+                    val start=1797984000L
+                    live.schedule(start)
+                    val channels=live.timeline(GuideRequest(start)).items
+                    assertEquals(setOf("News","Sports"),channels.map { it.title }.toSet())
+                    val channel=channels.single { it.title=="News" }
+                    assertEquals("Morning news",channel.guide.single().title)
+                    assertEquals("$origin/live.m3u8",live.stream(channel.id){_,_->error("Unexpected")}.url)
+                    assertEquals("$origin/sport.m3u8",live.stream(channels.single { it.title=="Sports" }.id){_,_->error("Unexpected")}.url)
+                }
                 val addon = transport.manifest(address("cinema"))
                 val catalog = addon.catalogs.last()
                 assertTrue(runCatching { transport.catalog(addon, catalog, emptyMap(), 0) }.isFailure)

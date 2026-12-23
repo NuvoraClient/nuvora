@@ -95,7 +95,9 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
         preview != null -> {
             about(preview)
             note(label(R.string.addon_intro))
+            if(preview.options().containsKey("search")) note("Enabled search catalogs receive your search terms.")
             action(label(if (view.replacing == null) R.string.addon_install else R.string.addon_replace), true, actions::install)
+            action("Choose what to import") { context.addonOptions(preview) { filters,playlist -> actions.configure(preview,filters,playlist) } }
         }
         view.form -> {
             note(label(R.string.addon_trust))
@@ -106,6 +108,15 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
                 val address = url.text.toString()
                 context.confirmHttp(address) {
                     url.submitForm(model) { actions.review(address) }
+                }
+            }
+            action("Open publisher configuration") {
+                val address=runCatching { addonAddress(url.text.toString().trim()) }.getOrNull()
+                if(address==null)url.error="Enter a manifest URL"
+                else context.confirmHttp(address) {
+                    val uri=android.net.Uri.parse(address.removeSuffix("manifest.json")+"configure")
+                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,uri)) }
+                        .onFailure { url.error="Configure this addon in a browser and paste the resulting manifest URL" }
                 }
             }
             focus = url
@@ -124,8 +135,9 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
             if (view.streams.isEmpty()) note(label(R.string.addon_no_streams))
             choices(view.streams.size, R.drawable.ic_movie, { index ->
                 val link = view.streams[index]
-                "${link.name} · ${link.source.name}\n${link.origin}"
-            }) { stream(view.streams[it]) }
+                listOfNotNull(link.unsupported?.let { "Unavailable · $it" },link.name+" · "+link.source.name,
+                    link.detail,link.origin.takeIf { link.source.proxy==null }).joinToString("\n")
+            }) { if(view.streams[it].unsupported==null)stream(view.streams[it]) }
             action(label(R.string.refresh)) { actions.resolve(video) }
             if (item?.type in listOf("movie","series")) action(label(R.string.unified_add)) { model.addVersion() }
         }
@@ -176,7 +188,19 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
                     val options = if (field.required) field.options else listOf("") + field.options
                     val picker = button(values[field.name] ?: hint) {}
                     picker.setOnClickListener {
-                        AlertDialog.Builder(context).setTitle(hint)
+                        if(field.limit>1) {
+                            val picks=values[field.name].orEmpty().split(",").filter { it in field.options }.toMutableSet()
+                            AlertDialog.Builder(context).setTitle(hint)
+                                .setMultiChoiceItems(field.options.toTypedArray(),field.options.map { it in picks }.toBooleanArray()) { dialog,i,on->
+                                    val option=field.options[i]
+                                    if(!on)picks.remove(option)
+                                    else if(picks.size<field.limit)picks.add(option)
+                                    else (dialog as AlertDialog).listView.setItemChecked(i,false)
+                                }.setPositiveButton("Apply"){_,_->
+                                    values[field.name]=picks.joinToString(",")
+                                    picker.text=values[field.name]?.ifBlank { hint }
+                                }.setNegativeButton(android.R.string.cancel,null).present()
+                        } else AlertDialog.Builder(context).setTitle(hint)
                             .setItems(options.map { it.ifBlank { "—" } }.toTypedArray()) { _, i ->
                                 values[field.name] = options[i]
                                 picker.text = options[i].ifBlank { hint }
@@ -198,6 +222,7 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
             val row = view.rows.first { it.addon == source }
             val index = view.rows.indexOf(row)
             about(source)
+            action("Choose what to import") { context.addonOptions(source) { filters,playlist -> actions.configure(source,filters,playlist) } }
             note(context.getString(R.string.addon_order, index + 1) + " · " +
                 context.getString(R.string.addon_last, DateFormat.getDateTimeInstance().format(Date(row.success))))
             if (row.failed) note(label(R.string.addon_network))

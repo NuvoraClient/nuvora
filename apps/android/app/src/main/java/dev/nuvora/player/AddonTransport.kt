@@ -14,6 +14,7 @@ internal class AddonFailure(val messageId: Int) : IOException()
 internal fun addonOrigin(address: String) = providerOrigin(address)
 
 internal fun addonAddress(address: String): String {
+    if(address.startsWith("stremio://",true))return addonAddress("https://"+address.substringAfter("://"))
     val uri = URI(address)
     require(address.length <= 4096 && uri.rawQuery == null && uri.rawPath.endsWith("/manifest.json"))
     require(uri.normalize() == uri && !Regex("(?i)%2e|%5c|%0[ad]").containsMatchIn(uri.rawPath))
@@ -75,6 +76,10 @@ internal class AddonTransport(private val timeout: Int = 5000) {
     suspend fun json(address: String, limit: Int = 1024 * 1024) =
         addonJson(bytes(address, limit).decodeToString(throwOnInvalidSequence = true))
 
+    suspend fun resource(source:Addon,key:String,type:String,id:String,args:Map<String,String> = emptyMap()):JSONObject {
+        if(source.proxy!=null) return source.proxy.addonResource(requireNotNull(source.service),key,type,id,args)
+        return json(source.url(key,type,id,args))
+    }
     suspend fun manifest(url: String): Addon {
         val address = addonAddress(url)
         return Addon(address, json(address, 128 * 1024))

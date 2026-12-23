@@ -1,0 +1,106 @@
+package dev.nuvora.player
+
+import android.app.AlertDialog
+import android.content.Context
+import android.text.InputType
+import android.widget.EditText
+import android.widget.LinearLayout
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+
+internal fun JSONObject.strings(key:String):Set<String> {
+    val list=optJSONArray(key) ?: return emptySet()
+    return (0 until list.length()).mapNotNull { list.opt(it) as? String }.toSet()
+}
+
+internal fun addonHeaders(hints:JSONObject):Map<String,String> {
+    val request=hints.optJSONObject("request") ?: JSONObject()
+    val allowed=listOf("User-Agent","Referer","Origin","Accept-Language")
+    val response=hints.optJSONObject("response") ?: JSONObject()
+    for(key in response.keys()) {
+        require(key.equals("Access-Control-Allow-Origin",true) || key.equals("Content-Type",true) &&
+            response.getString(key).matches(Regex("(?i)(video/[a-z0-9.+-]+|application/(vnd.apple.mpegurl|x-mpegurl|dash\\+xml))")))
+    }
+    return request.keys().asSequence().associate { key ->
+        val value=request.get(key) as String
+        require(value.length in 1..2048 && value.all { it in ' '..'~' })
+        allowed.single { it.equals(key,true) } to value
+    }
+}
+
+internal suspend fun Connect.assignedAddon(row:JSONObject):Addon {
+    val id=row.getInt("id")
+    val ref=id to row.getInt("revision")
+    val direct=row.optString("mode")=="direct"
+    val config=if(direct) directService(id) else addonResource(ref,"manifest")
+    val address=if(direct) addonAddress(config.getString("url")) else "https://assigned-$id.invalid/manifest.json"
+    val raw=if(direct) AddonTransport().manifest(address).raw else config
+    return Addon(address,raw,row.strings("addonDisabled")+row.strings("addonHidden"),ref,
+        if(direct)null else this,if(direct)config.optString("playlist").ifBlank { null } else null)
+}
+
+internal class AddonDirectory(private val store:AddonStore,private val scope:String,private val api:Connect?) {
+    private val lock=Mutex()
+    private var cached:List<Addon>?=null
+    private var expires=0L
+    private val workers=Dispatchers.IO.limitedParallelism(4)
+    suspend fun all():List<Addon> = withContext(workers) {
+        lock.withLock {
+            cached?.takeIf { android.os.SystemClock.elapsedRealtime()<expires }?.let { return@withLock it }
+            val personal=store.read(scope).filter { it.enabled }.map { it.addon }
+            val rows=runCatching { api?.services().orEmpty() }.getOrElse { ensureActive();emptyList() }
+            val assigned=rows.filter { it.optBoolean("enabled") && it.optString("kind")=="addon" }
+                .map { row-> async { runCatching { requireNotNull(api).assignedAddon(row) }.getOrElse { ensureActive();null } } }
+                .awaitAll().filterNotNull()
+            (personal+assigned).also { cached=it; expires=android.os.SystemClock.elapsedRealtime()+60000 }
+        }
+    }
+}
+
+internal fun Addon.options():Map<String,String> = buildMap {
+    if(resources.any { it.name=="stream" && "movie" in it.types })put("movie","Movie streams")
+    if(resources.any { it.name=="stream" && "series" in it.types })put("series","Series streams")
+    if(resources.any { it.name=="meta" })put("meta","Metadata")
+    if(resources.any { it.name=="subtitles" })put("subtitles","Subtitles")
+    if("tv" in types || hasPlaylist)put("live","Live TV")
+    if(raw.optJSONObject("behaviorHints")?.optBoolean("epgProvider")==true)put("guide","Programme guide")
+    if(declared.any { c-> c.extra.any { it.name=="search" } })put("search","Include in Search")
+    if(declared.any { it.type in setOf("movie","series") })put("home","Show default Home rows")
+    if(hasPlaylist)put("playlist","M3U channels")
+    for(c in declared)put(c.key,c.name+" · "+c.type)
+}
+
+internal fun Context.addonOptions(addon:Addon,locked:Set<String> = emptySet(),save:(Set<String>,String?)->Unit) {
+    val options=addon.options().filterKeys { it !in locked }
+    val disabled=addon.hidden.toMutableSet()
+    val editor=if(addon.service==null)EditText(this).apply {
+        inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        hint="Optional M3U playlist URL"
+        setText(addon.playlist)
+    } else null
+    val dialog=AlertDialog.Builder(this).apply {
+        if(editor==null)setTitle("Import from "+addon.name)
+        else setCustomTitle(LinearLayout(this@addonOptions).apply {
+            orientation=LinearLayout.VERTICAL
+            val pad=(20*resources.displayMetrics.density).toInt()
+            setPadding(pad,pad,pad,0)
+            addView(android.widget.TextView(context).apply { text="Import from "+addon.name; textSize=20f })
+            addView(editor)
+        })
+    }
+        .setMultiChoiceItems(options.values.toTypedArray(),options.keys.map { it !in disabled }.toBooleanArray()){_,i,on->
+            val key=options.keys.elementAt(i)
+            if(on)disabled.remove(key)else disabled.add(key)
+        }.setNegativeButton(android.R.string.cancel,null).setPositiveButton("Save",null).create()
+    dialog.setOnShowListener {
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val link=editor?.text?.toString()?.trim()?.ifBlank { null }
+            if(link!=null && runCatching { addonOrigin(link) }.isFailure){ editor.error="Enter an HTTP or HTTPS URL";return@setOnClickListener }
+            dialog.dismiss()
+            save(disabled-locked,link)
+        }
+    }
+    dialog.show()
+}
