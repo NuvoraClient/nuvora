@@ -86,6 +86,10 @@ On connected Android, open **Devices → Sign out other devices** with two or mo
 
 ### Android TV hardware test
 
+Check six posters per row in Movies, Series and Search. Move down several rows, then reverse direction. Repeat with motion disabled. Enter a season or source tab from above and below and confirm that the previous selection survives. Move left and right to change tabs. Focus an eye or circled check and confirm that its label appears without moving the card.
+
+With a disposable profile, finish or mark an episode watched and verify the next released episode appears under Next up. Start it, leave partway through and check that it moves to Continue watching. Revisit a playlist and media server tab in a picker with more than 24 results. Confirm that previously loaded track details remain on the correct title.
+
 Use `npm run test:tv` to list suites without contacting a device. For each milestone, choose the smallest relevant suite. Add a focused case when needed. Reserve `all` for explicit regression runs.
 
 Connect an idle, authorized TV with `adb connect HOST:PORT` and check for `device` in `adb devices`. Use the Android prerequisites above with platform-tools on PATH and FFmpeg with libx264. Keep the TV awake and the test in the foreground. From the repository root, set `ANDROID_SERIAL` to the ADB address or USB serial.

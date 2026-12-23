@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Android TV eases scrolling, restores tab selection on vertical navigation and displays six posters per row in Movies, Series and Search. Icon actions show labels on focus or hover.
+- Continue watching restores catalog artwork for synced progress. Next up finds the next unwatched episode after a completed episode or season.
+- Source cards retain track details across tab changes and support additional Xtream response formats. Playlist labels show the group and media server cards omit routing modes.
+
 - Android offers configurable recap, intro, credits and preview skips, an early Play next prompt and watched controls for movies, episodes and seasons.
 - Matched sources share progress and a single Continue watching card per movie or series. The picker preserves provider order and displays longer stream details.
 - Android keeps buffered playback during connected pauses with the updated server. Idle players release capacity. Server migrations 44 and 45 add series identifiers and the paused state.

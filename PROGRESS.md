@@ -1102,6 +1102,14 @@ Node 24 passed `npm run check` with 119 tests passing and the optional SMB fixtu
 
 The debug APK and lint passed with five toolchain and dependency warnings. The JVM suite passed 357 tests and skipped 17 environment-dependent cases. Coverage includes a schema 6 upgrade with an existing encrypted episode checkpoint, manual season changes, per-profile skip preferences, range continuity and a 61-result picker. Physical phone and tablet checks, long live-window expiry and provider-specific buffering remain open.
 
+## 2026-12-23 · Android TV catalog follow-up
+
+Updated [Continue watching](docs/images/android-continue.png), [episode controls](docs/images/android-episode.png) and the [source picker](docs/images/android-sources.png). TV and wide landscape tablets show six posters per row. Vertical navigation restores the selected season or source. Next up reads completed catalog checkpoints separately from partial progress. The picker shares each track lookup while open and recognizes more provider response formats.
+
+Node 24 passed `npm run check` with 121 tests passing and one optional SMB test skipped. The Android debug build, lint (five dependency and toolchain warnings), 360 JVM tests and seven HTTPS contracts passed. Seventeen environment-specific JVM tests skipped. A synthetic connected series run on SHIELD passed season navigation, progress, completion and autoplay. Robolectric verified the six-column grids, focus restoration, repeated source changes, restored hero art and the transition from a watched episode to Next up.
+
+Updated the local Compose server without replacing PostgreSQL and upgraded the debug package in place on SHIELD. The original beta remains installed separately. Both services reported healthy, the SHIELD received HTTP 200 from the health endpoint and the updated app opened the profile chooser. No profile was selected for private provider checks. Physical phone and tablet navigation, remote scrolling feel and per-provider availability of track metadata remain unverified.
+
 ## Resume here
 
 Review beta feedback and continue [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). Keep the published tag and version intact. For a future release, [choose a new version and increment the Android version code](docs/release.md#during-development). Operator-managed remote access remains unverified.
