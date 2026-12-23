@@ -32,6 +32,7 @@ const url = z.string().max(8192).url();
 export const endpoint = z.strictObject({
   url,
   guide: url.optional(),
+  playlist: url.optional(),
   pin: z.string().min(1).max(128).optional(),
   device: z
     .string()
@@ -42,7 +43,17 @@ export const endpoint = z.strictObject({
   password: z.string().max(2048).optional(),
   key: z.string().max(4096).optional(),
 });
+export const addonFilters = z
+  .array(
+    z
+      .string()
+      .min(1)
+      .max(550)
+      .regex(/^[^\p{Cc}]+$/u),
+  )
+  .max(520);
 export const connection = z.strictObject({
+  addonDisabled: addonFilters.optional(),
   label: z
     .string()
     .trim()
@@ -112,6 +123,7 @@ export function endpointProblem(
   mode: Connection["mode"],
 ) {
   const { url, username, password, key, mac, guide } = data;
+  if (data.playlist && kind !== "addon") return "Playlist links require an addon.";
   const address = URL.parse(url);
   if (kind === "smb") {
     if (
@@ -157,8 +169,9 @@ export function endpointProblem(
     address.hash
   )
     return "Enter an HTTP or HTTPS address without embedded login details or a fragment.";
-  if (guide) {
-    const feed = URL.parse(guide);
+  for (const value of [guide, data.playlist]) {
+    if (!value) continue;
+    const feed = URL.parse(value);
     if (
       !feed ||
       !/^https?:$/.test(feed.protocol) ||
@@ -167,7 +180,7 @@ export function endpointProblem(
       feed.hash ||
       feed.port === "0"
     )
-      return "Enter an HTTP or HTTPS guide URL without embedded login details or a fragment.";
+      return "Enter an HTTP or HTTPS feed URL without embedded login details or a fragment.";
   }
   if (guide && !isPlaylist(kind)) return "Only live TV providers support an XMLTV guide.";
   if (mac !== undefined && kind !== "stalker") return "Only Stalker Portal uses a MAC address.";

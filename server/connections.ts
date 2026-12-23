@@ -34,6 +34,7 @@ import {
   xtreamCatalog,
   xtreamEpisodes,
 } from "../packages/providers/xtream.ts";
+import { inspectAddon } from "./addon-resources.ts";
 import { Failure } from "./failure.ts";
 import { publishGuide } from "./guide.ts";
 import { ingest, retainActivity } from "./library.ts";
@@ -49,7 +50,7 @@ const idOf = (params: unknown) => {
 };
 type Vault = ReturnType<typeof vault>;
 type Stored = Omit<Connection, "endpoint"> & { secret: string };
-const fields = `c.id,c.label,c.kind,c.mode,c.all_profiles AS "allProfiles",c.capacity,c.revision,c.owner,c.lan,c.expose,c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.refreshed,c.guided,c.last_error AS "lastError"`;
+const fields = `c.id,c.addon_disabled AS "addonDisabled",c.label,c.kind,c.mode,c.all_profiles AS "allProfiles",c.capacity,c.revision,c.owner,c.lan,c.expose,c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.refreshed,c.guided,c.last_error AS "lastError"`;
 const list = `SELECT ${fields},ARRAY(SELECT profile FROM profile_connections WHERE connection=c.id ORDER BY profile) AS profiles`;
 const unavailable = () => new Failure(404, "Connection unavailable");
 
@@ -325,6 +326,22 @@ export function registerConnections(
   box: Vault,
   request: ProviderJson,
 ) {
+  app.post("/api/admin/connections/inspect-addon", async (req) => {
+    await auth(req, true);
+    const r = z
+      .object({ id: z.int().optional(), endpoint: endpoint.optional(), lan: z.boolean() })
+      .safeParse(req.body);
+    if (!r.success) throw unavailable();
+    const existing = r.data.id ? await load(db.query, r.data.id, box.open) : undefined;
+    const address = r.data.endpoint ?? (existing?.kind === "addon" ? existing.endpoint : undefined);
+    if (!address || !new URL(address.url).pathname.endsWith("/manifest.json")) throw unavailable();
+    try {
+      return await inspectAddon({ kind: "addon", endpoint: address, lan: r.data.lan }, request);
+    } catch (e) {
+      if (e instanceof Failure) throw e;
+      throw new Failure(502, "Check your addon manifest and configuration");
+    }
+  });
   const pending = new Map<string, Promise<{ episodes: number }>>();
   app.post("/api/playlists/:id/shows/:ref/episodes", async (req) => {
     const user = await scoped(req),
@@ -389,7 +406,7 @@ export function registerConnections(
     const user = await scoped(req);
     return {
       items: await db.query(
-        'SELECT c.id,c.identity AS "connectionRef",c.label,c.kind,c.mode,c.all_profiles AS "allProfiles",c.revision,c.owner IS NOT NULL AS personal,c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.refreshed,c.guided,c.capacity,x.enabled,c.last_error AS error FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id',
+        'SELECT c.id,c.identity AS "connectionRef",c.addon_disabled AS "addonDisabled",x.addon_hidden AS "addonHidden",c.label,c.kind,c.mode,c.all_profiles AS "allProfiles",c.revision,c.owner IS NOT NULL AS personal,c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.refreshed,c.guided,c.capacity,x.enabled,c.last_error AS error FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id',
         [user.id],
       ),
     };
@@ -401,7 +418,7 @@ export function registerConnections(
       app.route({
         method: edit ? "PUT" : "POST",
         url: base + (edit ? "/:id" : ""),
-        bodyLimit: 32768,
+        bodyLimit: 524288,
         handler: async (req) => {
           const user = admin ? await auth(req, true) : await scoped(req);
           const parsed = connection
@@ -483,6 +500,7 @@ export function registerConnections(
               if (v.kind === "smb") {
                 if (!admin || !v.lan) throw Error("Server LAN approval required");
               } else providerAddress(data.url, { ...v, endpoint: data });
+              if (data.playlist) providerAddress(data.playlist, { ...v, endpoint: data });
               if (data.guide) providerAddress(data.guide, { ...v, endpoint: data });
             } catch {
               throw new Failure(
@@ -529,6 +547,11 @@ export function registerConnections(
               id ? [...args, id] : args,
             );
             if (!saved) throw unavailable();
+            if (v.kind === "addon" && v.addonDisabled)
+              await q("UPDATE connections SET addon_disabled=$2::jsonb WHERE id=$1", [
+                saved.id,
+                JSON.stringify(v.addonDisabled),
+              ]);
             await q("DELETE FROM playbacks WHERE connection=$1", [saved.id]);
             await detach(
               q,

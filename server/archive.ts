@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, pbkdf2, randomBytes } from "node:cryp
 import { promisify } from "node:util";
 import { z } from "zod";
 import {
+  addonFilters,
   connection,
   directLayout,
   endpoint,
@@ -75,6 +76,7 @@ const storedConnection = connection.omit({ profiles: true, revision: true }).ext
   enabled: z.boolean(),
   personal: z.boolean(),
   layout: directLayout.optional(),
+  addonHidden: addonFilters.optional(),
   endpoint,
 });
 const account = z.strictObject({
@@ -303,7 +305,7 @@ export async function collect(q: Query, config: Selection, secret: string): Prom
       (config.sections.includes("providers") || config.sections.includes("library"))
     ) {
       const rows = await q<z.infer<typeof storedConnection> & { secret: string }>(
-        `SELECT c.id,c.identity,c.label,c.kind,c.mode,c.capacity,(c.all_profiles AND $2) AS "allProfiles",c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.lan,c.expose,c.owner IS NOT NULL AS personal,c.secret,x.enabled,x.direct_layout AS layout
+        `SELECT c.addon_disabled AS "addonDisabled", x.addon_hidden AS "addonHidden", c.id,c.identity,c.label,c.kind,c.mode,c.capacity,(c.all_profiles AND $2) AS "allProfiles",c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.lan,c.expose,c.owner IS NOT NULL AS personal,c.secret,x.enabled,x.direct_layout AS layout
       FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id`,
         [owner, !config.username],
       );
@@ -452,8 +454,8 @@ export async function restore(
     if (use("providers") || use("library")) {
       for (const row of member.connections ?? []) {
         const [service] = await q<{ id: number; owner: number | null }>(
-          `INSERT INTO connections(identity,label,kind,secret,mode,expose,lan,capacity,owner,hours,guide_hours,all_profiles,parts,provider_progress)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+          `INSERT INTO connections(identity,label,kind,secret,mode,expose,lan,capacity,owner,hours,guide_hours,all_profiles,parts,provider_progress,addon_disabled)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb)
           ON CONFLICT(identity) DO UPDATE SET identity=excluded.identity RETURNING id,owner`,
           [
             row.identity,
@@ -470,6 +472,7 @@ export async function restore(
             row.allProfiles,
             row.parts,
             row.providerProgress,
+            JSON.stringify(row.addonDisabled ?? []),
           ],
         );
         if (!service || service.owner !== (row.personal ? owner : null))
@@ -482,8 +485,14 @@ export async function restore(
             [service.id],
           );
         await q(
-          "INSERT INTO profile_connections(profile,connection,enabled,direct_layout) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(profile,connection) DO UPDATE SET enabled=excluded.enabled,direct_layout=excluded.direct_layout",
-          [owner, service.id, row.enabled, JSON.stringify(row.layout ?? {})],
+          "INSERT INTO profile_connections(profile,connection,enabled,direct_layout,addon_hidden) VALUES($1,$2,$3,$4::jsonb,$5::jsonb) ON CONFLICT(profile,connection) DO UPDATE SET enabled=excluded.enabled,direct_layout=excluded.direct_layout,addon_hidden=excluded.addon_hidden",
+          [
+            owner,
+            service.id,
+            row.enabled,
+            JSON.stringify(row.layout ?? {}),
+            JSON.stringify(row.addonHidden ?? []),
+          ],
         );
       }
     }

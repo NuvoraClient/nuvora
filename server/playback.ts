@@ -272,6 +272,9 @@ export function registerPlayback(
       return {
         playbackId: slot.id,
         url: provider.mode === "full" ? relay(slot.id, provider, url) : url,
+        ...(provider.mode !== "full" && provider.addonMedia
+          ? { addonMedia: provider.addonMedia }
+          : {}),
         ...(provider.mode !== "full" && url.startsWith("http://") ? { directHttp: true } : {}),
       };
     });

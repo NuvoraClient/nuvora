@@ -31,7 +31,7 @@ export const providers = {
   plex: "Plex",
   webdav: "WebDAV",
   smb: "SMB share",
-  addon: "Streaming addon",
+  addon: "Stremio addon",
   debrid: "Real-Debrid or custom feed",
   alldebrid: "AllDebrid",
   premiumize: "Premiumize",

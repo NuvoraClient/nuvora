@@ -97,15 +97,31 @@ export function registerRelay(app: FastifyInstance, db: Database, origin: string
         provider.kind === "smb"
           ? await shareRead(provider, url, req.headers.range, controller.signal)
           : await upstream(provider, url, req.headers.range, controller.signal);
-      const type =
-        input.headers["content-type"]?.split(";")[0]?.toLowerCase() ?? "application/octet-stream";
       const base = "httpVersion" in input ? (finalAddress.get(input) ?? url) : url;
+      const hint =
+        provider.addonMedia?.origin === new URL(base).origin
+          ? provider.addonMedia.contentType
+          : undefined;
+      const type =
+        hint?.toLowerCase() ??
+        input.headers["content-type"]?.split(";")[0]?.toLowerCase() ??
+        "application/octet-stream";
       const path = new URL(base).pathname;
       const playlist = /mpegurl/.test(type) || /\.m3u8$/i.test(path);
       const mpd = type === "application/dash+xml" || /\.mpd$/i.test(path);
       if (playlist || mpd) {
         const body = (await bounded(input)).toString();
-        const rewrite = (v: string) => issue(slot, provider, new URL(v, base).href, mpd);
+        // The declared MIME type belongs to the selected manifest, never to its keys or segments.
+        const child = provider.addonMedia?.contentType
+          ? {
+              ...provider,
+              addonMedia: {
+                origin: provider.addonMedia.origin,
+                request: provider.addonMedia.request,
+              },
+            }
+          : provider;
+        const rewrite = (v: string) => issue(slot, child, new URL(v, base).href, mpd);
         return reply
           .type(playlist ? "application/vnd.apple.mpegurl" : "application/dash+xml")
           .send(playlist ? hls(body, rewrite) : dash(body, base, rewrite));

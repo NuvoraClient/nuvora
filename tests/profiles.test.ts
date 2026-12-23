@@ -377,6 +377,77 @@ test("profiles separate authentication, shared libraries, permissions and admini
           leases.push(req.url);
           return res.end("#EXTM3U\n#EXTINF:5,\nsecret.ts\n");
         }
+        if (req.url === "/manifest.json")
+          return res.end(
+            JSON.stringify({
+              id: "test.television",
+              version: "1.0.0",
+              name: "TV",
+              types: ["movie", "tv", "series"],
+              resources: ["catalog", "stream", "meta", "subtitles"],
+              catalogs: [
+                { id: "main", type: "tv", extra: [{ name: "date" }] },
+                { id: "private", type: "movie" },
+              ],
+              behaviorHints: { epgProvider: true },
+            }),
+          );
+        if (req.url === "/channels.m3u")
+          return res.end(
+            "#EXTM3U\n#EXTINF:-1,Station\nhttp://" + req.headers.host + "/private.m3u8\n",
+          );
+        if (req.url === "/catalog/tv/main/date=2026-12-23.json")
+          return res.end(
+            JSON.stringify({
+              metasDetailed: [
+                {
+                  type: "tv",
+                  id: "demo:tv",
+                  name: "Station",
+                  videos: [
+                    {
+                      title: "Evening",
+                      startTime: "2026-12-23T18:00:00Z",
+                      endTime: "2026-12-23T18:45:00Z",
+                    },
+                  ],
+                },
+              ],
+            }),
+          );
+        if (req.url === "/hinted" && req.headers["user-agent"] === "TV")
+          return res.end("#EXTM3U\n#EXTINF:2,\nhinted.ts\n");
+        if (req.url === "/hinted.ts" && req.headers["user-agent"] === "TV")
+          return res.end("segment");
+        if (req.url === "/stream/series/custom%3A1.json")
+          return res.end(
+            JSON.stringify({
+              streams: [
+                {
+                  name: "Direct",
+                  url: "http://" + req.headers.host + "/hinted",
+                  behaviorHints: {
+                    proxyHeaders: {
+                      request: { "User-Agent": "TV" },
+                      response: { "Content-Type": "application/vnd.apple.mpegurl" },
+                    },
+                  },
+                },
+                {
+                  name: "Reject",
+                  url: "https://cdn.invalid/private",
+                  behaviorHints: { proxyHeaders: { request: { Authorization: "private" } } },
+                },
+                { infoHash: "private" },
+              ],
+            }),
+          );
+        if (req.url === "/subtitles/series/custom%3A1/filename=part%201.mp4.json")
+          return res.end(
+            JSON.stringify({
+              subtitles: [{ id: "eng", lang: "eng", url: "https://cdn.invalid/private.vtt" }],
+            }),
+          );
         if (req.url === "/stream/movie/tt1234568.json")
           return res.end(
             JSON.stringify({
@@ -753,8 +824,77 @@ test("profiles separate authentication, shared libraries, permissions and admini
         kind: "addon",
         profiles: [id],
         lan: true,
-        endpoint: { url: root + "/manifest.json" },
+        endpoint: { url: root + "/manifest.json", playlist: root + "/channels.m3u" },
+        addonDisabled: ["catalog:movie:private"],
       });
+      const addonPath = "connections/" + addon.id + "/addon";
+      const fetchAddon = (body: object, status = 200) =>
+        call(alice.cookie, addonPath, { revision: 1, ...body }, status);
+      await call(admin, addonPath, { resource: "manifest" }, 404);
+      const info = await fetchAddon({ resource: "manifest" });
+      assert.deepEqual(
+        info.catalogs.map((row: { id: string }) => row.id),
+        ["main"],
+      );
+      await fetchAddon({ resource: "catalog", type: "movie", id: "private" }, 404);
+      await fetchAddon({ resource: "manifest", revision: 2 }, 404);
+      const guide = { resource: "catalog", type: "tv", id: "main", extra: { date: "2026-12-23" } };
+      assert.equal((await fetchAddon(guide)).metasDetailed[0].videos[0].title, "Evening");
+      const playlist = await fetchAddon({ resource: "playlist" });
+      assert.equal(playlist.metas[0].name, "Station");
+      assert.ok(playlist.metas[0].streams[0].selection);
+      const custom = { type: "series", id: "custom:1" };
+      const streams = await fetchAddon({ ...custom, resource: "stream" });
+      assert.ok(streams.streams[0].selection);
+      const hinted = await call(
+        alice.cookie,
+        "connections/playback",
+        { selection: streams.streams[0].selection },
+        201,
+      );
+      const index = await app.inject({ url: new URL(hinted.url).pathname });
+      assert.equal(index.statusCode, 200);
+      const part = await app.inject({
+        url: new URL(index.body.trim().split("\n").at(-1) ?? "").pathname,
+      });
+      assert.equal(part.headers["content-type"], "application/octet-stream");
+      assert.equal(part.body, "segment");
+      await call(alice.cookie, "playback/" + hinted.playbackId, undefined, 204, "DELETE");
+      assert.ok(streams.streams[1].unsupported);
+      assert.equal(streams.streams[2].unsupported, "Torrent");
+      const captions = await fetchAddon({
+        ...custom,
+        resource: "subtitles",
+        extra: { filename: "part 1.mp4" },
+      });
+      assert.ok(captions.subtitles[0].ticket);
+      assert.ok(!JSON.stringify([streams, captions, playlist]).includes("private"));
+      await call(
+        alice.cookie,
+        "connections/playback",
+        { selection: captions.subtitles[0].ticket },
+        404,
+      );
+      const hide = (hidden: string[]) =>
+        call(alice.cookie, addonPath + "-hidden", { revision: 1, hidden }, 200, "PUT");
+      await hide(["series", "guide", "playlist"]);
+      await call(
+        alice.cookie,
+        "connections/playback",
+        { selection: playlist.metas[0].streams[0].selection },
+        404,
+      );
+      await fetchAddon(guide, 404);
+      await fetchAddon({ ...custom, resource: "stream" }, 404);
+      await fetchAddon({ resource: "playlist" }, 404);
+      await call(
+        alice.cookie,
+        "connections/playback",
+        { selection: streams.streams[0].selection },
+        404,
+      );
+      await hide([]);
+      await fetchAddon({ resource: "catalog", type: "movie", id: "private" }, 404);
       await call(admin, "admin/connections", {
         label: "Metadata",
         kind: "metadata",

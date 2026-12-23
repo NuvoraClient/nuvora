@@ -361,4 +361,6 @@ CREATE VIEW active_items AS SELECT * FROM playlist_items WHERE usable;`,
      WHERE poster IS NOT NULL;`,
   `ALTER TABLE playlist_shows ADD COLUMN provider text;`,
   `ALTER TABLE playbacks ADD COLUMN paused boolean NOT NULL DEFAULT false;`,
+  `ALTER TABLE connections ADD COLUMN addon_disabled jsonb NOT NULL DEFAULT '[]';
+   ALTER TABLE profile_connections ADD COLUMN addon_hidden jsonb NOT NULL DEFAULT '[]';`,
 ];

@@ -36,6 +36,35 @@ export function ConnectionEditor({
   const [edit, setEdit] = useState(!service);
   const [allProfiles, setAllProfiles] = useState(service?.allProfiles ?? false);
   const [replace, setReplace] = useState(!service);
+  const [disabled, setDisabled] = useState(service?.addonDisabled ?? []);
+  const [manifest, setManifest] = useState<{
+    name: string;
+    types: string[];
+    resources: (string | { name: string; types: string[] })[];
+    catalogs: { id: string; type: string; name?: string; extra?: { name: string }[] }[];
+    behaviorHints?: { epgProvider?: boolean };
+  }>();
+  function supports(key: string, type?: string) {
+    return manifest?.resources.some(
+      (r) =>
+        (typeof r === "string" ? r : r.name) === key &&
+        (!type || (typeof r === "string" ? manifest.types : r.types).includes(type)),
+    );
+  }
+  function toggle(key: string, label: string) {
+    return (
+      <label key={key}>
+        <input
+          type="checkbox"
+          checked={!disabled.includes(key)}
+          onChange={(e) =>
+            setDisabled(e.target.checked ? disabled.filter((k) => k !== key) : [...disabled, key])
+          }
+        />
+        {label}
+      </label>
+    );
+  }
   const playlist = isPlaylist(kind);
   const indexed = isIndexed(kind);
   const [guide, setGuide] = useState(false);
@@ -65,7 +94,10 @@ export function ConnectionEditor({
             const form = e.currentTarget,
               data = new FormData(form);
             run(async () => {
-              const url = single(data, "url");
+              const url =
+                kind === "addon"
+                  ? single(data, "url").replace(/^stremio:\/\//i, "https://")
+                  : single(data, "url");
               const plexSelection = single(data, "plexSelection") || undefined;
               if (replace && kind === "plex" && !url && !plexSelection) {
                 report("Sign in with Plex and choose a server, or use an existing token.");
@@ -76,6 +108,7 @@ export function ConnectionEditor({
                 replace && !plexSelection
                   ? {
                       url,
+                      playlist: single(data, "addonPlaylist") || undefined,
                       pin: single(data, "pin") || undefined,
                       username: single(data, "username") || undefined,
                       password: String(data.get("password") ?? "") || undefined,
@@ -122,6 +155,7 @@ export function ConnectionEditor({
                 hours: Number(data.get("hours") ?? service?.hours ?? 0),
                 guideHours: Number(data.get("guideHours") ?? service?.guideHours ?? 0),
                 endpoint,
+                addonDisabled: kind === "addon" ? disabled : undefined,
                 plexSelection,
                 profiles: allProfiles ? [] : assigned,
                 allProfiles,
@@ -141,6 +175,8 @@ export function ConnectionEditor({
                 disabled={!!service}
                 value={kind}
                 onChange={(e) => {
+                  setManifest(undefined);
+                  setDisabled([]);
                   setKind(e.target.value as Connection["kind"]);
                   setCustom(false);
                   setLan(false);
@@ -198,6 +234,72 @@ export function ConnectionEditor({
                 setCustom={setCustom}
               />
             </>
+          )}
+          {kind === "addon" && (
+            <div className="connection-profiles">
+              {replace && (
+                <label>
+                  Live TV playlist URL (optional)
+                  <input
+                    name="addonPlaylist"
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="https://example.org/channels.m3u"
+                  />
+                </label>
+              )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  const data = new FormData(e.currentTarget.form!);
+                  run(async () =>
+                    setManifest(
+                      await api<NonNullable<typeof manifest>>(
+                        "admin/connections/inspect-addon",
+                        "POST",
+                        {
+                          id: service?.id,
+                          lan,
+                          endpoint: replace
+                            ? {
+                                url: single(data, "url").replace(/^stremio:\/\//i, "https://"),
+                                key: single(data, "key") || undefined,
+                              }
+                            : undefined,
+                        },
+                      ),
+                    ),
+                  );
+                }}
+              >
+                Review addon features
+              </button>
+              {manifest && (
+                <>
+                  <h3>{manifest.name}</h3>
+                  <small>Profiles can hide any of the features you allow here.</small>
+                  {supports("stream", "movie") && toggle("movie", "Movie streams")}
+                  {supports("stream", "series") && toggle("series", "Series streams")}
+                  {supports("meta") && toggle("meta", "Metadata")}
+                  {supports("subtitles") && toggle("subtitles", "Subtitles")}
+                  {toggle("live", "Live TV")}
+                  {toggle("playlist", "Linked M3U channels")}
+                  {manifest.behaviorHints?.epgProvider && toggle("guide", "Programme guide")}
+                  {manifest.catalogs.some((c) => c.extra?.some((e) => e.name === "search")) &&
+                    toggle("search", "Include in Search")}
+                  {manifest.catalogs.length > 0 && (
+                    <>
+                      {toggle("home", "Show default Home rows")}
+                      <h3>Catalogs</h3>
+                    </>
+                  )}
+                  {manifest.catalogs.map((c) =>
+                    toggle("catalog:" + c.type + ":" + c.id, (c.name ?? c.id) + " · " + c.type),
+                  )}
+                </>
+              )}
+              <small>Enabled search catalogs receive search terms. Review before sharing.</small>
+            </div>
           )}
           {!service?.owner && (
             <div className="connection-profiles">

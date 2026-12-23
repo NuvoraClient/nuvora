@@ -10,11 +10,17 @@ export type Endpoint = {
   username?: string;
   password?: string;
   guide?: string;
+  playlist?: string;
   mac?: string;
   pin?: string;
   device?: string;
 };
-export type Provider = { kind: string; lan: boolean; endpoint: Endpoint };
+export type Provider = {
+  kind: string;
+  lan: boolean;
+  endpoint: Endpoint;
+  addonMedia?: { origin: string; request: Record<string, string>; contentType?: string };
+};
 export function permittedAddress(address: string, local: boolean) {
   const range = ip.process(address).range();
   return range === "unicast" || (local && (range === "private" || range === "uniqueLocal"));
@@ -22,9 +28,11 @@ export function permittedAddress(address: string, local: boolean) {
 export function providerAddress(value: string, provider: Provider) {
   const url = directAddress(value);
   if (!url || url.hash || url.port === "0") throw Error("Invalid endpoint");
-  const configured = [provider.endpoint.url, provider.endpoint.guide].some(
-    (raw) => raw && new URL(raw).origin === url.origin,
-  );
+  const configured = [
+    provider.endpoint.url,
+    provider.endpoint.guide,
+    provider.endpoint.playlist,
+  ].some((raw) => raw && new URL(raw).origin === url.origin);
   if (!configured && url.protocol === "http:") throw Error("Unconfigured HTTP origin");
   return { url, local: provider.lan && configured };
 }
@@ -149,6 +157,9 @@ export async function upstream(
           ...(method === "PROPFIND" ? { Depth: "1" } : {}),
           "Accept-Encoding": "identity",
           "User-Agent": "Nuvora/1",
+          ...(!anonymous && provider.addonMedia?.origin === url.origin
+            ? provider.addonMedia.request
+            : {}),
         },
       },
       (res) => {

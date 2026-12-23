@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { type Connection, directLayout, metadataKinds } from "../core/connections.ts";
+import { addonFilters, type Connection, directLayout, metadataKinds } from "../core/connections.ts";
 import type { Query } from "../packages/database/index.ts";
 import { enrich } from "../packages/providers/metadata.ts";
 import {
@@ -9,6 +9,7 @@ import {
   providerAddress,
   upstream,
 } from "../packages/providers/transport.ts";
+import { addonResource, feature, mediaHints } from "./addon-resources.ts";
 import { decrypt } from "./connections.ts";
 import { Failure } from "./failure.ts";
 import type { Auth } from "./profiles.ts";
@@ -31,12 +32,15 @@ const ticket = z.strictObject({
   revision: z.int(),
   url: z.string(),
   until: z.int(),
+  capability: z.enum(["movie", "series", "live"]).optional(),
+  headers: mediaHints.optional(),
+  policy: z.string().optional(),
 });
 type Vault = ReturnType<typeof vault>;
 
 async function assigned(q: Query, profile: number, id: number, open: Vault["open"], lock = false) {
   const [row] = await q<Connection & { secret: string }>(
-    `SELECT c.* FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.enabled AND x.profile=$1 AND c.id=$2 ${lock ? "FOR UPDATE OF c,x" : ""}`,
+    `SELECT c.*, (c.addon_disabled || x.addon_hidden) AS "addonDisabled" FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.enabled AND x.profile=$1 AND c.id=$2 ${lock ? "FOR UPDATE OF c,x" : ""}`,
     [profile, id],
   );
   if (!row || row.kind !== "addon" || (row.mode !== "full" && !row.expose)) throw missing();
@@ -82,6 +86,46 @@ export function registerManagedStreams(
   box: Vault,
   request: ProviderJson,
 ) {
+  const quota = new Map<string, number[]>();
+  app.post("/api/connections/:id/addon", async (req, reply) => {
+    const profile = (await auth(req)).id;
+    const id = Number((req.params as { id: string }).id);
+    if (!Number.isSafeInteger(id) || id < 1) throw missing();
+    const provider = await assigned(q, profile, id, box.open);
+    if (provider.mode === "direct") throw missing();
+    const now = Date.now();
+    const bucket = profile + "/" + id;
+    for (const [key, times] of quota) if ((times.at(-1) ?? 0) < now - 60000) quota.delete(key);
+    const calls = (quota.get(bucket) ?? []).filter((t) => t > now - 60000);
+    if (calls.length >= 60) throw new Failure(429, "Wait before retrying this addon");
+    quota.set(bucket, [...calls, now]);
+    reply.header("Cache-Control", "private, no-store");
+    try {
+      const data = await addonResource(provider, profile, req.body, request, box);
+      const fresh = await assigned(q, profile, id, box.open);
+      if (
+        fresh.revision !== provider.revision ||
+        JSON.stringify(fresh.addonDisabled) !== JSON.stringify(provider.addonDisabled)
+      )
+        throw missing();
+      return data;
+    } catch (e) {
+      if (e instanceof Failure) throw e;
+      throw new Failure(502, "Could not read the addon resource");
+    }
+  });
+  app.put("/api/connections/:id/addon-hidden", async (req) => {
+    const user = await auth(req);
+    const body = z.object({ revision: z.int(), hidden: addonFilters }).safeParse(req.body);
+    const id = Number((req.params as { id: string }).id);
+    if (!body.success || !Number.isSafeInteger(id) || user.canEdit === false) throw missing();
+    const rows = await q(
+      "UPDATE profile_connections x SET addon_hidden=$1::jsonb FROM connections c WHERE c.id=x.connection AND x.profile=$2 AND c.id=$3 AND c.kind='addon' AND c.revision=$4 RETURNING x.connection",
+      [JSON.stringify(body.data.hidden), user.id, id, body.data.revision],
+    );
+    if (!rows.length) throw missing();
+    return { saved: true };
+  });
   // Only release the minimum client parameters after explicit per-service approval.
   app.post("/api/connections/:id/direct", async (req, reply) => {
     const profile = (await auth(req)).id;
@@ -112,7 +156,7 @@ export function registerManagedStreams(
       };
     }
     return row.kind === "addon"
-      ? { url, revision: row.revision }
+      ? { url, playlist: row.endpoint.playlist, revision: row.revision }
       : {
           url: new URL(url).origin,
           username,
@@ -212,6 +256,7 @@ export function registerManagedStreams(
     const provider = await assigned(q, profile, id, box.open);
     if (provider.mode === "direct") throw missing();
     const { video, type } = input.data;
+    if (provider.addonDisabled?.includes(feature(type))) throw missing();
     const address = new URL(provider.endpoint.url);
     if (!address.pathname.endsWith("/manifest.json")) throw missing();
     address.pathname = address.pathname.replace(
@@ -272,6 +317,7 @@ export function registerManagedStreams(
               id,
               revision: provider.revision,
               url,
+              capability: feature(type),
               until: Date.now() + 1800000,
             }),
           ),
@@ -318,5 +364,10 @@ export async function selection(q: Query, profile: number, body: unknown, open: 
   if (entry.profile !== profile || entry.until < Date.now()) throw missing();
   const provider = await assigned(q, profile, entry.id, open, true);
   if (entry.revision !== provider.revision) throw missing();
-  return { provider, url: entry.url };
+  if (entry.policy && provider.addonDisabled?.includes(entry.policy)) throw missing();
+  if (entry.capability && provider.addonDisabled?.includes(entry.capability)) throw missing();
+  const addonMedia = entry.headers
+    ? { ...entry.headers, origin: new URL(entry.url).origin }
+    : undefined;
+  return { provider: { ...provider, addonMedia }, url: entry.url };
 }
