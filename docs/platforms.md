@@ -245,7 +245,7 @@ The real-server Shield runs used a temporary variant of the focused harness with
 
 ## Android addon checks
 
-Run `npm run test:android` for the HTTPS contracts. The addon tests exercise failed and oversized manifests, unsafe redirects, timeout, configuration identity, filtering, pagination, series IDs, unavailable handlers, fallback, captions and resume. To check a synthetic addon served by the official SDK, install the test dependency in a temporary directory outside the repository.
+Run `npm run test:android` for the HTTPS contracts. The TV fixture joins an M3U channel and a dated catalog, imports the schedule and resolves each channel independently. The addon tests exercise failed and oversized manifests, unsafe redirects, timeout, configuration identity, filtering, pagination, series IDs, unavailable handlers, fallback, captions and resume. To check a synthetic addon served by the official SDK, install the test dependency in a temporary directory outside the repository.
 
 ```sh
 sdk_dir=$(mktemp -d)

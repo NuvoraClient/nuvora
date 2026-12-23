@@ -2,6 +2,10 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
+## Addon integration
+
+Android and Dashboard support resource selection, default Home rows, global Search, metadata priority, playback links, subtitle switching and addon playlists with schedules. See [compatibility and limits](docs/providers.md#android-addon-compatibility). Physical phone, tablet and third-party provider coverage remain ongoing checks.
+
 ## Goal 14 · Production readiness
 
 **Goal 14.5 is complete.** [Nuvora 0.2.0-beta.1](https://github.com/NuvoraClient/nuvora/releases/tag/v0.2.0-beta.1) shipped on 2026-12-22 with a signed universal Android APK, Nuvora Dashboard and Nuvora Server images for Linux amd64 and arm64. The [candidate report](PROGRESS.md#2026-12-22--beta-1-candidate-report) covers the SHIELD checks and deployment rehearsals. The [publication record](PROGRESS.md#2026-12-22--beta-1-publication) confirms signing, approval and anonymous downloads.

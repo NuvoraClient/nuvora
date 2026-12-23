@@ -1138,3 +1138,14 @@ For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardwa
 2. With authorized TMDB access, follow the [Discover checklist](docs/platforms.md#android-discovery-checks). Keep this separate from synchronization development.
 3. Follow the [Goal 12 device checklist](docs/platforms.md#android-synchronization-checks) with disposable credentials and storage before release. Follow the [customization checklist](docs/platforms.md#android-customization-checks) on target hardware and rehearse a migration from schema 32 to 33.
 4. Track additional portal compatibility and full-size hardware benchmarks separately. Continue server and Dashboard work alongside Android. Defer feature development on all other playback clients.
+
+## 2026-12-23 · Stremio addon integration
+
+Android now integrates personal and Dashboard-assigned catalogs, Search, metadata, movie and episode streams, subtitle selection and Live TV. Dashboard imports can restrict individual resources and catalogs. Profiles can hide more. Schema 46 adds the two settings arrays. See [setup](README.md#use-nuvora-addons-on-android), [protocol coverage](docs/providers.md#android-addon-compatibility) and [server contract](docs/api.md#nuvora-addons).
+
+- Node 24 `npm run check` passed with 121 tests passing and one optional SMB fixture skipped. Tests cover assigned filters, stale selections, M3U and guide responses, subtitle ticket isolation, unsafe headers and HLS segment handling.
+- Debug APK assembly, unit tests and lint passed. Of 383 unit tests, 366 ran and 17 conditional cases skipped. The separate HTTPS contract run with the official Stremio SDK passed all seven tests. A synthetic TV catalog and M3U link exercised the Android guide index, UTC programme import and channel resolution.
+- The SHIELD passed both temporary `npm run test:tv -- addons` phases after waking the device and restoring initial Install focus. These covered synthetic playback, subtitles, pause, reauthorization, resume and HLS. Installed the regular debug APK in place. The device was at Nuvora Connect after opening. The signed-in source picker and Direct addon still require local sign-in. Three enabled server-routed addons returned selectable episode results for the requested check. No private stream was played.
+- Built the local image with Podman in Docker format and replaced only the Compose server container. Schema 45 migrated to 46. Connection, assignment and playlist counts were unchanged. Server and database reported healthy.
+
+Remaining checks include the signed-in TV flow, a physical phone and tablet, a real publisher schedule and switching subtitle tracks during playback on hardware. Direct routing requires trusted clients. Existing debrid behavior is unchanged.

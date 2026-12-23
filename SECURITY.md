@@ -88,7 +88,9 @@ Saved connections remain on this Android user after leaving the library or signi
 
 ## Nuvora Addons
 
-Install only trusted addons and use authorized streams. Personal installations make direct requests. Enabled addons that match a resource can receive title and episode identifiers even when a different addon supplied the catalog. Search values go to the selected catalog. Media and subtitle hosts receive the device address when you play. Only connect to an administrator you trust.
+Install only trusted addons and use authorized streams. Personal installations make direct requests. Enabled addons that match a resource can receive title and episode identifiers even when a different addon supplied the catalog. Global Search sends search text to all enabled searchable catalogs. Subtitle requests can include the selected filename, byte count and video hash supplied by the stream provider. Review these settings before sharing an addon. Direct media and subtitle hosts receive the device address. Full proxy uses the server address.
+
+Addon media requests accept User-Agent, Referer, Origin and Accept-Language overrides on the selected media origin. Supported response hints include video, HLS and DASH content types. Unsafe header requests are unavailable. Profile controls on Direct connections govern app behavior. Anyone with an exposed URL can make independent requests to that provider. Only connect to an administrator you trust.
 
 A selected addon stream may redirect to a delivery host. That host receives the media request and sees your network address. Android checks each redirect and requires HTTPS for a new delivery host, follows at most four hops and sends no application account headers. This exception applies only to addon media. Manifests, subtitle downloads, addon resources and authenticated media server requests still reject redirects.
 

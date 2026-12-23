@@ -2,6 +2,12 @@
 
 The permanent requirements live in [PROJECT_SPEC.md](PROJECT_SPEC.md). The first acceptance path is section 31. These decisions separate the working foundation from planned adapters.
 
+## Android addon resources · schema 46
+
+Personal settings stay in the encrypted installation record. Assignment restrictions and profile visibility live in separate JSON arrays and survive backup and restore. The Android directory combines enabled installations and profile assignments. Direct clients use the publisher transport. Server-managed and Full proxy connections resolve through the authenticated resource endpoint. A short manifest cache shares publisher reads while each request checks assignment, revision and permissions. Media choices and captions have separate sealed grants.
+
+Android preserves canonical progress keys separately from addon video IDs. Live TV uses a profile and addon specific guide index, with playback URLs resolved at tune time. The track menu renders validated subtitle cues against the current playback clock.
+
 ## Family profiles and provider routing · schemas 34–42
 
 These decisions supersede account and device preferences and the direct-only provider paths described in earlier milestones. See [Family setup](docs/family.md) for the coverage matrix.

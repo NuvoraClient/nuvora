@@ -142,11 +142,15 @@ Each library can link up to 12 accounts. Connected playback uses the same server
 From **Home**, open **Settings → Sources → Nuvora Addons**.
 
 1. Choose **Add from URL** and enter a trusted HTTP or HTTPS link ending in `/manifest.json`. If the addon requires configuration, configure it with its publisher first. Treat the resulting link as a password.
-2. Select **Review addon**, check the host, version and capabilities, then **Install**. Open an addon with a catalog and choose a collection. Fill in any required fields marked with an asterisk. Resource-only addons contribute to compatible titles in other catalogs.
+2. Select **Review addon**, check the host, version and capabilities, then **Choose what to import** and **Install**. You can paste a `stremio://` manifest link or open the publisher configuration page in a browser. Open an addon with a catalog and choose a collection. Fill in any required fields marked with an asterisk. Resource-only addons contribute to compatible titles in other catalogs.
 3. Choose a title, then an episode or **Find sources**. Review the provider and media host. If offered, choose **Addon subtitles** before selecting a stream. Choose **Player defaults** to use the normal track settings. If a link expires, go back and refresh the source list.
 4. To change priority, open an addon and choose **Move up** or **Move down**. Earlier enabled addons supply metadata and stream choices first. Use **Check for updates** to refresh the manifest or **Change configuration URL** for the same addon and host. You can disable or remove personal installations. **Clear addon progress** clears this library’s addon resume positions on this device.
 
-To share a configured manifest, use **Dashboard → Connections → Add connection → Streaming addon**. Choose specific profiles or **All current and future profiles**. Each profile can hide its copy. See [family setup](docs/family.md), [provider requirements](docs/providers.md#android-addon-compatibility) and [privacy](SECURITY.md#nuvora-addons).
+Home shows default movie and series catalogs. Search sends your query to enabled searchable catalogs. Turn either off per addon in **Choose what to import**. Movies and Series include a catalog picker with filters. During playback, open **Video, audio and subtitles → Addon subtitles** to choose a track without restarting the video.
+
+In **Live TV → Playlists**, choose the addon name. Channels come from enabled TV catalogs and the optional M3U URL you enter during setup. Schedules appear for compatible guide catalogs. Select an airing to tune the live channel.
+
+To share a configured manifest, use **Dashboard → Connections → Add connection → Stremio addon**. Select **Review addon features** to set allowed resources and catalogs. Choose specific profiles or **All current and future profiles**. Each profile can hide its copy. See [family setup](docs/family.md), [provider requirements](docs/providers.md#android-addon-compatibility) and [privacy](SECURITY.md#nuvora-addons).
 
 ### Watch a media server on Android
 

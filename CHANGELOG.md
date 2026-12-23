@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Choose which Stremio addon catalogs and features appear on Android. Dashboard administrators can limit imports and profiles can hide more.
+- Browse enabled catalogs in Home, Movies, Series and Search. Watch supports addon metadata, stream hints and in-player subtitles.
+- Open addon channels, optional M3U playlists and compatible schedules in Live TV.
+
 - Android keeps the source picker open and preserves episode focus during background Home updates.
 
 - On Android TV, moving between Home rows keeps each heading visible. Down from a source tab starts at the first result even when providers finish out of order.
