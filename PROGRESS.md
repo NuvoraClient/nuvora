@@ -1092,6 +1092,16 @@ An independent anonymous check matched the APK, `compose.yaml` and `env.example`
 
 The [SHIELD candidate checks](#2026-12-22--beta-1-candidate-report) ran on `687bcf6`. The registry retry change in `73947d7` [passed CI](https://github.com/NuvoraClient/nuvora/actions/runs/51167563996) separately. The successful release used the earlier upload script.
 
+## 2026-12-23 · Android playback and navigation
+
+Implemented Android catalog progress by movie and episode across matched sources, season actions, near-end completion, TheIntroDB and chapter controls, Play next, idle connected pauses, TV rail and grid changes, focus-driven tabs and a larger source picker. Server migrations 44 and 45 add series provider IDs and paused reservations. Refresh older Xtream playlists after upgrading to populate provider IDs. Existing beta installations remain unchanged.
+
+On the installed SHIELD beta, seven of eight assigned connection checks passed. One managed addon was unavailable and two expected Xtream providers were absent from the sample picker. No private playback was started. The updated picker was checked with fixtures, including ordering, long results, yearless titles, ID matching and pagination. A public TheIntroDB v4 sample returned intro and terminal credits timestamps. Full playback with that service and reproducing the private picker on an upgraded server remain unverified.
+
+Node 24 passed `npm run check` with 119 tests passing and the optional SMB fixture skipped. The Android HTTPS contract suite passed all seven tests including two-installation checkpoint conflict handling. Reviewed phone, tablet and TV layouts with synthetic Android screenshots. On the SHIELD, temporary packages with synthetic media passed `series` in both modes and `speed connected` and `live connected`. The updated connected series check confirmed Play next before countdown. The live test initially exposed missing hardware Play and Pause key handling on the custom overlay. The corrected test resumed the same live player. The first seek run was interrupted after saving defaults. Cleaned up the temporary package and ADB forwarding and reran `seek connected` successfully. The movie and episode each resumed on their original player after a paused seek. Confirmed no TV test package or forwarding remained and the installed app was still beta 1.
+
+The debug APK and lint passed with five toolchain and dependency warnings. The JVM suite passed 357 tests and skipped 17 environment-dependent cases. Coverage includes a schema 6 upgrade with an existing encrypted episode checkpoint, manual season changes, per-profile skip preferences, range continuity and a 61-result picker. Physical phone and tablet checks, long live-window expiry and provider-specific buffering remain open.
+
 ## Resume here
 
 Review beta feedback and continue [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). Keep the published tag and version intact. For a future release, [choose a new version and increment the Android version code](docs/release.md#during-development). Operator-managed remote access remains unverified.

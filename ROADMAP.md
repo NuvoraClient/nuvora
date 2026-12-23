@@ -8,6 +8,10 @@
 
 Goal 14 remains open. Prioritize beta feedback and test playback and synchronization between SHIELD and a physical phone or tablet. Phone and tablet support remains experimental. Operators manage remote access. Track two-factor authentication, parental controls and automatic upgrades separately. The web build covers administration, profiles and pairing. Playback requires Android.
 
+## Android playback updates after beta 1
+
+The working tree includes source ordering, shared catalog progress, watched actions, TheIntroDB controls, Play next, buffered pause and navigation updates. Before release, verify them on a second physical device and repeat the signed-in picker check with refreshed Xtream catalogs and all assigned providers. See [verification](PROGRESS.md#2026-12-23--android-playback-and-navigation).
+
 ## Family verification after beta 1
 
 The [family verification suite](docs/family.md#rehearse-family-setup) covers profile access, Direct playback, sign-out and backup recovery. The SHIELD Watch picker showed Jellyfin video and both audio tracks, omitted empty Xtream details and left reservations at zero.

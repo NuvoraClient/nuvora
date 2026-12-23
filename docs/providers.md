@@ -105,7 +105,11 @@ Android generates the three attributes for Xtream seasons from the subscription 
 
 ## Playback markers
 
-The Android player reads visible Media3 chapters. It recognizes the English chapter titles `Intro`, `Opening credits`, `Opening titles`, `Credits`, `End credits` and `Closing credits`, ignoring letter case. Use the chapter end or a following chapter start to delimit each section. Final credits may end at the known media duration. An intro never skips to the end of the video. Ambiguous names, hidden markers and unusable ranges do not generate buttons.
+Android uses the [TheIntroDB v4 media endpoint](https://theintrodb.org/docs) for seekable catalog titles with a known duration and supported public identifiers. A request sends the IMDb or TMDB ID, runtime in milliseconds and applicable season, episode and TVDB episode ID. The service sees the device IP address. Nuvora keeps account information and playback links out of the request. This public lookup needs no API key. Turn all four playback segments off to prevent requests.
+
+Android keeps up to 128 responses in memory for 24 hours, with 15 minutes for missing results. It observes rate limits and ignores conflicting ranges, wrong episodes and out-of-bounds markers. The player remains usable when metadata is missing. Named chapters take precedence over overlapping results. Choose each action separately in Playback defaults. Automatic skipping runs once per range during playback.
+
+The Android player reads visible Media3 chapters. It recognizes the English chapter titles `Recap`, `Previously on`, `Preview`, `Next time`, `Intro`, `Opening credits`, `Opening titles`, `Credits`, `End credits` and `Closing credits`, ignoring letter case. Use the chapter end or a following chapter start to delimit each section. Final credits may end at the known media duration. An intro never skips to the end of the video. Ambiguous names, hidden markers and unusable ranges do not generate buttons.
 
 ## Xtream live playback
 

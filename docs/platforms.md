@@ -108,9 +108,9 @@ npm run test:tv -- guide-refresh connected
 | `output` | Startup, mode changes, hardware codecs, fallback and audio routing | Both |
 | `live-focus` | Direct guide-to-player and channel transitions, initial card focus, uninterrupted playback for ten seconds after a simulated Recent channels write failure, then quiet D-pad switching | Offline |
 | `advanced` | HLS recovery, two players, slot limits, playlist selection and D-pad tuning, audio and fallback | Both |
-| `series` | Episode order, autoplay, watched status, chapter skips and resume | Both |
+| `series` | Episode order, Play next before the countdown, autoplay, watched status, chapter skips and resume | Both |
 | `controls` | Timing, picture, chapter jumps, diagnostics, restart and reset | Both |
-| `seek` | Save rewind and fast-forward intervals, restart, seek while paused, resume, check both bounds and reset | Both |
+| `seek` | Save rewind and fast-forward intervals, restart, seek while paused, resume on the same player, check both bounds and reset | Both |
 | `speed` | Measure movie and episode playback speed, cancel, pause, reauthorize, return from background and reset | Both |
 | `tracks` | Restore subtitle appearance and language defaults, check rendered captions, switch AAC tracks, test SRT and WebVTT files, forced and unavailable captions, resume and reset | Both |
 | `lifecycle` | Release and resume a movie, revoke while stopped and during live playback | Connected |
@@ -120,7 +120,7 @@ npm run test:tv -- guide-refresh connected
 | `catchup` | Xtream archive availability, replay, pause, resume and guide focus | Both |
 | `artwork` | XMLTV images, rejected redirects, focus and credential isolation | Both |
 | `guide-refresh` | Time local import, unchanged refresh, XMLTV changes and removal, toggle groups, check stream details and mini guide selection, restore focus and reject a hidden station | Both |
-| `live` | Channel order, logos, switching, overlays, number entry and recent channels | Both |
+| `live` | Channel order, logos, remote pause and buffered resume, switching, overlays, number entry and recent channels | Both |
 | `guide` | Portal, XMLTV, search, filters, channel edits and reminders | Standalone |
 | `xtream` | Browse, import and refresh a movie source, then check MPEG-TS bitrate, HLS fallback, DASH switching, saved choices and late group focus in three pickers | Standalone |
 | `all` | Full regression including refresh, pairing, playback failure and restart checks | Both |

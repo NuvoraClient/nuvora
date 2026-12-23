@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Android offers configurable recap, intro, credits and preview skips, an early Play next prompt and watched controls for movies, episodes and seasons.
+- Matched sources share progress and a single Continue watching card per movie or series. The picker preserves provider order and displays longer stream details.
+- Android keeps buffered playback during connected pauses with the updated server. Idle players release capacity. Server migrations 44 and 45 add series identifiers and the paused state.
+- TV navigation overlays the sidebar, restores grid positions and switches season and source tabs on focus. Settings and cards use updated spacing and focus styling.
+
 - Retry individual GHCR uploads when the registry reports a missing blob. Keep permission failures and duplicate versions visible.
 
 ## [0.2.0-beta.1](https://github.com/NuvoraClient/nuvora/releases/tag/v0.2.0-beta.1) · 2026-12-22
