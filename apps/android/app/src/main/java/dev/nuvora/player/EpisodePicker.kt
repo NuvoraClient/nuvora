@@ -105,7 +105,8 @@ internal fun Design.episodePicker(anchor: View, state: Screen.Playing, model: Li
                         background = control(if (playing) context.getColor(R.color.violet) else surface)
                         foreground = control(Color.TRANSPARENT)
                         clipToOutline = true
-                        addView(art, MATCH, if (short) dp(58) else width * 9 / 16)
+                        setPadding(dp(8),dp(8),dp(8),dp(6))
+                        addView(art, MATCH, if (short) dp(58) else (width-dp(16)) * 9 / 16)
                         addView(meter, MATCH, dp(4))
                         stack(text(if (playing) "▶  $caption" else caption, 14, true).apply {
                             maxLines = 1
@@ -124,7 +125,7 @@ internal fun Design.episodePicker(anchor: View, state: Screen.Playing, model: Li
                             if (!playing) { save(); model.pickEpisode(state, ep) }
                         }
                     }
-                    episodes.addView(tile, LinearLayout.LayoutParams(width, WRAP).apply { marginEnd = dp(8) })
+                    episodes.addView(tile, LinearLayout.LayoutParams(width, WRAP).apply { marginEnd = dp(12) })
                     if (playing) {
                         val ticker = scope.launch {
                             while (isActive) {
@@ -157,6 +158,7 @@ internal fun Design.episodePicker(anchor: View, state: Screen.Playing, model: Li
             val tab = button("Season $season") { select(season, true) }.apply {
                 id = View.generateViewId()
                 tag = season
+                setOnFocusChangeListener { _,focused -> if(focused && !isInTouchMode)select(season,false) }
             }
             tabs.addView(tab, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })
             if (tv && current == season) tab.post { tab.requestFocus() }

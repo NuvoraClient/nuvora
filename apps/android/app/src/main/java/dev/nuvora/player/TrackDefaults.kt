@@ -17,11 +17,13 @@ private val seekSeconds = listOf(5, 10, 15, 20, 30, 60)
 
 // Empty means leave the player's system-aware default alone. Other values are
 // ISO language codes, except for the two explicit subtitle modes.
+internal enum class SkipMode(val label:String) { BUTTON("Show button"), AUTO("Automatic"), OFF("Disabled") }
 internal data class TrackDefaults(
     val audio: String = "", val subtitles: String = "", val appearance: SubtitleAppearance = SubtitleAppearance(),
     val rewindSeconds: Int = 5, val forwardSeconds: Int = 15, val video: VideoSettings = VideoSettings(),
     val autoplay: Int = 10, val buffer: LiveBuffer = LiveBuffer.AUTO,
-    val output: OutputSettings = OutputSettings()
+    val output: OutputSettings = OutputSettings(),
+    val skips:Map<Segment,SkipMode> = emptyMap()
 ) {
     companion object {
         const val FORCED = "forced"
@@ -91,7 +93,10 @@ internal class TrackPreferences(context: Context) {
             it == TrackDefaults.FORCED || it == TrackDefaults.OFF || it in languageCodes
         }.orEmpty(), appearance, interval("rewind", defaults.rewindSeconds), interval("forward", defaults.forwardSeconds), video,
             prefs.getInt("autoplay:$scope", defaults.autoplay).takeIf { it in autoplaySeconds } ?: defaults.autoplay,
-            LiveBuffer.entries.find { it.name == prefs.getString("buffer:$scope", null) } ?: LiveBuffer.AUTO, output)
+            LiveBuffer.entries.find { it.name == prefs.getString("buffer:$scope", null) } ?: LiveBuffer.AUTO, output,
+            Segment.entries.associateWith { kind ->
+                SkipMode.entries.find { it.name==prefs.getString("skip:$kind:$scope",null) } ?: SkipMode.BUTTON
+            }.filterValues { it!=SkipMode.BUTTON })
     }
 
     fun save(scope:String,value:TrackDefaults) {
@@ -105,6 +110,7 @@ internal class TrackPreferences(context: Context) {
         putString("size:$scope", defaults.appearance.size.takeUnless { it == SubtitleSize.AUTO }?.name)
         putString("style:$scope", defaults.appearance.style.takeUnless { it == SubtitleStyle.AUTO }?.name)
         putString("buffer:$scope", defaults.buffer.name)
+        for(kind in Segment.entries) putString("skip:$kind:$scope",defaults.skips[kind]?.name)
         putString("match:$scope", defaults.output.match.name)
         putString("decoder:$scope", defaults.output.decoder.name)
         putBoolean("passthrough:$scope", defaults.output.passthrough)
@@ -234,6 +240,14 @@ internal fun trackDefaultsDialog(
             stack(picker(R.string.episode_autoplay, countdowns, draft.autoplay) { draft = draft.copy(autoplay = it) })
             val buffers = LiveBuffer.entries.associateWith { context.getString(it.label) }
             stack(picker(R.string.live_buffer, buffers, draft.buffer) { draft = draft.copy(buffer = it) })
+            stack(text("Playback segments",17,true),16)
+            stack(text("TheIntroDB receives the title ID, episode number and duration. Disable all four to turn off lookups.",14),0)
+            for(kind in Segment.entries) {
+                val modes=SkipMode.entries.associateWith { it.label }
+                stack(picker(kind.label,modes,draft.skips[kind] ?: SkipMode.BUTTON) { mode ->
+                    draft=draft.copy(skips=if(mode==SkipMode.BUTTON)draft.skips-kind else draft.skips+(kind to mode))
+                })
+            }
             stack(text(context.getString(R.string.output_title), 17, true), 16)
             val modes = DisplayMatch.entries.associateWith { context.getString(it.label) }
             stack(picker(R.string.display_match, modes, draft.output.match) {

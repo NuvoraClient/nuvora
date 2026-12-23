@@ -594,6 +594,7 @@ class LibraryModel @JvmOverloads internal constructor(
         syncStatus.value="Connecting…"
         guideParent=null
         requestedEpisode=null
+        nextProvider=null
         cinemaRoute = CinemaRoute()
         CinemaNetwork.clear()
         returnToUnified = null
@@ -1930,6 +1931,7 @@ class LibraryModel @JvmOverloads internal constructor(
 
     internal var cinemaRoute = CinemaRoute()
     internal var requestedEpisode:Installment?=null
+    internal var nextProvider:WatchTab?=null
     internal var cinemaBack:(()->Boolean)? = null
 
     internal suspend fun cinema(home:Screen.Home):Cinema {
@@ -1959,7 +1961,7 @@ class LibraryModel @JvmOverloads internal constructor(
                         api.managedPlayback(selection,position).also { stream=it }
                     }
                     activeStream=opened
-                    Screen.Playing(opened,Title(0,play.label,"Addon","vod",opened.position.seconds,false),false,tracks=resume?.tracks)
+                    Screen.Playing(opened,Title(0,play.label,"Addon",if(play.episode!=null)"episode" else "vod",opened.position.seconds,false),false,tracks=resume?.tracks)
                         .also { it.speed=resume?.speed ?: 1f }
                 } catch(e:Exception){
                     stream?.let(::releasePlayback)
@@ -2315,10 +2317,8 @@ class LibraryModel @JvmOverloads internal constructor(
 
     private fun catalogPosition(scope:String,local:Long):Long {
         val play=returnToUnified?.playing ?: return local
-        if(scope.offlineScope())return local
-        val name=play.episode?.let { "episode:"+syncHash(it.id) } ?: "watch:"+syncHash(play.film.id)
-        val value=catalog.library(scope).journal.get(name) as? org.json.JSONObject ?: return local
-        return value.getLong("seconds").coerceIn(0,31536000)*1000
+        val point=catalog.library(scope).position(play) ?: return local
+        return (point.seconds.coerceIn(0.0,31536000.0)*1000).toLong()
     }
 
     internal fun playFile(restart: Boolean = false, resume: Screen.Playing? = null, unified: FolderBrowser? = null) {
@@ -2671,7 +2671,7 @@ class LibraryModel @JvmOverloads internal constructor(
                         val start = when {
                             restart || old?.finished == true -> 0L
                             old != null && old.started -> old.position
-                            else -> remote.video.ms
+                            else -> withContext(io) { catalogPosition(view.scope,remote.video.ms) }
                         }
                         remote.position = start
                         val stream = Stream(remote.url, Position(start / 1000.0, 0), slot).also { it.external = remote }
@@ -3247,7 +3247,14 @@ class LibraryModel @JvmOverloads internal constructor(
     fun toggleWatched(item: Title) {
         val revision = item.revision ?: return
         if (!item.canResume) return
-        update { savePosition(it,item.id,Position(0.0,revision,!item.watched)) }
+        val scope=recordingScope()
+        update {
+            savePosition(it,item.id,Position(0.0,revision,!item.watched))
+            if(scope!=null && it !is DirectLibrary) {
+                val index=catalog.library(scope)
+                index.linked(item.id)?.let { play -> index.mark(listOf(play),!item.watched);syncNow() }
+            }
+        }
     }
 
     fun theme(value:String?,device:Boolean) {
@@ -3374,6 +3381,18 @@ class LibraryModel @JvmOverloads internal constructor(
         }
         activeStream = stream
         state.value = Screen.Playing(stream, null)
+    }
+
+    internal val bufferedPause get()=client?.bufferedPause==true
+    internal suspend fun pauseStream(playing:Screen.Playing,paused:Boolean) {
+        val api=client ?: throw ServerError(401)
+        val stream=playing.stream
+        check(activeStream===stream && state.value===playing)
+        withContext(io) {
+            val before=android.os.SystemClock.elapsedRealtime()
+            api.pauseStream(requireNotNull(stream.playbackId),paused)
+            stream.authorizedUntil=before+45000
+        }
     }
 
     fun releasePlayback(stream: Stream) {
@@ -3891,6 +3910,15 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
+    internal fun advanceCatalog(playing:Screen.Playing,target:Installment) {
+        if(state.value!==playing)return
+        val play=playing.catalogPlay ?: return
+        cinemaRoute=cinemaRoute.copy(film=play.film,season=target.season)
+        requestedEpisode=target
+        nextProvider=play.provider
+        reload()
+    }
+
     internal fun switchEpisode(playing: Screen.Playing, next: Boolean) {
         if (state.value !== playing || playing.title?.kind != "episode") return
         val order = playing.stream.episodes ?: return
@@ -3991,6 +4019,21 @@ class LibraryModel @JvmOverloads internal constructor(
                 releasePlayback(stream)
                 return@runAction Screen.Problem(R.string.conflict)
             }
+            if(item.canResume) {
+                val scope=recordingScope()
+                if(scope!=null)withContext(io) {
+                    // An unavailable optional catalog must not prevent native playlist playback.
+                    runCatching {
+                        val index=catalog.library(scope)
+                        val play=returnToUnified?.playing ?: if(api !is DirectLibrary)index.linked(item.id) else null
+                        if(play!=null) {
+                            stream.linkedPlay=play
+                            if(!restart)stream.catalogPosition=index.position(play)
+                        }
+                    }
+                    ensureActive()
+                }
+            }
             progress = if (item.canResume) ProgressWriter(stream.position) { savePosition(api,item.id,it) } else null
             Screen.Playing(stream, selected, restart, replay, resume?.replayPosition ?: 0, resume?.tracks).also {
                 it.quietTune=quietTune
@@ -4036,29 +4079,42 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
+    private fun catalogCheckpoint(playing:Screen.Playing,milliseconds:Long,duration:Long):ContinueItem? {
+        val selection=playing.catalogPlay ?: playing.stream.linkedPlay ?: return null
+        val seconds=if(duration>0)duration/1000 else playing.title?.duration?.toLong() ?: 0L
+        val media=if(source is DirectLibrary)0 else playing.title?.id ?: 0
+        return ContinueItem(selection,milliseconds/1000,media,seconds)
+    }
+
+    private fun saveCatalogCheckpoint(scope:String,item:ContinueItem,watched:Boolean) {
+        runCatching {
+            catalog.library(scope).progress(item,watched)
+            syncNow()
+        }
+    }
+
     private fun rememberPlayback(playing:Screen.Playing,milliseconds:Long,duration:Long,watched:Boolean) {
         val scope=recordingScope() ?: return
-        val selection=playing.catalogPlay ?: return
-        val seconds = if (duration > 0) duration / 1000 else playing.title?.duration?.toLong() ?: 0L
-        val item=ContinueItem(selection,milliseconds/1000,playing.title?.id ?: 0,seconds)
-        io.dispatch(EmptyCoroutineContext) { runCatching { catalog.library(scope).progress(item,watched);syncNow() } }
+        val item=catalogCheckpoint(playing,milliseconds,duration) ?: return
+        io.dispatch(EmptyCoroutineContext) { saveCatalogCheckpoint(scope,item,watched) }
     }
 
     fun checkpoint(milliseconds: Long, watched: Boolean = false, duration: Long = 0) {
         val playing=state.value as? Screen.Playing
         val writer=progress
-        if(writer==null) {
-            playing?.let { rememberPlayback(it,if(watched) 0 else milliseconds,duration,watched) }
-            return
-        }
-        val account = recordingScope()
+        val time=if(watched)0L else milliseconds
+        val scope=recordingScope()
+        val item=playing?.let { catalogCheckpoint(it,time,duration) }
+        // Capture the profile and source before navigation. Commit on the same serial
+        // dispatcher as playback release so Back cannot read a stale checkpoint.
         viewModelScope.launch {
             try {
-                val saved = withContext(io) { writer.record(milliseconds / 1000.0, watched) }
-                // Back may have closed this player while its final write was in flight.
-                if (saved && playing != null && recordingScope() == account && (progress == null || progress === writer))
-                    rememberPlayback(playing, if (watched) 0 else milliseconds, duration, watched)
-            } catch (e: Exception) {
+                withContext(io) {
+                    val accepted=writer?.record(time / 1000.0,watched) ?: true
+                    if(accepted && scope!=null && item!=null)saveCatalogCheckpoint(scope,item,watched)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
                 if (progress === writer) handle(e)
             }
         }

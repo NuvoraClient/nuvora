@@ -518,7 +518,7 @@ class TvSmoke : Instrumentation() {
             await("paused") { engine?.playWhenReady == false }
             mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
             await("authorized after pause") {
-                engine?.let { it.isPlaying && it.currentPosition >= 12000 && (model.standalone || it !== first) } == true
+                engine?.let { it.isPlaying && it.currentPosition >= 12000 && it === first } == true
             }
             exitPlayback()
             await("checkpoint") { (view()?.progress ?: 0) >= 12000 && focused("Resume at") }
@@ -619,7 +619,7 @@ class TvSmoke : Instrumentation() {
             await("paused") { engine?.playWhenReady == false }
             mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
             await("authorized after pause") {
-                engine?.let { it.isPlaying && it.currentPosition >= 12000 && (model.standalone || it !== first) } == true
+                engine?.let { it.isPlaying && it.currentPosition >= 12000 && it === first } == true
             }
             exitPlayback()
             await("cloud checkpoint") { (view()?.progress ?: 0) >= 12000 && focused("Resume at") }
@@ -691,7 +691,7 @@ class TvSmoke : Instrumentation() {
         await("addon paused") { engine?.playWhenReady == false }
         mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
         await("addon reauthorized") {
-            engine?.let { it.isPlaying && it.currentPosition >= 12000 && (model.standalone || it !== first) } == true
+            engine?.let { it.isPlaying && it.currentPosition >= 12000 && it === first } == true
         }
         fun closeAddon() {
             if (ui { root.descendants.filterIsInstance<Button>().any { it.isShown &&
@@ -748,7 +748,7 @@ class TvSmoke : Instrumentation() {
             await("$type paused") { engine?.playWhenReady == false }
             mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
             await("$type authorized resume") {
-                engine?.let { it.isPlaying && it.currentPosition >= 12000 && (model.standalone || it !== first) } == true
+                engine?.let { it.isPlaying && it.currentPosition >= 12000 && it === first } == true
             }
             exitPlayback()
             await("$type progress and focus") {
@@ -1658,6 +1658,9 @@ class TvSmoke : Instrumentation() {
         press(R.string.skip_intro)
         await("intro skipped") { engine!!.currentPosition in 10000L..15000L }
         ui { engine!!.seekTo(39000) }
+        await("play next available during credits before countdown") {
+            panel()==null && root.descendants.filterIsInstance<Button>().any { it.isShown && it.text.startsWith("Play next") }
+        }
         press(R.string.skip_credits)
         await("countdown focuses cancel") {
             (panel()?.findFocus() as? Button)?.text == activity.getString(android.R.string.cancel)
@@ -1856,7 +1859,7 @@ class TvSmoke : Instrumentation() {
         frames("chapter playback after resume")
         await("selected chapter and settings after resume") {
             val current = engine ?: return@await false
-            (model.standalone || current !== player) && current.currentPosition in 18000L..22999L &&
+            current === player && current.currentPosition in 18000L..22999L &&
                 model.trackDefaults().video == expected
         }
         val current = ui { requireNotNull(engine) }
@@ -1927,6 +1930,7 @@ class TvSmoke : Instrumentation() {
             await("$kind paused with saved intervals") {
                 !player.playWhenReady && player.seekBackIncrement == 10000L && player.seekForwardIncrement == 30000L
             }
+            SystemClock.sleep(1600)
             mediaKey(KeyEvent.KEYCODE_MEDIA_REWIND)
             await("rewind stops at zero") { player.currentPosition == 0L && !player.isPlaying }
             ui {
@@ -1945,9 +1949,9 @@ class TvSmoke : Instrumentation() {
             if (kind == "episode") touchSeek(player)
             mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
             frames("$kind resumed after seeking")
-            await("new playback resumes at the selected position") {
+            await("same player resumes at the selected position") {
                 val current = engine ?: return@await false
-                (model.standalone || current !== player) && current.currentPosition in 20000L..24999L &&
+                current === player && current.currentPosition in 20000L..24999L &&
                     current.seekBackIncrement == 10000L && current.seekForwardIncrement == 30000L
             }
             val current = ui { requireNotNull(engine) }
@@ -2031,11 +2035,14 @@ class TvSmoke : Instrumentation() {
         mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
         await("movie paused") { !movie.playWhenReady }
         val paused = ui { movie.currentPosition }
+        val buffered = ui { movie.bufferedPosition }
+        SystemClock.sleep(1800)
+        ui { check(movie.bufferedPosition>=buffered && movie.currentPosition==paused) }
         mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
         frames("movie resumed")
         await("movie resumed from media position at selected speed") {
             val current = engine ?: return@await false
-            (model.standalone || current !== movie) && current.currentPosition >= paused &&
+            current === movie && current.currentPosition >= paused &&
                 current.playbackParameters.speed == 1.5f
         }
         measure(1.5f)
@@ -2126,7 +2133,7 @@ class TvSmoke : Instrumentation() {
             await("paused with $format") { !original.playWhenReady }
             mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
             frames("video resumed with $format")
-            await("$format retained after resume") { external() && (model.standalone || engine !== original) }
+            await("$format retained after resume") { external() && engine === original }
             checkCaptionRendering()
             open()
             check(requireNotNull(uiAutomation.rootInActiveWindow)
@@ -2178,7 +2185,7 @@ class TvSmoke : Instrumentation() {
         frames("resumed video with track choices")
         await("audio and subtitles retained on resume") {
             engine?.audioFormat?.channelCount == alternate && caption() &&
-                (model.standalone || engine !== player)
+                engine === player
         }
         checkCaptionRendering()
         open()
@@ -2905,6 +2912,15 @@ class TvSmoke : Instrumentation() {
         playing(2)
         val original = ui { requireNotNull(engine) }
         val state = model.screen.value
+        channelKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        await("live player paused") { !original.playWhenReady }
+        val pausedAt=ui { original.currentPosition }
+        SystemClock.sleep(1800)
+        channelKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+        await("same live player continues from buffer") {
+            engine===original && state===model.screen.value && original.isPlaying &&
+                original.currentPosition in (pausedAt+1)..(pausedAt+1500)
+        }
         val position = ui { original.currentPosition }
         fun info() = root.descendants.filterIsInstance<ChannelInfo>().single()
         key(KeyEvent.KEYCODE_INFO)
@@ -3666,12 +3682,13 @@ class TvSmoke : Instrumentation() {
         api.renewPlayback(requireNotNull(stream.playbackId))
         mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
         await("pause") { engine?.playWhenReady == false }
-        val paused = ui { engine }
+        val paused = ui { requireNotNull(engine) }
+        SystemClock.sleep(1600)
         mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
-        await("new playback after pause") { engine != null && engine !== paused }
+        await("buffer retained through pause") { engine === paused && paused.isPlaying }
         frames("resumed video")
         val resumed = (model.screen.value as Screen.Playing).stream
-        check(resumed.playbackId != stream.playbackId && resumed.position.seconds > 0)
+        check(resumed === stream && resumed.playbackId == stream.playbackId)
         exitPlayback()
         await("selection restored") {
             (activity.currentFocus as? ListView)?.selectedItemPosition == 1 &&

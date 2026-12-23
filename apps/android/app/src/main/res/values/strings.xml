@@ -512,6 +512,8 @@
     <string name="episode_number">S%1$d · E%2$d</string>
     <string name="episode_countdown">Next episode in %1$d s</string>
     <string name="play_now">Play now</string>
+    <string name="skip_recap">Skip recap</string>
+    <string name="skip_preview">Skip preview</string>
     <string name="skip_intro">Skip intro</string>
     <string name="skip_credits">Skip credits</string>
     <string name="pip">Picture-in-picture</string>
@@ -752,4 +754,5 @@
     <string name="about_licenses">Licenses</string>
     <string name="about_releases">Releases</string>
     <string name="about_details">%1$s\nMIT · NuvoraClient\nExport saves the counters above to a text file. Nothing is sent automatically. Search and artwork may contact catalog providers.\n\n%2$s</string>
+    <string name="season_progress">Season %1$d · Watched %2$d/%3$d</string>
 </resources>

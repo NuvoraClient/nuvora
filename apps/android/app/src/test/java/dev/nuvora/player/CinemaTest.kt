@@ -576,6 +576,7 @@ class CinemaTest {
             waitFor { list.count==51 }
             assertSame(list,grid())
             assertEquals(49,list.selectedItemPosition)
+            list.setSelection(50)
             waitFor { list.lastVisiblePosition==50 }
             val last=list.getChildAt(50-list.firstVisiblePosition) as ViewGroup
             assertEquals("Movie 50 · 25% watched",last.contentDescription)
@@ -690,7 +691,8 @@ class CinemaTest {
             val episode=root.descendants.single { it.contentDescription=="Episode 1 · Home again" }
             shadowOf(Looper.getMainLooper()).idleFor(80,java.util.concurrent.TimeUnit.MILLISECONDS)
             find("Episodes")!!.performClick()
-            assertTrue(episode.parent.parent is android.widget.HorizontalScrollView)
+            assertTrue(episode.parent.parent.parent is android.widget.HorizontalScrollView)
+            assertNotNull(find("Mark watched"))
             assertTrue(episode.height>0)
             assertTrue(episode.hasFocus())
             episode.performClick()

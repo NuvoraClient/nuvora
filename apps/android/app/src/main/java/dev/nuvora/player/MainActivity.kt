@@ -445,6 +445,9 @@ class MainActivity : ComponentActivity() {
                     model.screen.collectLatest { state ->
                         openPending(state)
                         if (model.screen.value !== state) return@collectLatest
+                        // Let a quick local transition finish before drawing its loading page.
+                        if((state===Screen.Working || state===Screen.OpeningPlayback) &&
+                            (rendered is Screen.Home || rendered is Screen.Library)) delay(160)
                         if (state !== playback?.state && !(state === rendered && screens.pickingFile)) render(state)
                         if (state is Screen.Library) followGuide(root, model, state)
                     }
@@ -485,6 +488,19 @@ class MainActivity : ComponentActivity() {
     private fun handleChannelKey(event: KeyEvent): Boolean {
         if (isInPictureInPictureMode) return false
         val video = playback
+        // The live surface replaces Media3's controller, so it must also route media keys.
+        if(video!=null && broadcastTap!=null && event.keyCode in listOf(
+                KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
+            if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0) {
+                val play=when(event.keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> true
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> false
+                    else -> !video.engine.playWhenReady
+                }
+                video.engine.playWhenReady=play
+            }
+            return true
+        }
         if (video?.view is PlayerView && (event.keyCode == KeyEvent.KEYCODE_CAPTIONS ||
                 event.keyCode == KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) video.showTracks()

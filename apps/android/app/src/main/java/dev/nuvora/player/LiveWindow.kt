@@ -116,18 +116,18 @@ internal class ContinuousBitrate : TransferListener {
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun ExoPlayer.setLiveChannel(context: Context, item: MediaItem, buffer: LiveBuffer,
-                                     info: PlaybackInfo? = null) {
+                                     info: PlaybackInfo? = null, gate:BufferedPause?=null) {
     val local = item.localConfiguration
     val hls = local?.mimeType == androidx.media3.common.MimeTypes.APPLICATION_M3U8
     val dash = local?.mimeType == androidx.media3.common.MimeTypes.APPLICATION_MPD
     val meter = info?.beginLiveSource(hls || dash)
     if (!hls && !dash) {
         val data = mediaData(context, item, meter = meter)
-        setMediaSource(DefaultMediaSourceFactory(data).createMediaSource(item))
+        setMediaSource(DefaultMediaSourceFactory(gate?.wrap(data) ?: data).createMediaSource(item))
         return
     }
     val data = mediaData(context, item, live = true)
-    val source = DefaultMediaSourceFactory(data).createMediaSource(item)
+    val source = DefaultMediaSourceFactory(gate?.wrap(data) ?: data).createMediaSource(item)
     setMediaSource(if (dash || buffer == LiveBuffer.QUICK) source else LiveWindow(source, buffer))
 }
 
