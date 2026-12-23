@@ -24,6 +24,7 @@ import {
   type GuideItem,
   guideGroups,
   programmeArtwork,
+  searchChannels,
   searchGuide,
 } from "./guide.ts";
 import { registerHiddenChannels, shownChannels } from "./hidden-channels.ts";
@@ -396,7 +397,7 @@ export async function createApp(
     familyVersion: 2,
     guideArtwork: true,
     bufferedPause: true,
-    catalogVersion: 2,
+    catalogVersion: 3,
     syncVersion: 2,
   }));
   registerAppearance(app, db, current);
@@ -614,7 +615,7 @@ export async function createApp(
     { schema: { querystring: contract.schema(contract.catalogCursor) } },
     async (req) => {
       const owner = (await scoped(req)).id;
-      const { after, word, providers, playlist } = contract.catalogCursor.parse(req.query);
+      const { after, word, providers, playlist, kind } = contract.catalogCursor.parse(req.query);
       // One playable version per address. Resolve the same membership as episode playback.
       const items = await db.query<Record<string, unknown>>(
         `SELECT m.id,m.title,m.kind,m.provider,pick.name,pick.playlist,pick.connection,pick."connectionKind",pick.mode,
@@ -624,12 +625,12 @@ export async function createApp(
            FROM active_items i JOIN playlists p ON p.id=i.playlist LEFT JOIN connections c ON c.id=p.connection
            WHERE i.media=m.id AND p.enabled AND p.owner=m.owner AND ($5::int IS NULL OR p.id=$5) ORDER BY p.quick DESC,p.id LIMIT 1
          ) pick ON true
-         WHERE m.owner=$1 AND m.id>$2 AND m.visible AND m.kind IN ('vod','episode')
+         WHERE m.owner=$1 AND m.id>$2 AND m.visible AND ${kind ? "m.kind=$6" : "m.kind IN ('vod','episode')"}
          AND ($3::text IS NULL OR strpos(lower(m.title),lower($3))>0 OR
            lower(m.provider)=ANY(string_to_array($4,',')) OR
            EXISTS(SELECT 1 FROM unnest(string_to_array($4,',')) AS tag WHERE strpos(m.title,tag)>0))
          ORDER BY m.id LIMIT 200`,
-        [owner, after, word ?? null, providers ?? null, playlist ?? null],
+        [owner, after, word ?? null, providers ?? null, playlist ?? null, ...(kind ? [kind] : [])],
       );
       return {
         items: items.map(({ connection, connectionKind, mode, ...item }) =>
@@ -647,6 +648,12 @@ export async function createApp(
     "/api/guide/groups",
     { schema: { querystring: contract.schema(contract.guideGroups) } },
     async (req) => guideGroups(db, (await scoped(req)).id, contract.guideGroups.parse(req.query)),
+  );
+  app.get(
+    "/api/guide/channels",
+    { schema: { querystring: contract.schema(contract.guideChannels) } },
+    async (req) =>
+      searchChannels(db, (await scoped(req)).id, contract.guideChannels.parse(req.query)),
   );
   app.get(
     "/api/guide/search",

@@ -362,10 +362,9 @@ export async function addonResource(
     encodeURIComponent(id) +
     (args ? "/" + args : "") +
     ".json";
-  // TV aggregators may spend more than 12 seconds collecting live links.
+  // Aggregators may spend more than 12 seconds collecting stream links.
   // Leave headroom for the Android connection deadline and manifest lookup.
-  const options =
-    resource === "stream" && type === "tv" ? { signal: AbortSignal.timeout(20000) } : undefined;
+  const options = resource === "stream" ? { signal: AbortSignal.timeout(20000) } : undefined;
   const data = map.parse(await request(source, path, options));
   if (resource === "subtitles") return { subtitles: captions(data.subtitles) };
   if (resource === "stream") return { streams: streams(data.streams, type) };

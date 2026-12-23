@@ -68,6 +68,7 @@ export const episodeCursor = z.strictObject({
   after: z.int().nonnegative().max(999999999),
 });
 export const catalogCursor = z.strictObject({
+  kind: z.enum(["vod", "episode"]).optional(),
   playlist: id.shape.id.optional(),
   after: z.int().nonnegative().max(2147483647),
   word: z.string().max(120).optional(),
@@ -101,6 +102,10 @@ export const guideNumber = guideScope.extend({ number: channelNumber });
 export const guideGroups = guideScope.omit({ group: true, customGroup: true }).extend({
   afterGroup: guideScope.shape.group,
   q: z.string().max(120).optional(),
+});
+export const guideChannels = guideScope.extend({
+  q: z.string().trim().min(1).max(120),
+  after: filters.shape.after,
 });
 export const guideSearch = guideScope.extend({
   q: z.string().min(1).max(120),

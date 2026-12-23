@@ -408,6 +408,9 @@ https://media.invalid/manifest
       (await api("GET", path + "0&word=absent&providers=tt1234567", 200, client)).json().items,
       [],
     );
+    assert.deepEqual((await api("GET", path + "0&kind=vod", 200, client)).json().items, items);
+    assert.deepEqual((await api("GET", path + "0&kind=episode", 200, client)).json().items, []);
+    await api("GET", path + "0&kind=live", 400, client);
     assert.ok(items[0].playlist > 0);
     assert.deepEqual(items, [
       {
@@ -1474,6 +1477,13 @@ https://media.invalid/manifest
         start: now - 300,
         stop: now + 300,
       };
+      const channels = `guide/channels?q=StAtIo&playlist=${a}&favorites=true`;
+      assert.deepEqual((await api("GET", channels, 200, client)).json().items, [
+        { id: channel.id, channel: "GuideStation" },
+      ]);
+      for (const extra of ["&group=Sports", "&after=" + channel.id])
+        assert.deepEqual((await api("GET", channels + extra, 200, client)).json().items, []);
+      assert.deepEqual((await api("GET", channels, 200, owner)).json().items, []);
       assert.deepEqual(await search("Ai%20ON", `playlist=${a}&favorites=true`), [match]);
       assert.deepEqual(await search("air", `playlist=${b}`), []);
       assert.deepEqual(await search("air", "group=Sports"), []);

@@ -425,6 +425,34 @@ export async function guideGroups(
   return { groups: rows.slice(0, 50).map((row) => row.name), more: rows.length > 50 };
 }
 
+// Channel names are searchable even when a station has no programme data.
+export async function searchChannels(
+  db: Database,
+  owner: number,
+  scope: z.infer<typeof contract.guideChannels>,
+) {
+  const values: unknown[] = [owner, scope.after ?? 0, scope.q];
+  const labels = scope.playlist === undefined ? "m." : "i.";
+  const title = channelTitle(labels, "m.");
+  const membership =
+    scope.playlist === undefined
+      ? ""
+      : `JOIN active_items i ON i.media=m.id AND i.playlist=$${values.push(scope.playlist)}
+     JOIN playlists p ON p.id=i.playlist AND p.owner=m.owner AND p.enabled`;
+  const group =
+    scope.group === undefined ? "" : `AND ${labels}category=$${values.push(scope.group)}`;
+  const rows = await db.query(
+    `SELECT m.id,${title} AS channel FROM media m ${membership}
+      WHERE m.owner=$1 AND m.id>$2 AND m.visible AND ${labels}kind='live'
+        AND ${shownChannels(labels, "m.")} ${scope.favorites ? "AND m.favorite" : ""}
+        ${group} ${channelGroupFilter("m.id", scope.customGroup, values)}
+        AND (strpos(lower(${labels}title),lower($3))>0 OR strpos(lower(${title}),lower($3))>0)
+      ORDER BY m.id LIMIT 51`,
+    values,
+  );
+  return { items: rows.slice(0, 50), more: rows.length > 50 };
+}
+
 export async function searchGuide(
   db: Database,
   owner: number,

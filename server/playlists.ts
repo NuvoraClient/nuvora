@@ -411,15 +411,26 @@ export function registerPlaylists(
     });
   });
   for (const assigned of [false, true])
-    app.get(assigned ? "/api/profile-playlists" : "/api/playlists", async (req) =>
-      db.query(
+    app.get(assigned ? "/api/profile-playlists" : "/api/playlists", async (req) => {
+      const account = assigned ? (await current(req)).id : await owner(req);
+      // The picker needs membership and order, never counts across the full library.
+      if ((req.query as { picker?: string }).picker === "1")
+        return db.query(
+          `SELECT p.id,p.name,p.enabled,p.revision,p.handle,p.parts,p.quick,p.connection,
+             c.identity AS "connectionRef",c.kind AS "connectionKind"
+           FROM playlists p LEFT JOIN connections c ON c.id=p.connection
+           WHERE p.owner=$1 ${assigned ? "AND p.connection IS NOT NULL" : ""}
+           ORDER BY ${displayOrder}`,
+          [account],
+        );
+      return db.query(
         `SELECT p.id,p.name,p.enabled,p.revision,p.handle,p.parts,p.quick,(SELECT identity FROM connections WHERE id=p.connection) AS "connectionRef",(SELECT kind FROM connections WHERE id=p.connection) AS "connectionKind",p.connection,(count(i.media)+(SELECT count(*) FROM playlist_shows s WHERE s.playlist=p.id))::int AS entries,
         coalesce(bool_and(i.kind='radio'),false) AS "radioOnly"
      FROM playlists p LEFT JOIN playlist_items i ON i.playlist=p.id WHERE p.owner=$1 ${assigned ? "AND p.connection IS NOT NULL" : ""}
      GROUP BY p.id ORDER BY ${displayOrder}`,
-        [assigned ? (await current(req)).id : await owner(req)],
-      ),
-    );
+        [account],
+      );
+    });
   app.put(
     "/api/playlists/order",
     { bodyLimit: 256 * 1024, schema: { body: contract.schema(contract.playlistOrder) } },

@@ -1046,6 +1046,11 @@ test("profiles separate authentication, shared libraries, permissions and admini
           const row = (await call(alice.cookie, "profile-playlists")).find(
             (r: { connection: number }) => r.connection === service.id,
           );
+          const quick = await call(alice.cookie, "profile-playlists?picker=1");
+          const picked = quick.find((p: { id: number }) => p.id === row.id);
+          assert.equal(picked.connectionKind, "xtream");
+          assert.equal(picked.handle, row.handle);
+          assert.equal(picked.entries, undefined);
           const shows = "playlists/" + row.id + "/shows";
           const show = (await call(alice.cookie, shows + "?kind=episode")).items[0];
           assert.equal(show.title, "Garden");
@@ -1060,6 +1065,8 @@ test("profiles separate authentication, shared libraries, permissions and admini
           const found = (await call(alice.cookie, match)).items;
           assert.equal(found.length, 1);
           assert.equal(found[0].provider, "tmdb:459:1:1");
+          assert.deepEqual((await call(alice.cookie, match + "&kind=episode")).items, found);
+          assert.deepEqual((await call(alice.cookie, match + "&kind=vod")).items, []);
           assert.deepEqual((await call(admin, match)).items, []);
           const pilot = (await call(alice.cookie, "library?playlist=" + row.id)).items[0];
           assert.deepEqual(await call(alice.cookie, "media/" + pilot.id + "/tracks"), {
