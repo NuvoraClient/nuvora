@@ -49,7 +49,7 @@ export function registerRelay(app: FastifyInstance, db: Database, origin: string
       `SELECT 1 FROM playbacks p JOIN sessions s ON p.device=s.id
  JOIN accounts a ON a.id=s.account JOIN profile_access x ON x.account=a.id AND x.profile=s.profile
  JOIN profile_connections pc ON pc.profile=x.profile AND pc.connection=p.connection
- WHERE p.id=$1 AND NOT a.disabled AND pc.enabled AND p.expires>now() AND s.expires>now()`,
+ WHERE p.id=$1 AND NOT p.paused AND NOT a.disabled AND pc.enabled AND p.expires>now() AND s.expires>now()`,
       [slot],
     );
     return rows.length > 0;

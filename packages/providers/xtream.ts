@@ -125,7 +125,10 @@ export async function* xtreamCatalog(provider: Provider, parts: number): AsyncGe
         group: group?.name || "Other",
         categoryId: code,
         groupOrder: group?.order ?? groups.size,
-        providerId: text(row.epg_channel_id),
+        providerId:
+          !live && /^[1-9]\d{0,8}$/.test(text(row.tmdb_id || row.tmdb))
+            ? "tmdb:" + text(row.tmdb_id || row.tmdb)
+            : text(row.epg_channel_id),
         ...(icon ? { logo: icon } : {}),
       };
       if (series) yield { ...item, url: "nuvora-show:" + ref, kind: "episode", showRef: ref };
@@ -143,29 +146,34 @@ export async function* xtreamCatalog(provider: Provider, parts: number): AsyncGe
 }
 export async function xtreamEpisodes(
   provider: Provider,
-  show: { ref: string; title: string; code: string; category: string },
+  show: { ref: string; title: string; code: string; category: string; provider?: string },
   series: string,
 ) {
   const api = client(provider);
   const { episodes } = await api.query("get_series_info", show.ref);
   const results: Source[] = [];
   for (const [key, season] of Object.entries(episodes)) {
-    if (!/^[1-9]\d{0,4}$/.test(key)) continue;
+    if (!/^\d{1,4}$/.test(key) || !Array.isArray(season)) continue;
     for (const row of records(season)) {
+      const seasonNumber = Number(row.season ?? key);
+      if (!Number.isInteger(seasonNumber) || seasonNumber < 1 || seasonNumber > 9999) continue;
       const ref = id(row.id),
         episode = Number(row.episode_num);
       if (!ref || !Number.isInteger(episode) || episode < 1 || episode > 99999) continue;
-      const label = "S" + key.padStart(2, "0") + "E" + String(episode).padStart(2, "0");
+      const label =
+        "S" + String(seasonNumber).padStart(2, "0") + "E" + String(episode).padStart(2, "0");
       const detail = text(row.title);
       const title =
         show.title + " " + label + (detail && !detail.includes(label) ? " " + detail : "");
       results.push({
         title: title.slice(0, 512),
-        providerId: "",
+        providerId: show.provider?.match(/^tmdb:[1-9]\d{0,8}$/)
+          ? [show.provider, seasonNumber, episode].join(":")
+          : "",
         group: show.category,
         categoryId: show.code.slice(2),
         series,
-        season: Number(key),
+        season: seasonNumber,
         episode,
         kind: "episode",
         url: api.stream("series", ref, row.container_extension),

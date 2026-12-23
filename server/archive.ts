@@ -160,7 +160,7 @@ const tables = {
   lineup_selection: "playlist kind code",
   group_order: "playlist kind category position",
   preferred_groups: "playlist kind category position",
-  playlist_shows: "playlist ref title code category poster",
+  playlist_shows: "playlist ref title code category poster provider",
   guide_settings: "playlist media channel minutes",
   hidden_channels: "name media",
   channel_group_members: "group_id media",

@@ -68,6 +68,7 @@ export const episodeCursor = z.strictObject({
   after: z.int().nonnegative().max(999999999),
 });
 export const catalogCursor = z.strictObject({
+  playlist: id.shape.id.optional(),
   after: z.int().nonnegative().max(2147483647),
   word: z.string().max(120).optional(),
   providers: z
@@ -188,6 +189,10 @@ export const setChannelGroupMember = channelGroupRevision.extend({ member: z.boo
 export const section = z.enum(["live", "vod", "episode", "radio"]);
 export const playlistParts = z.int().min(1).max(15);
 export const sectionQuery = z.strictObject({
+  provider: z
+    .string()
+    .regex(/^tmdb:[1-9][0-9]{0,8}$/)
+    .optional(),
   kind: section,
   offset: z.int().min(0).optional(),
   q: z.string().max(256).optional(),

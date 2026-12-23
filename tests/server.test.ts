@@ -162,7 +162,7 @@ https://station.invalid/live/${i < 2 ? 1 : i}.ts
 `,
               )
               .join("") +
-              `#EXTINF:-1 group-title="Drama",Show
+              `#EXTINF:-1 group-title="Drama" tvg-id="tmdb:459",Show
 nuvora-show:12
 #EXTINF:42,Movie
 https://station.invalid/movie/2.mp4
@@ -181,6 +181,12 @@ https://station.invalid/movie/2.mp4
         (await api("GET", `library?playlist=${id}`, 200, owner)).json().items.length;
       const toggle = async (revision: number, enabled: boolean, code?: string) =>
         api("PUT", `${path}/groups`, 200, owner, { kind: "live", revision, enabled, code });
+      assert.equal(
+        (
+          await api("GET", `${path}/shows?kind=episode&q=other&provider=tmdb:459`, 200, owner)
+        ).json().items[0].provider,
+        "tmdb:459",
+      );
       assert.equal(
         (await api("GET", `${path}/shows?kind=episode`, 200, owner)).json().items[0].ref,
         "12",
@@ -402,8 +408,10 @@ https://media.invalid/manifest
       (await api("GET", path + "0&word=absent&providers=tt1234567", 200, client)).json().items,
       [],
     );
+    assert.ok(items[0].playlist > 0);
     assert.deepEqual(items, [
       {
+        playlist: items[0].playlist,
         id: Number(media.split("/")[1]),
         title: "Demo movie",
         category: "",
@@ -2002,6 +2010,16 @@ https://media.invalid/manifest
       await api("PUT", path, 404, other);
       await api("DELETE", path, 204, other);
       await api("PUT", path, 204, player);
+      assert.equal((await api("GET", "overview", 200, owner)).json().activePlaybacks, 1);
+      await api("POST", path + "/pause", 404, other);
+      await api("POST", path + "/pause", 204, player);
+      await api("PUT", path, 204, player);
+      assert.equal((await api("GET", "overview", 200, owner)).json().activePlaybacks, 0);
+      const competing = (await api("POST", start, 201, other)).json();
+      await api("POST", path + "/resume", 409, player);
+      await api("DELETE", "playback/" + competing.playbackId, 204, other);
+      await api("POST", path + "/resume", 204, player);
+      await api("POST", path + "/resume", 204, player);
       assert.equal((await api("GET", "overview", 200, owner)).json().activePlaybacks, 1);
       await db.query("UPDATE playbacks SET expires=now()");
       await api("PUT", path, 404, player);

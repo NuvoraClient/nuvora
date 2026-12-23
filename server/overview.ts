@@ -27,7 +27,7 @@ async function snapshot(db: Database, home?: string): Promise<ServerOverview> {
       SELECT pg_database_size(current_database())::float8 AS "databaseBytes",
         (SELECT count(*)::int FROM playbacks p JOIN sessions s ON p.device=s.id
           JOIN accounts a ON a.id=s.account
-          WHERE NOT a.disabled AND p.expires>now() AND s.expires>now()) AS "activePlaybacks",
+          WHERE NOT a.disabled AND NOT p.paused AND p.expires>now() AND s.expires>now()) AS "activePlaybacks",
         json_build_object(
           'total', (SELECT count(*) FROM accounts),
           'disabled', (SELECT count(*) FROM accounts WHERE disabled),

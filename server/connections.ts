@@ -338,7 +338,7 @@ export function registerConnections(
       code: string;
       category: string;
     }>(
-      `SELECT p.revision,p.connection,t.title,t.code,t.category FROM playlist_shows t JOIN playlists p ON t.playlist=p.id JOIN connections c ON c.id=p.connection JOIN profile_connections x ON x.profile=p.owner AND x.connection=c.id
+      `SELECT p.revision,p.connection,t.title,t.code,t.category,t.provider FROM playlist_shows t JOIN playlists p ON t.playlist=p.id JOIN connections c ON c.id=p.connection JOIN profile_connections x ON x.profile=p.owner AND x.connection=c.id
         WHERE p.id=$1 AND p.owner=$2 AND p.enabled AND x.enabled AND c.kind='xtream' AND c.mode<>'direct' AND t.ref=$3
         AND (NOT EXISTS(SELECT 1 FROM lineup_selection WHERE playlist=p.id AND kind='episode' AND code='')
         OR EXISTS(SELECT 1 FROM lineup_selection WHERE playlist=p.id AND kind='episode' AND code=t.code))`,

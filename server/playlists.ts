@@ -78,7 +78,7 @@ async function publish(q: Query, owner: number, id: number, upload: string, appe
     await q("DELETE FROM playlist_shows WHERE playlist=$1", [id]);
     await q(
       `INSERT INTO playlist_shows SELECT DISTINCT ON(metadata->>'showRef') $1::integer,metadata->>'showRef',metadata->>'title',
-        coalesce('i:'||(metadata->>'categoryId'),'n:'||(metadata->>'group')),metadata->>'group',metadata->>'logo'
+        coalesce('i:'||(metadata->>'categoryId'),'n:'||(metadata->>'group')),metadata->>'group',metadata->>'logo',metadata->>'providerId'
         FROM playlist_stage WHERE upload=$2 AND metadata ? 'showRef' ORDER BY metadata->>'showRef',seq`,
       [id, upload],
     );
@@ -268,7 +268,7 @@ export function registerPlaylists(
   app.get("/api/playlists/:id/shows", { schema: { params, querystring } }, async (req) => {
     const account = (await current(req)).id;
     const { id } = contract.id.parse(req.params);
-    const { q = "", offset = 0 } = contract.sectionQuery.parse(req.query);
+    const { q = "", offset = 0, provider } = contract.sectionQuery.parse(req.query);
     const rows = await db.query<{
       ref: string;
       title: string;
@@ -276,12 +276,12 @@ export function registerPlaylists(
       category: string;
       poster: string | null;
     }>(
-      `SELECT t.ref,t.title,t.code,t.category,t.poster FROM playlist_shows t JOIN playlists p ON t.playlist=p.id
-      WHERE p.owner=$1 AND p.enabled AND p.id=$2 AND strpos(lower(t.title),lower($3))>0 AND
+      `SELECT t.ref,t.title,t.code,t.category,t.poster,t.provider FROM playlist_shows t JOIN playlists p ON t.playlist=p.id
+      WHERE p.owner=$1 AND p.enabled AND p.id=$2 AND (strpos(lower(t.title),lower($3))>0 OR t.provider=$5) AND
       (NOT EXISTS(SELECT 1 FROM lineup_selection WHERE playlist=p.id AND kind='episode' AND code='')
        OR EXISTS(SELECT 1 FROM lineup_selection WHERE playlist=p.id AND kind='episode' AND code=t.code))
        ORDER BY t.title,t.ref LIMIT 50 OFFSET $4`,
-      [account, id, q, offset],
+      [account, id, q, offset, provider ?? null],
     );
     return {
       items: rows.map(({ poster, ...show }) => {

@@ -38,7 +38,7 @@ export async function listDevices(query: Query, account: number, access?: string
   const rows = await query<DeviceRow>(
     `SELECT s.id,s.device,s.name,s.started,s.expires,${access ? "s.digest=$2 AND s.access_expires>statement_timestamp() AS current," : ""}
      count(p.id)::int AS "activePlaybacks",max(p.id) AS "lastPlaybackId"
-     FROM sessions s LEFT JOIN playbacks p ON p.device=s.id AND p.expires>statement_timestamp()
+     FROM sessions s LEFT JOIN playbacks p ON p.device=s.id AND NOT p.paused AND p.expires>statement_timestamp()
      WHERE s.account=$1 AND s.expires>statement_timestamp()
      GROUP BY s.id,s.device,s.name,s.started,s.expires,s.digest,s.access_expires
      ORDER BY s.started DESC,s.id DESC`,
@@ -104,7 +104,7 @@ async function stopPlayers(
     // A replacement always has a larger ID. Roll back the entire stop on a stale review.
     const [stopped] = await q<{ count: number; latest: number | null }>(
       `WITH removed AS (
-         DELETE FROM playbacks WHERE device=$1 AND expires>statement_timestamp() RETURNING id
+         DELETE FROM playbacks WHERE device=$1 AND NOT paused AND expires>statement_timestamp() RETURNING id
        ) SELECT count(*)::int AS count,max(id) AS latest FROM removed`,
       [device],
     );
@@ -567,6 +567,52 @@ export function registerPlayback(
     return reply.code(204).send();
   });
 
+  // Keep the relay identity while an idle player holds only buffered samples.
+  // Resume uses the same account and provider locks as a new start.
+  for (const action of ["pause", "resume"]) {
+    app.post(`/api/playback/:id/${action}`, { schema: { params } }, async (req, reply) => {
+      const user = await current(req);
+      await db.transaction(async (q) => {
+        const { account, device } = await lockPlayer(q, user.id, session(req));
+        const [slot] = await q<{
+          paused: boolean;
+          connection: number | null;
+          provider_key: string | null;
+          connections: number | null;
+        }>(
+          `SELECT p.paused,p.connection,p.provider_key,p.connections FROM playbacks p
+           WHERE p.id=$1 AND p.device=$2 AND p.expires>statement_timestamp() AND NOT p.capture
+           AND (p.media IS NULL OR EXISTS (SELECT 1 FROM media m WHERE m.owner=$3 AND m.id=p.media AND m.visible))
+           FOR UPDATE`,
+          [itemId(req), device.id, user.id],
+        );
+        if (!slot) throw new Failure(404, "Playback stopped or expired");
+        const pause = action === "pause";
+        if (slot.paused === pause) return;
+        if (!pause) {
+          await checkCapacity(q, account.id, account.playback_limit);
+          if (slot.connection !== null) {
+            const [service] = await q<{ capacity: number | null }>(
+              `SELECT c.capacity FROM connections c JOIN profile_connections x ON x.connection=c.id
+               WHERE c.id=$1 AND x.profile=$2 AND x.enabled AND (c.mode='full' OR c.expose) FOR UPDATE OF c,x`,
+              [slot.connection, user.id],
+            );
+            if (!service) throw new Failure(403, "Connection unavailable");
+            await connectionCapacity(q, slot.connection, service.capacity, slot.connections);
+          }
+          await checkProvider(q, user.id, slot.provider_key, slot.connections);
+        }
+        const updated = await q(
+          `UPDATE playbacks SET paused=$2,expires=${deadline}
+            WHERE id=$1 AND expires>statement_timestamp() RETURNING id`,
+          [itemId(req), pause],
+        );
+        if (!updated.length) throw new Failure(404, "Playback expired");
+      });
+      return reply.code(204).send();
+    });
+  }
+
   // Refresh rotates the digest but keeps the device ID. Never revive an expired slot.
   app.put("/api/playback/:id", { schema: { params } }, async (req, reply) => {
     await current(req);
@@ -612,7 +658,7 @@ async function checkCapacity(q: Query, owner: number, limit: number | null) {
   if (limit !== null) {
     const [count] = await q<{ total: number }>(
       `SELECT count(*)::int AS total FROM playbacks p JOIN sessions s ON p.device=s.id
-           WHERE s.account=$1 AND s.expires>statement_timestamp() AND p.expires>statement_timestamp()`,
+           WHERE s.account=$1 AND NOT p.paused AND s.expires>statement_timestamp() AND p.expires>statement_timestamp()`,
       [owner],
     );
     if (!count || count.total >= limit)
@@ -630,15 +676,7 @@ async function reserve(
   capture: boolean,
   addon = false,
 ) {
-  const [usage] = await q<{ total: number; cap: number | null }>(
-    `SELECT count(*)::int AS total, min(p.connections) AS cap
-         FROM playbacks p JOIN sessions s ON p.device=s.id
-         WHERE s.profile=$1 AND s.expires>statement_timestamp() AND p.expires>statement_timestamp()
-         AND p.provider_key=$2`,
-    [owner, provider],
-  );
-  if (!usage || usage.total >= Math.min(connections ?? Infinity, usage.cap ?? Infinity))
-    throw new Failure(409, "Provider connection limit reached");
+  await checkProvider(q, owner, provider, connections);
   const [lease] = await q<{ id: number }>(
     `INSERT INTO playbacks(device,expires,media,provider_key,connections,capture,addon)
          VALUES($1,${deadline},$2,$3,$4,$5,$6) RETURNING id`,
@@ -648,6 +686,23 @@ async function reserve(
   return lease;
 }
 
+async function checkProvider(
+  q: Query,
+  owner: number,
+  provider: string | null,
+  connections: number | null,
+) {
+  const [usage] = await q<{ total: number; cap: number | null }>(
+    `SELECT count(*)::int AS total, min(p.connections) AS cap
+         FROM playbacks p JOIN sessions s ON p.device=s.id
+         WHERE s.profile=$1 AND s.expires>statement_timestamp() AND p.expires>statement_timestamp()
+         AND NOT p.paused AND p.provider_key=$2`,
+    [owner, provider],
+  );
+  if (!usage || usage.total >= Math.min(connections ?? Infinity, usage.cap ?? Infinity))
+    throw new Failure(409, "Provider connection limit reached");
+}
+
 async function connectionCapacity(
   q: Query,
   id: number,
@@ -655,7 +710,7 @@ async function connectionCapacity(
   limit?: number | null,
 ) {
   const [count] = await q<{ total: number }>(
-    "SELECT count(*)::int AS total FROM playbacks WHERE connection=$1 AND expires>now()",
+    "SELECT count(*)::int AS total FROM playbacks WHERE connection=$1 AND NOT paused AND expires>now()",
     [id],
   );
   if (!count || count.total >= Math.min(capacity ?? Infinity, limit ?? Infinity))

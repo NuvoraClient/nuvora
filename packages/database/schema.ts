@@ -359,4 +359,6 @@ CREATE VIEW active_items AS SELECT * FROM playlist_items WHERE usable;`,
      WHERE kind='vod' AND usable AND logo IS NOT NULL;
    CREATE INDEX guide_series_art ON playlist_shows (guide_art_title(title),playlist)
      WHERE poster IS NOT NULL;`,
+  `ALTER TABLE playlist_shows ADD COLUMN provider text;`,
+  `ALTER TABLE playbacks ADD COLUMN paused boolean NOT NULL DEFAULT false;`,
 ];

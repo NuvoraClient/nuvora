@@ -132,7 +132,7 @@ export async function* parsePlaylist(
         showRef: line.slice(12),
         title: info.title.slice(0, 512).toWellFormed(),
         group: category.slice(0, 256).toWellFormed(),
-        providerId: "",
+        providerId: info.attributes.get("tvg-id")?.match(/^tmdb:[1-9][0-9]{0,8}$/)?.[0] ?? "",
         kind: "episode",
         ...identity,
         ...artwork,

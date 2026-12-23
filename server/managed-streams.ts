@@ -20,12 +20,9 @@ const media = z.strictObject({
   type: z.enum(["movie", "series"]),
 });
 const stream = z.object({
-  name: z.string().optional(),
-  title: z.string().optional(),
-  description: z.string().optional(),
-  behaviorHints: z
-    .object({ notWebReady: z.boolean().optional(), proxyHeaders: z.unknown().optional() })
-    .nullish(),
+  name: z.string().nullish(),
+  title: z.string().nullish(),
+  description: z.string().nullish(),
   url: z.string().max(8192),
 });
 const ticket = z.strictObject({
@@ -226,12 +223,12 @@ export function registerManagedStreams(
       const { streams } = z
         .object({ streams: z.array(z.unknown()).max(1000) })
         .parse(JSON.parse(data.toString()));
-      const items: Array<{ label: string; selection: string; priority: number }> = [];
+      const items: Array<{ label: string; selection: string }> = [];
       let blocked = false;
       for (const candidate of streams) {
         const result = stream.safeParse(candidate);
         if (!result.success) continue;
-        const { name, title, description, url, behaviorHints } = result.data;
+        const { name, title, description, url } = result.data;
         // Some addons return an IP refusal and a support page as a stream.
         // Never send that page or its query string to the media player.
         if (
@@ -253,7 +250,7 @@ export function registerManagedStreams(
           provider.endpoint.url,
           url,
         ];
-        const lines = [name, title || description]
+        const lines = [name, title, description]
           .flatMap((part) => (part ?? "").split(/[\r\n]+/))
           .map((line) => line.trim())
           .filter(
@@ -265,9 +262,9 @@ export function registerManagedStreams(
               !secrets.some((value) => value && line.includes(value)),
           );
         const label =
-          lines.join("\n").slice(0, 200).toWellFormed() || "Stream " + (items.length + 1);
+          [...new Set(lines)].join("\n").slice(0, 4096).toWellFormed() ||
+          "Stream " + (items.length + 1);
         items.push({
-          priority: behaviorHints?.proxyHeaders ? 2 : behaviorHints?.notWebReady === false ? 0 : 1,
           label,
           selection: box.seal(
             JSON.stringify({
@@ -282,9 +279,7 @@ export function registerManagedStreams(
         if (items.length === 100) break;
       }
       return {
-        items: items
-          .sort((a, b) => a.priority - b.priority)
-          .map(({ label, selection }) => ({ label, selection })),
+        items,
         ...(blocked && !items.length ? { unavailable: "ip_blocked" } : {}),
       };
     } catch {

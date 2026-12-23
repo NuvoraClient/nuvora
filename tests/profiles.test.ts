@@ -281,14 +281,16 @@ test("profiles separate authentication, shared libraries, permissions and admini
             case "get_series_categories":
               return res.end(JSON.stringify([{ category_id: "10", category_name: "Drama" }]));
             case "get_series":
-              return res.end(JSON.stringify([{ series_id: 12, category_id: 10, name: "Garden" }]));
+              return res.end(
+                JSON.stringify([{ series_id: 12, category_id: 10, name: "Garden", tmdb_id: 459 }]),
+              );
             case "get_series_info":
               episodeRequests++;
               return res.end(
                 JSON.stringify({
                   episodes: {
                     0: [{ id: 7, episode_num: 1 }],
-                    1: [
+                    "01": [
                       {
                         id: 8,
                         episode_num: 1,
@@ -765,8 +767,8 @@ test("profiles separate authentication, shared libraries, permissions and admini
         type: "movie",
         video: "tt1234567",
       });
-      assert.equal(choices.items[0].label, "HD");
-      assert.equal(choices.items[1].label, "UHD\n2160p\nAAC");
+      assert.equal(choices.items[1].label, "HD");
+      assert.equal(choices.items[0].label, "UHD\n2160p\nAAC");
       assert.deepEqual(
         await call(alice.cookie, "connections/" + addon.id + "/streams", {
           type: "movie",
@@ -775,9 +777,14 @@ test("profiles separate authentication, shared libraries, permissions and admini
         { items: [], unavailable: "ip_blocked" },
       );
       assert.ok(!JSON.stringify(choices).includes("private"));
-      const selected = { selection: choices.items[0].selection };
+      const selected = { selection: choices.items[1].selection };
       await call(admin, "connections/playback", selected, 404);
       const addonPlay = await call(alice.cookie, "connections/playback", selected, 201);
+      assert.equal((await app.inject({ url: new URL(addonPlay.url).pathname })).statusCode, 200);
+      const reservation = "playback/" + addonPlay.playbackId;
+      await call(alice.cookie, reservation + "/pause", {}, 204);
+      assert.notEqual((await app.inject({ url: new URL(addonPlay.url).pathname })).statusCode, 200);
+      await call(alice.cookie, reservation + "/resume", {}, 204);
       assert.equal((await app.inject({ url: new URL(addonPlay.url).pathname })).statusCode, 200);
       await call(admin, "admin/connections/" + addon.id + "?revision=1", undefined, 200, "DELETE");
       await call(alice.cookie, "connections/playback", selected, 404);
@@ -885,9 +892,18 @@ test("profiles separate authentication, shared libraries, permissions and admini
           const shows = "playlists/" + row.id + "/shows";
           const show = (await call(alice.cookie, shows + "?kind=episode")).items[0];
           assert.equal(show.title, "Garden");
+          assert.equal(show.provider, "tmdb:459");
+          const byId = await call(alice.cookie, shows + "?kind=episode&q=other&provider=tmdb:459");
+          assert.deepEqual(byId.items, [show]);
           for (let i = 0; i < 2; i++)
             assert.equal((await call(alice.cookie, shows + "/12/episodes", {})).episodes, 1);
           assert.equal(episodeRequests, 1);
+          const match =
+            "library/versions?after=0&word=other&providers=tmdb:459:1:1&playlist=" + row.id;
+          const found = (await call(alice.cookie, match)).items;
+          assert.equal(found.length, 1);
+          assert.equal(found[0].provider, "tmdb:459:1:1");
+          assert.deepEqual((await call(admin, match)).items, []);
           const pilot = (await call(alice.cookie, "library?playlist=" + row.id)).items[0];
           assert.deepEqual(await call(alice.cookie, "media/" + pilot.id + "/tracks"), {
             video: { codec: "h264", fps: 23.976 },

@@ -36,9 +36,9 @@ Android requests `GET /api/media/:id/tracks` for a matching managed Jellyfin, Em
 
 This lookup never reads video data or reserves playback. Direct connections and Offline mode use provider metadata on Android.
 
-Authenticated Android clients call `GET /api/library/versions?after=0` to refresh playlist matches. Pass the last returned media ID as `after` until a page contains fewer than 200 rows. The cursor is a required nonnegative integer. The `items` array is ordered by ascending ID and includes `id`, `title`, `kind`, `provider`, playlist `name`, `series`, `season` and `episode`. The last three fields can be null. The selected membership also supplies `category` and nullable `duration` in seconds. Managed rows include `connection`, `connectionKind` and the routing `mode`. The opaque series digest groups tagged episodes across playlists for the same account, provider origin and series identifier. It carries no playback authority.
+Authenticated Android clients call `GET /api/library/versions?after=0` to refresh playlist matches. Pass the last returned media ID as `after` until a page contains fewer than 200 rows. The cursor is a required nonnegative integer. With `catalogVersion: 2` in `GET /me`, the optional positive `playlist` filter checks that enabled membership. Responses include the matching playlist ID in `playlist`. The `items` array is ordered by ascending ID and includes `id`, `title`, `kind`, `provider`, playlist `name`, `series`, `season` and `episode`. The last three fields can be null. The selected membership also supplies `category` and nullable `duration` in seconds. Managed rows include `connection`, `connectionKind` and the routing `mode`. The opaque series digest groups tagged episodes across playlists for the same account, provider origin and series identifier. It carries no playback authority.
 
-Only visible movies (`vod`) and episodes owned by the session account with an enabled playlist membership qualify. A shared media row appears once, using the quick import or earliest enabled playlist. The endpoint returns no playback address or reservation. Selecting a version still uses the normal playback authorization flow. Deploy the updated server for connected refresh. No schema migration is required.
+Only visible movies (`vod`) and episodes owned by the session account with an enabled playlist membership qualify. A shared media row appears once, using the quick import or earliest enabled playlist. The endpoint returns no playback address or reservation. Selecting a version still uses the normal playback authorization flow. Migration 44 stores optional Xtream series provider IDs. Refresh older playlists to populate them.
 
 ## Episodes and watched status
 
@@ -71,7 +71,8 @@ Migration 27 adds an optional positive `connections` field to successful playbac
 - Read `GET /library?kind=liveHistory` for up to 50 distinct visible channels, newest first. Pass the returned `next` as `after` for older visits. Search and playlist filters apply. The Home `liveHistory` row uses the same order with a ten-channel limit.
 - `DELETE /live-history` returns 204 and clears the signed-in member’s live visits across playlists and devices, including hidden channels. It preserves favorites, reservations and progress. Neither recording nor clearing requires import permission.
 - Send `PUT /playback/{playbackId}` every ten seconds while opening, buffering or playing. A 204 extends the reservation to 45 seconds. Only the original session can renew it. A missing, foreign or expired reservation returns 404. Stop on failure and open the title again for a new reservation.
-- Send `DELETE /playback/{playbackId}` on pause, completion, failure or close. It returns 204 even for an absent or foreign reservation. It only releases the caller’s own reservation. Sign-out and revocation also release slots.
+- With `bufferedPause: true` in `GET /me`, a connected player can send `POST /playback/{playbackId}/pause` after upstream reads stop. Migration 45 adds a paused state. The slot leaves active counts and relay access stops. Keep renewing while the player stays open. Send `POST /playback/{playbackId}/resume` before restarting reads. Both calls return 204 on success, including retries. Resume checks account and provider limits. A 409 leaves the player paused for retry. A stopped, expired, foreign or capture reservation returns 404.
+- Send `DELETE /playback/{playbackId}` on completion, failure or close, and on pause with older servers. It returns 204 even for an absent or foreign reservation. It only releases the caller’s own reservation. Sign-out and revocation also release slots.
 - Administrators set a member’s limit using `PUT /users/{id}/playback-limit` with `{ "playbackLimit": 2 }`. Use a positive integer or null for unlimited. The operation returns the updated account and records an audit event. Lowering a limit preserves current reservations. `GET /overview` reports `activePlaybacks` across enabled accounts.
 
 ## Session renewal
@@ -142,7 +143,7 @@ Migration 13 groups previous media under **Imported files**. The existing `POST 
 Migration 30 adds playlist content selection and visibility. Read-only clients can use these account-scoped requests.
 
 - `GET /guide/playlists` lists enabled playlists containing visible live channels.
-- `GET /playlists/{id}/shows?kind=episode&q=&offset=0` lists up to 50 enabled shows with provider references and optional poster URLs. Playback links are created separately.
+- `GET /playlists/{id}/shows?kind=episode&q=&offset=0` lists up to 50 enabled shows with provider references and optional poster URLs. With catalog version 2, add `provider=tmdb:459` to include exact series ID matches alongside text matches. Playback links are created separately.
 - `POST /media-artwork` takes up to 50 media IDs in `ids` and an optional `playlist`. The client downloads the returned image links directly. Keep URLs out of logs. Manual channel images take precedence.
 
 These management routes require the current member's import permission. The server never fetches a supplied playlist URL.
