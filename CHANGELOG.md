@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The source picker skips full playlist counts, limits lookups to the requested media kind and displays addon results in batches.
+- Search focuses on movies and series. Live TV searches channels and schedules together, including channels without guide data.
+
 - Choose a title metadata provider and reorder playback sources per Android profile and device.
 - Browse enabled custom and TV catalogs on Home and in Search. Assigned addons now have a catalog browser. Large channel lists and schedules load in pages.
 - Android checks the server for managed Xtream episodes after a playlist refresh. The wide player menu now gives audio, subtitles and video separate scrolling columns.

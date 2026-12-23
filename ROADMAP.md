@@ -4,6 +4,8 @@
 
 ## Addon integration
 
+Check source lookup latency on large libraries and preserve provider ranking as results arrive. Global Search covers movies and series. Verify channel and programme matches in Live TV with playlist, group and favorites filters.
+
 Verify profile-specific provider choices and source ordering, catalog access from Home and assigned connections, large TV catalogs with paged schedules, and independent track scrolling on wide screens.
 
 The source picker uses compact, variable-height rows. Check both phone and TV layouts with long filenames, several audio tracks and late results from other providers.
