@@ -117,6 +117,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         }
         if(target.page!=route.page || target.film?.id!=route.film?.id)d.reveal(pages)
         model.cinemaRoute=target
+        if(model.resumeHomeUpdates(home)) return
         onDestination(target.page)
         if(!::cinema.isInitialized) return
         jobs.cancel()
@@ -1123,7 +1124,16 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             }
             request.join()
         }
-        picker.onDismiss = { job.cancel() }
-        pages.doOnDetach { dialog.dismiss() }
+        val closed = model.sourcePickerOpened(home)
+        val detach = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) = dialog.dismiss()
+        }
+        pages.addOnAttachStateChangeListener(detach)
+        picker.onDismiss = {
+            pages.removeOnAttachStateChangeListener(detach)
+            job.cancel()
+            closed()
+        }
     }
 }

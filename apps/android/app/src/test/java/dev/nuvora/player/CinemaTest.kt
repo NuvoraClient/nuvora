@@ -64,6 +64,35 @@ class CinemaTest {
         return model.screen.value as Screen.Home
     }
 
+    @Test fun homeSyncWaitsForTheLastPickerAndKeepsTheLatestShelves() {
+        val home = home()
+        val first = model.sourcePickerOpened(home)
+        val replacement = model.sourcePickerOpened(home)
+        val movie = Title(12, "New movie", "", "vod", 0.0, false)
+        val updated = home.shelves.copy(recent = listOf(movie))
+        model.syncHome(home, home.member, home.shelves, true)
+        first()
+        model.syncHome(home, home.member, updated, false)
+        assertSame(home, model.screen.value)
+        replacement()
+        assertEquals(home.copy(shelves = updated, layout = home.layout + 1), model.screen.value)
+        model.exitLocal()
+    }
+
+    @Test fun sourcePickerCannotDelayOrUndoPermissionChanges() {
+        val home = home()
+        val close = model.sourcePickerOpened(home)
+        model.syncHome(home, home.member, home.shelves, true)
+        val changed = home.member.copy(canImport = !home.member.canImport)
+        model.syncHome(home, changed, home.shelves, false)
+        val current = model.screen.value as Screen.Home
+        assertEquals(changed, current.member)
+        close()
+        model.syncHome(home, home.member, home.shelves, true)
+        assertSame(current, model.screen.value)
+        model.exitLocal()
+    }
+
     @Test fun liveSwipeIgnoresHorizontalDragsAndPreservesTaps() {
         val actions=mutableListOf<ChannelAction>()
         val surface=LiveSurface(app,60,actions::add)

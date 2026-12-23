@@ -424,12 +424,28 @@ class TvSmoke : Instrumentation() {
                     .any { panel -> panel.hasWindowFocus() && panel.descendants.filterIsInstance<TextView>()
                         .any { it.text=="Unavailable in your sources" } }
             }
-            repeat(2) { key(KeyEvent.KEYCODE_BACK) }
+            val beforeSync = ui {
+                val home = model.screen.value as Screen.Home
+                model.syncHome(home, home.member, home.shelves.copy(recent = emptyList()), true)
+                home
+            }
+            waitForIdleSync()
+            await("background sync leaves the episode picker in place") {
+                model.screen.value === beforeSync && !activity.hasWindowFocus()
+            }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back keeps the original episode focused after sync") {
+                activity.hasWindowFocus() && activity.currentFocus?.contentDescription=="Episode 1 · Home again"
+            }
+            key(KeyEvent.KEYCODE_BACK)
             await("series grid returns") { posterGrid()?.hasFocus()==true }
             key(KeyEvent.KEYCODE_DPAD_LEFT)
             await("sidebar returns to Series") { (activity.currentFocus as? Button)?.text=="Series" }
             key(KeyEvent.KEYCODE_BACK)
             await("Back restores Home") { model.cinemaRoute.page=="Home" && model.cinemaRoute.film==null }
+            await("Home receives the deferred update") {
+                (model.screen.value as? Screen.Home)?.layout == beforeSync.layout + 1
+            }
         }
         if (phase == "connected-lifecycle") return playbackLifecycle(origin)
         if (phase == "connected-direct") return directPlayback(origin)

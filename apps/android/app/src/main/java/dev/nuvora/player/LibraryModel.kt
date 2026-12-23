@@ -341,6 +341,45 @@ class LibraryModel @JvmOverloads internal constructor(
         prefs.edit { putString(index.scope,signature) }
     }
 
+    // Catalog pages share the Home screen. Replacing it tears down the title,
+    // its source lookups and the focused episode, even for an unrelated shelf edit.
+    private class PendingHome(val owner: Screen.Home, val shelves: Shelves, val redraw: Boolean)
+    private var pendingHome: PendingHome? = null
+    private var pickerToken: Any? = null
+
+    private val browsingCatalog get() = cinemaRoute.film != null || cinemaRoute.page != "Home" || pickerToken != null
+
+    internal fun syncHome(visible: Screen.Home, member: Member, shelves: Shelves, redraw: Boolean) {
+        if (state.value !== visible) return
+        val refresh = redraw || pendingHome?.takeIf { it.owner === visible }?.redraw == true
+        pendingHome = null
+        // Changes to the member (including permissions) must take effect immediately.
+        if (member == visible.member && visible.settingsPage == null && browsingCatalog) {
+            if (refresh || shelves != visible.shelves) pendingHome = PendingHome(visible, shelves, refresh)
+            return
+        }
+        state.value = visible.copy(member = member, shelves = shelves, layout = visible.layout + if (refresh) 1 else 0)
+    }
+
+    internal fun resumeHomeUpdates(home: Screen.Home): Boolean {
+        val pending = pendingHome ?: return false
+        if (pending.owner !== home || state.value !== home || browsingCatalog) return false
+        syncHome(home, home.member, pending.shelves, pending.redraw)
+        return state.value !== home
+    }
+
+    // Refresh can open a replacement picker before Android delivers the old dismissal.
+    internal fun sourcePickerOpened(home: Screen.Home): () -> Unit {
+        val token = Any()
+        pickerToken = token
+        return {
+            if (pickerToken === token) {
+                pickerToken = null
+                resumeHomeUpdates(home)
+            }
+        }
+    }
+
     internal fun synchronize(active:Boolean) {
         syncing?.cancel()
         events.connect(null)
@@ -439,7 +478,7 @@ class LibraryModel @JvmOverloads internal constructor(
                             withContext(io) { store.remember(api) }
                             if(state.value===visible && (visible.settingsPage == null || visible.member != remote)) {
                                 val redraw=disconnected || changes.any { it in styleKeys || it=="locks" || it=="defaults" || it=="reset" ||  it=="tabs" || it=="rows" || it.startsWith("watch:") || it.startsWith("pick:") }
-                                state.value=visible.copy(member=remote,shelves=shelves,layout=visible.layout+if(redraw)1 else 0)
+                                syncHome(visible, remote, shelves, redraw)
                             }
                         }
                         disconnected=false
@@ -588,6 +627,8 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     private fun reset() {
+        pendingHome = null
+        pickerToken = null
         events.connect(null)
         disconnected=false
         providerSummary="No shared providers"
