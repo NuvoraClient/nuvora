@@ -2,6 +2,7 @@ package dev.nuvora.player
 
 import android.app.AlertDialog
 import android.view.View
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.ListView
 import android.widget.BaseAdapter
@@ -133,11 +134,25 @@ internal class SourcePicker(
                 control.setTextColor(if (active) context.getColor(R.color.text) else textColor)
             }
             update()
-            results.scrollTo(0, 0)
-            list.setSelection(0)
+            resetResults()
         }.apply {
             id = View.generateViewId()
             isSelected = tab == selected
+            setOnKeyListener { _,code,event ->
+                if(code!=KeyEvent.KEYCODE_DPAD_DOWN || event.action!=KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                if(list.isVisible && adapter.count>0) {
+                    list.requestFocus()
+                    list.setSelectionFromTop(0,0)
+                    true
+                } else {
+                    val first=sections.values.firstOrNull { it.box.isVisible }?.box?.getChildAt(1)
+                    if(first==null) false else {
+                        first.requestFocus()
+                        results.scrollTo(0,0)
+                        true
+                    }
+                }
+            }
             setOnFocusChangeListener { _,focused ->
                 if(focused && !isInTouchMode && selected!=tab) performClick()
             }
@@ -251,6 +266,11 @@ internal class SourcePicker(
         }
     }
 
+    private fun resetResults() {
+        results.scrollTo(0,0)
+        if(list.isVisible && adapter.count>0) list.setSelectionFromTop(0,0)
+    }
+
     private fun displayList() {
         list.nextFocusUpId=buttons.getValue(selected).id
         val large=shown>24 && (selected==null || (sections[selected]?.count ?: 0)>0)
@@ -258,19 +278,24 @@ internal class SourcePicker(
         results.isVisible=!large
         list.isVisible=large
         if(!large)return
-        val focused=adapter.rows.getOrNull(list.selectedItemPosition)
-        val top=list.selectedView?.top
         val rank=sections.keys.withIndex().associate { it.value to it.index }
-        adapter.rows=choices.filter { selected==null || it.tab==selected }.sortedBy { rank[it.tab] }
+        val rows=choices.filter { selected==null || it.tab==selected }.sortedBy { rank[it.tab] }
+        if(rows==adapter.rows)return
+
+        // ListView selects a row even while the tabs have focus. Only anchor
+        // a real selection, or the first visible card during touch scrolling.
+        val anchor=when {
+            list.hasFocus() -> list.selectedView
+            list.isInTouchMode && list.canScrollVertically(-1) -> list.getChildAt(0)
+            else -> null
+        }
+        val choice=previous ?: (anchor?.tag as? WatchOption)
+        val index=choice?.let(rows::indexOf) ?: -1
+        val top=anchor?.let { it.top-list.paddingTop } ?: 0
+        adapter.rows=rows
         adapter.notifyDataSetChanged()
-        if(previous!=null && previous in adapter.rows) {
-            list.requestFocus()
-            list.setSelection(adapter.rows.indexOf(previous))
-        }
-        if(focused!=null && top!=null) {
-            val index=adapter.rows.indexOf(focused)
-            if(index>=0)list.setSelectionFromTop(index,top)
-        }
+        if(previous!=null)list.requestFocus()
+        if(index>=0)list.setSelectionFromTop(index,top) else resetResults()
     }
 
     fun show(choices: List<WatchOption>) = with(d) {

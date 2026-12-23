@@ -74,9 +74,6 @@ internal class IconAction(private val design: Design) : ImageButton(design.conte
         updateHint()
     }
 
-    fun watched(value: Boolean) = display(context.getString(if (value) R.string.mark_unwatched else R.string.mark_watched),
-        if (value) R.drawable.ic_watched else R.drawable.ic_unwatched, value)
-
     fun saved(value: Boolean) = display(if (value) "Remove from My list" else "Add to My list",
         if (value) R.drawable.ic_heart_filled else R.drawable.ic_heart, value)
 }

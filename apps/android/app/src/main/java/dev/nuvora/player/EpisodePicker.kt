@@ -112,6 +112,7 @@ internal fun Design.episodePicker(anchor: View, state: Screen.Playing, model: Li
                         addView(art, MATCH, if (short) dp(58) else (width-dp(16)) * 9 / 16)
                         addView(meter, MATCH, dp(4))
                         stack(text(if (playing) "▶  $caption" else caption, 14, true).apply {
+                            showWatched(this, fraction)
                             maxLines = 1
                             ellipsize = TextUtils.TruncateAt.END
                             setPadding(dp(8), dp(8), dp(8), dp(8))

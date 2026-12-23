@@ -1134,6 +1134,12 @@ internal class Screens(
                     artwork(next.items)
                 }
             }
+            setOnItemLongClickListener { _, view, index, _ ->
+                val item=titles.getItem(index)
+                item.canResume && item.revision!=null && view.watchedMenu(item.title,item.watched) {
+                    model.toggleWatched(item)
+                }
+            }
             setOnItemClickListener { _, _, index, _ ->
                 model.selection = index
                 model.topRow = firstVisiblePosition

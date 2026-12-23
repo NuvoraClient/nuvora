@@ -2,6 +2,7 @@ package dev.nuvora.player
 
 import android.graphics.Rect
 import android.view.View
+import android.view.FocusFinder
 import android.view.ViewTreeObserver
 import android.widget.AbsListView
 import android.widget.LinearLayout
@@ -18,8 +19,35 @@ import androidx.core.view.doOnDetach
 @android.annotation.SuppressLint("ViewConstructor")
 internal class ContentScroll(context: Context, duration: Long = 0) : ScrollView(context) {
     private val motion = FocusMotion(duration) { super.scrollTo(0, it) }
-    override fun requestChildFocus(child: View, focused: View) =
-        motion.focus { super.requestChildFocus(child, focused) }
+    private fun View.heading() = ancestors.filterIsInstance<Carousel>().firstOrNull()?.heading
+
+    // ScrollView normally scrolls just enough to expose the focused card,
+    // leaving the title above the viewport on the return trip.
+    override fun arrowScroll(direction: Int): Boolean {
+        val next = FocusFinder.getInstance().findNextFocus(this, findFocus(), direction)
+        if (next?.heading() != null && next.requestFocus(direction)) return true
+        return super.arrowScroll(direction)
+    }
+
+    private fun align(heading: View) {
+        if (!heading.isLaidOut || !heading.isShown || isInTouchMode) return
+        val rect = Rect()
+        heading.getDrawingRect(rect)
+        offsetDescendantRectToMyCoords(heading, rect)
+        val gap = (heading.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.topMargin ?: 0
+        scrollTo(0, (rect.top - gap).coerceAtLeast(0))
+    }
+
+    override fun requestChildFocus(child: View, focused: View) = motion.focus {
+        super.requestChildFocus(child, focused)
+        focused.heading()?.let(::align)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        // Late catalogs may insert rows above the selection.
+        findFocus()?.heading()?.let { title -> motion.focus { align(title) } }
+    }
     override fun scrollTo(x: Int, y: Int) {
         if (motion.focusing) motion.animate(scrollY, y)
         else { motion.cancel(); super.scrollTo(x, y) }

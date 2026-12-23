@@ -40,8 +40,11 @@ internal class FocusMotion(private val duration: Long, private val move: (Int) -
     fun cancel() { animation?.cancel(); animation = null }
 }
 
-internal fun Design.carousel() = object : HorizontalScrollView(context) {
-    private val motion = FocusMotion(scrollDuration) { super.scrollTo(it, 0) }
+internal fun Design.carousel(heading: View? = null) = Carousel(this, heading)
+
+@Suppress("ViewConstructor")
+internal class Carousel(design: Design, val heading: View?) : HorizontalScrollView(design.context) {
+    private val motion = FocusMotion(design.scrollDuration) { super.scrollTo(it, 0) }
     init { isHorizontalScrollBarEnabled = false; isFocusable = false }
     override fun requestChildFocus(child: View, focused: View) =
         motion.focus { super.requestChildFocus(child, focused) }

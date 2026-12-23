@@ -320,7 +320,7 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
         }
 
         // Each episode has an independent checkpoint. Only the newest partial one goes on Home.
-        // Keep a compact fraction per playable ID so completed cards still show a full bar.
+        // Keep the completion marker (1f) even when the resume point is cleared.
         fun progress(item: ContinueItem, watched: Boolean = false, remote:Boolean=false) = db.transaction {
             val id=positionDigest(scope,item.play.film.id)
             val playable = item.play.episode?.id ?: item.play.film.id.takeUnless { item.play.film.series }

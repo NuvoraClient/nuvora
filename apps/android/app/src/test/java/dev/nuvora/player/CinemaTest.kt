@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
 import android.view.ViewGroup
+import android.view.View
+import android.view.KeyEvent
 import android.widget.Button
 import android.widget.TextView
 import androidx.core.view.descendants
@@ -175,6 +177,78 @@ class CinemaTest {
         }
     }
 
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun lateProvidersKeepTopUntilTheViewerEntersResults() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val picker=SourcePicker(Design(controller.get()),"Westward") {}
+            val root=picker.dialog.window!!.decorView as ViewGroup
+            val tabs=listOf("First","Second","Last").map { WatchTab(Origin.ADDON,it,it) }
+            picker.order(tabs)
+            fun group(tab:WatchTab)=(0..35).map { WatchOption("${tab.name} $it",Origin.ADDON,tab) {} }
+            val late=group(tabs.last())
+            val earlier=group(tabs[1])
+            val list=root.descendants.filterIsInstance<android.widget.ListView>().single()
+            val all=root.descendants.filterIsInstance<Button>().single { it.text=="All" }
+            picker.show(late)
+            all.requestFocusFromTouch()
+            waitFor { list.childCount>0 }
+            assertTrue(all.requestFocusFromTouch())
+            assertEquals(0,list.firstVisiblePosition)
+            picker.show(late+earlier)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0,list.firstVisiblePosition)
+            assertSame(earlier[0],list.getChildAt(0).tag)
+            all.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_DOWN))
+            waitFor { list.hasFocus() }
+            assertEquals(0,list.selectedItemPosition)
+            list.setSelectionFromTop(8,0)
+            waitFor { list.selectedView?.tag===earlier[8] }
+            picker.show(late+earlier+group(tabs.first()))
+            picker.finish(false)
+            waitFor { list.selectedView?.tag===earlier[8] && list.selectedItemPosition==44 }
+            all.requestFocus()
+            all.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_DOWN))
+            waitFor { list.hasFocus() && list.firstVisiblePosition==0 && list.selectedItemPosition==0 }
+            picker.dialog.dismiss()
+        }
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun movingBetweenHomeRowsSnapsBackToEachHeading() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity=controller.get()
+            val design=Design(activity)
+            val body=design.column()
+            val scroll=design.scroll(body)
+            val titles=listOf("Continue watching","Next up","Popular series").map { title ->
+                val heading=design.text(title,18,true)
+                body.addView(heading)
+                val rail=design.carousel(heading)
+                rail.addView(design.button(title) {},300,200)
+                body.addView(rail)
+                heading
+            }
+            val box=design.column()
+            box.addView(scroll,800,250)
+            activity.setContentView(box)
+            val first=(body.getChildAt(1) as ViewGroup).getChildAt(0)
+            first.requestFocusFromTouch()
+            val loop=shadowOf(Looper.getMainLooper())
+            loop.idle()
+            for(i in listOf(1,2,1,0)) {
+                val key=if(i*2>body.indexOfChild(scroll.findFocus().parent as View)) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP
+                box.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,key))
+                box.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP,key))
+                loop.idleFor(400,java.util.concurrent.TimeUnit.MILLISECONDS)
+                assertTrue(body.getChildAt(i*2+1).hasFocus())
+                val rect=android.graphics.Rect()
+                assertTrue(titles[i].getGlobalVisibleRect(rect))
+                assertEquals(titles[i].height,rect.height())
+                assertEquals(titles[i].top.coerceAtMost(body.height-scroll.height),scroll.scrollY)
+            }
+        }
+    }
+
     @Test fun codecUsesActiveFormatOnly() {
         assertEquals("HEVC (H.265)",streamCodec("video/hevc","dvhe.05.06"))
         assertNull(streamCodec("video/dolby-vision",null))
@@ -279,12 +353,29 @@ class CinemaTest {
             episode.requestFocus()
             captureActivity(root,"episode")
             assertTrue(root.descendants.filterIsInstance<Button>().any { it.text==point.action })
-            val change=root.descendants.filterIsInstance<IconAction>().single { it.contentDescription=="Mark watched" }
-            assertSame(change,episode.focusSearch(android.view.View.FOCUS_DOWN))
-            change.requestFocus()
-            shadowOf(Looper.getMainLooper()).idleFor(350,java.util.concurrent.TimeUnit.MILLISECONDS)
-            change.performClick()
-            waitFor { change.contentDescription=="Mark unwatched" }
+            fun choose(view:View,label:String) {
+                assertTrue(view.performLongClick())
+                val dialog=ShadowAlertDialog.getLatestAlertDialog()
+                val list=dialog.listView
+                val index=(0 until list.count).single { list.getItemAtPosition(it)==label }
+                list.performItemClick(null,index,index.toLong())
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            choose(episode,"Mark watched")
+            waitFor { episode.contentDescription=="Episode 1 · Home again · Watched" }
+            assertEquals(View.GONE,episode.getChildAt(1).visibility)
+            choose(episode,"Mark unwatched")
+            waitFor { episode.contentDescription=="Episode 1 · Home again" }
+            val tab=root.descendants.filterIsInstance<Button>().single { it.text=="Season 2" }
+            tab.requestFocus()
+            choose(tab,"Mark season watched")
+            ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            waitFor { root.descendants.any { it.contentDescription=="Episode 1 · Home again · Watched" } }
+            assertTrue(tab.hasFocus())
+            choose(tab,"Mark season unwatched")
+            ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(root.descendants.any { it.contentDescription=="Episode 1 · Home again · Watched" })
             assertTrue(model.cinemaBack!!.invoke())
             waitFor { root.descendants.filterIsInstance<TextView>().any { it.text=="Next up" } }
             assertTrue(root.descendants.any { it.contentDescription?.contains("Second harbour · Play next")==true })
@@ -676,8 +767,9 @@ class CinemaTest {
             assertEquals(list.getChildAt(0).top,list.getChildAt(5).top)
             assertTrue(list.getChildAt(6).top>list.getChildAt(5).top)
             val first=list.getChildAt(0) as ViewGroup
-            assertEquals("Movie 0 · 100% watched",first.contentDescription)
-            assertEquals(10000,first.getChildAt(1).foreground.level)
+            assertEquals("Movie 0 · Watched",first.contentDescription)
+            assertEquals(View.GONE,first.getChildAt(1).visibility)
+            assertEquals(0,first.getChildAt(1).foreground.level)
             list.requestFocus()
             list.setSelection(49)
             waitFor { list.count==51 }
@@ -798,9 +890,11 @@ class CinemaTest {
             val episode=root.descendants.single { it.contentDescription=="Episode 1 · Home again" }
             shadowOf(Looper.getMainLooper()).idleFor(80,java.util.concurrent.TimeUnit.MILLISECONDS)
             find("Episodes")!!.performClick()
-            assertTrue(episode.parent.parent.parent is android.widget.HorizontalScrollView)
+            assertTrue(episode.parent.parent is android.widget.HorizontalScrollView)
             assertNull(find("Mark watched"))
-            assertTrue(root.descendants.filterIsInstance<IconAction>().any { it.contentDescription=="Mark watched" })
+            assertTrue(episode.isLongClickable)
+            assertTrue(find("Season 2")!!.isLongClickable)
+            assertFalse(root.descendants.filterIsInstance<IconAction>().any { it.contentDescription=="Mark watched" })
             if(Design(activity).tv) assertEquals(6,grid.numColumns)
             assertTrue(episode.height>0)
             assertTrue(episode.hasFocus())

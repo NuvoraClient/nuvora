@@ -23,7 +23,7 @@ internal fun titleDetails(
     chooseSubtitle: ((Title) -> Unit)? = null, record: (() -> Unit)? = null,
     loadArtwork: suspend (Title, Programme) -> android.graphics.Bitmap? = model::programmeArtwork
 ): ScrollView = with(design) {
-    val resume = item.canResume && item.seconds > 0
+    val resume = item.canResume && !item.watched && item.seconds > 0
     val position = DateUtils.formatElapsedTime(item.seconds.toLong())
     val label = when {
         selectedTime != null -> context.getString(R.string.watch_live)
@@ -100,10 +100,7 @@ internal fun titleDetails(
                 close()
                 model.favorite(item)
             }, android.widget.LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart=dp(8) })
-            if(item.canResume && item.revision!=null) addView(IconAction(design).apply {
-                watched(item.watched)
-                setOnClickListener { close(); model.toggleWatched(item) }
-            }, android.widget.LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart=dp(8) })
+            play.enableWatchedMenu(item,model) { close() }
         },16)
         val past = selectedTime?.let(item::programmeAt)
         if (past != null && past.canReplay(System.currentTimeMillis() / 1000)) {

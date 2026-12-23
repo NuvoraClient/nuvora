@@ -396,6 +396,28 @@ class TvSmoke : Instrumentation() {
             await("episode row focus") {
                 activity.currentFocus?.contentDescription=="Episode 1 · Home again"
             }
+            fun holdSelect(vararg actions: String) {
+                check(uiAutomation.rootInActiveWindow?.packageName == targetContext.packageName)
+                val down = SystemClock.uptimeMillis()
+                fun send(action: Int) = sendKeySync(KeyEvent(down, SystemClock.uptimeMillis(),
+                    action, KeyEvent.KEYCODE_DPAD_CENTER, 0).apply { source = android.view.InputDevice.SOURCE_DPAD })
+                send(KeyEvent.ACTION_DOWN)
+                SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout().toLong() + 300)
+                send(KeyEvent.ACTION_UP)
+                await("Hold Select offers ${actions.joinToString()}") {
+                    android.view.inspector.WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>()
+                        .any { panel -> panel.hasWindowFocus() && actions.all { label ->
+                            panel.descendants.filterIsInstance<TextView>().any { it.isShown && it.text == label }
+                        } }
+                }
+                key(KeyEvent.KEYCODE_BACK)
+            }
+            holdSelect("Mark watched")
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("season tab reachable from episode") { (activity.currentFocus as? Button)?.text=="Season 2" }
+            holdSelect("Mark season watched", "Mark season unwatched")
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("back on episode") { activity.currentFocus?.contentDescription=="Episode 1 · Home again" }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("missing episode has an explicit unavailable state") {
                 android.view.inspector.WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>()

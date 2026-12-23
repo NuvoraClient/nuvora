@@ -195,7 +195,7 @@ internal fun homeView(
     fun shelf(title: Int, kind: String, items: List<Title>) {
         if (items.isEmpty()) return
         val section = context.getString(title)
-        body.stack(row().apply {
+        val heading=row().apply {
             flex(text(section,18,true))
             addView(button(context.getString(R.string.more_titles)) { model.search(kind,"") }.apply {
                 remember("all-$title")
@@ -204,16 +204,18 @@ internal fun homeView(
                 background = control(Color.TRANSPARENT)
                 contentDescription = context.getString(R.string.open_section,section)
             })
-        },12)
+        }
+        body.stack(heading,12)
         val strip = row()
         items.forEachIndexed { index, item ->
             val card = tile(item) { actions(item) }
+            card.enableWatchedMenu(item, model)
             tiles.getOrPut(item.id) { mutableListOf() }.add(card)
             card.remember("$title-${item.id}")
             strip.addView(card, LinearLayout.LayoutParams(dp(if (wide) 204 else 159),
                 dp(if (tv) 139 else 128)).apply { if (index > 0) marginStart = dp(12) })
         }
-        body.stack(carousel().apply {
+        body.stack(carousel(heading).apply {
             isHorizontalScrollBarEnabled = false
             addView(strip, WRAP, WRAP)
         },2)

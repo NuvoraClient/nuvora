@@ -27,11 +27,16 @@ internal fun Design.watchMeter(fraction: Float?) = View(context).apply {
 }
 
 internal fun View.showFraction(fraction: Float?) {
-    isVisible = fraction != null && tag!="disabled-meter"
-    foreground.level = fraction?.let { (it * 10000).toInt().coerceIn(1, 10000) } ?: 0
+    val partial = fraction?.takeIf { it > 0f && it < 1f }
+    isVisible = partial != null && tag!="disabled-meter"
+    foreground.level = partial?.let { (it * 10000).toInt().coerceIn(1, 10000) } ?: 0
 }
 
-internal fun Float?.watchLabel() = this?.let { " · ${(it * 100).toInt()}% watched" }.orEmpty()
+internal fun Float?.watchLabel() = when (this) {
+    null -> ""
+    1f -> " · Watched"
+    else -> " · ${(this * 100).toInt()}% watched"
+}
 
 internal data class CatalogPlay(val film:Film,val episode:Installment?,val provider:WatchTab?=null) {
     fun next(today:String, completed:Set<String> = emptySet()):Installment? {
