@@ -10,7 +10,7 @@ import java.text.DateFormat
 import java.util.Date
 
 internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel,
-                       present: AlertDialog.Builder.() -> Unit): View = with(design) {
+                       present: AlertDialog.Builder.() -> AlertDialog): View = with(design) {
     val view = state.browser
     val actions = model.addons
     val catalog = view.catalog
@@ -125,12 +125,16 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
             val captions = view.captions
             if (captions.isNotEmpty()) action(context.getString(R.string.addon_caption,
                 view.caption?.name ?: label(R.string.addon_default))) {
-                val options = listOf(label(R.string.addon_default)) + captions.map {
-                    "${it.name} · ${it.source.name}\n${it.origin}"
+                fun show(title: String, rows: List<CaptionRow>) {
+                    captionDialog(title, rows, present)
                 }
-                AlertDialog.Builder(context).setTitle(heading).setItems(options.toTypedArray()) { _, index ->
-                    actions.select(captions.getOrNull(index - 1))
-                }.setNegativeButton(android.R.string.cancel, null).present()
+                val groups = captionGroups(emptyList(), captions, view.caption, {}, actions::select, origins = true)
+                val reset = CaptionRow(label(R.string.addon_default), view.caption == null) { actions.select(null) }
+                show(label(R.string.track_subtitles), listOf(reset) + groups.map { group ->
+                    val only = group.rows.singleOrNull()
+                    if (only != null) CaptionRow(captionTitle(group.language) + "\n" + only.label, only.selected, only.key, only.choose)
+                    else CaptionRow(group.label, group.selected) { show(captionTitle(group.language), group.rows) }
+                })
             }
             if (view.streams.isEmpty()) note(label(R.string.addon_no_streams))
             choices(view.streams.size, R.drawable.ic_movie, { index ->

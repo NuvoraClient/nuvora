@@ -14,7 +14,8 @@ import androidx.media3.common.Tracks
 import androidx.media3.ui.DefaultTrackNameProvider
 
 // The group and index together identify a track. Labels and languages need not be unique.
-internal data class TrackOption(val label: String, val selected: Boolean, val selection: TrackSelectionOverride?) {
+internal data class TrackOption(val label: String, val selected: Boolean, val selection: TrackSelectionOverride?,
+                               val language: String? = null) {
     fun applyTo(parameters: TrackSelectionParameters): TrackSelectionParameters {
         val type = selection?.type ?: C.TRACK_TYPE_TEXT
         val builder = parameters.buildUpon().setTrackTypeDisabled(type, selection == null)
@@ -44,7 +45,7 @@ internal fun trackOptions(design: Design, tracks: Tracks, type: Int): List<Track
                 val label = listOf(name,details.joinToString(" · ")).filter(String::isNotBlank).joinToString("\n")
                 val forced = format.selectionFlags and C.SELECTION_FLAG_FORCED != 0
                 add(TrackOption(if (forced) context.getString(R.string.track_forced, label) else label,
-                    group.isTrackSelected(index), TrackSelectionOverride(group.mediaTrackGroup, index)))
+                    group.isTrackSelected(index), TrackSelectionOverride(group.mediaTrackGroup, index), format.language))
             }
         }
     }
@@ -62,14 +63,32 @@ internal fun trackOptions(design: Design, tracks: Tracks, type: Int): List<Track
 }
 
 internal fun trackMenu(design: Design, tracks: Tracks, loading: Boolean, failed: Boolean,
-                       close: () -> Unit, captions: AddonCaptions? = null, choose: (TrackOption) -> Unit) = with(design) {
-    val exit = button(context.getString(R.string.mini_close), click = close)
+                       close: () -> Unit, captions: AddonCaptions? = null,
+                       focus: Any? = null, picker: CaptionPicker = CaptionPicker(design), choose: (TrackOption) -> Unit) = with(design) {
+    val exit = button(context.getString(R.string.mini_close), click = close).apply { tag = "close" }
     val panels=row().apply { gravity=Gravity.TOP }
     val split=wide && context.resources.configuration.screenWidthDp>=760
     val stack=column()
     var list=stack
     var first: View? = null
     var active: View? = null
+    fun addChoice(key: Any, label: String, selected: Boolean, click: () -> Unit) {
+        val row = button(label, selected, click).apply {
+            tag = key
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setSingleLine(false)
+            ellipsize = null
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            compoundDrawablePadding = dp(6)
+            if (selected) {
+                setCompoundDrawablesRelative(null, null, icon(R.drawable.ic_check, textColor), null)
+                contentDescription = context.getString(R.string.track_selected, label)
+            }
+        }
+        if (first == null) first = row
+        if (active == null && selected) active = row
+        list.stack(row, 5)
+    }
     fun section(type: Int, title: Int, empty: Int) {
         val options = trackOptions(design, tracks, type)
         val heading=text(context.getString(title),16,true).apply { setTextColor(contrast(accent,design.background)) }
@@ -83,31 +102,33 @@ internal fun trackMenu(design: Design, tracks: Tracks, loading: Boolean, failed:
                 if(panels.childCount>0)marginStart=dp(12)
             })
         } else list.stack(heading,8)
-        if(type==C.TRACK_TYPE_TEXT && captions!=null)
-            list.stack(button(captions.label) { close(); captions.show() }.apply {
-                gravity=Gravity.START or Gravity.CENTER_VERTICAL
-                setSingleLine(false)
-                ellipsize=null
-            },4)
+        if (type == C.TRACK_TYPE_TEXT && captions != null) {
+            val groups = captionGroups(options, captions.options, captions.selected, choose, {
+                captions.choose(it)
+                close()
+            })
+            picker.update(groups)
+            if (captions.failed) {
+                val retry = context.getString(R.string.caption_failed) + " · " + context.getString(R.string.retry)
+                addChoice("reload", retry, false, captions::reload)
+            }
+            if (groups.isNotEmpty() || captions.loading || captions.failed) {
+                val off = TrackOption(context.getString(R.string.auto_off),
+                    captions.selected == null && !tracks.isTypeSelected(type), null)
+                addChoice("off", off.label, off.selected) { choose(off) }
+                for (group in groups) {
+                    addChoice("lang-" + group.language, group.label, group.selected) { picker.open(group) }
+                }
+                if (captions.loading) list.stack(text(context.getString(R.string.caption_loading), 14), 4)
+                return
+            }
+        }
         if (options.isEmpty()) {
             val message = if (tracks.containsType(type)) R.string.track_unsupported else empty
             list.stack(text(context.getString(message)), 0)
         }
         for (option in options) {
-            val row = button(option.label, option.selected) { choose(option) }.apply {
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                setSingleLine(false)
-                ellipsize=null
-                setPadding(dp(12),dp(8),dp(12),dp(8))
-                compoundDrawablePadding=dp(6)
-                if (option.selected) {
-                    setCompoundDrawablesRelative(null, null, icon(R.drawable.ic_check, textColor), null)
-                    contentDescription = context.getString(R.string.track_selected, option.label)
-                }
-            }
-            if (first == null) first = row
-            if (active == null && option.selected) active = row
-            list.stack(row, 5)
+            addChoice(option.selection ?: "off", option.label, option.selected) { choose(option) }
         }
     }
     if (failed || loading) {
@@ -128,7 +149,7 @@ internal fun trackMenu(design: Design, tracks: Tracks, loading: Boolean, failed:
         if(split && panels.childCount>0)flex(panels,1f,8)
         else flex(scroll(stack).apply { isFillViewport=false },1f,4)
         if (tv) {
-            val target = active ?: first ?: exit
+            val target = focus?.let { findViewWithTag<View>(it) } ?: active ?: first ?: exit
             target.post {
                 if (target.isInTouchMode) target.requestFocusFromTouch() else target.requestFocus()
             }
@@ -144,13 +165,18 @@ internal class TrackDialog(private val design: Design, private val player: Playe
         setCanceledOnTouchOutside(true)
     }
 
+    private val picker = CaptionPicker(design)
+
     override fun onStart() {
         super.onStart()
+        captions?.changed = ::render
         player.addListener(this)
         render()
     }
 
     override fun onStop() {
+        captions?.changed = null
+        picker.dismiss()
         player.removeListener(this)
         super.onStop()
     }
@@ -163,7 +189,7 @@ internal class TrackDialog(private val design: Design, private val player: Playe
     private fun render() {
         val tracks = player.currentTracks
         val loading = tracks.isEmpty && player.playbackState == Player.STATE_BUFFERING
-        val content = trackMenu(design, tracks, loading, player.playerError != null, ::dismiss,captions) { choice ->
+        val content = trackMenu(design, tracks, loading, player.playerError != null, ::dismiss, captions, currentFocus?.tag, picker) { choice ->
             if (tracks == player.currentTracks) {
                 if(choice.selection==null || choice.selection.type==C.TRACK_TYPE_TEXT) captions?.clear()
                 player.trackSelectionParameters = choice.applyTo(player.trackSelectionParameters)

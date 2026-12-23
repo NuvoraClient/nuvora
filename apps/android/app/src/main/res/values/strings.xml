@@ -93,6 +93,9 @@
     <string name="subtitle_invalid">Cannot read subtitles. Choose a UTF-8 SRT or WebVTT file up to 1 MiB with valid timed captions.</string>
     <string name="track_menu">Video, audio and subtitles</string>
     <string name="track_audio">Audio</string>
+    <string name="caption_group">%1$s · %2$d</string>
+    <string name="caption_loading">Finding addon subtitles…</string>
+    <string name="caption_failed">Couldn’t load subtitles</string>
     <string name="track_subtitles">Subtitles</string>
     <string name="track_none_audio">No audio tracks</string>
     <string name="track_none_subtitles">No subtitles</string>

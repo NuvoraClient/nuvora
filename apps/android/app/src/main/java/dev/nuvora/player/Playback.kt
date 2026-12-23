@@ -166,12 +166,16 @@ internal class Playback(
         normalSpeedOnly()
     }
 
-    private val captions = if(view is PlayerView && state.title?.canResume==true &&
-        (play!=null || state.stream.addonLink!=null) && model.recordingScope()!=null)
-        AddonCaptions(view,engine,defaults.appearance,pauseScope,model.addonDirectory(),
-            if(state.title.kind=="episode") "series" else "movie",
-            state.stream.addonLink?.videoId ?: play?.episode?.id ?: play?.film?.resourceId.orEmpty(),
-            state.stream.addonLink) else null
+    private val captionId = state.stream.addonLink?.videoId ?: play?.videoId
+        ?: state.title?.movieId?.takeIf { state.title.kind == "vod" && it.imdb }
+    private val captions = if (view is PlayerView && state.title?.canResume == true &&
+        captionId != null && model.recordingScope() != null) {
+        AddonCaptions(view, engine, defaults, timing, pauseScope, state) {
+            val type = state.stream.addonLink?.videoType
+                ?: if (play?.episode != null || state.title.kind == "episode") "series" else "movie"
+            model.addonDirectory().captions(type, captionId, state.stream.addonLink)
+        }
+    } else null
     private val tracks = lazy { TrackDialog(design, engine, captions) }
     fun showTracks() = showMenu(tracks.value, R.string.track_menu)
     fun controlsInset(pixels:Int) { skip?.aboveControls(pixels) }
@@ -355,6 +359,7 @@ internal class Playback(
             prepare(formats.item(activeFormat), start)
             engine.prepare()
             engine.play()
+            captions?.start()
         }
     }
 
@@ -400,6 +405,7 @@ internal class Playback(
     }
 
     override fun onTracksChanged(tracks: Tracks) {
+        captions?.tracksChanged(tracks)
         timing.hasAudio = tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)
         if (view is VideoView && videoTracks == null && tracks.containsType(C.TRACK_TYPE_VIDEO) &&
             !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, true)) {

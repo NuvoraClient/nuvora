@@ -1515,6 +1515,81 @@ class ScreensTest {
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun tvPlaybackTracks() = checkTracks(true)
 
+    @Test @Config(qualifiers="w320dp-h640dp-port") fun phoneCaptionGroups() = checkCaptionGroups("phone")
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvCaptionGroups() = checkCaptionGroups("tv")
+
+    private fun checkCaptionGroups(device: String) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val design = Design(activity)
+            val source = sampleAddon("CinemaSubtitles")
+            val addonRows = (0..182).map { index ->
+                val lang = when (index) {
+                    0 -> "eng"
+                    1 -> "en-US"
+                    in 2..21 -> "en"
+                    else -> listOf("ger", "fre", "ita", "spa", "nor", "swe", "ara", "dan")[index % 8]
+                }
+                val name = if (index == 0) "Extended edition with descriptions of sound and music for English speaking viewers" else lang
+                AddonLink(source, "https://cdn.invalid/$index", name, emptyList(), lang = lang)
+            }
+            val format = Format.Builder().setLanguage("en").setSampleMimeType(MimeTypes.TEXT_VTT).build()
+            val tracks = Tracks(listOf(Tracks.Group(TrackGroup("en", format), false,
+                intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(false))))
+            val engine = androidx.media3.exoplayer.ExoPlayer.Builder(activity).build()
+            val player = object : androidx.media3.common.ForwardingPlayer(engine) {
+                override fun getCurrentTracks() = tracks
+            }
+            val scope = kotlinx.coroutines.MainScope()
+            val state = Screen.Playing(Stream("https://cdn.invalid/movie", Position(0.0, 0)), null)
+            val defaults = TrackDefaults(subtitles = TrackDefaults.OFF)
+            val results = kotlinx.coroutines.flow.MutableStateFlow(addonRows)
+            val captions = AddonCaptions(androidx.media3.ui.PlayerView(activity), player,
+                defaults, VideoTiming(defaults.video), scope, state) { results }
+            val dialog = TrackDialog(design, player, captions)
+            fun idle() = shadowOf(Looper.getMainLooper()).idleFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+            try {
+                captions.start()
+                dialog.show()
+                idle()
+                val root = dialog.window!!.decorView as ViewGroup
+                val english = root.button("English · 23")
+                assertTrue(root.descendants.filterIsInstance<Button>().count() < 15)
+                capture(root, "caption-groups-$device")
+                english.performClick()
+                idle()
+                val detail = ShadowAlertDialog.getLatestAlertDialog()
+                val list = detail.listView
+                assertEquals(23, list.count)
+                if (device == "tv") {
+                    assertTrue(list.hasFocus())
+                    assertEquals(0, list.selectedItemPosition)
+                    assertTrue(list.getChildAt(0).isSelected)
+                }
+                val label = list.getChildAt(1) as TextView
+                assertTrue(label.text.contains(addonRows.first().name))
+                assertTrue(label.lineCount >= 2 && label.height >= label.layout.height)
+                assertTrue((0 until label.lineCount).all { label.layout.getEllipsisCount(it) == 0 })
+                capture(detail.window!!.decorView as ViewGroup, "caption-list-$device")
+                list.setSelection(1)
+                val late = AddonLink(source, "https://cdn.invalid/late", "New release", emptyList(), lang = "en")
+                results.value = listOf(late) + addonRows
+                idle()
+                assertEquals(24, list.count)
+                if (device == "tv") assertEquals(2, list.selectedItemPosition)
+                list.performItemClick(list.getChildAt(0), 0, 0)
+                idle()
+                assertFalse(dialog.isShowing)
+                assertTrue(engine.trackSelectionParameters.overrides.containsKey(tracks.groups.single().mediaTrackGroup))
+            } finally {
+                dialog.dismiss()
+                captions.release()
+                scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+                engine.release()
+            }
+        }
+    }
+
     private fun checkTracks(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

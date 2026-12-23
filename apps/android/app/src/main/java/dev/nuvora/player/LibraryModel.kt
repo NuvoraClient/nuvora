@@ -128,6 +128,7 @@ sealed interface Screen {
         internal var timeshift = false
         internal var recording: Recording? = null
         internal var subtitle: ExternalSubtitle? = null
+        internal var addonSubtitle: LoadedCaption? = null
         internal var speed = 1f
         internal var finished = false
         internal var backupAttempt = false
@@ -2085,7 +2086,7 @@ class LibraryModel @JvmOverloads internal constructor(
                     }
                     activeStream=opened
                     Screen.Playing(opened,Title(0,play.label,"Addon",if(play.episode!=null)"episode" else "vod",opened.position.seconds,false),false,tracks=resume?.tracks)
-                        .also { it.speed=resume?.speed ?: 1f }
+                        .also { it.speed=resume?.speed ?: 1f; it.addonSubtitle=resume?.addonSubtitle }
                 } catch(e:Exception){
                     stream?.let(::releasePlayback)
                     throw e
@@ -2478,6 +2479,7 @@ class LibraryModel @JvmOverloads internal constructor(
                             folderStore.positions.record(key, it)
                         }
                         Screen.Playing(stream, title, restart, tracks = resume?.tracks).also {
+                            it.addonSubtitle = resume?.addonSubtitle
                             it.speed = resume?.speed ?: 1f
                         }
                     } catch (e: Exception) {
@@ -2577,6 +2579,7 @@ class LibraryModel @JvmOverloads internal constructor(
                             cloudStore.positions.record(key, it)
                         }
                         Screen.Playing(stream, title, restart, tracks = resume?.tracks).also {
+                            it.addonSubtitle = resume?.addonSubtitle
                             it.speed = resume?.speed ?: 1f
                         }
                     } catch (e: Exception) {
@@ -2635,6 +2638,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val item = view.item ?: return
         if (link.unsupported!=null || link !in view.streams || link.source !in view.active || view.scope != recordingScope()) return
         link.videoId=video.id
+        link.videoType=item.type
         val back = view.copy(focus = view.streams.indexOf(link), notice = null)
         returnToAddon = back
         activeStream?.let(::releasePlayback)
@@ -2676,6 +2680,7 @@ class LibraryModel @JvmOverloads internal constructor(
                         }
                         Screen.Playing(stream, title, restart, tracks = resume?.tracks).also {
                             it.subtitle = text
+                            it.addonSubtitle = resume?.addonSubtitle
                             it.speed = resume?.speed ?: 1f
                         }
                     } catch (e: Exception) {
@@ -2812,6 +2817,7 @@ class LibraryModel @JvmOverloads internal constructor(
                         else if(account.service!=null)withContext(io){stream.renew(api)}
                         activeStream = stream
                         Screen.Playing(stream, remote.video.title(), restart, tracks = resume?.tracks).also {
+                            it.addonSubtitle = resume?.addonSubtitle
                             it.speed = resume?.speed ?: 1f
                         }
                     } catch (e: Exception) {
@@ -4206,6 +4212,7 @@ class LibraryModel @JvmOverloads internal constructor(
                 it.timeshift = shift
                 it.recording = saved
                 it.subtitle = external
+                it.addonSubtitle = resume?.addonSubtitle
                 it.speed = resume?.speed ?: 1f
                 it.backupAttempt = resume?.backupAttempt == true
             }

@@ -270,7 +270,7 @@ internal class Cinema(
                 else -> null
             }
             offer(tab.addon+"/"+row.id, WatchOption(label, origin, tab, details, row.extra.optLong("size"), tracks) {
-                model.watchVersion(row,CatalogPlay(film,episode,tab))
+                model.watchVersion(row,CatalogPlay(film,episode,tab,video))
             })
         }
         suspend fun checkSource(label:String, tab:WatchTab?=null, action:suspend (WatchStep)->Boolean) {
@@ -295,7 +295,7 @@ internal class Cinema(
             offerBatch(rows.map { link ->
                 link.videoId=video
                 val group=link.hints.optString("bingeGroup").ifBlank { null }
-                val play=CatalogPlay(film,episode,tab.copy(binge=group))
+                val play=CatalogPlay(film,episode,tab.copy(binge=group),video)
                 val label=listOfNotNull(link.unsupported?.let { "Unavailable · $it" },link.name,link.detail)
                     .distinct().joinToString("\n")
                 positionDigest(tab.addon,link.url) to WatchOption(label,Origin.ADDON,tab,
@@ -434,7 +434,7 @@ internal class Cinema(
                                     val key = tab.addon + "/" + item.id + "/" + cut?.id.orEmpty()
                                     offer(key, WatchOption(item.name, Origin.SERVER,
                                         tab, details, cut?.size ?: 0, tracks) {
-                                        model.watchDirectServer(selection, item.copy(selectedCut = cut?.id), CatalogPlay(film, episode,tab))
+                                        model.watchDirectServer(selection, item.copy(selectedCut = cut?.id), CatalogPlay(film, episode,tab,video))
                                     })
                                 }
                             }
@@ -454,7 +454,7 @@ internal class Cinema(
                             val label = if (origin == Origin.PLAYLIST) row.title else "${origin.display} · ${tab.name}\n${row.title}"
                             val tracks = if (origin == Origin.PLAYLIST) playlistTracks(row, shelf, service.getString("kind")) else null
                             offer(tab.addon+"/"+row.id, WatchOption(label, origin, tab, details, tracks = tracks) {
-                                model.watchDirect(shelf,row,CatalogPlay(film,episode,tab),scope)
+                                model.watchDirect(shelf,row,CatalogPlay(film,episode,tab,video),scope)
                             })
                         }
                     }
@@ -471,7 +471,7 @@ internal class Cinema(
                         for(row in response.getJSONArray("items").objectsList()){
                             val selection=row.getString("selection")
                             offer(selection,WatchOption(row.getString("label"),Origin.ADDON,tab){
-                                model.watchManaged(selection,CatalogPlay(film,episode,tab),scope)
+                                model.watchManaged(selection,CatalogPlay(film,episode,tab,video),scope)
                             })
                         }
                         return@checkSource !response.has("unavailable")

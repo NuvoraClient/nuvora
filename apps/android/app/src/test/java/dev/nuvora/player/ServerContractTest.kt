@@ -2,6 +2,7 @@ package dev.nuvora.player
 
 import android.os.Looper
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.last
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
@@ -470,6 +471,12 @@ class ServerContractTest {
             assertEquals(listOf("Unavailable"), browser().issues)
             model.addons.resolve(AddonVideo("test:7", "Aurora"))
             assertEquals(listOf("Unavailable"), browser().issues)
+            val stream = browser().streams.single()
+            kotlinx.coroutines.runBlocking {
+                val rows = model.addonDirectory().captions("movie", "test:7", stream).last()
+                val english = rows.single { captionLanguage(it.lang) == "en" }
+                assertTrue(english.readCaption().cues.isNotEmpty())
+            }
             model.addons.select(browser().captions.single())
             model.playAddon(browser().streams.single())
             val playing = await<Screen.Playing>(model)

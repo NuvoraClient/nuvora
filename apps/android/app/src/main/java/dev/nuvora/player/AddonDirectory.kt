@@ -50,16 +50,27 @@ internal class AddonDirectory(private val store:AddonStore,private val scope:Str
     fun known(id:Int):Addon? = if(android.os.SystemClock.elapsedRealtime()<expires)
         cached?.firstOrNull { it.service?.first==id } else null
     private val workers=Dispatchers.IO.limitedParallelism(4)
-    suspend fun all():List<Addon> = withContext(workers) {
-        lock.withLock {
-            cached?.takeIf { android.os.SystemClock.elapsedRealtime()<expires }?.let { return@withLock it }
-            val personal=store.read(scope).filter { it.enabled }.map { it.addon }
-            val rows=runCatching { api?.services().orEmpty() }.getOrElse { ensureActive();emptyList() }
-            val assigned=rows.filter { it.optBoolean("enabled") && it.optString("kind")=="addon" }
-                .map { row-> async { runCatching { requireNotNull(api).assignedAddon(row) }.getOrElse { ensureActive();null } } }
-                .awaitAll().filterNotNull()
-            (personal+assigned).also { cached=it; expires=android.os.SystemClock.elapsedRealtime()+60000 }
-        }
+    // Give each provider its saved index before fetching manifests. A slow
+    // assignment must not delay subtitle requests to unrelated providers.
+    suspend fun forEachEnabled(visit: suspend (Int, Addon) -> Unit) = withContext(workers) {
+        val personal = store.read(scope).filter { it.enabled }
+        personal.forEachIndexed { index, install -> launch { visit(index, install.addon) } }
+        val rows = runCatching { api?.services().orEmpty() }.getOrElse { ensureActive(); emptyList() }
+        rows.filter { it.optBoolean("enabled") && it.optString("kind") == "addon" }
+            .forEachIndexed { index, row ->
+                launch {
+                    val addon = runCatching { requireNotNull(api).assignedAddon(row) }
+                        .getOrElse { ensureActive(); return@launch }
+                    visit(personal.size + index, addon)
+                }
+            }
+    }
+
+    suspend fun all(): List<Addon> = lock.withLock {
+        cached?.takeIf { android.os.SystemClock.elapsedRealtime() < expires }?.let { return@withLock it }
+        val sources = java.util.concurrent.ConcurrentSkipListMap<Int, Addon>()
+        forEachEnabled { index, addon -> sources[index] = addon }
+        sources.values.toList().also { cached = it; expires = android.os.SystemClock.elapsedRealtime() + 60000 }
     }
 }
 

@@ -117,6 +117,7 @@ internal class AddonLink(val source: Addon, val url: String, val name: String, v
                          val detail: String? = null,val hints:JSONObject=JSONObject(),val selection:String?=null,
                          val unsupported:String?=null,val lang:String?=null) {
     var videoId:String?=null
+    var videoType:String?=null
     val headers get()=hints.optJSONObject("proxyHeaders")?.let(::addonHeaders) ?: emptyMap()
 
     val origin = addonOrigin(url)
@@ -146,7 +147,6 @@ internal fun JSONObject.links(source: Addon, captions: Boolean): List<AddonLink>
         require(origin == source.origin || origin.startsWith("https://"))
         require(URI(url).rawAuthority == URI(origin).rawAuthority)
         val name = if (captions) {
-            link.field("id")
             val lang = link.field("lang")
             link.optional("label") ?: lang
         } else {
@@ -157,8 +157,8 @@ internal fun JSONObject.links(source: Addon, captions: Boolean): List<AddonLink>
             .filter { it != name && !it.contains("://") && !it.contains("?") }
             .distinct().joinToString("\n").take(4096).ifBlank { null }
         AddonLink(source, url, name, if (captions || "subtitles" in source.hidden) emptyList() else
-            runCatching { link.links(source, true).take(32) }.getOrDefault(emptyList()), description,hints,token,unsupported,link.optional("lang"))
-    }.distinctBy { it.url }.take(100)
+            runCatching { link.links(source, true) }.getOrDefault(emptyList()), description,hints,token,unsupported,link.optional("lang"))
+    }.distinctBy { it.url }.take(if (captions) 500 else 100)
 }
 
 internal fun JSONObject.item(source: Addon, type: String, details: Boolean): AddonItem {

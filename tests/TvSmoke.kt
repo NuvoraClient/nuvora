@@ -745,8 +745,19 @@ class TvSmoke : Instrumentation() {
         check(ui { engine!!.currentPosition >= 12000 })
         closeAddon()
         await("return to sources") { focused("HD") }
-        ui { model.playAddon(requireNotNull(view()).streams.single { it.name == "Adaptive" }, restart = true) }
+        ui {
+            model.addons.select(null)
+            model.saveTracks(model.scope(requireNotNull(view()).member), TrackDefaults(subtitles = "en"))
+            check(model.trackDefaults().subtitles == "en")
+            model.playAddon(requireNotNull(view()).streams.single { it.name == "Adaptive" }, restart = true)
+        }
         frames("extensionless addon link redirected to HLS")
+        await("automatic English from the addon without opening Tracks") {
+            val playing = model.screen.value as? Screen.Playing
+            playing?.subtitle == null && playing?.addonSubtitle?.file?.cues?.any { block ->
+                block.cues.any { it.text.toString() == "Aurora captions" }
+            } == true && C.TRACK_TYPE_TEXT in engine!!.trackSelectionParameters.disabledTrackTypes
+        }
         closeAddon()
         await("return to adaptive source") { focused("Adaptive") }
         repeat(5) { key(KeyEvent.KEYCODE_BACK) }
