@@ -478,6 +478,8 @@ The account row serializes each sync batch and its cursor. Keep one current reco
 
 Android stores the outgoing journal inside the account-scoped catalog database. Ordinary keys use server arrival order. Catalog checkpoints, vault updates and deletion conflicts compare revisions. The server rechecks media ownership and visibility before applying queued playback edits. Account policy overlays local playback defaults. Temporary server failure keeps a session-bound Home cache available with existing restrictions. A scheduled refresh lease tracks successful playlist and guide updates independently.
 
+Android hosts title details and source dialogs inside Home. Sync continues to write the journal while a catalog or picker is open. The model defers replacing that Home view, retaining the latest shelves and any outstanding redraw for the same screen instance. Returning to Home consumes the update. A new member or changed permissions bypass the delay, and a dismissed picker cannot resume updates on behalf of a newer one.
+
 Portable archives share the [versioned envelope](docs/backups.md#format-version-1). The provider vault uses a separate authenticated header, NVault01. Android decrypts credentials only on explicit unlock and saves them through the respective local adapters. Server restore runs in one database transaction. Offline restore uses separate SQLite transactions and Android preferences with a recovery file. Those stores cannot provide a single crash-atomic commit.
 
 ## Goal 13 · Customization

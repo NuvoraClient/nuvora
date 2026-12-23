@@ -1118,6 +1118,14 @@ The Android debug build and lint passed with five toolchain and dependency warni
 
 The connected guide-refresh suite on SHIELD verified both long-press menus, moving Up to the selected season, returning to the episode and opening sources with a short press. The temporary test app and forwarding were removed. The debug app was updated in place and reopened with its original installation time. The signed beta and healthy Compose services were left in place. Home heading alignment and late source arrivals were tested in Robolectric. Physical phone and tablet navigation and the private provider list remain unverified.
 
+## 2026-12-23 · Picker stability during Home sync
+
+Reproduced the reported problem twice on the SHIELD with Better Call Saul (2015), season 3 episode 1. The source picker closed without input and focus jumped back to Episodes. The first run reached 141 sources before dismissal. No stream was selected. A background Home replacement detaches the title view and closes its picker. Android now defers same-member shelf and layout updates during catalog navigation and source selection. A profile or permission change can still replace the screen immediately.
+
+The connected guide-refresh test on SHIELD forced a refresh during episode source selection, verified that Back returned to the original episode and confirmed that Home received the pending update. The Android debug build, lint (five toolchain and dependency warnings), 364 JVM tests, seven HTTPS contracts and 121 repository tests passed. Seventeen environment-specific JVM cases and one optional Node case skipped.
+
+Updated the debug APK in place and verified that it reopened with the original install time. After the viewer unlocked the same profile, the picker for S3E1 (Mabel) stayed open for over 80 seconds, including after checks finished. It listed 136 sources with some provider checks unsuccessful. Down entered the results. Back returned to Mabel at the original scroll offset. Moving right to Witness and left to Mabel retained the row position, and focus stayed on Mabel through the next refresh interval. No private playback was started. Physical phone and tablet checks remain open.
+
 ## Resume here
 
 Review beta feedback and continue [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). Keep the published tag and version intact. For a future release, [choose a new version and increment the Android version code](docs/release.md#during-development). Operator-managed remote access remains unverified.

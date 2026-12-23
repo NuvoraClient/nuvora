@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Android keeps the source picker open and preserves episode focus during background Home updates.
+
 - On Android TV, moving between Home rows keeps each heading visible. Down from a source tab starts at the first result even when providers finish out of order.
 - Hold Select on an episode, season tab or movie poster to change watched status. Completed videos lose their progress bar.
 
