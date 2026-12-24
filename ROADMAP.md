@@ -2,6 +2,10 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
+## Android keyboard behavior
+
+Check dedicated search, PIN prompts and form entry with a TV remote, touch and a hardware keyboard. Verify Next, Done, Back and validation recovery. Keep the editor and cursor stable as results arrive. Confirm optional filters stay closed during navigation.
+
 ## Android profile chooser
 
 Verify first focus, PIN recovery, header navigation and access to every profile with touch and D-pad controls. Check the balanced rows and long profile names on physical phones and tablets alongside the SHIELD.

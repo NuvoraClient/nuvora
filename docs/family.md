@@ -38,7 +38,7 @@ The administrator gets the same grant checks when watching. Support includes set
 
 ### Choose a profile on Android
 
-The **Who’s watching?** screen uses the color saved for each profile. Select a portrait to continue. A lock badge means the profile requires a PIN. On TV, press Up from the first row to refresh the list or sign out. Pause on an icon to read its label. Press Down to return to your profile.
+The **Who’s watching?** screen uses the color saved for each profile. Select a portrait to continue. A lock badge means the profile requires a PIN. Select a locked profile to open the keyboard. Use **Done** to submit the PIN. If the PIN is incorrect, the field stays available for correction. Press **Back** to close the keyboard. On TV, press Up from the first row to refresh the list or sign out. Pause on an icon to read its label. Press Down to return to your profile.
 
 Offline mode includes an **Add profile** tile and a separate exit action. The portraits and background are drawn on the device before any library is opened.
 

@@ -1403,6 +1403,46 @@ class LocalLibraryTest {
         }
     }
 
+    @Test fun typingInPlaylistSearchKeepsEditorAndCursorAcrossEmptyAndMatchingPages() {
+        library().use { it.importPlaylist(many(20).byteInputStream(), {}, {}) }
+        val model = LibraryModel(app, SessionStore(app,secret), {secret}, {secret})
+        await<Screen.Welcome>(model)
+        model.openLocal()
+        await<Screen.Home>(model)
+        model.search("vod","")
+        val screen=await<Screen.Library>(model)
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity=controller.get()
+            val root=Screens(activity,model) {}.library(screen,Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            val main=shadowOf(Looper.getMainLooper())
+            main.idle()
+            val field=root.descendants.filterIsInstance<KeyboardInput>().single()
+            val list=root.descendants.filterIsInstance<android.widget.ListView>().single()
+            field.beginEditing()
+            main.idle()
+            fun type(query:String, expected:Int) {
+                field.setText(query)
+                field.setSelection(2)
+                main.idleFor(450,java.util.concurrent.TimeUnit.MILLISECONDS)
+                for(i in 0..300) {
+                    main.idle()
+                    if(screen.filter.query==query) break
+                    Thread.sleep(5)
+                }
+                assertSame(screen,model.screen.value)
+                assertEquals(query,screen.filter.query)
+                assertTrue(field.hasFocus())
+                assertEquals(2,field.selectionStart)
+                assertEquals(expected,list.adapter.count)
+                assertEquals(expected>0,list.isShown)
+            }
+            type("missing",0)
+            type("Movie 17",1)
+        }
+        model.exitLocal()
+    }
+
     @Test fun guidePickerAndBoundaryReloadStayWithTheVisiblePlaylist() {
         val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
         await<Screen.Welcome>(model)

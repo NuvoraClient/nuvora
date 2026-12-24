@@ -119,6 +119,7 @@ internal fun Design.livePicker(anchor:View,model:LibraryModel,position:GuidePosi
                 }
             }
         }
+        field.editorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) { field.hideKeyboard() }
         field.searchOnPause(::filter)
         filter("")
         if(id==null || name==null) task=scope.launch {

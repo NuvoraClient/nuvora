@@ -44,7 +44,7 @@ internal fun folderView(design: Design, state: Screen.Folders, model: LibraryMod
     var focus: View? = null
     fun note(value: String) = with(body) { stack(text(value, 15), 6) }
     fun action(title: String, primary: Boolean = false, selected: Boolean = false, iconId: Int? = null,
-               callback: () -> Unit) {
+               callback: () -> Unit): android.widget.Button {
         val control = button(title, primary, callback)
         if (iconId != null) with(control) {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -54,6 +54,7 @@ internal fun folderView(design: Design, state: Screen.Folders, model: LibraryMod
         }
         with(body) { stack(control, 8) }
         if (focus == null || selected) focus = control
+        return control
     }
     view.notice?.let {
         with(body) { stack(text(label(it)).apply {
@@ -119,13 +120,15 @@ internal fun folderView(design: Design, state: Screen.Folders, model: LibraryMod
                 stack(user)
                 stack(password)
             }
-            action(label(R.string.folder_scan), true) {
+            val scan = action(label(R.string.folder_scan), true) {
                 val secret = password.text.toString()
                 context.confirmHttp(address.text.toString()) {
                     password.submitForm(model) { actions.link(address.text.toString(), user.text.toString(), secret) }
                 }
             }
-            focus = if (view.address.isEmpty()) address else password
+            val initial = if (view.address.isEmpty()) address else password
+            editorSequence(listOf(address,user,password).filter { it.isEnabled },initial) { scan.performClick() }
+            focus = initial
         }
         else -> {
             note(label(R.string.folder_intro))

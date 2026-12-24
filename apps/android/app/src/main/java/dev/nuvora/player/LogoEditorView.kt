@@ -28,6 +28,7 @@ internal fun logoEditorView(
         val dialog = AlertDialog.Builder(context).setTitle(R.string.logo_url).setView(url)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.logo_preview, null).show()
+        dialog.editFields(url)
         dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             url.submitForm(model, dialog) { model.previewLogoLink(url.text.toString()) }

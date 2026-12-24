@@ -43,7 +43,7 @@ internal fun serverView(
 
     val body = column()
     var focus: View? = null
-    fun action(title: String, primary: Boolean = false, callback: () -> Unit) {
+    fun action(title: String, primary: Boolean = false, callback: () -> Unit): android.widget.Button {
         val button = button(title, primary, callback).apply {
             if (title.contains('\n')) {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -54,6 +54,7 @@ internal fun serverView(
         }
         with(body) { stack(button, 8) }
         if (focus == null) focus = button
+        return button
     }
     val screen = column().apply {
         stack(row().apply {
@@ -111,7 +112,7 @@ internal fun serverView(
                     stack(user)
                     stack(secret)
                 }
-                action(label(R.string.login)) {
+                val login = action(label(R.string.login)) {
                     val origin = runCatching { mediaOrigin(address.text.toString()) }.getOrNull()
                     val name = user.text.toString().trim()
                     when {
@@ -126,6 +127,9 @@ internal fun serverView(
                         }
                     }
                 }
+                val initial = if (address.text.isBlank()) address else user
+                editorSequence(listOf(address,user,secret), if (focus == null) initial else null) { login.performClick() }
+                if (focus == null) focus = initial
             }
             val panel = scroll(body)
             if (wide) addView(panel, LinearLayout.LayoutParams(dp(580).coerceAtMost(

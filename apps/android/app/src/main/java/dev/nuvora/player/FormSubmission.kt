@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 // window until the write succeeds. No Activity or draft is saved in the ViewModel.
 internal fun EditText.submitForm(model: LibraryModel, dialog: AlertDialog? = null, submit: () -> Unit) {
     if (!isEnabled) return
+    hideKeyboard()
     error = null
     val root = rootView as? ViewGroup ?: return
     val action = dialog?.getButton(AlertDialog.BUTTON_POSITIVE) ?: root.findFocus() as? Button

@@ -94,7 +94,7 @@ internal class ManagedEditor(
         val body = column().apply { setPadding(dp(18), 0, dp(18), dp(10)) }
         if (provider.note.isNotBlank()) body.stack(text(provider.note,14),0)
         val cells = mutableListOf<android.view.View>()
-        fun field(title: String, secret: Boolean = false, number: Boolean = false): EditText {
+        fun field(title: String, secret: Boolean = false, number: Boolean = false): KeyboardInput {
             val type = when {
                 number -> InputType.TYPE_CLASS_NUMBER
                 secret -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -143,7 +143,10 @@ internal class ManagedEditor(
         val panel = present(AlertDialog.Builder(context).setTitle(provider.label + " · " + mode)
             .setView(scroll(body)).setPositiveButton("Save",null).setNegativeButton("Cancel",null))
         panel.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val editors = listOf(name) + inputs.values + listOfNotNull(interval, guide, capacity)
+        editorSequence(editors, if (previous == null) inputs.values.firstOrNull() else null)
         panel.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener save@{ button ->
+            body.hideKeyboard()
             fun invalid(field: EditText, message: String) {
                 field.error = message
                 field.requestFocus()

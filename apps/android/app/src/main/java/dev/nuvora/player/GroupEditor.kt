@@ -106,6 +106,7 @@ internal fun groupEditor(design: Design, playlist: Playlist, model: LibraryModel
         load()
     }
     query.hint="Filter groups"
+    query.editorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) { query.hideKeyboard() }
     query.searchOnPause {
         scope.launch {
             job?.join()

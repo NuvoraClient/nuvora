@@ -3,7 +3,6 @@ package dev.nuvora.player
 import android.app.AlertDialog
 import android.content.Context
 import android.text.InputType
-import android.widget.EditText
 import android.widget.LinearLayout
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -90,7 +89,7 @@ internal fun Addon.options():Map<String,String> = buildMap {
 internal fun Context.addonOptions(addon:Addon,locked:Set<String> = emptySet(),save:(Set<String>,String?)->Unit) {
     val options=addon.options().filterKeys { it !in locked }
     val disabled=addon.hidden.toMutableSet()
-    val editor=if(addon.service==null)EditText(this).apply {
+    val editor=if(addon.service==null)KeyboardInput(this).apply {
         inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         hint="Optional M3U playlist URL"
         setText(addon.playlist)
@@ -118,4 +117,6 @@ internal fun Context.addonOptions(addon:Addon,locked:Set<String> = emptySet(),sa
         }
     }
     dialog.show()
+    // The optional playlist field is in the custom title, outside the dialog body.
+    if (editor != null) dialog.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
 }

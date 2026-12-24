@@ -515,6 +515,10 @@ In **TV guide**, open a future listing and choose **Remind me 5 min before**. Al
 
 The alert shows the scheduled time. Opening it checks the current guide before selecting the channel and programme. Changed or missing listings are removed from reminders. Choose **Watch live** to start the channel. Signing out clears connected reminders. Standalone reminders stay on the device.
 
+### Android keyboard
+
+Open **Search** or select a locked profile to start typing. On TV, moving focus through a form leaves the keyboard closed until you select a field. Use **Next** to move between fields and **Back** to put the keyboard away. On touchscreens, tap outside the field to dismiss it. Playlist results update as you type without moving the cursor.
+
 ### Connected Android
 
 After sign-in, choose a profile if prompted. A lock on the avatar means a PIN is required. On TV, press Up from the first row for Refresh profiles or Sign out. Press Down to return to the profile you left. Home shows Continue watching above the catalog when a movie or episode has saved progress. Open a title to see details and check sources. For a profile with Manage sources access, open **Settings → Sources → Server connections** to add providers. Use **Settings → Profiles** to switch profiles and **Settings → System** to sign out.

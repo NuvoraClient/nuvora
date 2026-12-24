@@ -4,7 +4,6 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
 import androidx.core.widget.doAfterTextChanged
 
 internal fun validChannelName(name: String) = name.isNotBlank() && name.length <= 80 &&
@@ -39,9 +38,6 @@ internal fun channelEditorView(design: Design, editor: Screen.ChannelEditor, mod
         imeOptions = EditorInfo.IME_ACTION_DONE
         doAfterTextChanged { draft.number = it.toString() }
     }
-    fun hideKeyboard() {
-        context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(name.windowToken, 0)
-    }
     val save = button(context.getString(R.string.guide_save), true) {
         val problem = draft.error()
         if (problem != null) {
@@ -49,25 +45,21 @@ internal fun channelEditorView(design: Design, editor: Screen.ChannelEditor, mod
             field.error = context.getString(problem)
             field.requestFocus()
         } else {
-            hideKeyboard()
             name.submitForm(model) { model.saveChannel() }
         }
     }.apply { id = View.generateViewId() }
     name.nextFocusDownId = number.id
-    name.nextFocusForwardId = number.id
     number.nextFocusDownId = save.id
-    number.setOnEditorActionListener { _, action, _ ->
-        action == EditorInfo.IME_ACTION_DONE && save.performClick()
-    }
+    editorSequence(listOf(name, number)) { save.performClick() }
     val reset = button(context.getString(R.string.guide_reset)) {
         name.text.clear()
         number.text.clear()
-        hideKeyboard()
+        name.hideKeyboard()
         save.requestFocus()
     }
     val form = column().apply {
         stack(row().apply {
-            addView(button(context.getString(R.string.back)) { hideKeyboard(); model.cancelChannelEdit() })
+            addView(button(context.getString(R.string.back)) { name.hideKeyboard(); model.cancelChannelEdit() })
             flex(text(context.getString(R.string.edit_channel), 22, true), gap = 14)
         }, 0)
         stack(text(context.getString(R.string.channel_original, editor.label.original), 16, true).apply {
@@ -89,8 +81,6 @@ internal fun channelEditorView(design: Design, editor: Screen.ChannelEditor, mod
         }, 18)
     }
     val target = if (editor.notice == R.string.number_in_use) number else name
-    if (tv) target.post {
-        if (target.isInTouchMode) target.requestFocusFromTouch() else target.requestFocus()
-    }
+    target.beginEditing()
     scroll(form)
 }

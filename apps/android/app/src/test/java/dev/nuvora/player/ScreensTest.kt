@@ -13,6 +13,8 @@ import com.google.zxing.qrcode.QRCodeReader
 import android.os.Looper
 import java.io.File
 import org.robolectric.annotation.GraphicsMode
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewGroup
@@ -476,6 +478,83 @@ class ScreensTest {
         }
     }
 
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun navigatingFieldsDoesNotOpenKeyboardAndNextKeepsItOpenUntilDone() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val ime = shadowOf(activity.getSystemService(InputMethodManager::class.java))
+            val design = Design(activity)
+            val first = design.input(R.string.username)
+            val last = design.input(R.string.password)
+            var submitted = 0
+            editorSequence(listOf(first,last)) { submitted++ }
+            val leave = design.button("Back") {}
+            val root = design.column().apply { addView(first); addView(last); addView(leave) }
+            activity.setContentView(root)
+            val main = shadowOf(Looper.getMainLooper())
+            first.requestFocusFromTouch()
+            main.idle()
+            assertFalse(ime.isSoftInputVisible)
+            controller.windowFocusChanged(false)
+            first.beginEditing()
+            main.idle()
+            assertFalse(ime.isSoftInputVisible)
+            controller.windowFocusChanged(true)
+            main.idle()
+            assertTrue(first.hasWindowFocus() && first.isFocused)
+            assertTrue(ime.isSoftInputVisible)
+            first.onEditorAction(EditorInfo.IME_ACTION_NEXT)
+            main.idle()
+            assertTrue(last.isFocused && ime.isSoftInputVisible)
+            last.onEditorAction(EditorInfo.IME_ACTION_DONE)
+            main.idle()
+            assertFalse(ime.isSoftInputVisible)
+            assertEquals(1,submitted)
+            first.error = "Check your name"
+            main.idle()
+            assertTrue(first.isFocused && ime.isSoftInputVisible)
+            leave.requestFocus()
+            main.idle()
+            assertFalse(ime.isSoftInputVisible)
+            first.requestFocus()
+            first.beginEditing()
+            first.hideKeyboard()
+            main.idle()
+            assertFalse(ime.isSoftInputVisible)
+            first.beginEditing()
+            root.removeView(first)
+            main.idle()
+            assertFalse(ime.isSoftInputVisible)
+        }
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun tappingAnotherFieldDoesNotCloseTheKeyboardButTappingOutsideDoes() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val ime = shadowOf(activity.getSystemService(InputMethodManager::class.java))
+            val design = Design(activity)
+            val first = design.input(R.string.username)
+            val last = design.input(R.string.password)
+            val root = design.column().apply { addView(first); addView(last) }
+            activity.setContentView(root)
+            controller.windowFocusChanged(true)
+            first.beginEditing()
+            shadowOf(Looper.getMainLooper()).idle()
+            fun touch(x:Int,y:Int) {
+                val event=MotionEvent.obtain(0,0,MotionEvent.ACTION_DOWN,x.toFloat(),y.toFloat(),0)
+                root.dismissOutsideEditor(event)
+                event.recycle()
+            }
+            val rect=android.graphics.Rect()
+            assertTrue(last.getGlobalVisibleRect(rect))
+            touch(rect.centerX(),rect.centerY())
+            assertTrue(ime.isSoftInputVisible)
+            touch(rect.centerX(),rect.bottom+12)
+            assertFalse(ime.isSoftInputVisible)
+        }
+    }
+
     @Test @Config(qualifiers="w375dp-h780dp-port")
     fun wrongPinKeepsPromptAndAllowsCorrection() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
@@ -504,13 +583,15 @@ class ScreensTest {
             looper.idle()
             val dialog = ShadowAlertDialog.getLatestAlertDialog()
             val pin = (dialog.window!!.decorView as ViewGroup).descendants.filterIsInstance<EditText>().single()
+            assertTrue(pin.isFocused)
             pin.setText("1235")
-            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            pin.onEditorAction(EditorInfo.IME_ACTION_DONE)
             waitFor { pin.error != null }
             assertTrue(dialog.isShowing && pin.isEnabled)
             assertEquals("1235",pin.text.toString())
+            assertTrue(pin.isFocused)
             pin.setText("1234")
-            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            pin.onEditorAction(EditorInfo.IME_ACTION_DONE)
             waitFor { !dialog.isShowing && model.screen.value is Screen.Home }
         }
     }

@@ -37,7 +37,7 @@ internal fun debridView(design: Design, state: Screen.Debrid, model: LibraryMode
         with(body) { stack(text(value, if (prominent) 18 else 15, prominent), 4) }
     }
     fun action(title: String, primary: Boolean = false, selected: Boolean = false, iconId: Int? = null,
-               callback: () -> Unit) {
+               callback: () -> Unit): android.widget.Button {
         val control = button(title, primary, callback)
         if (iconId != null) with(control) {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -47,6 +47,7 @@ internal fun debridView(design: Design, state: Screen.Debrid, model: LibraryMode
         }
         with(body) { stack(control, 8) }
         if (focus == null || selected) focus = control
+        return control
     }
     fun files(profile: CloudProfile, items: List<CloudItem>, start: Int = 0) {
         if (items.isEmpty()) note(label(R.string.cloud_empty))
@@ -108,10 +109,11 @@ internal fun debridView(design: Design, state: Screen.Debrid, model: LibraryMode
             note(context.getString(R.string.cloud_link, service.label))
             val key = input(R.string.cloud_key, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, 2048)
             with(body) { stack(key) }
-            action(label(R.string.cloud_add), true) {
+            val link = action(label(R.string.cloud_add), true) {
                 val value = key.text.toString()
                 key.submitForm(model) { actions.link(value) }
             }
+            editorSequence(listOf(key),key) { link.performClick() }
             focus = key
         }
         account != null -> {

@@ -1215,3 +1215,11 @@ The new Who’s watching screen gives each of the six profile colors an original
 Debug assembly and lint passed with eight warnings. Android tests passed with 389 executed and 17 conditional skips. Render checks covered TV, tablet, portrait and landscape phones, increased text size, long names, the empty state, offline controls and PIN correction. Repository checks passed with 122 tests and one optional SMB skip.
 
 Installed the signed debug APK on the SHIELD in place and verified the checksum. On the protected chooser, focus started on the profile. D-pad Up reached Refresh profiles and Down returned to the same profile. No personal PIN was entered. Physical phone and tablet checks remain open.
+
+## 2026-12-24 · Android keyboard and text entry
+
+Dedicated text entry requests the system keyboard once after the window gains focus. Search, PIN unlock, setup and editing forms share keyboard actions and validation recovery. Moving through controls with the D-pad keeps optional inputs quiet. Touches outside activity fields dismiss the keyboard while taps between fields keep it open. Playlist filtering updates the existing results list and resets pagination. The Live TV group filter stays separate from programme search.
+
+Debug assembly and lint passed with eight warnings. Android tests passed with 392 executed and 17 conditional skips. Focused checks covered delayed window focus, Next and Done, PIN correction, touch dismissal, opening Search versus returning to it, and cursor stability across empty and matching results. Seven Android API contract tests passed. Repository checks passed with 122 tests and one optional SMB skip.
+
+Updated the SHIELD debug APK in place and verified the installed checksum. Selecting a locked profile opened the keyboard. Back closed it while the PIN field stayed visible. The next Back returned to the locked profile. No PIN was entered. Physical phones, tablets and external keyboards remain unverified.

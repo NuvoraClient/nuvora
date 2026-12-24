@@ -135,8 +135,12 @@ internal class Screens(
                         }.present()
                 } else send()
             }
+            editorSequence(if (mode == Mode.LOGIN) listOf(address, user, secret) else listOf(address, secret)) {
+                submit.performClick()
+            }
             fields.stack(submit)
             fields.stack(button(string(if (mode == Mode.PAIR) R.string.switch_login else R.string.switch_pair)) {
+                address.hideKeyboard()
                 render(if (mode == Mode.PAIR) Mode.LOGIN else Mode.PAIR)
             })
             fields.stack(button(string(R.string.open_local), click = model::openLocal).apply {
@@ -410,7 +414,7 @@ internal class Screens(
                 field.submitForm(model, dialog) { model.renameDevice(device, name) }
             }
         }
-        field.requestFocus()
+        dialog.editFields(field)
     }
 
     fun devices(state: Screen.Devices, design: Design) =
@@ -571,6 +575,7 @@ internal class Screens(
             .setNegativeButton(android.R.string.cancel, null).present()
         if(state.origin!=null)return
         val dialog = requireNotNull(activeDialog)
+        dialog.editFields(link, start = null)
         dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val value = try { playlistUrl(link.text.toString()) }
@@ -586,6 +591,7 @@ internal class Screens(
     }
 
     private fun submitProvider(dialog:AlertDialog,body:LinearLayout,connect:suspend ()->Unit) {
+        body.hideKeyboard()
         val submit=dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         val fields=body.descendants.filter { it is android.widget.EditText || it is android.widget.Button }.toList()
         val message=body.findViewWithTag<TextView>("provider-status") ?: ui.text("",14,true).apply {
@@ -633,6 +639,7 @@ internal class Screens(
             .setPositiveButton(R.string.test_provider, null)
             .setNegativeButton(android.R.string.cancel, null).present()
         val dialog = requireNotNull(activeDialog)
+        dialog.editFields(endpoint, mac)
         dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val address = try { portalEndpoint(endpoint.text.toString()) }
@@ -664,6 +671,7 @@ internal class Screens(
             .setPositiveButton(R.string.test_provider, null)
             .setNegativeButton(android.R.string.cancel, null).present()
         val dialog = requireNotNull(activeDialog)
+        dialog.editFields(server, user, password)
         dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val origin = try { serverOrigin(server.text.toString()) }
@@ -756,6 +764,12 @@ internal class Screens(
             .setView(scroll(body)).setPositiveButton(action, null)
             .setNegativeButton(android.R.string.cancel, null).present()
         val dialog = requireNotNull(activeDialog)
+        if (rename) name.setSelectAllOnFocus(true)
+        when {
+            remote == true && row == null -> dialog.editFields(name, link, submit = false)
+            remote == true -> dialog.editFields(link, submit = false)
+            rename || row == null -> dialog.editFields(name, submit = rename)
+        }
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val label = name.text.toString().trim()
             if (!playlistName.matches(label)) {
@@ -867,7 +881,7 @@ internal class Screens(
                 }
             }
         }
-        field.requestFocus()
+        dialog.editFields(field)
     }
 
     fun timeline(state: Screen.Timeline, design: Design) =
@@ -1002,6 +1016,7 @@ internal class Screens(
             .setPositiveButton("Save",null).setNegativeButton("Cancel",null).apply {
                 if(existing!=null)setNeutralButton("Remove PIN"){_,_->model.saveLocalProfile(existing,"",true)}
             }.present()
+        dialog.editFields(name, pin)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val value=pin.text.toString()
             if(name.text.isBlank())name.error="Enter a name"
@@ -1029,10 +1044,7 @@ internal class Screens(
                 unlock.setOnClickListener {
                     pin.submitForm(model, prompt) { model.selectViewer(state, viewer, pin.text.toString()) }
                 }
-                pin.setOnEditorActionListener { _, action, _ ->
-                    action == EditorInfo.IME_ACTION_DONE && unlock.performClick()
-                }
-                pin.requestFocus()
+                prompt.editFields(pin)
             }
         }
 
@@ -1057,15 +1069,8 @@ internal class Screens(
         val searchBox = input(R.string.search_hint, limit = 120).apply {
             setText(filter.query)
             setSelection(text.length)
-            searchOnPause { query ->
-                if (query != filter.query) submitForm(model) { model.search(filter.kind,query,focusField=true) }
-            }
-            imeOptions = EditorInfo.IME_ACTION_SEARCH
-            setOnEditorActionListener { _, action, _ ->
-                if (action == EditorInfo.IME_ACTION_SEARCH) {
-                    submitForm(model) { model.search(filter.kind, text.toString()) }
-                    true
-                } else false
+            editorAction(EditorInfo.IME_ACTION_SEARCH) {
+                submitForm(model) { model.search(filter.kind, text.toString()) }
             }
         }
         val controls = column().apply {
@@ -1127,6 +1132,12 @@ internal class Screens(
                 }, gap = 6)
             })
         }
+        val empty = text("").apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        fun emptyMessage() {
+            val history = filter.kind == "liveHistory" && state.filter.query.isEmpty() && state.pageNumber == 1
+            empty.setText(if (history) R.string.live_history_empty else R.string.empty)
+        }
+        emptyMessage()
         val list = ListView(context).apply {
             divider = Color.TRANSPARENT.toDrawable()
             dividerHeight = dp(6)
@@ -1147,9 +1158,34 @@ internal class Screens(
                     }
                 }
                 artwork(page.items)
+                var filtering: kotlinx.coroutines.Job? = null
+                searchBox.searchOnPause { query ->
+                    filtering?.cancel()
+                    if (query == state.filter.query) {
+                        emptyMessage()
+                        visibility = if (titles.items.isEmpty()) View.GONE else View.VISIBLE
+                        empty.visibility = if (titles.items.isEmpty()) View.VISIBLE else View.GONE
+                    } else filtering = scope.launch {
+                        visibility = View.GONE
+                        empty.visibility = View.VISIBLE
+                        empty.setText(R.string.working)
+                        try {
+                            model.filterLibrary(state, query)
+                            titles.items = state.page.items
+                            titles.images.clear()
+                            emptyMessage()
+                            titles.notifyDataSetChanged()
+                            setSelection(0)
+                            artwork(titles.items)
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { empty.setText(R.string.search_unavailable) }
+                    }
+                }
                 loadOnScroll({ state.page.next != null }) {
+                    val current = state.filter
                     val cursor = requireNotNull(state.page.next)
-                    val next = model.readMore(state) { it.library(filter.copy(after=cursor)) }
+                    val next = model.readMore(state) { it.library(current.copy(after=cursor)) }
+                    if (state.filter !== current) return@loadOnScroll
                     state.pageStarts[titles.items.size] = cursor
                     titles.items = titles.items + next.items
                     state.page = next.copy(items=titles.items)
@@ -1170,15 +1206,11 @@ internal class Screens(
             }
         }
         val results = column().apply {
-            if (page.items.isEmpty()) {
-                val empty = filter.kind == "liveHistory" && filter.query.isEmpty() && state.pageNumber == 1
-                flex(text(string(if (empty) R.string.live_history_empty else R.string.empty)))
-            } else flex(list)
+            flex(empty)
+            flex(list)
+            list.emptyView = empty
         }
-        if (model.focusSearch) {
-            model.focusSearch = false
-            searchBox.post { searchBox.requestFocus() }
-        } else if (page.items.isNotEmpty()) list.post {
+        if (page.items.isNotEmpty()) list.post {
             if (tv || !list.isInTouchMode) {
                 if (tv && list.isInTouchMode) list.requestFocusFromTouch()
                 else list.requestFocus()

@@ -24,6 +24,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     var homeId=View.NO_ID
     var focusRail:()->Boolean={ false }
     private var episodesTarget:View?=null
+    private var openSearch = false
     private var keepRail=d.tv && model.homeFocus in setOf("nav-${R.string.live_tv}","nav-${R.string.settings}")
     var onDestination:(String)->Unit={}
     private val lifetime=MainScope()
@@ -104,6 +105,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         }
     }
     fun go(page:String) {
+        openSearch = page == "Search"
         keepRail=false
         if(!::cinema.isInitialized){ model.cinemaRoute=CinemaRoute(page); return }
         show(CinemaRoute(page))
@@ -127,6 +129,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         gridBox.removeAllViews()
         gridBox.isVisible=false
         scroll.layoutParams=LinearLayout.LayoutParams(MATCH,0,1f)
+        (pages.findFocus() as? EditText)?.hideKeyboard()
         pages.removeAllViews()
         pinned.removeAllViews()
         catalog.removeAllViews()
@@ -800,8 +803,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             val field=fields.getOrNull(i) ?: return done(values)
             val name=field.name+if(field.required)" *" else ""
             val dialog=AlertDialog.Builder(d.context).setTitle(name).setNegativeButton(android.R.string.cancel,null)
-            if(field.options.isEmpty()) {
-                val text=EditText(d.context)
+            val text = if (field.options.isEmpty()) KeyboardInput(d.context) else null
+            if(text != null) {
                 dialog.setView(text).setPositiveButton("Next"){_,_->
                     val v=text.text.toString().trim()
                     if(v.isNotEmpty())values[field.name]=v
@@ -823,7 +826,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                     if(picks.isNotEmpty()||!field.required)choose(i+1)
                 }
             }
-            dialog.show()
+            val prompt = dialog.show()
+            if (text != null) prompt.editFields(text)
         }
         choose(0)
     }
@@ -848,14 +852,14 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 if(query.isNotBlank()) results(route)
             }
             field.searchOnPause(::submit)
-            field.setOnEditorActionListener { _,_,_ ->
+            field.editorAction(EditorInfo.IME_ACTION_SEARCH) {
+                field.hideKeyboard()
                 submit(field.text.toString().trim())
-                context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-                    ?.hideSoftInputFromWindow(field.windowToken,0)
-                true
             }
             pages.stack(field)
-            if(!keepRail && target.focus==null) field.post { field.requestFocus() }
+            if (openSearch) field.beginEditing()
+            else if (!keepRail && target.focus == null) field.post { field.requestFocus() }
+            openSearch = false
             if(target.query.isBlank()) return@with
         } else {
             pages.stack(ActionRow(d.context).apply {

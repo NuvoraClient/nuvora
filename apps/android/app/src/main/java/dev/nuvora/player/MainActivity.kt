@@ -361,12 +361,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         layoutWidth = resources.configuration.screenWidthDp
-        // Keep the other sign-in options visible until the viewer selects an input.
-        if (Design(this).tv) {
-            window.setSoftInputMode(
-                window.attributes.softInputMode or WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
-            )
-        }
         stopped = savedInstanceState != null
         var touching = false
         root = object : FrameLayout(this) {
@@ -374,6 +368,7 @@ class MainActivity : ComponentActivity() {
 
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
                 touching = event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL
+                dismissOutsideEditor(event)
                 return tuning || super.dispatchTouchEvent(event)
             }
 
@@ -671,6 +666,7 @@ class MainActivity : ComponentActivity() {
     private var immersive=false
     private var rendered: Screen? = null
     private fun render(state: Screen) {
+        (root.findFocus() as? android.widget.EditText)?.hideKeyboard()
         rendered = state
         broadcastTap=null
         // Keep the guide in place until the player takes over. A channel switch

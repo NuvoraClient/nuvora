@@ -12,7 +12,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -121,7 +120,7 @@ internal class Design(val context: Context, theme: String = "dark", val options:
         setOnClickListener { click() }
     }
 
-    fun input(label: Int, type: Int = InputType.TYPE_CLASS_TEXT, limit: Int = 256) = EditText(context).apply {
+    fun input(label: Int, type: Int = InputType.TYPE_CLASS_TEXT, limit: Int = 256) = KeyboardInput(context).apply {
         hint = context.getString(label)
         isSingleLine = true
         inputType = type

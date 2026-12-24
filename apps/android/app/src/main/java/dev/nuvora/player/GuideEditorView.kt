@@ -7,7 +7,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -35,30 +34,20 @@ internal fun guideEditorView(design: Design, state: Screen.GuideEditor, model: L
         setSelectAllOnFocus(true)
         doAfterTextChanged { draft.minutes = it.toString() }
     }
-    fun hideKeyboard() {
-        context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(channel.windowToken, 0)
-    }
-    fun find() {
-        hideKeyboard()
-        channel.submitForm(model) { model.findGuideIds(draft.channel) }
-    }
-    channel.setOnEditorActionListener { _, action, _ ->
-        if (action == EditorInfo.IME_ACTION_SEARCH) {
-            find()
-            true
-        } else false
-    }
+    fun find() = channel.submitForm(model) { model.findGuideIds(draft.channel) }
+    channel.editorAction(EditorInfo.IME_ACTION_SEARCH, ::find)
     val save = button(context.getString(R.string.guide_save), true) {
         if (draft.minutes.toIntOrNull()?.let { it in -1440..1440 } != true) {
             minutes.error = context.getString(R.string.guide_offset_error)
             minutes.requestFocus()
         } else {
-            hideKeyboard()
+            channel.hideKeyboard()
             channel.submitForm(model) { model.saveGuideEdit() }
         }
     }.apply { id = View.generateViewId() }
     channel.nextFocusDownId = minutes.id
     minutes.nextFocusRightId = save.id
+    minutes.editorAction(EditorInfo.IME_ACTION_DONE) { save.performClick() }
     val reset = button(context.getString(R.string.guide_reset)) {
         channel.setText("")
         minutes.setText("0")
@@ -90,7 +79,7 @@ internal fun guideEditorView(design: Design, state: Screen.GuideEditor, model: L
         }
         setOnItemClickListener { _, _, index, _ ->
             channel.setText(ids[index])
-            hideKeyboard()
+            channel.hideKeyboard()
             if (tv) minutes.requestFocus()
         }
     }
@@ -98,7 +87,7 @@ internal fun guideEditorView(design: Design, state: Screen.GuideEditor, model: L
     column().apply {
         stack(row().apply {
             addView(button(context.getString(R.string.back)) {
-                hideKeyboard()
+                channel.hideKeyboard()
                 model.cancelGuideEdit()
             })
             flex(text(state.item.title, 19, true).apply {

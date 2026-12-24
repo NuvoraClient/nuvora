@@ -135,7 +135,13 @@ class CinemaTest {
             val root=Screens(activity,model) {}.home(state,Design(activity)) as ViewGroup
             activity.setContentView(root)
             fun input()=root.descendants.filterIsInstance<android.widget.EditText>().firstOrNull()
+            controller.windowFocusChanged(true)
+            val ime=shadowOf(activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java))
             waitFor { input()?.hasFocus()==true }
+            assertFalse(ime.isSoftInputVisible)
+            val search=root.descendants.filterIsInstance<Button>().first { it.text==activity.getString(R.string.search) }
+            search.performClick()
+            waitFor { input()?.hasFocus()==true && ime.isSoftInputVisible }
             val field=requireNotNull(input())
             field.setText("We")
             shadowOf(Looper.getMainLooper()).idleFor(160,java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -144,7 +150,9 @@ class CinemaTest {
             waitFor { root.descendants.any { it.contentDescription=="Westward" } }
             assertEquals(6,root.descendants.filterIsInstance<PosterGrid>().single().numColumns)
             assertSame(field,input())
-            assertTrue(field.hasFocus())
+            assertTrue(field.hasFocus() && ime.isSoftInputVisible)
+            field.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)
+            assertFalse(ime.isSoftInputVisible)
             field.setText("")
             waitFor { root.descendants.none { it.contentDescription=="Westward" } }
         }

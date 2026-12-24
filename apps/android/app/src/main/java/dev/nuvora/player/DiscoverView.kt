@@ -314,7 +314,9 @@ internal class DiscoverView(private val design: Design, private val body: Linear
             page.title != null -> R.string.discover_create
             else -> R.string.discover_new
         }
-        place(control("save",label(label)) { field.submitForm(model) { model.saveCollection(field.text.toString(),list != null) } })
+        val save = control("save",label(label)) { field.submitForm(model) { model.saveCollection(field.text.toString(),list != null) } }
+        place(save)
+        editorSequence(listOf(field),field) { save.performClick() }
     }
 
     private fun search() = with(design) {
@@ -348,7 +350,7 @@ internal class DiscoverView(private val design: Design, private val body: Linear
         val newest = cycle(R.string.discover_sort,listOf(false,true),initial.newest) {
             label(if (it) R.string.discover_newest else R.string.discover_order)
         }
-        place(control("submit",label(R.string.search),R.drawable.ic_search,true) {
+        val search = control("submit",label(R.string.search),R.drawable.ic_search,true) {
             val text = terms.text.toString().trim()
             val n = year.text.toString().toIntOrNull()
             if (year.text.isNotEmpty() && (n == null || n !in 1880..2099)) year.error = label(R.string.discover_invalid)
@@ -356,6 +358,10 @@ internal class DiscoverView(private val design: Design, private val body: Linear
             else terms.submitForm(model) {
                 model.explore(DiscoveryPage(Section.RESULTS,Criteria(text,kind(),n,quality(),source(),newest())),"submit",panel.scrollY)
             }
-        })
+        }
+        place(search)
+        editorSequence(listOf(terms,year), terms, android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
+            search.performClick()
+        }
     }
 }

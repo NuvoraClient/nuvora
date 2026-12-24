@@ -46,7 +46,7 @@ internal class CustomizationEditor(
         window.listView.setSelection((positions[title] ?: 0).coerceAtMost(options.lastIndex).coerceAtLeast(0))
     }
     private fun input(label:String,old:String,back:()->Unit,allowEmpty:Boolean=false,save:(String)->Unit) {
-        val field=EditText(context).apply {
+        val field=KeyboardInput(context).apply {
             isSingleLine=true
             isSaveEnabled=false
             hint=label
@@ -56,6 +56,7 @@ internal class CustomizationEditor(
         }
         val dialog=present(alert().setTitle(label).setView(field).setPositiveButton("Save",null)
             .setNegativeButton("Cancel"){_,_->back()}.setOnCancelListener { back() })
+        dialog.editFields(field)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val text=field.text.toString().trim()
             when {

@@ -7,7 +7,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -40,14 +39,10 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
             field.requestFocus()
             return
         }
-        context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(field.windowToken, 0)
         field.submitForm(model) { model.searchGuide(query) }
     }
-    field.setOnEditorActionListener { _, action, _ ->
-        if (action != EditorInfo.IME_ACTION_SEARCH) false else {
-            submit()
-            true
-        }
+    field.editorAction(EditorInfo.IME_ACTION_SEARCH) {
+        if (search) submit() else field.hideKeyboard()
     }
     val all = button(context.getString(R.string.all_groups)) { model.selectGuideResult(-1) }
     val list = ListView(context).apply {
@@ -196,7 +191,8 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
             search -> field
             else -> all
         }
-        if (tv || target == field) target.post {
+        if (target == field && state.query == "") field.beginEditing()
+        else if (tv || target == field) target.post {
             if (tv && target.isInTouchMode) target.requestFocusFromTouch() else target.requestFocus()
             if (target == list && !search) list.setSelection(state.groups.items.indexOf(pos.group).coerceAtLeast(0))
         }

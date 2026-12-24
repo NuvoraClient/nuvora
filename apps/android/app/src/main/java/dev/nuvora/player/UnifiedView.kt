@@ -51,7 +51,7 @@ internal fun unifiedView(design: Design, state: Screen.Unified, model: LibraryMo
     var focus: View? = null
     fun note(value: String, strong: Boolean = false) = with(body) { stack(text(value, if (strong) 18 else 15, strong), 4) }
     fun action(title: String, primary: Boolean = false, selected: Boolean = false, iconId: Int? = null,
-               click: () -> Unit) {
+               click: () -> Unit): android.widget.Button {
         val control = button(title, primary, click)
         if (iconId != null) with(control) {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -61,6 +61,7 @@ internal fun unifiedView(design: Design, state: Screen.Unified, model: LibraryMo
         }
         with(body) { stack(control, 8) }
         if (focus == null || selected) focus = control
+        return control
     }
     fun playback(current: Version) {
         if (MediaMatch.external(current.match, current.episode) != null || current.match.startsWith("custom:"))
@@ -109,6 +110,7 @@ internal fun unifiedView(design: Design, state: Screen.Unified, model: LibraryMo
                     if (focus == null) focus = field
                 }
             }
+            editorSequence(fields.values.filter { it.isEnabled })
             action(label(R.string.guide_save), true) {
                 val changes = fields.mapValues { it.value.text.toString() }
                 val field = fields.values.firstOrNull { it.text.isNotBlank() } ?: fields.values.first()
@@ -147,7 +149,8 @@ internal fun unifiedView(design: Design, state: Screen.Unified, model: LibraryMo
             key.setText((edit.correction ?: edit.automatic)?.takeUnless { it.startsWith("name:") || it.startsWith("provider:") || it == "separate" }.orEmpty())
             with(body) { stack(key) }
             focus = key
-            action(label(R.string.guide_save), true) { key.submitForm(model) { model.correctVersion(key.text.toString()) } }
+            val save = action(label(R.string.guide_save), true) { key.submitForm(model) { model.correctVersion(key.text.toString()) } }
+            editorSequence(listOf(key), key) { save.performClick() }
             action(label(R.string.unified_separate)) { model.correctVersion("separate") }
             action(label(R.string.guide_reset)) { model.correctVersion("") }
             if (edit.source in setOf(Origin.ADDON, Origin.CLOUD)) action(label(R.string.unified_remove)) { model.removeVersion() }

@@ -43,7 +43,7 @@ sealed interface Screen {
     class Servers internal constructor(internal var browser: ServerBrowser, val loading: Boolean = false) : Screen
     data class Home(val member: Member, val shelves: Shelves, val origin: String?,val layout:Int=0,val settingsPage:String?=null,val focusTile:String?=null) : Screen
     data class Library(
-        val member: Member, var page: Page, val filter: Filter, val pageNumber: Int, val origin: String?,
+        val member: Member, var page: Page, var filter: Filter, var pageNumber: Int, val origin: String?,
         val playlistName: String? = null, val pageStarts: MutableMap<Int, Int> = mutableMapOf(0 to filter.after)
     ) : Screen
     data class Timeline(val member: Member, val page: Page, val position: GuidePosition, val notice: Int? = null) : Screen
@@ -668,7 +668,6 @@ class LibraryModel @JvmOverloads internal constructor(
     val inGuide get() = timeline != null
     var homeFocus: String? = null
     var homeOffset = 0
-    var focusSearch = false
     private var provider: CatalogAccount? = null
     private var scopedList: Playlist? = null
     private var filter = Filter()
@@ -740,7 +739,6 @@ class LibraryModel @JvmOverloads internal constructor(
         guideMessage.value=null
         homeFocus = null
         homeOffset = 0
-        focusSearch = false
         picker = null
         subtitlePicker = null
         logoPicker = null
@@ -2059,7 +2057,6 @@ class LibraryModel @JvmOverloads internal constructor(
         timeline = null
         scopedList = null
         atHome = true
-        focusSearch = false
         reload()
     }
 
@@ -3357,9 +3354,23 @@ class LibraryModel @JvmOverloads internal constructor(
         state.value = Screen.Problem(if (importing.named) R.string.named_cancelled else R.string.import_cancelled)
     }
 
-    fun search(kind: String, query: String, focusField: Boolean = false) {
+    // Update only the results while the IME owns the editor. readMore checks
+    // both the active screen and the source again after the asynchronous read.
+    internal suspend fun filterLibrary(screen: Screen.Library, query: String) {
+        val next = screen.filter.copy(query = query, after = 0)
+        val page = readMore(screen) { it.library(next) }
+        filter = next
+        cursors.clear()
+        resetFocus()
+        screen.filter = next
+        screen.page = page
+        screen.pageNumber = 1
+        screen.pageStarts.clear()
+        screen.pageStarts[0] = 0
+    }
+
+    fun search(kind: String, query: String) {
         atHome = false
-        focusSearch = focusField
         cursors.clear()
         filter = Filter(kind, query.trim(), playlist = scopedList?.id)
         resetFocus()

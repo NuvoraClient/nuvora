@@ -52,7 +52,7 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
     fun form(name:String?=null,automatic:Boolean=false) {
         val body=LinearLayout(activity).apply { orientation=LinearLayout.VERTICAL;setPadding(40,12,40,12) }
         fun info(value:String)=body.addView(TextView(activity).apply { text=value })
-        fun input(label:String,default:String="")=EditText(activity).apply {
+        fun input(label:String,default:String="")=KeyboardInput(activity).apply {
             hint=label; isSaveEnabled=false;isSingleLine=true
             inputType=if(default.isEmpty())InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_NUMBER
             setText(default);body.addView(this)
@@ -68,7 +68,9 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
             .setView(ScrollView(activity).apply { addView(body) }).setNegativeButton("Cancel",null)
             .setPositiveButton(if(name==null)"Save" else "Preview",null))
         dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        editorSequence(listOfNotNull(secret, days, keep), secret)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            secret.hideKeyboard()
             val password=secret.text.toString()
             if(password.length !in 12..256){secret.error="Enter 12–256 characters";return@setOnClickListener}
             if(name==null) {

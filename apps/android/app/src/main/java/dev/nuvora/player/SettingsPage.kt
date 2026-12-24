@@ -65,6 +65,7 @@ internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,acti
     }
     if(page.isBlank()){
         val search=input(R.string.search).apply { hint=context.getString(R.string.settings_find_a_setting) }
+        search.editorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) { search.hideKeyboard() }
         root.stack(search)
         fun display(query:String){
             list.removeAllViews()

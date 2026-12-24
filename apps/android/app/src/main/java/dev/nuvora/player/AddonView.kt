@@ -25,10 +25,11 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
     fun note(value: String, prominent: Boolean = false) {
         with(body) { stack(text(value, if (prominent) 18 else 15, prominent), 4) }
     }
-    fun action(title: String, primary: Boolean = false, callback: () -> Unit) {
+    fun action(title: String, primary: Boolean = false, callback: () -> Unit): android.widget.Button {
         val control = button(title, primary, callback)
         with(body) { stack(control, 8) }
         if (focus == null) focus = control
+        return control
     }
 
     // Bind long episode lists in small batches as the viewer scrolls.
@@ -104,7 +105,7 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
             view.replacing?.let { note(context.getString(R.string.addon_same, it.name, it.origin)) }
             val url = input(R.string.addon_url, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, 4096)
             with(body) { stack(url) }
-            action(label(R.string.addon_check), true) {
+            val check = action(label(R.string.addon_check), true) {
                 val address = url.text.toString()
                 context.confirmHttp(address) {
                     url.submitForm(model) { actions.review(address) }
@@ -119,6 +120,7 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
                         .onFailure { url.error="Configure this addon in a browser and paste the resulting manifest URL" }
                 }
             }
+            editorSequence(listOf(url),url) { check.performClick() }
             focus = url
         }
         video != null -> {
@@ -215,11 +217,15 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
                     null
                 }
             }
-            action(label(R.string.addon_browse), true) {
+            val browse = action(label(R.string.addon_browse), true) {
                 for ((field, box) in fields) if (box != null) values[field.name] = box.text.toString()
                 val input = fields.values.firstOrNull { it != null }
                 if (input == null) actions.browse(view, values)
                 else input.submitForm(model) { actions.browse(view, values) }
+            }
+            val editors = fields.values.filterNotNull()
+            editorSequence(editors, focus as? KeyboardInput, android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
+                browse.performClick()
             }
         }
         source != null -> {
