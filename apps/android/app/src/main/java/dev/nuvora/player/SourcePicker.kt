@@ -4,7 +4,7 @@ import android.app.AlertDialog
 import android.view.Gravity
 import android.view.View
 import android.view.KeyEvent
-import android.view.MotionEvent
+import android.widget.FrameLayout
 import android.view.ViewGroup
 import android.widget.ListView
 import android.widget.BaseAdapter
@@ -23,6 +23,7 @@ internal class SourcePicker(
     title: String,
     private val manageSources: (() -> Unit)? = null,
     private val preferences:SourcePreferences?=null,
+    waiting: Boolean = false,
     retry: () -> Unit
 ) {
     private class Section(val box: LinearLayout, val heading: TextView, var count: Int = 0)
@@ -42,7 +43,6 @@ internal class SourcePicker(
     private val labels = linkedMapOf<WatchStep, TextView>()
     private val pending = mutableSetOf<WatchStep>()
     private var selected: WatchTab? = null
-    private var interacted=false
     private val choices=mutableListOf<WatchOption>()
     private val ids=mutableMapOf<WatchOption,Long>()
     private val cards=mutableMapOf<WatchOption,View>()
@@ -89,7 +89,6 @@ internal class SourcePicker(
         val prefs=preferences ?: return
         val draft = sections.keys.filter { it in buttons }.toMutableList()
         if (draft.isEmpty()) return
-        interacted=true
         fun applyOrder(reset:Boolean) {
             if(reset)prefs.reset() else prefs.save(draft)
             val ordered=prefs.ordered(original.toList())
@@ -147,17 +146,13 @@ internal class SourcePicker(
     private var partial = false
     var onDismiss: () -> Unit = {}
     val dialog: AlertDialog
+    private val content = FrameLayout(d.context)
+    private val layout: LinearLayout
 
     init {
         with(d) {
             addTab(null)
-            val layout = object : LinearLayout(context) {
-                override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-                    if (event.actionMasked == MotionEvent.ACTION_DOWN) interacted = true
-                    return super.dispatchTouchEvent(event)
-                }
-            }.apply {
-                orientation = LinearLayout.VERTICAL
+            layout = column().apply {
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 stack(row().apply {
                     flex(text(title, 18, true).apply {
@@ -203,29 +198,37 @@ internal class SourcePicker(
                 }
                 flex(list)
             }
-            dialog = AlertDialog.Builder(context).setView(layout).show()
-            dialog.setOnKeyListener { _, _, event ->
-                if (event.action == KeyEvent.ACTION_DOWN && !event.isSystem) interacted = true
-                false
-            }
-            dialog.window?.apply {
-                setBackgroundDrawable(GradientDrawable().apply {
-                    setColor(d.background)
-                    cornerRadius = dp(18).toFloat()
-                })
-                val metrics = context.resources.displayMetrics
-                setLayout(minOf(dp(880), metrics.widthPixels - dp(if(tv)64 else 24)),
-                    minOf(dp(640), metrics.heightPixels - dp(if(tv)56 else 40)))
-            }
+            if (waiting) content.addView(column().apply {
+                setPadding(dp(20),dp(16),dp(20),dp(16))
+                stack(text("Finding your previous source…",16,true),0)
+                stack(button("Show sources", true) { reveal() })
+            })
+            dialog = AlertDialog.Builder(context).setView(content).show()
             dialog.setOnDismissListener { jobs.cancel(); onDismiss() }
-            if (tv) buttons.getValue(null).requestFocus()
+            dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
+                setColor(d.background)
+                cornerRadius = dp(18).toFloat()
+            })
+            if (!waiting) reveal()
         }
+    }
+
+    // Keep result updates off screen until the selected provider finishes. A
+    // manual takeover must also prevent a later result from starting playback.
+    fun reveal() = with(d) {
+        if (!dialog.isShowing || layout.parent != null) return@with
+        content.removeAllViews()
+        content.addView(layout, MATCH, MATCH)
+        val metrics = context.resources.displayMetrics
+        dialog.window?.setLayout(minOf(dp(880), metrics.widthPixels - dp(if(tv)64 else 24)),
+            minOf(dp(640), metrics.heightPixels - dp(if(tv)56 else 40)))
+        if (tv) buttons.getValue(null).requestFocus()
     }
 
     private fun close() = dialog.dismiss()
 
     fun playMatch(choice: WatchOption) {
-        if (interacted || !dialog.isShowing || !choice.playable) return
+        if (layout.parent != null || !dialog.isShowing || !choice.playable) return
         close()
         choice.play()
     }
@@ -233,7 +236,6 @@ internal class SourcePicker(
     private fun addTab(tab: WatchTab?, index: Int = tabs.childCount) = with(d) {
         val button = button(tab?.name ?: "All", tab == selected) {
             if(selected==tab)return@button
-            interacted=true
             selected = tab
             for ((key, control) in buttons) {
                 val active = key == tab
@@ -462,6 +464,7 @@ internal class SourcePicker(
 
     fun finish(incomplete: Boolean) {
         if (done) return
+        reveal()
         done = true
         partial = incomplete
         if (!partial && shown == 0) with(d) {

@@ -8,9 +8,19 @@ internal fun WatchTab.addonSource(episode: Installment?, name: String, link: Add
     if (episode == null || addon.isBlank() || link?.unsupported != null) return null
     val group = (link?.hints?.opt("bingeGroup") as? String)?.trim().orEmpty()
     val file = (link?.hints?.opt("filename") as? String)?.substringAfterLast('/')?.substringAfterLast('\\')
-    val text = listOfNotNull(file, name, link?.detail).joinToString("\n")
-    if (text.length > 12_288) return null
-    val release = EpisodeRelease.describe(text, episode.season, episode.number, episode.title, name) ?: return null
+    // A structured release filename is more reliable than an addon's decorated
+    // summary. Keep the label too, since it can identify a mirror or debrid service.
+    if (name.length + file.orEmpty().length + link?.detail.orEmpty().length > 12_288) return null
+    val filename = file?.let {
+        EpisodeRelease.describe(it, episode.season, episode.number, episode.title) ?: return null
+    }
+    val release = if (filename != null && EpisodeRelease.distinctRelease(filename)) {
+        val label = EpisodeRelease.describe(name, episode.season, episode.number, episode.title, name) ?: return null
+        "$label|$filename"
+    } else {
+        val text = listOfNotNull(name, link?.detail).joinToString("\n")
+        EpisodeRelease.describe(text, episode.season, episode.number, episode.title, name) ?: return null
+    }
     if (group.isBlank() && !EpisodeRelease.distinctRelease(release)) return null
     return EpisodeSource(origin, addon, positionDigest(group, release))
 }
@@ -32,6 +42,9 @@ internal fun WatchTab.versionSource(episode: Installment?, row: Version): Episod
     val owner = if (row.source == Origin.PLAYLIST) addon else row.owner
     if (owner.isBlank()) return null
     val release = EpisodeRelease.describe(row.title, episode.season, episode.number, episode.title) ?: return null
-    if (series.isBlank() && !EpisodeRelease.distinctRelease(release)) return null
+    // Indexed playlists already filter by catalog title and episode. Some M3U
+    // and managed server imports have no series ID. Still require a named source.
+    if (series.isBlank() && !EpisodeRelease.distinctRelease(release) &&
+        (row.source != Origin.PLAYLIST || release.isBlank())) return null
     return EpisodeSource(origin, owner, positionDigest(series, info.optString("category"), release))
 }

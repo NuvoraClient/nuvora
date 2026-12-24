@@ -194,6 +194,7 @@ internal class Cinema(
         status:suspend (WatchStep,String)->Unit={_,_->},
         preferred: EpisodeSource? = null,
         matched: suspend (WatchOption) -> Unit = {},
+        unmatched: suspend () -> Unit = {},
         ready:suspend (List<WatchOption>)->Unit={}):WatchResult=supervisorScope {
         val matches=film.matches(episode)
         val assignedRequest=async(Dispatchers.IO) {
@@ -241,7 +242,10 @@ internal class Cinema(
                 Unit
             }
             suspend fun offer(key:String, option:WatchOption) = offerBatch(listOf(key to option))
-            suspend fun complete() { candidates.values.singleOrNull()?.let { matched(it) } }
+            suspend fun complete(success: Boolean) {
+                val choice = if (success) candidates.values.singleOrNull() else null
+                if (choice == null) unmatched() else matched(choice)
+            }
         }
         suspend fun Results.version(row:Version) {
             val kind=row.extra.optString("connectionKind")
@@ -286,10 +290,19 @@ internal class Cinema(
                 model.watchVersion(row,CatalogPlay(film,episode,source,video))
             })
         }
-        // Preserve the saved slot while the manifest loads. Only announce a
-        // provider once it can handle this type and publisher video ID.
+        // The indexed lookup covers managed connections and ordinary playlists.
+        // Xtream has its own check that also expands the selected series.
+        val indexedPreferred = preferred != null &&
+            (preferred.provider.startsWith("playlist-") || preferred.provider.startsWith("connection-")) &&
+            xtream.none { it.tab().addon == preferred.provider }
+        var checkingPreferred = false
+        // Only announce a provider once it can handle this type and publisher video ID.
         fun <T : Any> checkCandidate(label: String, tab: WatchTab?, resolve: suspend () -> T?, fresh: Boolean = true,
+                                     owner: String? = tab?.addon,
                                      action: suspend Results.(T) -> Boolean) {
+            val selected = preferred != null && fresh && if (tab == null) indexedPreferred
+                else preferred.origin == tab.origin && preferred.provider == owner
+            if (selected) checkingPreferred = true
             val step = WatchStep(label, tab)
             tasks += launch(Dispatchers.IO) {
                 val results = Results(fresh)
@@ -304,13 +317,14 @@ internal class Cinema(
                 } catch (_: java.net.SocketTimeoutException) { "Timed out" }
                 catch (_: Exception) { ensureActive(); "Unavailable" }
                 if (result != "Done") serial.withLock { partial = true }
-                else results.complete()
+                if (selected) results.complete(result == "Done")
                 if (announced) status(step, result)
             }
         }
 
-        fun checkSource(label: String, tab: WatchTab? = null, action: suspend Results.() -> Boolean) =
-            checkCandidate(label, tab, { Unit }) { action() }
+        fun checkSource(label: String, tab: WatchTab? = null, owner: String? = tab?.addon,
+                        action: suspend Results.() -> Boolean) =
+            checkCandidate(label, tab, { Unit }, owner=owner) { action() }
 
         suspend fun Results.offerLinks(addon:Addon,tab:WatchTab,rows:List<AddonLink>) {
             offerBatch(rows.map { link ->
@@ -428,7 +442,7 @@ internal class Cinema(
             indexed(row,shows)
             complete
         }
-        for(scan in scans) checkSource("${scan.kind.display} · ${scan.label}",WatchTab(scan.kind)) {
+        for(scan in scans) checkSource("${scan.kind.display} · ${scan.label}",WatchTab(scan.kind),scan.owner) {
             val found=mutableListOf<Version>()
             scan.read { row ->
                 context.ensureActive()
@@ -527,7 +541,10 @@ internal class Cinema(
             val addon=ref.owner
             val inline = Results()
             inline.offerLinks(addon,tabs.firstOrNull { it.addon==addon.identity } ?: WatchTab(Origin.ADDON,addon.identity,addon.name),exclusive)
-            inline.complete()
+            if (preferred?.origin == Origin.ADDON && preferred.provider == addon.identity) {
+                checkingPreferred = true
+                inline.complete(true)
+            }
         } else for(addon in streaming) {
             val tab=WatchTab(Origin.ADDON,addon.identity,addon.name)
             checkSource("Addon · "+addon.name,tab) {
@@ -535,7 +552,7 @@ internal class Cinema(
                 true
             }
         }
-        for(profile in profiles.filter { it.enabled }) checkSource("Debrid cloud · ${profile.label}",WatchTab(Origin.CLOUD)) {
+        for(profile in profiles.filter { it.enabled }) checkSource("Debrid cloud · ${profile.label}",WatchTab(Origin.CLOUD),profile.prefix(scope)) {
             val cloud=clouds.api(scope,profile,transport)
             val queue=ArrayDeque<String?>()
             queue.add(null)
@@ -562,6 +579,7 @@ internal class Cinema(
             }
             true
         }
+        if (preferred != null && !checkingPreferred) unmatched()
         tasks.joinAll()
         changed.close()
         publisher.join()

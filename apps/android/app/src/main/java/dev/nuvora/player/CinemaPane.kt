@@ -1207,7 +1207,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val manageSources: (() -> Unit)? = if (home.member.canImport) {
             { model.settings(context.getString(R.string.settings_sources)) }
         } else null
-        val picker = SourcePicker(d, ep?.title ?: film.title, manageSources, cinema.preferences) { watch(film, ep) }
+        val picker = SourcePicker(d, ep?.title ?: film.title, manageSources, cinema.preferences, waiting=preferred!=null) { watch(film, ep) }
         val dialog=picker.dialog
         // The resolver batches results before crossing to the main thread.
         val job=jobs.launch {
@@ -1215,6 +1215,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 val result=try {
                     cinema.watch(film,ep,preferred=preferred,matched={ choice ->
                         withContext(Dispatchers.Main) { picker.playMatch(choice) }
+                    },unmatched={
+                        withContext(Dispatchers.Main) { picker.reveal() }
                     },order={ tabs -> withContext(Dispatchers.Main) { picker.order(tabs) } },status={ step,state ->
                         withContext(Dispatchers.Main) { picker.status(step,state) }
                     }) { choices ->

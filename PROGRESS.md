@@ -1249,3 +1249,13 @@ Play next and autoplay remember the selected catalog release in the active playb
 Synthetic Android checks covered changed result order, a different episode title and size, changed video and audio formats, a missing release, duplicate matches, playlist and series isolation, a new manual choice and D-pad interaction. Debug and release builds and lint passed with eight warnings per variant. Android ran 404 tests with 17 conditional skips. Seven HTTPS contract tests and 122 repository tests passed with one optional SMB skip. The unsigned beta 2 APK and packaged Compose checks passed.
 
 Updated the SHIELD debug APK in place and verified the installed checksum. Live next-episode matching with personal provider accounts and physical touch devices remains unverified.
+
+## 2026-12-25 · Check the selected source before showing alternatives
+
+The previous implementation displayed the full picker before the selected provider returned. Play next and autoplay now keep results off screen until that provider finishes. A unique match starts automatically. The picker opens on a miss, an incomplete lookup or a manual **Show sources** action. It retains the results already received and blocks any late automatic choice.
+
+Compared source descriptions for two consecutive episodes on the signed-in SHIELD. Reproduced changing addon details and missing indexed series IDs in synthetic tests. Android now uses the structured release filename when available and normalizes changing episode names, bitrates and seeder counts. The TV regression test starts a second episode from the chosen playlist, then shows alternatives when that playlist lacks the third episode.
+
+Debug and release builds passed. Lint reported zero errors and eight warnings per variant. Android passed 407 tests with 17 conditional skips. All seven HTTPS contract checks passed. Repository checks passed 122 tests with one optional SMB skip. The unsigned beta 2 APK and packaged Compose checks passed.
+
+Installed the debug APK on the SHIELD in place, verified the checksum and confirmed startup at the locked profile chooser. Live playback through the next episode on the updated SHIELD and physical touch devices remains unverified.

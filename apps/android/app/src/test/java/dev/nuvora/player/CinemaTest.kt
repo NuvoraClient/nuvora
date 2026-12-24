@@ -918,7 +918,9 @@ class CinemaTest {
         suspend fun check(rows:List<AddonLink>, expected:Int) {
             results(second,rows)
             matches.clear()
-            val found=cinema.watch(film,second,preferred=selected, matched={ matches.add(it) })
+            var misses=0
+            val found=cinema.watch(film,second,preferred=selected, matched={ matches.add(it) },unmatched={ misses++ })
+            assertEquals(1-expected,misses)
             assertEquals(rows.size,found.choices.size)
             assertEquals(expected,matches.size)
             if (expected==1) assertSame(found.choices.last(),matches.single())
@@ -929,6 +931,96 @@ class CinemaTest {
         check(other + stream(second,release,"blocked",unsupported="External link"),0)
         check(listOf(stream(second,release,"another-group","different")),0)
         check(emptyList(),0)
+        model.exitLocal()
+    }
+
+    @Test fun nextEpisodeIgnoresChangingAddonStatsAndEpisodeNamesButKeepsMirrorsAndVariants() {
+        val addon = sampleAddon()
+        val tab = WatchTab(Origin.ADDON,"server-1")
+        fun pick(n:Int, pack:Boolean, tls:Boolean=false, host:String="Mirror", group:String="North"):EpisodeSource? {
+            val ep=Installment("id:$n",1,n,if(n==1)"Pilot" else "Rise & Fall","","","",null)
+            val marker="S01E0$n"
+            val title=if(n==1)"Pilot" else "Rise.and.Fall"
+            val release="2160p.ATV.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-$group"
+            val file="Westward.$marker.$title.$release.mkv"
+            val rate="~2$n.1Mbps"
+            val flags=if(tls)"TLS" else ""
+            val hint=if(pack)file else "$file|^|4KMKVHEVCHDR$flags${rate}4kmkvhevchdr$flags$rate.pad-$host"
+            val description=if(pack)"Westward.S01.$release $file 👤 5$n 💾 $n.4 GB ⚙ Index"
+                else "Westward $marker (2025) • $marker • 4K • MKV • HEVC • HDR • $flags • $rate • Source: $host"
+            val json=JSONObject().put("url","https://addon.invalid/$n").put("description",description)
+                .put("name","Service 4K • $host").put("behaviorHints",JSONObject().put("filename",hint))
+            val link=JSONObject().put("streams",org.json.JSONArray().put(json)).links(addon,false).single()
+            return tab.addonSource(ep,link.name,link)
+        }
+        for(pack in listOf(true,false)) {
+            val first=requireNotNull(pick(1,pack))
+            assertEquals(first,pick(2,pack))
+            assertNotEquals(first,pick(2,pack,group="East"))
+            assertNotEquals(first,pick(2,pack,host="Other"))
+        }
+        assertNotEquals(pick(1,false),pick(2,false,tls=true))
+        assertEquals(requireNotNull(pick(1,false,tls=true)),pick(2,false,tls=true))
+    }
+
+    @Test fun nextEpisodeMatchesIndexedConnectionsWithoutSeriesIds() {
+        fun source(n:Int,kind:String,id:Int=1):EpisodeSource? {
+            val ep=Installment("id:$n",1,n,if(n==1)"Pilot" else "Rise & Fall","","","",null)
+            val title="Westward (2025) S01E0$n"+if(kind=="xtream")"" else " ${ep.title}"
+            val row=playlistVersion(n,title,"TV","episode","",1,n)
+            row.extra.put("category","Westward").put("connectionKind",kind).put("connection",id)
+            return WatchTab(if(kind=="xtream")Origin.PLAYLIST else Origin.SERVER,"connection-$id").versionSource(ep,row)
+        }
+        for(kind in listOf("xtream","jellyfin")) {
+            val first=requireNotNull(source(1,kind))
+            assertEquals(first,source(2,kind))
+            assertNotEquals(first,source(2,kind,2))
+        }
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun nextEpisodePlaysThenFallsBack() {
+        CinemaNetwork.clear()
+        val meta=JSONObject(series)
+        for(n in 2..3) meta.getJSONArray("videos").put(JSONObject().put("season",2).put("episode",n).put("title","Part $n"))
+        val film=requireNotNull(Cinemeta.parse(meta))
+        LocalLibrary(app) { key }.use { library ->
+            for (provider in listOf("Alternative","Chosen")) {
+                val list=buildString {
+                    for(n in 1..3) {
+                        if(n==3 && provider=="Chosen") continue
+                        appendLine("""#EXTINF:90 tvg-id="tt1234567:2:$n" series-id="TV" season="2" episode="$n" group-title="TV",Westward S02E0$n""")
+                        appendLine("https://handoff.invalid/$provider/$n.mp4")
+                    }
+                }
+                library.publish(PlaylistTarget(provider),list.byteInputStream(),{}, {})
+            }
+            val cinema=runBlocking { model.cinema(home()) }
+            cinema.index.cacheFeed(positionDigest(Cinemeta.details(film)),JSONObject().put("meta",meta).toString().toByteArray())
+            val chosen=runBlocking { cinema.watch(film,film.episodes.first()) }.choices.single { it.tab.name=="Chosen" }
+            chosen.play()
+            waitFor { model.screen.value is Screen.Playing }
+            Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+                val activity=controller.get()
+                fun advance(n:Int) {
+                    val playing=model.screen.value as Screen.Playing
+                    assertEquals(n-1,playing.catalogPlay?.episode?.number)
+                    assertEquals(requireNotNull(chosen.continuation),playing.catalogPlay?.provider)
+                    model.advanceCatalog(playing,film.episodes[n-1])
+                    waitFor { model.screen.value is Screen.Home }
+                    activity.setContentView(Screens(activity,model) {}.home(model.screen.value as Screen.Home,Design(activity)))
+                }
+                advance(2)
+                waitFor { model.screen.value is Screen.Playing }
+                advance(3)
+                waitFor {
+                    val dialog=ShadowAlertDialog.getLatestAlertDialog() ?: return@waitFor false
+                    dialog.isShowing && (dialog.window!!.decorView as ViewGroup).descendants.filterIsInstance<TextView>()
+                        .any { it.isShown && it.text=="Westward S02E03" }
+                }
+                ShadowAlertDialog.getLatestAlertDialog().dismiss()
+            }
+        }
         model.exitLocal()
     }
 
@@ -1014,7 +1106,18 @@ class CinemaTest {
             assertTrue(picker.dialog.isShowing)
             assertEquals(0,played)
             picker.dialog.dismiss()
-            val automatic=SourcePicker(design,"Next") {}
+            val waiting=SourcePicker(design,"Next",waiting=true) {}
+            waiting.show(listOf(choice))
+            val root=waiting.dialog.window!!.decorView as ViewGroup
+            fun button(label:String)=root.descendants.filterIsInstance<Button>().firstOrNull { it.text==label && it.isShown }
+            assertNull(button("All"))
+            requireNotNull(button("Show sources")).performClick()
+            waiting.playMatch(choice)
+            assertNotNull(button("All"))
+            assertTrue(root.descendants.filterIsInstance<TextView>().any { it.text=="Release" && it.isShown })
+            assertEquals(0,played)
+            waiting.dialog.dismiss()
+            val automatic=SourcePicker(design,"Next",waiting=true) {}
             automatic.playMatch(choice)
             automatic.playMatch(choice)
             assertFalse(automatic.dialog.isShowing)

@@ -4,7 +4,7 @@ Watch your own media and live TV on Android. Use Offline mode for a local librar
 
 ## What changed in beta 2
 
-- **Playback** keeps buffered video when you pause. Configure recap, intro, credits and preview skips separately. On TV, press Select once to use the visible Skip or Play next prompt. The autoplay countdown starts when the episode ends. Play next and autoplay look for your chosen release and leave the picker open if there is no unique match.
+- **Playback** keeps buffered video when you pause. Configure recap, intro, credits and preview skips separately. On TV, press Select once to use the visible Skip or Play next prompt. The autoplay countdown starts when the episode ends. Play next and autoplay check for your chosen release before showing the picker. Select **Show sources** to choose manually. The picker opens automatically if there is no unique playable match.
 - **Continue watching** shares progress across matched sources. **Next up** finds the next unwatched episode. Hold Select on a movie, episode or season to change its watched status.
 - **Sources and addons** let you choose a metadata provider, reorder sources and import supported Stremio catalogs, channels and schedules. The picker loads results in batches. The player groups subtitles by language and can select a matching addon track automatically.
 - **Android TV** adds illustrated profiles, smoother navigation and more consistent keyboard controls. Search covers movies and series. Look for channels and programmes in Live TV.
