@@ -13,6 +13,18 @@ image=${1:?Pass the image tag to test}
   node -e "require(\"node:assert\").match(process.version, /^v24[.]/)"
   if command -v npm >/dev/null; then exit 1; fi
 '
+# Exercise the SQLite library that the shipped Node binary actually loads.
+# Fail even if the package scan cannot identify an affected build.
+"$engine" run --rm -i --network none "$image" node --input-type=module <<'NODE'
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync(":memory:");
+const info = db.prepare("SELECT sqlite_source_id() AS source, sqlite_compileoption_used('ENABLE_FTS5') AS fts5").get();
+console.log("SQLite runtime", info.source);
+assert.equal(info.fts5, 0);
+assert.throws(() => db.exec("CREATE VIRTUAL TABLE sample USING fts5(title)"), /no such module: fts5/);
+db.close();
+NODE
 prefix=nuvora-test-$(openssl rand -hex 8)
 tmp=$(mktemp -d)
 db=$prefix-db

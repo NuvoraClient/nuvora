@@ -24,6 +24,12 @@ Use a test device with the published beta 1 app and a sample library. Verify the
 - Run the applicable checks before merging. See [development](../README.md#local-development), [performance](performance.md) and [SHIELD suites](platforms.md#android-tv-hardware-test). Exercise TV focus and navigation for interface changes, upgrade for persistence changes, family for access changes, and extended playback for stability risks. Record device, software version, results and limitations. Use generated fixtures for screenshots. Hardware regression and the two-hour soak are development tools. Dispatching a release does not require repeating them.
 - For deployment changes, check a clean Compose install and playback over the intended LAN origin. Use `bash infrastructure/check-image.sh IMAGE` with FFmpeg, OpenSSL and Docker or set `CONTAINER_ENGINE=podman`. Set `PREVIOUS_IMAGE` to a trusted image for a populated upgrade and rollback rehearsal. Use disposable storage. Check [limitations](beta.md#limitations-and-recovery) for hardware and service coverage.
 
+### Server SQLite package
+
+Alpine 3.24 links Node.js 24 to SQLite, even when Nuvora Server uses PostgreSQL. The release image temporarily builds `sqlite-libs` from a [pinned 3.55 maintenance snapshot](https://github.com/sqlite/sqlite/commit/aed5a1e0714c5042478f2a52674362bc219bb75f) with FTS5 disabled. The two High findings affect FTS5 ([CVE-2026-154739](https://access.redhat.com/security/cve/cve-2026-154739), [CVE-2026-154740](https://access.redhat.com/security/cve/cve-2026-154740)). The build verifies the source archive checksum. Only the local package install accepts an unsigned package, with networking disabled. Repository downloads retain signature verification.
+
+Before each release, check Alpine’s [SQLite package](https://pkgs.alpinelinux.org/package/v3.24/main/aarch64/sqlite-libs) and [security database](https://secdb.alpinelinux.org/v3.24/main.json) for updates. The pinned library needs separate maintenance. When both architectures have a patched distribution package, remove the custom stage and local install, replace the FTS5 absence test with a check for the patched version and verify both native images. Keep the High cutoff and review the SPDX inventories.
+
 ## Maintainer setup
 
 Use the GitHub website for the following settings. The hosted runner uses its own workflow token. No personal access token or local GitHub CLI login is required.

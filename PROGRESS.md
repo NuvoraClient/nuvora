@@ -1128,7 +1128,7 @@ Updated the debug APK in place and verified that it reopened with the original i
 
 ## Resume here
 
-After the maintainer pushes the beta 2 candidate, follow the [release guide](docs/release.md#publish-a-beta) for the verified commit on `main`. Keep the published beta 1 tag intact. Record the publication outcome and continue [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). Operator-managed remote access remains unverified.
+The beta 2 image scan blocked publication on `0e4fb65`. After pushing the [server image fix](#2026-12-25--server-image-scan), wait for Verify Nuvora on the new commit and start a fresh [Release workflow](docs/release.md#publish-a-beta) on `main`. Keep the published beta 1 tag intact. Record the publication outcome and continue [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). Operator-managed remote access remains unverified.
 
 Goal 13.5 passed focused checks on SHIELD, Dashboard and disposable servers. Only one physical Android device was available. Follow the [second-device checks](docs/family.md#rehearse-family-setup) on a phone or tablet with the same test profile and a second login. Verify that playback progress syncs between devices. Repeat the [provider checks](ROADMAP.md#family-verification-after-beta-1) with authorized services, including a real NAS, Emby, Plex, cloud downloads, Stalker, multi-version Direct playback and the split-host addon HLS case.
 
@@ -1271,3 +1271,13 @@ A new embedded database test built schema 43 with synthetic data, applied migrat
 Node 24 passed formatting and repository checks with 123 tests passed and one optional SMB skip. The browser workflow and three Android source picker tests passed. npm audit reported no vulnerabilities. The unsigned APK identified version 0.2.0-beta.2, code 3 and minimum SDK 24. Packaged Compose validated for loopback and LAN configurations.
 
 The remote still had beta 1 and no beta 2 tag at review time. After the maintainer pushes, verify the exact commit on main. Check the signed upgrade before publication approval and confirm public downloads after release. See the [release guide](docs/release.md#publish-a-beta).
+
+## 2026-12-25 · Server image scan
+
+The [beta 2 release run](https://github.com/NuvoraClient/nuvora/actions/runs/51685685725) passed preflight and Android on `0e4fb65`. Both Linux architectures failed the server scan before signing or publication. Alpine 3.24 still offered sqlite-libs 3.54.1-r1 on both architectures. Node.js links this library even when the server uses PostgreSQL. Grype 0.97.1 with the 2026-12-24 database reproduced the two High and four Medium findings locally.
+
+The build temporarily packages the checksum-pinned SQLite 3.55 maintenance snapshot from 2026-12-24 without FTS5. The [runtime check](infrastructure/check-image.sh) failed on the old image and passed on the replacement. It checks the compile option and confirms FTS5 is unavailable in a fresh in-memory database. See [release maintenance](docs/release.md#server-sqlite-package) for the return to Alpine packages.
+
+The native AMD64 image and a cross-built AArch64 package inventory with the server payload passed the same Grype High threshold. Syft reported `sqlite-libs` version `3.55.1_pre20261224-r0` on both. Only the Medium ada-libs match remained. No scan exclusions were added. QEMU ran the AArch64 Node/SQLite check. Native ARM64 server execution and the hosted scans remain pending.
+
+AMD64 passed disposable PostgreSQL 18 startup, proxy playback, revocation, restart, backup and restore, including an upgrade and rollback rehearsal with a local beta 1 image. Node 24 repository checks passed 123 tests with one optional SMB skip. The beta 2 tag was still absent. A fresh Release run is required on the verified replacement commit.

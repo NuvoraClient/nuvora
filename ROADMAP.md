@@ -34,6 +34,8 @@ Android and Dashboard support resource selection, default Home rows, global Sear
 
 The [0.2.0-beta.2 candidate](docs/beta.md) uses Android version code 3 and server migrations 44–46. A populated beta 1 database passed the [embedded upgrade and reopen check](PROGRESS.md#2026-12-25--beta-2-release-review). Publication requires a successful Verify Nuvora run for the selected commit on `main`, the manual Release workflow and approval. Confirm the signed APK updates beta 1 in place and verify public downloads and both server architectures before recording publication.
 
+The [server image scan follow-up](PROGRESS.md#2026-12-25--server-image-scan) passed locally on AMD64 and a cross-built ARM64 inventory. Repeat the native builds and scans on the updated commit. Restore the distribution SQLite package when both architectures have a verified fix. See [release maintenance](docs/release.md#server-sqlite-package).
+
 Goal 14 remains open. Prioritize beta feedback and test playback and synchronization between SHIELD and a physical phone or tablet. Phone and tablet support remains experimental. Operators manage remote access. Track two-factor authentication, parental controls and automatic upgrades separately. The web build covers administration, profiles and pairing. Playback requires Android.
 
 ## Android playback updates after beta 1

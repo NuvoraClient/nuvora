@@ -33,6 +33,7 @@
 - Dashboard manages all 84 portable Android preferences through profiles, server defaults, locks and reusable templates. Connected devices share metadata provider selection, source order and individual playback segment settings.
 - Administrators can limit assigned addon features and catalogs. Each profile can hide additional imports.
 - Update Nuvora Server before Android. Migrations 44–46 add series identifiers, paused playback state and addon preferences. Existing disabled addon assignments stay disabled. See the [beta 1 upgrade steps](docs/beta.md#upgrade-from-beta-1).
+- Server images build the SQLite library required by Node.js without the FTS5 search extension affected by CVE-2026-154739 and CVE-2026-154740. The image check verifies that FTS5 is unavailable.
 - Release publication retries individual GHCR uploads when the registry reports a missing blob. Permission failures and duplicate versions remain visible.
 
 ## [0.2.0-beta.1](https://github.com/NuvoraClient/nuvora/releases/tag/v0.2.0-beta.1) · 2026-12-22
