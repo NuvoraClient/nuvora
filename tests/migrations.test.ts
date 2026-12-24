@@ -127,3 +127,54 @@ test("upgrading a v1 database retains media progress and assigns existing sessio
   }
   await assert.rejects(connect(path), /Unsupported database version/);
 });
+
+test("beta 1 upgrades preserve progress, series and disabled addon assignments", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "nuvora-beta1-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "db");
+  const old = new PGlite(path);
+  try {
+    await old.exec(`
+      CREATE TABLE migrations(version integer primary key);
+      INSERT INTO migrations SELECT generate_series(1,43);
+      ${migrations.slice(0, 43).join("\n")}
+      INSERT INTO accounts(username,password) VALUES ('viewer','synthetic');
+      INSERT INTO profiles(id,name) VALUES (10,'Family');
+      INSERT INTO profile_access VALUES (1,10,false,false);
+      INSERT INTO sessions(digest,account,profile,expires,access_expires)
+        VALUES ('test',1,10,now()+interval '1 hour',now()+interval '10 minutes');
+      INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,seconds)
+        VALUES (10,'episode','synthetic','Pilot','episode','TV','',123);
+      INSERT INTO playbacks(device,media,expires) VALUES (1,1,now()+interval '1 minute');
+      INSERT INTO playlists(owner,name) VALUES (10,'Library');
+      INSERT INTO playlist_shows(playlist,ref,title,code,category) VALUES (1,'show','Westward','1','TV');
+      INSERT INTO connections(label,kind,secret,mode,expose,lan)
+        VALUES ('Example','addon','synthetic','proxy',false,false);
+      INSERT INTO profile_connections(profile,connection,enabled) VALUES (10,1,false);
+    `);
+  } finally {
+    await old.close();
+  }
+  const upgraded = await connect(path);
+  await upgraded.close();
+  const db = await connect(path, undefined, "existing");
+  try {
+    assert.deepEqual(
+      await db.query(
+        "SELECT m.seconds,p.paused FROM playbacks p JOIN media m ON m.id=p.media WHERE m.owner=10",
+      ),
+      [{ seconds: 123, paused: false }],
+    );
+    assert.deepEqual(await db.query("SELECT title,provider FROM playlist_shows"), [
+      { title: "Westward", provider: null },
+    ]);
+    assert.deepEqual(
+      await db.query(`SELECT a.settings,a.sources,p.enabled,c.addon_disabled,p.addon_hidden
+        FROM profile_access a JOIN profile_connections p ON a.profile=p.profile
+        JOIN connections c ON c.id=p.connection WHERE a.account=1 AND p.profile=10`),
+      [{ settings: false, sources: false, enabled: false, addon_disabled: [], addon_hidden: [] }],
+    );
+  } finally {
+    await db.close();
+  }
+});
