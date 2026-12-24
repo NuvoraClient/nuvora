@@ -1261,3 +1261,13 @@ Debug and release builds passed. Lint reported zero errors and eight warnings pe
 Installed the debug APK on the SHIELD in place, verified the checksum and confirmed startup at the locked profile chooser. After profile unlock, a single press on **Play next** advanced an authorized Torrentio stream to the next episode in 4K Dolby Vision without the picker. On an Xtream playlist, the countdown appeared at the actual end and the next episode started automatically in 1080p AVC with Dolby TrueHD. Returned the SHIELD to Home after playback.
 
 Four PenguPlay links failed before the first episode played. Two had unsupported delivery origins, one returned HTTP 403 and one produced an unrecognized media format. No delivery rules changed. A live handoff with that addon, missing and ambiguous results on hardware and physical touch devices remain unverified.
+
+## 2026-12-25 · Beta 2 release review
+
+Compared the candidate with the published beta 1 commit. Expanded the [release notes](docs/beta.md#what-changed-in-beta-2) with Android controls, addon data sharing, the order for upgrading connected installations and known playback limitations. Updated the TV source picker screenshot from a synthetic fixture. Verified the release links against local files and headings.
+
+A new embedded database test built schema 43 with synthetic data, applied migrations 44–46 and reopened the database. Playback progress, a series entry, profile permissions and a disabled addon assignment survived. The new pause and addon columns received their expected defaults. This check covers embedded PostgreSQL. The native image and signed Android upgrade checks remain open.
+
+Node 24 passed formatting and repository checks with 123 tests passed and one optional SMB skip. The browser workflow and three Android source picker tests passed. npm audit reported no vulnerabilities. The unsigned APK identified version 0.2.0-beta.2, code 3 and minimum SDK 24. Packaged Compose validated for loopback and LAN configurations.
+
+The remote still had beta 1 and no beta 2 tag at review time. After the maintainer pushes, verify the exact commit on main. Check the signed upgrade before publication approval and confirm public downloads after release. See the [release guide](docs/release.md#publish-a-beta).

@@ -789,7 +789,8 @@ class CinemaTest {
 
     private fun sourceCards(device: String) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
-            val picker = SourcePicker(Design(controller.get()), "Westward") {}
+            val activity = controller.get()
+            val picker = SourcePicker(Design(activity), "Westward", preferences = SourcePreferences(activity, "sample")) {}
             val root = picker.dialog.window!!.decorView as ViewGroup
             val lookup = WatchStep("Indexed sources")
             picker.status(lookup, "Checking…")

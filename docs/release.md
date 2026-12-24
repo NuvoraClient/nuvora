@@ -8,10 +8,14 @@ Complete the [one-time setup](#maintainer-setup) before the first run. Each rele
 
 1. Merge the reviewed changes into `main`. **Verify Nuvora** runs on pushes and pull requests. The release uses the push result for the exact commit selected when you start the workflow.
 2. Open **Actions → [Release](https://github.com/NuvoraClient/nuvora/actions/workflows/release.yml) → Run workflow** and select `main`. The workflow reads the version from the repository. It waits up to 30 minutes for pending CI and rejects missing, failed or mismatched runs. Fix failed CI or rerun it before trying again.
-3. Review the version, commit, image scans and signed `beta-apk` in the run. Approve **beta-publication** once to create the tag, publish the GitHub prerelease and publish both server architectures. Reject the deployment to stop here. Signing has already happened and the signed APK is available to people who can download workflow artifacts.
+3. Review the version, commit, image scans and signed `beta-apk` in the run. For beta 2, [check the signed upgrade](#check-the-signed-upgrade) before approval. Approve **beta-publication** once to create the tag, publish the GitHub prerelease and publish both server architectures. Reject the deployment to stop here. Signing has already happened and the signed APK is available to people who can download workflow artifacts.
 4. Check the final job result. It pulls the versioned images anonymously, downloads the public release files, verifies their checksums and then updates the `beta` alias. Follow the [recovery notes](#recovery) if it fails.
 
 The workflow builds the release APK and runs release lint. Both native Linux builds test startup, proxy playback, revocation, restart and restore. Grype blocks High and Critical findings. The run retains separate scan reports, SPDX inventories, notices and image archives. The signing job receives only the unsigned APK and has no repository checkout. Publication rechecks the certificate, APK, deployment package, image architectures and commit before publishing.
+
+### Check the signed upgrade
+
+Use a test device with the published beta 1 app and a sample library. Verify the APK from the signing job against the trusted certificate fingerprint, then run `adb install -r Nuvora-0.2.0-beta.2.apk`. Check that profiles, settings and resume positions survive. The debug app uses a separate package and cannot verify this upgrade.
 
 ## During development
 
