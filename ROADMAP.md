@@ -36,6 +36,8 @@ Goal 14 remains open. Prioritize beta feedback and test playback and synchroniza
 
 ## Android playback updates after beta 1
 
+Verify one-press Skip and Play next on additional remotes with the controls hidden. Check that the player offers one action at a time across previews, credits followed by a scene and final credits.
+
 The follow-up TV interface includes six-column browsing, Home rows that scroll to their headings, long-press watched menus, restored hero artwork, Next up and stable track details. The source picker starts at the top and retains focus as results arrive. Background Home updates wait while the viewer browses a catalog or chooses a source. Check scrolling on additional displays and provider metadata coverage with authorized catalogs.
 
 The working tree includes source ordering, shared catalog progress, watched actions, TheIntroDB controls, Play next, buffered pause and navigation updates. Before release, verify them on a second physical device and repeat the signed-in picker check with refreshed Xtream catalogs and all assigned providers. See [verification](PROGRESS.md#2026-12-23--android-playback-and-navigation).

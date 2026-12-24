@@ -1,6 +1,7 @@
 package dev.nuvora.player
 
 import android.content.Context
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityManager
@@ -13,6 +14,11 @@ import androidx.media3.ui.AspectRatioFrameLayout
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class VideoView(context: Context, attrs: android.util.AttributeSet) : PlayerView(context, attrs) {
     private var doubleTap = false
+    var promptKey: ((KeyEvent) -> Boolean)? = null
+
+    // PlayerView would otherwise consume the first Select to reveal the transport controls.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        promptKey?.invoke(event) == true || super.dispatchKeyEvent(event)
 
     companion object {
         operator fun invoke(context: Context, doubleTap: Boolean): VideoView {

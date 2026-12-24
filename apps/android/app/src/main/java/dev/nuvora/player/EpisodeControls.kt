@@ -6,12 +6,14 @@ import kotlinx.coroutines.*
 import android.os.Build
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.Window
 import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentDialog
 import androidx.core.graphics.drawable.toDrawable
+import androidx.core.view.isVisible
 import androidx.media3.common.Player
 
 internal class EpisodeCountdown(
@@ -115,6 +117,7 @@ internal fun skips(points: List<ChapterPoint>, duration: Long): List<Skip> = poi
     Skip(label, point.position, end)
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class ChapterSkip(
     private val design:Design, private val player:Player, private val video:VideoView,
     private val play:CatalogPlay?, private val episode:Boolean, private val modes:Map<Segment,SkipMode>,
@@ -132,21 +135,25 @@ internal class ChapterSkip(
         private set
     private var artLoaded=false
     private val art=ImageView(video.context).apply { scaleType=ImageView.ScaleType.CENTER_CROP; visibility=View.GONE }
+    private val nextButton=next?.let {
+        design.button("Play next · S${it.season}E${it.episode}\n${it.title}",true,advance).apply {
+            maxWidth=design.dp(if(design.wide)300 else 184)
+            maxLines=3
+        }
+    }
+    private val close=design.button("×") {
+        dismissed=true
+        update()
+    }.apply { contentDescription="Dismiss next episode";minimumWidth=design.dp(48) }
     private val prompt=with(design) {
         row().apply {
             visibility=View.GONE
             background=control()
             setPadding(dp(6),dp(6),dp(6),dp(6))
             addView(art,dp(92),dp(52))
-            if(next!=null) {
-                addView(button("Play next · S${next.season}E${next.episode}\n${next.title}",true) {
-                    advance()
-                }.apply { maxWidth=dp(if(wide)300 else 184);maxLines=3 })
-                addView(button("×") {
-                    dismissed=true
-                    visibility=View.GONE
-                    video.requestFocus()
-                }.apply { contentDescription="Dismiss next episode";minimumWidth=dp(48) })
+            if(nextButton!=null) {
+                addView(nextButton)
+                addView(close)
             }
         }
     }
@@ -165,10 +172,69 @@ internal class ChapterSkip(
             marginEnd=design.dp(16)
             bottomMargin=design.dp(12)
         })
+        video.promptKey=::handleKey
         player.addListener(this)
     }
 
-    fun aboveControls(inset:Int) { actions.translationY=-inset.toFloat() }
+    private val primary: View? get() = when {
+        button.isVisible -> button
+        prompt.isVisible -> nextButton
+        else -> null
+    }
+
+    private fun focusPrompt() {
+        if (design.tv && !video.isControllerFullyVisible && !actions.hasFocus()) primary?.requestFocus()
+    }
+
+    fun aboveControls(inset:Int) {
+        actions.translationY=-inset.toFloat()
+        if (inset == 0) focusPrompt()
+    }
+
+    private var heldKey = KeyEvent.KEYCODE_UNKNOWN
+    private var pressed: View? = null
+    private var pressedRange: Skip? = null
+
+    private fun handleKey(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code == heldKey && heldKey != KeyEvent.KEYCODE_UNKNOWN &&
+            (event.action == KeyEvent.ACTION_UP || event.repeatCount > 0)) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                val target = pressed
+                heldKey = KeyEvent.KEYCODE_UNKNOWN
+                pressed = null
+                target?.isPressed = false
+                // A held Select must never activate the next prompt as a segment ends.
+                if (!event.isCanceled && target != null && target.isShown && pressedRange == active &&
+                    (target === primary || target === close && close.hasFocus())) target.performClick()
+            }
+            return true
+        }
+        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return false
+        if (heldKey != KeyEvent.KEYCODE_UNKNOWN) {
+            pressed?.isPressed = false
+            pressed = null
+            heldKey = KeyEvent.KEYCODE_UNKNOWN
+        }
+        val main = primary ?: return false
+        if (!main.isShown || video.isControllerFullyVisible && !actions.hasFocus()) return false
+        when (code) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
+                pressed = if (close.hasFocus()) close else main
+                pressedRange = active
+                pressed?.isPressed = true
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (main !== nextButton || video.isControllerFullyVisible) return false
+                val towardClose = (code == KeyEvent.KEYCODE_DPAD_RIGHT) != (prompt.layoutDirection == View.LAYOUT_DIRECTION_RTL)
+                if (towardClose == close.hasFocus()) return false
+                (if (towardClose) close else main).requestFocus()
+            }
+            else -> return false
+        }
+        heldKey = code
+        return true
+    }
 
     private fun skip() {
         val target=active ?: return
@@ -213,6 +279,12 @@ internal class ChapterSkip(
             skip()
             return
         }
+        // Final credits lead directly to the next episode. A bounded credits segment
+        // may have a scene after it, so keep its skip action instead.
+        val finalCredits = range?.label == R.string.skip_credits && range.end == player.duration
+        if (finalCredits && next != null) active = null
+        val visible = next != null && !dismissed && active == null &&
+            (player.playbackState == Player.STATE_ENDED || ready && (position >= threshold || finalCredits))
         if(active!=null) {
             button.setText(requireNotNull(active).label)
             button.visibility=View.VISIBLE
@@ -220,10 +292,9 @@ internal class ChapterSkip(
             if(button.hasFocus())video.requestFocus()
             button.visibility=View.GONE
         }
-        val visible=next!=null && !dismissed && (player.playbackState==Player.STATE_ENDED ||
-            ready && (position>=threshold || range?.label==R.string.skip_credits))
         if(!visible && prompt.hasFocus())video.requestFocus()
         prompt.visibility=if(visible)View.VISIBLE else View.GONE
+        focusPrompt()
         if(visible && !artLoaded && design.wide) {
             artLoaded=true
             scope.launch {
@@ -248,6 +319,7 @@ internal class ChapterSkip(
     }
     fun release() {
         scope.cancel()
+        video.promptKey=null
         player.removeListener(this)
         button.removeCallbacks(tick)
     }

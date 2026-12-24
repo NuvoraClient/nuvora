@@ -1223,3 +1223,11 @@ Dedicated text entry requests the system keyboard once after the window gains fo
 Debug assembly and lint passed with eight warnings. Android tests passed with 392 executed and 17 conditional skips. Focused checks covered delayed window focus, Next and Done, PIN correction, touch dismissal, opening Search versus returning to it, and cursor stability across empty and matching results. Seven Android API contract tests passed. Repository checks passed with 122 tests and one optional SMB skip.
 
 Updated the SHIELD debug APK in place and verified the installed checksum. Selecting a locked profile opened the keyboard. Back closed it while the PIN field stayed visible. The next Back returned to the locked profile. No PIN was entered. Physical phones, tablets and external keyboards remain unverified.
+
+## 2026-12-24 · Android playback prompts
+
+With controls hidden, Select activates the current Skip or Play next action before Media3 can reveal its controls. An open control panel retains its focused action. A press that spans two different prompts cannot trigger the second one. Left and Right move between Play next and its dismiss button. Episodes with a successor use Play next for terminal credits. Bounded credits and previews keep their skip actions. Automatic skipping and the end-of-episode countdown retain their existing settings.
+
+On the SHIELD, a disposable test build used synthetic Media3 chapters and a counted next-episode callback. Remote key events skipped an intro, landed on a scene after credits, skipped a preview, called Play next once and dismissed the prompt. The playback panel stayed hidden throughout. Removed the test package. The check did not play a provider episode or change watch history. Physical touch devices remain untested.
+
+Debug assembly and lint passed with eight warnings. Android tests passed with 400 executed and 17 conditional skips. Repository checks passed with 122 tests and one optional SMB skip. Updated the SHIELD debug APK in place and verified the installed checksum.

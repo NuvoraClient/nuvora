@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On Android TV, a single press of Select activates Skip or Play next while the playback controls are hidden. The player shows one prompt at a time and keeps scenes after the credits reachable.
+
 - Android opens the keyboard for Search, PIN prompts and dedicated text entry. Next moves through forms, and Done or Search dismisses the keyboard. Playlist searches keep the cursor in place as results refresh. The Live TV group filter no longer submits a programme search.
 
 - Android’s **Who’s watching?** screen now uses illustrated avatars, lock badges and a clear TV focus ring. Refresh and exit actions move to the header. Offline mode has an Add profile tile.
