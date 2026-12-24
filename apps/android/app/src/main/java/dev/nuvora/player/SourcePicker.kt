@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.view.Gravity
 import android.view.View
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.ListView
 import android.widget.BaseAdapter
@@ -41,8 +42,7 @@ internal class SourcePicker(
     private val labels = linkedMapOf<WatchStep, TextView>()
     private val pending = mutableSetOf<WatchStep>()
     private var selected: WatchTab? = null
-    var interacted=false
-        private set
+    private var interacted=false
     private val choices=mutableListOf<WatchOption>()
     private val ids=mutableMapOf<WatchOption,Long>()
     private val cards=mutableMapOf<WatchOption,View>()
@@ -151,7 +151,13 @@ internal class SourcePicker(
     init {
         with(d) {
             addTab(null)
-            val layout = column().apply {
+            val layout = object : LinearLayout(context) {
+                override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) interacted = true
+                    return super.dispatchTouchEvent(event)
+                }
+            }.apply {
+                orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 stack(row().apply {
                     flex(text(title, 18, true).apply {
@@ -198,6 +204,10 @@ internal class SourcePicker(
                 flex(list)
             }
             dialog = AlertDialog.Builder(context).setView(layout).show()
+            dialog.setOnKeyListener { _, _, event ->
+                if (event.action == KeyEvent.ACTION_DOWN && !event.isSystem) interacted = true
+                false
+            }
             dialog.window?.apply {
                 setBackgroundDrawable(GradientDrawable().apply {
                     setColor(d.background)
@@ -213,6 +223,12 @@ internal class SourcePicker(
     }
 
     private fun close() = dialog.dismiss()
+
+    fun playMatch(choice: WatchOption) {
+        if (interacted || !dialog.isShowing || !choice.playable) return
+        close()
+        choice.play()
+    }
 
     private fun addTab(tab: WatchTab?, index: Int = tabs.childCount) = with(d) {
         val button = button(tab?.name ?: "All", tab == selected) {

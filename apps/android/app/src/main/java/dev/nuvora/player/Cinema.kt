@@ -54,11 +54,11 @@ internal class VersionFilter(film:Film, matches:Set<String>,val playlist:Int?=nu
     val ids=matches.filterNot { it.startsWith("name:") }.flatMap { if(it.startsWith("tt")) listOf(it,"imdb:$it") else listOf(it) }
 }
 
-internal data class WatchTab(val origin:Origin, val addon:String="", val name:String=origin.display,val binge:String?=null)
+internal data class WatchTab(val origin:Origin, val addon:String="", val name:String=origin.display)
 internal class WatchStep(var label:String, val tab:WatchTab?=null)
 internal class WatchOption(
     val label: String, val source: Origin, val tab: WatchTab = WatchTab(source),
-    val details: String = "", val bytes: Long = 0, val tracks: SourceTracks? = null, val playable:Boolean=true,val binge:String?=null, val play: () -> Unit
+    val details: String = "", val bytes: Long = 0, val tracks: SourceTracks? = null, val playable:Boolean=true,val continuation:EpisodeSource?=null, val play: () -> Unit
 )
 
 internal fun sourceDetails(
@@ -192,6 +192,8 @@ internal class Cinema(
     suspend fun watch(film:Film,episode:Installment?,
         order:suspend (List<WatchTab>)->Unit={},
         status:suspend (WatchStep,String)->Unit={_,_->},
+        preferred: EpisodeSource? = null,
+        matched: suspend (WatchOption) -> Unit = {},
         ready:suspend (List<WatchOption>)->Unit={}):WatchResult=supervisorScope {
         val matches=film.matches(episode)
         val assignedRequest=async(Dispatchers.IO) {
@@ -223,15 +225,25 @@ internal class Cinema(
         val publisher=launch {
             for(signal in changed) ready(serial.withLock { options.values.toList() })
         }
-        suspend fun offerBatch(batch:List<Pair<String,WatchOption>>) = serial.withLock {
-            currentCoroutineContext().ensureActive()
-            val before=options.size
-            for((key,option) in batch) options.putIfAbsent(key,option)
-            if(before!=options.size) changed.trySend(Unit)
-            Unit
+        // Continue only after this provider has returned all its pages. Other providers
+        // can still be loading. Saved rows alone cannot confirm a fresh playable match.
+        class Results(val fresh: Boolean = true) {
+            private val candidates = linkedMapOf<String, WatchOption>()
+            suspend fun offerBatch(batch:List<Pair<String,WatchOption>>) = serial.withLock {
+                currentCoroutineContext().ensureActive()
+                val before=options.size
+                for ((key, option) in batch) {
+                    options.putIfAbsent(key, option)
+                    if (fresh && preferred != null && option.playable && option.continuation == preferred)
+                        candidates.putIfAbsent(key, option)
+                }
+                if(before!=options.size) changed.trySend(Unit)
+                Unit
+            }
+            suspend fun offer(key:String, option:WatchOption) = offerBatch(listOf(key to option))
+            suspend fun complete() { candidates.values.singleOrNull()?.let { matched(it) } }
         }
-        suspend fun offer(key:String, option:WatchOption) = offerBatch(listOf(key to option))
-        suspend fun version(row:Version) {
+        suspend fun Results.version(row:Version) {
             val kind=row.extra.optString("connectionKind")
             val origin=when(kind) {
                 "plex","jellyfin","emby"->Origin.SERVER
@@ -269,43 +281,46 @@ internal class Cinema(
                     playlistTracks(row, api, kind)
                 else -> null
             }
-            offer(tab.addon+"/"+row.id, WatchOption(label, origin, tab, details, row.extra.optLong("size"), tracks) {
-                model.watchVersion(row,CatalogPlay(film,episode,tab,video))
+            val source=tab.versionSource(episode,row)
+            offer(tab.addon+"/"+row.id, WatchOption(label, origin, tab, details, row.extra.optLong("size"), tracks, continuation=source) {
+                model.watchVersion(row,CatalogPlay(film,episode,source,video))
             })
         }
         // Preserve the saved slot while the manifest loads. Only announce a
         // provider once it can handle this type and publisher video ID.
-        fun <T : Any> checkCandidate(label: String, tab: WatchTab?, resolve: suspend () -> T?,
-                                     action: suspend (T) -> Boolean) {
+        fun <T : Any> checkCandidate(label: String, tab: WatchTab?, resolve: suspend () -> T?, fresh: Boolean = true,
+                                     action: suspend Results.(T) -> Boolean) {
             val step = WatchStep(label, tab)
             tasks += launch(Dispatchers.IO) {
+                val results = Results(fresh)
                 var announced = false
                 val result = try {
                     withTimeoutOrNull(45000) {
                         val source = resolve() ?: return@withTimeoutOrNull "Done"
                         announced = true
                         status(step, "Checking…")
-                        if (action(source)) "Done" else "Incomplete"
+                        if (results.action(source)) "Done" else "Incomplete"
                     } ?: "Timed out"
                 } catch (_: java.net.SocketTimeoutException) { "Timed out" }
                 catch (_: Exception) { ensureActive(); "Unavailable" }
                 if (result != "Done") serial.withLock { partial = true }
+                else results.complete()
                 if (announced) status(step, result)
             }
         }
 
-        fun checkSource(label: String, tab: WatchTab? = null, action: suspend () -> Boolean) =
+        fun checkSource(label: String, tab: WatchTab? = null, action: suspend Results.() -> Boolean) =
             checkCandidate(label, tab, { Unit }) { action() }
 
-        suspend fun offerLinks(addon:Addon,tab:WatchTab,rows:List<AddonLink>) {
+        suspend fun Results.offerLinks(addon:Addon,tab:WatchTab,rows:List<AddonLink>) {
             offerBatch(rows.map { link ->
                 link.videoId=video
-                val group=link.hints.optString("bingeGroup").ifBlank { null }
-                val play=CatalogPlay(film,episode,tab.copy(binge=group),video)
+                val source=tab.addonSource(episode,link.name,link)
+                val play=CatalogPlay(film,episode,source,video)
                 val label=listOfNotNull(link.unsupported?.let { "Unavailable · $it" },link.name,link.detail)
                     .distinct().joinToString("\n")
                 positionDigest(tab.addon,link.url) to WatchOption(label,Origin.ADDON,tab,
-                    bytes=link.hints.optLong("videoSize"),playable=link.unsupported==null,binge=group) {
+                    bytes=link.hints.optLong("videoSize"),playable=link.unsupported==null,continuation=source) {
                     if(link.selection!=null)model.watchManaged(link.selection,play,scope,link=link)
                     else {
                         val view=AddonBrowser(member,scope,listOf(Installation(addon)),source=addon,
@@ -353,7 +368,7 @@ internal class Cinema(
             }
         }.distinctBy { it.addon }
         order(tabs)
-        checkSource("Saved matches") {
+        checkCandidate("Saved matches",null,{ Unit },fresh=false) {
             sources.reconcile(index)
             for(match in matches) {
                 var offset=0
@@ -372,7 +387,7 @@ internal class Cinema(
             }
             true
         }
-        suspend fun indexed(playlist:Playlist?=null,shows:List<ProviderShow> = emptyList()) {
+        suspend fun Results.indexed(playlist:Playlist?=null,shows:List<ProviderShow> = emptyList()) {
             val filter=VersionFilter(film,matches,playlist?.id)
             var last=0
             do {
@@ -446,9 +461,11 @@ internal class Cinema(
                                             account.api.tracks(library,item.id,cut?.id)
                                         })
                                     val key = tab.addon + "/" + item.id + "/" + cut?.id.orEmpty()
+                                    val source=tab.serverSource(tab.addon,library.id,item.series.orEmpty(),
+                                        cut?.height ?: 0,tracks.known)
                                     offer(key, WatchOption(item.name, Origin.SERVER,
-                                        tab, details, cut?.size ?: 0, tracks) {
-                                        model.watchDirectServer(selection, item.copy(selectedCut = cut?.id), CatalogPlay(film, episode,tab,video))
+                                        tab, details, cut?.size ?: 0, tracks, continuation=source) {
+                                        model.watchDirectServer(selection, item.copy(selectedCut = cut?.id), CatalogPlay(film, episode,source,video))
                                     })
                                 }
                             }
@@ -467,8 +484,9 @@ internal class Cinema(
                             val details = if (origin == Origin.PLAYLIST) row.details(service.getString("kind"), tab.name) else "Direct"
                             val label = if (origin == Origin.PLAYLIST) row.title else "${origin.display} · ${tab.name}\n${row.title}"
                             val tracks = if (origin == Origin.PLAYLIST) playlistTracks(row, shelf, service.getString("kind")) else null
-                            offer(tab.addon+"/"+row.id, WatchOption(label, origin, tab, details, tracks = tracks) {
-                                model.watchDirect(shelf,row,CatalogPlay(film,episode,tab,video),scope)
+                            val source=tab.versionSource(episode,row)
+                            offer(tab.addon+"/"+row.id, WatchOption(label, origin, tab, details, tracks = tracks, continuation=source) {
+                                model.watchDirect(shelf,row,CatalogPlay(film,episode,source,video),scope)
                             })
                         }
                     }
@@ -487,8 +505,10 @@ internal class Cinema(
                     }) { response ->
                         for(row in response.getJSONArray("items").objectsList()){
                             val selection=row.getString("selection")
-                            offer(selection,WatchOption(row.getString("label"),Origin.ADDON,tab){
-                                model.watchManaged(selection,CatalogPlay(film,episode,tab,video),scope)
+                            val label=row.getString("label")
+                            val source=tab.addonSource(episode,label)
+                            offer(selection,WatchOption(label,Origin.ADDON,tab,continuation=source){
+                                model.watchManaged(selection,CatalogPlay(film,episode,source,video),scope)
                             })
                         }
                         !response.has("unavailable")
@@ -505,7 +525,9 @@ internal class Cinema(
         }
         if(exclusive!=null) {
             val addon=ref.owner
-            offerLinks(addon,tabs.firstOrNull { it.addon==addon.identity } ?: WatchTab(Origin.ADDON,addon.identity,addon.name),exclusive)
+            val inline = Results()
+            inline.offerLinks(addon,tabs.firstOrNull { it.addon==addon.identity } ?: WatchTab(Origin.ADDON,addon.identity,addon.name),exclusive)
+            inline.complete()
         } else for(addon in streaming) {
             val tab=WatchTab(Origin.ADDON,addon.identity,addon.name)
             checkSource("Addon · "+addon.name,tab) {

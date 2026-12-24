@@ -1,0 +1,37 @@
+package dev.nuvora.player
+
+// This key only travels with the active catalog playback. Never reuse a stream URL,
+// playback grant, or provider credentials to open a different episode.
+internal data class EpisodeSource(val origin: Origin, val provider: String, val edition: String)
+
+internal fun WatchTab.addonSource(episode: Installment?, name: String, link: AddonLink? = null): EpisodeSource? {
+    if (episode == null || addon.isBlank() || link?.unsupported != null) return null
+    val group = (link?.hints?.opt("bingeGroup") as? String)?.trim().orEmpty()
+    val file = (link?.hints?.opt("filename") as? String)?.substringAfterLast('/')?.substringAfterLast('\\')
+    val text = listOfNotNull(file, name, link?.detail).joinToString("\n")
+    if (text.length > 12_288) return null
+    val release = EpisodeRelease.describe(text, episode.season, episode.number, episode.title, name) ?: return null
+    if (group.isBlank() && !EpisodeRelease.distinctRelease(release)) return null
+    return EpisodeSource(origin, addon, positionDigest(group, release))
+}
+
+internal fun WatchTab.serverSource(owner: String, library: String, series: String, height: Int,
+                                   tracks: TrackLines): EpisodeSource? {
+    if (owner.isBlank() || library.isBlank() || series.isBlank()) return null
+    return EpisodeSource(origin, owner, positionDigest(library, series, height.toString(), tracks.video, tracks.audio))
+}
+
+internal fun WatchTab.versionSource(episode: Installment?, row: Version): EpisodeSource? {
+    if (episode == null || origin == Origin.ADDON) return null
+    val info = row.extra
+    val series = info.optString("series")
+    if (row.source == Origin.SERVER) {
+        return serverSource(row.owner, info.optString("library"), series, info.optInt("height"),
+            TrackLines(info.optString("videoLine"), info.optString("audioLine")))
+    }
+    val owner = if (row.source == Origin.PLAYLIST) addon else row.owner
+    if (owner.isBlank()) return null
+    val release = EpisodeRelease.describe(row.title, episode.season, episode.number, episode.title) ?: return null
+    if (series.isBlank() && !EpisodeRelease.distinctRelease(release)) return null
+    return EpisodeSource(origin, owner, positionDigest(series, info.optString("category"), release))
+}

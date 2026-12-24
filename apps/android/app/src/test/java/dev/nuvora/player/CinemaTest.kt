@@ -893,6 +893,135 @@ class CinemaTest {
         }
     }
 
+    @Test fun nextEpisodeMatchesTheChosenAddonReleaseEvenWhenProviderRankingChanges() = runBlocking {
+        val cinema = model.cinema(home())
+        val addon = sampleAddon()
+        val film = requireNotNull(Cinemeta.parse(JSONObject(series)))
+        val first = film.episodes.single()
+        val second = first.copy(number=2, id="tt1234567:2:2", title="The crossing")
+        fun stream(ep: Installment, tag: String, id: String, group: String? = null, unsupported: String? = null): AddonLink {
+            val file = "Westward.S02E0${ep.number}.${ep.title}.$tag.mkv"
+            return AddonLink(addon,"https://addon.invalid/$id","Cinema",emptyList(),
+                "$file\n${ep.number}.4 GB",JSONObject().put("filename",file).put("bingeGroup",group),unsupported=unsupported)
+        }
+        val release = "2160p.WEB-DL.HDR.HEVC.DDP5.1-North"
+        fun results(ep:Installment, rows:List<AddonLink>) {
+            cinema.videoIds[ep.id]=AddonVideoRef(ep.id,addon,rows,film.id)
+        }
+        results(first,listOf(stream(first,"1080p.WEB-DL.H264-East","a"),stream(first,release,"b")))
+        val selected = requireNotNull(cinema.watch(film,first).choices.last().continuation)
+        val other = listOf("1080p.WEB-DL.H264-East",release.replace("North","East"),
+            release.replace("HDR","SDR"),release.replace("HEVC","H264"),release.replace("DDP5.1","AAC"))
+            .mapIndexed { i,tag -> stream(second,tag,"next-$i") }
+        val exact = stream(second,release,"fresh")
+        val matches = mutableListOf<WatchOption>()
+        suspend fun check(rows:List<AddonLink>, expected:Int) {
+            results(second,rows)
+            matches.clear()
+            val found=cinema.watch(film,second,preferred=selected, matched={ matches.add(it) })
+            assertEquals(rows.size,found.choices.size)
+            assertEquals(expected,matches.size)
+            if (expected==1) assertSame(found.choices.last(),matches.single())
+        }
+        check(other + exact,1)
+        check(other,0)
+        check(other + exact + stream(second,release,"duplicate"),0)
+        check(other + stream(second,release,"blocked",unsupported="External link"),0)
+        check(listOf(stream(second,release,"another-group","different")),0)
+        check(emptyList(),0)
+        model.exitLocal()
+    }
+
+    @Test fun continuationRequiresAProviderAndAnIdentifiableEdition() {
+        val ep = Installment("id",1,1,"Pilot","","","",null)
+        val addon = sampleAddon()
+        val tab = WatchTab(Origin.ADDON,addon.identity)
+        fun source(group:String?,label:String="Cinema", provider:WatchTab=tab):EpisodeSource? {
+            val link=AddonLink(addon,"https://addon.invalid/1",label,emptyList(),
+                hints=JSONObject().put("bingeGroup",group))
+            return provider.addonSource(ep,label,link)
+        }
+        assertNull(source(null))
+        assertNull(source(null,"1080p"))
+        assertNull(source(null,"Show.S01E02.1080p.HEVC-GROUP"))
+        val chosen=requireNotNull(source("edition-1"))
+        assertNotEquals(chosen,source("edition-2"))
+        assertNotEquals(source("edition-1","Service A"),source("edition-1","Service B"))
+        assertNotEquals(chosen,source("edition-1",provider=tab.copy(addon="server-2")))
+        assertNotEquals(source("edition-1","2160p"),source("edition-1","1080p"))
+        val server=WatchTab(Origin.SERVER)
+        val tracks=TrackLines("HEVC · HDR","English")
+        val cut=requireNotNull(server.serverSource("one","TV","show",2160,tracks))
+        assertNotEquals(cut,server.serverSource("two","TV","show",2160,tracks))
+        assertNotEquals(cut,server.serverSource("one","TV","show",1080,tracks))
+        assertNotEquals(cut,server.serverSource("one","TV","show",2160,tracks.copy(audio="French")))
+    }
+
+    @Test fun nextEpisodeUsesTheChosenPlaylistAndSeriesAndRemembersNewManualPicks() {
+        LocalLibrary(app) { key }.use { library ->
+            for (provider in listOf("First","Second")) {
+                val list=buildString {
+                    for (n in 1..3) for (variant in listOf("HD","UHD")) {
+                        if (n==3 && variant=="UHD") continue
+                        appendLine("""#EXTINF:90 tvg-id="tt1234567:2:$n" series-id="$variant" season="2" episode="$n" group-title="$variant",Westward S02E0$n""")
+                        appendLine("https://example.invalid/$provider/$variant/$n.mp4")
+                    }
+                }
+                library.publish(PlaylistTarget(provider),list.byteInputStream(),{}, {})
+            }
+            val cinema=runBlocking { model.cinema(home()) }
+            val seed=requireNotNull(Cinemeta.parse(JSONObject(series)))
+            val episodes=(1..3).map { seed.episodes.single().copy(id="tt1234567:2:$it",number=it) }
+            val film=seed.copy(episodes=episodes)
+            val chosen=runBlocking { cinema.watch(film,episodes[0]) }.choices.single {
+                it.tab.name=="Second" && it.details=="UHD"
+            }
+            chosen.play()
+            waitFor { model.screen.value is Screen.Playing }
+            val playing=model.screen.value as Screen.Playing
+            model.advanceCatalog(playing,episodes[1])
+            waitFor { model.screen.value is Screen.Home }
+            val source=requireNotNull(model.nextProvider)
+            assertEquals(chosen.continuation,source)
+            val picks=mutableListOf<WatchOption>()
+            fun next(ep: Installment, preferred:EpisodeSource) = runBlocking {
+                cinema.watch(film,ep,preferred=preferred,matched={picks.add(it)})
+            }
+            val second=next(episodes[1],source)
+            assertEquals("Second",picks.single().tab.name)
+            assertEquals("UHD",picks.single().details)
+            picks.clear()
+            assertEquals(2,next(episodes[2],source).choices.size)
+            assertTrue(picks.isEmpty())
+            val replacement=second.choices.single { it.tab.name=="First" && it.details=="HD" }
+            next(episodes[2],requireNotNull(replacement.continuation))
+            assertEquals("First",picks.single().tab.name)
+        }
+        model.exitLocal()
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun movingIntoResultsStopsALateMatchFromTakingOver() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val design=Design(controller.get())
+            var played=0
+            val choice=WatchOption("Release",Origin.ADDON) { played++ }
+            val picker=SourcePicker(design,"Next") {}
+            picker.show(listOf(choice))
+            shadowOf(Looper.getMainLooper()).idle()
+            picker.dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_DOWN))
+            picker.playMatch(choice)
+            assertTrue(picker.dialog.isShowing)
+            assertEquals(0,played)
+            picker.dialog.dismiss()
+            val automatic=SourcePicker(design,"Next") {}
+            automatic.playMatch(choice)
+            automatic.playMatch(choice)
+            assertFalse(automatic.dialog.isShowing)
+            assertEquals(1,played)
+        }
+    }
+
     @Test fun addonResultsArriveInOneRankedBatchWithoutDuplicates()=runBlocking {
         val cinema=model.cinema(home())
         val addon=sampleAddon()

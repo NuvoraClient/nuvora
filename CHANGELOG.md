@@ -9,6 +9,7 @@
 - Matched sources share progress per movie or episode. Continue watching shows one card per movie or series with the original artwork. Next up finds the next unwatched episode, including across seasons.
 - Hold Select on an episode, season tab or movie poster to change watched status. Completed videos lose their progress bar.
 - Choose how to skip recaps, intros, credits and previews. Android reads named chapters and TheIntroDB markers. A single press of Select activates Skip or Play next while the controls are hidden. The player shows one prompt at a time and keeps scenes after the credits reachable.
+- Play next and autoplay remember your selected release for the next catalog episode. If there is no unique playable match on the same source, the normal picker stays open.
 - Connected playback keeps the buffer during a pause. Idle players release capacity on the updated server.
 - Audio, subtitles and video scroll independently on wide screens. Android loads addon subtitles at playback start, groups tracks by language and can select a matching addon track automatically.
 

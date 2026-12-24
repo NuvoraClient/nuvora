@@ -38,7 +38,7 @@ internal fun Float?.watchLabel() = when (this) {
     else -> " · ${(this * 100).toInt()}% watched"
 }
 
-internal data class CatalogPlay(val film:Film,val episode:Installment?,val provider:WatchTab?=null,
+internal data class CatalogPlay(val film:Film,val episode:Installment?,val provider:EpisodeSource?=null,
     val videoId: String = film.resourceId + episode?.id?.removePrefix(film.id).orEmpty()) {
     fun next(today:String, completed:Set<String> = emptySet()):Installment? {
         val current=episode ?: return null

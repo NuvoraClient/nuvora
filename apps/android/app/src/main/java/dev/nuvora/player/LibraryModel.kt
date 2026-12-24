@@ -2068,7 +2068,7 @@ class LibraryModel @JvmOverloads internal constructor(
 
     internal var cinemaRoute = CinemaRoute()
     internal var requestedEpisode:Installment?=null
-    internal var nextProvider:WatchTab?=null
+    internal var nextProvider:EpisodeSource?=null
     internal var cinemaBack:(()->Boolean)? = null
 
     internal suspend fun cinema(home:Screen.Home):Cinema {

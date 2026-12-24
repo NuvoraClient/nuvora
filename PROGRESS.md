@@ -1241,3 +1241,11 @@ Node 24.22.1 passed locked installation, formatting, dependency audit, repositor
 Rehearsed the upgrade in disposable PGlite storage populated from the 43 migrations at beta 1 commit `11834ae`. Verified preserved permissions, progress, favorites, series and playlist records, playback state defaults and addon defaults after migration and reopen. Production data was untouched.
 
 The maintainer still needs to push the candidate. Verify Nuvora must pass on that commit. Signing, image builds and scans, approval, tagging and public download checks belong to the [Release workflow](docs/release.md#publish-a-beta). Testing an in-place update with the signed release APK and testing physical phones and tablets remain open.
+
+## 2026-12-24 · Match the selected release for Play next
+
+Play next and autoplay remember the selected catalog release in the active playback session. A fresh lookup must return exactly one matching playable result on the same source. The lookup compares available release details and addon binge groups, scopes playlists by series and category, and distinguishes server accounts, libraries and track variants. It waits for the relevant provider to finish without waiting for unrelated providers. Missing, ambiguous, unsupported, cached-only or incomplete results leave the normal picker available. Navigating the picker stops late matches from taking control.
+
+Synthetic Android checks covered changed result order, a different episode title and size, changed video and audio formats, a missing release, duplicate matches, playlist and series isolation, a new manual choice and D-pad interaction. Debug and release builds and lint passed with eight warnings per variant. Android ran 404 tests with 17 conditional skips. Seven HTTPS contract tests and 122 repository tests passed with one optional SMB skip. The unsigned beta 2 APK and packaged Compose checks passed.
+
+Updated the SHIELD debug APK in place and verified the installed checksum. Live next-episode matching with personal provider accounts and physical touch devices remains unverified.

@@ -1203,7 +1203,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         }
     }
 
-    private fun watch(film:Film,ep:Installment?,preferred:WatchTab?=null):Unit=with(d) {
+    private fun watch(film:Film,ep:Installment?,preferred:EpisodeSource?=null):Unit=with(d) {
         val manageSources: (() -> Unit)? = if (home.member.canImport) {
             { model.settings(context.getString(R.string.settings_sources)) }
         } else null
@@ -1213,15 +1213,13 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val job=jobs.launch {
             val request=launch(Dispatchers.IO) {
                 val result=try {
-                    cinema.watch(film,ep,order={ tabs -> withContext(Dispatchers.Main) { picker.order(tabs) } },status={ step,state ->
+                    cinema.watch(film,ep,preferred=preferred,matched={ choice ->
+                        withContext(Dispatchers.Main) { picker.playMatch(choice) }
+                    },order={ tabs -> withContext(Dispatchers.Main) { picker.order(tabs) } },status={ step,state ->
                         withContext(Dispatchers.Main) { picker.status(step,state) }
                     }) { choices ->
                         withContext(Dispatchers.Main) {
-                            val same=preferred?.let { tab -> choices.firstOrNull { it.playable && it.tab.addon==tab.addon && it.tab.origin==tab.origin && (tab.binge==null || it.binge==tab.binge) } }
-                            if(same!=null && dialog.isShowing && !picker.interacted) {
-                                dialog.dismiss()
-                                same.play()
-                            } else if(dialog.isShowing) picker.show(choices)
+                            if(dialog.isShowing) picker.show(choices)
                         }
                     }
                 } catch (_:Exception) { ensureActive(); WatchResult(emptyList(),true) }
