@@ -1128,7 +1128,7 @@ Updated the debug APK in place and verified that it reopened with the original i
 
 ## Resume here
 
-Review beta feedback and continue [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). Keep the published tag and version intact. For a future release, [choose a new version and increment the Android version code](docs/release.md#during-development). Operator-managed remote access remains unverified.
+After the maintainer pushes the beta 2 candidate, follow the [release guide](docs/release.md#publish-a-beta) for the verified commit on `main`. Keep the published beta 1 tag intact. Record the publication outcome and continue [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). Operator-managed remote access remains unverified.
 
 Goal 13.5 passed focused checks on SHIELD, Dashboard and disposable servers. Only one physical Android device was available. Follow the [second-device checks](docs/family.md#rehearse-family-setup) on a phone or tablet with the same test profile and a second login. Verify that playback progress syncs between devices. Repeat the [provider checks](ROADMAP.md#family-verification-after-beta-1) with authorized services, including a real NAS, Emby, Plex, cloud downloads, Stalker, multi-version Direct playback and the split-host addon HLS case.
 
@@ -1231,3 +1231,13 @@ With controls hidden, Select activates the current Skip or Play next action befo
 On the SHIELD, a disposable test build used synthetic Media3 chapters and a counted next-episode callback. Remote key events skipped an intro, landed on a scene after credits, skipped a preview, called Play next once and dismissed the prompt. The playback panel stayed hidden throughout. Removed the test package. The check did not play a provider episode or change watch history. Physical touch devices remain untested.
 
 Debug assembly and lint passed with eight warnings. Android tests passed with 400 executed and 17 conditional skips. Repository checks passed with 122 tests and one optional SMB skip. Updated the SHIELD debug APK in place and verified the installed checksum.
+
+## 2026-12-24 · Beta 2 candidate
+
+Prepared `0.2.0-beta.2` for the manual release workflow. The unsigned universal APK reports `io.github.nuvoraclient.nuvora`, version code 3 and minimum SDK 24. The [release notes](docs/beta.md) cover upgrades from beta 1, including server migrations 44–46. The packaged Compose file pins the beta 2 server image and passed configuration checks with loopback and LAN addresses.
+
+Node 24.22.1 passed locked installation, formatting, dependency audit, repository checks (122 passed, one optional SMB skip) and browser end-to-end tests. Android release assembly, APK checks and release lint passed with eight warnings. Android tests passed with 400 executed and 17 conditional skips. Seven HTTPS contract tests passed with the addon SDK fixture.
+
+Rehearsed the upgrade in disposable PGlite storage populated from the 43 migrations at beta 1 commit `11834ae`. Verified preserved permissions, progress, favorites, series and playlist records, playback state defaults and addon defaults after migration and reopen. Production data was untouched.
+
+The maintainer still needs to push the candidate. Verify Nuvora must pass on that commit. Signing, image builds and scans, approval, tagging and public download checks belong to the [Release workflow](docs/release.md#publish-a-beta). Testing an in-place update with the signed release APK and testing physical phones and tablets remain open.

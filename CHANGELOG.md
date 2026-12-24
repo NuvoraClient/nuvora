@@ -2,45 +2,37 @@
 
 ## Unreleased
 
-- On Android TV, a single press of Select activates Skip or Play next while the playback controls are hidden. The player shows one prompt at a time and keeps scenes after the credits reachable.
+## [0.2.0-beta.2](docs/beta.md)
 
-- Android opens the keyboard for Search, PIN prompts and dedicated text entry. Next moves through forms, and Done or Search dismisses the keyboard. Playlist searches keep the cursor in place as results refresh. The Live TV group filter no longer submits a programme search.
+### Playback and progress
 
-- Android’s **Who’s watching?** screen now uses illustrated avatars, lock badges and a clear TV focus ring. Refresh and exit actions move to the header. Offline mode has an Add profile tile.
-
-- Dashboard now manages all 84 portable Android preferences through profiles, server defaults, locks and reusable templates. Connected devices share metadata provider selection, source picker order and separate skip modes for recaps, intros, credits and previews.
-
-- Android filters the source picker and reorder menu by addon stream support. Subtitle-only addons such as OpenSubtitles remain available in Tracks.
-
-- Android loads addon subtitle lists when playback starts. Tracks are grouped by language, and a matching addon file can start automatically when the video lacks your preferred language.
-
-- The source picker skips full playlist counts, limits lookups to the requested media kind and displays addon results in batches.
-- Search focuses on movies and series. Live TV searches channels and schedules together, including channels without guide data.
-
-- Choose a title metadata provider and reorder playback sources per Android profile.
-- Browse enabled custom and TV catalogs on Home and in Search. Assigned addons now have a catalog browser. Large channel lists and schedules load in pages.
-- Android checks the server for managed Xtream episodes after a playlist refresh. The wide player menu now gives audio, subtitles and video separate scrolling columns.
-
-- The Android source picker fits more results on screen, wraps long file details and supports paging through large result lists with a TV remote.
-- Choose which Stremio addon catalogs and features appear on Android. Dashboard administrators can limit imports and profiles can hide more.
-- Browse enabled catalogs in Home, Movies, Series and Search. Watch supports addon metadata, stream hints and in-player subtitles.
-- Open addon channels, optional M3U playlists and compatible schedules in Live TV.
-
-- Android keeps the source picker open and preserves episode focus during background Home updates.
-
-- On Android TV, moving between Home rows keeps each heading visible. Down from a source tab starts at the first result even when providers finish out of order.
+- Matched sources share progress per movie or episode. Continue watching shows one card per movie or series with the original artwork. Next up finds the next unwatched episode, including across seasons.
 - Hold Select on an episode, season tab or movie poster to change watched status. Completed videos lose their progress bar.
+- Choose how to skip recaps, intros, credits and previews. Android reads named chapters and TheIntroDB markers. A single press of Select activates Skip or Play next while the controls are hidden. The player shows one prompt at a time and keeps scenes after the credits reachable.
+- Connected playback keeps the buffer during a pause. Idle players release capacity on the updated server.
+- Audio, subtitles and video scroll independently on wide screens. Android loads addon subtitles at playback start, groups tracks by language and can select a matching addon track automatically.
 
-- Android TV eases scrolling, restores tab selection on vertical navigation and displays six posters per row in Movies, Series and Search. Icon actions show labels on focus or hover.
-- Continue watching restores catalog artwork for synced progress. Next up finds the next unwatched episode after a completed episode or season.
-- Source cards retain track details across tab changes and support additional Xtream response formats. Playlist labels show the group and media server cards omit routing modes.
+### Sources and addons
 
-- Android offers configurable recap, intro, credits and preview skips, an early Play next prompt and watched controls for movies, episodes and seasons.
-- Matched sources share progress and a single Continue watching card per movie or series. The picker preserves provider order and displays longer stream details.
-- Android keeps buffered playback during connected pauses with the updated server. Idle players release capacity. Server migrations 44 and 45 add series identifiers and the paused state.
-- TV navigation overlays the sidebar, restores grid positions and switches season and source tabs on focus. Settings and cards use updated spacing and focus styling.
+- Choose a metadata provider and reorder playback sources per profile. The picker preserves provider order and shows compatible stream addons. Subtitle-only addons remain available in Tracks.
+- The picker limits lookups to the requested media kind, skips full playlist counts and displays results in batches. Longer details wrap, more results fit on screen and Down from a source tab starts at the first result as providers load.
+- Source cards retain track details across tab changes and support additional Xtream response formats. Playlist labels show the group. Media server cards omit routing modes. Android checks the server for managed Xtream episodes after a playlist refresh.
+- Choose which Stremio addon features and catalogs to import. Browse enabled catalogs on Home, in Movies and Series, or through the assigned addon browser. Android supports addon metadata, stream hints, in-player subtitles and paged channel lists and schedules.
+- Search covers movies and series. Live TV includes addon channels, optional M3U playlists and compatible schedules. Search channels and programmes there, including channels without guide data.
 
-- Retry individual GHCR uploads when the registry reports a missing blob. Keep permission failures and duplicate versions visible.
+### Android navigation
+
+- **Who’s watching?** uses illustrated avatars, lock badges and a TV focus ring. Refresh and exit actions move to the header. Offline mode has an Add profile tile.
+- Android TV scrolls smoothly, keeps row headings visible and restores grid positions. Movies, Series and Search display six posters per row. The sidebar overlays content. Season and source tabs switch on horizontal focus and retain selection when moving vertically.
+- Background Home updates preserve the open source picker and episode focus. Settings and cards have more space, and icon actions show labels on focus or hover.
+- Search, PIN prompts and dedicated text fields open the keyboard automatically. Next moves through forms. Playlist search keeps the cursor in place and the Live TV group filter no longer submits a programme search.
+
+### Dashboard and Nuvora Server
+
+- Dashboard manages all 84 portable Android preferences through profiles, server defaults, locks and reusable templates. Connected devices share metadata provider selection, source order and individual playback segment settings.
+- Administrators can limit assigned addon features and catalogs. Each profile can hide additional imports.
+- Server migrations 44–46 add series identifiers, paused playback state and addon preferences. See the [beta 1 upgrade steps](docs/beta.md#upgrade-from-beta-1).
+- Release publication retries individual GHCR uploads when the registry reports a missing blob. Permission failures and duplicate versions remain visible.
 
 ## [0.2.0-beta.1](https://github.com/NuvoraClient/nuvora/releases/tag/v0.2.0-beta.1) · 2026-12-22
 

@@ -1,6 +1,6 @@
 # Release Nuvora
 
-The first target is `v0.2.0-beta.1`. See [current progress](../PROGRESS.md#resume-here) and the [installation guide](beta.md).
+The current target is `v0.2.0-beta.2` with Android version code `3`. Keep the beta 1 tag and signing identity intact. See [current progress](../PROGRESS.md#resume-here) and the [release notes and upgrade guide](beta.md).
 
 ## Publish a beta
 
@@ -16,7 +16,7 @@ The workflow builds the release APK and runs release lint. Both native Linux bui
 ## During development
 
 - Review changes for credentials and private data. Check the MIT license, dependency notices, [security boundaries](../SECURITY.md), setup and backup handling. Keep logs, credentials and signing files outside Git.
-- Keep package.json, package-lock.json, OpenAPI, Android versionName, release notes and packaged image examples in step. Increment versionCode for each replacement. Keep the application ID and signing identity stable.
+- Keep package.json, package-lock.json, OpenAPI, Android versionName, the Android user agent, release notes and packaged image examples in step. Increment versionCode for each replacement. Run `bash infrastructure/check-version.sh` and confirm the version code in the release APK. Keep the application ID and signing identity stable.
 - Run the applicable checks before merging. See [development](../README.md#local-development), [performance](performance.md) and [SHIELD suites](platforms.md#android-tv-hardware-test). Exercise TV focus and navigation for interface changes, upgrade for persistence changes, family for access changes, and extended playback for stability risks. Record device, software version, results and limitations. Use generated fixtures for screenshots. Hardware regression and the two-hour soak are development tools. Dispatching a release does not require repeating them.
 - For deployment changes, check a clean Compose install and playback over the intended LAN origin. Use `bash infrastructure/check-image.sh IMAGE` with FFmpeg, OpenSSL and Docker or set `CONTAINER_ENGINE=podman`. Set `PREVIOUS_IMAGE` to a trusted image for a populated upgrade and rollback rehearsal. Use disposable storage. Check [limitations](beta.md#limitations-and-recovery) for hardware and service coverage.
 

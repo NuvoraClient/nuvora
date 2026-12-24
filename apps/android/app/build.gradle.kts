@@ -11,8 +11,8 @@ android {
         applicationId = providers.gradleProperty("nuvoraId").orElse("dev.nuvora.player").get()
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0-beta.1"
+        versionCode = 3
+        versionName = "0.2.0-beta.2"
     }
 }
 
