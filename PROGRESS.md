@@ -1258,4 +1258,6 @@ Compared source descriptions for two consecutive episodes on the signed-in SHIEL
 
 Debug and release builds passed. Lint reported zero errors and eight warnings per variant. Android passed 407 tests with 17 conditional skips. All seven HTTPS contract checks passed. Repository checks passed 122 tests with one optional SMB skip. The unsigned beta 2 APK and packaged Compose checks passed.
 
-Installed the debug APK on the SHIELD in place, verified the checksum and confirmed startup at the locked profile chooser. Live playback through the next episode on the updated SHIELD and physical touch devices remains unverified.
+Installed the debug APK on the SHIELD in place, verified the checksum and confirmed startup at the locked profile chooser. After profile unlock, a single press on **Play next** advanced an authorized Torrentio stream to the next episode in 4K Dolby Vision without the picker. On an Xtream playlist, the countdown appeared at the actual end and the next episode started automatically in 1080p AVC with Dolby TrueHD. Returned the SHIELD to Home after playback.
+
+Four PenguPlay links failed before the first episode played. Two had unsupported delivery origins, one returned HTTP 403 and one produced an unrecognized media format. No delivery rules changed. A live handoff with that addon, missing and ambiguous results on hardware and physical touch devices remain unverified.

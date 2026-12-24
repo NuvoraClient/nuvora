@@ -38,7 +38,7 @@ Goal 14 remains open. Prioritize beta feedback and test playback and synchroniza
 
 ## Android playback updates after beta 1
 
-Check Play next and autoplay on physical devices with authorized addons and playlists. Verify that a unique release skips the picker, a missing or ambiguous release opens it and **Show sources** stops automatic selection. Verify one-press Skip and Play next on additional remotes with the controls hidden. Check that the player offers one action at a time across previews, credits followed by a scene and final credits.
+The SHIELD advanced without a picker on an addon through Play next and on an Xtream playlist through autoplay. Retry PenguPlay with a working stream. On hardware, verify that a missing or ambiguous release opens the picker and **Show sources** stops automatic selection. Verify one-press Skip and Play next on additional remotes with the controls hidden. Check that the player offers one action at a time across previews, credits followed by a scene and final credits.
 
 The follow-up TV interface includes six-column browsing, Home rows that scroll to their headings, long-press watched menus, restored hero artwork, Next up and stable track details. The source picker starts at the top and retains focus as results arrive. Background Home updates wait while the viewer browses a catalog or chooses a source. Check scrolling on additional displays and provider metadata coverage with authorized catalogs.
 
