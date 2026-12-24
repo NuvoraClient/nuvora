@@ -762,7 +762,10 @@ class MainActivity : ComponentActivity() {
             Screen.CheckingCode, is Screen.Issuing, Screen.OpeningPlayback ->
                 design.text(getString(R.string.working)).apply { gravity = Gravity.CENTER }
         }
-        val gutter = if (state is Screen.Playing || state is Screen.Home) 0 else design.dp(if (design.tv) 32 else 16)
+        val gutter = when (state) {
+            is Screen.Playing, is Screen.Home, is Screen.Profiles -> 0
+            else -> design.dp(if (design.tv) 32 else 16)
+        }
         root.addView(content, FrameLayout.LayoutParams(MATCH, MATCH).apply {
             setMargins(gutter, gutter / 2, gutter, gutter / 2)
         })

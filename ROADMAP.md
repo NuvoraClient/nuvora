@@ -2,6 +2,10 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
+## Android profile chooser
+
+Verify first focus, PIN recovery, header navigation and access to every profile with touch and D-pad controls. Check the balanced rows and long profile names on physical phones and tablets alongside the SHIELD.
+
 ## Android settings administration
 
 Keep Dashboard controls and reusable templates aligned with the portable preference schema. Check inherited defaults, profile overrides, enforced values, release and the first sync from an older client. Verify metadata selection, source ranking and all four playback segment modes without changing provider access. Keep OS permissions and local files device-specific.

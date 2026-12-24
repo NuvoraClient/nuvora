@@ -46,6 +46,75 @@ class ScreensTest {
     @Test @Config(qualifiers="w1024dp-h768dp-land") fun tabletDiscover() = checkDiscover("tablet")
     @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvDiscover() = checkDiscover("tv")
 
+    @Test @Config(qualifiers="w375dp-h780dp-port") fun phoneProfiles() = checkProfiles("phone")
+    @Test @Config(qualifiers="w320dp-h640dp-port") fun largeTextProfiles() = checkProfiles("large")
+    @Test @Config(qualifiers="w1024dp-h768dp-land") fun tabletProfiles() = checkProfiles("tablet")
+    @Test @Config(qualifiers="w960dp-h540dp-land-television") fun tvProfiles() = checkProfiles("tv")
+    @Test @Config(qualifiers="w640dp-h320dp-land") fun compactProfiles() = checkProfiles("compact")
+
+    private fun checkProfiles(device:String) {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val design = Design(activity,options=org.json.JSONObject().put("motion",0)
+                .put("fontScale",if (device=="large")125 else 100))
+            val viewers = listOf("violet","mint","amber","rose","sky","blue").mapIndexed { i, avatar ->
+                Viewer(i.toString(), listOf("Alex","Morgan","Jamie","Riley","Sky","A long name for a family profile")[i], avatar, i==0)
+            }
+            var chosen:Viewer?=null
+            var action=""
+            fun render(list:List<Viewer>, offline:Boolean=false):ViewGroup {
+                val tree=profileChooser(design,Screen.Profiles(list,offline),{action="refresh"},
+                    {action="leave"},{action="add"}) { chosen=it } as ViewGroup
+                activity.setContentView(tree)
+                shadowOf(Looper.getMainLooper()).idle()
+                for (portrait in tree.descendants.filterIsInstance<ProfileArtwork>()) {
+                    val bounds=android.graphics.Rect()
+                    portrait.getDrawingRect(bounds)
+                    tree.offsetDescendantRectToMyCoords(portrait,bounds)
+                    assertTrue(bounds.left>=0 && bounds.right<=tree.width)
+                    assertEquals(portrait.width,portrait.height)
+                }
+                return tree
+            }
+            val single=render(viewers.take(1))
+            val locked=single.descendants.single { it.contentDescription=="Alex, PIN required" }
+            if(design.tv)assertTrue(locked.hasFocus())
+            capture(single,"profiles-single-$device")
+            val family=render(viewers.take(4))
+            capture(family,"profiles-$device")
+            val second=family.descendants.single { it.contentDescription=="Morgan" }
+            if(design.tv) {
+                val start=family.findFocus()
+                assertSame(second,start.focusSearch(android.view.View.FOCUS_RIGHT))
+                second.requestFocus()
+                val refresh=family.descendants.single { it.contentDescription=="Refresh profiles" }
+                assertSame(refresh,second.focusSearch(android.view.View.FOCUS_UP))
+                assertEquals(second.id,refresh.nextFocusDownId)
+                assertFalse((start as ViewGroup).getChildAt(0).isSelected)
+            }
+            second.performClick()
+            assertEquals(viewers[1],chosen)
+            val offline=render(viewers,true)
+            capture(offline,"profiles-offline-$device")
+            if (design.tv) {
+                val last=offline.descendants.single { it.contentDescription=="Add profile" }
+                val bounds=android.graphics.Rect()
+                last.getDrawingRect(bounds)
+                offline.offsetDescendantRectToMyCoords(last,bounds)
+                assertTrue("Add profile must be visible",bounds.bottom<=offline.height)
+            }
+            assertFalse(offline.descendants.any { it.contentDescription=="Refresh profiles" })
+            offline.descendants.first { it.contentDescription=="Add profile" }.performClick()
+            assertEquals("add",action)
+            offline.descendants.first { it.contentDescription=="Exit Offline mode" }.performClick()
+            assertEquals("leave",action)
+            val empty=render(emptyList())
+            empty.descendants.first { it.contentDescription=="Refresh profiles" }.performClick()
+            assertEquals("refresh",action)
+            assertTrue(empty.descendants.filterIsInstance<TextView>().any { it.text.contains("administrator") })
+        }
+    }
+
     private fun checkDiscover(name: String) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

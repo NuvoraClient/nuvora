@@ -26,4 +26,12 @@
     <color name="caption_white">#FFFFFF</color>
     <color name="caption_black">#000000</color>
     <color name="caption_yellow">#FFEB54</color>
+    <color name="orbit_violet">#8964FF</color>
+    <color name="orbit_rose">#EF5479</color>
+    <color name="orbit_amber">#FF9838</color>
+    <color name="orbit_sky">#41B9F6</color>
+    <color name="orbit_blue">#4B76FC</color>
+    <color name="orbit_mint">#25CDAC</color>
+    <color name="orbit_ink">#13112B</color>
+    <color name="orbit_ice">#ABF6FF</color>
 </resources>

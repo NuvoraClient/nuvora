@@ -517,7 +517,7 @@ The alert shows the scheduled time. Opening it checks the current guide before s
 
 ### Connected Android
 
-After sign-in, choose a profile if prompted. Home shows Continue watching above the catalog when a movie or episode has saved progress. Open a title to see details and check sources. For a profile with Manage sources access, open **Settings → Sources → Server connections** to add providers. Use **Settings → Profiles** to switch profiles and **Settings → System** to sign out.
+After sign-in, choose a profile if prompted. A lock on the avatar means a PIN is required. On TV, press Up from the first row for Refresh profiles or Sign out. Press Down to return to the profile you left. Home shows Continue watching above the catalog when a movie or episode has saved progress. Open a title to see details and check sources. For a profile with Manage sources access, open **Settings → Sources → Server connections** to add providers. Use **Settings → Profiles** to switch profiles and **Settings → System** to sign out.
 
 ## Standalone desktop
 

@@ -1207,3 +1207,11 @@ All 84 portable settings are available in profile policy and reusable templates.
 Repository checks passed with 122 tests and one optional SMB skip. The browser suite exercised template edits, inheritance, provider ranking, subtitle-only filtering and profile policy using synthetic data. Android debug assembly and lint passed with eight warnings. Android ran 384 tests with 17 conditional skips. All seven HTTPS contracts passed, including source preferences and skip mode exchange between two installations.
 
 Rebuilt the local Compose server and verified health, the unchanged database container, the version 3 build and anonymous access rejection. Updated the SHIELD debug APK in place, verified the installed checksum and reached the protected profile chooser. The viewer’s PIN-protected profile and physical phones and tablets remain unverified. Next check the synced settings on an unlocked profile, including a lock and release across two devices.
+
+## 2026-12-24 · Android profile chooser
+
+The new Who’s watching screen gives each of the six profile colors an original portrait, drawn locally before a library is opened. A badge and accessibility label mark protected profiles. The header offers refresh and sign-out actions with focus hints. Offline mode retains its own Add profile and exit actions. The grid balances rows, scrolls for large families and respects motion preferences. The [TV preview](docs/images/android-tv-profiles.png) uses synthetic profiles.
+
+Debug assembly and lint passed with eight warnings. Android tests passed with 389 executed and 17 conditional skips. Render checks covered TV, tablet, portrait and landscape phones, increased text size, long names, the empty state, offline controls and PIN correction. Repository checks passed with 122 tests and one optional SMB skip.
+
+Installed the signed debug APK on the SHIELD in place and verified the checksum. On the protected chooser, focus started on the profile. D-pad Up reached Refresh profiles and Down returned to the same profile. No personal PIN was entered. Physical phone and tablet checks remain open.

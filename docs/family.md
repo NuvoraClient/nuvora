@@ -36,6 +36,14 @@ Use **Users** for sign-ins, devices and password resets. Use **Profiles** for sh
 
 The administrator gets the same grant checks when watching. Support includes settings, connection tests, grants, device limits and stopping sessions. The Dashboard omits titles and watch history. People sharing a profile can see each other's progress. The server operator controls the underlying database and backup keys. PINs control normal entry and do not encrypt the viewing database.
 
+### Choose a profile on Android
+
+The **Who’s watching?** screen uses the color saved for each profile. Select a portrait to continue. A lock badge means the profile requires a PIN. On TV, press Up from the first row to refresh the list or sign out. Pause on an icon to read its label. Press Down to return to your profile.
+
+Offline mode includes an **Add profile** tile and a separate exit action. The portraits and background are drawn on the device before any library is opened.
+
+![TV profile chooser with sample profiles and a lock on the focused avatar](images/android-tv-profiles.png)
+
 ## Settings
 
 Open **Dashboard → Profiles**, choose a profile and open **Settings**. Choose a setting and inspect its saved value, inherited default and lock. Set a profile preference or choose **All profiles** for server defaults. Enforce a value at either scope. A server lock has the highest priority. Legacy group data and template records remain on the server for compatibility. Clearing a lock restores the underlying choice. Use the preview to check Home rows, navigation, remote controls and channel settings. Reset an override to inherit the default. Use **Settings templates** for bulk changes.

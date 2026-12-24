@@ -1010,53 +1010,31 @@ internal class Screens(
         }
     }
 
-    fun profiles(state:Screen.Profiles,design:Design):View=with(design) {
-        val body=column().apply {
-            gravity=Gravity.CENTER
-            setPadding(dp(20),dp(26),dp(20),dp(26))
-            addView(brand())
-            addView(text("Who’s watching?",28,true))
-            state.error?.let { addView(text(it)) }
-            if(state.viewers.isEmpty())addView(text(if(state.offline)"Add a profile to use Offline mode." else "Ask your administrator to assign a profile."))
-        }
-        for(group in state.viewers.chunked(if(wide)5 else 2))body.stack(row().apply {
-            gravity=Gravity.CENTER
-            for(viewer in group) {
-                val tile=column().apply {
-                    isFocusable=true
-                    gravity=Gravity.CENTER
-                    background=control(Color.TRANSPARENT)
-                    setPadding(dp(6),dp(10),dp(6),dp(10))
-                    val shade=when(viewer.avatar){
-                        "mint"->0xff157668; "rose"->0xffb33e67; "amber"->0xffa35723; "sky"->0xff177592; "blue"->0xff3559aa;else->0xff6844b5
-                    }.toInt()
-                    addView(text(viewer.name.take(1).uppercase(),32,true).apply {
-                        background=android.graphics.drawable.GradientDrawable().apply { cornerRadius=dp(21).toFloat();setColor(shade) }
-                        setTextColor(Color.WHITE);gravity=Gravity.CENTER
-                    },dp(86),dp(86))
-                    addView(text(viewer.name,15,true).apply{maxLines=2;gravity=Gravity.CENTER})
-                    addView(text(if(viewer.protected)"PIN required" else " ",12))
-                    setOnClickListener {
-                        if(!viewer.protected)model.selectViewer(state,viewer,"")
-                        else {
-                            val pin=input(R.string.password,InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,6).apply { hint="PIN" }
-                            val prompt = AlertDialog.Builder(context).setTitle(viewer.name).setView(pin)
-                                .setPositiveButton("Unlock", null).setNegativeButton("Cancel", null).present()
-                            prompt.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-                            prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                                pin.submitForm(model, prompt) { model.selectViewer(state,viewer,pin.text.toString()) }
-                            }
-                        }
-                    }
+    fun profiles(state: Screen.Profiles, design: Design): View =
+        profileChooser(design, state, model::switchProfiles, model::leaveProfiles, { profileForm(design) }) { viewer ->
+            if (!viewer.protected) model.selectViewer(state, viewer, "")
+            else with(design) {
+                val pin = input(R.string.password, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD, 6).apply {
+                    hint = "PIN"
+                    imeOptions = EditorInfo.IME_ACTION_DONE
                 }
-                addView(tile,dp(if(wide)144 else 126),WRAP)
+                val form = column().apply {
+                    setPadding(dp(20),dp(10),dp(20),dp(6))
+                    addView(pin, MATCH, WRAP)
+                }
+                val prompt = AlertDialog.Builder(context).setTitle(viewer.name).setView(form)
+                    .setPositiveButton("Unlock", null).setNegativeButton("Cancel", null).present()
+                prompt.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                val unlock = prompt.getButton(AlertDialog.BUTTON_POSITIVE)
+                unlock.setOnClickListener {
+                    pin.submitForm(model, prompt) { model.selectViewer(state, viewer, pin.text.toString()) }
+                }
+                pin.setOnEditorActionListener { _, action, _ ->
+                    action == EditorInfo.IME_ACTION_DONE && unlock.performClick()
+                }
+                pin.requestFocus()
             }
-        })
-        if(!state.offline)body.addView(button("Retry"){model.switchProfiles()})
-        if(state.offline)body.addView(button("Add profile"){profileForm(design)})
-        body.addView(button(if(state.offline)"Exit Offline mode" else "Sign out"){model.leaveProfiles()})
-        scroll(body)
-    }
+        }
 
     private fun confirmClearHistory() {
         AlertDialog.Builder(context).setMessage(R.string.clear_history_prompt)
