@@ -149,3 +149,21 @@ On Linux x86_64 with Node 24.22.1, the 2.6-million-entry parser fixture took 5.3
 Run `node tests/guide-benchmark.ts` with `NUVORA_TEST_DATABASE_URL` pointing **only to an empty disposable database**. On PostgreSQL 18.7 with 4,000 channels and 2,016,000 programmes, guide paging measured 9.18 ms p95. Ten specific searches measured 23.87 ms median and 31.20 ms maximum. One broad prefix measured 78.87 ms for the first page and 3.46 ms for the second. Before the cursor optimization the latter took 895 ms. The quick path requires a full page plus one extra match at the same corrected start time. Other distributions use the general query and can take longer. These times exclude device rendering and network latency.
 
 On Android, Low memory, Balanced and High performance request 8, 16 and 32 MiB of decoded catalog art respectively. Automatic starts at 16 MiB. Low-RAM devices cap the request at 8 MiB. A further cap uses one eighth of the Android memory class. Effective budgets select two to four workers. Memory pressure releases cached artwork and metadata. This does not resize Media3 playback buffers.
+
+## 2026-12-25 memory review
+
+The Android regression in `CinemaTest` opened and dismissed the episode picker ten times on one player anchor. The original implementation left ten listeners holding dialogs until the anchor detached. Each dismissal now restores the baseline count. With 500 synthetic cards, an 800-pixel viewport and a saved position of 250, the Home row test checks forward focus movement, both ends of the list and fewer than 30 card allocations. The adapter still retains loaded item metadata. Robolectric cannot establish physical TV frame rates or peak device memory.
+
+The following host checks compared the code at `3d7ea75` with the revised implementation on Node.js 24.22.1. Memory figures are peak process RSS, including the test fixture.
+
+| Synthetic workload | Before | After |
+| --- | ---: | ---: |
+| 100,000 activity rows, 49 MiB encoded | 334 MiB | 123 MiB |
+| 300,000 activity rows, over the 128 MiB encoded limit | 817 MiB | 133 MiB |
+| 100,000 portal channels converted to library entries | 524 ms, 378 MiB | 186 ms, 160 MiB |
+| Select the first portal channel | 92 ms, 208 MiB | 63 ms, 152 MiB |
+| Notification after a sync push with 100 matching sockets | 101 queries | 2 queries |
+
+The backup probe supplied synthetic media rows to the collector and counted encoded output without writing it to disk. The revised writer stopped after 259,712 rows in the oversized run. The totals depend on field sizes. The portal measurements are medians of three fresh processes with a 10,066,688-byte response delivered in 64 KiB chunks. They include validation and conversion, exclude database ingestion and network latency, and check channel names, groups and references. Channel selection still reads the full response. The notification check counted calls through the response hook with simulated sockets. A separate local WebSocket test exercises session expiry against an embedded database.
+
+Run `npm run check` for the server regressions. From `apps/android`, run `./gradlew :app:testDebugUnitTest --tests '*CinemaTest' --tests '*LocalLibraryTest'` for the Android checks. Repeat long horizontal scrolling and picker dismissal under a device heap profiler before drawing conclusions about low-memory TVs.

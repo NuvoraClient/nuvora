@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Android releases dismissed pickers and superseded Direct catalog connections sooner. Home reuses poster cards as you scroll and fetches watchlist details in small parallel groups.
+- Nuvora Server streams encrypted backup exports and Stalker channel imports. Connected devices share a single session check per sync notification. Restoring a profile clears its obsolete sync receipts.
+
 ## [0.2.0-beta.2](docs/beta.md)
 
 ### Playback and progress

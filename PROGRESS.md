@@ -1281,3 +1281,11 @@ The build temporarily packages the checksum-pinned SQLite 3.55 maintenance snaps
 The native AMD64 image and a cross-built AArch64 package inventory with the server payload passed the same Grype High threshold. Syft reported `sqlite-libs` version `3.55.1_pre20261224-r0` on both. Only the Medium ada-libs match remained. No scan exclusions were added. QEMU ran the AArch64 Node/SQLite check. Native ARM64 server execution and the hosted scans remain pending.
 
 AMD64 passed disposable PostgreSQL 18 startup, proxy playback, revocation, restart, backup and restore, including an upgrade and rollback rehearsal with a local beta 1 image. Node 24 repository checks passed 123 tests with one optional SMB skip. The beta 2 tag was still absent. A fresh Release run is required on the verified replacement commit.
+
+## 2026-12-25 · Memory and performance review
+
+Fixed retention of dismissed Android dialogs, recycled Home poster rows, removed a duplicate artwork buffer and bounded parallel watchlist lookups. Opening a new Direct catalog revision closes the superseded profile-specific SQLite helper. Android debug assembly and the full host suite passed with 411 tests and 17 conditional skips. The local HTTPS contract run then passed all seven server contract tests. A focused follow-up checked directional focus across recycled cards.
+
+Nuvora Server streams encrypted exports into a private temporary file, validates sync sessions in one batch and discards obsolete receipts on profile restore. Active-epoch receipts remain necessary for duplicate detection. Managed Stalker reads the full current channel response incrementally and passes library entries directly to staging. Late errors or count mismatches still block publication and playback. Node 24 repository checks passed 128 tests with one optional SMB fixture skipped. See [measurements and limitations](docs/performance.md#2026-12-25-memory-review).
+
+Next, profile sustained Home browsing on physical Android TV and Fire TV devices. Check backup export and restore memory on a NAS with external PostgreSQL. Restores still buffer the archive. Keep the pending release checks from the preceding entry.

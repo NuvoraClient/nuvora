@@ -2,6 +2,10 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
+## Memory and performance verification
+
+Host tests cover picker dismissal, Home card recycling, Direct database replacement, portal streaming, backup pagination and batched session checks. Profile extended browsing and focus restoration on low-memory Android TV and Fire TV hardware. Measure backup export and restore separately on a NAS with external PostgreSQL. Track receipt growth for profiles that have never reset their sync epoch.
+
 ## Android keyboard behavior
 
 Check dedicated search, PIN prompts and form entry with a TV remote, touch and a hardware keyboard. Verify Next, Done, Back and validation recovery. Keep the editor and cursor stable as results arrive. Confirm optional filters stay closed during navigation.
