@@ -142,6 +142,10 @@ The video selector reorders the platform’s secure and tunneling candidates wit
 
 Android is the first connected playback client. The web build serves the Dashboard and profile tools. Browser video and HLS checks run in an isolated test page outside the shipped build. Choose mpv for desktop direct play and evaluate packaging and licenses before distribution. Target SwiftUI with [AVPlayer](https://developer.apple.com/documentation/avfoundation/avplayer) on Apple devices and Kotlin with [Media3](https://developer.android.com/media/media3/exoplayer/supported-formats) on Android and Fire TV. Native clients consume the HTTP contract. Share test vectors for offline implementations. Native focus, remote input and device decoding need hardware checks. Browser success cannot certify TV playback.
 
+## Android Home catalog rows
+
+Built-in and custom paginated poster rows use horizontal RecyclerView adapters. Each adapter retains loaded items and their page offsets for reverse navigation. Detaching a tile cancels its artwork request and drops its drawable. A shared semaphore permits up to three concurrent saved-title lookups across rows. The order follows the original list.
+
 ## Connected Home
 
 Migration 11 records the time of each accepted progress write. A partial index covers movies and episodes with positive progress. Existing resume points sort after timestamped entries, with descending ID breaking ties. A reset to zero removes the title from Continue watching. Reimport keeps the original ID and progress.

@@ -1,6 +1,8 @@
 package dev.nuvora.player
 
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONObject
 
 internal val shelfSources=homeRows+linkedMapOf(
@@ -75,6 +77,12 @@ internal data class ShelfTile(val id:String,val title:String,val film:Film?=null
 internal data class ShelfBatch(val tiles:List<ShelfTile>,val more:Boolean=false)
 private val feedWorkers=Dispatchers.IO.limitedParallelism(3)
 
+// Limit in-flight title lookups across rows even while network calls suspend.
+private val shelfRequests = Semaphore(3)
+internal suspend fun <T,R> List<T>.mapShelf(read: suspend (T) -> R): List<R> = coroutineScope {
+    map { item -> async(feedWorkers) { shelfRequests.withPermit { read(item) } } }.awaitAll()
+}
+
 internal suspend fun Cinema.nextUp(): List<CatalogPlay> = withContext(feedWorkers) {
     val today=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date())
     index.completedSeries().map { point ->
@@ -140,14 +148,14 @@ internal class ShelfFeed(private val definition:JSONObject,private val cinema:Ci
                 val cards=if(type=="recommended")index.browse(Criteria(),offset,recommend=true)
                     else index.discover.picks(source.collection ?: WATCHLIST,offset)
                 advance((offset+UNIFIED_PAGE).takeIf { cards.size>UNIFIED_PAGE })
-                cards.take(UNIFIED_PAGE).map { saved(it) }
+                cards.take(UNIFIED_PAGE).mapShelf { saved(it) }
             }
             "trendingMovies","trendingSeries" -> {
                 val chart=if(type=="trendingMovies")Chart.TRENDING_MOVIES else Chart.TRENDING_SHOWS
                 val request=DiscoveryPage(Section.CHART,chart=chart)
                 val page=index.discover(UnifiedBrowser(home.member,index.scope),request)
                 advance(null)
-                page.discovery?.items.orEmpty().map { saved(it) }
+                page.discovery?.items.orEmpty().mapShelf { saved(it) }
             }
             "next" -> {
                 advance(null)
@@ -158,7 +166,7 @@ internal class ShelfFeed(private val definition:JSONObject,private val cinema:Ci
                     }
                 }
                 episodes+home.shelves.history.filter { it.kind=="episode" && it.watched && index.linked(it.id)==null }
-                    .mapNotNull { index.nextEpisode(it.id) }.map { saved(it) }
+                    .mapNotNull { index.nextEpisode(it.id) }.mapShelf { saved(it) }
             }
             "addon" -> {
                 val view=requireNotNull(source.addon)

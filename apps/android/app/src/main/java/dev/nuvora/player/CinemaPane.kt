@@ -368,54 +368,43 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         if(initial.films.isEmpty()) return@with
         val heading=text(title,18,true)
         box.stack(heading,14)
-        val line=row()
         val width=(dp(if(tv) 112 else if(wide) 123 else 106)*options.factor("posterSize")).toInt()
         val seen=mutableSetOf<String>()
-        val viewport=carousel(heading).apply {
-            isHorizontalScrollBarEnabled=false
-            addView(line,WRAP,WRAP)
-        }
-        box.stack(viewport,0)
-        fun append(items:List<Film>,offset:Int) {
-            for(film in items) {
-                if(!seen.add(film.id)) continue
-                val tile=card(width).apply {
-                    isFocusable=true
-                    setOnClickListener {
-                        if(open!=null)open(film) else show(route.copy(film=film,focus=film.id,offset=offset,shelf=title))
-                    }
-                    if(open==null && !film.series) setOnLongClickListener { movieMenu(it,film) { show(route) } }
-                    setOnFocusChangeListener { _,focused ->
-                        if(focused) {
-                            model.cinemaRoute=route.copy(focus=film.id,offset=offset,shelf=title)
-                            select?.invoke(film)
-                        }
-                    }
-                }
-                line.addView(tile,LinearLayout.LayoutParams(width+dp(18),WRAP).apply { marginEnd=dp(12) })
-                if(!keepRail && tv && route.shelf==title && film.id==route.focus) tile.post { tile.requestFocus() }
-                tile.bindProgress(film.title,movieFraction(film))
-                (tile.getChildAt(2) as TextView).text=film.title
-                tile.whenVisible { poster(tile,film) }
+        val rail=ShelfRail<Film>(heading,width+dp(18),dp(12),{ card(width) },{ tile,film,offset ->
+            tile.tag=null
+            tile.setOnClickListener {
+                if(open!=null)open(film) else show(route.copy(film=film,focus=film.id,offset=offset,shelf=title))
             }
+            if(open==null && !film.series) tile.setOnLongClickListener { movieMenu(it,film) { show(route) } }
+            tile.setOnFocusChangeListener { _,focused ->
+                if(focused) {
+                    model.cinemaRoute=route.copy(focus=film.id,offset=offset,shelf=title)
+                    select?.invoke(film)
+                }
+            }
+            tile.bindProgress(film.title,movieFraction(film))
+            (tile.getChildAt(2) as TextView).text=film.title
+        }) { tile,film ->
+            tile.tag=null
+            poster(tile,film)
         }
-        fun batch(items:List<Film>,offset:Int,hasMore:Boolean) {
-            val first=items.take(12)
-            val count=seen.size
-            append(first,offset)
-            if(count==seen.size && items.size<=12) return
+        box.stack(rail,0)
+        fun append(page:CinemaNetwork.CatalogPage,offset:Int) {
+            val films=page.films.filter { seen.add(it.id) }
+            if(films.isEmpty())return
+            val focus=if(!keepRail && tv && route.shelf==title)films.indexOfFirst { it.id==route.focus } else -1
             fun advance() {
-                if(items.size>12) batch(items.drop(12),offset,hasMore)
-                else if(hasMore) load(box) {
-                    val page=more(offset+step)
-                    loadMovieBars(page.films)
-                    batch(page.films,offset+step,page.more)
+                load(box) {
+                    val next=more(offset+step)
+                    loadMovieBars(next.films)
+                    append(next,offset+step)
                 }
             }
-            if(route.shelf==title && route.focus !in seen && (offset<route.offset || items.any { it.id==route.focus })) advance()
-            else line.getChildAt((line.childCount-3).coerceAtLeast(0)).whenVisible { advance() }
+            val restoring=route.shelf==title && route.focus !in seen && offset<route.offset
+            rail.append(films,offset,focus,if(page.more && !restoring)::advance else null)
+            if(page.more && restoring)advance()
         }
-        batch(initial.films,0,initial.more)
+        append(initial,0)
     }
 
     private fun nextShelf(box:LinearLayout, select:(Film)->Unit)=with(d) {
@@ -582,15 +571,59 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 running?.cancel()
                 slot.removeAllViews()
                 val feed=ShelfFeed(row,cinema,model,home)
-                val rail=d.row()
                 val heading=text(title,18,true)
-                val viewport=carousel(heading).apply {
-                    isHorizontalScrollBarEnabled=false
-                    addView(rail,WRAP,WRAP)
-                }
                 val shape=row.optString("style","Auto").takeUnless { it=="Auto" } ?: options.optString("aspect","Poster")
                 val width=if(row.has("count")) ((box.width.takeIf { it>0 } ?: context.resources.displayMetrics.widthPixels)/row.optInt("count",5).coerceIn(1,12)-dp(30)).coerceAtLeast(dp(76))
                     else (dp(if(shape=="Landscape" || shape=="Compact")195 else 112)*row.factor("size")*options.factor("posterSize")).toInt()
+                val viewport=ShelfRail<ShelfTile>(heading,width+dp(18),dp(12),{ card(width,true,shape) },{ tile,item,page ->
+                    val film=item.film
+                    val station=item.station
+                    val art=tile.getChildAt(0) as ImageView
+                    if(shape=="Compact")art.visibility=View.GONE
+                    (tile.getChildAt(2) as TextView).text=item.title
+                    val badge=if(options.optBoolean("quality",true))Regex("(?i)\\b(4K|2160p|1080p|720p|UHD)\\b").find(item.title)?.value else null
+                    (tile.getChildAt(3) as TextView).text=listOfNotNull(
+                        "✓".takeIf { station?.watched==true && options.optBoolean("watched",true) },
+                        badge,film?.rating?.takeIf { it.isNotBlank() && options.optBoolean("ratings",true) }?.let { "★ $it" },
+                        film?.year?.toString(),item.detail.takeIf(String::isNotBlank)).joinToString(" · ")
+                    tile.bindProgress(item.title,film?.let(::movieFraction) ?: station?.movieFraction)
+                    val target=route.copy(focus=item.id,shelf=id,offset=page)
+                    if(film!=null && !film.series) tile.setOnLongClickListener { movieMenu(it,film) { show(route) } }
+                    tile.setOnClickListener {
+                        when {
+                            item.choices.isNotEmpty() -> AlertDialog.Builder(context).setTitle(item.title)
+                                .setItems(item.choices.map { it.detail }.toTypedArray()) { _,i ->
+                                    if(model.screen.value===home)item.choices[i].click?.invoke()
+                                }.setNegativeButton("Cancel",null).show()
+                            item.click!=null -> item.click.invoke()
+                            film!=null -> show(target.copy(film=film))
+                        }
+                    }
+                    tile.setOnFocusChangeListener { _,yes ->
+                        if(yes) {
+                            model.cinemaRoute=target
+                            if(film!=null)feature(film)
+                        }
+                    }
+                }) { tile,item ->
+                    if(shape!="Compact") {
+                        val art=tile.getChildAt(0) as ImageView
+                        val film=item.film
+                        val station=item.station
+                        art.setImageDrawable(icon(if(station?.kind=="live") R.drawable.ic_live else R.drawable.ic_movie,secondary,28))
+                        val link=item.art?.takeIf(String::isNotBlank) ?: film?.let {
+                            (if(shape=="Landscape")it.background else "").ifBlank { it.poster }.ifBlank { "https://images.metahub.space/poster/small/${it.id}/img" }
+                        }
+                        if(link!=null && Cinemeta.art(link).isNotBlank())image(art,link,480)
+                        else if(station!=null && station.id>0) art.tag=jobs.launch {
+                            val bitmap=runCatching {
+                                station.logo ?: model.artwork(home,listOf(station),null)[station.id]?.let { downloadArtwork(it,320) }
+                            }.getOrNull()
+                            ensureActive()
+                            if(bitmap!=null)art.setImageBitmap(bitmap)
+                        }
+                    }
+                }
                 val waiting=skeleton()
                 slot.stack(waiting)
                 fun loadPage(page:Int) {
@@ -618,65 +651,11 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                             return@launch
                         }
                         if(update==null && (featured==null || id==featured))batch.tiles.firstNotNullOfOrNull { it.film }?.let(::feature)
-                        fun add(from:Int) {
-                            for(item in batch.tiles.drop(from).take(12)) {
-                                val film=item.film
-                                val station=item.station
-                                val tile=card(width,true,shape)
-                                val art=tile.getChildAt(0) as ImageView
-                                if(shape=="Compact")art.visibility=View.GONE
-                                (tile.getChildAt(2) as TextView).text=item.title
-                                val badge=if(options.optBoolean("quality",true))Regex("(?i)\\b(4K|2160p|1080p|720p|UHD)\\b").find(item.title)?.value else null
-                                (tile.getChildAt(3) as TextView).text=listOfNotNull(
-                                    "✓".takeIf { station?.watched==true && options.optBoolean("watched",true) },
-                                    badge,film?.rating?.takeIf { it.isNotBlank() && options.optBoolean("ratings",true) }?.let { "★ $it" },
-                                    film?.year?.toString(),item.detail.takeIf(String::isNotBlank)).joinToString(" · ")
-                                tile.bindProgress(item.title,film?.let(::movieFraction) ?: station?.movieFraction)
-                                tile.isFocusable=true
-                                val target=route.copy(focus=item.id,shelf=id,offset=page)
-                                if(film!=null && !film.series) tile.setOnLongClickListener { movieMenu(it,film) { show(route) } }
-                                tile.setOnClickListener {
-                                    when {
-                                        item.choices.isNotEmpty() -> AlertDialog.Builder(context).setTitle(item.title)
-                                            .setItems(item.choices.map { it.detail }.toTypedArray()) { _,i ->
-                                                if(model.screen.value===home)item.choices[i].click?.invoke()
-                                            }.setNegativeButton("Cancel",null).show()
-                                        item.click!=null -> item.click.invoke()
-                                        film!=null -> show(target.copy(film=film))
-                                    }
-                                }
-                                tile.setOnFocusChangeListener { _,yes ->
-                                    if(yes) {
-                                        model.cinemaRoute=target
-                                        if(film!=null)feature(film)
-                                    }
-                                }
-                                rail.addView(tile,LinearLayout.LayoutParams(width+dp(18),WRAP).apply { marginEnd=dp(12) })
-                                if(!keepRail && tv && route.shelf==id && route.focus==item.id)tile.post { tile.requestFocus() }
-                                if(shape!="Compact")tile.whenVisible {
-                                    art.setImageDrawable(icon(if(station?.kind=="live") R.drawable.ic_live else R.drawable.ic_movie,secondary,28))
-                                    val link=item.art?.takeIf(String::isNotBlank) ?: film?.let {
-                                        (if(shape=="Landscape")it.background else "").ifBlank { it.poster }.ifBlank { "https://images.metahub.space/poster/small/${it.id}/img" }
-                                    }
-                                    if(link!=null && Cinemeta.art(link).isNotBlank())image(art,link,480)
-                                    else if(station!=null && station.id>0) jobs.launch {
-                                        val bitmap=runCatching {
-                                            station.logo ?: model.artwork(home,listOf(station),null)[station.id]?.let { downloadArtwork(it,320) }
-                                        }.getOrNull()
-                                        ensureActive()
-                                        if(bitmap!=null)art.setImageBitmap(bitmap)
-                                    }
-                                }
-                            }
-                            if(rail.isEmpty())return
-                            fun next(){
-                                if(from+12<batch.tiles.size)add(from+12)
-                                else if(batch.more)loadPage(page+1)
-                            }
-                            if(route.shelf==id && (page<route.offset || batch.tiles.drop(from+12).any { it.id==route.focus }))rail.post { next() }
-                            else rail.getChildAt((rail.childCount-3).coerceAtLeast(0)).whenVisible { next() }
-                        }
-                        add(0)
+                        val focus=if(!keepRail && tv && route.shelf==id)batch.tiles.indexOfFirst { it.id==route.focus } else -1
+                        val restoring=route.shelf==id && page<route.offset
+                        val next:(()->Unit)?=if(batch.more && !restoring)({ loadPage(page+1) }) else null
+                        viewport.append(batch.tiles,page,focus,next)
+                        if(batch.more && restoring)loadPage(page+1)
                     }
                 }
                 loadPage(0)
@@ -775,7 +754,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 suspend fun saved(offset:Int):CinemaNetwork.CatalogPage {
                     val cards=withContext(Dispatchers.IO) { cinema.index.discover.picks(WATCHLIST,offset) }
                     val list=cards.take(12).filter { (it.match.imdb || it.match.startsWith("addon:")) &&
-                        it.kind in setOf(VideoKind.MOVIE,VideoKind.SHOW) }.map {
+                        it.kind in setOf(VideoKind.MOVIE,VideoKind.SHOW) }.mapShelf {
                         val seed=Film(it.match,it.title,it.kind==VideoKind.SHOW,it.year)
                         runCatching { cinema.details(seed) }.getOrDefault(seed)
                     }
@@ -793,7 +772,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
 
     private fun choices(title:String,options:List<String>,pick:(String)->Unit) {
         val dialog=AlertDialog.Builder(d.context).setTitle(title).setItems(options.toTypedArray()) { _,i -> pick(options[i]) }.show()
-        pages.doOnDetach { dialog.dismiss() }
+        dialog.dismissOnDetach(pages)
     }
 
     private fun addonFilters(feed:CatalogFeed,done:(Map<String,String>)->Unit) {

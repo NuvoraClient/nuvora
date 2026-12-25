@@ -36,7 +36,11 @@ internal fun readImage(input: InputStream, maxSide: Int, checkActive: () -> Unit
         require(n > 0 && buffer.size() + n <= MAX_BYTES)
         buffer.write(chunk, 0, n)
     }
-    val data = buffer.toByteArray()
+    return readImage(buffer.toByteArray(), maxSide, checkActive)
+}
+
+internal fun readImage(data: ByteArray, maxSide: Int, checkActive: () -> Unit = {}): Bitmap {
+    require(data.size in 1..MAX_BYTES)
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
     require(bounds.outMimeType in setOf("image/png", "image/jpeg", "image/webp"))

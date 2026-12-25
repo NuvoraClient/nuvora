@@ -144,7 +144,7 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val o
         val key=positionDigest(index.scope,address,side.toString())
         return bitmaps.get(key) ?: withContext(workers) {
             lock(key).withLock {
-                bitmaps.get(key) ?: readImage(bytes(address,true,2*1024*1024).inputStream(),side) {
+                bitmaps.get(key) ?: readImage(bytes(address,true,2*1024*1024),side) {
                     ensureActive()
                 }.also { bitmaps.put(key,it) }
             }

@@ -7,7 +7,6 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.Window
-import androidx.core.view.doOnDetach
 import androidx.core.view.doOnLayout
 import kotlinx.coroutines.*
 
@@ -174,7 +173,7 @@ internal fun Design.livePicker(anchor:View,model:LibraryModel,position:GuidePosi
     }
     panel.setContentView(viewport)
     panel.setOnCancelListener { cancelled?.invoke() }
-    panel.setOnDismissListener { scope.cancel() }
+    panel.dismissOnDetach(anchor) { scope.cancel() }
     panel.setOnKeyListener { _,key,event ->
         if (event.action == KeyEvent.ACTION_DOWN) restoring = false
         if(key==KeyEvent.KEYCODE_DPAD_RIGHT && panel.currentFocus !is android.widget.EditText) {
@@ -182,7 +181,6 @@ internal fun Design.livePicker(anchor:View,model:LibraryModel,position:GuidePosi
             true
         } else false
     }
-    anchor.doOnDetach { panel.dismiss() }
     panel.show()
     panel.window?.apply {
         setGravity(Gravity.START)

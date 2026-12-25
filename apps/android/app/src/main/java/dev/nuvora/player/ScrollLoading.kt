@@ -19,7 +19,13 @@ import androidx.core.view.doOnDetach
 @android.annotation.SuppressLint("ViewConstructor")
 internal class ContentScroll(context: Context, duration: Long = 0) : ScrollView(context) {
     private val motion = FocusMotion(duration) { super.scrollTo(0, it) }
-    private fun View.heading() = ancestors.filterIsInstance<Carousel>().firstOrNull()?.heading
+    private fun View.heading() = ancestors.firstNotNullOfOrNull {
+        when (it) {
+            is Carousel -> it.heading
+            is ShelfRail<*> -> it.heading
+            else -> null
+        }
+    }
 
     // ScrollView normally scrolls just enough to expose the focused card,
     // leaving the title above the viewport on the return trip.

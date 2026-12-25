@@ -31,6 +31,7 @@ dependencies {
     implementation("com.hierynomus:smbj:0.15.0")
     implementation("com.squareup.okhttp3:okhttp:5.3.2")
     implementation("com.google.zxing:core:3.5.4")
+    implementation("androidx.recyclerview:recyclerview:1.3.0")
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")

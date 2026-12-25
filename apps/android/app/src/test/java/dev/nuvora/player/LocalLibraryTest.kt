@@ -127,6 +127,21 @@ internal fun legacyPlaylists(db: SQLiteDatabase) {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class LocalLibraryTest {
+    @Test fun directRevisionReleasesOnlyTheReplacedDatabase() {
+        val catalog = DirectCatalog(app, { secret }, DebridTransport())
+        val first = catalog.library("a", 1, "direct-first")
+        val database = first.readableDatabase
+        val other = catalog.library("b", 1, "direct-other").readableDatabase
+        assertSame(first, catalog.library("a", 1, "direct-first"))
+        val next = catalog.library("a", 1, "direct-second").readableDatabase
+        assertFalse(database.isOpen)
+        assertTrue(other.isOpen)
+        assertTrue(next.isOpen)
+        catalog.close()
+        assertFalse(other.isOpen)
+        assertFalse(next.isOpen)
+    }
+
     @Test fun offlineProfilesKeepPinsAndLibrariesSeparateAcrossRestarts() {
         val profiles = LocalProfiles(app)
         profiles.save(null, "Den", "0432")

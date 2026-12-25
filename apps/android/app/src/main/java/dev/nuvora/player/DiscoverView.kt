@@ -13,7 +13,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
-import androidx.core.view.doOnDetach
 
 private fun Context.kindName(kind: VideoKind) = resources.getStringArray(R.array.discover_kinds)[kind.ordinal]
 private fun Context.chartName(chart: Chart) = resources.getStringArray(R.array.discover_charts)[chart.ordinal]
@@ -194,7 +193,7 @@ internal class DiscoverView(private val design: Design, private val body: Linear
                         val dialog = AlertDialog.Builder(context).setMessage(context.getString(R.string.discover_confirm,list.name))
                             .setNegativeButton(android.R.string.cancel,null)
                             .setPositiveButton(R.string.discover_delete) { _,_ -> model.deleteCollection() }.show()
-                        body.doOnDetach { dialog.dismiss() }
+                        dialog.dismissOnDetach(body)
                     })
                 }
             }

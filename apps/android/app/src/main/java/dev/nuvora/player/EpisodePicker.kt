@@ -30,8 +30,7 @@ internal fun Design.episodePicker(anchor: View, state: Screen.Playing, model: Li
         addView(action("Close",R.drawable.ic_close) { dialog.dismiss() })
     }, 0)
     panel.stack(content, 2)
-    dialog.setOnDismissListener { scope.cancel() }
-    anchor.doOnDetach { dialog.dismiss() }
+    dialog.dismissOnDetach(anchor) { scope.cancel() }
     dialog.show()
     dialog.window?.apply {
         setGravity(Gravity.BOTTOM)

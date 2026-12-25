@@ -293,6 +293,64 @@ class CinemaTest {
         }
     }
 
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun homeRailReusesTilesRestoresFocusAndLoadsOnceAtTheEdge() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val design = Design(activity)
+            var loads = 0
+            var created = 0
+            val rail = ShelfRail<Int>(design.text("Films"), 180, 8, {
+                created++
+                design.column().apply { addView(android.widget.ImageView(activity), 180, 100) }
+            }, { tile, item, _ -> tile.tag = item }) { tile, _ ->
+                (tile.getChildAt(0) as android.widget.ImageView).setImageResource(R.drawable.ic_movie)
+            }
+            val body = design.column()
+            body.addView(rail, 800, 120)
+            activity.setContentView(body)
+            rail.append((0..499).toList(), 0, 250) { loads++ }
+            waitFor { rail.findFocus()?.tag == 250 }
+            assertEquals(0, loads)
+            val first = rail.findFocus() as ViewGroup
+            val image = first.getChildAt(0) as android.widget.ImageView
+            waitFor { image.drawable != null }
+            for (position in 251..259) {
+                val next = requireNotNull(rail.findFocus().focusSearch(View.FOCUS_RIGHT))
+                assertTrue(next.requestFocus(View.FOCUS_RIGHT))
+                shadowOf(Looper.getMainLooper()).idleFor(400, java.util.concurrent.TimeUnit.MILLISECONDS)
+                assertEquals(position, rail.findFocus()?.tag)
+            }
+            rail.clearFocus()
+            rail.scrollToPosition(499)
+            waitFor { loads == 1 }
+            if (!first.isAttachedToWindow) assertNull(image.drawable)
+            rail.scrollToPosition(0)
+            waitFor { rail.findViewHolderForAdapterPosition(0) != null }
+            rail.clearFocus()
+            rail.scrollToPosition(499)
+            waitFor { rail.findViewHolderForAdapterPosition(499) != null }
+            assertEquals(1, loads)
+            assertTrue("Created $created cards", created < 30)
+            activity.setContentView(View(activity))
+            assertFalse(image.isAttachedToWindow)
+        }
+    }
+
+    @Test fun shelfMetadataIsBoundedAndRetainsProviderOrder() = runBlocking {
+        val active = java.util.concurrent.atomic.AtomicInteger()
+        val peak = java.util.concurrent.atomic.AtomicInteger()
+        val items = (0..11).toList()
+        val results = items.mapShelf { value ->
+            peak.accumulateAndGet(active.incrementAndGet(), ::maxOf)
+            kotlinx.coroutines.delay((12L - value) * 5)
+            active.decrementAndGet()
+            value
+        }
+        assertEquals(3, peak.get())
+        assertEquals(items, results)
+    }
+
     @Test fun codecUsesActiveFormatOnly() {
         assertEquals("HEVC (H.265)",streamCodec("video/hevc","dvhe.05.06"))
         assertNull(streamCodec("video/dolby-vision",null))
@@ -779,6 +837,42 @@ class CinemaTest {
             dialog.dismiss()
         }
         model.exitLocal()
+    }
+
+    @Test fun dismissingEpisodePickerReleasesAnchorBeforePlaybackEnds() {
+        val film = requireNotNull(Cinemeta.parse(JSONObject(series)))
+        val playing = Screen.Playing(Stream("https://example.invalid/test.mp4", Position(0.0, 0)), null)
+            .also { it.catalogPlay = CatalogPlay(film, film.episodes.single()) }
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val callbacks = mutableSetOf<View.OnAttachStateChangeListener>()
+            val anchor = object : View(activity) {
+                override fun addOnAttachStateChangeListener(listener: OnAttachStateChangeListener) {
+                    callbacks.add(listener)
+                    super.addOnAttachStateChangeListener(listener)
+                }
+                override fun removeOnAttachStateChangeListener(listener: OnAttachStateChangeListener) {
+                    callbacks.remove(listener)
+                    super.removeOnAttachStateChangeListener(listener)
+                }
+            }
+            activity.setContentView(anchor)
+            shadowOf(Looper.getMainLooper()).idle()
+            val baseline = callbacks.toSet()
+            repeat(10) {
+                Design(activity).episodePicker(anchor, playing, model, {}) { null }
+                val dialog = ShadowAlertDialog.getLatestAlertDialog()
+                assertTrue(dialog.isShowing)
+                dialog.dismiss()
+                shadowOf(Looper.getMainLooper()).idle()
+                assertEquals(baseline, callbacks)
+            }
+            Design(activity).episodePicker(anchor, playing, model, {}) { null }
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            activity.setContentView(View(activity))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(dialog.isShowing)
+        }
     }
 
     @Test @Config(qualifiers="w375dp-h780dp-port")

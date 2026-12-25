@@ -167,12 +167,29 @@ internal fun directScope(api: Connect, member: Member, request: JSONObject): Str
 }
 
 internal class DirectCatalog(private val context:Context,private val key:()->SecretKey,private val transport:DebridTransport){
-    private val databases=mutableMapOf<String,LocalLibrary>()
-    private val locks=mutableMapOf<Int,Mutex>()
-    @Synchronized private fun lock(id:Int)=locks.getOrPut(id) { Mutex() }
+    private val databases = mutableMapOf<Pair<String, Int>, LocalLibrary>()
+    private val locks = Array(32) { Mutex() }
+    private fun lock(id: Int) = locks[id and 31]
     private val times=context.getSharedPreferences("direct-refresh",0)
-    @Synchronized fun close(){ databases.values.forEach { it.close() }; databases.clear() }
-    @Synchronized private fun library(scope:String)=databases.getOrPut(scope){ LocalLibrary(context,scope,key) }
+    private var closed = false
+
+    @Synchronized fun close() {
+        closed = true
+        databases.values.forEach { it.close() }
+        databases.clear()
+    }
+
+    // One active revision per server, profile and connection. Preserve the old
+    // file for recording references, but release its SQLite connection pool.
+    @Synchronized internal fun library(owner: String, id: Int, scope: String): LocalLibrary {
+        check(!closed)
+        val slot = owner to id
+        val previous = databases[slot]
+        if (previous?.localScope == scope) return previous
+        previous?.close()
+        return LocalLibrary(context, scope, key).also { databases[slot] = it }
+    }
+
     suspend fun open(api:Connect,member:Member,row:JSONObject,force:Boolean=false,show:Film?=null)=lock(row.getInt("id")).withLock {
         val id=row.getInt("id")
         val request=api.directService(id)
@@ -183,7 +200,7 @@ internal class DirectCatalog(private val context:Context,private val key:()->Sec
         val name=row.getString("label")
         val parts=request.getInt("parts")
         val scope=directScope(api,member,request)
-        val db=library(scope)
+        val db=library(libraryScope(api.origin,member),id,scope)
         val url=request.getString("url")
         val xc=if(kind=="xtream")Xtream(url,request.getString("username"),request.getString("password")) else null
         val provider=when(kind){
