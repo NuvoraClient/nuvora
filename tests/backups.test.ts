@@ -241,6 +241,7 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   assert.equal((await api(guest, "me")).groupTheme, "light");
   assert.deepEqual(await db.query("SELECT theme FROM appearance_templates"), [{ theme: "oled" }]);
   assert.notEqual((await api(guest, "sync/snapshot")).epoch, epoch);
+  assert.deepEqual(await db.query("SELECT 1 FROM sync_receipts"), []);
   const [restored] = await db.query<{ handle: string; id: number }>(
     "SELECT handle,id FROM playlists",
   );
@@ -392,4 +393,26 @@ test("encrypted profile transfer to a fresh server requires a new PIN and explic
   await target(login, reveal, { password: newUser.password }, 403);
   assert.deepEqual(await target(owner, reveal, { password: replacement.password }), endpoint);
   assert.equal((await target(owner, "library")).items[0].seconds, 0);
+});
+
+test("activity exports cross cursor boundaries and preserve Unicode without including addresses", async (t) => {
+  const { api, db } = await installation(t);
+  const admin = { username: "Owner", password: token() };
+  await api("", "setup", admin, 201);
+  const owner = await api("", "login", admin);
+  await db.query(`INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,seconds)
+    SELECT p.id,'film-'||n,'private','Café 🎬 '||n,'vod','Movies','',n
+    FROM profiles p CROSS JOIN generate_series(1,257) AS n`);
+  const config = { password: token(), secrets: false, sections: ["activity"] };
+  const { name } = await api(owner, "backups", config);
+  const { file } = await api(owner, "backups/" + name);
+  const archive = await decodeArchive(file, config.password);
+  const media = archive.accounts[0]?.tables.media;
+  assert.ok(media);
+  assert.equal(media.length, 257);
+  assert.equal(new Set(media.map((r) => r.fingerprint)).size, 257);
+  for (const row of media) {
+    assert.equal(row.title, "Café 🎬 " + row.seconds);
+    assert.equal(row.address, null);
+  }
 });

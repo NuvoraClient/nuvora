@@ -82,13 +82,17 @@ export function registerSync(
     ws.close();
   });
   async function signal(owner?: number) {
-    for (const [client, info] of sockets) {
-      if (owner !== undefined && info.owner !== owner) continue;
-      const [valid] = await db.query(
-        "SELECT 1 FROM sessions WHERE digest=$1 AND profile=$2 AND expires>now() AND access_expires>now()",
-        [info.access, info.owner],
-      );
-      if (!valid) client.terminate();
+    const targets = Array.from(sockets).filter(
+      ([, info]) => owner === undefined || info.owner === owner,
+    );
+    if (!targets.length) return;
+    const valid = await db.query<{ digest: string; profile: number }>(
+      "SELECT digest,profile FROM sessions WHERE digest=ANY($1::text[]) AND expires>now() AND access_expires>now()",
+      [Array.from(new Set(targets.map(([, info]) => info.access)))],
+    );
+    const profiles = new Map(valid.map((row) => [row.digest, row.profile]));
+    for (const [client, info] of targets) {
+      if (profiles.get(info.access) !== info.owner) client.terminate();
       else if (client.readyState === 1) client.send("sync");
     }
   }

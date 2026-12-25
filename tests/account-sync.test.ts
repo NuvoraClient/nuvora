@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import test from "node:test";
+import { WebSocket } from "ws";
 import { configurable } from "../core/customization.ts";
 import { portable, validRecord } from "../core/sync.ts";
 import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
-import { token } from "../server/security.ts";
+import { digest, token } from "../server/security.ts";
 
 test("every Android sync preference is offered exactly once in templates", () => {
   assert.deepEqual([...configurable].sort(), Object.keys(portable).sort());
@@ -158,4 +160,62 @@ test("two installations reconcile offline edits, duplicates, locks and deleted r
   await api(a, "sync/push", { epoch: randomUUID(), edits: [original] }, 409);
   await api(a, "sync/devices", undefined, 403);
   await api(a, "sync/changes?after=0&epoch=" + epoch);
+});
+
+test("one session query validates all sync sockets and drops expired clients", {
+  timeout: 15000,
+}, async (t) => {
+  const db = await connect();
+  const app = await createApp(db, { key: token() });
+  t.after(() => app.close());
+  const address = await app.listen({ host: "127.0.0.1", port: 0 });
+  const account = { username: "Owner", password: token() };
+  const login = async (route: string) =>
+    app.inject({
+      method: "POST",
+      url: "/api/" + route,
+      headers: { "x-nuvora": "1" },
+      payload: account,
+    });
+  assert.equal((await login("setup")).statusCode, 201);
+  const clients = [];
+  for (let i = 0; i < 3; i++) {
+    const access = (await login("login")).cookies[0]?.value;
+    assert.ok(access);
+    const cookie = "nuvora=" + access;
+    const socket = new WebSocket(address.replace("http:", "ws:") + "/api/sync/events", {
+      headers: { cookie },
+    });
+    assert.equal(String((await once(socket, "message"))[0]), "sync");
+    clients.push({ socket, cookie, access });
+  }
+  const [first, second, expired] = clients;
+  assert.ok(first && second && expired);
+  await db.query("UPDATE sessions SET access_expires=now() WHERE digest=$1", [
+    digest(expired.access),
+  ]);
+  let checks = 0;
+  const query = db.query;
+  db.query = (sql, args) => {
+    if (sql.includes("digest=ANY")) checks++;
+    return query(sql, args);
+  };
+  const notices = Promise.all([
+    once(first.socket, "message"),
+    once(second.socket, "message"),
+    once(expired.socket, "close"),
+  ]);
+  const headers = { cookie: first.cookie, "x-nuvora": "1" };
+  const { epoch } = (await app.inject({ url: "/api/sync/snapshot", headers })).json();
+  const response = await app.inject({
+    method: "POST",
+    url: "/api/sync/push",
+    headers,
+    payload: { epoch, edits: [{ id: randomUUID(), base: 0, name: "audio", value: "en" }] },
+  });
+  assert.equal(response.statusCode, 200);
+  const [a, b] = await notices;
+  assert.equal(String(a[0]), "sync");
+  assert.equal(String(b[0]), "sync");
+  assert.equal(checks, 1);
 });

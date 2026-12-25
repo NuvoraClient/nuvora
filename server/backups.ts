@@ -8,9 +8,8 @@ import type { Database, Query } from "../packages/database/index.ts";
 import {
   type Archive,
   archiveKey,
-  collect,
   decodeArchive,
-  encodeArchive,
+  encryptedArchive,
   options,
   restore,
   type Selection,
@@ -108,12 +107,19 @@ export function registerBackups(
       secrets: config.secrets,
       username: config.username,
     });
-    const raw = await db.transaction((q) => collect(q, selected, key));
-    const content = encodeArchive(JSON.stringify(raw), material);
-    if (content.length > 128 * 1024 * 1024)
-      throw new Failure(413, "Choose fewer backup sections or one member");
+    if (!folder) throw new Failure(503, "Backup storage is unavailable");
+    await mkdir(folder, { recursive: true, mode: 0o700 });
     const name = kind + "-" + Date.now() + "-" + randomUUID() + ".nuvora";
-    await save(name, content);
+    const temp = path(randomUUID() + ".partial");
+    try {
+      await db.transaction((q) =>
+        writeFile(temp, encryptedArchive(q, selected, key, material), { flag: "wx", mode: 0o600 }),
+      );
+      await rename(temp, path(name));
+    } catch (error) {
+      await unlink(temp).catch(() => {});
+      throw error;
+    }
     await db.query(
       "INSERT INTO audit(actor,action,subject) SELECT $1,'backup_created',id FROM accounts WHERE admin",
       [actor ?? null],

@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, pbkdf2, randomBytes } from "node:crypto";
+import { StringDecoder } from "node:string_decoder";
 import { promisify } from "node:util";
 import { z } from "zod";
 import {
@@ -275,29 +276,98 @@ export async function decodeArchive(encoded: string, password: string) {
     throw new Failure(400, "Check the passphrase, archive version and file integrity");
   }
 }
+// Keep the version 2 envelope byte-compatible with existing clients. The decoder
+// carries incomplete triples across chunks, so only the last chunk has padding.
+export async function* encryptedArchive(
+  q: Query,
+  config: Selection,
+  secret: string,
+  { salt, key }: Key,
+) {
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, nonce);
+  cipher.setAAD(header);
+  const base64 = new StringDecoder("base64");
+  yield base64.write(Buffer.concat([header, salt, nonce]));
+  let bytes = header.length + salt.length + nonce.length + 16;
+  for await (const chunk of archiveChunks(q, config, secret)) {
+    bytes += Buffer.byteLength(chunk);
+    if (bytes > 96 * 1024 * 1024)
+      throw new Failure(413, "Choose fewer backup sections or one member");
+    const text = base64.write(cipher.update(chunk, "utf8"));
+    if (text) yield text;
+  }
+  yield base64.end(Buffer.concat([cipher.final(), cipher.getAuthTag()]));
+}
+
+// For in-memory fixtures. Production exports go directly to the private temporary file.
 export async function collect(q: Query, config: Selection, secret: string): Promise<Archive> {
+  let text = "";
+  for await (const chunk of archiveChunks(q, config, secret)) text += chunk;
+  return JSON.parse(text);
+}
+
+// Consume one cursor at a time inside the caller's transaction. On failure a
+// rollback closes the cursor even if a file write failed during a yield.
+async function* rows<T>(
+  q: Query,
+  sql: string,
+  owner: number,
+  transform: (row: T) => boolean = () => true,
+) {
+  await q("DECLARE backup_rows NO SCROLL CURSOR FOR " + sql, [owner]);
+  yield "[";
+  let comma = "";
+  for (;;) {
+    const batch = await q<T>("FETCH FORWARD 128 FROM backup_rows");
+    const kept = batch.filter(transform);
+    if (kept.length) {
+      yield comma + JSON.stringify(kept).slice(1, -1);
+      comma = ",";
+    }
+    if (batch.length < 128) break;
+  }
+  await q("CLOSE backup_rows");
+  yield "]";
+}
+
+async function* archiveChunks(q: Query, config: Selection, secret: string) {
   const addresses = vault(secret);
-  const accounts = await q<z.infer<typeof account> & { id?: number }>(
+  const accounts = await q<z.infer<typeof account> & { id: number }>(
     `SELECT p.id,p.identity,p.name AS display,p.pin IS NOT NULL AS protected,p.avatar,lower(p.name) AS username,(SELECT name FROM appearance_groups WHERE id=p.appearance_group) AS appearance,p.preferred_theme,p.locked_theme FROM profiles p WHERE ($1::text IS NULL OR lower(p.name)=$1) ORDER BY p.id FOR UPDATE OF p`,
     [config.username ?? null],
   );
   if (!accounts.length) throw new Failure(404, "Profile not found");
-  for (const member of accounts) {
-    const owner = member.id;
-    delete member.id;
+  const result: Omit<Archive, "accounts"> = {
+    ...config,
+    version: 2,
+    kind: "server",
+    created: new Date().toISOString(),
+  };
+  if (config.sections.includes("settings") && !config.username) {
+    result.enforced = (
+      await q<{ enforced: Archive["enforced"] }>("SELECT enforced FROM server_settings")
+    )[0]?.enforced;
+    result.preferences = (
+      await q<{ preferences: Archive["preferences"] }>("SELECT preferences FROM server_settings")
+    )[0]?.preferences;
+    result.settingsTemplates = await q("SELECT name,settings FROM settings_templates ORDER BY id");
+    result.groups = await q(
+      "SELECT name,theme,preferences,enforced FROM appearance_groups ORDER BY id",
+    );
+    result.templates = await q("SELECT name,mode,theme FROM appearance_templates ORDER BY id");
+    result.defaultTheme = (
+      await q<{ default_theme: Archive["defaultTheme"] }>(
+        "SELECT default_theme FROM server_settings",
+      )
+    )[0]?.default_theme;
+  }
+  yield JSON.stringify(result).slice(0, -1);
+  let separator = ',"accounts":[';
+  for (const { id: owner, ...member } of accounts) {
     if (config.sections.includes("settings"))
       member.grants = await q(
         `SELECT a.username AS login,x.settings,x.sources FROM profile_access x JOIN accounts a ON x.account=a.id WHERE x.profile=$1 ORDER BY a.id`,
-        [owner],
-      );
-    if (config.sections.includes("activity"))
-      member.direct = await q(
-        "SELECT service,ref,revision,favorite,seconds,completed,visited::text FROM direct_activity WHERE owner=$1",
-        [owner],
-      );
-    if (config.sections.includes("activity"))
-      member.retained = await q(
-        `SELECT content_ref,title,kind,favorite,seconds,completed,progress_updated::text,live_watched FROM retained_activity WHERE owner=$1`,
         [owner],
       );
     if (
@@ -314,16 +384,34 @@ export async function collect(q: Query, config: Selection, secret: string): Prom
         endpoint: endpoint.parse(JSON.parse(addresses.open(secret))),
       }));
     }
-    member.records = (
-      await q<z.infer<typeof record>>(
-        "SELECT name,data FROM sync_records WHERE owner=$1 AND data IS NOT NULL ORDER BY revision",
-        [owner],
-      )
-    ).filter((row) => allowed(row.name, config));
     member.locks = config.sections.includes("settings")
       ? await q("SELECT name,data FROM sync_policy WHERE owner=$1", [owner])
       : [];
-    member.tables = {};
+    yield separator + JSON.stringify(member).slice(0, -1);
+    separator = ",";
+    if (config.sections.includes("activity")) {
+      yield ',"direct":';
+      yield* rows(
+        q,
+        "SELECT service,ref,revision,favorite,seconds,completed,visited::text FROM direct_activity WHERE owner=$1",
+        owner,
+      );
+      yield ',"retained":';
+      yield* rows(
+        q,
+        "SELECT content_ref,title,kind,favorite,seconds,completed,progress_updated::text,live_watched FROM retained_activity WHERE owner=$1",
+        owner,
+      );
+    }
+    yield ',"records":';
+    yield* rows<z.infer<typeof record>>(
+      q,
+      "SELECT name,data FROM sync_records WHERE owner=$1 AND data IS NOT NULL ORDER BY revision",
+      owner,
+      (row) => allowed(row.name, config),
+    );
+    yield ',"tables":{';
+    let comma = "";
     for (const [table, fields] of Object.entries(tables)) {
       if (
         !config.sections.includes("library") &&
@@ -345,46 +433,25 @@ export async function collect(q: Query, config: Selection, secret: string): Prom
             ? "NULL AS " + k
             : k,
         );
-      const rows = await q<Table>(
+      yield comma + JSON.stringify(table) + ":";
+      comma = ",";
+      yield* rows<Table>(
+        q,
         "SELECT " + columns.join(",") + " FROM " + table + " WHERE " + filter,
-        [owner],
+        owner,
+        (row) => {
+          if (row.address) row.address = addresses.open(String(row.address));
+          if (row.logo) row.logo = addresses.open(String(row.logo));
+          if (row.poster) row.poster = addresses.open(String(row.poster));
+          if (!config.sections.includes("activity") && table === "media")
+            for (const key of activity) delete row[key];
+          return true;
+        },
       );
-      for (const row of rows) {
-        if (row.address) row.address = addresses.open(String(row.address));
-        if (row.logo) row.logo = addresses.open(String(row.logo));
-        if (row.poster) row.poster = addresses.open(String(row.poster));
-        if (!config.sections.includes("activity") && table === "media")
-          for (const key of activity) delete row[key];
-      }
-      member.tables[table] = rows;
     }
+    yield "}}";
   }
-  const result: Archive = {
-    ...config,
-    version: 2,
-    kind: "server",
-    created: new Date().toISOString(),
-    accounts,
-  };
-  if (config.sections.includes("settings") && !config.username) {
-    result.enforced = (
-      await q<{ enforced: Archive["enforced"] }>("SELECT enforced FROM server_settings")
-    )[0]?.enforced;
-    result.preferences = (
-      await q<{ preferences: Archive["preferences"] }>("SELECT preferences FROM server_settings")
-    )[0]?.preferences;
-    result.settingsTemplates = await q("SELECT name,settings FROM settings_templates ORDER BY id");
-    result.groups = await q(
-      "SELECT name,theme,preferences,enforced FROM appearance_groups ORDER BY id",
-    );
-    result.templates = await q("SELECT name,mode,theme FROM appearance_templates ORDER BY id");
-    result.defaultTheme = (
-      await q<{ default_theme: Archive["defaultTheme"] }>(
-        "SELECT default_theme FROM server_settings",
-      )
-    )[0]?.default_theme;
-  }
-  return result;
+  yield "]}";
 }
 const activity = ["favorite", "seconds", "completed", "progress_updated", "live_watched"];
 export async function restore(
@@ -664,6 +731,8 @@ export async function restore(
       "INSERT INTO sync_state(owner) VALUES($1) ON CONFLICT(owner) DO UPDATE SET epoch=gen_random_uuid()",
       [owner],
     );
+    // A push from the previous epoch is rejected before reading receipts.
+    await q("DELETE FROM sync_receipts WHERE owner=$1", [owner]);
     if (replace) {
       const previous = await q<{ name: string }>("SELECT name FROM sync_records WHERE owner=$1", [
         owner,
