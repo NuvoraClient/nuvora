@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { catalogRows } from "../packages/providers/xtream-catalog.ts";
+import { catalogRows, portalRows } from "../packages/providers/xtream-catalog.ts";
 
 async function* split(input: string) {
   for (const byte of Buffer.from(input)) yield Buffer.of(byte);
@@ -53,4 +53,47 @@ test("Xtream streams a catalog larger than 64 MiB with backpressure", async () =
     processed++;
   }
   assert.equal(processed, 1025);
+});
+
+test("portal keeps filtering streamed rows while checking the final count and permissions", async () => {
+  const rows = [{ id: "1", name: 'Café 💫 " ]', nested: [1, 2] }, { id: "2" }];
+  for (const js of [rows, { data: rows, total_items: "2" }]) {
+    const source = split(JSON.stringify({ info: { data: [{ id: "1" }] }, js }));
+    assert.deepEqual(await Array.fromAsync(portalRows(source, (row) => row.id === "1")), [rows[0]]);
+  }
+  for (const value of [
+    '{"js":{"data":[{"id":1}],"error":"denied"}}',
+    '{"js":{"data":[{}],"total_items":2}}',
+    '{"js":[{}]',
+    '{"js":[null]}',
+    '{"js":[{}],"js":[]}',
+    '{"js":{"other":[]}}',
+  ])
+    await assert.rejects(Array.fromAsync(portalRows(split(value))));
+});
+
+test("portal consumers can process the first row before the next arrives", async () => {
+  let read = false;
+  async function* chunks() {
+    yield Buffer.from('{"js":{"data":[{"id":1},');
+    assert.ok(read);
+    yield Buffer.from('{"id":2}],"total_items":2}}');
+  }
+  for await (const row of portalRows(chunks())) if (row.id === 1) read = true;
+  assert.ok(read);
+});
+
+test("quotes after even and odd backslash runs survive every chunk boundary", async () => {
+  const rows = Array.from({ length: 6 }, (_, n) => ({
+    title: "a" + "\\".repeat(n) + '",]}',
+    name: "\\".repeat(n),
+  }));
+  const body = Buffer.from(JSON.stringify(rows));
+  for (let i = 1; i < body.length; i++) {
+    async function* chunks() {
+      yield body.subarray(0, i);
+      yield body.subarray(i);
+    }
+    assert.deepEqual(await Array.fromAsync(catalogRows(chunks())), rows);
+  }
 });

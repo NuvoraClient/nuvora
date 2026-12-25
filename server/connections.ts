@@ -1,4 +1,3 @@
-import { Readable } from "node:stream";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
@@ -204,12 +203,11 @@ export async function refreshConnection(
           yield* shareFiles(service);
         } else if (cloudFiles(service.kind)) {
           yield* await cloud(service, request, AbortSignal.timeout(600000)).list();
+        } else if (service.kind === "stalker") {
+          const portal = await portalSession(service, AbortSignal.timeout(60000));
+          yield* portal.playlist(service.identity);
         } else {
-          const portal = service.kind === "stalker";
-          const feed = portal
-            ? (await portalSession(service, AbortSignal.timeout(60000))).playlist(service.identity)
-            : libraryFeed(service);
-          yield* parsePlaylist(Readable.from(await feed), { skipped: 0 }, portal, true);
+          yield* parsePlaylist(libraryFeed(service), { skipped: 0 }, false, true);
         }
       };
       const files: Source[] = [];
