@@ -1309,3 +1309,14 @@ Next, measure unique catalog pages and images on lower-memory Android TV and Fir
 Migrations 48 and 49 add Live TV and source lookup indexes with optional PostgreSQL trigram support. Guide groups seek one qualifying channel per group. Normal playlist pages start from live membership, and broad programme searches can cross a time boundary without sorting all matches. The [PostgreSQL 18 comparison](docs/performance.md#postgresql-source-picker-and-live-tv) covers the picker, paging and group filters. A restricted PostgreSQL role upgraded from version 47 to 49 without the optional extension.
 
 Node 24 checks passed 133 tests with the private SMB fixture skipped. Dashboard browser tests and validation of source and packaged Compose files passed. No live installation was changed. Verify CPU, memory, import cost and index space on an operator-approved representative deployment. The previous hardware and release checks remain open.
+
+## 2026-12-26 · Application-wide performance review
+
+The [performance checklist and measurements](docs/performance-audit.md) cover Android, server, integrations, storage, Dashboard and distribution against `8c6be17`. All 21 entries have a disposition. No integration or release milestone is closed by synthetic testing.
+
+- [x] Audited all components and collected control measurements, including a 100,000-channel SQLite library, PostgreSQL 18 workloads, a 100,000-file cloud walk, Chrome visits and SHIELD Android 11 launch, focus and output samples.
+- [x] Implemented focused Android browsing, artwork, provider, guide, subtitle and archive changes. Streamed cloud results, bounded relay checks, split Dashboard loading and precompressed versioned assets.
+- [x] Ran repository gates, browser workflows, PostgreSQL, container upgrade and recovery, Android builds, unit suites and lint. Both Android variants passed 412 tests each with 17 conditional skips. Separate HTTPS, WebDAV, Samba and Xtream fixtures passed.
+- [x] Corrected excess artwork starts and Home focus loss exposed by delayed responses. The SHIELD completed all 900 paged moves with 193 requests compared with 979 before. A separate 30-minute test passed 56 play and release cycles. Output settings and codec selection are unchanged.
+- [x] Completed targeted regression reruns. Both restart paths, unified browsing, guide refresh, catalog refresh, addons, live, advanced playback, recording and restore passed. Connected lifecycle and standalone focus checks passed. Fresh installs created 11 versus 13 cards during 480 moves. The revised run used 2.2% more median PSS. No disposable TV package remained.
+- [ ] Deferred release shrinking due to unresolved JVM references. Measure app-specific profiles, low-memory hardware, transition jank, physical HDMI output, external services and sustained NAS loads separately. See the report for the remaining risks and test procedure.

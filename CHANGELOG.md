@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Android keeps neighbouring posters available during D-pad movement and cancels superseded artwork. It reuses source rows and subtitle cues, limits simultaneous provider work and skips redundant listing reads when no guide is present.
+- Android writes library rows incrementally into the encrypted backup payload and checks its size as it goes. The archive format and size limit are unchanged.
+- Nuvora Server stages cloud files as pages arrive. The account page loads the Dashboard on demand. Production builds include Brotli and gzip assets and allow repeat visits to reuse versioned scripts and styles.
+
 - Nuvora Server logs request IDs, route templates, timings and sanitized error details. Set `NUVORA_SLOW_QUERY_MS` to adjust the 250 ms database warning threshold.
 - PostgreSQL uses new indexes for source lookup and Live TV browsing. Allow time for indexing on first startup. See [upgrade notes](docs/deployment.md#upgrading-large-libraries).
 - Android keeps Home focus on the selected card during rapid directional navigation.

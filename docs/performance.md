@@ -1,5 +1,7 @@
 # Performance checks
 
+See the [application-wide performance review](performance-audit.md) for paired SHIELD, Chrome, cloud listing and database results. Run `node tests/cloud-benchmark.ts` from the repository root to measure first result, full enumeration and peak process RSS for ten synthetic folders of 10,000 files each.
+
 Measurements on the Linux x86_64 development host with Node.js 24.22.1 are single runs. Representative NAS measurements remain open.
 
 - `npm run bench` streams 100,000 live channels, 500,000 movie entries and two million episode records without writing them to storage. One run took 3.893 seconds and peaked at 245,364 KiB process RSS.
