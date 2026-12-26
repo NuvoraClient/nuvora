@@ -21,21 +21,29 @@ private fun fingerprint(address:String)=Base64.encodeToString(MessageDigest.getI
     .digest(address.toByteArray()),Base64.NO_WRAP)
 
 // The allowlist excludes session storage, scheduled jobs, recordings and disposable guide caches.
-internal fun LocalLibrary.exportLibrary(privateLinks:Boolean,activity:Boolean,library:Boolean):JSONObject {
-    val result=JSONObject()
+internal fun LocalLibrary.exportLibrary(privateLinks:Boolean,activity:Boolean,library:Boolean,
+    checkActive:()->Unit, write:(String)->Unit) {
+    write("{")
+    var firstTable=true
     readableDatabase.transaction {
         for(table in localTables) {
             if(!library && table!="media")continue
-            val records=JSONArray()
+            if(!activity && (table=="live_history" || table=="completed"))continue
+            if(!firstTable)write(",")
+            firstTable=false
+            write(JSONObject.quote(table)+":[")
+            var firstRow=true
             val fields=when {
                 !library -> "fingerprint,favorite,seconds,watched,id IN (SELECT media FROM completed) AS completed"
                 table=="playlist_items" && privateLinks -> "playlist_items.*, (SELECT fingerprint FROM media WHERE id=playlist_items.media) AS binding"
                 else -> "*"
             }
             rawQuery("SELECT $fields FROM $table",null).use { rows ->
+                val columns=rows.columnNames
                 while(rows.moveToNext()) {
+                    checkActive()
                     val row=JSONObject()
-                    for((i,field) in rows.columnNames.withIndex()) {
+                    for((i,field) in columns.withIndex()) {
                         when {
                             field=="address" -> if(privateLinks)row.put(field,openAddress(rows.getBlob(i),rows.getString(rows.getColumnIndexOrThrow("fingerprint"))))
                             field=="binding" || field=="recordable" -> Unit
@@ -54,13 +62,15 @@ internal fun LocalLibrary.exportLibrary(privateLinks:Boolean,activity:Boolean,li
                         }
                     }
                     if(table=="media" && library && activity)row.put("completed",0)
-                    records.put(row)
+                    if(!firstRow)write(",")
+                    firstRow=false
+                    write(row.toString())
                 }
             }
-            if(activity || table !in listOf("live_history","completed"))result.put(table,records)
+            write("]")
         }
     }
-    return result
+    write("}")
 }
 
 internal fun LocalLibrary.restoreLibrary(tables:JSONObject,rebuild:Boolean,activity:Boolean) {
@@ -147,4 +157,26 @@ internal fun UnifiedStore.Index.loadLists(rows:JSONArray) {
             discover.collections().find { it.name.equals(name,true) }?.id ?: discover.name(name)
         for(item in row.getJSONArray("items").objectsList().asReversed())discover.set(Card.decode(item.toString()),id,true)
     }
+}
+
+// Base64 encloses an 8-byte header, 16-byte salt, 12-byte nonce and 16-byte
+// tag. Reject oversize exports while reading rows, before creating a file.
+internal const val BACKUP_BYTES=32*1024*1024
+internal fun LocalLibrary.backupPayload(data:JSONObject,secrets:Boolean,parts:Set<String>,
+    limit:Int=BACKUP_BYTES,checkActive:()->Unit):ByteArray {
+    require(data.has("version") && !data.has("tables"))
+    val output=java.io.ByteArrayOutputStream()
+    val max=limit/4*3-52
+    fun write(text:String) {
+        val bytes=text.toByteArray()
+        require(bytes.size<=max-output.size())
+        output.write(bytes)
+    }
+    write(data.toString().dropLast(1))
+    if("Library" in parts || "Activity" in parts) {
+        write(",\"tables\":")
+        exportLibrary(secrets,"Activity" in parts,"Library" in parts,checkActive,::write)
+    }
+    write("}")
+    return output.toByteArray()
 }

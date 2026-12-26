@@ -939,6 +939,11 @@ internal class LocalLibrary(
                       scoped: Boolean = false, window: Long? = null, liveHistory: Boolean = false,
                       now: Long = System.currentTimeMillis() / 1000): Page {
         val items = mutableListOf<Title>()
+        // Avoid one empty schedule query per live row. A single-channel
+        // lookup already needs at most one query, so skip the probe there.
+        val hasListings by lazy(LazyThreadSafetyMode.NONE) {
+            limit == 1 || readableDatabase.rawQuery("SELECT 1 FROM programmes LIMIT 1", null).use { it.moveToFirst() }
+        }
         var cursor = 0
         val slot = if (order == CHANNEL_POSITION) CHANNEL_POSITION else "id"
         val logo = "CASE WHEN kind='live' THEN (SELECT pixels FROM channel_logos WHERE media=id) END"
@@ -948,7 +953,7 @@ internal class LocalLibrary(
                 if (items.size == limit) return Page(items, cursor)
                 items.add(Title(rows.getInt(0), rows.getString(1), rows.getString(2), rows.getString(3),
                     rows.getDouble(4), rows.getInt(5) == 1, if (rows.isNull(6)) null else rows.getInt(6),
-                    rows.getInt(7), if (rows.getString(3) == "live")
+                    rows.getInt(7), if (rows.getString(3) == "live" && hasListings)
                         guide(rows.getInt(0), if (scoped) args.first() else null, now, window) else emptyList(),
                     rows.getInt(9), if (rows.isNull(10)) null else logoBitmap(rows.getBlob(10)), rows.getInt(11) == 1,
                     rows.getString(12)))
@@ -1071,15 +1076,31 @@ internal class LocalLibrary(
         return query(where, CHANNEL_POSITION, 1, args, request.playlist != null).items.singleOrNull()
     }
 
+    private fun GuideRequest.cursor() = anchor?.let { media ->
+        readableDatabase.rawQuery("SELECT $CHANNEL_POSITION FROM media WHERE id=?", arrayOf(media.toString())).use {
+            if (it.moveToFirst()) it.getInt(0) - 1 else 0
+        }
+    } ?: after
+
+    private fun GuideRequest.pageArgs(cursor: Int) =
+        listOfNotNull(playlist?.toString(), group, customGroup?.toString(), cursor.toString()).toTypedArray()
+
+    // An addon index has a single synthetic playlist with opaque tvg-id keys.
+    // Scheduling only needs those keys, not labels, logos or the old schedule.
+    internal fun addonChannels(request: GuideRequest): List<String> {
+        val sql = """SELECT (SELECT provider FROM active_items WHERE media=id AND kind='live' LIMIT 1)
+            FROM ${mediaSource(request.playlist != null)}
+            WHERE visible=1 AND ${shownChannels()} AND ${request.liveFilter()}
+            AND $CHANNEL_POSITION>CAST(? AS INTEGER) ORDER BY $CHANNEL_POSITION LIMIT $GUIDE_ROWS"""
+        return readableDatabase.rawQuery(sql, request.pageArgs(request.cursor())).use { rows ->
+            buildList { while (rows.moveToNext()) if (!rows.isNull(0)) add(rows.getString(0)) }
+        }
+    }
+
     override fun timeline(request: GuideRequest): Page {
-        val after = request.anchor?.let { media ->
-            readableDatabase.rawQuery("SELECT $CHANNEL_POSITION FROM media WHERE id=?", arrayOf(media.toString())).use {
-                if (it.moveToFirst()) it.getInt(0) - 1 else 0
-            }
-        } ?: request.after
+        val after = request.cursor()
         val scope = request.playlist != null
-        val args = listOfNotNull(request.playlist?.toString(), request.group,
-            request.customGroup?.toString(), after.toString()).toTypedArray()
+        val args = request.pageArgs(after)
         val where = request.liveFilter()
         val rows = query("$where AND $CHANNEL_POSITION>CAST(? AS INTEGER)", CHANNEL_POSITION,
             GUIDE_ROWS, args, scope, if (request.nowNext) null else request.start, now = request.start)

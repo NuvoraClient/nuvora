@@ -12,8 +12,9 @@ import org.json.JSONObject
 internal class PortableArchive private constructor(val material:ByteArray,private val purpose:String) {
     private val secret:SecretKey=SecretKeySpec(material,16,32,"AES")
     private val header=purpose.toByteArray()
-    fun encrypt(value:JSONObject):String {
-        val bytes=Envelope.encrypt(secret,value.toString().toByteArray(),header)
+    fun encrypt(value:JSONObject)=encrypt(value.toString().toByteArray())
+    fun encrypt(value:ByteArray):String {
+        val bytes=Envelope.encrypt(secret,value,header)
         return Base64.encodeToString(header+material.copyOf(16)+bytes,Base64.NO_WRAP)
     }
     fun decrypt(file:String):JSONObject {

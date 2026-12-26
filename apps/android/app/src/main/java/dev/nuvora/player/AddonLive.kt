@@ -126,8 +126,7 @@ internal class AddonLive private constructor(val parent:LibrarySource,private va
         val now=System.currentTimeMillis()
         // Resolve just the guide blocks surrounding the visible channel IDs.
         // Match returned station IDs again because the publisher can reorder a page.
-        val blocks=local.timeline(request).items.mapNotNull { item ->
-            val key=local.storedAddress(item.id).first.substringAfterLast('/')
+        val blocks=local.addonChannels(request).mapNotNull { key ->
             val station=stations[key] ?: return@mapNotNull null
             val c=station.catalog?.takeIf { it in catalogs } ?: return@mapNotNull null
             c to if(c.pages)station.offset/40*40 else 0
@@ -154,20 +153,29 @@ internal class AddonLive private constructor(val parent:LibrarySource,private va
                 }
             }
             if(shows.isEmpty())return
-            val xml=buildString {
-                append("<tv>")
-                for((entry,show) in shows) {
-                    require(length<16*1024*1024)
+            val job=currentCoroutineContext()
+            // Stream the same escaped XML into the validating importer. Retain
+            // only one encoded block alongside the deduplicated programmes.
+            val xml=sequence<ByteArray> {
+                val chunk=StringBuilder("<tv>")
+                var emitted=0
+                for((entry,show) in shows) with(chunk) {
+                    job.ensureActive()
+                    require(emitted+length<16*1024*1024)
                     append("<programme channel=\"").append(entry.first).append("\" start=\"")
                     append(format.format(Date(show.start*1000))).append("\" stop=\"")
                     append(format.format(Date(show.stop*1000))).append("\"><title>")
                     append(TextUtils.htmlEncode(show.title)).append("</title><desc>")
                     append(TextUtils.htmlEncode(show.description)).append("</desc></programme>")
+                    if(length>=32768) {
+                        yield(toString().toByteArray())
+                        emitted+=length
+                        setLength(0)
+                    }
                 }
-                append("</tv>")
+                yield(chunk.append("</tv>").toString().toByteArray())
             }
-            val job=currentCoroutineContext()
-            local.importGuide(local.playlists().single(),xml.byteInputStream(),{},{job.ensureActive()})
+            local.importGuide(local.playlists().single(),PlaylistStream(xml.iterator()),{},{job.ensureActive()})
             window=signature
             updated=now
         } catch(_:Exception) { currentCoroutineContext().ensureActive() }

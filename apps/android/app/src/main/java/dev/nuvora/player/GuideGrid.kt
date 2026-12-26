@@ -236,15 +236,20 @@ internal class GuideGrid(
 
     private fun x(time: Long) = channelWidth + (time - pos.left).toFloat() / span * (width - channelWidth)
 
+    private val labelMargin = design.dp(if (design.wide) 10 else 6)
+    private val boldFont = Typeface.create(design.font,Typeface.BOLD)
+    private fun labelSize(sp: Int) = android.util.TypedValue.applyDimension(
+        android.util.TypedValue.COMPLEX_UNIT_SP, (sp + if (design.tv) 1 else 0)*design.fontScale, resources.displayMetrics)
+    private val smallSize = labelSize(11)
+    private val normalSize = labelSize(13)
+
     private fun label(canvas: Canvas, value: String, left: Float, right: Float, center: Float,
                       color: Int, bold: Boolean = false, small: Boolean = false) {
-        val margin = design.dp(if (design.wide) 10 else 6)
+        val margin = labelMargin
         if (right - left < margin * 3) return
         brush.color = color
-        brush.typeface = if (bold) Typeface.create(design.font,Typeface.BOLD) else design.font
-        val sp = (if (small) 11 else 13) + if (design.tv) 1 else 0
-        brush.textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
-            sp*design.fontScale, resources.displayMetrics)
+        brush.typeface = if (bold) boldFont else design.font
+        brush.textSize = if (small) smallSize else normalSize
         val text = TextUtils.ellipsize(value, brush, right - left - 2 * margin, TextUtils.TruncateAt.END)
         canvas.drawText(text.toString(), left + margin, center - (brush.ascent() + brush.descent()) / 2, brush)
     }

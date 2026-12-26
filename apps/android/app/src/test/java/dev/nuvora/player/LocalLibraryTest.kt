@@ -903,6 +903,18 @@ class LocalLibraryTest {
             assertEquals(count, local.home().recent.first().id)
             assertEquals(count, local.library(Filter("live", "Station $count")).items.single().id)
             val read = System.nanoTime()
+            if (count == 100_000) {
+                val samples = List(100) { page ->
+                    val before = System.nanoTime()
+                    val items = local.library(Filter(kind="live", after=page*50)).items
+                    val elapsed = System.nanoTime() - before
+                    assertEquals(50, items.size)
+                    assertTrue(items.all { it.guide.isEmpty() })
+                    assertEquals((page+1)*50, items.last().id)
+                    elapsed
+                }.sorted()
+                println("Empty guide pages median ${samples[49]/1000} us, p95 ${samples[94]/1000} us")
+            }
             val group = local.createChannelGroup("Last station", count)
             val filter = GuideRequest(System.currentTimeMillis() / 1000, customGroup = group)
             val startGroup = System.nanoTime()

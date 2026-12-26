@@ -31,8 +31,19 @@ class ArchiveTest {
             val id=local.library(Filter()).items.single().id
             local.favorite(id,true)
             local.save(id,Position(15.0,0))
-            assertFalse(local.exportLibrary(false,true,true).toString().contains("private"))
-            local.exportLibrary(true,true,true)
+            val header=JSONObject().put("version",1)
+            val parts=setOf("Library","Activity")
+            val public=local.backupPayload(header,false,parts){}
+            assertFalse(public.decodeToString().contains("private"))
+            val archive=PortableArchive.fromKey(ByteArray(48))
+            val size=archive.encrypt(public).length
+            assertArrayEquals(public,local.backupPayload(header,false,parts,size){})
+            assertThrows(IllegalArgumentException::class.java) { local.backupPayload(header,false,parts,size-1){} }
+            assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+                local.backupPayload(header,true,parts){throw kotlinx.coroutines.CancellationException()}
+            }
+            val file=archive.encrypt(local.backupPayload(header,true,parts){})
+            archive.decrypt(file).getJSONObject("tables")
         }
         app.deleteDatabase("standalone.db")
         val fresh=KeyGenerator.getInstance("AES").generateKey()

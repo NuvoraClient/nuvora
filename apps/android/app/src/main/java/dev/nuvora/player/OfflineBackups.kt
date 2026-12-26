@@ -106,7 +106,7 @@ internal class OfflineBackups(private val context:Context,private val profileSco
                 while(true) {
                     val n=reader.read(block)
                     if(n<0)break
-                    require(length+n<=32*1024*1024)
+                    require(length+n<=BACKUP_BYTES)
                     append(block,0,n)
                 }
             }
@@ -114,7 +114,7 @@ internal class OfflineBackups(private val context:Context,private val profileSco
     }
 
     private fun write(kind:String,file:String) {
-        require(file.length<=32*1024*1024)
+        require(file.length<=BACKUP_BYTES)
         val name="Nuvora-${System.currentTimeMillis()}-$kind-${UUID.randomUUID()}.nuvora"
         val tree=folder
         if(tree==null) {
@@ -165,13 +165,12 @@ internal class OfflineBackups(private val context:Context,private val profileSco
         if("Activity" in parts)data.put("episodes",index.savedEpisodes()).put("resume",JSONArray(index.continuing().map { item ->
             JSONObject(String(item.encode())).also { row -> listOf("poster","image","art","description").forEach { row.remove(it) } }
         }))
-        if("Library" in parts || "Activity" in parts)data.put("tables",
-            local.exportLibrary(secrets,"Activity" in parts,"Library" in parts))
         if("Providers" in parts) {
             data.put("providers",providers.descriptions())
             if(secrets)data.put("credentials",providers.export(local.playlists(),profileScope))
         }
-        data
+        val job=currentCoroutineContext()
+        local.backupPayload(data,secrets,parts) { job.ensureActive() }
     }
 
     suspend fun create(password:String,parts:Set<String>,secrets:Boolean,schedule:Boolean,days:Int,keep:Int)=writing.withLock {
