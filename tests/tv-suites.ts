@@ -4,6 +4,7 @@ export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
   performance    Repeated activity starts, paged Home, recycling and playback (both modes)
   pages          Paged Home with delayed artwork in two memory profiles (standalone)
   mixed          Thirty minutes of alternating live and movie playback (standalone)
+  priority       Ranked catalog Play, Resume, deadline and Show sources (standalone)
   browsing       Repeated Home rail scrolling, focus, memory and frame times (standalone)
   soak           Two-hour live and movie playback loop with guide navigation (standalone)
   family         Offline restore, profile sync, cold-start PIN, grants, Direct and device revocation
@@ -99,6 +100,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
       if (!local) throw new Error(tvHelp);
       return Array<string>(3).fill("local-pages");
     case "mixed":
+    case "priority":
     case "browsing":
     case "soak":
     case "live-focus":

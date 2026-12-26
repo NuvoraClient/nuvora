@@ -384,6 +384,12 @@ class TvSmoke : Instrumentation() {
             await("Left test account") { model.screen.value is Screen.Welcome }
             return
         }
+        if (phase == "local-priority") {
+            priority(origin)
+            ui { model.exitLocal() }
+            await("left test library") { model.screen.value is Screen.Welcome }
+            return
+        }
         if (phase.endsWith("-guide-refresh")) {
             await("empty library loads the public catalog layout and artwork") {
                 root.descendants.filterIsInstance<TextView>().any { it.text=="Popular series" && it.isShown } &&
@@ -1677,6 +1683,75 @@ class TvSmoke : Instrumentation() {
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun priority(origin: String) {
+        val scope = requireNotNull(model.recordingScope())
+        val providers = listOf("available", "preferred").map { name ->
+            Addon("$origin/priority/$name/manifest.json", org.json.JSONObject("""
+                {"id":"test.$name","name":"$name","version":"1.0.0",
+                 "types":["series"],"resources":["stream"],"catalogs":[]}
+            """))
+        }
+        AddonStore(targetContext).save(scope, providers.map { Installation(it) })
+        ui { model.sourcePreferences(scope).save(providers.reversed().map {
+            WatchTab(Origin.ADDON, it.identity, it.name)
+        }) }
+        fun panel() = android.view.inspector.WindowInspector.getGlobalWindowViews()
+            .filterIsInstance<ViewGroup>().singleOrNull { it.hasWindowFocus() && it !== root }
+        fun press(prefix: String): Long {
+            await("focus $prefix") {
+                root.descendants.filterIsInstance<Button>().firstOrNull {
+                    it.isShown && it.text.startsWith(prefix)
+                }?.requestFocus() == true
+            }
+            val start = SystemClock.elapsedRealtime()
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            return start
+        }
+        fun playing(file: String) = (model.screen.value as? Screen.Playing)?.stream?.url == "$origin/$file"
+
+        press("Series")
+        await("Westward poster") {
+            val grid = root.descendants.filterIsInstance<android.widget.GridView>().singleOrNull()
+            grid != null && grid.getChildAt(0)?.contentDescription == "Westward" && grid.requestFocus()
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        press("Play S2E1")
+        frames("ranked Play decoded the preferred release")
+        ui {
+            check(playing("preferred.mp4"))
+            engine!!.seekTo(15000)
+        }
+        await("episode advanced") { engine!!.isPlaying && engine!!.currentPosition >= 15000L }
+        exitPlayback()
+
+        val started = press("Resume S2E1")
+        await("Resume chose the available provider") { playing("movie.mp4") }
+        val elapsed = SystemClock.elapsedRealtime() - started
+        results.appendLine("Resume opened after $elapsed ms")
+        // Includes remote key dispatch, player setup and 100 ms instrumentation polling.
+        check(elapsed in 2900L..5500L)
+        frames("fallback decoded")
+        ui { check(engine!!.currentPosition >= 14000L) }
+        exitPlayback()
+
+        press("Resume S2E1")
+        await("Show sources focused") {
+            (panel()?.findFocus() as? Button)?.text == activity.getString(R.string.show_sources)
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("both providers arrive without automatic playback") {
+            val rows = panel()?.descendants?.mapNotNull { it.tag as? WatchOption }.orEmpty()
+            rows.map { it.tab.name }.toSet() == setOf("available", "preferred")
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        frames("manual override decoded")
+        ui { check(playing("movie.mp4")) }
+        exitPlayback()
+        await("back to series details") { model.screen.value is Screen.Home && model.cinemaRoute.film?.id == "tt1234567" }
+    }
+
     private fun series(origin: String) {
         val file = """#EXTINF:45 series-id="test" season="2" episode="1",Finale
             |$origin/series/episode.mp4
@@ -1725,7 +1800,11 @@ class TvSmoke : Instrumentation() {
         await("play next available during credits before countdown") {
             panel()==null && root.descendants.filterIsInstance<Button>().any { it.isShown && it.text.startsWith("Play next") }
         }
-        press(R.string.skip_credits)
+        // A successor replaces Skip credits for a chapter that ends at the
+        // duration. Let playback finish naturally to exercise the countdown.
+        ui { check(root.descendants.filterIsInstance<Button>().none {
+            it.isShown && it.text == activity.getString(R.string.skip_credits)
+        }) }
         await("countdown focuses cancel") {
             (panel()?.findFocus() as? Button)?.text == activity.getString(android.R.string.cancel)
         }
@@ -1760,7 +1839,9 @@ class TvSmoke : Instrumentation() {
         ui { model.toggleWatched(requireNotNull(pilot())) }
         await("manual unwatched") { pilot()?.watched == false }
         val scope = model.scope((model.screen.value as Screen.Library).member)
-        model.trackPreferences.save(scope, TrackDefaults(autoplay = 0))
+        // Use the settings path so connected sync cannot restore the old value.
+        val defaults = ui { model.trackDefaults() }
+        ui { model.saveTracks(scope, defaults.copy(autoplay = 0)) }
         ui { model.play(requireNotNull(pilot())) }
         frames("autoplay disabled")
         ui { engine!!.seekTo(15000) }
@@ -1775,10 +1856,14 @@ class TvSmoke : Instrumentation() {
         }
         await("ended with a successor available") { engine?.playbackState == Player.STATE_ENDED }
         SystemClock.sleep(500)
-        ui { check(panel() == null && activity.hasWindowFocus() && playing()?.stream?.episodes?.next != null) }
+        ui {
+            check(model.trackDefaults().autoplay == 0)
+            check(playing()?.stream?.episodes?.next != null)
+            check(panel() == null && activity.hasWindowFocus())
+        }
         closeVideo()
         await("watched without advancing") { pilot()?.watched == true }
-        model.trackPreferences.save(scope, TrackDefaults())
+        ui { model.saveTracks(scope, defaults) }
         ui { model.play(requireNotNull(pilot())) }
         frames("season picker pilot")
         ui { engine!!.seekTo(15000) }
@@ -4166,7 +4251,7 @@ class TvSmoke : Instrumentation() {
                 "local-output", "connected-output",
                 "local-recording", "connected-recording", "local-recording-restore", "connected-recording-restore",
                 "local-advanced", "connected-advanced",
-                "local-series", "connected-series",
+                "local-priority", "local-series", "connected-series",
                 "local-speed", "connected-speed", "local-track-defaults", "connected-track-defaults",
                 "local-tracks", "connected-tracks", "local-radio", "connected-radio",
                 "local-catchup", "connected-catchup",

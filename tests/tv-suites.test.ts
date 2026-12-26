@@ -9,6 +9,7 @@ test("TV checks require an explicit selection and reject invalid combinations", 
     ["typo"],
     ["live", "typo"],
     ["live", "all", "extra"],
+    ["priority", "connected"],
     ["guide", "connected"],
     ["live-focus", "connected"],
     ["devices", "standalone"],
@@ -27,6 +28,7 @@ test("focused TV checks skip unrelated setup, playback and restart phases", () =
   ]);
   assert.deepEqual(tvPhases(["restart", "standalone"]), ["local", "local-restore"]);
   assert.deepEqual(tvPhases(["restart", "connected"]), ["pair", "unavailable", "restore"]);
+  assert.deepEqual(tvPhases(["priority"]), ["local-priority"]);
   assert.deepEqual(tvPhases(["mixed"]), ["local-mixed"]);
   const performance = tvPhases(["performance"]);
   assert.equal(performance.filter((phase) => phase === "local-startup").length, 10);

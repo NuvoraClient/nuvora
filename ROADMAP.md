@@ -4,7 +4,7 @@
 
 ## Cinematic Android and web redesign
 
-Keep existing destinations and layout defaults. Host checks cover artwork, grid navigation, episode actions, profile-ranked playback and manual takeover. Browser coverage includes setup, account tools and Dashboard administration. Confirm the three-second fallback, focus restoration, player recovery, large text and touch targets on physical Android TV, phone and tablet hardware. See [platform checks](docs/platforms.md).
+Keep existing destinations and layout defaults. Host checks cover artwork, grid navigation, episode actions, profile-ranked playback and manual takeover. Browser coverage includes setup, account tools and Dashboard administration. An Android 11 SHIELD verified ranked playback, the three-second fallback and manual selection with synthetic providers. Catalog focus restoration and guide navigation passed in both modes. Check decoder failure recovery, large text, reduced motion and physical remote and touch input across TV, phone and tablet hardware. See [platform checks](docs/platforms.md).
 
 ## Memory and performance verification
 

@@ -109,6 +109,7 @@ npm run test:tv -- guide-refresh connected
 | `performance` | Ten initial and warm activity pairs, three paged Home traversals, recycling and both output checks including HDMI mode changes | Both |
 | `pages` | 150 posters out and back with delayed images on Automatic, Low memory and Automatic | Offline |
 | `mixed` | Thirty minutes of alternating live and on-demand playback with guide navigation and PSS samples | Offline |
+| `priority` | Catalog Play with a delayed preferred source, timed Resume fallback and manual selection with Show sources | Offline |
 | `browsing` | Repeated and rapid directional navigation across recycled Home cards with frame and memory samples | Offline |
 | `family` | Offline backup and profile removal, connected sync, protected profile restart, grant removal, Direct checks, playback and device revocation | Both |
 | `direct` | Import an M3U on the device, record and replay a live channel, queue a favorite during an outage, expire playback and disable the connection | Connected |
@@ -147,7 +148,9 @@ Run `npm run test:tv -- advanced` on Android 10 or later. A synthetic HTTPS serv
 
 On a supported phone or tablet, try **Playback options → Picture-in-picture** in each mode. Verify the same player survives entry and expansion, controls disappear in the small window, closing releases the slot, and a remote stop or sign-out removes the video. Repeat with PiP disabled in system settings. Test rotation, portrait multiview, the audio notification, a real headset disconnect and a full network outage. Try a source with no audio, a device with only one available decoder and a provider with a known limit. Test sound with authorized audible media.
 
-Run `npm run test:tv -- series` on Android 10 or later. Two synthetic episodes arrive in reverse order. The first includes intro, story and end-credit chapters. The second has no chapters. Check both skip buttons, Cancel focus, manual navigation across seasons, countdown expiry, resume and the final episode. Verify both watched flags, manual reset, restart from a saved point and autoplay off.
+Run `npm run test:tv -- priority` on an idle Android TV. The fixture ranks two synthetic stream providers in reverse installation order. The preferred source takes 900 ms for Play and six seconds for subsequent lookups. Resume should open the other source around three seconds after Select and decode from the saved position. The reported time includes key dispatch, player setup and polling through the Playing screen. Video decoding is checked separately. On the third lookup, Show sources must keep the picker open through both responses and allow selecting the lower-ranked source.
+
+Run `npm run test:tv -- series` on Android 10 or later. Two synthetic episodes arrive in reverse order. The first includes intro, story and end-credit chapters. The second has no chapters. Check Skip intro, Play next in place of Skip credits during terminal credits with a successor, Cancel focus, manual navigation across seasons, countdown expiry, resume and the final episode. Verify both watched flags, manual reset, restart from a saved point and autoplay off.
 
 On a physical phone, tablet and TV, verify touch and remote focus with large text. Try Back and switching apps during the countdown. Check a provider series with missing episodes, a video with a scene after the credits and another with no usable markers. Use a second signed-in device to change the next episode's position and to replace the playlist during countdown. Check that the player honors the new position or reports a changed selection.
 

@@ -127,6 +127,7 @@ let stallSegment = false;
 let testingCatalog = false;
 let pageRun = 0;
 let cancelledArt = 0;
+let preferredRequests = 0;
 let streamingHome = false;
 let davOffline = false;
 let mediaUnavailable = false;
@@ -172,7 +173,8 @@ async function test(port: number, issueCode: () => Promise<string>) {
         radioRequests = 0;
         pageRun = phase === "local-pages" ? pageRun + 1 : 0;
         testingCatalog = phase.endsWith("-catalog");
-        streamingHome = phase.endsWith("-guide-refresh") || phase.endsWith("-sync");
+        streamingHome =
+          phase === "local-priority" || phase.endsWith("-guide-refresh") || phase.endsWith("-sync");
         radioReady = false;
         recovering = false;
         stallSegment = true;
@@ -239,6 +241,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
             cancelledArt,
           );
         }
+        if (phase === "local-priority") assert.equal(preferredRequests, 3);
         if (phase.endsWith("-radio")) {
           assert.ok(denied > 0);
           assert.ok(radioRequests >= (focusedAccount ? 2 : 1));
@@ -830,6 +833,24 @@ try {
         delete req.headers.authorization;
         req.url = "/movie.mp4";
       }
+      if (req.url?.startsWith("/priority/")) {
+        assert.ok(!req.headers.cookie && !req.headers.authorization && !req.headers["x-nuvora"]);
+        const preferred = req.url.startsWith("/priority/preferred/");
+        const file = preferred ? "preferred.mp4" : "movie.mp4";
+        assert.ok(decodeURIComponent(req.url).endsWith("/stream/series/tt1234567:2:1.json"));
+        // First Play rewards waiting briefly. Resume and manual takeover
+        // both have to work while the preferred source is still pending.
+        const wait = preferred ? (++preferredRequests === 1 ? 900 : 6000) : 0;
+        setTimeout(() => {
+          if (res.destroyed) return;
+          const streams = [{ name: file, url: `https://${req.headers.host}/${file}` }];
+          res
+            .writeHead(200, { "content-type": "application/json" })
+            .end(JSON.stringify({ streams }));
+        }, wait);
+        return;
+      }
+      if (req.url === "/preferred.mp4") req.url = "/movie.mp4";
       if (addonFixture(req, res, true)) return;
       if (debridFixture(req, res)) return;
       if (personal(req, res)) return;

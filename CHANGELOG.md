@@ -4,6 +4,7 @@
 
 - Android TV, phones and tablets use larger title artwork, more distinct focus and progress indicators, and new layouts for pairing, search, settings, the guide and player controls.
 - Catalog Play and Resume follow profile source priority. Higher-ranked sources get up to three seconds before the best available version starts. Choose Show sources to take over. Play next retains same-release matching.
+- The new `npm run test:tv -- priority` check exercises ranked Play, Resume across sources and Show sources on Android TV with synthetic providers.
 - The Dashboard guides first-time administrators through connections, profile access and pairing. Web account tools include profile tiles, PIN cancellation and playlist import progress.
 
 - Android keeps neighbouring posters available during D-pad movement and cancels superseded artwork. It reuses source rows and subtitle cues, limits simultaneous provider work and skips redundant listing reads when no guide is present.
