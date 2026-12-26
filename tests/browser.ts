@@ -205,6 +205,20 @@ try {
   await admin.getByRole("button", { name: "Preview import" }).click();
   await admin.getByText(/Existing profile/).waitFor();
   await admin.keyboard.press("Escape");
+  await backups.getByRole("button", { name: "Restore from file" }).click();
+  await admin.getByLabel("Select backup").setInputFiles(await (await download).path());
+  await passphrase.fill(archivePass);
+  const uploaded = admin.waitForResponse(
+    (r) => r.url().endsWith("/backups/uploads") && r.status() === 200,
+  );
+  await admin.getByRole("button", { name: "Preview import" }).click();
+  await uploaded;
+  await admin.getByText(/Existing profile/).waitFor();
+  const discarded = admin.waitForResponse(
+    (r) => r.url().includes("/backups/uploads/") && r.status() === 204,
+  );
+  await admin.keyboard.press("Escape");
+  await discarded;
   await backups.getByRole("button", { name: "Set schedule" }).click();
   await passphrase.fill(archivePass);
   await admin.getByLabel("Keep copies").fill("3");

@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, message } from "../../packages/api/client.ts";
+import { ApiError, api, message } from "../../packages/api/client.ts";
 
 type Status = {
   files: string[];
@@ -289,7 +289,17 @@ function BackupEditor({
   const [sections, setSections] = useState(schedule && plan ? plan.sections : all);
   const [password, pass] = useState("");
   const [file, select] = useState<File>();
-  const [review, show] = useState<{ file: string; preview: Preview }>();
+  const [review, show] = useState<{
+    source: { name: string } | { uploadId: string };
+    preview: Preview;
+  }>();
+  const pending = useRef<string | undefined>(undefined);
+  const discard = useCallback(() => {
+    const id = pending.current;
+    pending.current = undefined;
+    if (id) void api("backups/uploads/" + id, "DELETE").catch(() => {});
+  }, []);
+  useEffect(() => discard, [discard]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [replace, setReplace] = useState(false);
@@ -306,6 +316,11 @@ function BackupEditor({
     try {
       await task();
     } catch (e) {
+      if (review && e instanceof ApiError && (e.status === 404 || e.status === 409)) {
+        discard();
+        show(undefined);
+        select(undefined);
+      }
       setError(message(e));
     } finally {
       setBusy(false);
@@ -315,19 +330,27 @@ function BackupEditor({
   async function submit(data: FormData) {
     if (restore) {
       if (!review) {
-        const content = saved ? await archive(saved) : await file?.text();
-        if (!content) {
+        if (!saved && !file?.size) {
           setError("Select a non-empty .nuvora file.");
           return;
         }
-        const preview = await api<Preview>("backups/preview", "POST", { file: content, password });
-        show({ file: content, preview });
-        setSections(preview.sections);
+        const source = saved
+          ? { name: saved }
+          : await api<{ uploadId: string }>("backups/uploads", "POST", file);
+        if ("uploadId" in source) pending.current = source.uploadId;
+        try {
+          const preview = await api<Preview>("backups/preview", "POST", { ...source, password });
+          show({ source, preview });
+          setSections(preview.sections);
+        } catch (error) {
+          discard();
+          throw error;
+        }
         return;
       }
       if (!window.confirm("Restore these profiles and stop active players?")) return;
       await api("backups/restore", "POST", {
-        file: review.file,
+        ...review.source,
         password,
         review: review.preview.review,
         family: review.preview.accounts.map((row, i) => ({
@@ -340,6 +363,7 @@ function BackupEditor({
         sections,
         replace,
       });
+      pending.current = undefined;
       close("Restore completed. Reload the Dashboard to review the updated profiles.");
       return;
     }

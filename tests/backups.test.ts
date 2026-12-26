@@ -425,3 +425,65 @@ test("activity exports cross cursor boundaries and preserve Unicode without incl
     assert.equal(row.address, null);
   }
 });
+
+test("uploaded archives are private, authenticated and released on cancel or successful restore", async (t) => {
+  const { api, db } = await installation(t);
+  const admin = { username: "Owner", password: token() };
+  await api("", "setup", admin, 201);
+  const owner = await api("", "login", admin);
+  const other = await api("", "login", admin);
+  await db.query(`INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,seconds)
+    SELECT p.id,'film-'||n,'private','Café 🎬 '||n,'vod','Movies','',n
+    FROM profiles p CROSS JOIN generate_series(1,257) AS n`);
+  const password = token();
+  const { name } = await api(owner, "backups", {
+    password,
+    sections: ["activity"],
+    secrets: false,
+  });
+  const { file } = await api(owner, "backups/" + name);
+  await api("", "backups/uploads", file, 401);
+  await api(owner, "backups/uploads", "too short", 400);
+  const preview = (source: object, status = 200, cookie = owner) =>
+    api(cookie, "backups/preview", { password, ...source }, status);
+  const saved = await preview({ name });
+  assert.equal(saved.accounts[0].media, 257);
+  const original = await decodeArchive(file, password);
+  const key = await archiveKey(password);
+  const { accounts, ...metadata } = original;
+  const old = encodeArchive(JSON.stringify({ accounts, ...metadata, version: 1 }), key);
+  assert.equal((await preview({ file: old })).accounts[0].media, 257);
+  original.accounts[0]!.tables.media!.at(-1)!.unexpected = "reject even the final batch";
+  await preview({ file: encodeArchive(JSON.stringify(original), key) }, 400);
+  await preview({ name, file }, 400);
+  await preview({ name: "../" + name }, 404);
+  const bad = await api(owner, "backups/uploads", file.slice(0, -12) + "AAAAAAAAAAAA");
+  await preview(bad, 400);
+  await api(owner, "backups/uploads/" + bad.uploadId, undefined, 204, "DELETE");
+  await preview(bad, 404);
+  const expired = await api(owner, "backups/uploads", file);
+  await db.query("UPDATE sessions SET access_expires=now()+interval '1 hour'");
+  const later = Date.now() + 16 * 60 * 1000;
+  const clock = t.mock.method(Date, "now", () => later);
+  try {
+    await preview(expired, 404);
+  } finally {
+    clock.mock.restore();
+  }
+  const ticket = await api(owner, "backups/uploads", file);
+  await preview(ticket, 404, other);
+  const view = await preview(ticket);
+  assert.equal(view.review, saved.review);
+  await db.query("UPDATE media SET seconds=0");
+  await api(owner, "backups/restore", {
+    ...ticket,
+    password,
+    review: view.review,
+    sections: ["activity"],
+    replace: true,
+  });
+  await preview(ticket, 404);
+  assert.deepEqual(await db.query("SELECT count(*)::int AS n FROM media WHERE seconds>0"), [
+    { n: 257 },
+  ]);
+});

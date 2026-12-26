@@ -15,12 +15,13 @@ import { portable, settingsTemplate, validRecord } from "../core/sync.ts";
 import type { Query } from "../packages/database/index.ts";
 import { portalReference } from "../packages/iptv/m3u.ts";
 import { cloudPrefix, readCloudAddress } from "../packages/providers/cloud.ts";
+import { type ArchiveStage, readArchive } from "./archive-stage.ts";
 import { Failure } from "./failure.ts";
 import { lockAssignments } from "./profiles.ts";
 import { digest, vault } from "./security.ts";
 
 const derive = promisify(pbkdf2);
-export async function archiveKey(password: string, salt = randomBytes(16)) {
+export async function archiveKey(password: string, salt: Buffer = randomBytes(16)) {
   return { salt, key: await derive(password, salt, 600000, 32, "sha256") };
 }
 type Key = Awaited<ReturnType<typeof archiveKey>>;
@@ -185,7 +186,14 @@ function category(name: string) {
 function allowed(name: string, config: Selection) {
   return config.sections.includes(category(name)) && (name !== "vault" || config.secrets);
 }
-function validate(data: unknown) {
+function* batches<T>(stage: ArchiveStage | undefined, index: number, field: string, rows?: T[]) {
+  if (stage) yield* stage.batches<T>(index, field);
+  else if (rows?.length) yield rows;
+}
+function* values<T>(groups: Iterable<T[]>) {
+  for (const batch of groups) yield* batch;
+}
+function validate(data: unknown, stage?: ArchiveStage) {
   const result = archive.parse(data);
   if (
     result.username &&
@@ -199,11 +207,18 @@ function validate(data: unknown) {
     throw Error();
   delete result.addons;
   const names = new Set<string>();
-  for (const member of result.accounts) {
+  for (const [index, member] of result.accounts.entries()) {
     for (const grant of member.grants ?? []) delete grant.record;
     if (member.display && member.display.toLowerCase() !== member.username) throw Error();
-    if (names.has(member.username) || member.records.some((row) => !allowed(row.name, result)))
-      throw Error();
+    if (names.has(member.username)) throw Error();
+    if (stage) {
+      for (const field of ["direct", "retained"] as const)
+        for (const batch of stage.batches(index, field)) account.shape[field].parse(batch);
+    }
+    for (const rows of batches(stage, index, "records", member.records)) {
+      if (stage) account.shape.records.parse(rows);
+      if (rows.some((row) => !allowed(row.name, result))) throw Error();
+    }
     names.add(member.username);
     if (!result.secrets && member.connections?.length) throw Error();
     for (const service of member.connections ?? []) {
@@ -222,43 +237,60 @@ function validate(data: unknown) {
     if (result.sections.includes("library") && Object.keys(tables).some((t) => !member.tables[t]))
       throw Error();
     if (result.sections.includes("activity") && !member.tables.media) throw Error();
-    for (const [table, rows] of Object.entries(member.tables)) {
+    for (const [table, items] of Object.entries(member.tables)) {
       if (!Object.hasOwn(tables, table)) throw Error();
       const keys = tables[table as keyof typeof tables].split(" ");
-      for (const row of rows) {
-        if (table === "playlist_items") delete row.recordable;
-        if (
-          table === "media" &&
-          result.secrets &&
-          result.sections.includes("library") &&
-          !row.address
-        )
-          throw Error();
-        if (Object.keys(row).some((k) => !keys.includes(k))) throw Error();
-        if (!result.secrets && (row.address || row.logo || row.poster)) throw Error();
-        if (row.address) {
-          const address = String(row.address);
-          if (portalReference.test(address)) continue;
-          if (address.startsWith(cloudPrefix)) {
-            readCloudAddress(address);
-            continue;
-          }
-          const url = new URL(address.startsWith("{") ? JSON.parse(address).url : address);
+      for (const rows of batches(stage, index, "tables/" + table, items)) {
+        if (stage) account.shape.tables.valueType.parse(rows);
+        for (const row of rows) {
+          if (table === "playlist_items") delete row.recordable;
           if (
-            (url.protocol !== "https:" &&
-              !(
-                url.protocol === "http:" &&
-                member.connections?.some((c) => new URL(c.endpoint.url).origin === url.origin)
-              )) ||
-            url.username ||
-            url.password
+            table === "media" &&
+            result.secrets &&
+            result.sections.includes("library") &&
+            !row.address
           )
             throw Error();
+          if (Object.keys(row).some((k) => !keys.includes(k))) throw Error();
+          if (!result.secrets && (row.address || row.logo || row.poster)) throw Error();
+          if (row.address) {
+            const address = String(row.address);
+            if (portalReference.test(address)) continue;
+            if (address.startsWith(cloudPrefix)) {
+              readCloudAddress(address);
+              continue;
+            }
+            const url = new URL(address.startsWith("{") ? JSON.parse(address).url : address);
+            if (
+              (url.protocol !== "https:" &&
+                !(
+                  url.protocol === "http:" &&
+                  member.connections?.some((c) => new URL(c.endpoint.url).origin === url.origin)
+                )) ||
+              url.username ||
+              url.password
+            )
+              throw Error();
+          }
         }
       }
     }
   }
   return result;
+}
+
+export async function stageArchive(
+  stage: ArchiveStage,
+  source: { file: string } | { path: string },
+  password: string,
+) {
+  try {
+    const { data, fingerprint } = await readArchive(stage, source, password, archiveKey);
+    return { data: validate(data, stage), fingerprint };
+  } catch (error) {
+    if (error instanceof Failure) throw error;
+    throw new Failure(400, "Check the passphrase, archive version and file integrity");
+  }
 }
 export async function decodeArchive(encoded: string, password: string) {
   try {
@@ -460,6 +492,7 @@ export async function restore(
   selected: Selection["sections"],
   replace: boolean,
   secret: string,
+  stage?: ArchiveStage,
 ) {
   const addresses = vault(secret);
   const use = (part: Selection["sections"][number]) =>
@@ -495,7 +528,10 @@ export async function restore(
         [entry.name, entry.mode, entry.theme],
       );
   }
-  for (const member of data.accounts) {
+  for (const [index, member] of data.accounts.entries()) {
+    const tableRows = (name: string) =>
+      values(batches(stage, index, "tables/" + name, member.tables[name]));
+    const ids = (name: string) => stage?.ids(index + "/" + name) ?? new Map<number, number>();
     const [target] = await q<{ id: number }>(
       "SELECT p.id FROM profiles p WHERE lower(p.name)=$1 FOR UPDATE OF p",
       [member.username],
@@ -505,17 +541,17 @@ export async function restore(
     const services = new Map<number, number>();
     if (use("activity")) {
       if (replace) await q("DELETE FROM direct_activity WHERE owner=$1", [owner]);
-      if (member.direct?.length)
+      for (const rows of batches(stage, index, "direct", member.direct))
         await q(
           "INSERT INTO direct_activity SELECT $1,service,ref,revision,favorite,seconds,completed,visited FROM jsonb_populate_recordset(NULL::direct_activity,$2::jsonb) ON CONFLICT DO NOTHING",
-          [owner, JSON.stringify(member.direct)],
+          [owner, JSON.stringify(rows)],
         );
       if (replace) await q("DELETE FROM retained_activity WHERE owner=$1", [owner]);
-      if (member.retained?.length)
+      for (const rows of batches(stage, index, "retained", member.retained))
         await q(
           `INSERT INTO retained_activity(owner,content_ref,title,kind,favorite,seconds,completed,progress_updated,live_watched)
       SELECT $1,content_ref,title,kind,favorite,seconds,completed,progress_updated,live_watched FROM jsonb_populate_recordset(NULL::retained_activity,$2::jsonb) ON CONFLICT DO NOTHING`,
-          [owner, JSON.stringify(member.retained)],
+          [owner, JSON.stringify(rows)],
         );
     }
     if (use("providers") || use("library")) {
@@ -576,9 +612,9 @@ export async function restore(
         [member.preferred_theme, member.locked_theme, owner],
       );
     }
-    const media = new Map<number, number>(),
-      lists = new Map<number, number>(),
-      groups = new Map<number, number>();
+    const media = ids("media"),
+      lists = ids("lists"),
+      groups = ids("groups");
     const rebuild = use("library") && data.secrets;
     if (rebuild && replace) {
       if (
@@ -594,18 +630,53 @@ export async function restore(
       for (const table of ["hidden_channels", "channel_groups", "playlists", "media"])
         await q("DELETE FROM " + table + " WHERE owner=$1", [owner]);
     }
-    const managed = new Map<number, number>();
-    for (const row of member.tables.playlists ?? [])
+    const managed = ids("managed");
+    for (const row of tableRows("playlists"))
       if (row.connection != null) managed.set(Number(row.id), Number(row.connection));
-    const links = new Map<number, number>();
-    for (const row of member.tables.playlist_items ?? []) {
+    const links = ids("links");
+    for (const row of tableRows("playlist_items")) {
       const connection = managed.get(Number(row.playlist));
       if (connection) links.set(Number(row.media), connection);
     }
     for (const [table, fields] of Object.entries(tables)) {
       if (!rebuild && table !== "media") continue;
       if (!use("library") && !use("activity")) continue;
-      for (const raw of member.tables[table] ?? []) {
+      // Activity-only backups usually match existing rows. Update a whole batch
+      // in one round trip, retaining sequential semantics for duplicate keys.
+      if (stage && table === "media" && !rebuild) {
+        for (const rows of stage.batches<Table>(index, "tables/media")) {
+          const changes = rows.map((row) => {
+            const service = services.get(links.get(Number(row.id)) ?? 0);
+            const fingerprint = row.address
+              ? digest(owner + "|" + (service ? service + "|" : "") + row.address)
+              : row.fingerprint;
+            return {
+              id: row.id,
+              fingerprint,
+              favorite: row.favorite,
+              seconds: row.seconds,
+              completed: row.completed,
+              progress_updated: row.progress_updated,
+            };
+          });
+          const unique = new Set(changes.map((r) => r.fingerprint)).size === changes.length;
+          for (const group of unique ? [changes] : changes.map((change) => [change])) {
+            const matches = await q<{ old: number; id: number }>(
+              use("activity")
+                ? `UPDATE media m SET favorite=b.favorite,seconds=b.seconds,completed=b.completed,
+                 progress_updated=b.progress_updated,revision=m.revision+1
+                 FROM jsonb_populate_recordset(NULL::media,$2::jsonb) b
+                 WHERE m.owner=$1 AND m.fingerprint=b.fingerprint RETURNING b.id AS old,m.id`
+                : `SELECT b.id AS old,m.id FROM media m JOIN jsonb_populate_recordset(NULL::media,$2::jsonb) b
+                 ON m.fingerprint=b.fingerprint WHERE m.owner=$1`,
+              [owner, JSON.stringify(group)],
+            );
+            for (const match of matches) media.set(match.old, match.id);
+          }
+        }
+        continue;
+      }
+      for (const raw of tableRows(table)) {
         const row = { ...raw };
         const id = Number(row.id);
         delete row.id;
@@ -735,14 +806,20 @@ export async function restore(
     await q("DELETE FROM sync_receipts WHERE owner=$1", [owner]);
     await q("DELETE FROM sync_writers WHERE owner=$1", [owner]);
     if (replace) {
-      const previous = await q<{ name: string }>("SELECT name FROM sync_records WHERE owner=$1", [
-        owner,
-      ]);
-      for (const { name } of previous)
-        if (use(category(name)) && (name !== "vault" || data.secrets))
-          await q("DELETE FROM sync_records WHERE owner=$1 AND name=$2", [owner, name]);
+      await q(
+        "DECLARE old_records NO SCROLL CURSOR FOR SELECT name FROM sync_records WHERE owner=$1",
+        [owner],
+      );
+      for (;;) {
+        const previous = await q<{ name: string }>("FETCH FORWARD 128 FROM old_records");
+        if (!previous.length) break;
+        for (const { name } of previous)
+          if (use(category(name)) && (name !== "vault" || data.secrets))
+            await q("DELETE FROM sync_records WHERE owner=$1 AND name=$2", [owner, name]);
+      }
+      await q("CLOSE old_records");
     }
-    for (const record of member.records) {
+    for (const record of values(batches(stage, index, "records", member.records))) {
       let { name, data: value } = record;
       if (!use(category(name))) continue;
       value = remap(name, value);
