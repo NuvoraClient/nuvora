@@ -1368,3 +1368,11 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] Packaged Compose validated with loopback and LAN bindings. The AMD64 image passed clean proxy playback, revocation, restart and restore checks. A separate rehearsal upgraded a populated database from the published beta 2 image and restored the pre-upgrade dump under beta 2. Both rehearsals used disposable storage.
 - [x] Alpine 3.24 still listed `sqlite-libs` 3.54.1-r1 for both architectures. Kept the [pinned build](docs/release.md#server-sqlite-package) and verified the FTS5 check. Grype 0.97.1 with the December 26 database reported one Medium match for `ada-libs` on AMD64 and no High or Critical findings.
 - [ ] Run hosted verification after push, then review both native scans and the signed beta 2 to beta 3 Android upgrade before approving publication. Check public downloads and image manifests afterward. No physical phone or tablet was tested for this candidate.
+
+## 2026-12-27 · Series navigation and beta 3 release notes
+
+- [x] Removed the extra Episodes shortcut inside series details. Kept the Home entry point, the season tabs and the watched count. Updated the [series screenshot](docs/images/android-episode.png) using the synthetic TV fixture.
+- [x] Compared [beta 3 changes](CHANGELOG.md) with the published beta 2 revision. Expanded the release notes and removed the intermediate Search layout change. The GitHub comparison link will resolve when the release workflow creates the beta 3 tag.
+- [x] Both Offline and Connected `guide-refresh` suites passed on the Android 11 SHIELD. Verified Down from a season into the episode row, Up to the selected season, episode and season menus, picker focus after sync, and Back. Replaced the installed debug APK in place, verified its checksum and confirmed that Nuvora launched. No disposable package or reverse port remained.
+- [x] Android passed 421 tests with 17 conditional skips. Both variants built with zero lint errors and nine warnings each. Release APK metadata and repository checks passed with 139 Node tests and one private SMB skip.
+- [ ] Phone and tablet navigation ran under Robolectric. Physical touch input, the signed upgrade and publication remain unverified.

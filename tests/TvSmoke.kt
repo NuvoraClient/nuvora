@@ -412,10 +412,12 @@ class TvSmoke : Instrumentation() {
                 if(texts.any { it.text.contains("Retry") }) error("Metadata request failed")
                 texts.any { it.text.contains("Home again") }
             }
-            await("episode shortcut") {
-                root.descendants.filterIsInstance<Button>().firstOrNull { it.text=="Episodes" }?.requestFocus()==true
+            await("season tab without an Episodes button") {
+                val buttons=root.descendants.filterIsInstance<Button>()
+                buttons.none { it.text=="Episodes" && it.isShown } &&
+                    buttons.firstOrNull { it.text=="Season 2" }?.requestFocus()==true
             }
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("episode row focus") {
                 activity.currentFocus?.contentDescription=="Episode 1 · Home again"
             }

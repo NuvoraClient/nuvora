@@ -23,7 +23,6 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     private val pinned:LinearLayout,private val scroll:ScrollView,private val gridBox:FrameLayout,private val scenery:FrameLayout) {
     var homeId=View.NO_ID
     var focusRail:()->Boolean={ false }
-    private var episodesTarget:View?=null
     private var selectedEpisode: Installment? = null
     private var episodeActions: (() -> Unit)? = null
     private var openSearch = false
@@ -131,7 +130,6 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         jobs.cancel()
         jobs=MainScope()
         refreshList=null
-        episodesTarget=null
         selectedEpisode=null
         episodeActions=null
         gridBox.removeAllViews()
@@ -252,9 +250,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                     show(route.copy(film=current,season=episode.season))
                 }
                 episode!=null -> watch(current,current.episodes.find { it.id==episode.id } ?: episode)
-                current.series && detail -> focusEpisode()
-                current.series -> show(route.copy(film=current))
-                else -> watch(current,null)
+                !current.series -> watch(current,null)
+                !detail -> show(route.copy(film=current))
             }
         }
         if(tv && !detail && options.optString("side")!="Right") primary.nextFocusLeftId=homeId
@@ -338,7 +335,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             more.isVisible = !film.series || episodeActions!=null
             primary.text=next?.let { "Play S${it.season}E${it.number}" } ?: progress()?.action
                 ?: if(film.series) {
-                    if(detail) film.episodes.firstOrNull { it.season>0 }?.let { "Play S${it.season}E${it.number}" } ?: "Episodes"
+                    if(detail) film.episodes.firstOrNull { it.season>0 }?.let { "Play S${it.season}E${it.number}" } ?: "Play"
                     else "Episodes"
                 } else "Play"
             val wasLoading = !primary.isEnabled
@@ -1132,13 +1129,6 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         }
     }
 
-    private fun focusEpisode() {
-        episodesTarget?.let { first ->
-            if(first.isInTouchMode) first.requestFocusFromTouch() else first.requestFocus()
-            first.requestRectangleOnScreen(android.graphics.Rect(0,0,first.width,first.height),true)
-        }
-    }
-
     private fun detail(seed:Film) = with(d) {
         val box=column()
         pages.stack(box,0)
@@ -1154,17 +1144,18 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             val seasons=film.episodes.map { it.season }.filter { it>0 }.distinct()
             if(seasons.isEmpty()) { select(film); box.stack(text("No episode information available")); return@load }
             val tabs=ActionRow(d.context)
-            val count=text("",13,true).apply { setPadding(dp(10),0,dp(10),0) }
-            pages.stack(row().apply {
-                addView(button("Episodes",click=::focusEpisode).apply {
-                    background=control(Color.TRANSPARENT)
-                    setTextColor(contrast(accent,d.background))
-                    setCompoundDrawablesRelative(icon(R.drawable.ic_episode,currentTextColor,18),null,null,null)
-                    compoundDrawablePadding=dp(8)
-                })
-                flex(count)
-            },8)
-            pages.stack(carousel().apply { addView(tabs,WRAP,WRAP) },2)
+            val count=text("",13,true)
+            val seasonBar=carousel().apply { addView(tabs,WRAP,WRAP) }
+            if(wide && context.resources.configuration.fontScale * fontScale <= 1.25f) {
+                pages.stack(row().apply {
+                    flex(seasonBar)
+                    count.setPadding(dp(10),0,dp(10),0)
+                    addView(count)
+                },10)
+            } else {
+                pages.stack(count,10)
+                pages.stack(seasonBar,6)
+            }
             val cards=row().apply { gravity=Gravity.TOP }
             val episodeBar=carousel().apply { addView(cards,WRAP,WRAP) }
             pages.stack(episodeBar,10)
@@ -1286,8 +1277,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 }
                 val start=initial/16*16
                 chunk(start)
-                episodesTarget=cards.getChildAt(initial-start)
-                episodesTarget?.let { target ->
+                cards.getChildAt(initial-start)?.let { target ->
                     target.post {
                         if (target.parent === cards) {
                             episodeBar.scrollTo(target.left,0)

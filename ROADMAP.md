@@ -8,7 +8,7 @@ Keep existing destinations and layout defaults. Host checks cover artwork, grid 
 
 ## Recurring schedules and navigation follow-up
 
-Android and the Dashboard offer weekday and clock controls for recurring provider refreshes and backups. Migration 50 keeps the previous interval schedules. Verify long-running Android background delivery under power restrictions and cross-device timing with different time zones. Search uses the full grid, and the episode shortcut is separate from seasons. The browser profile omits file import.
+Android and the Dashboard offer weekday and clock controls for recurring provider refreshes and backups. Migration 50 keeps the previous interval schedules. Verify long-running Android background delivery under power restrictions and cross-device timing with different time zones. On SHIELD, Down moved directly from a season tab into its episodes and Up returned to that season in Offline and Connected modes. The browser profile omits file import.
 
 ## Home artwork and Resume
 

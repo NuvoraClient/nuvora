@@ -6,7 +6,7 @@ Watch your own media and live TV on Android. Use Offline mode for a local librar
 
 ### Start watching with one press
 
-**Play** and **Resume** now check your profile’s preferred sources automatically. You can resume a movie or episode at your saved position even when a different provider supplies the stream.
+**Play** and **Resume** now check your profile’s preferred sources automatically. Select a **Continue watching** card to resume straight from Home, even if another provider supplies the stream. **Next up** starts the suggested episode.
 
 - A lower-ranked result waits up to **three seconds from your button press** for higher-ranked sources. If all checks finish earlier, Nuvora can start sooner. If nothing is ready by then, the first playable result can still start.
 - Choose [Show sources](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-sources.png) during the search to take over. Results can keep arriving without starting playback. You can also open **Sources** directly on the title or hold Select on an episode. Your profile order stays the same.
@@ -16,14 +16,16 @@ Watch your own media and live TV on Android. Use Offline mode for a local librar
 
 - [Home](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-continue.png) gives artwork more room and uses violet focus indicators and clearer progress bars. Your navigation destinations, defaults and custom layouts stay in place.
 - The backdrop stays visible while another title loads. Moving between Resume, Continue watching and Next up for the same title keeps the artwork and description steady. The play action follows the episode you select.
-- Fixed flicker after quickly backing out of Resume and lost focus when scrolling rapidly across rows. Android cancels outdated artwork requests as you move.
-- [Series details](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-episode.png) put **Episodes** above the season tabs. Jump to the episode list or use **More actions** to play, compare sources or change watched status for an episode or season.
-- Search results use the full width again. Descriptions no longer take remote focus. [Settings](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-tv-settings.png) shows categories beside their controls on wide screens and a single list on phones. [Title controls](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-phone-title.png) adapt to narrower screens and larger text.
+- Home keeps your place when you back out of Resume quickly or scroll rapidly across rows. Android cancels outdated artwork requests as you move.
+- [Series details](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-episode.png) now offer **Play** or **Resume** in place of the **Episodes** button. Press Down from a season tab to reach its episodes and Up to return. The page remembers your episode when you come back from playback.
+- Use **More actions** to compare sources, change an episode’s watched status or mark a whole season watched or unwatched.
+- Hold **Settings** on Home to open profile controls. [Settings](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-tv-settings.png) shows categories beside their controls on wide screens and a single list on phones. [Title controls](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-phone-title.png) and poster grids adapt to narrower screens and larger text. Changing genre keeps your chosen sort order.
+- The Android connection screen groups Offline mode with its explanation. A progress indicator shows when a playlist import is running.
 
 ### Live TV, Multiview and subtitles
 
 - **Automatic** tries MPEG-TS first when available, regardless of buffer size. Saved channel choices still take priority. Live TV and both Multiview panes can fall back to the original channel link.
-- The [guide](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-tv-guide.png) updates programme previews as time passes. The player shows live programme progress, and the seek bar makes played and buffered sections easier to distinguish.
+- The [guide](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-tv-guide.png) updates programme previews as time passes. On wide screens, the player shows the channel logo when enabled and available. Live controls show programme progress, and the seek bar makes played and buffered sections easier to distinguish.
 - Android skips unnecessary guide reads for channels without listings and reuses subtitle cues between changes, including during playback of long subtitle files.
 
 ### Schedule refreshes and backups
@@ -31,22 +33,25 @@ Watch your own media and live TV on Android. Use Offline mode for a local librar
 Use the [schedule editor](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/refresh-editor.png) on Android and the Dashboard to choose weekdays, a local time or a minute each hour. Check the time zone and next run before saving. Existing intervals stay in place until you change them.
 
 - Give a channel list and its programme guide separate schedules. For example, update channels on Mondays at 04:00 and the guide every morning at 05:30.
+- Connected profiles sync playlist and guide schedules across devices. The Android **Playlists** screen shows the schedule you saved.
 - Schedule library refreshes, downloads and automatic backups. Direct sources refresh when you next open them on each device after the scheduled time. Power management can delay Android background jobs.
 
 ### Dashboard and account tools
 
 - [First-time setup](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/first-source-mobile.png) walks you through adding a connection, choosing profiles and pairing Android. The [profile chooser](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/web-profile.png) shows avatars and locks, and you can cancel a PIN prompt.
 - [Review addon features](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/addon-features.png) separates Stremio features from individual catalogs. Check which streams, metadata, Search results and Home rows to share. For M3U and Xtream, **Import content** lets you choose channels, movies, series and radio. **Refresh schedule** and **Stream limit** have separate controls.
+- Settings templates show how many preferences you selected and flag unsaved changes. Dashboard navigation moves keyboard focus to the section you open.
 - Browser profiles no longer offer playlist upload. Use **Settings → Live TV → Playlists** on Android to import a personal playlist.
 
 ### Large libraries and server reliability
 
 - The Dashboard uploads a restore file once for preview and restore. Nuvora Server verifies encrypted archives before processing large restores in batches. Android and server backups write library entries incrementally.
 - Updated Android devices can retry sync after a lost response or restart without applying the same batch twice. Older clients can still sync.
+- The web account page loads Dashboard code only when needed. Repeat visits can reuse cached scripts and styles.
 - Nuvora Server indexes source lookups and guide pages, processes cloud files and Stalker channels as they arrive, and adds request IDs to help trace failures in [Docker logs](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/deployment.md#debugging-requests-in-docker).
 - In a [synthetic SHIELD test](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/performance-audit.md#measurements), three passes through Home made 193 artwork requests, down from 979. In a [local PostgreSQL 18 test](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/performance.md#postgresql-source-picker-and-live-tv), the first guide page for one playlist took 8 ms, down from 196 ms. These measurements exclude provider streaming time.
 
-See the [full changelog](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/CHANGELOG.md) for more fixes, measurements and verification details.
+See the [full changelog](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/CHANGELOG.md) for more fixes, measurements and verification details. [Compare all changes since beta 2](https://github.com/NuvoraClient/nuvora/compare/v0.2.0-beta.2...v0.2.0-beta.3).
 
 ## Upgrade from beta 2
 
