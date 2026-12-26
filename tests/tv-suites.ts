@@ -1,6 +1,7 @@
 export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
   restart        Library, guide, pairing and resume through cold starts
   upgrade        Retain local favorites and resume across a test APK update (standalone)
+  browsing       Repeated Home rail scrolling, focus, memory and frame times (standalone)
   soak           Two-hour live and movie playback loop with guide navigation (standalone)
   family         Offline restore, profile sync, cold-start PIN, grants, Direct and device revocation
   direct         Direct playlist recording, offline edits and playback expiry (connected)
@@ -82,6 +83,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
     case "upgrade":
       if (!local) throw new Error(tvHelp);
       return ["local-upgrade", "local-upgrade-restore"];
+    case "browsing":
     case "soak":
     case "live-focus":
     case "guide":

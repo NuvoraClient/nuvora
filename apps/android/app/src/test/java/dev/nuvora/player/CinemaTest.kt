@@ -315,6 +315,8 @@ class CinemaTest {
             val first = rail.findFocus() as ViewGroup
             val image = first.getChildAt(0) as android.widget.ImageView
             waitFor { image.drawable != null }
+            val download = kotlinx.coroutines.Job()
+            image.tag = download
             for (position in 251..259) {
                 val next = requireNotNull(rail.findFocus().focusSearch(View.FOCUS_RIGHT))
                 assertTrue(next.requestFocus(View.FOCUS_RIGHT))
@@ -324,6 +326,7 @@ class CinemaTest {
             rail.clearFocus()
             rail.scrollToPosition(499)
             waitFor { loads == 1 }
+            assertTrue(download.isCancelled)
             if (!first.isAttachedToWindow) assertNull(image.drawable)
             rail.scrollToPosition(0)
             waitFor { rail.findViewHolderForAdapterPosition(0) != null }

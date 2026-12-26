@@ -77,6 +77,24 @@ internal class ShelfRail<T>(
         isNestedScrollingEnabled = false
     }
 
+    // A held D-pad can outrun smooth scrolling. Finish revealing the current
+    // card before the layout manager searches for (and recycles) its neighbour.
+    override fun focusSearch(focused: View, direction: Int): View? {
+        if (scrollState == SCROLL_STATE_SETTLING && (direction == View.FOCUS_LEFT || direction == View.FOCUS_RIGHT)) {
+            val tile = findContainingItemView(focused)
+            if (tile != null && !isComputingLayout) {
+                stopScroll()
+                val distance = when {
+                    tile.left < paddingLeft -> tile.left - paddingLeft
+                    tile.right > width - paddingRight -> tile.right - width + paddingRight
+                    else -> 0
+                }
+                if (distance != 0) scrollBy(distance, 0)
+            }
+        }
+        return super.focusSearch(focused, direction)
+    }
+
     fun append(page: List<T>, offset: Int, focus: Int, next: (() -> Unit)?) {
         val start = items.size
         items.addAll(page)

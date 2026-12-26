@@ -104,6 +104,7 @@ npm run test:tv -- guide-refresh connected
 
 | Suite | Coverage | Modes |
 | --- | --- | --- |
+| `browsing` | Repeated and rapid directional navigation across recycled Home cards with frame and memory samples | Offline |
 | `family` | Offline backup and profile removal, connected sync, protected profile restart, grant removal, Direct checks, playback and device revocation | Both |
 | `direct` | Import an M3U on the device, record and replay a live channel, queue a favorite during an outage, expire playback and disable the connection | Connected |
 | `unified` | Match versions, play, correct, refresh, resume, navigate Discover and manage the watchlist | Both |

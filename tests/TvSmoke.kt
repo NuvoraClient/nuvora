@@ -2739,6 +2739,71 @@ class TvSmoke : Instrumentation() {
         results.appendLine("Passed $cycles cycles in ${SystemClock.elapsedRealtime() - start} ms")
     }
 
+    // Exercise the production Home adapter with a fixed working set, without network variance.
+    private fun browsing() {
+        await("initial screen") { activity.hasWindowFocus() && model.screen.value is Screen.Welcome }
+        var created = 0
+        val frames = java.util.concurrent.atomic.AtomicInteger()
+        val slow = java.util.concurrent.atomic.AtomicInteger()
+        val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+            frames.incrementAndGet()
+            if (metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION) > 16_666_667L) slow.incrementAndGet()
+        }
+        val rail = ui {
+            val d = Design(activity)
+            val heading = d.text("Films", 18, true)
+            val row = ShelfRail<Int>(heading, d.dp(130), d.dp(12), {
+                created++
+                d.column().apply {
+                    addView(android.widget.ImageView(activity), d.dp(112), d.dp(168))
+                    addView(d.text(""))
+                }
+            }, { tile, item, _ ->
+                tile.tag = item
+                (tile.getChildAt(1) as TextView).text = "Film $item"
+            }) { tile, _ ->
+                (tile.getChildAt(0) as android.widget.ImageView).setImageResource(R.drawable.ic_movie)
+            }
+            activity.setContentView(d.column().apply {
+                addView(heading)
+                addView(row, ViewGroup.LayoutParams.MATCH_PARENT, d.dp(220))
+            })
+            activity.window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(activity.mainLooper))
+            row.append((0..499).toList(), 0, 250, null)
+            row
+        }
+        try {
+            await("saved position") { rail.findFocus()?.tag == 250 }
+            repeat(10) { cycle ->
+                for (direction in listOf(1, -1)) {
+                    val move = if (direction > 0) View.FOCUS_RIGHT else View.FOCUS_LEFT
+                    repeat(24) { i ->
+                        val expected = if (direction > 0) 251+i else 273-i
+                        ui {
+                            val next = requireNotNull(rail.findFocus().focusSearch(move))
+                            check(next.requestFocus(move))
+                        }
+                        step = "focus $expected"
+                        val deadline = SystemClock.elapsedRealtime() + 1500
+                        do {
+                            SystemClock.sleep(32)
+                            check(SystemClock.elapsedRealtime() < deadline)
+                        } while (!ui { (cycle >= 5 || rail.scrollState == 0) && rail.findFocus()?.tag == expected })
+                    }
+                }
+                val memory = android.os.Debug.MemoryInfo()
+                android.os.Debug.getMemoryInfo(memory)
+                val heaps = listOf("java-heap","native-heap","graphics").joinToString(" ") {
+                    "$it=${memory.getMemoryStat("summary.$it")}"
+                }
+                results.appendLine("Cycle ${cycle+1} KiB PSS=${memory.totalPss} $heaps cards=${ui { created }} frames=${frames.get()} over16ms=${slow.get()}")
+            }
+            check(ui { created < 50 })
+        } finally {
+            ui { activity.window.removeOnFrameMetricsAvailableListener(listener) }
+        }
+    }
+
     private fun liveFocus(origin: String) = LocalLibrary(targetContext).use { db ->
         val file = (1..2).joinToString("\n") { "#EXTINF:-1,Station $it\n$origin/live.m3u8?station=$it" }
         ui { model.publishPlaylist(PlaylistTarget("Focus"), file = { file.byteInputStream() }) }
@@ -3999,6 +4064,7 @@ class TvSmoke : Instrumentation() {
             when (val phase = args.getString("phase")) {
                 "local-upgrade", "local-upgrade-restore" -> local(phase.endsWith("-restore"), upgrade = true)
                 "local", "local-restore" -> local(phase == "local-restore")
+                "local-browsing" -> browsing()
                 "pair" -> pair()
                 "local-soak", "local-guide", "local-xtream", "local-live", "local-live-focus", "connected-live",
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
