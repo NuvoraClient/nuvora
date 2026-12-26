@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Nuvora Server logs request IDs, route templates, timings and sanitized error details. Set `NUVORA_SLOW_QUERY_MS` to adjust the 250 ms database warning threshold.
+
 - Android keeps Home focus on the selected card during rapid directional navigation.
 - The Dashboard uploads each local restore file once. Nuvora Server verifies encrypted archives before staging large tables in batches and applies matching activity updates together.
 - Android and Nuvora Server support sync version 4. Upgraded installations retain the last batch per writer for safe retries. Older clients remain compatible. Upgrade the server first.

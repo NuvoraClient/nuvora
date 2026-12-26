@@ -49,7 +49,7 @@ export async function sourceTracks(
     const address = saved.startsWith("{") ? JSON.parse(saved).url : saved;
     const provider = { kind: row.kind, lan: row.lan, endpoint: decrypt(row.secret, open) };
     return (await providerTracks(provider, request, address, row.provider, show)) ?? {};
-  } catch {
-    throw new Failure(502, "Track information unavailable");
+  } catch (cause) {
+    throw new Failure(502, "Track information unavailable", { cause });
   }
 }

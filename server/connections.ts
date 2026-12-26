@@ -35,6 +35,7 @@ import {
   xtreamEpisodes,
 } from "../packages/providers/xtream.ts";
 import { declarationFor, inspectAddon } from "./addon-resources.ts";
+import { describeError } from "./diagnostics.ts";
 import { Failure } from "./failure.ts";
 import { publishGuide } from "./guide.ts";
 import { ingest, retainActivity } from "./library.ts";
@@ -305,12 +306,13 @@ export async function refreshConnection(
       ],
     );
     if (error instanceof Failure) throw error;
-    if (detail) throw new Failure(502, detail);
+    if (detail) throw new Failure(502, detail, { cause: error });
     throw new Failure(
       502,
       claim.kind === "xtream"
         ? savedError
         : "Refresh failed. Check credentials, endpoint and network access.",
+      { cause: error },
     );
   } finally {
     if (uploads.length)
@@ -411,7 +413,7 @@ export function registerConnections(
       return { ...info, playlist: Boolean(address.playlist) };
     } catch (e) {
       if (e instanceof Failure) throw e;
-      throw new Failure(502, "Check your addon manifest and configuration");
+      throw new Failure(502, "Check your addon manifest and configuration", { cause: e });
     }
   });
   const pending = new Map<string, Promise<{ episodes: number }>>();
@@ -443,8 +445,8 @@ export function registerConnections(
       );
       if (hit?.count) return { episodes: hit.count };
       const service = await load(db.query, show.connection, box.open);
-      const files = await xtreamEpisodes(service, { ...show, ref }, series).catch(() => {
-        throw new Failure(502, "Could not load episodes");
+      const files = await xtreamEpisodes(service, { ...show, ref }, series).catch((cause) => {
+        throw new Failure(502, "Could not load episodes", { cause });
       });
       if (!files.length) return { episodes: 0 };
       const upload = token();
@@ -669,12 +671,13 @@ export function registerConnections(
         return { reachable: true };
       } catch (error) {
         const detail = service.kind === "xtream" && xtreamProblem(error);
-        if (detail) throw new Failure(502, detail);
+        if (detail) throw new Failure(502, detail, { cause: error });
         throw new Failure(
           502,
           service.kind === "stalker"
             ? "Portal verification failed. Check the endpoint, server registration and provider access."
             : "Provider check failed. Check the address, credentials and server network access.",
+          { cause: error },
         );
       }
     });
@@ -756,6 +759,10 @@ export function registerConnections(
       });
     });
   }
+  function logRefresh(error: unknown) {
+    if (error instanceof Failure && error.statusCode < 500) return;
+    console.error(JSON.stringify({ event: "refresh_failed", ...describeError(error) }));
+  }
   async function schedule() {
     const rows = await db.query<{
       id: number;
@@ -769,12 +776,12 @@ export function registerConnections(
    )
  ))) ORDER BY id`);
     for (const row of rows)
-      await refreshConnection(db, box, row.id, false, request).catch(() => {});
+      await refreshConnection(db, box, row.id, false, request).catch(logRefresh);
   }
-  const timer = setInterval(() => schedule().catch(() => {}), 60000);
+  const timer = setInterval(() => schedule().catch(logRefresh), 60000);
   timer.unref();
   app.addHook("onReady", async () => {
-    void schedule().catch(() => {});
+    void schedule().catch(logRefresh);
   });
   app.addHook("onClose", async () => clearInterval(timer));
 }

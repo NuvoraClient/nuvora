@@ -16,6 +16,7 @@ import {
   stageArchive,
 } from "./archive.ts";
 import { ArchiveStage, archiveLimit } from "./archive-stage.ts";
+import { describeError } from "./diagnostics.ts";
 import { Failure } from "./failure.ts";
 import { audit, inheritConnections, lockAssignments, release } from "./profiles.ts";
 import { digest, hash, vault } from "./security.ts";
@@ -127,6 +128,9 @@ export function registerBackups(
     return name;
   }
   let running = false;
+  function logBackup(error: unknown) {
+    console.error(JSON.stringify({ event: "backup_failed", ...describeError(error) }));
+  }
   async function due() {
     if (running) return;
     running = true;
@@ -141,7 +145,8 @@ export function registerBackups(
         await save("schedule.json", JSON.stringify(p));
         for (const name of (await list()).filter((n) => n.startsWith("auto-")).slice(p.keep))
           await unlink(path(name));
-      } catch {
+      } catch (error) {
+        logBackup(error);
         p.failed = true;
         await save("schedule.json", JSON.stringify(p));
       }
@@ -150,8 +155,7 @@ export function registerBackups(
     }
   }
   if (folder) {
-    const tick = () =>
-      void due().catch(() => console.error(JSON.stringify({ event: "backup_failed" })));
+    const tick = () => void due().catch(logBackup);
     const interval = setInterval(tick, 3600000);
     interval.unref();
     app.addHook("onReady", async () => tick());

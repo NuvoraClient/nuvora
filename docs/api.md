@@ -2,6 +2,8 @@
 
 Run the built server from the repository root. Read the generated request schemas at `GET /api/openapi.json`. All routes below use the `/api` prefix. Include `X-Nuvora: 1` on writes and use the same origin. Send JSON unless importing a playlist or TV guide. Use native JSON types for numbers, booleans and null. Never log request bodies or cookies.
 
+Responses include a server-generated `X-Request-Id`. Use it to correlate a failure or a slow request with [server logs](deployment.md#debugging-requests-in-docker). Internal errors still return a generic response body.
+
 ## Profile scope
 
 - `GET /profiles` lists granted profiles. `POST /profiles/{id}/unlock` takes an optional string PIN and selects a profile. `POST /profiles/lock` ends its playback reservations. Inspect profileId, profileName, profileCount, canEdit and canImport on `GET /me`. Include `X-Nuvora-Profile` on scoped requests to reject stale operations.

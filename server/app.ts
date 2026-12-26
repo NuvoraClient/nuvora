@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import files from "@fastify/static";
@@ -18,6 +19,7 @@ import { channelTitle, registerChannelLabels } from "./channel-labels.ts";
 import { registerChannelLogos } from "./channel-logos.ts";
 import { channelPosition, registerChannelOrder } from "./channel-order.ts";
 import { registerConnections } from "./connections.ts";
+import { diagnostics, logError } from "./diagnostics.ts";
 import { Failure } from "./failure.ts";
 import {
   attachGuide,
@@ -50,9 +52,10 @@ const params = contract.schema(contract.id);
 const itemId = (req: FastifyRequest) => contract.id.parse(req.params).id;
 
 export async function createApp(
-  db: Database,
+  database: Database,
   options: {
     key: string;
+    slowQueryMs?: number;
     code?: string;
     web?: string;
     home?: string;
@@ -72,9 +75,12 @@ export async function createApp(
     }
   }
   const app = Fastify({
+    genReqId: () => randomUUID(),
+    requestIdHeader: false,
     bodyLimit: 8192,
     requestTimeout: 120000,
   });
+  const db = diagnostics(app, database, options.slowQueryMs);
   // Only URL components need coercion. In JSON, zero must never turn into null.
   const json = new Ajv();
   const url = new Ajv({ coerceTypes: true });
@@ -116,7 +122,7 @@ export async function createApp(
             : "Invalid request";
     if (error instanceof SessionRequired && req.cookies.nuvora_refresh)
       reply.header("X-Nuvora-Renew", "1");
-    if (status >= 500) console.error(JSON.stringify({ event: "server_error", type: error.name }));
+    if (status >= 500) logError(req, status, reply.elapsedTime, error);
     reply.code(status).send({ error: message });
   });
   const loginAttempt = attemptBudget();

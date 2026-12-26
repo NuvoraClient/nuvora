@@ -525,6 +525,7 @@ export function registerPlayback(
           provider.kind === "stalker"
             ? "The portal could not open this channel"
             : "Cloud file unavailable. Refresh the connection and try again.",
+          { cause: error },
         );
       }
     }

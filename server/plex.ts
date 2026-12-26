@@ -60,8 +60,8 @@ export function registerPlex(
           code,
           ticket: box.seal(JSON.stringify({ ...pending, scope, purpose: "plex-pin" })),
         };
-      } catch {
-        throw new Failure(502, "Could not start Plex sign-in. Try again.");
+      } catch (cause) {
+        throw new Failure(502, "Could not start Plex sign-in. Try again.", { cause });
       }
     },
   );
@@ -95,8 +95,10 @@ export function registerPlex(
             ),
           })),
         };
-      } catch {
-        throw new Failure(502, "Could not load Plex servers. Check approval and try again.");
+      } catch (cause) {
+        throw new Failure(502, "Could not load Plex servers. Check approval and try again.", {
+          cause,
+        });
       }
     },
   );

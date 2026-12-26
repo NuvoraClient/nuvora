@@ -111,7 +111,7 @@ export function registerManagedStreams(
       return data;
     } catch (e) {
       if (e instanceof Failure) throw e;
-      throw new Failure(502, "Could not read the addon resource");
+      throw new Failure(502, "Could not read the addon resource", { cause: e });
     }
   });
   app.put("/api/connections/:id/addon-hidden", async (req) => {
@@ -328,8 +328,8 @@ export function registerManagedStreams(
         items,
         ...(blocked && !items.length ? { unavailable: "ip_blocked" } : {}),
       };
-    } catch {
-      throw new Failure(502, "Could not check the addon");
+    } catch (cause) {
+      throw new Failure(502, "Could not check the addon", { cause });
     }
   });
   app.get("/api/metadata/:imdb", async (req) => {

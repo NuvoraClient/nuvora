@@ -10,6 +10,9 @@ const env = process.env;
 const dir = resolve(env.NUVORA_HOME || ".nuvora");
 const host = env.NUVORA_HOST || "127.0.0.1";
 const port = Number(env.NUVORA_PORT || 8787);
+const slowQueryMs = Number(env.NUVORA_SLOW_QUERY_MS || 250);
+if (!Number.isFinite(slowQueryMs) || slowQueryMs < 0)
+  throw Error("Set NUVORA_SLOW_QUERY_MS to a non-negative number");
 const origin = env.NUVORA_ORIGIN;
 const code = env.NUVORA_SETUP_CODE;
 if (host !== "127.0.0.1" && (!origin || !code || code.length < 24))
@@ -22,6 +25,7 @@ const db = await connect(join(dir, "database"), env.NUVORA_DATABASE_URL);
 const app = await createApp(db, {
   key,
   home: dir,
+  slowQueryMs,
   code,
   origin,
   secure: origin?.startsWith("https://"),

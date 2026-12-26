@@ -144,8 +144,8 @@ export function registerRelay(app: FastifyInstance, db: Database, origin: string
           /^(audio|video)\//.test(type) || type === "text/vtt" ? type : "application/octet-stream",
         )
         .send(input);
-    } catch {
-      throw new Failure(502, "Provider stream unavailable");
+    } catch (cause) {
+      throw new Failure(502, "Provider stream unavailable", { cause });
     }
   });
   return issue;
