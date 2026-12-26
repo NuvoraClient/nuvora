@@ -12,6 +12,8 @@ COPY infrastructure/notices.mjs infrastructure/assets.mjs infrastructure/
 COPY server server
 COPY core core
 COPY packages packages
+COPY apps/android/app/src/main/res/font/manrope.ttf apps/android/app/src/main/res/font/
+COPY apps/android/app/src/main/assets/licenses/Manrope-OFL.txt apps/android/app/src/main/assets/licenses/
 COPY apps/web apps/web
 COPY apps/admin-web apps/admin-web
 RUN npm run build && npm prune --omit=dev --ignore-scripts

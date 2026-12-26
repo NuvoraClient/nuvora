@@ -12,3 +12,4 @@
 !infrastructure/notices.mjs
 !infrastructure/assets.mjs
 !apps/android/app/src/main/assets/licenses/**
+!apps/android/app/src/main/res/font/manrope.ttf

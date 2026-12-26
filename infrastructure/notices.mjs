@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const read = (file) => readFileSync(file, "utf8").trim();
 const { packages } = JSON.parse(read("package-lock.json"));
-const notices = [];
+const notices = [read("apps/android/app/src/main/assets/licenses/Manrope-OFL.txt")];
 for (const [dir, entry] of Object.entries(packages)) {
   if (!dir || entry.dev || (entry.optional && !existsSync(dir))) continue;
   const { name, version } = JSON.parse(read(`${dir}/package.json`));
