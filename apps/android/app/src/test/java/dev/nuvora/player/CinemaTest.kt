@@ -149,6 +149,8 @@ class CinemaTest {
             assertEquals("",model.cinemaRoute.query)
             waitFor { root.descendants.any { it.contentDescription=="Westward" } }
             assertEquals(6,root.descendants.filterIsInstance<PosterGrid>().single().numColumns)
+            assertEquals(android.widget.LinearLayout.VERTICAL,(field.rootView as ViewGroup).descendants.filterIsInstance<PosterGrid>()
+                .single().let { (it.parent.parent as android.widget.LinearLayout).orientation })
             assertSame(field,input())
             assertTrue(field.hasFocus() && ime.isSoftInputVisible)
             field.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)
@@ -455,6 +457,14 @@ class CinemaTest {
             waitFor { root.descendants.filterIsInstance<android.widget.ImageView>().count {
                 it.drawable is android.graphics.drawable.BitmapDrawable && it.width>=200
             } >= 2 }
+            val backdrop = root.descendants.filterIsInstance<android.widget.ImageView>()
+                .filter { it.drawable is android.graphics.drawable.BitmapDrawable }.maxBy { it.width }
+            val frame = backdrop.drawable
+            val neighbour = root.descendants.filterIsInstance<ShelfRail<*>>().first { it.childCount>0 }.getChildAt(0)
+            assertTrue(neighbour.requestFocus())
+            // The new image request is still in flight on this frame.
+            assertSame(frame,backdrop.drawable)
+            card()!!.requestFocus()
             captureActivity(root,"continue")
             card()!!.performClick()
             waitFor { root.descendants.filterIsInstance<TextView>().any { it.text=="Resume · 01:05" } }
@@ -1533,6 +1543,8 @@ class CinemaTest {
             assertTrue(find("Season 2")!!.parent.parent is android.widget.HorizontalScrollView)
             val episode=root.descendants.single { it.contentDescription=="Episode 1 · Home again" }
             shadowOf(Looper.getMainLooper()).idleFor(80,java.util.concurrent.TimeUnit.MILLISECONDS)
+            val synopsis = requireNotNull(find("A little harbour on the Atlantic coast."))
+            assertFalse(synopsis.isFocusable || synopsis.isClickable)
             find("Episodes")!!.performClick()
             assertTrue(episode.parent.parent is android.widget.HorizontalScrollView)
             assertNull(find("Mark watched"))
