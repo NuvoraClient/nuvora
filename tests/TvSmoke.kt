@@ -11,6 +11,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ListView
@@ -94,12 +95,28 @@ class TvSmoke : Instrumentation() {
         SystemClock.sleep(120)
     }
 
-    private fun enter(text: String) = ui {
+    private fun enter(text: String, action: Int? = null) = ui {
         (activity.currentFocus as EditText).apply {
             setText(text)
             setSelection(length())
+            // Editors that open the TV keyboard consume D-pad input there.
+            if (action != null) {
+                check((imeOptions and EditorInfo.IME_MASK_ACTION) == action)
+                onEditorAction(action)
+            }
         }
         Unit
+    }
+
+    // Favorite is beside Play. Only the actions below that row need Down.
+    private fun channelAction(steps: Int, label: Int) {
+        repeat(steps) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        await(activity.getString(label)) {
+            android.view.inspector.WindowInspector.getGlobalWindowViews().any {
+                it.hasWindowFocus() && (it.findFocus() as? Button)?.text == activity.getString(label)
+            }
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
     }
 
     private fun select(label: Int) {
@@ -490,7 +507,7 @@ class TvSmoke : Instrumentation() {
             "catchup" -> catchup(origin)
             "artwork" -> artwork(origin)
             "live" -> channelOrder()
-            "soak" -> soak(origin)
+            "mixed", "soak" -> soak(origin)
             "live-focus" -> liveFocus(origin)
             "guide" -> guide()
             "xtream" -> xtream()
@@ -1582,9 +1599,7 @@ class TvSmoke : Instrumentation() {
         await("back to choices") { focused("Play · Editions") }
         ui { model.editVersion(view()!!.versions.last()) }
         await("correction field") { activity.currentFocus is EditText }
-        enter("tmdb:123")
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
-        select(R.string.guide_save)
+        enter("tmdb:123", EditorInfo.IME_ACTION_DONE)
         await("split versions") { view()?.versions?.singleOrNull()?.correction == "tmdb:123" }
         key(KeyEvent.KEYCODE_BACK)
         await("focus after correction") { focused("Harbour (2024) 720p") }
@@ -2698,6 +2713,7 @@ class TvSmoke : Instrumentation() {
         await("Stability sources") { (model.screen.value as? Screen.Playlists)?.rows?.any { it.name == "Stability" } == true }
         val list = (model.screen.value as Screen.Playlists).rows.single { it.name == "Stability" }
         val start = SystemClock.elapsedRealtime()
+        val duration = if (args.getString("phase")=="local-mixed") 1800000L else 7200000L
         var cycles = 0
         do {
             val live = cycles % 2 == 0
@@ -2735,8 +2751,72 @@ class TvSmoke : Instrumentation() {
                 results.appendLine(sample)
                 sendStatus(0, Bundle().apply { putString("sample", sample) })
             }
-        } while (SystemClock.elapsedRealtime() - start < 7200000L)
+        } while (SystemClock.elapsedRealtime() - start < duration)
         results.appendLine("Passed $cycles cycles in ${SystemClock.elapsedRealtime() - start} ms")
+    }
+
+    private fun pages() {
+        await("Welcome") { model.screen.value is Screen.Welcome && activity.hasWindowFocus() }
+        ui { model.openLocal() }
+        await("Local Home") { model.screen.value is Screen.Home }
+        val profile = if (args.getString("profile") == "low") "Low memory" else "Automatic"
+        ui { model.customize(org.json.JSONObject().put("performance",profile).put("logos",true),listOf("performance","logos")) }
+        results.appendLine(profile)
+        fun movies() = root.descendants.filterIsInstance<ShelfRail<*>>()
+            .firstOrNull { (it.heading as? TextView)?.text == "Popular movies" }
+        var stable = 0
+        await("Movie posters") {
+            val tile = movies()?.getChildAt(0)
+            if (tile != null && tile.hasFocus() && tile.isShown) stable++ else {
+                stable = 0
+                tile?.requestFocusFromTouch()
+            }
+            stable >= 5
+        }
+        val rail = ui { requireNotNull(movies()) }
+        val frameTimes = mutableListOf<Long>()
+        val keys = mutableListOf<Long>()
+        val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+            frameTimes.add(metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION))
+        }
+        val remote = ui { RemoteControl(root, model) }
+        val event = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)
+        ui { activity.window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(activity.mainLooper)) }
+        try {
+            for (position in (1..150) + (149 downTo 0)) {
+                step = "poster $position"
+                if (!ui { rail.hasFocus() }) {
+                    results.appendLine(ui { "Focus moved to ${activity.currentFocus?.javaClass?.simpleName}, first ${rail.getChildAdapterPosition(rail.getChildAt(0))}, children ${rail.childCount}" })
+                    error("Lost Home focus")
+                }
+                val deadline = SystemClock.elapsedRealtime() + 5000
+                while (!ui { !rail.hasPendingAdapterUpdates() && requireNotNull(rail.adapter).itemCount > position }) {
+                    check(SystemClock.elapsedRealtime() < deadline)
+                    SystemClock.sleep(16)
+                }
+                ui {
+                    val start = System.nanoTime()
+                    check(!remote.handle(event,"Home",{},{}))
+                    keys.add(System.nanoTime()-start)
+                    val direction = if (rail.getChildAdapterPosition(rail.findFocus()) < position) View.FOCUS_RIGHT else View.FOCUS_LEFT
+                    check(rail.findFocus().focusSearch(direction)?.requestFocus(direction)==true)
+                    check(rail.getChildAdapterPosition(rail.findFocus())==position)
+                }
+                SystemClock.sleep(40)
+                if (position % 50 == 0) results.appendLine("Poster $position PSS KiB ${android.os.Debug.getPss()}")
+            }
+        } finally {
+            results.appendLine(step)
+            ui {
+                activity.window.removeOnFrameMetricsAvailableListener(listener)
+                fun percentiles(values: List<Long>) = values.sorted().let { sorted ->
+                    listOf(50,95,99).map { sorted[(sorted.size - 1)*it/100]/1000 }
+                }
+                if (frameTimes.isNotEmpty()) results.appendLine("Home us frames=${percentiles(frameTimes)} keys=${percentiles(keys)} count=${frameTimes.size}")
+                model.exitLocal()
+            }
+        }
+        await("Exit") { model.screen.value is Screen.Welcome }
     }
 
     // Exercise the production Home adapter with a fixed working set, without network variance.
@@ -3322,8 +3402,7 @@ class TvSmoke : Instrumentation() {
         val originalStart = (model.screen.value as Screen.Timeline).page.items.single().guide.first().start
         key(KeyEvent.KEYCODE_INFO)
         await("channel details for mapping") { !activity.hasWindowFocus() }
-        repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        channelAction(1, R.string.edit_channel_guide)
         await("guide editor") { model.screen.value is Screen.GuideEditor && activity.currentFocus is EditText }
         enter("reg")
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -3356,9 +3435,7 @@ class TvSmoke : Instrumentation() {
         repeat(4) { key(KeyEvent.KEYCODE_DPAD_RIGHT) }
         select(R.string.search)
         await("programme title input") { activity.currentFocus is EditText }
-        enter("Weat")
-        key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        select(R.string.search)
+        enter("Weat", EditorInfo.IME_ACTION_SEARCH)
         await("programme search results") {
             (model.screen.value as? Screen.GuideLookup)?.hits?.items?.singleOrNull()?.show?.title == "Weather" &&
                 activity.currentFocus is ListView
@@ -3377,10 +3454,10 @@ class TvSmoke : Instrumentation() {
             val position = (model.screen.value as? Screen.Timeline)?.position
             selected("Weather") && position?.playlist == saved.id && position.group == "News" && position.time == selectedTime
         }
-        reminder("Weather", 3)
-        customGroups(4)
-        editChannel(5)
-        hideAndRestore(6, wholeGroup = true)
+        reminder("Weather", 2)
+        customGroups(3)
+        editChannel(4)
+        hideAndRestore(5, wholeGroup = true)
         key(KeyEvent.KEYCODE_BACK)
         await("back to sources") { model.screen.value is Screen.Playlists }
         val updated = (model.screen.value as Screen.Playlists).rows.first { it.id == saved.id }
@@ -3394,17 +3471,13 @@ class TvSmoke : Instrumentation() {
         val channel = original.page.items.single()
         key(KeyEvent.KEYCODE_INFO)
         await("channel menu for name and number") { !activity.hasWindowFocus() }
-        repeat(steps) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        channelAction(steps, R.string.edit_channel)
         await("channel editor shows provider name") {
             (model.screen.value as? Screen.ChannelEditor)?.label?.original == channel.title && activity.currentFocus is EditText
         }
-        enter("Local highlights")
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        enter("Local highlights", EditorInfo.IME_ACTION_NEXT)
         await("channel number field") { (activity.currentFocus as? EditText)?.hint == activity.getString(R.string.number_hint) }
-        enter("718")
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
-        select(R.string.guide_save)
+        enter("718", EditorInfo.IME_ACTION_DONE)
         await("renamed channel keeps group and schedule") {
             val current = model.screen.value as? Screen.Timeline
             current?.position?.custom == original.position.custom && current?.page?.items?.singleOrNull() ==
@@ -3417,8 +3490,7 @@ class TvSmoke : Instrumentation() {
         val channel = original.page.items.single()
         key(KeyEvent.KEYCODE_INFO)
         await("channel menu for hiding") { !activity.hasWindowFocus() }
-        repeat(steps) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        channelAction(steps, R.string.hide_menu)
         await("hide options") {
             uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(activity.getString(R.string.hide_channel))
                 ?.isNotEmpty() == true
@@ -3452,8 +3524,7 @@ class TvSmoke : Instrumentation() {
         val channel = original.page.items.single()
         key(KeyEvent.KEYCODE_INFO)
         await("channel menu for personal groups") { !activity.hasWindowFocus() }
-        repeat(steps) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        channelAction(steps, R.string.my_groups)
         fun editor() = (model.screen.value as? Screen.ChannelGroups)?.takeUnless { it.loading }
         await("empty personal groups") {
             editor()?.item == channel && (activity.currentFocus as? Button)?.text == activity.getString(R.string.create_group)
@@ -3493,13 +3564,12 @@ class TvSmoke : Instrumentation() {
     private fun reminder(title: String, steps: Int) {
         val original = model.screen.value as Screen.Timeline
         val scope = model.scope(original.member)
-        fun toggle() {
+        fun toggle(label: Int) {
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("reminder actions for $title") { !activity.hasWindowFocus() }
-            repeat(steps) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            channelAction(steps, label)
         }
-        toggle()
+        toggle(R.string.reminder_set)
         await("saved $title reminder") {
             activity.hasWindowFocus() && Reminders.list(activity, scope).singleOrNull()?.show?.title == title
         }
@@ -3516,7 +3586,7 @@ class TvSmoke : Instrumentation() {
                 current.position.playlist == entry.playlist && activity.currentFocus is GuideGrid &&
                 activity.currentFocus?.contentDescription.toString().contains(title)
         }
-        toggle()
+        toggle(R.string.reminder_cancel)
         await("cancelled $title notification and reminder") {
             activity.hasWindowFocus() && Reminders.list(activity, scope).isEmpty() && posted() == null
         }
@@ -3758,10 +3828,10 @@ class TvSmoke : Instrumentation() {
         await("connected guide") { activity.currentFocus is GuideGrid }
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
         await("upcoming bulletin") { activity.currentFocus?.contentDescription.toString().contains("Bulletin") }
-        reminder("Bulletin", 2)
-        customGroups(3)
-        editChannel(4)
-        hideAndRestore(5, wholeGroup = false)
+        reminder("Bulletin", 1)
+        customGroups(2)
+        editChannel(3)
+        hideAndRestore(4, wholeGroup = false)
         ui { model.playlists() }
         await("connected playlist") { model.screen.value is Screen.Playlists }
         val station = (model.screen.value as Screen.Playlists).rows.single()
@@ -4064,9 +4134,27 @@ class TvSmoke : Instrumentation() {
             when (val phase = args.getString("phase")) {
                 "local-upgrade", "local-upgrade-restore" -> local(phase.endsWith("-restore"), upgrade = true)
                 "local", "local-restore" -> local(phase == "local-restore")
+                "local-startup" -> {
+                    fun ready(start: Long): Long {
+                        while (!ui { activity.hasWindowFocus() && model.screen.value is Screen.Welcome && activity.currentFocus != null }) {
+                            check(SystemClock.elapsedRealtime() - start < 10000)
+                            SystemClock.sleep(10)
+                        }
+                        return SystemClock.elapsedRealtime() - start
+                    }
+                    val first = ready(started)
+                    ui { activity.finish() }
+                    waitForIdleSync()
+                    val warm = SystemClock.elapsedRealtime()
+                    activity = startActivitySync(Intent(targetContext, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+                    model = ui { ViewModelProvider(activity)[LibraryModel::class.java] }
+                    results.appendLine("Welcome ms first=$first warm=${ready(warm)}")
+                }
+                "local-pages" -> pages()
                 "local-browsing" -> browsing()
                 "pair" -> pair()
-                "local-soak", "local-guide", "local-xtream", "local-live", "local-live-focus", "connected-live",
+                "local-mixed", "local-soak", "local-guide", "local-xtream", "local-live", "local-live-focus", "connected-live",
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
                 "local-controls", "connected-controls", "local-controls-restore", "connected-controls-restore",
                 "local-seek-defaults", "connected-seek-defaults", "local-seek", "connected-seek",

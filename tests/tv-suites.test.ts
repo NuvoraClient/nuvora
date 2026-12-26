@@ -27,6 +27,11 @@ test("focused TV checks skip unrelated setup, playback and restart phases", () =
   ]);
   assert.deepEqual(tvPhases(["restart", "standalone"]), ["local", "local-restore"]);
   assert.deepEqual(tvPhases(["restart", "connected"]), ["pair", "unavailable", "restore"]);
+  assert.deepEqual(tvPhases(["mixed"]), ["local-mixed"]);
+  const performance = tvPhases(["performance"]);
+  assert.equal(performance.filter((phase) => phase === "local-startup").length, 10);
+  assert.equal(performance.filter((phase) => phase === "local-pages").length, 3);
+  assert.deepEqual(performance.slice(-3), ["local-browsing", "local-output", "connected-output"]);
   assert.deepEqual(tvPhases(["soak"]), ["local-soak"]);
   assert.deepEqual(tvPhases(["browsing"]), ["local-browsing"]);
   assert.deepEqual(tvPhases(["upgrade"]), ["local-upgrade", "local-upgrade-restore"]);

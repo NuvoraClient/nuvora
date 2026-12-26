@@ -39,13 +39,14 @@ const run = promisify(execFile);
 const adb = async (...args: string[]) =>
   (
     await run("adb", ["-s", serial, ...args], {
-      timeout: args.includes("local-soak")
-        ? 7500000
-        : args.includes("local-restore") || args.includes("pair")
-          ? 480000
-          : args.includes("instrument")
-            ? 180000
-            : 120000,
+      timeout:
+        args.includes("local-soak") || args.includes("local-mixed")
+          ? 7500000
+          : args.includes("local-restore") || args.includes("pair")
+            ? 480000
+            : args.includes("instrument")
+              ? 180000
+              : 120000,
     })
   ).stdout.trim();
 assert.equal(await adb("get-state"), "device");
@@ -124,10 +125,14 @@ async function build(cert: string, dir: string, sourceTree = ".") {
 let recovering = false;
 let stallSegment = false;
 let testingCatalog = false;
+let pageRun = 0;
+let cancelledArt = 0;
 let streamingHome = false;
 let davOffline = false;
 let mediaUnavailable = false;
 let apiRequests = 0;
+const restoreStatuses: number[] = [];
+let measureRestore = false;
 let replays = 0;
 let radioRequests = 0;
 let radioReady = false;
@@ -162,8 +167,10 @@ async function test(port: number, issueCode: () => Promise<string>) {
           assert.match(await adb("install", "-r", "-t", join(dir, apk)), /Success/);
         }
         artworkRequests.length = 0;
+        cancelledArt = 0;
         replays = 0;
         radioRequests = 0;
+        pageRun = phase === "local-pages" ? pageRun + 1 : 0;
         testingCatalog = phase.endsWith("-catalog");
         streamingHome = phase.endsWith("-guide-refresh") || phase.endsWith("-sync");
         radioReady = false;
@@ -182,6 +189,8 @@ async function test(port: number, issueCode: () => Promise<string>) {
             ? (await db.query<Checkpoint>("SELECT seconds,revision FROM media WHERE kind='vod'"))[0]
             : undefined;
         mediaUnavailable = phase === "unavailable";
+        measureRestore = mediaUnavailable || phase === "restore";
+        restoreStatuses.length = 0;
         const output = await adb(
           "shell",
           "am",
@@ -194,6 +203,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
           "-e",
           "port",
           String(port),
+          ...(pageRun ? ["-e", "profile", pageRun === 2 ? "low" : "auto"] : []),
           ...(samba ? ["-e", "samba", samba] : []),
           ...(phase === "pair" || (focusedAccount && !returning)
             ? ["-e", "code", await issueCode()]
@@ -209,6 +219,24 @@ async function test(port: number, issueCode: () => Promise<string>) {
           assert.equal(
             (await db.query("SELECT ref FROM direct_activity WHERE favorite")).length,
             1,
+          );
+        }
+        if (phase === "unavailable" || phase === "restore") {
+          assert.equal(measureRestore, false, "restored Home should load");
+          // The pair phase expires the access token before the first restart.
+          assert.deepEqual(
+            restoreStatuses,
+            mediaUnavailable ? [401, 200] : [200],
+            "restore should verify the account once after any required renewal",
+          );
+        }
+        if (pageRun) {
+          assert.ok(!artworkRequests.includes("unexpected credentials"));
+          console.log(
+            "Home image requests",
+            artworkRequests.length,
+            "cancelled before response",
+            cancelledArt,
           );
         }
         if (phase.endsWith("-radio")) {
@@ -738,6 +766,23 @@ try {
       if (req.url?.startsWith("/catalog/") || req.url?.startsWith("/meta/")) {
         assert.ok(!req.headers.cookie && !req.headers["x-nuvora"] && !req.headers.authorization);
         const image = `https://${req.headers.host}/logo.png`;
+        if (pageRun && req.url.startsWith("/catalog/movie/top")) {
+          const offset = Number(/skip=(\d+)/.exec(req.url)?.[1] ?? 0);
+          const metas = Array.from({ length: offset < 200 ? 50 : 0 }, (_, i) => {
+            const id = "tt" + (1000000 + offset + i);
+            const art = `https://${req.headers.host}/art/${id}`;
+            return {
+              id,
+              name: "Film " + id,
+              type: "movie",
+              poster: art + "p",
+              background: art + "b",
+              logo: art + "l",
+            };
+          });
+          res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ metas }));
+          return;
+        }
         const series = {
           type: "series",
           name: "Westward",
@@ -951,6 +996,9 @@ try {
       if (req.url === "/series/episode.mp4") req.url = "/tracks.mp4";
       if (req.url === "/movie/test%20user/sample%2Bpass%26key/42.mp4") req.url = "/movie.mp4";
       if (req.url?.startsWith("/api/")) apiRequests++;
+      if (measureRestore && req.url === "/api/me")
+        res.once("finish", () => restoreStatuses.push(res.statusCode));
+      if (req.url === "/api/home") measureRestore = false;
       if (
         req.url?.startsWith("/live.m3u8?lease=") &&
         (req.headers.cookie || req.headers.authorization)
@@ -963,7 +1011,16 @@ try {
         const leaked = req.headers.cookie || req.headers["x-nuvora"] || req.headers.authorization;
         artworkRequests.push(leaked ? "unexpected credentials" : path);
         if (leaked) res.writeHead(403).end();
-        else if (path === "redirect") res.writeHead(302, { location: "/art/unexpected" }).end();
+        else if (pageRun && path.startsWith("tt")) {
+          const timer = setTimeout(
+            () => res.writeHead(200, { "content-type": "image/png" }).end(logo),
+            120,
+          );
+          res.once("close", () => {
+            clearTimeout(timer);
+            if (!res.writableEnded) cancelledArt++;
+          });
+        } else if (path === "redirect") res.writeHead(302, { location: "/art/unexpected" }).end();
         else res.writeHead(200, { "content-type": "image/png" }).end(logo);
         return;
       }
