@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Android TV, phones and tablets use larger title artwork, more distinct focus and progress indicators, and new layouts for pairing, search, settings, the guide and player controls.
+- Catalog Play and Resume follow profile source priority. Higher-ranked sources get up to three seconds before the best available version starts. Choose Show sources to take over. Play next retains same-release matching.
+- The Dashboard guides first-time administrators through connections, profile access and pairing. Web account tools include profile tiles, PIN cancellation and playlist import progress.
+
 - Android keeps neighbouring posters available during D-pad movement and cancels superseded artwork. It reuses source rows and subtitle cues, limits simultaneous provider work and skips redundant listing reads when no guide is present.
 - Android writes library rows incrementally into the encrypted backup payload and checks its size as it goes. The archive format and size limit are unchanged.
 - Nuvora Server stages cloud files as pages arrive. The account page loads the Dashboard on demand. Production builds include Brotli and gzip assets and allow repeat visits to reuse versioned scripts and styles.

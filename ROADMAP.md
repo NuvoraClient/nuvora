@@ -2,6 +2,10 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
+## Cinematic Android and web redesign
+
+Keep existing destinations and layout defaults. Host checks cover artwork, grid navigation, episode actions, profile-ranked playback and manual takeover. Browser coverage includes setup, account tools and Dashboard administration. Confirm the three-second fallback, focus restoration, player recovery, large text and touch targets on physical Android TV, phone and tablet hardware. See [platform checks](docs/platforms.md).
+
 ## Memory and performance verification
 
 The [application-wide review](docs/performance-audit.md) records the disposition of each finding. A SHIELD running Android 11 completed 900 paged Home moves with delayed art. Artwork requests fell from 979 to 193. End-of-run memory grew and frame time results varied. Verify retained pages and image memory on physical low-RAM boxes, test sustained server loads on a NAS, investigate release shrinking separately and measure an app-specific baseline profile on representative journeys.

@@ -15,7 +15,7 @@ Use server schema 43 and the matching Android build. Set NUVORA_ORIGIN to the ex
 
 ## Dashboard navigation
 
-After setup, administrators sign in to **Users**. Members open their profile or choose one they can access. Administrators can open **My profile** to use the same tools. Use **Devices** for pairing and **Import M3U** for authorized playlist uploads. Playback is available in the Android app.
+The [first-run **Connections** screen](images/first-source-mobile.png) walks through adding a provider, choosing profiles and pairing Android. On later visits, administrators sign in to **Users**. Members open their [profile tools](images/web-profile.png) or choose a profile they can access. Administrators can open **My profile** to use the same tools. Use **Devices** for pairing and **Import M3U** for authorized playlist uploads. Playback is available in the Android app.
 
 Live TV playlist controls show imported playlists and IPTV connections. Jellyfin, Emby, Plex, cloud downloads and shares use the same internal catalog index and remain available to the playback picker. Manage them under Connections. Direct server results can show different files for the same movie or episode. Server-indexed results use the metadata stored during import.
 
@@ -46,7 +46,11 @@ Offline mode includes an **Add profile** tile and a separate exit action. The po
 
 ## Settings
 
+On Android TV and wide tablets, move through settings categories on the left and open controls on the right. Phones show a single list. Search across categories to find a setting. Hold the Settings shortcut on Home to open profile controls.
+
 Open **Dashboard → Profiles**, choose a profile and open **Settings**. Choose a setting and inspect its saved value, inherited default and lock. Set a profile preference or choose **All profiles** for server defaults. Enforce a value at either scope. A server lock has the highest priority. Legacy group data and template records remain on the server for compatibility. Clearing a lock restores the underlying choice. Use the preview to check Home rows, navigation, remote controls and channel settings. Reset an override to inherit the default. Use **Settings templates** for bulk changes.
+
+Android uses the same source priority for **Play** and **Resume**. Anyone watching can open **Show sources** to choose a version for that session. This leaves the profile order unchanged.
 
 Under **Sources**, choose a **Metadata provider** or edit **Source picker order**. Add providers in priority order, move them with the arrows and remove them with ×. Unlisted providers keep their relative order after the ranked ones. Only assigned and enabled sources can supply results. Each provider keeps its own stream ranking.
 
