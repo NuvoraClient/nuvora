@@ -141,21 +141,29 @@ export function validRecord(name: string, value: unknown) {
   if (name === "vault") rule = z.string().regex(/^[A-Za-z0-9+/=]{64,262144}$/);
   return !!rule && (value === null || rule.safeParse(value).success);
 }
-export const push = z.strictObject({
-  epoch: z.uuid(),
-  edits: z
-    .array(
-      z.strictObject({
-        id: z.uuid(),
-        name: z.string().max(160),
-        base: z.int().min(0),
-        value: z.json(),
-        seed: z.boolean().optional(),
-      }),
-    )
-    .min(1)
-    .max(50),
-});
+export const push = z
+  .strictObject({
+    writer: z.uuid().optional(),
+    sequence: z.int().positive().max(2147483647).optional(),
+    epoch: z.uuid(),
+    edits: z
+      .array(
+        z.strictObject({
+          id: z.uuid(),
+          name: z.string().max(160),
+          base: z.int().min(0),
+          value: z.json(),
+          seed: z.boolean().optional(),
+        }),
+      )
+      .min(1)
+      .max(50),
+  })
+  .refine(({ writer, sequence, edits }) =>
+    writer === undefined
+      ? sequence === undefined
+      : sequence !== undefined && new Set(edits.map((e) => e.id)).size === edits.length,
+  );
 
 export const settingsMap = z
   .record(z.string(), z.json())

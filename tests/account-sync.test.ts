@@ -160,6 +160,27 @@ test("two installations reconcile offline edits, duplicates, locks and deleted r
   await api(a, "sync/push", { epoch: randomUUID(), edits: [original] }, 409);
   await api(a, "sync/devices", undefined, 403);
   await api(a, "sync/changes?after=0&epoch=" + epoch);
+  assert.equal(first.syncVersion, 4);
+  const legacy = await db.query("SELECT COUNT(*) FROM sync_receipts");
+  const writer = randomUUID();
+  const batch = { epoch, writer, sequence: 1, edits: [write("audio", "en")] };
+  const submit = (body: object, status = 200) => api(a, "sync/push", body, status);
+  await submit({ ...batch, sequence: undefined }, 400);
+  await submit({ ...batch, edits: [...batch.edits, ...batch.edits] }, 400);
+  await submit({ ...batch, sequence: 2 }, 409);
+  await submit({ ...batch, edits: [write("unknown", false)] }, 422);
+  const [accepted, retry] = await Promise.all([submit(batch), submit(batch)]);
+  assert.deepEqual(retry, accepted);
+  const revision = accepted.results[0].revision;
+  await submit({ ...batch, edits: [write("audio", "fr")] }, 409);
+  await submit({ ...batch, sequence: 3 }, 409);
+  await submit({ ...batch, epoch: randomUUID() }, 409);
+  const next = await submit({ ...batch, sequence: 2, edits: [write("audio", "fr")] });
+  assert.equal(next.results[0].revision, revision + 1);
+  await submit(batch, 409);
+  assert.deepEqual(await db.query("SELECT sequence FROM sync_writers"), [{ sequence: 2 }]);
+  assert.deepEqual(await db.query("SELECT COUNT(*) FROM sync_receipts"), legacy);
+  assert.equal((await api(b, "sync/snapshot")).cursor, revision + 1);
 });
 
 test("one session query validates all sync sockets and drops expired clients", {

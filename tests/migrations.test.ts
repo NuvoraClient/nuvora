@@ -141,6 +141,7 @@ test("beta 1 upgrades preserve progress, series and disabled addon assignments",
       INSERT INTO accounts(username,password) VALUES ('viewer','synthetic');
       INSERT INTO profiles(id,name) VALUES (10,'Family');
       INSERT INTO profile_access VALUES (1,10,false,false);
+      INSERT INTO sync_receipts(owner,operation,result) VALUES (10,gen_random_uuid(),'{"status":"ok"}');
       INSERT INTO sessions(digest,account,profile,expires,access_expires)
         VALUES ('test',1,10,now()+interval '1 hour',now()+interval '10 minutes');
       INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,seconds)
@@ -165,6 +166,10 @@ test("beta 1 upgrades preserve progress, series and disabled addon assignments",
       ),
       [{ seconds: 123, paused: false }],
     );
+    assert.deepEqual(await db.query("SELECT owner,result FROM sync_receipts"), [
+      { owner: 10, result: { status: "ok" } },
+    ]);
+    assert.deepEqual(await db.query("SELECT 1 FROM sync_writers"), []);
     assert.deepEqual(await db.query("SELECT title,provider FROM playlist_shows"), [
       { title: "Westward", provider: null },
     ]);

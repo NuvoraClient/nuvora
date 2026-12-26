@@ -120,7 +120,10 @@ class ServerContractTest {
             database("one.db").use {
                 val left=it.library(scope)
                 left.journal.exchange(a,left)
+                right.journal.edit("audio","en")
+                // A pre-upgrade outbox keeps UUID-based deduplication until drained.
                 right.journal.exchange(b,right)
+                assertEquals(1,requireNotNull(right.journal.row("_writer")).getInt("sequence"))
                 left.journal.edit("audio","en")
                 left.journal.edit("autoplay",5)
                 left.journal.edit("hero",false)
@@ -130,12 +133,19 @@ class ServerContractTest {
                 right.journal.edit("audio","fr")
                 right.journal.edit("forward",30)
                 left.discover.set(Card(VideoKind.MOVIE,"tt1234567","Test"),WATCHLIST,true)
+                // Lose a successful response and edit the same setting before reopening.
+                val pending=requireNotNull(left.journal.prepare(1))
+                assertEquals(1,pending.getInt("sequence"))
+                a.sync("push",pending)
+                left.journal.edit("audio","en")
             }
             right.journal.exchange(b,right)
             database("one.db").use {
                 val left=it.library(scope)
                 assertEquals(5,left.journal.count())
+                assertEquals(1,requireNotNull(left.journal.prepare(1)).getInt("sequence"))
                 left.journal.exchange(a,left)
+                assertEquals(3,requireNotNull(left.journal.row("_writer")).getInt("sequence"))
                 right.journal.exchange(b,right)
                 assertEquals("en",right.journal.get("audio"))
                 assertEquals(30,left.journal.get("forward"))

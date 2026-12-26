@@ -140,6 +140,7 @@ export function registerSync(
         await q("UPDATE sessions SET synced=now() WHERE id=$1", [account.id]);
         return {
           ...state,
+          syncVersion: 4,
           cursor: more ? records.at(-1)?.revision : state.cursor,
           records,
           more,
@@ -150,21 +151,36 @@ export function registerSync(
   app.post("/api/sync/push", { bodyLimit: 524288 }, async (req) => {
     const { id } = await current(req);
     const parsed = push.safeParse(req.body);
-    if (!parsed.success || parsed.data.edits.some((e) => !validRecord(e.name, e.value)))
-      throw new Failure(400, "Invalid sync edit");
-    const { epoch, edits } = parsed.data;
+    if (!parsed.success) throw new Failure(400, "Invalid sync edit");
+    const { epoch, edits, writer, sequence } = parsed.data;
+    const fingerprint = writer ? digest(JSON.stringify(edits)) : undefined;
     return db.transaction(async (q) => {
       const account = await authorize(q, id, req);
       const state = await head(q, id);
       if (epoch !== state.epoch) throw new Failure(409, "Reload snapshot");
+      // The profile and epoch locks serialize writers, including the first batch.
+      if (writer) {
+        const [last] = await q<{ sequence: number; fingerprint: string; results: unknown[] }>(
+          "SELECT sequence,fingerprint,results FROM sync_writers WHERE owner=$1 AND epoch=$2 AND writer=$3",
+          [id, epoch, writer],
+        );
+        if (last && last.sequence === sequence && last.fingerprint === fingerprint)
+          return { results: last.results };
+        if (sequence !== (last?.sequence ?? 0) + 1)
+          throw new Failure(409, "Unexpected sync batch sequence");
+      }
+      if (edits.some((e) => !validRecord(e.name, e.value)))
+        throw new Failure(writer ? 422 : 400, "Invalid sync edit");
       const { locks } = await effectivePolicy(q, id);
       const results = [];
       for (const edit of edits) {
         const { name, value, base } = edit;
-        const [seen] = await q<{ result: unknown }>(
-          "SELECT result FROM sync_receipts WHERE owner=$1 AND operation=$2",
-          [id, edit.id],
-        );
+        const [seen] = writer
+          ? []
+          : await q<{ result: unknown }>(
+              "SELECT result FROM sync_receipts WHERE owner=$1 AND operation=$2",
+              [id, edit.id],
+            );
         if (seen) {
           results.push(seen.result);
           continue;
@@ -264,13 +280,21 @@ export function registerSync(
           );
         }
         const result = { id: edit.id, status, revision };
-        await q("INSERT INTO sync_receipts(owner,operation,result) VALUES($1,$2,$3)", [
-          id,
-          edit.id,
-          JSON.stringify(result),
-        ]);
+        if (!writer)
+          await q("INSERT INTO sync_receipts(owner,operation,result) VALUES($1,$2,$3)", [
+            id,
+            edit.id,
+            JSON.stringify(result),
+          ]);
         results.push(result);
       }
+      if (writer)
+        await q(
+          `INSERT INTO sync_writers(owner,epoch,writer,sequence,fingerprint,results) VALUES($1,$2,$3,$4,$5,$6)
+         ON CONFLICT(owner,epoch,writer) DO UPDATE SET sequence=excluded.sequence,
+         fingerprint=excluded.fingerprint,results=excluded.results`,
+          [id, epoch, writer, sequence, fingerprint, JSON.stringify(results)],
+        );
       await q("UPDATE sync_state SET cursor=$1 WHERE owner=$2", [state.cursor, id]);
       return { results };
     });

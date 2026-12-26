@@ -54,13 +54,51 @@ internal class SyncJournal(private val db:SQLiteDatabase, private val scope:Stri
     private fun batch(limit:Int)=db.rawQuery("""SELECT name,pending FROM journal WHERE scope=? AND pending IS NOT NULL
         ORDER BY rowid LIMIT $limit""",arrayOf(scope)).use {
         val rows=JSONArray()
+        var bytes=0
         while(it.moveToNext()) {
             val name=it.getString(0)
-            if(name=="vault" && rows.length()>0)break
-            rows.put(open(name,it.getBlob(1)))
+            val pending=it.getBlob(1)
+            // Bound the persisted retry blob as well as the HTTP request. A
+            // single oversized item still goes through rejection handling.
+            if(rows.length()>0 && (name=="vault" || bytes+pending.size>500*1024))break
+            bytes+=pending.size
+            rows.put(open(name,pending))
             if(name=="vault")break
         }
         rows
+    }
+
+    // Drain legacy UUIDs before enrolling. Persist the exact batch independently
+    // of pending rows, which can be replaced while the network call is in flight.
+    internal fun prepare(limit:Int):JSONObject? = db.transaction {
+        val state=state()
+        val enrolled=row("_writer")
+        val modern=state.optInt("syncVersion")>=4
+        if(enrolled!=null) {
+            if(!modern) throw ServerError(409)
+            if(enrolled.has("edits")) return@transaction enrolled
+        }
+        val edits=batch(limit)
+        if(edits.length()==0) {
+            if(modern && enrolled==null) store("_writer",JSONObject()
+                .put("writer",UUID.randomUUID().toString()).put("sequence",1)
+                .put("epoch",state.getString("epoch")))
+            return@transaction null
+        }
+        val request=enrolled ?: JSONObject().put("epoch",state.getString("epoch"))
+        request.put("edits",edits)
+        if(enrolled!=null) store("_writer",request)
+        request
+    }
+
+    private fun finish(request:JSONObject,accepted:Boolean) {
+        if(!request.has("writer"))return
+        val current=requireNotNull(row("_writer"))
+        check(current.getString("writer")==request.getString("writer") &&
+            current.getInt("sequence")==request.getInt("sequence") && current.has("edits"))
+        current.remove("edits")
+        if(accepted) current.put("sequence",current.getInt("sequence")+1)
+        store("_writer",current)
     }
 
     fun exchange(api:Connect,index:UnifiedStore.Index):Set<String> {
@@ -108,15 +146,20 @@ internal class SyncJournal(private val db:SQLiteDatabase, private val scope:Stri
         pull()
         var limit=20
         repeat(50) {
-            val edits=batch(limit)
-            if(edits.length()==0)return changed
+            val request=prepare(limit) ?: return changed
+            val edits=request.getJSONArray("edits")
+            var accepted=true
             val results=try {
-                api.sync("push",JSONObject().put("epoch",state().getString("epoch")).put("edits",edits))
-                    .getJSONArray("results")
+                api.sync("push",request).getJSONArray("results")
             } catch(error:ServerError) {
-                if(error.status!=400 && error.status!=413)throw error
+                // A former server may reject the new fields with 400. Keep the
+                // journal intact until a server supporting batches is available.
+                val invalid=if(request.has("writer"))422 else 400
+                if(error.status!=invalid && error.status!=413)throw error
+                accepted=false
                 // Isolate unsupported records so one incompatible value cannot block later edits.
                 if(edits.length()>1) {
+                    db.transaction { finish(request,false) }
                     limit=edits.length()/2
                     return@repeat
                 }
@@ -125,6 +168,8 @@ internal class SyncJournal(private val db:SQLiteDatabase, private val scope:Stri
             }
             limit=20
             db.transaction {
+                require(results.length()==edits.length())
+                finish(request,accepted)
                 for(i in 0 until edits.length()) {
                     val edit=edits.getJSONObject(i)
                     val result=results.getJSONObject(i)

@@ -733,6 +733,7 @@ export async function restore(
     );
     // A push from the previous epoch is rejected before reading receipts.
     await q("DELETE FROM sync_receipts WHERE owner=$1", [owner]);
+    await q("DELETE FROM sync_writers WHERE owner=$1", [owner]);
     if (replace) {
       const previous = await q<{ name: string }>("SELECT name FROM sync_records WHERE owner=$1", [
         owner,

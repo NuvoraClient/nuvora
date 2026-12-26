@@ -220,7 +220,16 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
     portal.id,
     handheld.id,
   ]);
+  const batch = {
+    epoch,
+    writer: crypto.randomUUID(),
+    sequence: 1,
+    edits: [{ name: "audio", value: "fr", id: crypto.randomUUID(), base: 0 }],
+  };
+  await api(guest, "sync/push", batch);
   const result = await api(owner, "backups/restore", restore);
+  assert.deepEqual(await db.query("SELECT 1 FROM sync_writers"), []);
+  await api(guest, "sync/push", batch, 409);
   const links = (await api(guest, "connections")).items;
   assert.equal(links.length, 3);
   const handset = "connections/" + links.find((row: { kind: string }) => row.kind === "m3u").id;
