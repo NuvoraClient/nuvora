@@ -2,8 +2,9 @@ package dev.nuvora.player
 
 import android.graphics.Bitmap
 import android.util.LruCache
-import java.net.URL
-import javax.net.ssl.HttpsURLConnection
+import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -22,6 +23,10 @@ internal fun artBudget(profile:String, heapMiB:Int, lowRam:Boolean):Int {
 internal class CinemaNetwork(private val index:UnifiedStore.Index, private val online:Boolean, private val api:Connect?=null) {
     companion object {
         @Volatile private var workers=Dispatchers.IO.limitedParallelism(3)
+        private val http by lazy {
+            OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+                .connectTimeout(5,TimeUnit.SECONDS).readTimeout(7,TimeUnit.SECONDS).build()
+        }
         private val requests = Array(64) { Mutex() }
         private fun lock(key:String) = requests[key.hashCode() and 63]
         private var configured = 16
@@ -65,50 +70,59 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val o
     private fun permitted(address:String) {
         require(online && (address.startsWith(Cinemeta.origin+"/") || Cinemeta.art(address).isNotBlank()))
     }
-    private suspend fun bytes(address:String, art:Boolean, limit:Int):ByteArray = withContext(workers) {
-        permitted(address)
-        val key=positionDigest(address)
-        val cache=index.feed(key)
-        if(cache!=null && System.currentTimeMillis()-cache.first in 0..(if(art) 86400000L else 10800000L)) return@withContext cache.second
-        try {
-            var url=address
-            repeat(2) { hop ->
-                ensureActive()
-                // The first URL was validated above. Cinemeta.redirect checks the exact CDN target.
-                val http=URL(url).openConnection() as HttpsURLConnection
-                try {
-                    http.instanceFollowRedirects=false
-                    http.useCaches=false
-                    http.connectTimeout=5000
-                    http.readTimeout=7000
-                    if (hop==0 && http.responseCode in listOf(301,302,307,308)) {
-                        url=Cinemeta.redirect(url,http.getHeaderField("Location"))
-                        return@repeat
-                    }
-                    require(http.responseCode==200 && http.contentLengthLong<=limit)
-                    val data=http.inputStream.use { input ->
+    // Execute on the existing bounded IO workers. Cancel the socket read
+    // even when a superseded request is still waiting for its first byte.
+    private suspend fun download(address:String,limit:Int):ByteArray {
+        var url=address
+        repeat(2) { hop ->
+            currentCoroutineContext().ensureActive()
+            val call=http.newCall(Request.Builder().url(url).build())
+            val data=suspendCancellableCoroutine<ByteArray?> { continuation ->
+                continuation.invokeOnCancellation { call.cancel() }
+                continuation.resumeWith(runCatching {
+                    call.execute().use { response ->
+                        if(hop==0 && response.code in listOf(301,302,307,308)) {
+                            url=Cinemeta.redirect(url,requireNotNull(response.header("Location")))
+                            return@use null
+                        }
+                        val body=response.body
+                        require(response.code==200 && body.contentLength()<=limit)
+                        val input=body.byteStream()
                         val out=java.io.ByteArrayOutputStream()
                         val chunk=ByteArray(16384)
                         while(true) {
-                            ensureActive()
+                            continuation.context.ensureActive()
                             val n=input.read(chunk)
-                            if(n<0) break
+                            if(n<0)break
                             require(n>0 && out.size()+n<=limit)
                             out.write(chunk,0,n)
                         }
                         out.toByteArray()
                     }
-                    if(!art) providerJson(data.decodeToString(throwOnInvalidSequence=true))
-                    index.cacheFeed(key,data)
-                    return@withContext data
-                } finally { http.disconnect() }
+                })
             }
-            error("Invalid catalog response")
-        } catch(e:java.io.IOException) { cache?.second ?: throw e }
+            if(data!=null)return data
+        }
+        error("Invalid catalog response")
+    }
+
+    private suspend fun <T> read(address:String, art:Boolean, limit:Int, decode:(ByteArray)->T):T = withContext(workers) {
+        permitted(address)
+        val key=positionDigest(address)
+        val cache=index.feed(key)
+        if(cache!=null && System.currentTimeMillis()-cache.first in 0..(if(art) 86400000L else 10800000L)) return@withContext decode(cache.second)
+        try {
+            val data=download(address,limit)
+            ensureActive()
+            val value=decode(data)
+            ensureActive()
+            index.cacheFeed(key,data)
+            value
+        } catch(e:java.io.IOException) { ensureActive();decode(cache?.second ?: throw e) }
     }
     private suspend fun json(url:String) = withContext(workers) {
         require(url.startsWith(Cinemeta.origin+"/"))
-        providerJson(bytes(url,false,4*1024*1024).decodeToString()) as JSONObject
+        read(url,false,4*1024*1024) { providerJson(it.decodeToString(throwOnInvalidSequence=true)) as JSONObject }
     }
     data class CatalogPage(val films:List<Film>,val more:Boolean)
 
@@ -138,15 +152,17 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val o
         }
     }
 
-    suspend fun image(address:String,side:Int):Bitmap? {
+    suspend fun image(address:String,side:Int,beforeLoad:suspend ()->Unit={}):Bitmap? {
         if (Cinemeta.art(address).isBlank()) return null
         permitted(address)
         val key=positionDigest(index.scope,address,side.toString())
-        return bitmaps.get(key) ?: withContext(workers) {
+        bitmaps.get(key)?.let { return it }
+        beforeLoad()
+        return withContext(workers) {
             lock(key).withLock {
-                bitmaps.get(key) ?: readImage(bytes(address,true,2*1024*1024),side) {
+                bitmaps.get(key) ?: readImage(read(address,true,2*1024*1024) { it },side) {
                     ensureActive()
-                }.also { bitmaps.put(key,it) }
+                }.also { ensureActive();bitmaps.put(key,it) }
             }
         }
     }

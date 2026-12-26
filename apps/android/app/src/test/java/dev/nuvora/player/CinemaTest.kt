@@ -206,6 +206,11 @@ class CinemaTest {
             val list=root.descendants.filterIsInstance<android.widget.ListView>().single()
             fun tab(name:String)=root.descendants.filterIsInstance<Button>().single { it.text==name }
             shadowOf(Looper.getMainLooper()).idle()
+            val card=list.adapter.getView(0,null,list) as ViewGroup
+            val labels=card.descendants.filterIsInstance<TextView>().toList()
+            assertSame(card,list.adapter.getView(1,card,list))
+            assertEquals(labels,card.descendants.filterIsInstance<TextView>().toList())
+            assertTrue(labels.any { it.text=="Film 2" })
             tab("Library").requestFocusFromTouch()
             waitFor { list.descendants.filterIsInstance<TextView>().any { it.text=="Audio    AAC" } }
             list.requestFocus()
@@ -559,7 +564,7 @@ class CinemaTest {
         assertTrue(addon.options().keys.containsAll(listOf("home","catalog:other:files")))
         val item=JSONObject("""{"type":"other","id":"folder:17","name":"Folder"}""").item(addon,"other",true)
         val entries=mutableMapOf<String,Pair<AddonBrowser,AddonItem>>()
-        val tile=cinema.catalogTiles(feed,AddonPage(listOf(item),1),20,mapOf("search" to "Folder"),entries).single()
+        val tile=runBlocking { cinema.catalogTiles(feed,AddonPage(listOf(item),1),20,mapOf("search" to "Folder"),entries).single() }
         val (view,entry)=entries.getValue(tile.id)
         assertSame(item,entry)
         assertSame(addon,view.source)

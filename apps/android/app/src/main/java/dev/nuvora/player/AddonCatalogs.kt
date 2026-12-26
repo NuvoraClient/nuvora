@@ -3,6 +3,7 @@ package dev.nuvora.player
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
+private val metadataWorkers=Dispatchers.Default.limitedParallelism(2)
 internal val addonWorkers=Dispatchers.IO.limitedParallelism(4)
 internal val String.imdb get()=matches(Regex("tt[0-9]{7,10}"))
 internal val Film.resourceId get()=if(id.startsWith("addon:"))id.substringAfter(':').substringAfter(':') else id
@@ -45,16 +46,17 @@ internal val AddonCatalog.searchable get()=standard && extra.any { it.name=="sea
 
 // Non-title catalogs can contain folders, channels or unnumbered videos. Keep
 // their original item, publisher and page for the addon browser on selection.
-internal fun Cinema.catalogTiles(feed:CatalogFeed,page:AddonPage,skip:Int,filters:Map<String,String>,
+internal suspend fun Cinema.catalogTiles(feed:CatalogFeed,page:AddonPage,skip:Int,filters:Map<String,String>,
                                  entries:MutableMap<String,Pair<AddonBrowser,AddonItem>>):List<Film> {
     val source=feed.source
-    if(feed.catalog.standard)return page.rows.map { it.film(source) }
+    val films=withContext(metadataWorkers) { page.rows.map { it.film(source) } }
+    if(feed.catalog.standard)return films
     val view=AddonBrowser(member,index.scope,listOf(Installation(source)),source=source,
         service=source.service,fromShelf=true,catalog=feed.catalog,filters=filters,page=page,offsets=listOf(skip))
-    return page.rows.map { item ->
+    return page.rows.mapIndexed { i,item ->
         val id="entry:"+feed.key+":"+item.id
         entries[id]=view to item
-        item.film(source).copy(id=id)
+        films[i].copy(id=id)
     }
 }
 
@@ -71,7 +73,11 @@ internal fun Film.fillFrom(other:Film)=copy(
         } ?: ep }
     })
 
-internal suspend fun Cinema.details(seed:Film):Film = supervisorScope {
+internal suspend fun Cinema.details(seed:Film):Film = withContext(metadataWorkers) {
+    mergeDetails(seed)
+}
+
+private suspend fun Cinema.mergeDetails(seed:Film):Film = supervisorScope {
     val preference=preferences.metadata
     val automatic=preference=="auto"
     val provider=preference.removePrefix("managed:").toIntOrNull()

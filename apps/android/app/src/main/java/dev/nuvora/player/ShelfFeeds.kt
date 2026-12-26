@@ -22,10 +22,11 @@ internal suspend fun Cinema.sourcesFor(type:String,model:LibraryModel):List<Shel
         "collection" -> index.discover.collections().map { ShelfSource(syncHash(it.id),it.name,collection=it.id) }
         "addon" -> {
             val services=(api as? Connect)?.services().orEmpty().associateBy { it.getInt("id") }
+            val registry by lazy { addons.read(scope) }
             directory.all().flatMap { addon ->
                 val row=addon.service?.first?.let { services[it] }
                 val parent=row?.let { syncHash(it.getString("connectionRef")) }
-                val installed=if(addon.service==null)addons.read(scope).map { if(it.addon.identity==addon.identity)it.copy(addon=addon)else it } else listOf(Installation(addon))
+                val installed=if(addon.service==null)registry.map { if(it.addon.identity==addon.identity)it.copy(addon=addon)else it } else listOf(Installation(addon))
                 val view=AddonBrowser(member,scope,installed,source=addon,service=addon.service)
                 addon.catalogs.map { catalog ->
                     val id=syncHash(listOf(parent ?: (addon.origin+"|"+addon.id),catalog.type,catalog.id).joinToString("|"))
@@ -85,16 +86,14 @@ internal suspend fun <T,R> List<T>.mapShelf(read: suspend (T) -> R): List<R> = c
 
 internal suspend fun Cinema.nextUp(): List<CatalogPlay> = withContext(feedWorkers) {
     val today=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date())
-    index.completedSeries().map { point ->
-        async {
-            val film=runCatching { details(point.film) }.getOrNull() ?: return@async null
-            val completed=index.episodeProgress(film).filterValues { it==1f }.keys
-            val next=point.copy(film=film).next(today,completed) ?: return@async null
-            val play=CatalogPlay(film,next)
-            val position=index.position(play)
-            play.takeUnless { position?.watched==true || (position?.seconds ?: 0.0)>0 }
-        }
-    }.awaitAll().filterNotNull()
+    index.completedSeries().mapShelf { point ->
+        val film=runCatching { details(point.film) }.getOrElse { currentCoroutineContext().ensureActive();return@mapShelf null }
+        val completed=index.episodeProgress(film).filterValues { it==1f }.keys
+        val next=point.copy(film=film).next(today,completed) ?: return@mapShelf null
+        val play=CatalogPlay(film,next)
+        val position=index.position(play)
+        play.takeUnless { position?.watched==true || (position?.seconds ?: 0.0)>0 }
+    }.filterNotNull()
 }
 
 // Each provider owns its cursor. Save opaque references in the layout, never links or login fields.

@@ -701,7 +701,7 @@ class LibraryModel @JvmOverloads internal constructor(
                     if(session.profile?.has("profileId")==true && (session.profile?.optInt("profileCount")!=1 || current.profileId==0 ||
                         withContext(io) { session.viewers().singleOrNull()?.protected==true })) {
                         withContext(io) { session.lockViewer();Screen.Profiles(session.viewers(),false) }
-                    } else load(session)
+                    } else load(session, current)
                 }
             }
         }
@@ -1062,7 +1062,7 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
-    private suspend fun load(api: LibrarySource): Screen {
+    private suspend fun load(api: LibrarySource, restored: Member? = null): Screen {
         val request = filter
         val scope = scopedList?.name
         val number = cursors.size + 1
@@ -1071,7 +1071,7 @@ class LibraryModel @JvmOverloads internal constructor(
         if (guide != null) return readGuidePage(api, guide)
         return withContext(io) {
             try {
-                val member = api.me()
+                val member = restored ?: api.me()
                 if(api is Connect && api.profile?.has("profileId")==true && member.profileId==0)
                     return@withContext Screen.Profiles(api.viewers(),false)
                 if (home) Screen.Home(member, api.home(), api.origin).also {

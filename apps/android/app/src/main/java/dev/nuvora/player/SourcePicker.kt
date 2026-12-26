@@ -66,12 +66,8 @@ internal class SourcePicker(
         override fun hasStableIds()=true
         override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
             val item=rows[position]
-            val view=convertView as? LinearLayout ?: d.column()
-            if(view.tag!==item) {
-                view.removeAllViews()
-                view.tag=item
-                bind(view,item,true)
-            }
+            val view=convertView as? SourceCard ?: SourceCard(true)
+            if(view.tag!==item) view.bind(item)
             return view
         }
     }
@@ -349,9 +345,9 @@ internal class SourcePicker(
     }
 
     private fun bindTracks(card: LinearLayout, source: SourceTracks) = with(d) {
-        val video = line("")
-        val audio = line("")
-        for (line in listOf(video, audio)) card.stack(line,1)
+        val video = card.getChildAt(0) as TextView
+        val audio = card.getChildAt(1) as TextView
+        card.tag = source
         fun render(tracks: TrackLines) {
             video.text = context.getString(R.string.source_video,tracks.video)
             video.isVisible = tracks.video.isNotEmpty()
@@ -377,39 +373,62 @@ internal class SourcePicker(
         }
     }
 
-    private fun bind(card:LinearLayout,choice:WatchOption,recycled:Boolean) = with(d) {
-        val title=choice.label.substringBefore('\n')
-        val description=choice.label.substringAfter('\n',"")
-        val size=choice.bytes.takeIf { it>0 }?.let { android.text.format.Formatter.formatShortFileSize(context,it) }
-        val tint=contrast(accent,surface)
-        card.apply {
-            background=control()
-            isFocusable=!recycled
-            orientation=if(spacious)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            gravity=Gravity.CENTER_VERTICAL
-            minimumHeight=if(tv)dp(44) else maxOf(dp(48),(48*resources.displayMetrics.density).toInt())
-            setPadding(dp(12),dp(7),dp(12),dp(7))
-            if(!recycled)setOnClickListener { if(choice.playable){ close();choice.play() } }
+    // Keep the text hierarchy when ListView reuses a row. A late track
+    // response must still belong to the current source before it can render.
+    private inner class SourceCard(private val recycled:Boolean):LinearLayout(d.context) {
+        private val provider=line("",true)
+        private val fileSize=line("")
+        private val title=line("",true,15)
+        private val details=line("",true)
+        private val description=line("")
+        private val tracks=d.column()
+
+        init {
+            with(d) {
+                val tint=contrast(accent,surface)
+                provider.setTextColor(tint)
+                details.setTextColor(tint)
+                this@SourceCard.background=control()
+                isFocusable=!recycled
+                orientation=if(spacious) HORIZONTAL else VERTICAL
+                gravity=Gravity.CENTER_VERTICAL
+                minimumHeight=if(tv)dp(44) else maxOf(dp(48),(48*resources.displayMetrics.density).toInt())
+                setPadding(dp(12),dp(7),dp(12),dp(7))
+                if(recycled && spacious) {
+                    val left=column()
+                    left.stack(provider,0)
+                    left.stack(fileSize,1)
+                    addView(left,dp(116),WRAP)
+                }
+                val body=if(spacious)column().also { flex(it,1f,if(recycled)10 else 0) } else this@SourceCard
+                if(recycled && !spacious)body.stack(provider,0)
+                body.stack(title,0)
+                body.stack(details,1)
+                body.stack(description,2)
+                tracks.stack(line(""),1)
+                tracks.stack(line(""),1)
+                if(spacious)flex(tracks,1.35f,14) else body.stack(tracks,0)
+            }
         }
 
-        // Wide screens align provider names down the left. Keep the centre column
-        // flexible so full filenames and descriptions can wrap at any text scale.
-        if(recycled && spacious) {
-            val provider=column().apply {
-                stack(line(choice.tab.name,true).apply { setTextColor(tint) },0)
-                if(size!=null)stack(line(size),1)
-            }
-            card.addView(provider,dp(116),WRAP)
-        }
-        val body=if(spacious)column().also { card.flex(it,1f,if(recycled)10 else 0) } else card
-        if(recycled && !spacious)body.stack(line(choice.tab.name,true).apply { setTextColor(tint) },0)
-        body.stack(line(title,true,15),0)
-        val details=listOfNotNull(choice.details.takeIf { it.isNotBlank() },size.takeUnless { recycled && spacious })
-        if(details.isNotEmpty())body.stack(line(details.joinToString(" · "),true).apply { setTextColor(tint) },1)
-        if(description.isNotBlank())body.stack(line(description),2)
-        choice.tracks?.let { source ->
-            val tracks=if(spacious)column().also { card.flex(it,1.35f,14) } else body
-            bindTracks(tracks,source)
+        fun bind(choice:WatchOption) {
+            tag=choice
+            if(!recycled)setOnClickListener { if(choice.playable){ close();choice.play() } }
+            provider.text=choice.tab.name
+            title.text=choice.label.substringBefore('\n')
+            description.text=choice.label.substringAfter('\n',"")
+            description.isVisible=description.text.isNotBlank()
+            val size=choice.bytes.takeIf { it>0 }?.let { android.text.format.Formatter.formatShortFileSize(context,it) }
+            fileSize.text=size
+            fileSize.isVisible=size!=null
+            details.text=listOfNotNull(choice.details.takeIf { it.isNotBlank() },size.takeUnless { recycled && spacious })
+                .joinToString(" · ")
+            details.isVisible=details.text.isNotEmpty()
+            tracks.tag=null
+            tracks.isVisible=choice.tracks!=null
+            if(choice.tracks==null) {
+                for(i in 0..1)(tracks.getChildAt(i) as TextView).text=""
+            } else bindTracks(tracks,choice.tracks)
         }
     }
 
@@ -454,9 +473,9 @@ internal class SourcePicker(
             group.count++
             ids[choice]=i.toLong()
             this@SourcePicker.choices.add(choice)
-            if(choices.size<=24) group.box.stack(column().also {
+            if(choices.size<=24) group.box.stack(SourceCard(false).also {
                 cards[choice]=it
-                bind(it,choice,false)
+                it.bind(choice)
             },5)
         }
         update()

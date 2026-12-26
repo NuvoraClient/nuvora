@@ -103,10 +103,11 @@ internal class RemoteControl(private val root:View,private val model:LibraryMode
         }
         if(event.action!=KeyEvent.ACTION_DOWN || event.repeatCount!=0)return false
         cancel()
+        val key=event.keyCode
+        if(key!=KeyEvent.KEYCODE_BACK && (screen==null || !mappable(screen,key)))return false
         val scope=model.uiScope
         val maps=model.style.optJSONObject("remote") ?: return false
         val current=model.screen.value
-        val key=event.keyCode
         if(key==KeyEvent.KEYCODE_BACK) {
             if(maps.length()==0)return false
             release=fallback
@@ -120,8 +121,7 @@ internal class RemoteControl(private val root:View,private val model:LibraryMode
                 android.widget.Toast.makeText(root.context,"Default controls restored",android.widget.Toast.LENGTH_SHORT).show()
             }
         } else {
-            if(screen==null || !mappable(screen,key))return false
-            val bindings=maps.optJSONObject(screen) ?: return false
+            val bindings=maps.optJSONObject(screen ?: return false) ?: return false
             val short=bindings.optString(key.toString())
             val long=bindings.optString("$key+")
             if(short.isBlank() && long.isBlank())return false

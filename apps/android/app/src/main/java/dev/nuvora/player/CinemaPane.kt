@@ -162,12 +162,12 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         }
     }
 
-    private fun image(view:ImageView,url:String,size:Int,fallback:String="") {
+    private fun image(view:ImageView,url:String,size:Int,fallback:String="",rail:ShelfRail<*>?=null) {
         (view.tag as? Job)?.cancel()
         view.tag=null
         if(url.isBlank()) return
         view.tag=jobs.launch {
-            val result=runCatching { cinema.net.image(url,size) }.getOrNull()
+            val result=runCatching { cinema.net.image(url,size) { rail?.awaitIdle() } }.getOrNull()
                 ?: fallback.takeIf { it.isNotBlank() && it!=url }?.let {
                     ensureActive()
                     runCatching { cinema.net.image(it,size) }.getOrNull()
@@ -301,13 +301,17 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         }
         var artworkUrl:String?=null
         var enrichment:Job?=null
+        var logoRequest:Job?=null
         fun select(film:Film, hydrate:Boolean=true) {
             current=film
             heading.text=film.title
+            val rail=if(detail)null else box.rootView.findFocus()?.parent as? ShelfRail<*>
+            logoRequest?.cancel()
+            logo.setImageDrawable(null)
             logo.isVisible=false
             heading.isVisible=true
-            if(options.optBoolean("logos") && film.logo.isNotEmpty()) jobs.launch {
-                val bitmap=runCatching { cinema.net.image(film.logo,480) }.getOrNull()
+            if(options.optBoolean("logos") && film.logo.isNotEmpty()) logoRequest=jobs.launch {
+                val bitmap=runCatching { cinema.net.image(film.logo,480) { rail?.awaitIdle() } }.getOrNull()
                 ensureActive()
                 if(current==film && bitmap!=null){
                     logo.contentDescription=film.title
@@ -329,7 +333,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             val url=film.background.ifBlank { poster }
             if(artworkUrl!=url) {
                 backdrop.setImageDrawable(null)
-                image(backdrop,url,1200,poster)
+                image(backdrop,url,1200,poster,rail)
                 artworkUrl=url
             }
             if(hydrate) {
@@ -877,8 +881,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
 
     // Keep only the most recent grid per destination. No views, bitmaps or profile data
     // survive the enclosing Home screen. Back can bind a grid before the next frame.
-    private data class GridPage(val key:CinemaRoute,val films:List<Film>,val offsets:List<Int>,
-        val pending:Set<Boolean>,val offset:Int,val cursors:MutableMap<String,Int>,val entries:MutableMap<String,Pair<AddonBrowser,AddonItem>>,var selected:Int=0,var top:Int=0)
+    private data class GridPage(val key:CinemaRoute,val films:MutableList<Film>,val offsets:MutableList<Int>,
+        val pending:Set<Boolean>,val offset:Int,val cursors:Map<String,Int>,val entries:MutableMap<String,Pair<AddonBrowser,AddonItem>>,var selected:Int=0,var top:Int=0)
     private val grids=mutableMapOf<String,GridPage>()
 
     private fun results(target:CinemaRoute) = with(d) {
@@ -890,14 +894,12 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val key=target.copy(offset=0,focus=null)
         val saved=grids[target.page]?.takeIf { it.key==key }
         val entries=saved?.entries ?: mutableMapOf<String,Pair<AddonBrowser,AddonItem>>()
-        val cursors=saved?.cursors ?: mutableMapOf<String,Int>()
+        var committedCursors=saved?.cursors.orEmpty()
         val pending=if(search) mutableSetOf(false,true) else mutableSetOf(series)
-        val films=mutableListOf<Film>()
-        val offsets=mutableListOf<Int>()
+        val films=saved?.films ?: mutableListOf<Film>()
+        val offsets=saved?.offsets ?: mutableListOf<Int>()
         var offset=saved?.offset ?: 0
         if(saved!=null) {
-            films.addAll(saved.films)
-            offsets.addAll(saved.offsets)
             films.mapTo(seen) { it.id }
             pending.retainAll(saved.pending)
         }
@@ -912,6 +914,13 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             isVerticalScrollBarEnabled=false
             selector=control(Color.TRANSPARENT)
             setDrawSelectorOnTop(true)
+            setRecyclerListener { view ->
+                val art=(view as LinearLayout).getChildAt(0) as ImageView
+                (art.tag as? Job)?.cancel()
+                art.tag=null
+                art.setImageDrawable(null)
+                view.tag=null
+            }
             adapter=object:BaseAdapter() {
                 override fun getCount()=films.size
                 override fun getItem(position:Int)=films[position]
@@ -948,10 +957,14 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         suspend fun batch() {
             val wait=if(offset==0) skeleton() else null
             if(wait!=null) results.stack(wait)
+            // The converter suspends. Back must never see a cursor whose
+            // page was cancelled before the corresponding films were added.
+            val cursors=committedCursors.toMutableMap()
             val added=mutableListOf<Film>()
+            var catalogs:List<CatalogFeed>?=null
             for(isShow in pending.toList()) {
                 val page=try {
-                    val list=if(search||target.feed!=null)cinema.catalogs().filter { feed->
+                    val list=if(search||target.feed!=null)(catalogs ?: cinema.catalogs().also { catalogs=it }).filter { feed->
                         (feed.catalog.type=="series")==isShow && (if(search)
                             "search" !in feed.source.hidden && feed.catalog.searchable
                             else feed.key==target.feed && feed.catalog.standard)
@@ -995,6 +1008,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             if(wait!=null) results.removeView(wait)
             films.addAll(added)
             repeat(added.size) { offsets.add(offset) }
+            committedCursors=cursors
             offset+=50
             if(films.isNotEmpty())grids[target.page]=GridPage(key,films,offsets,pending.toSet(),offset,cursors,entries)
         }

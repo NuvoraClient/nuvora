@@ -2,6 +2,8 @@ package dev.nuvora.player
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 
 internal fun Film.card() = Card(if (series) VideoKind.SHOW else VideoKind.MOVIE,id,title,year)
@@ -296,6 +298,9 @@ internal class Cinema(
             (preferred.provider.startsWith("playlist-") || preferred.provider.startsWith("connection-")) &&
             xtream.none { it.tab().addon == preferred.provider }
         var checkingPreferred = false
+        // Reserve capacity for resume even when many other sources are slow.
+        val ordinary = Semaphore(3)
+        val priority = Semaphore(1)
         // Only announce a provider once it can handle this type and publisher video ID.
         fun <T : Any> checkCandidate(label: String, tab: WatchTab?, resolve: suspend () -> T?, fresh: Boolean = true,
                                      owner: String? = tab?.addon,
@@ -308,12 +313,14 @@ internal class Cinema(
                 val results = Results(fresh)
                 var announced = false
                 val result = try {
-                    withTimeoutOrNull(45000) {
-                        val source = resolve() ?: return@withTimeoutOrNull "Done"
-                        announced = true
-                        status(step, "Checking…")
-                        if (results.action(source)) "Done" else "Incomplete"
-                    } ?: "Timed out"
+                    (if (selected) priority else ordinary).withPermit {
+                        withTimeoutOrNull(45000) {
+                            val source = resolve() ?: return@withTimeoutOrNull "Done"
+                            announced = true
+                            status(step, "Checking…")
+                            if (results.action(source)) "Done" else "Incomplete"
+                        } ?: "Timed out"
+                    }
                 } catch (_: java.net.SocketTimeoutException) { "Timed out" }
                 catch (_: Exception) { ensureActive(); "Unavailable" }
                 if (result != "Done") serial.withLock { partial = true }

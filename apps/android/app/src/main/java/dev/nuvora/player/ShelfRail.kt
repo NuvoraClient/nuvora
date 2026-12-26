@@ -6,7 +6,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.yield
 
 // Keep the pagination cursor separate from the recycled views. A page may be
 // appended while returning to a saved selection well beyond the first screen.
@@ -32,6 +34,10 @@ internal class ShelfRail<T>(
     private var more: (() -> Unit)? = null
     private var restore = NO_POSITION
     private val cards = object : Adapter<Holder>() {
+        // Pages only append. Stable positions let RecyclerView restore the
+        // focused card across a page insertion during a held D-pad scroll.
+        init { setHasStableIds(true) }
+        override fun getItemId(position: Int) = position.toLong()
         override fun getItemCount() = items.size
         override fun onCreateViewHolder(parent: ViewGroup, type: Int) = Holder(create().apply {
             layoutParams = LayoutParams(width, WRAP).also { it.marginEnd = gap }
@@ -70,7 +76,19 @@ internal class ShelfRail<T>(
     }
 
     init {
-        layoutManager = LinearLayoutManager(context, HORIZONTAL, false)
+        // A poster or banner can cause layout between focus moving to an
+        // off-screen neighbour and the first scroll frame. Keep that card
+        // attached in either direction. Art still waits for actual visibility.
+        val stride = width + gap
+        layoutManager = object : LinearLayoutManager(context, HORIZONTAL, false) {
+            override fun calculateExtraLayoutSpace(state: State, space: IntArray) {
+                super.calculateExtraLayoutSpace(state, space)
+                if (this@ShelfRail.hasFocus()) {
+                    space[0] = maxOf(space[0], stride)
+                    space[1] = maxOf(space[1], stride)
+                }
+            }
+        }
         adapter = cards
         isFocusable = false
         itemAnimator = null
@@ -80,10 +98,10 @@ internal class ShelfRail<T>(
     // A held D-pad can outrun smooth scrolling. Finish revealing the current
     // card before the layout manager searches for (and recycles) its neighbour.
     override fun focusSearch(focused: View, direction: Int): View? {
-        if (scrollState == SCROLL_STATE_SETTLING && (direction == View.FOCUS_LEFT || direction == View.FOCUS_RIGHT)) {
+        if (direction == View.FOCUS_LEFT || direction == View.FOCUS_RIGHT) {
             val tile = findContainingItemView(focused)
             if (tile != null && !isComputingLayout) {
-                stopScroll()
+                if (scrollState == SCROLL_STATE_SETTLING) stopScroll()
                 val distance = when {
                     tile.left < paddingLeft -> tile.left - paddingLeft
                     tile.right > width - paddingRight -> tile.right - width + paddingRight
@@ -93,6 +111,27 @@ internal class ShelfRail<T>(
             }
         }
         return super.focusSearch(focused, direction)
+    }
+
+    // A focus change can stop one animation and start the next in the
+    // same input event. Let the new selection cancel its predecessor first.
+    suspend fun awaitIdle() {
+        yield()
+        while (scrollState != SCROLL_STATE_IDLE) {
+            val idle = CompletableDeferred<Unit>()
+            val listener = object : OnScrollListener() {
+                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    if (newState == SCROLL_STATE_IDLE) idle.complete(Unit)
+                }
+            }
+            addOnScrollListener(listener)
+            try {
+                idle.await()
+                yield()
+            } finally {
+                removeOnScrollListener(listener)
+            }
+        }
     }
 
     fun append(page: List<T>, offset: Int, focus: Int, next: (() -> Unit)?) {
