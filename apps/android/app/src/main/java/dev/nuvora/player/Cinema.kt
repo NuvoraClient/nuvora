@@ -42,6 +42,25 @@ internal fun LibrarySource.matchingShows(playlist:Int,film:Film,check:()->Unit):
     return if(bare.size==1 && rows.none { MediaMatch.identify(it.title,false)?.startsWith("name:$name:")==true }) bare else emptyList()
 }
 
+// A managed expansion can block through a picker dismissal or provider timeout.
+// Success is not a suspension point. Check the job before starting another import.
+internal suspend fun expandMatches(shows: List<ProviderShow>, expand: suspend (ProviderShow) -> Unit): Boolean {
+    val context = currentCoroutineContext()
+    var complete = true
+    for (show in shows) {
+        context.ensureActive()
+        try {
+            expand(show)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            complete = false
+        }
+    }
+    context.ensureActive()
+    return complete
+}
+
 internal fun Version.inSeries(shows:List<ProviderShow>,episode:Installment?):Boolean {
     if(episode==null || !this.episode || !match.startsWith("single:") ||
         extra.optInt("season",-1)!=episode.season || extra.optInt("number",-1)!=episode.number) return false
@@ -129,7 +148,7 @@ internal class Cinema(
         // The server checks its current episode index before contacting Xtream.
         // A device marker can outlive that index after a managed refresh.
         if(row.connectionKind=="xtream" && api is Connect){
-            api.expandManaged(row.id,show.ref)
+            runInterruptible { api.expandManaged(row.id,show.ref) }
             return
         }
         val key=positionDigest("episodes",row.handle,show.ref)
@@ -138,6 +157,7 @@ internal class Cinema(
         val check={ context.ensureActive() }
         val account=links.account(row).first as Xtream
         account.test()
+        check()
         account.episodes(show,check) { input ->
             api.publish(PlaylistTarget(row.name,row,append=true),input,{},check)
         }
@@ -333,7 +353,9 @@ internal class Cinema(
                     val first = automatic != null && fresh && tab != null && tab.key == providerOrder.firstOrNull()
                     (if (selected || first) priority else ordinary).withPermit {
                         withTimeoutOrNull(45000) {
+                            ensureActive()
                             val source = resolve() ?: return@withTimeoutOrNull "Done"
+                            ensureActive()
                             announced = true
                             status(step, "Checking…")
                             if (results.action(source)) "Done" else "Incomplete"
@@ -467,10 +489,7 @@ internal class Cinema(
                 complete=false
                 emptyList()
             }
-            for(show in shows) {
-                try { expand(row,show) }
-                catch(e:Exception) { context.ensureActive(); complete=false }
-            }
+            if (!expandMatches(shows) { expand(row, it) }) complete = false
             indexed(row,shows)
             complete
         }

@@ -244,6 +244,7 @@ internal class DirectCatalog(private val context:Context,private val key:()->Sec
         if(xc!=null && show?.series==true){
             library.matchedShows=db.matchingShows(list.id,show,check)
             for(series in library.matchedShows) {
+                check()
                 val marker=scope+"/"+list.handle+"/"+series.ref
                 if(!times.getBoolean(marker,false)){
                     xc.episodes(series,check){db.publish(PlaylistTarget(name,db.playlists().single(),append=true),it,{},check)}

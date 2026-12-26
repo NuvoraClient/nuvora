@@ -396,10 +396,22 @@ class LibraryModel @JvmOverloads internal constructor(
 
     private val browsingCatalog get() = cinemaRoute.film != null || cinemaRoute.page != "Home" || pickerToken != null
 
+    // Managed show lookups prepend unplayed episodes to the server's ten newest
+    // titles. Keep the current Home (and its focus) until the next real update.
+    private fun Shelves.onlyAddedEpisodes(previous: Shelves): Boolean {
+        if (recent == previous.recent || copy(recent = previous.recent) != previous) return false
+        val newest = previous.recent.firstOrNull()?.id ?: 0
+        val added = recent.takeWhile {
+            it.id > newest && it.kind == "episode" && it.seconds == 0.0 && !it.watched && !it.favorite
+        }
+        return added.isNotEmpty() && recent == (added + previous.recent).take(10)
+    }
+
     internal fun syncHome(visible: Screen.Home, member: Member, shelves: Shelves, redraw: Boolean) {
         if (state.value !== visible) return
         val refresh = redraw || pendingHome?.takeIf { it.owner === visible }?.redraw == true
         pendingHome = null
+        if (!refresh && member == visible.member && shelves.onlyAddedEpisodes(visible.shelves)) return
         // Changes to the member (including permissions) must take effect immediately.
         if (member == visible.member && visible.settingsPage == null && browsingCatalog) {
             if (refresh || shelves != visible.shelves) pendingHome = PendingHome(visible, shelves, refresh)

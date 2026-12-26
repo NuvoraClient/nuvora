@@ -86,6 +86,26 @@ class CinemaTest {
         model.exitLocal()
     }
 
+    @Test fun backgroundEpisodeImportsPreserveHomeUntilProgressChanges() {
+        val initial = home()
+        val movies = (10 downTo 1).map { Title(it, "Movie $it", "", "vod", 0.0, false) }
+        model.syncHome(initial, initial.member, initial.shelves.copy(recent = movies), false)
+        val visible = model.screen.value as Screen.Home
+        val close = model.sourcePickerOpened(visible)
+        var shelves = visible.shelves
+        for (id in 11..65) {
+            val episode = Title(id, "Episode $id", "", "episode", 0.0, false)
+            shelves = shelves.copy(recent = (listOf(episode) + shelves.recent).take(10))
+            model.syncHome(visible, visible.member, shelves, false)
+            if (id == 11) close()
+            assertSame(visible, model.screen.value)
+        }
+        val updated = shelves.copy(ongoing = listOf(shelves.recent.first().copy(seconds = 64.0)))
+        model.syncHome(visible, visible.member, updated, false)
+        assertEquals(visible.copy(shelves = updated), model.screen.value)
+        model.exitLocal()
+    }
+
     @Test fun sourcePickerCannotDelayOrUndoPermissionChanges() {
         val home = home()
         val close = model.sourcePickerOpened(home)

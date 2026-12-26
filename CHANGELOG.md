@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed a Home screen flicker after quickly leaving Resume. Android stops looking up further Xtream matches when the picker closes and preserves focus as pending episode imports finish.
+
 - Android live TV and Multiview now try MPEG-TS first on Automatic across all buffer settings. Saved channel choices still take priority.
 
 - Android keeps the current backdrop while the next title loads. Full-width Search results are back. Descriptions no longer take focus, and Episodes appears above the season tabs.

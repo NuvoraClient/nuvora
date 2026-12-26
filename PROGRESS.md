@@ -1345,3 +1345,10 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] Host tests covered saved choices, unavailable formats, M3U alternatives after reopening the library, the fallback URL and HLS capture. Android passed 418 tests with 17 skipped. Both APK variants built and lint reported zero errors and nine warnings each. Repository checks passed 138 tests with one skip.
 - [x] Updated the installed debug APK on the Android 11 SHIELD, matched its checksum and verified that the activity resumed.
 - [ ] Verify sustained playback and Multiview fallback on real provider feeds. The update cannot guarantee availability of either provider format. No physical phone or tablet was exercised.
+
+## 2026-12-26 · Quick Back after Resume
+
+- [x] The Android resolver checks cancellation between successful series matches and interrupts managed episode lookups on dismissal or timeout. A server import already accepted can finish. Home keeps focus when the only change is unplayed episodes prepended to Recently added. The next Home load or another meaningful update includes the latest entries.
+- [x] The host regression tests stopped a cancelled lookup after the first of 55 matches, preserved Home across 55 updates and applied a new resume point. Android passed 420 tests with 17 conditional skips. Debug and release APKs built with zero lint errors and nine warnings each. Repository checks passed 138 tests with one private SMB skip.
+- [x] The Android 11 SHIELD passed the extended Offline `priority` test with synthetic media. Resume opened in 3,511 ms. Quick Back from Home retained focus through three simulated cache updates and a late provider reply. Verified the installed debug APK checksum and foreground activity. No temporary test package or reverse port remained.
+- [ ] The SHIELD check used a disposable library. Cancellation during an actual managed provider import and physical phone and tablet behavior remain unverified.

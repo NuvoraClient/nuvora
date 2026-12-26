@@ -1750,6 +1750,31 @@ class TvSmoke : Instrumentation() {
         ui { check(playing("movie.mp4")) }
         exitPlayback()
         await("back to series details") { model.screen.value is Screen.Home && model.cinemaRoute.film?.id == "tt1234567" }
+
+        press("Home")
+        press("Resume S2E1")
+        await("Resume from Home opened the player") { playing("movie.mp4") }
+        exitPlayback()
+        await("quick Back returned to Continue watching") {
+            model.screen.value is Screen.Home && model.cinemaRoute.page == "Home" &&
+                root.descendants.filterIsInstance<Button>().any { it.isShown && it.text.startsWith("Resume S2E1") }
+        }
+        waitForIdleSync()
+        val home = ui { model.screen.value as Screen.Home }
+        val focus = ui { requireNotNull(root.findFocus()) }
+        var recent = home.shelves.recent
+        repeat(3) { batch ->
+            // Replay the shelf updates from an already accepted episode import.
+            val episode = Title((recent.firstOrNull()?.id ?: 0) + 1, "Cached $batch", "", "episode", 0.0, false)
+            recent = (listOf(episode) + recent).take(10)
+            ui { model.syncHome(home, home.member, home.shelves.copy(recent = recent), false) }
+            SystemClock.sleep(1200)
+            ui {
+                check(model.screen.value === home && root.findFocus() === focus)
+                check(engine == null && panel() == null)
+            }
+        }
+        results.appendLine("Quick Back kept Home focus through three episode cache updates and a late provider response")
     }
 
     private fun series(origin: String) {

@@ -241,7 +241,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
             cancelledArt,
           );
         }
-        if (phase === "local-priority") assert.equal(preferredRequests, 3);
+        if (phase === "local-priority") assert.equal(preferredRequests, 4);
         if (phase.endsWith("-radio")) {
           assert.ok(denied > 0);
           assert.ok(radioRequests >= (focusedAccount ? 2 : 1));

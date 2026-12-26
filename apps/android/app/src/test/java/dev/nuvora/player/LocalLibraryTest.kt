@@ -127,6 +127,35 @@ internal fun legacyPlaylists(db: SQLiteDatabase) {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class LocalLibraryTest {
+    @Test fun exitingSourceLookupStopsAfterAnAlreadyAcceptedEpisodeImport() = runBlocking {
+        val matches = (1..55).map { ProviderShow(1, "$it", "Westward", "1", "Series") }
+        val started = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val requests = mutableListOf<String>()
+        val lookup = launch(kotlinx.coroutines.Dispatchers.IO) {
+            expandMatches(matches) { show ->
+                requests.add(show.ref)
+                started.countDown()
+                // Simulate a blocking server call that succeeds after dismissal.
+                check(finish.await(5, TimeUnit.SECONDS))
+            }
+        }
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            lookup.cancel()
+        } finally {
+            finish.countDown()
+        }
+        lookup.join()
+        assertEquals(listOf("1"), requests)
+        val retried = mutableListOf<String>()
+        assertFalse(expandMatches(matches.take(3)) {
+            retried.add(it.ref)
+            if (it.ref == "2") throw java.io.IOException()
+        })
+        assertEquals(listOf("1", "2", "3"), retried)
+    }
+
     @Test fun directRevisionReleasesOnlyTheReplacedDatabase() {
         val catalog = DirectCatalog(app, { secret }, DebridTransport())
         val first = catalog.library("a", 1, "direct-first")
