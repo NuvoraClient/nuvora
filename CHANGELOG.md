@@ -2,16 +2,45 @@
 
 ## [0.2.0-beta.3](docs/beta.md)
 
-**Play and Resume now start from your preferred sources automatically.** This update also redesigns Android and the Dashboard, adds weekday schedules and fixes Home focus and artwork flicker on TV. For connected libraries, [upgrade Nuvora Server before Android](docs/beta.md#upgrade-from-beta-2).
+**A cinematic redesign for Android and the Dashboard, fewer steps to start watching, and faster browsing in large libraries.** On SHIELD, Home kept focus through 900 remote moves while making 80% fewer artwork requests in our scrolling test.
 
-### Android TV, phones and tablets
+For connected libraries, [upgrade Nuvora Server before Android](docs/beta.md#upgrade-from-beta-2).
 
-- [Home](docs/images/android-continue.png) puts the selected title’s artwork, progress and primary action together. Violet focus indicators distinguish the current selection from watched progress. Existing destinations, defaults and custom layouts stay in place.
-- [Title details](docs/images/android-phone-title.png) adapt to narrow screens and larger text. **Sources** sits alongside Play when space permits and moves underneath on compact layouts.
-- [Settings](docs/images/android-tv-settings.png) shows categories beside their controls on TVs and wide tablets. Phones use a single list. Search groups matching settings by category.
-- Hold **Settings** on Home to open profile controls directly. The current destination stays highlighted when focus moves into the catalog.
-- Movie and series grids on phones adapt to screen width, text scaling and poster size. Changing genre keeps your chosen sort order. Android reuses the catalog list when loading additional search results.
-- During a playlist import, Android shows an activity bar alongside the completed batch count. The [Offline option](docs/images/android-connect.png) and its explanation now sit together outside the server sign-in form.
+### UI redesign for Android TV, phones, tablets and web
+
+- **Android TV.** [Home](docs/images/android-continue.png) extends the selected title’s backdrop behind the navigation rail. Larger titles, quieter secondary buttons and a violet primary action put Play or Resume first. The active destination stays highlighted as you move into a row.
+- **Focus and motion.** The focused poster zooms slightly inside its frame. Neighbouring cards stay put. Setting motion to zero disables the zoom. Focus, selection, hover and press now have distinct visual feedback.
+- **Phones and tablets.** [Title controls](docs/images/android-phone-title.png) stack on narrow screens or with larger text. Buttons have a minimum 48 dp touch target. Movie and series grids adapt to screen width, text scale and poster size.
+- **Dashboard and web accounts.** An illustrated horizon ties together sign-in, setup and profile pages. Android and web bundle Manrope locally for headings. Android respects custom font and accent choices. Existing destinations, defaults and custom layouts stay in place.
+- **Forms and dialogs.** Long web dialogs keep their header controls visible while scrolling. Addon and import options highlight checked items, and their columns adapt to smaller screens.
+
+### UX improvements from Home to playback
+
+- **Resume in one press.** Select a **Continue watching** card to resume at the saved position. **Next up** starts the suggested episode. Nuvora checks your preferred providers automatically. Choose **Show sources** to take over.
+- **Keep your place.** Moving between Resume and a matching Home card keeps the artwork and synopsis steady. Back returns you to the catalog grid or episode you were browsing. Changing genre preserves your sort order.
+- **Recover without another search.** If playback fails, choose **Retry** or **Choose another source** for the same title and profile. The player also lets you switch sources during playback.
+- **Reach settings faster.** Hold **Settings** on Home to open profile controls. [Settings](docs/images/android-tv-settings.png) keeps categories beside their controls on TVs and wide tablets. Phones use one list. Search groups matches by category.
+- **Set up a library.** The [Dashboard](docs/images/first-source.png) guides new administrators through adding a connection, choosing profiles and pairing Android. The schedule editor previews the next run. **Weekdays** and **Every day** select common schedules in one click on the web.
+
+### Performance improvements
+
+Android cancels obsolete artwork requests, reuses cards and waits for fast scrolling to settle before loading uncached backdrops. The web account page loads Dashboard code on demand. Nuvora Server indexes common guide and source queries and processes imports and exports in batches.
+
+| Development benchmark | Before | After |
+| --- | ---: | ---: |
+| SHIELD artwork requests across three passes through Home | 979 | 193 |
+| SHIELD Home directional key handler, median | 170 µs | 23 µs |
+| Android SQLite page of 50 channels without listings, host test | 13.1 ms | 1.0 ms |
+| Initial web scripts and styles transferred to a Brotli-capable browser | 481 KB | 77 KB |
+| Requests for those scripts and styles on a repeat visit | 2 | 0 |
+| PostgreSQL 18 movie lookup with two provider tags | 100 ms | 2 ms |
+| PostgreSQL 18 first guide page with totals for one playlist | 196 ms | 8 ms |
+| Time to first file in a simulated 100,000-file cloud scan | 223 ms | 14 ms |
+| Peak process memory converting 100,000 Stalker channels | 378 MiB | 160 MiB |
+| Peak process memory encoding a backup with 100,000 activity rows | 334 MiB | 123 MiB |
+| Database queries for one sync notification to 100 matching sockets | 101 | 2 |
+
+These [development measurements](docs/performance-audit.md#measurements) compare individual changes on synthetic workloads. The key timing covers only Nuvora’s handler. [Server timings](docs/performance.md#postgresql-source-picker-and-live-tv) exclude network and device time. Cold launch and time to first video frame showed no consistent improvement on SHIELD.
 
 ### Series, seasons and episodes
 
@@ -22,12 +51,11 @@
 
 ### Playback and source selection
 
-- Select a **Continue watching** card to resume directly from Home. Selecting **Next up** starts the suggested episode. Series playback loads the other episodes so the in-player picker can still switch seasons.
+- Series playback loads the other episodes so the in-player picker can still switch seasons. Switching profiles cancels a pending source selection. Leaving Offline mode releases the active stream slot.
 - **Play** and **Resume** check fresh, playable matches in profile priority order. Each provider keeps its own result order. A cached match alone cannot start playback.
 - A lower-ranked match waits up to three seconds from the button press. If all checks finish sooner, playback can start sooner. If nothing is ready at three seconds, the first playable result can still start as checks finish. Individual [provider checks](docs/providers.md) retain their 45-second timeout.
 - Open **Sources** on a title, hold Select on an episode or choose [Show sources](docs/images/android-sources.png) during lookup to pick a version yourself. Late replies cannot start playback after you take over. Your choice leaves the profile order intact. Android waits until you open the picker to request track details for alternative sources.
 - **Play next** and autoplay still look for a single matching release on the same provider. If the match is ambiguous, the picker opens.
-- After a catalog playback failure, choose **Retry** or **Choose another source** for the same title and profile. You can also open the source picker from the player. Switching profiles cancels the pending selection. Leaving Offline mode releases the active stream slot.
 
 ### Live TV and Multiview
 
@@ -35,12 +63,12 @@
 - **Quick start** and **Steady** now control buffering independently of stream format. Use **Playback options → Stream type** for a channel override.
 - The expanded [guide preview](docs/images/android-tv-guide.png) shows how far the current programme has progressed. On wide screens, live controls show the channel logo when available and enabled. The player distinguishes played, buffered and remaining sections on the seek bar.
 
-### Home, browsing and subtitles
+### Android browsing, imports and subtitles
 
-- Fixed a flash of default artwork when changing titles. The current backdrop stays visible while the next loads. Moving from Resume to the same movie or series in Continue watching or Next up keeps the artwork and synopsis in place while the play action follows the selected episode.
+- The current backdrop stays visible while the next title loads. Moving between episodes of the same series updates the play action without reloading the artwork.
 - Home keeps focus when you back out of Resume immediately. Closing the picker stops further Xtream episode lookups. An import already accepted by the server can finish without redrawing Home each time new episodes arrive.
-- Rapid D-pad movement keeps the selected poster in view as more results load. Home reuses cards and keeps neighbouring posters ready. Returning from details reuses the grid.
-- Fast scrolling cancels obsolete logo and artwork requests and defers uncached backdrops until scrolling settles. Dismissed pickers release their listeners, and replacing a Direct catalog closes the previous database connection.
+- Home keeps neighbouring posters ready as more results load. Android reuses catalog lists for additional search results. Dismissed pickers release their listeners, and replacing a Direct catalog closes the previous database connection.
+- During a playlist import, Android shows an activity bar alongside the completed batch count. The [Offline option](docs/images/android-connect.png) and its explanation now sit together outside the server sign-in form.
 - Watchlist and Next up fetch details in small parallel groups. Android reserves a separate lookup for the preferred source alongside up to three ordinary checks. It moves addon catalog processing off the UI thread and reuses source rows when late results arrive.
 - Restoring an unlocked account avoids a duplicate account request. On TV, reserved Home navigation keys skip custom mapping lookups.
 - The local guide skips repeated empty listing queries. Addon guide refreshes read the channel identifiers they need and generate XML incrementally.
@@ -56,14 +84,14 @@
 
 ### Dashboard and web accounts
 
-- [First-time setup](docs/images/first-source-mobile.png) walks administrators through adding a provider, granting access to profiles and pairing an Android device. Returning administrators land on **Users**.
+- The [mobile setup guide](docs/images/first-source-mobile.png) fits the connection steps into a single column. Returning administrators land on **Users**.
 - [Review addon features](docs/images/addon-features.png) separates Stremio capabilities from individual catalogs. Review movie and series streams, subtitles, metadata, Live TV, linked M3U channels and programme guides where supported. Choose which catalogs to share and whether to include Search and default Home rows.
 - For M3U and Xtream, **Import content** lets you choose channels, movies, series and radio. **Refresh schedule** and **Stream limit** have separate controls. The stream limit explains how many streams can run at once across profiles.
 - The [profile chooser and account tools](docs/images/web-profile.png) show avatars, locked profiles and the signed-in account. You can cancel a PIN prompt. Keyboard focus is easier to see, and forms adapt to smaller screens.
 - Settings templates now show how many preferences are selected and whether the template has unsaved changes. Switching Dashboard sections moves keyboard focus to the new content.
 - Server setup, device pairing and sign-in have distinct headings and a new illustrated background. If the Dashboard fails to load, **Retry** reloads the page.
 - Removed playlist upload from browser profiles. Personal imports remain available on Android under **Settings → Live TV → Playlists**.
-- Android and web builds bundle Manrope locally. The account page loads the Dashboard only when needed, combines overlapping account reads and cancels stale requests on profile changes. Production builds serve Brotli or gzip assets and let browsers reuse versioned scripts and styles.
+- The account page combines overlapping account reads and cancels stale requests on profile changes. Production builds serve Brotli or gzip assets and let browsers reuse versioned scripts and styles.
 
 ### Backups and sync
 
@@ -81,19 +109,7 @@
 - Relay cleanup passes no longer overlap. A stream stops if the previous authorization check is still pending at the next check.
 - Match the response header `X-Request-Id` to [Docker logs](docs/deployment.md#debugging-requests-in-docker) for sanitized failures and database timings. Separate events identify failed backups and refreshes. Set `NUVORA_SLOW_QUERY_MS` to change the 250 ms cumulative database warning threshold or use 0 to disable it.
 
-### Performance measurements and verification
-
-These comparisons used synthetic workloads during development. The PostgreSQL figures are local median request times and exclude network and device time. Cold startup and time to first video frame showed no consistent improvement on SHIELD.
-
-| Workload | Before | After |
-| --- | ---: | ---: |
-| SHIELD artwork requests across three Home traversals | 979 | 193 |
-| PostgreSQL 18 movie lookup with two provider tags | 100 ms | 2 ms |
-| PostgreSQL 18 first guide page with totals for one playlist | 196 ms | 8 ms |
-| Android SQLite page of 50 channels without listings | 13.1 ms | 1.0 ms |
-| Time to first file in a simulated 100,000-file cloud scan | 223 ms | 14 ms |
-| Peak server memory converting 100,000 Stalker channels | 378 MiB | 160 MiB |
-| Database queries for one sync notification to 100 matching sockets | 101 | 2 |
+### Verification
 
 - The SHIELD completed 900 navigation moves across paged results. The new `priority` TV test covers delayed providers, Resume across sources, manual takeover and a quick Back. A separate 30-minute test completed 56 playback and release cycles.
 - Release checks now compare the Android user agent and both lockfile versions with the package version, and verify the APK version code against Gradle. The beta 2 upgrade test checks that refresh intervals and addon choices survive migration and restart.

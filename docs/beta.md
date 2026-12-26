@@ -1,26 +1,47 @@
 # Nuvora 0.2.0-beta.3
 
-Watch your own media and live TV on Android. Use Offline mode for a local library, or run Nuvora Server for family profiles, connected services, lists and playback progress. This English-language beta includes a universal APK and one Compose deployment for Linux amd64 and arm64. Bring your own authorized media. No channels, paid accounts or provider credentials are included.
+**Beta 3 brings a cinematic redesign to Android and the Dashboard.** Resume a title from Home with one press, browse without losing your place and choose a different source right in the player. In our SHIELD scrolling test, Home made **80% fewer artwork requests** and kept focus through all 900 D-pad moves.
+
+If you use a connected library, [upgrade Nuvora Server before Android](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/beta.md#upgrade-from-beta-2).
 
 ## What changed in beta 3
 
-### Start watching with one press
+### UI redesign for TV, phones, tablets and web
 
-**Play** and **Resume** now check your profile’s preferred sources automatically. Select a **Continue watching** card to resume straight from Home, even if another provider supplies the stream. **Next up** starts the suggested episode.
+| Android TV Home | Dashboard setup |
+| --- | --- |
+| ![Westward with Resume, Sources and the focused Continue watching card](https://raw.githubusercontent.com/NuvoraClient/nuvora/v0.2.0-beta.3/docs/images/android-continue.png) | ![First connection setup with profile access and Android pairing steps](https://raw.githubusercontent.com/NuvoraClient/nuvora/v0.2.0-beta.3/docs/images/first-source.png) |
 
-- A lower-ranked result waits up to **three seconds from your button press** for higher-ranked sources. If all checks finish earlier, Nuvora can start sooner. If nothing is ready by then, the first playable result can still start.
-- Choose [Show sources](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-sources.png) during the search to take over. Results can keep arriving without starting playback. You can also open **Sources** directly on the title or hold Select on an episode. Your profile order stays the same.
-- If playback fails, use **Retry** or **Choose another source** without searching for the title again. **Play next** and autoplay still try to match your chosen release on the same provider.
+- **TV.** Artwork fills the space behind the navigation rail. Larger titles and a violet Play or Resume button draw attention to the selected title. The focused poster zooms inside its frame while neighbouring cards stay put. Set motion to zero to turn off the zoom.
+- **Phones and tablets.** [Title controls](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-phone-title.png) stack on small screens, poster grids adapt to text size and buttons have a minimum 48 dp touch target. [Settings](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-tv-settings.png) shows categories and controls side by side on wide screens and a single list on phones.
+- **Android setup.** The [connection screen](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-connect.png) groups Offline mode with its explanation. Playlist imports now show an activity indicator.
+- **Web.** A new illustrated background, locally bundled Manrope headings and profile tiles carry the redesign through sign-in, pairing and account tools. Long dialogs keep their header controls in view as you scroll.
 
-### Browse on Android TV, phones and tablets
+Your existing destinations, custom layouts and navigation defaults stay in place.
 
-- [Home](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-continue.png) gives artwork more room and uses violet focus indicators and clearer progress bars. Your navigation destinations, defaults and custom layouts stay in place.
-- The backdrop stays visible while another title loads. Moving between Resume, Continue watching and Next up for the same title keeps the artwork and description steady. The play action follows the episode you select.
-- Home keeps your place when you back out of Resume quickly or scroll rapidly across rows. Android cancels outdated artwork requests as you move.
-- [Series details](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-episode.png) now offer **Play** or **Resume** in place of the **Episodes** button. Press Down from a season tab to reach its episodes and Up to return. The page remembers your episode when you come back from playback.
-- Use **More actions** to compare sources, change an episode’s watched status or mark a whole season watched or unwatched.
-- Hold **Settings** on Home to open profile controls. [Settings](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-tv-settings.png) shows categories beside their controls on wide screens and a single list on phones. [Title controls](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-phone-title.png) and poster grids adapt to narrower screens and larger text. Changing genre keeps your chosen sort order.
-- The Android connection screen groups Offline mode with its explanation. A progress indicator shows when a playlist import is running.
+### UX improvements from browsing to playback
+
+- **One press from Home.** Select **Continue watching** to resume at your saved position, even across providers. **Next up** starts the suggested episode.
+- **Fewer trips through menus.** Hold **Settings** on Home to jump to profile controls. When browsing movies or series, changing genre keeps your chosen sort order.
+- **Automatic source selection.** Play and Resume check your profile’s source order. A lower-ranked match waits up to three seconds from your button press. Playback can start sooner if all checks finish. If nothing is ready by the deadline, the first playable result can still start. Choose [Show sources](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-sources.png) to pick a version without changing your profile order. You can also open **Sources** on the title or hold Select on an episode.
+- **Steadier navigation.** Home keeps the backdrop visible while another title loads. Moving between Resume and a matching card keeps the artwork and description in place. Backing out of Resume stops pending lookups without moving focus.
+- **Simpler [series details](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/android-episode.png).** Play or Resume replaces the Episodes button. Press Down from a season to reach the episode cards and Up to return. Nuvora remembers the selected episode. Use **More actions** for source and watched-status controls.
+- **Playback recovery.** Choose **Retry** or **Choose another source** after a failure without finding the title again. You can also switch sources from the player. **Play next** and autoplay still try to match your chosen release.
+
+### Performance improvements
+
+Home reuses poster cards and cancels artwork requests for titles you scroll past. The web account page downloads Dashboard code only when you need it. Server indexes speed up source and guide lookups, while large imports and backups use less peak memory in our tests.
+
+| Synthetic workload | Before | After |
+| --- | ---: | ---: |
+| SHIELD artwork requests across three passes through Home | 979 | 193 |
+| First web visit, scripts and styles transferred with a Brotli-capable browser | 481 KB | 77 KB |
+| Local PostgreSQL 18 movie lookup with two provider tags | 100 ms | 2 ms |
+| Local PostgreSQL 18 first guide page for one playlist | 196 ms | 8 ms |
+| Peak memory converting 100,000 Stalker channels | 378 MiB | 160 MiB |
+| Peak memory encoding 100,000 backup activity records | 334 MiB | 123 MiB |
+
+These [device and browser tests](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/performance-audit.md#measurements) and [server benchmarks](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/performance.md#postgresql-source-picker-and-live-tv) measured individual changes during development. Network speed and provider response times vary. SHIELD cold launch and time to first video frame showed no consistent improvement.
 
 ### Live TV, Multiview and subtitles
 
@@ -30,7 +51,7 @@ Watch your own media and live TV on Android. Use Offline mode for a local librar
 
 ### Schedule refreshes and backups
 
-Use the [schedule editor](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/refresh-editor.png) on Android and the Dashboard to choose weekdays, a local time or a minute each hour. Check the time zone and next run before saving. Existing intervals stay in place until you change them.
+Use the [schedule editor](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/images/refresh-editor.png) on Android and the Dashboard to choose weekdays, a local time or a minute each hour. Check the time zone and next run before saving. On the Dashboard, **Weekdays** and **Every day** let you select common schedules in one click. Existing intervals stay in place until you change them.
 
 - Give a channel list and its programme guide separate schedules. For example, update channels on Mondays at 04:00 and the guide every morning at 05:30.
 - Connected profiles sync playlist and guide schedules across devices. The Android **Playlists** screen shows the schedule you saved.
@@ -47,9 +68,7 @@ Use the [schedule editor](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-bet
 
 - The Dashboard uploads a restore file once for preview and restore. Nuvora Server verifies encrypted archives before processing large restores in batches. Android and server backups write library entries incrementally.
 - Updated Android devices can retry sync after a lost response or restart without applying the same batch twice. Older clients can still sync.
-- The web account page loads Dashboard code only when needed. Repeat visits can reuse cached scripts and styles.
-- Nuvora Server indexes source lookups and guide pages, processes cloud files and Stalker channels as they arrive, and adds request IDs to help trace failures in [Docker logs](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/deployment.md#debugging-requests-in-docker).
-- In a [synthetic SHIELD test](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/performance-audit.md#measurements), three passes through Home made 193 artwork requests, down from 979. In a [local PostgreSQL 18 test](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/performance.md#postgresql-source-picker-and-live-tv), the first guide page for one playlist took 8 ms, down from 196 ms. These measurements exclude provider streaming time.
+- Nuvora Server processes cloud files and Stalker channels as they arrive. Request IDs help trace failures in [Docker logs](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/docs/deployment.md#debugging-requests-in-docker).
 
 See the [full changelog](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.3/CHANGELOG.md) for more fixes, measurements and verification details. [Compare all changes since beta 2](https://github.com/NuvoraClient/nuvora/compare/v0.2.0-beta.2...v0.2.0-beta.3).
 
@@ -63,6 +82,8 @@ Download and verify the [beta 3 release files](https://github.com/NuvoraClient/n
 4. Install the signed APK over beta 2 with `adb install -r Nuvora-0.2.0-beta.3.apk`. Keep the existing app installed to preserve local data. If Android reports a signing mismatch, stop and check the package and certificate. Verify your profiles, resume positions and schedules after the upgrade.
 
 ## Install from a published release
+
+Watch your own media and live TV on Android. Use Offline mode for a local library, or run Nuvora Server for family profiles, connected services, lists and playback progress. This English-language beta includes a universal APK and one Compose deployment for Linux amd64 and arm64. Bring your own authorized media. No channels, paid accounts or provider credentials are included.
 
 1. Download the assets from the [GitHub release](https://github.com/NuvoraClient/nuvora/releases/tag/v0.2.0-beta.3). On Linux, run `sha256sum -c SHA256SUMS --ignore-missing` in the download directory and check that each downloaded file is listed as OK. Compare the APK signer with a trusted copy of the maintainer's fingerprint using `apksigner verify --print-certs Nuvora-0.2.0-beta.3.apk`. Stop on any mismatch.
 2. Install `Nuvora-0.2.0-beta.3.apk` on Android 7.0 or later. With an authorized TV connected by ADB, use `adb install -r Nuvora-0.2.0-beta.3.apk`. If you are switching from a development build, the release package `io.github.nuvoraclient.nuvora` has separate data. Sign in again or restore an Offline backup. Keep the development app until the transfer is verified.
