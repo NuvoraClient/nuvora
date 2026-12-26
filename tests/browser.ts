@@ -114,6 +114,8 @@ try {
   const admin = await open();
   await admin.getByText("Set up Nuvora").waitFor();
   await admin.getByText(/NUVORA_SETUP_CODE/).waitFor();
+  await admin.evaluate(() => document.fonts.ready);
+  assert.ok(await admin.evaluate(() => document.fonts.check("800 32px Manrope")));
   await capture(admin, "setup");
   const setupField = admin.getByLabel("Setup code");
   await setupField.fill("incorrect");
@@ -125,6 +127,7 @@ try {
   await admin.getByRole("button", { name: "Create administrator" }).click();
   const firstSource = admin.getByText("No connections yet.", { exact: true });
   await firstSource.waitFor();
+  assert.equal(await admin.locator(".connection-guide li").count(), 3);
   // Dispatch in a single turn so none of the responses can arrive between events.
   const refreshes = await admin.evaluate(() => {
     const original = window.fetch;
@@ -157,6 +160,7 @@ try {
   const auditButton = admin.getByRole("button", { name: "Audit log" });
   await auditButton.click();
   await log.getByText("No administrative changes yet.").waitFor();
+  assert.equal(await admin.evaluate(() => document.activeElement?.id), "dashboard-page");
   await usersPage.click();
   await admin.getByRole("button", { name: "Synchronization", exact: true }).click();
   const sync = admin.getByRole("dialog", { name: "Synchronization" });
@@ -1068,6 +1072,11 @@ try {
   for (const name of ["Kids", "viewer", "temporary"])
     await shared.getByRole("button", { name, exact: true }).waitFor();
   assert.equal(await shared.getByRole("button", { name: "owner", exact: true }).count(), 0);
+  await capture(shared, "viewer-picker");
+  await shared.getByRole("button", { name: "Kids", exact: true }).click();
+  await shared.getByLabel("PIN for Kids").waitFor();
+  await shared.getByRole("button", { name: "Cancel" }).click();
+  assert.equal(await shared.getByLabel("PIN for Kids").count(), 0);
   await shared.context().close();
   const deleteUser = admin.getByRole("button", { name: "Delete user", exact: true });
   admin.once("dialog", (d) => d.dismiss());

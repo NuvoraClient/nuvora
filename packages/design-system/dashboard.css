@@ -1,6 +1,6 @@
 .dashboard {
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-columns: 214px minmax(0, 1fr);
   column-gap: clamp(28px, 4vw, 70px);
   padding-top: 0;
   font-size: 0.925rem;
@@ -38,7 +38,12 @@
   height: 18px;
 }
 .dash-nav > button[aria-current] {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: linear-gradient(
+    95deg,
+    color-mix(in srgb, var(--accent) 21%, transparent),
+    color-mix(in srgb, var(--accent) 5%, transparent)
+  );
+  box-shadow: inset 3px 0 var(--highlight);
   color: var(--highlight);
   font-weight: 650;
 }
@@ -47,6 +52,7 @@
 }
 .dash-content {
   padding-top: 36px;
+  min-width: 0;
 }
 .page-heading {
   display: grid;
@@ -56,7 +62,7 @@
   margin-bottom: 28px;
 }
 .page-heading h1 {
-  font-size: 2rem;
+  font-size: clamp(1.75rem, 3vw, 2.4rem);
   letter-spacing: -0.04em;
 }
 .page-heading p {
@@ -119,6 +125,8 @@
   font-size: 0.8rem;
   font-weight: 550;
   padding-block: 13px;
+  background: color-mix(in srgb, var(--raised) 70%, transparent);
+  border-radius: var(--radius) var(--radius) 0 0;
 }
 .roster-entry {
   border-top: 1px solid var(--edge);
@@ -129,6 +137,7 @@
 }
 .roster-line[aria-expanded="true"] {
   background: var(--raised);
+  box-shadow: inset 3px 0 var(--highlight);
 }
 .roster-line > svg {
   color: var(--muted);
@@ -205,7 +214,7 @@
   background: var(--muted);
 }
 .user-editor {
-  padding: 8px 14px;
+  padding: 12px 18px;
   overflow-wrap: anywhere;
 }
 .user-editor .account-actions {
@@ -213,6 +222,63 @@
 }
 .user-editor p {
   margin: 8px;
+}
+.dash-content:focus {
+  outline: none;
+}
+.dashboard .search:focus-within {
+  outline: 2px solid var(--highlight);
+  outline-offset: 2px;
+}
+.dashboard .search input:focus {
+  outline: none;
+}
+.connection-guide {
+  padding: clamp(20px, 4vw, 48px);
+  border-radius: var(--radius);
+  background:
+    linear-gradient(90deg, var(--surface) 32%, var(--surface) 44%, transparent 88%),
+    url("/horizon.svg") right center / 70% 100% no-repeat,
+    var(--surface);
+}
+.connection-guide ol {
+  margin: 24px 0 0;
+  padding: 0;
+  max-width: 52%;
+}
+.connection-guide li {
+  list-style: none;
+  display: flex;
+  gap: 14px;
+  margin-top: 20px;
+}
+.connection-guide svg {
+  color: var(--highlight);
+  margin-top: 2px;
+}
+.connection-guide p {
+  margin: 3px 0 0;
+}
+.settings-templates .selection-summary {
+  margin: 18px 0 8px;
+  color: var(--highlight);
+}
+.settings-templates details,
+.family .network-settings {
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--bg) 50%, transparent);
+  border-radius: 10px;
+}
+.settings-templates summary,
+.network-settings summary {
+  font-weight: 600;
+}
+.family .connection-profiles {
+  border-block: 1px solid var(--edge);
+  padding: 14px 0;
+}
+.family .connection-profiles label {
+  min-height: 36px;
 }
 .dashboard dialog {
   font-size: 0.94rem;
@@ -471,6 +537,23 @@
   }
 }
 @media (max-width: 680px) {
+  .connection-guide {
+    background:
+      linear-gradient(180deg, transparent 55px, var(--surface) 145px),
+      url("/horizon.svg") center 44% / 100% 160px no-repeat,
+      var(--surface);
+    background-position:
+      top,
+      center top;
+    padding-top: 120px;
+  }
+  .connection-guide ol {
+    max-width: none;
+    margin-top: 16px;
+  }
+  .connection-guide li {
+    margin-top: 14px;
+  }
   .roster-heading {
     display: none;
   }
@@ -801,9 +884,7 @@
   height: 20px;
   flex-shrink: 0;
 }
-.family .connection-profiles {
-  padding-block: 4px;
-}
+
 .family .connection-profiles h3 {
   font-size: 0.94rem;
   margin-bottom: 8px;
@@ -870,6 +951,9 @@
   margin-bottom: -12px;
 }
 @media (max-width: 540px) {
+  .family:has(.connection-save) > .bar:first-child {
+    top: -16px;
+  }
   .family:has(.connection-save) {
     padding: 16px;
   }

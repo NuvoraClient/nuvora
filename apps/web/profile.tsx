@@ -34,42 +34,50 @@ export function Profile({ user }: { user: Account }) {
   }
   return (
     <main className="profile-tools">
-      <small>Signed in as {user.username}</small>
-      <h1>{user.profileName ?? user.username}</h1>
-      <p>Open Devices to pair your Android app or manage signed-in devices.</p>
-      <div className="bar">
-        <h2>Playlist import</h2>
-        {busy ? (
-          <button type="button" onClick={() => abort.current?.abort()}>
-            Cancel import
-          </button>
-        ) : user.canImport ? (
-          <>
-            <input
-              hidden
-              ref={upload}
-              type="file"
-              aria-label="Playlist file"
-              accept=".m3u,.m3u8,.txt"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void ingest(file);
-                e.target.value = "";
-              }}
-            />
-            <button type="button" className="primary" onClick={() => upload.current?.click()}>
-              <Plus />
-              Import M3U
+      <section className="profile-identity">
+        <small>Signed in as {user.username}</small>
+        <h1>{user.profileName ?? user.username}</h1>
+        <p>Open Devices to pair your Android app or manage signed-in devices.</p>
+      </section>
+      <section className="profile-import">
+        <div className="bar">
+          <h2>Playlist import</h2>
+          {busy ? (
+            <button type="button" onClick={() => abort.current?.abort()}>
+              Cancel import
             </button>
-          </>
-        ) : (
-          <span>
-            <Lock /> Imports managed by your administrator
-          </span>
+          ) : user.canImport ? (
+            <>
+              <input
+                hidden
+                ref={upload}
+                type="file"
+                aria-label="Playlist file"
+                accept=".m3u,.m3u8,.txt"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void ingest(file);
+                  e.target.value = "";
+                }}
+              />
+              <button type="button" className="primary" onClick={() => upload.current?.click()}>
+                <Plus />
+                Import M3U
+              </button>
+            </>
+          ) : (
+            <span>
+              <Lock /> Imports managed by your administrator
+            </span>
+          )}
+        </div>
+        {busy && <progress aria-label="Importing playlist" />}
+        {user.canImport && !busy && !notice && (
+          <p>Choose an M3U file from this device to add channels and titles to this profile.</p>
         )}
-      </div>
-      {error && <p role="alert">{error}</p>}
-      {(busy || notice) && <p role="status">{busy ? "Importing playlist…" : notice}</p>}
+        {error && <p role="alert">{error}</p>}
+        {(busy || notice) && <p role="status">{busy ? "Importing playlist…" : notice}</p>}
+      </section>
     </main>
   );
 }

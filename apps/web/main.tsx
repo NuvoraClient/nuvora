@@ -50,7 +50,7 @@ function Brand() {
     </div>
   );
 }
-type Viewer = { id: number; name: string; protected: boolean };
+type Viewer = { id: number; name: string; protected: boolean; avatar: string };
 function ChooseViewer({ open }: { open: (account: Account) => void }) {
   const [profiles, show] = useState<Viewer[]>();
 
@@ -70,7 +70,7 @@ function ChooseViewer({ open }: { open: (account: Account) => void }) {
     }
   }
   return (
-    <main>
+    <main className="viewer-picker">
       <h1>Choose a profile</h1>
       {error && <p role="alert">{error}</p>}
       {profiles?.length === 0 && <p>Ask your administrator to assign you a profile.</p>}
@@ -85,20 +85,28 @@ function ChooseViewer({ open }: { open: (account: Account) => void }) {
           Retry
         </button>
       )}
-      {profiles?.map((v) => (
-        <button
-          type="button"
-          key={v.id}
-          onClick={() => {
-            report("");
-            if (v.protected) select(v);
-            else void unlock(v);
-          }}
-        >
-          {v.protected && <Lock />}
-          {v.name}
-        </button>
-      ))}
+      <div className="viewer-list">
+        {profiles?.map((v) => (
+          <button
+            type="button"
+            key={v.id}
+            aria-label={v.name}
+            aria-description={v.protected ? "PIN required" : undefined}
+            aria-pressed={selected?.id === v.id}
+            onClick={() => {
+              report("");
+              if (v.protected) select(v);
+              else void unlock(v);
+            }}
+          >
+            <span className="dash-avatar" data-color={v.avatar} aria-hidden="true">
+              {Array.from(v.name)[0]?.toUpperCase()}
+            </span>
+            <strong>{v.name}</strong>
+            {v.protected && <Lock aria-hidden="true" />}
+          </button>
+        ))}
+      </div>
       {selected && (
         <form
           key={selected.id}
@@ -118,7 +126,20 @@ function ChooseViewer({ open }: { open: (account: Account) => void }) {
               pattern="[0-9]{4,6}"
             />
           </label>
-          <button type="submit">Unlock</button>
+          <div className="bar">
+            <button
+              type="button"
+              onClick={() => {
+                select(undefined);
+                report("");
+              }}
+            >
+              Cancel
+            </button>
+            <button className="primary" type="submit">
+              Unlock
+            </button>
+          </div>
         </form>
       )}
     </main>
@@ -225,12 +246,13 @@ function App() {
     const setup = status.setupRequired;
     return (
       <div className="access">
-        <div className="orbit" aria-hidden="true">
-          <div />
-        </div>
+        <div className="horizon" aria-hidden="true" />
         <main>
           <Brand />
           <div className="signin">
+            <div className="section-label">
+              {pairing ? "Device pairing" : setup ? "Server setup" : "Nuvora Connect"}
+            </div>
             {pairing ? (
               <ConfirmPair
                 key={pairing}

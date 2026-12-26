@@ -79,6 +79,14 @@ export function Dashboard({
     initialPage,
   );
   const [tools, setTools] = useState(false);
+  const content = useRef<HTMLElement>(null);
+  const previous = useRef(page);
+  useEffect(() => {
+    if (previous.current === page) return;
+    previous.current = page;
+    content.current?.focus({ preventScroll: true });
+    content.current?.scrollIntoView({ block: "nearest" });
+  }, [page]);
   const [expanded, expand] = useState<number>();
   const create = useRef<HTMLDialogElement>(null);
   const theme = useRef<HTMLDialogElement>(null);
@@ -153,7 +161,7 @@ export function Dashboard({
           ))}
         </div>
       </aside>
-      <section id="dashboard-page" tabIndex={-1} className="dash-content">
+      <section ref={content} id="dashboard-page" tabIndex={-1} className="dash-content">
         {error && <p role="alert">{error}</p>}
         {page === "Backups" ? (
           <Backups />

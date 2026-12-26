@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" fill="none" preserveAspectRatio="xMidYMid slice">
+  <title>Violet dusk over a mountain lake</title>
+  <defs>
+    <radialGradient id="sky" cx="65%" cy="49%" r="67%">
+      <stop stop-color="#f8a68b"/><stop offset=".21" stop-color="#a2689c"/>
+      <stop offset=".44" stop-color="#504286"/><stop offset=".74" stop-color="#1b1a3d"/><stop offset="1" stop-color="#09090f"/>
+    </radialGradient>
+    <linearGradient id="lake" x2="0" y2="1">
+      <stop stop-color="#443463"/><stop offset="1" stop-color="#0b0b19"/>
+    </linearGradient>
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="#ffd9ae"/><stop offset="1" stop-color="#f59cab" stop-opacity="0"/>
+    </linearGradient>
+    <path id="pine" d="M0 0l-5 34 3-2-9 24 6-4-10 33 8-4-13 30h40L7 81l8 4L5 52l6 4-9-24 3 2z"/>
+    <g id="ridge">
+      <use href="#pine" transform="translate(0 41) scale(.8)"/>
+      <use href="#pine" transform="translate(22 3) scale(1.2)"/>
+      <use href="#pine" transform="translate(44 62) scale(.7)"/>
+      <use href="#pine" transform="translate(66 14) scale(1.2)"/>
+      <use href="#pine" transform="translate(86 37) scale(.93)"/>
+    </g>
+    <pattern id="stars" width="297" height="213" patternUnits="userSpaceOnUse">
+      <path d="M60 165h1m17-85h1m92-31h.4m79 44h1m-66 44h.7m-46 60h1m13-24h1M14 55h1m231 140h.5" stroke="#ffe0bd" stroke-width="1.6" stroke-linecap="round"/>
+    </pattern>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1200v900H0z"/>
+  <path fill="url(#stars)" opacity=".55" d="M0 0h1200v292H0z"/>
+  <circle cx="776" cy="388" r="118" fill="#ffe2b4"/>
+  <path fill="#855186" d="M0 546l402-170 42 17 95-55 19 13 14-7 93 86 31 8 36 28 65-23 32 9 94-134 9 10 18-21 36 51 24-6 69-87 121 63v265H0z"/>
+  <path fill="#49386e" d="M0 518l160-227 76 60 17-11 38 55 130-98 59 64 12-10 96 87 28-3 116 81 66-26 24-26 14 3 102-63 27 3 81-81 19 15 135-122v446H0z"/>
+  <path fill="#28254c" d="M0 267l92 6 160 110 56-23 117 87 80 17 30 27 189 61 61-21 24 5 54-27 53-11 110-68 20 4 154-91v322H0z"/>
+  <path fill="url(#lake)" d="M0 568h1200v332H0z"/>
+  <path stroke="url(#light)" stroke-width="4" opacity=".53" d="M735 575h79m-66 7h30m11 2h36m-118 6h85m-20 8h42m-76 6h53m-31 6h14m-71 7h67m19 4h73m-100 7h46m-117 9h52m18 4h95m-134 13h94m-79 14h37m26 6h64m-188 9h73m18 13h57m-132 13h81m-44 19h85m-146 13h106"/>
+  <g fill="#121328">
+    <path d="M0 346L320 496 724 571 492 581 0 716zM1200 406l-182 122-190 42 372 45z"/>
+    <use href="#ridge" transform="translate(338 433) scale(.72)"/><use href="#ridge" transform="translate(404 459) scale(.6)"/>
+    <use href="#ridge" transform="translate(459 483) scale(.49)"/><use href="#ridge" transform="translate(507 509) scale(.34)"/>
+    <use href="#ridge" transform="translate(542 523) scale(.27)"/><use href="#ridge" transform="translate(568 528) scale(.27)"/>
+    <use href="#ridge" transform="translate(1004 477) scale(.65)"/><use href="#ridge" transform="translate(963 507) scale(.45)"/>
+    <use href="#ridge" transform="translate(932 527) scale(.29)"/>
+  </g>
+  <g fill="#09090f">
+    <path d="M0 509l410 143 300 181 302-147 188-121v335H0z"/>
+    <use href="#ridge" transform="translate(1010 510) scale(1.9)"/><use href="#ridge" transform="translate(939 597) scale(1.3)"/>
+    <use href="#ridge" transform="translate(849 677) scale(.94)"/><use href="#ridge" transform="translate(791 745) scale(.6)"/>
+    <use href="#ridge" transform="translate(301 396) scale(2.6)"/><use href="#ridge" transform="translate(495 594) scale(1.55)"/>
+    <use href="#ridge" transform="translate(623 735) scale(.87)"/>
+  </g>
+</svg>

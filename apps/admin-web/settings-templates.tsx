@@ -193,6 +193,9 @@ export function SettingsTemplates() {
               </select>
             </label>
           )}
+          <p className="selection-summary" aria-live="polite">
+            {Object.keys(values).length} selected · {dirty ? "Unsaved template" : "Saved template"}
+          </p>
           {Object.entries(sections).map(([section, keys]) => (
             <details key={section}>
               <summary>

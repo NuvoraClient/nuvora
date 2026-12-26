@@ -1,4 +1,4 @@
-import { LockKeyhole, LockKeyholeOpen } from "lucide-react";
+import { Cable, LockKeyhole, LockKeyholeOpen, MonitorPlay, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Connection, isMetadata } from "../../core/connections.ts";
 import type { Account } from "../../core/media.ts";
@@ -167,9 +167,32 @@ export function Family({ services }: { services: boolean }) {
           </button>
         </p>
       ) : services && connections.length === 0 ? (
-        <p className="empty-directory" role="status">
-          No connections yet.
-        </p>
+        <section className="connection-guide">
+          <h2>No connections yet.</h2>
+          <ol>
+            <li>
+              <Cable aria-hidden="true" />
+              <div>
+                <strong>Add a connection</strong>
+                <p>Choose a playlist, media server or addon and enter its details.</p>
+              </div>
+            </li>
+            <li>
+              <Users aria-hidden="true" />
+              <div>
+                <strong>Choose profiles</strong>
+                <p>Share with specific profiles or give access to everyone.</p>
+              </div>
+            </li>
+            <li>
+              <MonitorPlay aria-hidden="true" />
+              <div>
+                <strong>Pair a device</strong>
+                <p>Open Devices to get a code for Nuvora on Android.</p>
+              </div>
+            </li>
+          </ol>
+        </section>
       ) : (
         <>
           <div className="account-filters">

@@ -101,6 +101,7 @@ export function DirectoryRow({
         className="roster-line"
         aria-label={"Manage " + name}
         aria-expanded={expanded}
+        aria-controls={expanded ? id + "-actions" : undefined}
         aria-describedby={id + "-detail " + id + "-access " + id + "-status"}
         onClick={onClick}
       >
@@ -120,7 +121,11 @@ export function DirectoryRow({
         </span>
         <ChevronRight />
       </button>
-      {expanded && <div className="user-editor">{children}</div>}
+      {expanded && (
+        <div id={id + "-actions"} className="user-editor">
+          {children}
+        </div>
+      )}
     </div>
   );
 }
