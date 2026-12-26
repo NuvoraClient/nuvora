@@ -32,6 +32,49 @@ private val vttTime = Regex("""$CLOCK\.[0-9]{3}\s+-->\s+$CLOCK\.[0-9]{3}(?:\s+.*
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class ExternalSubtitle private constructor(private val bytes: ByteArray, val format: Format,
     val cues: List<androidx.media3.extractor.text.CuesWithTiming>) {
+    private val byStart = cues.indices.sortedBy { cues[it].startTimeUs }
+    // A long cue can overlap several later cues. Keep parser order for rendering.
+    private val latestEnd = LongArray(cues.size).also { ends ->
+        for (i in byStart.indices) {
+            val cue = cues[byStart[i]]
+            ends[i] = maxOf(if (i == 0) 0L else ends[i-1], cue.endTimeUs)
+        }
+    }
+
+    inner class Cursor {
+        private var lower = Long.MAX_VALUE
+        private var upper = Long.MIN_VALUE
+        private var visible = emptyList<androidx.media3.common.text.Cue>()
+
+        fun at(now: Long): List<androidx.media3.common.text.Cue> {
+            if (now >= lower && now < upper) return visible
+            // Binary search also covers seeks and changes in subtitle delay.
+            var lo = 0
+            var hi = byStart.size
+            while (lo < hi) {
+                val mid = (lo + hi) / 2
+                if (latestEnd[mid] <= now) lo = mid + 1 else hi = mid
+            }
+            lower = now
+            upper = Long.MAX_VALUE
+            val active = mutableListOf<Int>()
+            for (i in lo until byStart.size) {
+                val cue = cues[byStart[i]]
+                if (cue.startTimeUs > now) {
+                    upper = minOf(upper, cue.startTimeUs)
+                    break
+                }
+                if (now < cue.endTimeUs) {
+                    active.add(byStart[i])
+                    upper = minOf(upper, cue.endTimeUs)
+                }
+            }
+            active.sort()
+            visible = active.flatMap { cues[it].cues }
+            return visible
+        }
+    }
+
     // Select before prepare so the first cue is available even when it starts at zero.
     fun preferFile(parameters: TrackSelectionParameters): TrackSelectionParameters = parameters.buildUpon()
         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)

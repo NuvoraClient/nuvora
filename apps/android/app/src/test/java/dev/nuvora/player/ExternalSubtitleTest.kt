@@ -18,6 +18,27 @@ class ExternalSubtitleTest {
 
     private fun read(bytes: ByteArray) = runBlocking { ExternalSubtitle.read(bytes.inputStream()) }
 
+    @Test fun cursorReusesUnchangedCuesAndPreservesOverlapOrderAfterSeeks() {
+        val file = read("""WEBVTT
+
+00:01.000 --> 00:08.000
+first
+
+00:02.000 --> 00:04.000
+second
+
+00:03.000 --> 00:05.000
+third
+""".toByteArray())
+        val cursor = file.Cursor()
+        for (second in listOf(-1, 0, 1, 3, 4, 5, 8, 2, 9, 3)) {
+            val now = second * 1000000L
+            val expected = file.cues.filter { now >= it.startTimeUs && now < it.endTimeUs }.flatMap { it.cues }
+            assertEquals(expected, cursor.at(now))
+            assertSame(cursor.at(now), cursor.at(now + 100000))
+        }
+    }
+
     @Test fun recognizesUtf8CuesWithoutTrustingFileNamesOrContentTypes() {
         for (prefix in listOf("", "\uFEFF")) {
             assertEquals(MimeTypes.APPLICATION_SUBRIP, read((prefix + srt).toByteArray()).format.sampleMimeType)

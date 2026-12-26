@@ -161,14 +161,11 @@ internal class AddonCaptions(
         view.addView(text, MATCH, MATCH)
         changed?.invoke()
         rendering = scope.launch {
+            val cursor = caption.file.Cursor()
             var last = emptyList<androidx.media3.common.text.Cue>()
             while (isActive) {
                 val now = player.currentPosition * 1000 + timing.offsetUs(C.TRACK_TYPE_TEXT)
-                val cues = buildList {
-                    for (cue in caption.file.cues) {
-                        if (now >= cue.startTimeUs && now - cue.startTimeUs < cue.durationUs) addAll(cue.cues)
-                    }
-                }
+                val cues = cursor.at(now)
                 if (last != cues) { text.setCues(cues); last = cues }
                 delay(100)
             }
