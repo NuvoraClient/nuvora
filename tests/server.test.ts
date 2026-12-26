@@ -187,6 +187,10 @@ https://station.invalid/movie/2.mp4
         ).json().items[0].provider,
         "tmdb:459",
       );
+      assert.deepEqual(
+        (await api("GET", `${path}/shows?kind=episode&q=%25`, 200, owner)).json().items,
+        [],
+      );
       assert.equal(
         (await api("GET", `${path}/shows?kind=episode`, 200, owner)).json().items[0].ref,
         "12",
@@ -407,6 +411,18 @@ https://media.invalid/manifest
     assert.deepEqual(
       (await api("GET", path + "0&word=absent&providers=tt1234567", 200, client)).json().items,
       [],
+    );
+    for (const word of ["%25", "_", "!"]) {
+      assert.deepEqual((await api("GET", path + "0&word=" + word, 200, client)).json().items, []);
+    }
+    assert.deepEqual((await api("GET", path + "0&word=Mo%20Mo", 200, client)).json().items, items);
+    assert.deepEqual(
+      (await api("GET", path + "0&word=absent&providers=demo", 200, client)).json().items,
+      [],
+    );
+    assert.deepEqual(
+      (await api("GET", path + "0&word=absent&providers=test,movie", 200, client)).json().items,
+      items,
     );
     assert.deepEqual((await api("GET", path + "0&kind=vod", 200, client)).json().items, items);
     assert.deepEqual((await api("GET", path + "0&kind=episode", 200, client)).json().items, []);
@@ -1131,7 +1147,9 @@ https://media.invalid/manifest
         ),
       );
       assert.deepEqual(attempts.map((r) => r.statusCode).sort(), [204, 409]);
-      const moved = await guide();
+      const moved = await guide("&totals=true");
+      assert.equal(moved.total, 55);
+      assert.equal((await guide(`&after=${moved.next}&totals=true`)).preceding, 12);
       assert.equal(moved.items[0].id, last.id);
       assert.equal(moved.items[0].channelPosition, first.position);
       assert.equal(moved.items[1].id, first.id);
@@ -1201,12 +1219,24 @@ https://media.invalid/manifest
       assert.deepEqual((await api("GET", path, 200, owner)).json().items, []);
       await api("DELETE", `${path}/${entry.id}`, 404, owner);
       assert.equal((await page())[0].id, other.id);
+      const total = async (cookie: string) =>
+        (
+          await api(
+            "GET",
+            `guide?ordered=true&totals=true&start=0&playlist=${playlist}`,
+            200,
+            cookie,
+          )
+        ).json().total;
+      assert.equal(await total(client), 51);
+      assert.equal(await total(owner), 0);
       await api("POST", path, 204, second, { media: other.id, group: "Coast" });
       await api("PUT", `playlists/${playlist}`, 200, client, {
         revision: 1,
         upload: await stage(53),
       });
       assert.deepEqual(await page(), []);
+      assert.equal(await total(client), 0);
       assert.deepEqual((await api("GET", "library?q=Coastal", 200, client)).json().items, []);
       assert.deepEqual(
         (await api("GET", `guide/groups?playlist=${playlist}`, 200, client)).json().groups,
@@ -1229,6 +1259,7 @@ https://media.invalid/manifest
       );
       assert.deepEqual(restored.map((r) => r.statusCode).sort(), [204, 404]);
       assert.equal((await page())[0].id, other.id);
+      assert.equal(await total(client), 52);
       await api("DELETE", `${path}/${entry.id}`, 204, client);
       assert.equal((await page())[0].favorite, true);
       const titles = (await api("GET", `library?playlist=${playlist}`, 200, client)).json().items;

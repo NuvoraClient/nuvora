@@ -95,3 +95,18 @@ Rehearse restores in an isolated project with an empty database. Start only the 
 Before upgrading, keep the old image, configuration and a verified backup. Rebuild and start the new version. Migrations run at startup. Check health and logs. Restore into an empty database with the matching previous image if rollback is needed. Avoid removing the database volume.
 
 Use [Dashboard backups](backups.md) for portable configuration archives. Preserve the separate backups volume during upgrades. Forward WebSocket upgrades for /api/sync/events.
+
+### Upgrading large libraries
+
+Migrations 48 and 49 build Live TV and source-picker indexes. Leave disk space and allow time for indexing on the first server start. Schedule a quiet period because writes may wait. Preserve the existing PostgreSQL volume and encryption key. The server attempts to install `pg_trgm` when available. The included PostgreSQL 18 image supports it. Embedded installations and restricted roles can still search without the optional title indexes.
+
+On external PostgreSQL, check `SELECT to_regclass('picker_titles'), to_regclass('picker_show_titles');` in the Nuvora database. If either is missing after upgrade and the provider supports `pg_trgm`, a database administrator can enable the extension and build the missing indexes. Run each statement separately outside a transaction in the application schema.
+
+```sql
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS picker_titles
+  ON media USING gin(lower(title) gin_trgm_ops)
+  WHERE visible AND kind IN ('vod','episode');
+CREATE INDEX CONCURRENTLY IF NOT EXISTS picker_show_titles
+  ON playlist_shows USING gin(lower(title) gin_trgm_ops);
+```

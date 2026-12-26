@@ -63,8 +63,9 @@ export async function connect(
         throw Error("Database upgrade required");
       for (const [index, sql] of migrations.entries()) {
         if (index < applied.length) continue;
-        // Migrations contain plain DDL with a semicolon between statements.
-        for (const statement of sql.split(";")) if (statement.trim()) await q(statement);
+        // Anonymous blocks contain internal semicolons and run as a single statement.
+        const statements = sql.startsWith("DO ") ? [sql] : sql.split(";");
+        for (const statement of statements) if (statement.trim()) await q(statement);
         await q("INSERT INTO migrations VALUES ($1)", [index + 1]);
       }
     });

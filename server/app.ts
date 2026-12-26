@@ -34,7 +34,7 @@ import { home, ingest } from "./library.ts";
 import { registerManagedStreams } from "./managed-streams.ts";
 import { overviewReader } from "./overview.ts";
 import { listDevices, registerPlayback, signOutOthers } from "./playback.ts";
-import { limitedPlaylist, registerPlaylists } from "./playlists.ts";
+import { limitedPlaylist, literalPattern, registerPlaylists } from "./playlists.ts";
 import { audit, lockAssignments, profileInfo, provision, registerProfiles } from "./profiles.ts";
 import { registerArt } from "./provider-art.ts";
 import { reportProgress } from "./provider-progress.ts";
@@ -622,21 +622,37 @@ export async function createApp(
     async (req) => {
       const owner = (await scoped(req)).id;
       const { after, word, providers, playlist, kind } = contract.catalogCursor.parse(req.query);
+      // LIKE allows a trigram index to find candidates. Escape user text literally.
+      // Provider tags embedded in titles still require the original case.
+      const values: unknown[] = [owner, after, playlist ?? null];
+      const category = kind ? "m.kind=$" + values.push(kind) : "m.kind IN ('vod','episode')";
+      const match: string[] = [];
+      if (word) {
+        match.push(
+          "lower(m.title) LIKE lower($" + values.push(literalPattern(word)) + ") ESCAPE '!'",
+        );
+        if (providers) {
+          const tags = [...new Set(providers.split(","))];
+          match.push("lower(m.provider)=ANY($" + values.push(tags) + "::text[])");
+          const patterns = values.push(tags.map((tag) => `%${tag}%`));
+          match.push(
+            `(lower(m.title) LIKE ANY($${patterns}::text[]) AND m.title LIKE ANY($${patterns}::text[]))`,
+          );
+        }
+      }
       // One playable version per address. Resolve the same membership as episode playback.
       const items = await db.query<Record<string, unknown>>(
-        `SELECT m.id,m.title,m.kind,m.provider,pick.name,pick.playlist,pick.connection,pick."connectionKind",pick.mode,
+        `SELECT /* library.versions */ m.id,m.title,m.kind,m.provider,pick.name,pick.playlist,pick.connection,pick."connectionKind",pick.mode,
                 pick.category,pick.duration,pick.series,pick.season,pick.episode
          FROM media m JOIN LATERAL (
            SELECT p.id AS playlist,p.name,p.connection,c.kind AS "connectionKind",c.mode,i.category,i.duration,i.series,i.season,i.episode
            FROM active_items i JOIN playlists p ON p.id=i.playlist LEFT JOIN connections c ON c.id=p.connection
-           WHERE i.media=m.id AND p.enabled AND p.owner=m.owner AND ($5::int IS NULL OR p.id=$5) ORDER BY p.quick DESC,p.id LIMIT 1
+           WHERE i.media=m.id AND p.enabled AND p.owner=m.owner AND ($3::int IS NULL OR p.id=$3) ORDER BY p.quick DESC,p.id LIMIT 1
          ) pick ON true
-         WHERE m.owner=$1 AND m.id>$2 AND m.visible AND ${kind ? "m.kind=$6" : "m.kind IN ('vod','episode')"}
-         AND ($3::text IS NULL OR strpos(lower(m.title),lower($3))>0 OR
-           lower(m.provider)=ANY(string_to_array($4,',')) OR
-           EXISTS(SELECT 1 FROM unnest(string_to_array($4,',')) AS tag WHERE strpos(m.title,tag)>0))
+         WHERE m.owner=$1 AND m.id>$2 AND m.visible AND ${category}
+         ${match.length ? "AND (" + match.join(" OR ") + ")" : ""}
          ORDER BY m.id LIMIT 200`,
-        [owner, after, word ?? null, providers ?? null, playlist ?? null, ...(kind ? [kind] : [])],
+        values,
       );
       return {
         items: items.map(({ connection, connectionKind, mode, ...item }) =>
@@ -734,6 +750,7 @@ export async function createApp(
     // Older guide clients assume monotonically increasing media IDs.
     const ordered = window ? window.ordered === true : kind === "live";
     const history = kind === "liveHistory";
+    const scopedLive = playlist !== undefined && kind === "live" && ordered;
     const order = history ? "live_watched" : ordered ? channelPosition : "id";
     if (window?.anchor !== undefined) {
       if (!ordered || after) throw new Failure(400, "Use an ordered guide without an after cursor");
@@ -746,16 +763,23 @@ export async function createApp(
     const values: unknown[] = [owner, after ?? 0];
 
     // Each source keeps its own labels while viewing state belongs to the shared media ID.
-    const source =
-      playlist === undefined
-        ? "media"
-        : `(
-        SELECT m.id,m.owner,m.visible,m.seconds,m.revision,m.favorite,m.completed,
+    const playlistParam = playlist === undefined ? 0 : values.push(playlist);
+    function librarySource(seek = false) {
+      if (!playlistParam) return "media";
+      // Keep short pages driven by playlist membership. A merge join by media ID
+      // can otherwise walk every movie before reaching the first channel.
+      const membership = seek
+        ? "JOIN LATERAL (SELECT * FROM media WHERE id=i.media AND owner=p.owner LIMIT 1) m ON true"
+        : "JOIN media m ON m.id=i.media AND m.owner=p.owner";
+      return `(
+        SELECT i.media AS id,m.owner,m.visible,m.seconds,m.revision,m.favorite,m.completed,
                i.title,i.kind,i.category,i.provider,i.duration,m.channel_name,m.channel_number,m.channel_position,m.live_watched
         FROM active_items i JOIN playlists p ON p.id=i.playlist
-        JOIN media m ON m.id=i.media AND m.owner=p.owner
-        WHERE p.enabled AND p.owner=$1 AND p.id=$${values.push(playlist)}
+        ${membership}
+        WHERE p.enabled AND p.owner=$1 AND p.id=$${playlistParam}
       ) scoped`;
+    }
+    const source = librarySource();
     let where = `owner=$1 AND visible AND ${shownChannels()}`;
     if (kind === "favorites") where += " AND favorite";
     else if (kind === "continue") where += " AND seconds>0";
@@ -773,20 +797,50 @@ export async function createApp(
           AND to_tsvector('simple',${channelTitle()} || ' ' || category) @@ ${term}))`;
     }
 
-    const seek = history && after ? "live_watched<$2" : `${order}>$2`;
+    // For unmodified lineups, seek through the playlist's live membership
+    // index directly. Shared URLs can have a different kind in another playlist.
+    const seekOrder =
+      scopedLive &&
+      !(
+        await db.query(
+          "SELECT 1 FROM media WHERE owner=$1 AND visible AND channel_position IS NOT NULL LIMIT 1",
+          [owner],
+        )
+      ).length
+        ? "id"
+        : order;
+    const byMembership =
+      scopedLive &&
+      seekOrder === "id" &&
+      !window?.favorites &&
+      !window?.number &&
+      !window?.customGroup &&
+      !q;
+    const pageSource = librarySource(byMembership);
+    const seek = history && after ? "live_watched<$2" : `${seekOrder}>$2`;
     const rows = await db.query<GuideItem & { channelPosition?: number; visit?: number }>(
-      `SELECT id,${channelTitle()} AS title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration,completed AS watched
+      `SELECT ${window ? "/* guide.page */" : "/* library.page */"} id,${channelTitle()} AS title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration,completed AS watched
          ${history ? ",live_watched AS visit" : ordered ? `,${order} AS "channelPosition"` : ""}
-       FROM ${source} WHERE ${where} AND ${seek} ORDER BY ${order} ${history ? "DESC" : ""} LIMIT ${limit + 1}`,
+       FROM ${pageSource} WHERE ${where} AND ${seek} ORDER BY ${seekOrder} ${history ? "DESC" : ""} LIMIT ${limit + 1}`,
       values,
     );
     const items = rows.slice(0, limit);
     await attachGuide(db, owner, items, playlist, window?.start, window?.nowNext);
     const last = items.at(-1);
     const next = rows.length > limit ? (last?.visit ?? last?.channelPosition ?? last?.id) : null;
+    // An enabled playlist's active memberships are visible by construction
+    // (see applySelection and reconcile). Count them without joining every media
+    // row when neither the order nor the filters depend on media state.
+    const countSource = byMembership
+      ? `(
+        SELECT i.media AS id,p.owner,p.enabled AS visible,i.kind,i.category
+        FROM active_items i JOIN playlists p ON p.id=i.playlist
+        WHERE p.id=$${playlistParam}
+      ) memberships`
+      : source;
     const [counts] = window?.totals
       ? await db.query<{ total: number; preceding: number }>(
-          `SELECT count(*)::int AS total, count(*) FILTER (WHERE ${order}<=$2)::int AS preceding FROM ${source} WHERE ${where}`,
+          `SELECT /* guide.totals */ count(*)::int AS total, count(*) FILTER (WHERE ${seekOrder}<=$2)::int AS preceding FROM ${countSource} WHERE ${where}`,
           values,
         )
       : [];
@@ -794,7 +848,7 @@ export async function createApp(
     // A search jump can land arbitrarily deep in the guide. Seek back one
     // page with the same filters, without counting or visiting earlier pages.
     const earlier = await db.query<{ id: number }>(
-      `SELECT ${order} AS id FROM ${source} WHERE ${where} AND ${order}<=$2 ORDER BY ${order} DESC LIMIT ${limit + 1}`,
+      `SELECT /* guide.previous */ ${seekOrder} AS id FROM ${pageSource} WHERE ${where} AND ${seekOrder}<=$2 ORDER BY ${seekOrder} DESC LIMIT ${limit + 1}`,
       values,
     );
     return { items, next, ...counts, previous: earlier.length ? (earlier[limit]?.id ?? 0) : null };

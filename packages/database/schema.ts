@@ -369,4 +369,25 @@ CREATE VIEW active_items AS SELECT * FROM playlist_items WHERE usable;`,
     fingerprint text NOT NULL, results jsonb NOT NULL,
     PRIMARY KEY(owner,epoch,writer)
   );`,
+  `CREATE INDEX live_channel_order ON media(owner,coalesce(channel_position,id)) INCLUDE(id,category)
+     WHERE visible AND kind='live';
+   CREATE INDEX live_channel_moves ON media(owner,channel_position) WHERE visible AND channel_position IS NOT NULL;
+   CREATE INDEX live_playlist_page ON playlist_items(playlist,media) INCLUDE(category)
+     WHERE usable AND kind='live';
+   CREATE INDEX picker_provider ON media(lower(provider));
+   ANALYZE media;
+   CREATE INDEX picker_show_provider ON playlist_shows(playlist,provider) WHERE provider IS NOT NULL;`,
+  // External PostgreSQL can accelerate literal substring matching. Keep the
+  // same queries usable on embedded or restricted installations without contrib.
+  `DO $picker$
+   BEGIN
+     IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name='pg_trgm') THEN
+       CREATE EXTENSION IF NOT EXISTS pg_trgm;
+       CREATE INDEX picker_titles ON media USING gin(lower(title) gin_trgm_ops)
+         WHERE visible AND kind IN ('vod','episode');
+       CREATE INDEX picker_show_titles ON playlist_shows USING gin(lower(title) gin_trgm_ops);
+     END IF;
+   EXCEPTION WHEN insufficient_privilege OR undefined_object THEN
+     RAISE NOTICE 'Title indexing unavailable';
+   END $picker$;`,
 ];

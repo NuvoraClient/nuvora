@@ -1301,3 +1301,11 @@ Server migration 47 supports version 4 sync retries. Android drains older UUID e
 Node 24 repository checks passed 129 tests with one optional SMB fixture skipped. The Dashboard browser workflow passed saved and uploaded preview and cancellation. Android debug assembly and 411 host tests passed with 17 conditional skips. All seven local HTTPS contract tests passed separately, including a lost reply and an edit replaced before restart.
 
 Next, measure unique catalog pages and images on lower-memory Android TV and Fire TV hardware, and repeat backups on a representative NAS. The separate beta release checks remain open.
+
+## 2026-12-26 · Server diagnostics and PostgreSQL browsing
+
+5xx logs now correlate request IDs with sanitized causes, source locations and database statement identifiers. Background backup and refresh failures have separate events. The default cumulative database warning threshold is 250 ms. See [Docker diagnostics](docs/deployment.md#debugging-requests-in-docker).
+
+Migrations 48 and 49 add Live TV and source lookup indexes with optional PostgreSQL trigram support. Guide groups seek one qualifying channel per group. Normal playlist pages start from live membership, and broad programme searches can cross a time boundary without sorting all matches. The [PostgreSQL 18 comparison](docs/performance.md#postgresql-source-picker-and-live-tv) covers the picker, paging and group filters. A restricted PostgreSQL role upgraded from version 47 to 49 without the optional extension.
+
+Node 24 checks passed 133 tests with the private SMB fixture skipped. Dashboard browser tests and validation of source and packaged Compose files passed. No live installation was changed. Verify CPU, memory, import cost and index space on an operator-approved representative deployment. The previous hardware and release checks remain open.

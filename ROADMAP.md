@@ -4,6 +4,8 @@
 
 ## Memory and performance verification
 
+[PostgreSQL browsing benchmarks](docs/performance.md#postgresql-source-picker-and-live-tv) cover source lookup, guide groups, ordered paging and programme search. Request diagnostics and the restricted-role upgrade passed local checks. Verify index growth, import overhead and sustained CPU and RAM on representative server hardware.
+
 Host tests cover picker dismissal, Home card recycling, Direct database replacement, portal streaming, backup pagination and batched session checks. The SHIELD passed repeated Home navigation at two speeds. Local PostgreSQL 18 passed a near-limit activity restore and 100,000 version 4 edits with one writer row. See [measurements](docs/performance.md#2026-12-26-browsing-restores-and-sync). Check distinct catalog pages and artwork on low-memory Android TV and Fire TV hardware. Repeat export and restore on a NAS. Monitor older clients that still require per-operation receipts.
 
 ## Android keyboard behavior

@@ -194,3 +194,27 @@ Local Linux x86_64, Node 24.22.1 and separate PostgreSQL 18 processes produced t
 The 10,000-row run used slightly more memory with staging. At 100,000 rows, peak RSS decreased by 44% and elapsed time by 81%. The test checks existing media with matching fingerprints. Rebuilding an entire library with new IDs has a different cost. Measure external PostgreSQL, temporary storage and Node memory separately on the target NAS.
 
 One writer sent 100,000 preference edits in 2,000 batches through the authenticated in-process handler in 24.621 seconds. The final cursor was 100,000. One writer row held sequence 2,000 and the last batch results. No legacy receipts were created. Storage grows with distinct writers and with operations from older clients. Restoring a profile invalidates its old epoch and clears both sets of receipts.
+
+## PostgreSQL source picker and Live TV
+
+Point `NUVORA_TEST_DATABASE_URL` at a fresh disposable PostgreSQL database whose name begins with `nuvora_bench_`. Run `NUVORA_EXPLAIN=1 node tests/browse-benchmark.ts`. It migrates the database, creates a synthetic authenticated profile, loads 200,000 movies followed by 50,000 channels in 100 groups and 50,000 show references, then runs `VACUUM ANALYZE`. Discard this database afterward. Use a separate empty database for `node tests/guide-benchmark.ts`.
+
+A local PostgreSQL 18 comparison on 2026-12-26 used the same fixture against commit `547c6d1` and the revised queries with `pg_trgm`. Timings are rounded medians of three authenticated in-process requests after one warm-up per route. They exclude network and device work.
+
+| Request | Before | After |
+| --- | ---: | ---: |
+| Selective movie title and two provider tags | 100 ms | 2 ms |
+| Unmatched show title and provider | 16 ms | 1 ms |
+| Guide groups across playlists | 49 ms | 3 ms |
+| Guide groups for one playlist | 34 ms | 3 ms |
+| First ordered guide page with totals across playlists | 24 ms | 10 ms |
+| First ordered guide page with totals for one playlist | 196 ms | 8 ms |
+| Same playlist filtered to one group | 46 ms | 3 ms |
+| Same playlist after 25,000 channels | 34 ms | 9 ms |
+| First 50 live library items | 18 ms | 2 ms |
+
+The movie lookup previously evaluated the provider tag list 199,998 times. The revised plan used bitmap index scans and visited two candidates. For the first playlist page, PostgreSQL performed 200,013 membership probes to return 12 channels and check for a next page. It now reads 13 memberships. The page statement's shared buffer hits dropped from 803,369 to 61. These are repeated block accesses, not a count of distinct pages or a measurement of resident memory.
+
+The separate guide benchmark used 4,000 channels and 2,016,000 programmes. The grid median was 5.14 ms and p95 was 7.12 ms. A broad search crossing into the next time slot with half the channels hidden took 26 ms. An earlier run logged 1,442 ms for that request under different host load. The bounded search checks at most 4,096 channels before falling back to the full match query.
+
+Exact totals still count qualifying memberships. Manually reordered channels, sparse favourites, short or very common search terms, and installations without trigram indexes can require more work. Index maintenance costs disk space and import time. Check [request diagnostics](deployment.md#debugging-requests-in-docker) alongside database CPU, memory, I/O and import timings on representative hardware. These local runs do not establish production resource savings.

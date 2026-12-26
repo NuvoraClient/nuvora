@@ -235,11 +235,14 @@ try {
     Array.from({ length: 12 }, (_, i) => 102 + i * 2),
   );
   // The tied-time shortcut and its cross-time fallback must respect hidden channels.
-  for (const cursor of [50, count - 2]) {
+  const boundaryMs: number[] = [];
+  for (const cursor of [50, count - 2, count]) {
+    const boundaryStart = performance.now();
     const next = await app.inject({
       url: `/api/guide/search?q=Show&group=Demo&afterStart=${start}&afterChannel=${cursor}`,
       headers: { cookie: `nuvora=${session}` },
     });
+    boundaryMs.push(performance.now() - boundaryStart);
     assert.equal(next.statusCode, 200);
     assert.deepEqual(
       next.json().items.map((item: { id: number; start: number }) => [item.id, item.start]),
@@ -301,6 +304,7 @@ try {
     searchMaxMs: search[9],
     firstPageMs,
     broadMs,
+    boundaryMs,
   });
 } finally {
   await app.close();

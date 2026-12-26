@@ -373,7 +373,7 @@ export async function attachGuide(
     revision: number | null;
   }>(
     `
-    WITH channels AS (
+    WITH /* guide.schedule */ channels AS (
       SELECT DISTINCT ON(i.media) i.media,i.playlist,p.name,i.archive_days,coalesce(s.channel,i.provider) AS provider,
         coalesce(s.minutes,0)*60 AS delta,$4::bigint-coalesce(s.minutes,0)*60 AS instant
       FROM active_items i JOIN playlists p ON p.id=i.playlist
@@ -401,17 +401,35 @@ export async function guideGroups(
   owner: number,
   scope: z.infer<typeof contract.guideGroups>,
 ) {
+  // Seek to the first visible channel in each category using source_groups.
+  // Favourites are sparse, so start those requests from the favourite media instead.
+  const allowed = `m.owner=$1 AND m.visible AND i.kind='live'
+    AND ($2::integer IS NOT NULL OR (m.kind='live' AND m.category=i.category))
+    AND ${shownChannels("i.", "m.")}`;
+  function next(previous: boolean) {
+    return `SELECT i.category AS name,i.media AS first_id FROM active_items i
+      JOIN LATERAL (SELECT 1 FROM media m WHERE m.id=i.media AND ${allowed} LIMIT 1) matched ON true
+      WHERE i.kind='live' AND i.playlist=${previous ? "g.id AND i.category>g.name" : "p.id"}
+      ORDER BY i.category,i.media LIMIT 1`;
+  }
+  const channels = scope.favorites
+    ? `
+    SELECT p.id,i.category,min(i.media) FROM playlists p JOIN active_items i ON i.playlist=p.id
+    JOIN media m ON m.id=i.media
+    WHERE p.owner=$1 AND p.enabled AND ($2::int IS NULL OR p.id=$2) AND m.favorite AND ${allowed}
+    GROUP BY p.id,i.category`
+    : `
+    SELECT p.id,c.name,c.first_id FROM playlists p CROSS JOIN LATERAL (${next(false)}) c
+      WHERE p.owner=$1 AND p.enabled AND ($2::int IS NULL OR p.id=$2)
+    UNION ALL
+    SELECT g.id,c.name,c.first_id FROM channels g CROSS JOIN LATERAL (${next(true)}) c`;
   const rows = await db.query<{ name: string }>(
-    `WITH visible AS (
-       SELECT i.category AS name,coalesce(p.display_position,0) AS priority,p.id,
-          min(coalesce(pref.position::bigint-10000000000,o.position,i.media)) AS position,min(i.media) AS first_id
-       FROM playlists p JOIN active_items i ON i.playlist=p.id JOIN media m ON m.id=i.media
-       LEFT JOIN preferred_groups pref ON pref.playlist=p.id AND pref.kind=i.kind AND pref.category=i.category
-       LEFT JOIN group_order o ON o.playlist=p.id AND o.kind=i.kind AND o.category=i.category
-       WHERE p.owner=$1 AND m.owner=$1 AND p.enabled AND m.visible AND i.kind='live'
-         AND (CASE WHEN $2::integer IS NULL THEN m.kind=i.kind AND m.category=i.category ELSE p.id=$2 END)
-         AND ${shownChannels("i.", "m.")} ${scope.favorites ? "AND m.favorite" : ""}
-       GROUP BY p.id,i.category
+    `WITH RECURSIVE /* guide.groups */ channels(id,name,first_id) AS (${channels}), visible AS (
+       SELECT g.name,coalesce(p.display_position,0) AS priority,g.id,
+          coalesce(pref.position::bigint-10000000000,o.position,g.first_id) AS position,g.first_id
+       FROM channels g JOIN playlists p ON p.id=g.id
+       LEFT JOIN preferred_groups pref ON pref.playlist=g.id AND pref.kind='live' AND pref.category=g.name
+       LEFT JOIN group_order o ON o.playlist=g.id AND o.kind='live' AND o.category=g.name
      ), firsts AS (
        SELECT DISTINCT ON(name) * FROM visible ORDER BY name,priority,id DESC,position,first_id
      ), ordered AS (
@@ -482,6 +500,8 @@ export async function searchGuide(
     )`;
   const select = `SELECT c.id,c.channel,g.title,(g.starts+c.delta)::float8 AS start,(g.ends+c.delta)::float8 AS stop`;
   let after = "";
+  let from = "";
+  let through = "start=(SELECT min(start) FROM heads)";
   if (scope.afterStart !== undefined) {
     const time = "$" + values.push(scope.afterStart) + "::bigint";
     const channel = "$" + values.push(scope.afterChannel) + "::int";
@@ -490,7 +510,7 @@ export async function searchGuide(
     // Probe a bounded prefix in channel order using the existing primary key.
     const tied = await db.query(
       `${channels}
-       ${select}
+       /* guide.ties */ ${select}
        FROM (SELECT * FROM channels WHERE id>${channel} ORDER BY id LIMIT 512) c
        JOIN LATERAL (
          SELECT title, starts, ends FROM programmes
@@ -502,9 +522,14 @@ export async function searchGuide(
     );
     if (tied.length === 51) return { items: tied.slice(0, 50), more: true };
     after = `AND (g.starts+c.delta,c.id)>(${time},${channel})`;
-  } else if (words.length === 1) {
-    // A one-word prefix may match the whole guide. A page at the earliest
-    // corrected time is final only if we checked every visible channel.
+    // Include any remaining ties and the earliest later start. The primary
+    // key permits only one programme per channel at the cursor instant.
+    from = `AND starts>=${time}-c.delta`;
+    through = `(start>${time} OR id>${channel}) AND start<=(SELECT min(start) FROM heads WHERE start>${time})`;
+  }
+  if (words.length === 1) {
+    // A broad prefix may match the entire guide. A page is final only when
+    // every visible channel was checked through the same corrected time.
     const first = await db.query(
       `${channels},
        bounded AS MATERIALIZED (SELECT * FROM channels LIMIT 4097),
@@ -512,12 +537,12 @@ export async function searchGuide(
          ${select}
          FROM bounded c JOIN LATERAL (
            SELECT title, starts, ends FROM programmes
-           WHERE playlist=c.playlist AND channel=c.provider ORDER BY starts LIMIT 1
+           WHERE playlist=c.playlist AND channel=c.provider ${from} ORDER BY starts LIMIT ${from ? 2 : 1}
          ) g ON true WHERE (SELECT count(*) FROM bounded)<=4096
        )
-       SELECT * FROM heads WHERE start=(SELECT min(start) FROM heads)
+       SELECT /* guide.heads */ * FROM heads WHERE ${through}
          AND to_tsvector('simple',title) @@ to_tsquery('simple',$2)
-       ORDER BY id LIMIT 51`,
+       ORDER BY start,id LIMIT 51`,
       values,
     );
     if (first.length === 51) return { items: first.slice(0, 50), more: true };
@@ -527,7 +552,7 @@ export async function searchGuide(
     await query("SET LOCAL enable_nestloop = off");
     return query(
       `${channels}
-    ${select}
+    /* guide.search */ ${select}
     FROM programmes g JOIN channels c ON c.playlist=g.playlist AND c.provider=g.channel
     WHERE to_tsvector('simple',g.title) @@ to_tsquery('simple',$2) ${after}
     ORDER BY g.starts+c.delta,c.id LIMIT 51`,
