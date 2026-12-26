@@ -27,6 +27,26 @@ class RefreshTest {
     private val m3u = "#EXTM3U\n#EXTINF:-1 tvg-id=\"one\",Station\nhttps://media.invalid/channel"
     private fun library() = LocalLibrary(app) { key }
 
+    @Test fun clockRefreshPersistsSeparatelyAndSkipsMissingLocalTime() {
+        val row=create()
+        val rule=ClockSchedule("30 2 * * 0","Europe/Berlin")
+        val start=java.time.Instant.parse("2026-03-28T00:00:00Z").epochSecond
+        val expected=java.time.Instant.parse("2026-04-05T00:30:00Z").epochSecond
+        store.configure("local",row,false,1,start,rule)
+        store.configure("local",row,true,6,start)
+        val saved=RefreshStore(app) { key }.plans().single()
+        assertEquals(rule,saved.playlist.schedule)
+        assertEquals(expected,saved.playlist.next)
+        assertFalse(saved.playlist.due(expected-1))
+        assertTrue(saved.playlist.due(expected))
+        assertEquals(expected+3600,saved.playlist.finished(expected,RefreshResult.RETRY).next)
+        assertEquals(expected+7*86400,saved.playlist.finished(expected,RefreshResult.UPDATED).next)
+        assertNull(saved.guide.schedule)
+        assertEquals(6,saved.guide.hours)
+        store.configure("local",row,false,0)
+        assertFalse(store.plans().single().playlist.due(expected))
+    }
+
     @Test fun queuedGuideSurvivesFirstFailureAndMatchesProviderNames() {
         assertEquals(guide,guideFromHeader("#EXTM3U x-tvg-url = 'http://rejected.invalid,$guide'"))
         library().use { db ->

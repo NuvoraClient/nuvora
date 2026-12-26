@@ -114,11 +114,10 @@ internal class ManagedEditor(
             setText(previous?.optString("label") ?: server ?: setup.label.takeIf { provider.kind == "debrid" } ?: provider.label)
         }
         val inputs = setup.fields.associateWith { field(it.label, it.secret) }
-        fun hours(label: String, key: String) = field(label, number = true).apply {
-            setText(context.getString(R.string.managed_number, previous?.optInt(key,24) ?: 24))
-        }
-        val interval = if (provider.indexed) hours("Refresh hours (1–24 or 0 for off)", "hours") else null
-        val guide = if (provider.live) hours("Guide hours with XMLTV (1–24 or 0 for off)", "guideHours") else null
+        fun schedule(label:String,key:String,clock:String) =
+            ScheduleEditor(design,label,previous?.optInt(key,24) ?: 24,previous?.clockSchedule(clock))
+        val interval = if(provider.indexed) schedule("Refresh schedule","hours","schedule") else null
+        val guide = if(provider.live) schedule("Guide refresh with XMLTV","guideHours","guideSchedule") else null
         val capacity = if (!provider.metadata && provider.kind != "stalker") field("Stream limit (optional)", number = true).apply {
             if (previous != null && !previous.isNull("capacity")) setText(context.getString(R.string.managed_number, previous.getInt("capacity")))
         } else null
@@ -129,6 +128,8 @@ internal class ManagedEditor(
                 flex(pair[1],1f,14)
             },4)
         }
+        interval?.let { body.stack(it.button) }
+        guide?.let { body.stack(it.button) }
         val parts=if(provider.kind in listOf("xtream","m3u")) listOf("Channels","Movies","Series","Radio").mapIndexed { i,name ->
             android.widget.CheckBox(context).apply { text=name;isChecked=((previous?.optInt("parts",15)?:15) and (1 shl i))!=0; body.stack(this,2) }
         } else emptyList()
@@ -143,7 +144,7 @@ internal class ManagedEditor(
         val panel = present(AlertDialog.Builder(context).setTitle(provider.label + " · " + mode)
             .setView(scroll(body)).setPositiveButton("Save",null).setNegativeButton("Cancel",null))
         panel.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val editors = listOf(name) + inputs.values + listOfNotNull(interval, guide, capacity)
+        val editors = listOf(name) + inputs.values + listOfNotNull(capacity)
         editorSequence(editors, if (previous == null) inputs.values.firstOrNull() else null)
         panel.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener save@{ button ->
             body.hideKeyboard()
@@ -167,12 +168,12 @@ internal class ManagedEditor(
                     .getOrElse { return@save invalid(inputs.values.firstOrNull() ?: name,"Check the HTTP or HTTPS address and credentials") }
                 data.put("endpoint", endpoint)
             }
-            for ((key, input) in listOf("hours" to interval, "guideHours" to guide, "capacity" to capacity)) {
-                if (input == null || key == "capacity" && input.text.isBlank()) continue
-                val value = input.text.toString().toIntOrNull()
-                val range = if (key == "capacity") 1..999 else 0..24
-                if (value == null || value !in range) return@save invalid(input,"Enter a value in $range")
-                data.put(key,value)
+            interval?.let { data.put("hours",it.interval).put("schedule",it.schedule?.json()) }
+            guide?.let { data.put("guideHours",it.interval).put("guideSchedule",it.schedule?.json()) }
+            if(capacity!=null && capacity.text.isNotBlank()) {
+                val value=capacity.text.toString().toIntOrNull()
+                if(value==null || value !in 1..999)return@save invalid(capacity,"Enter a value in 1..999")
+                data.put("capacity",value)
             }
             val endpoint = data.optJSONObject("endpoint")
             context.confirmHttp(endpoint?.optString("url"), endpoint?.optString("guide")) {

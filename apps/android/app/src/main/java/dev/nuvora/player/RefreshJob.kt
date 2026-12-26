@@ -112,7 +112,8 @@ internal class RefreshWorker(
             try {
                 if(api is Connect && api.supportsSync) {
                     fun lease(action:String)=api.sync("lease",org.json.JSONObject().put("action",action)
-                        .put("playlist",plan.id).put("kind",if(xml)"guide" else "playlist").put("hours",plan.status(xml).hours))
+                        .put("playlist",plan.id).put("kind",if(xml)"guide" else "playlist").put("hours",if(plan.status(xml).schedule!=null)1 else plan.status(xml).hours)
+                        .apply { if(plan.status(xml).schedule!=null)put("scheduled",plan.status(xml).next) })
                     val claim=lease("claim")
                     if(!claim.getBoolean("granted")) {
                         val last=claim.optLong("updated")

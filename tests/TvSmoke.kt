@@ -3323,8 +3323,8 @@ class TvSmoke : Instrumentation() {
 
     private fun local(restore: Boolean, upgrade: Boolean = false) {
         await("welcome before local access") { activity.currentFocus is EditText && activity.hasWindowFocus() }
-        val remembers = ui { root.descendants.any { it is android.widget.CheckBox } }
-        repeat(if (remembers) 5 else 4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        // Offline mode sits beside the pairing form on the TV welcome screen.
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
         select(R.string.open_local)
         await("local home") { model.standalone && model.screen.value is Screen.Home }
         if (!restore) {
@@ -3373,9 +3373,27 @@ class TvSmoke : Instrumentation() {
             await("playlist options") { !activity.hasWindowFocus() }
             repeat(5) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            repeat(6) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            fun panel() = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                .filterIsInstance<ViewGroup>().singleOrNull { it.hasWindowFocus() && it !== root }
+            fun pressSetting(label:String) {
+                await(label) {
+                    panel()?.descendants?.filterIsInstance<Button>()?.firstOrNull {
+                        it.text.toString().equals(label,ignoreCase=true)
+                    }?.requestFocus()==true
+                }
+                key(KeyEvent.KEYCODE_DPAD_CENTER)
+            }
+            pressSetting("Repeat · Manual only")
+            repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("D-pad schedules six-hour playlist refresh") { linked()?.refresh?.hours == 6 }
+            pressSetting("Minute · 00")
+            repeat(5) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("next local refresh preview") {
+                panel()?.descendants?.filterIsInstance<TextView>()?.any { it.text.startsWith("Next run") && it.text.contains("03:05") } == true
+            }
+            pressSetting("Save")
+            await("D-pad schedules daily playlist refresh") { linked()?.refresh?.schedule?.cron=="5 3 * * *" }
             check(targetContext.getSystemService(android.app.job.JobScheduler::class.java)
                 .getPendingJob(RefreshStore.JOB)?.isPersisted == true)
             reorder()
@@ -3384,7 +3402,7 @@ class TvSmoke : Instrumentation() {
             await("saved playlist order after process restart") {
                 (model.screen.value as Screen.Playlists).rows.last().id == scheduled.id
             }
-            check(scheduled.refresh.hours == 6)
+            check(scheduled.refresh.schedule?.cron=="5 3 * * *")
             val queue = RefreshStore(targetContext)
             queue.configure("local", scheduled, false, 6, refreshTime() - 6 * 3600 - 1)
             val command = "cmd jobscheduler run -f ${targetContext.packageName} ${RefreshStore.JOB}"

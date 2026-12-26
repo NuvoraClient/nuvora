@@ -2581,10 +2581,21 @@ class ScreensTest {
             actions.performItemClick(actions.getChildAt(auto), auto, 0)
             idle()
             val schedule = ShadowAlertDialog.getLatestAlertDialog()
-            assertEquals(0, schedule.listView.checkedItemPosition)
-            assertEquals("Every 6 hours", schedule.listView.adapter.getItem(6))
-            assertEquals("Every 24 hours", schedule.listView.adapter.getItem(24))
             val body = schedule.window!!.decorView as ViewGroup
+            fun choose(label:String,index:Int) {
+                body.button(label).performClick()
+                idle()
+                val choices=ShadowAlertDialog.getLatestAlertDialog().listView
+                choices.performItemClick(choices.getChildAt(index),index,index.toLong())
+                idle()
+            }
+            choose("Repeat · Manual only",1)
+            choose("Every 1 hour",5)
+            assertNotNull(body.button("Every 6 hours"))
+            choose("Repeat · Regular interval",2)
+            choose("Minute · 00",5)
+            assertNotNull(body.button("Minute · 05"))
+            assertTrue(body.descendants.filterIsInstance<TextView>().any { it.text.startsWith("Next run") })
             capture(body, if (tv) "schedule-tv" else "schedule-phone")
             screens.dismissDialog()
             list.performItemClick(list.getChildAt(0), 0, 7)

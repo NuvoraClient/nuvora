@@ -15,23 +15,24 @@ enum class RefreshResult { WAITING, UPDATED, RETRY, FAILED, DENIED, CHANGED }
 
 data class RefreshStatus(
     val hours: Int = 0, val next: Long = 0, val attempted: Long = 0,
-    val result: RefreshResult = RefreshResult.WAITING, val updated: Long = 0
+    val result: RefreshResult = RefreshResult.WAITING, val updated: Long = 0, val schedule:ClockSchedule?=null
 ) {
     internal fun due(now: Long) = hours > 0 && next <= now
 
     internal fun finished(time: Long, outcome: RefreshResult): RefreshStatus {
-        val delay = if (outcome == RefreshResult.RETRY) 1 else hours
-        return copy(next = time + delay * 3600, attempted = time, result = outcome,
+        val due = if (outcome == RefreshResult.RETRY) time + 3600
+            else schedule?.next(time*1000)?.div(1000) ?: (time + hours * 3600)
+        return copy(next = due, attempted = time, result = outcome,
             updated = if (outcome == RefreshResult.UPDATED) time else updated)
     }
 
     internal fun json() = JSONObject().put("hours", hours).put("next", next)
-        .put("updated", updated).put("attempted", attempted).put("result", result.name)
+        .put("updated", updated).put("attempted", attempted).put("result", result.name).put("schedule",schedule?.json())
 
     internal companion object {
         fun read(data: JSONObject) = RefreshStatus(data.getInt("hours"), data.getLong("next"),
             data.getLong("attempted"), RefreshResult.valueOf(data.getString("result")),
-            data.optLong("updated", if (data.getString("result") == "UPDATED") data.getLong("attempted") else 0L))
+            data.optLong("updated", if (data.getString("result") == "UPDATED") data.getLong("attempted") else 0L),data.clockSchedule("schedule"))
     }
 }
 
@@ -81,13 +82,14 @@ internal class RefreshStore(private val context: Context, private val secret: ()
     fun rearm() = synchronized(Companion) { schedule() }
 
     private fun schedule() {
-        val active = plans().any { it.active }
+        val active = plans().filter { it.active }
+        val period = if (active.any { it.playlist.schedule!=null || it.guide.schedule!=null }) 900000L else 3600000L
         val pending = scheduler.getPendingJob(JOB)
-        if (!active && pending != null) scheduler.cancel(JOB)
-        if (active && pending == null) {
+        if (active.isEmpty() && pending != null) scheduler.cancel(JOB)
+        if (active.isNotEmpty() && pending?.intervalMillis != period) {
             val job = JobInfo.Builder(JOB, ComponentName(context, RefreshJob::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPeriodic(3600000L).setPersisted(true).build()
+                .setPeriodic(period).setPersisted(true).build()
             check(scheduler.schedule(job) == JobScheduler.RESULT_SUCCESS)
         }
     }
@@ -96,10 +98,15 @@ internal class RefreshStore(private val context: Context, private val secret: ()
         val before = prefs.getString(key, null)
         val after = plan?.takeIf { it.encrypted != null || it.playlist != RefreshStatus() }?.encode()
         if (before == after) return
-        val wasActive = before != null && RefreshPlan.decode(JSONObject(before)).active
+        fun cadence(value:RefreshPlan?) = when {
+            value?.active != true -> 0
+            value.playlist.schedule!=null || value.guide.schedule!=null -> 15
+            else -> 60
+        }
+        val previous = before?.let { RefreshPlan.decode(JSONObject(it)) }
         prefs.edit { putString(key, after) }
         version++
-        if (wasActive == (plan?.active == true)) return
+        if (cadence(previous) == cadence(plan)) return
         try {
             schedule()
         } catch (e: Exception) {
@@ -133,7 +140,7 @@ internal class RefreshStore(private val context: Context, private val secret: ()
         read("$scope:${row.id}")?.takeIf { it.matches(row) }
             ?: RefreshPlan(scope, row.id, row.revision, row.handle, row.enabled)
 
-    fun configure(scope: String, row: Playlist, xml: Boolean, hours: Int, now: Long = refreshTime()) =
+    fun configure(scope: String, row: Playlist, xml: Boolean, hours: Int, now: Long = refreshTime(), clock: ClockSchedule? = null) =
         synchronized(Companion) {
             require(hours in 0..24 && (hours == 0 || row.enabled))
             if (hours == 0) {
@@ -145,7 +152,8 @@ internal class RefreshStore(private val context: Context, private val secret: ()
             require(if (xml) current.encrypted != null else row.linked)
             val last = current.status(xml).updated
             val base = last.takeIf { it in 1..now } ?: now
-            val status = RefreshStatus(hours, base + hours * 3600, updated = last)
+            val next = clock?.next(now*1000)?.div(1000) ?: (base + hours * 3600)
+            val status = RefreshStatus(hours, next, updated = last,schedule=clock)
             put(current.key, current.status(xml, status))
         }
 

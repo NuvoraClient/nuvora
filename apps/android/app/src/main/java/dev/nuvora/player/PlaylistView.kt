@@ -64,7 +64,7 @@ internal fun playlistView(
                         value.result == RefreshResult.CHANGED -> context.getString(R.string.auto_changed)
                         !item.enabled -> context.getString(R.string.auto_paused)
                         value.result in listOf(RefreshResult.WAITING, RefreshResult.UPDATED) ->
-                            context.resources.getQuantityString(R.plurals.auto_hours, value.hours, value.hours)
+                            value.schedule?.label() ?: context.resources.getQuantityString(R.plurals.auto_hours, value.hours, value.hours)
                         else -> refreshDetail(value, true).substringBefore("  ·  ")
                     }
                     if (item.refresh.hours > 0 || item.refresh.result == RefreshResult.CHANGED)

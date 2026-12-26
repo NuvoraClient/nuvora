@@ -216,7 +216,10 @@ internal class DirectCatalog(private val context:Context,private val key:()->Sec
         val now=System.currentTimeMillis()
         fun due(key:String):Boolean{
             val hours=row.optInt(key,24)
-            return force || (hours>0 && now-times.getLong(scope+key,0)>=hours*3600000L)
+            val last=times.getLong(scope+key,0)
+            if(force || last==0L)return force || hours>0
+            val rule=row.clockSchedule(if(key=="hours")"schedule" else "guideSchedule")
+            return hours>0 && now >= (rule?.next(last) ?: (last+hours*3600000L))
         }
         val old=db.playlists().singleOrNull()
         if(old==null || due("hours")){

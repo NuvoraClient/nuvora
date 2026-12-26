@@ -542,21 +542,22 @@ internal class Screens(
 
     private fun refreshForm(state: Screen.Playlists, row: Playlist, xml: Boolean) = with(ui) {
         val status = if (xml) requireNotNull(row.guideRefresh) else row.refresh
-        val options = if (row.enabled) (0..24).toList() else listOf(0)
-        val labels = options.map { if (it == 0) string(R.string.auto_off) else context.resources.getQuantityString(R.plurals.auto_hours, it, it) }
+        val title = string(if (xml) R.string.auto_guide else R.string.auto_playlist)
         val heading = column().apply {
-            setPadding(dp(22), dp(14), dp(22), dp(4))
-            addView(text(string(if (xml) R.string.auto_guide else R.string.auto_playlist), 18, true))
+            if(!row.enabled)setPadding(dp(22), dp(14), dp(22), dp(4))
             addView(text(row.name + "  ·  " + (state.origin ?: string(R.string.local_device)), 14))
             val help = string(R.string.auto_info) + if (xml) "" else " " + string(R.string.auto_warning)
             addView(text(help, 14))
             if (status.hours > 0) addView(text(refreshDetail(status, row.enabled), 14).apply { setTextColor(accent) })
         }
-        AlertDialog.Builder(context).setCustomTitle(heading)
-            .setSingleChoiceItems(labels.toTypedArray(), options.indexOf(status.hours)) { dialog, index ->
-                dialog.dismiss()
-                model.scheduleRefresh(row, xml, options[index])
-            }.setNegativeButton(android.R.string.cancel, null).present()
+        if (row.enabled) {
+            val editor = ScheduleEditor(ui,title,status.hours,status.schedule)
+            editor.edit(heading,{ it.present() }) {
+                model.scheduleRefresh(row,xml,editor.interval,editor.schedule)
+            }
+        } else AlertDialog.Builder(context).setTitle(title).setView(scroll(heading))
+            .setPositiveButton("Turn off") { _,_ -> model.scheduleRefresh(row,xml,0) }
+            .setNegativeButton(android.R.string.cancel,null).present()
     }
 
     private fun guideForm(state: Screen.Playlists, row: Playlist) = with(ui) {

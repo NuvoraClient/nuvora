@@ -270,6 +270,11 @@
     <string name="auto_info">This device checks for updates when online. Android may delay them.</string>
     <string name="auto_warning">Removed titles can lose favorites and progress.</string>
     <string name="auto_off">Off</string>
+    <string name="schedule_summary">%1$s\n%2$s</string>
+    <string name="schedule_repeat">Repeat · %1$s</string>
+    <string name="schedule_next">Next run · %1$s · %2$s</string>
+    <string name="schedule_zone">Time zone · %1$s</string>
+    <string name="schedule_unit">%1$s · %2$s</string>
     <plurals name="auto_hours">
         <item quantity="one">Every %1$d hour</item>
         <item quantity="other">Every %1$d hours</item>

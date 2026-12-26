@@ -523,8 +523,8 @@ class LibraryModel @JvmOverloads internal constructor(
                             val rows=links(api,remote).list(api.playlists(),emptySet())
                             for(row in refresh.decorate(scope,rows).filter { it.enabled }) {
                                 val hours=journal.get("refresh:"+row.id) as? org.json.JSONObject ?: continue
-                                if(row.linked)refresh.configure(scope,row,false,hours.getInt("playlist"))
-                                if(row.guideRefresh!=null)refresh.configure(scope,row,true,hours.getInt("guide"))
+                                if(row.linked)refresh.configure(scope,row,false,hours.getInt("playlist"),clock=hours.clockSchedule("schedule"))
+                                if(row.guideRefresh!=null)refresh.configure(scope,row,true,hours.getInt("guide"),clock=hours.clockSchedule("guideSchedule"))
                             }
                         }
                         val shelves=if(state.value is Screen.Home)withContext(Dispatchers.IO) { api.home() } else null
@@ -3221,7 +3221,7 @@ class LibraryModel @JvmOverloads internal constructor(
         importSource(PlaylistTarget(name), null, null, account to choice)
     }
 
-    fun scheduleRefresh(row: Playlist, xml: Boolean, hours: Int) {
+    fun scheduleRefresh(row: Playlist, xml: Boolean, hours: Int, clock: ClockSchedule?=null) {
         val shown = state.value as? Screen.Playlists ?: return
         if (!shown.member.canImport || row !in shown.rows || hours !in 0..24) return
         if (if (xml) row.guideRefresh == null else !row.linked) return
@@ -3239,7 +3239,7 @@ class LibraryModel @JvmOverloads internal constructor(
         managePlaylists(row.id) { api, _, scope ->
             if (api.playlists().none { it.id == row.id && it.enabled && it.revision == row.revision &&
                     it.handle == row.handle }) throw ServerError(409)
-            refresh.configure(scope, row, xml, hours)
+            refresh.configure(scope, row, xml, hours,clock=clock)
             shareRefresh(scope,row.id)
             null
         }
@@ -3248,7 +3248,9 @@ class LibraryModel @JvmOverloads internal constructor(
     private fun shareRefresh(scope:String,id:Int) {
         val plan=refresh.read("$scope:$id")
         queuePreference("refresh:$id",org.json.JSONObject().put("playlist",plan?.playlist?.hours ?: 0)
-            .put("guide",plan?.guide?.hours ?: 0))
+            .put("guide",plan?.guide?.hours ?: 0)
+            .put("schedule",plan?.playlist?.schedule?.json())
+            .put("guideSchedule",plan?.guide?.schedule?.json()))
     }
 
     fun changePlaylist(row: Playlist, name: String?, enabled: Boolean) {

@@ -60,7 +60,8 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
         fun option(title:String,selected:Boolean)=CheckBox(activity).apply { text=title;isChecked=selected;body.addView(this) }
         info(if(name==null)"Save your passphrase separately. You need it to restore this file." else name)
         val secret=input("Passphrase · at least 12 characters")
-        val days=if(automatic){info("Every 1–30 days");input("Days",backups.days.toString())}else null
+        val timing=if(automatic)ScheduleEditor(Design(activity),"Backup schedule",backups.days,backups.clock,true)
+            .also { body.addView(it.button) } else null
         val keep=if(automatic){info("Keep 1–90 automatic copies");input("Copies",backups.keep.toString())}else null
         val sections=if(name==null)backupParts.associateWith { option(it,true) } else emptyMap()
         val credentials=if(name==null)option("Include private playlist links and eligible provider credentials",false) else null
@@ -68,18 +69,18 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
             .setView(ScrollView(activity).apply { addView(body) }).setNegativeButton("Cancel",null)
             .setPositiveButton(if(name==null)"Save" else "Preview",null))
         dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        editorSequence(listOfNotNull(secret, days, keep), secret)
+        editorSequence(listOfNotNull(secret, keep), secret)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             secret.hideKeyboard()
             val password=secret.text.toString()
             if(password.length !in 12..256){secret.error="Enter 12–256 characters";return@setOnClickListener}
             if(name==null) {
                 val selected=sections.filterValues { it.isChecked }.keys
-                val interval=days?.text?.toString()?.toIntOrNull() ?: if(automatic)0 else 1
+                val interval=timing?.interval ?: 1
                 val copies=keep?.text?.toString()?.toIntOrNull() ?: if(automatic)0 else 7
                 val privateLinks=credentials?.isChecked==true
                 if(selected.isEmpty()||interval !in 1..30||copies !in 1..90){secret.error="Check sections and schedule";return@setOnClickListener}
-                task("Creating backup",{backups.create(password,selected,privateLinks,automatic,interval,copies)},dialog,secret) {
+                task("Creating backup",{backups.create(password,selected,privateLinks,automatic,interval,copies,timing?.schedule)},dialog,secret) {
                     message("Backup saved · "+backups.location)
                 }
             }else task("Checking file",{backups.preview(name,password)},dialog,secret) { data ->
@@ -114,7 +115,7 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
             }
         }
     }
-    val scheduled=if(backups.automatic)"Every ${backups.days} days · keep ${backups.keep}" else "Automatic backups off"
+    val scheduled=if(backups.automatic)(backups.clock?.label() ?: "Every ${backups.days} days")+" · keep ${backups.keep}" else "Automatic backups off"
     val last=if(backups.last>0)"\nLast automatic copy · "+DateFormat.getDateTimeInstance().format(Date(backups.last)) else ""
     fun chooseBackup(delete:Boolean) {
         task("Reading backups",{backups.names()}) { names ->

@@ -39,6 +39,7 @@ internal class OfflineBackups(private val context:Context,private val profileSco
     private val folder get()=prefs.getString("directory",null)?.toUri()
     private val local get()=File(context.noBackupFilesDir,if(profileScope=="local")"archives" else "archives-$profileScope").apply { mkdirs() }
     val automatic get()=prefs.contains("material")
+    val clock get()=prefs.getString("schedule",null)?.let { JSONObject(it).clockSchedule("schedule") }
     val days get()=prefs.getInt("days",1)
     val keep get()=prefs.getInt("keep",7)
     val last get()=prefs.getLong("last",0L)
@@ -173,7 +174,7 @@ internal class OfflineBackups(private val context:Context,private val profileSco
         local.backupPayload(data,secrets,parts) { job.ensureActive() }
     }
 
-    suspend fun create(password:String,parts:Set<String>,secrets:Boolean,schedule:Boolean,days:Int,keep:Int)=writing.withLock {
+    suspend fun create(password:String,parts:Set<String>,secrets:Boolean,schedule:Boolean,days:Int,keep:Int,clock:ClockSchedule?=null)=writing.withLock {
         require(parts.isNotEmpty() && days in 1..30 && keep in 1..90)
         val archive=PortableArchive.derive(password)
         val file=archive.encrypt(collect(parts,secrets))
@@ -181,7 +182,8 @@ internal class OfflineBackups(private val context:Context,private val profileSco
             require(folder!=null)
             val wrapped=Envelope.encrypt(keystoreKey("nuvora.backups.v1"),archive.material)
             prefs.edit { putString("material",Base64.encodeToString(wrapped,Base64.NO_WRAP));putStringSet("parts",parts)
-                putBoolean("secrets",secrets);putInt("days",days);putInt("keep",keep) }
+                putBoolean("secrets",secrets);putInt("days",days);putInt("keep",keep)
+                putString("schedule",clock?.let { JSONObject().put("schedule",it.json()).toString() }) }
             arm()
         }
         write(if(schedule)"auto" else "manual",file)
@@ -195,11 +197,12 @@ internal class OfflineBackups(private val context:Context,private val profileSco
     }
     fun arm() {
         val jobs=context.getSystemService(JobScheduler::class.java)
-        if(automatic && jobs.getPendingJob(JOB)==null)check(jobs.schedule(JobInfo.Builder(JOB,ComponentName(context,BackupJob::class.java))
-            .setPeriodic(3600000).setPersisted(true).build())==JobScheduler.RESULT_SUCCESS)
+        val period=if(clock!=null || jobs.getPendingJob(JOB)?.intervalMillis==900000L)900000L else 3600000L
+        if(automatic && jobs.getPendingJob(JOB)?.intervalMillis!=period)check(jobs.schedule(JobInfo.Builder(JOB,ComponentName(context,BackupJob::class.java))
+            .setPeriodic(period).setPersisted(true).build())==JobScheduler.RESULT_SUCCESS)
     }
     suspend fun due()=writing.withLock {
-        if(!automatic || System.currentTimeMillis()-last<days*86400000L)return@withLock
+        if(!automatic || System.currentTimeMillis() < (clock?.next(last) ?: (last+days*86400000L)))return@withLock
         val wrapped=Base64.decode(prefs.getString("material",null),Base64.NO_WRAP)
         val archive=PortableArchive.fromKey(Envelope.decrypt(keystoreKey("nuvora.backups.v1"),wrapped))
         val data=collect(requireNotNull(prefs.getStringSet("parts",null)),prefs.getBoolean("secrets",false))
