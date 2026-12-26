@@ -54,9 +54,11 @@ export function registerRelay(app: FastifyInstance, db: Database, origin: string
     );
     return rows.length > 0;
   }
+  let sweeping = false;
   const sweep = setInterval(async () => {
+    if (!grants.size || sweeping) return;
+    sweeping = true;
     try {
-      if (!grants.size) return;
       const rows = await db.query<{ id: number }>(
         "SELECT id FROM playbacks WHERE connection IS NOT NULL AND expires>now()",
       );
@@ -65,6 +67,8 @@ export function registerRelay(app: FastifyInstance, db: Database, origin: string
     } catch {
       grants.clear();
       keys.clear();
+    } finally {
+      sweeping = false;
     }
   }, 60000);
   sweep.unref();
@@ -130,12 +134,21 @@ export function registerRelay(app: FastifyInstance, db: Database, origin: string
         const value = input.headers[field];
         if (value) reply.header(field, value);
       }
-      const check = setInterval(() => {
-        live(slot)
-          .then((ok) => {
-            if (!ok) controller.abort();
-          })
-          .catch(() => controller.abort());
+      let checking = false;
+      const check = setInterval(async () => {
+        // Fail closed when the previous authorization is still outstanding.
+        if (checking || controller.signal.aborted) {
+          controller.abort();
+          return;
+        }
+        checking = true;
+        try {
+          if (!(await live(slot))) controller.abort();
+        } catch {
+          controller.abort();
+        } finally {
+          checking = false;
+        }
       }, 4000);
       input.once("close", () => clearInterval(check));
       return reply

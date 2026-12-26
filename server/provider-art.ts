@@ -34,13 +34,15 @@ export function registerArt(
        AND p.enabled AND pc.enabled AND NOT u.disabled AND c.mode<>'direct'`,
       [grant.device, grant.playlist],
     );
-    if (!row) throw missing();
+    if (!row || reply.raw.destroyed) throw missing();
+    const client = new AbortController();
+    reply.raw.once("close", () => client.abort());
     try {
       const data = await upstream(
         { ...row, endpoint: decrypt(row.secret, open) },
         grant.url,
         undefined,
-        AbortSignal.timeout(8000),
+        AbortSignal.any([client.signal, AbortSignal.timeout(8000)]),
       );
       const type = data.headers["content-type"]?.split(";")[0]?.toLowerCase();
       if (

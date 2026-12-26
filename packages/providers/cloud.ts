@@ -34,6 +34,7 @@ export function readCloudAddress(address: string) {
 export function cloud(service: Provider, request: ProviderJson, signal: AbortSignal) {
   const { kind } = service;
   async function call(path: string, form?: Record<string, string>, queryAuth = false) {
+    signal.throwIfAborted();
     const provider = queryAuth ? { ...service, endpoint: { url: service.endpoint.url } } : service;
     const value = record.parse(
       await request(provider, path, {
@@ -94,11 +95,14 @@ export function cloud(service: Provider, request: ProviderJson, signal: AbortSig
       .filter((f) => !f.infected && !f.zipped)
       .map((f) => file.parse({ id: f.id, name: f.name, size: f.size, parent, type }));
   }
-  async function list() {
-    const files: Source[] = [];
-    function add(item: File) {
+  // The caller stages rows transactionally. Yield as each provider page arrives
+  // so cancellation and consumer backpressure also stop further page requests.
+  async function* list(): AsyncGenerator<Source> {
+    let count = 0;
+    function media(item: File): Source | undefined {
+      signal.throwIfAborted();
       if (!/\.(mkv|mp4|mov|avi|m4v|ts|webm|m2ts|mpg|mpeg|wmv)$/i.test(item.name)) return;
-      if (files.length >= 100000) throw Error("Too many files");
+      if (++count > 100000) throw Error("Too many files");
       const title = item.name.split("/").pop() ?? item.name;
       const episode = /(?<![\p{L}\p{N}])s(\d{1,4})[ ._-]*e(\d{1,5})(?!\d)/iu.exec(title);
       const series =
@@ -107,7 +111,7 @@ export function cloud(service: Provider, request: ProviderJson, signal: AbortSig
           .slice(0, episode.index)
           .replace(/[ ._-]+$/, "")
           .trim();
-      files.push({
+      return {
         title: title.slice(0, 512).toWellFormed(),
         group: kind === "alldebrid" ? "AllDebrid" : kind === "premiumize" ? "Premiumize" : "TorBox",
         kind: episode ? "episode" : "vod",
@@ -116,29 +120,32 @@ export function cloud(service: Provider, request: ProviderJson, signal: AbortSig
           : {}),
         providerId: "",
         url: cloudPrefix + Buffer.from(JSON.stringify(item)).toString("base64url"),
-      });
+      };
     }
     if (kind === "premiumize") {
-      const queue = [""],
-        seen = new Set<string>();
+      const queue = new Set([""]);
       for (const folder of queue) {
-        if (seen.has(folder)) continue;
-        if (seen.size >= 500) throw Error("Folder limit");
-        seen.add(folder);
         const result = record.parse(
           await call("/api/folder/list" + (folder ? "?id=" + folder : "")),
         );
         for (const row of rows.parse(result.content)) {
-          if (row.type === "folder") queue.push(id.parse(row.id));
-          else if (row.type === "file")
-            add(file.parse({ id: row.id, name: row.name, size: row.size }));
+          if (row.type === "folder") {
+            queue.add(id.parse(row.id));
+            if (queue.size > 500) throw Error("Folder limit");
+          } else if (row.type === "file") {
+            const source = media(file.parse({ id: row.id, name: row.name, size: row.size }));
+            if (source) yield source;
+          }
         }
       }
     } else if (kind === "alldebrid") {
       const result = record.parse(await call("/v4.1/magnet/status", { status: "ready" }));
       for (const row of rows.parse(result.magnets)) {
         if (Number(row.statusCode) !== 4) continue;
-        for (const { item } of await allFiles(id.parse(row.id))) add(item);
+        for (const { item } of await allFiles(id.parse(row.id))) {
+          const source = media(item);
+          if (source) yield source;
+        }
       }
     } else {
       const seen = new Set<string>();
@@ -154,12 +161,14 @@ export function cloud(service: Provider, request: ProviderJson, signal: AbortSig
           const key = type + "/" + parent;
           if (seen.has(key)) throw Error("Repeated download page");
           seen.add(key);
-          for (const item of await torFiles(parent, type)) add(item);
+          for (const item of await torFiles(parent, type)) {
+            const source = media(item);
+            if (source) yield source;
+          }
         }
         if (page.length < 100) break;
       }
     }
-    return files;
   }
   async function resolve(address: string) {
     const item = readCloudAddress(address);

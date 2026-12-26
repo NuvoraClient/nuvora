@@ -203,7 +203,7 @@ export async function refreshConnection(
         if (service.kind === "smb") {
           yield* shareFiles(service);
         } else if (cloudFiles(service.kind)) {
-          yield* await cloud(service, request, AbortSignal.timeout(600000)).list();
+          yield* cloud(service, request, AbortSignal.timeout(600000)).list();
         } else if (service.kind === "stalker") {
           const portal = await portalSession(service, AbortSignal.timeout(60000));
           yield* portal.playlist(service.identity);
