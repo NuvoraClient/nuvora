@@ -6,6 +6,10 @@
 
 Keep existing destinations and layout defaults. Host checks cover artwork, grid navigation, episode actions, profile-ranked playback and manual takeover. Browser coverage includes setup, account tools and Dashboard administration. An Android 11 SHIELD verified ranked playback, the three-second fallback and manual selection with synthetic providers. Catalog focus restoration and guide navigation passed in both modes. Check decoder failure recovery, large text, reduced motion and physical remote and touch input across TV, phone and tablet hardware. See [platform checks](docs/platforms.md).
 
+## Recurring schedules and navigation follow-up
+
+Android and the Dashboard offer weekday and clock controls for recurring provider refreshes and backups. Migration 50 keeps the previous interval schedules. Verify long-running Android background delivery under power restrictions and cross-device timing with different time zones. Search uses the full grid, and the episode shortcut is separate from seasons. The browser profile omits file import.
+
 ## Memory and performance verification
 
 The [application-wide review](docs/performance-audit.md) records the disposition of each finding. A SHIELD running Android 11 completed 900 paged Home moves with delayed art. Artwork requests fell from 979 to 193. End-of-run memory grew and frame time results varied. Verify retained pages and image memory on physical low-RAM boxes, test sustained server loads on a NAS, investigate release shrinking separately and measure an app-specific baseline profile on representative journeys.

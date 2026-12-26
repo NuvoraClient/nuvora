@@ -2,10 +2,14 @@
 
 ## Unreleased
 
+- Android keeps the current backdrop while the next title loads. Full-width Search results are back. Descriptions no longer take focus, and Episodes appears above the season tabs.
+- Set recurring refreshes and backups by hour, local time and weekday on Android and the Dashboard. Existing intervals remain available. Update Nuvora Server through migration 50 before configuring clock schedules.
+- The Dashboard separates addon features from catalogs and gives Import content, Refresh schedule and Stream limit their own controls. Web profiles no longer show playlist upload.
+
 - Android TV, phones and tablets use larger title artwork, more distinct focus and progress indicators, and new layouts for pairing, search, settings, the guide and player controls.
 - Catalog Play and Resume follow profile source priority. Higher-ranked sources get up to three seconds before the best available version starts. Choose Show sources to take over. Play next retains same-release matching.
 - The new `npm run test:tv -- priority` check exercises ranked Play, Resume across sources and Show sources on Android TV with synthetic providers.
-- The Dashboard guides first-time administrators through connections, profile access and pairing. Web account tools include profile tiles, PIN cancellation and playlist import progress.
+- The Dashboard guides first-time administrators through connections, profile access and pairing. Web account tools include profile tiles and PIN cancellation.
 
 - Android keeps neighbouring posters available during D-pad movement and cancels superseded artwork. It reuses source rows and subtitle cues, limits simultaneous provider work and skips redundant listing reads when no guide is present.
 - Android writes library rows incrementally into the encrypted backup payload and checks its size as it goes. The archive format and size limit are unchanged.
