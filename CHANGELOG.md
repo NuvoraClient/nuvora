@@ -2,34 +2,83 @@
 
 ## [0.2.0-beta.3](docs/beta.md)
 
-### Android playback and navigation
+**Play and Resume now start from your preferred sources automatically.** This update also redesigns Android and the Dashboard, adds weekday schedules and fixes Home focus and artwork flicker on TV. For connected libraries, [upgrade Nuvora Server before Android](docs/beta.md#upgrade-from-beta-2).
 
-- Catalog Play and Resume follow profile source priority. Higher-ranked sources get up to three seconds before the best available version starts. Choose Show sources to take over. Play next retains same-release matching.
-- Android live TV and Multiview now try MPEG-TS first on Automatic across all buffer settings. Saved channel choices still take priority.
-- Android TV, phones and tablets use larger title artwork, more distinct focus and progress indicators, and new layouts for pairing, search, settings, the guide and player controls.
-- Android keeps the current backdrop while the next title loads. Full-width Search results are back. Descriptions no longer take focus, and Episodes appears above the season tabs.
-- Home keeps the backdrop and description in place when you move from Resume to the same title in Continue watching or Next up. The Play button follows the selected episode.
-- Fixed a Home screen flicker after quickly leaving Resume. Android stops looking up further Xtream matches when the picker closes and preserves focus as pending episode imports finish.
-- Android keeps Home focus on the selected card during rapid directional navigation.
-- The new `npm run test:tv -- priority` check exercises ranked Play, Resume across sources and Show sources on Android TV with synthetic providers.
+### Android TV, phones and tablets
 
-### Schedules and account tools
+- [Home](docs/images/android-continue.png) puts the selected title’s artwork, progress and primary action together. The new design uses violet focus indicators, clearer progress bars and new typography. Existing destinations, defaults and custom layouts stay in place.
+- [Title details](docs/images/android-phone-title.png) adapt to narrow screens and larger text. **Sources** sits alongside Play when space permits and moves underneath on compact layouts.
+- [Episodes](docs/images/android-episode.png) is a shortcut above the season tabs. Select it to jump to the episode list. **More actions** gives you Play, Sources, Watched status and Season status for the selected episode.
+- Search results use the full width again. Movie and series descriptions no longer take remote focus.
+- [Settings](docs/images/android-tv-settings.png) shows categories beside their controls on TVs and wide tablets. Phones use a single list. Search groups matching settings by category.
+- The [connection screen](docs/images/android-connect.png) makes Offline mode easier to find. The [TV guide](docs/images/android-tv-guide.png) updates programme previews as time passes. Live controls show programme progress, and the seek bar distinguishes played, buffered and remaining sections.
 
-- Set recurring refreshes and backups by hour, local time and weekday on Android and the Dashboard. Existing intervals remain available. Update Nuvora Server through migration 50 before configuring clock schedules.
-- The Dashboard guides first-time administrators through connections, profile access and pairing. Web account tools include profile tiles and PIN cancellation.
-- The Dashboard separates addon features from catalogs and gives Import content, Refresh schedule and Stream limit their own controls. Web profiles no longer show playlist upload.
+### Playback and source selection
 
-### Performance and reliability
+- **Play** and **Resume** check fresh, playable matches in profile priority order. Each provider keeps its own result order. A cached match alone cannot start playback.
+- A lower-ranked match waits up to three seconds from the button press. If all checks finish sooner, playback can start sooner. If nothing is ready at three seconds, the first playable result can still start as checks finish. Individual [provider checks](docs/providers.md) retain their 45-second timeout.
+- Open **Sources** on a title, hold Select on an episode or choose [Show sources](docs/images/android-sources.png) during lookup to pick a version yourself. Late replies can no longer start playback after you take over. Your choice leaves the profile order intact.
+- **Play next** and autoplay still look for a single matching release on the same provider. If the match is ambiguous, the picker opens.
+- After a catalog playback failure, choose **Retry** or **Choose another source** for the same title and profile. You can also open the source picker from the player. Switching profiles cancels the pending selection. Leaving Offline mode releases the active stream slot.
+- Live TV and both Multiview panes now prefer **MPEG-TS** on Automatic whenever the provider offers it, across all buffer settings. Saved channel choices take priority. Direct connections keep format overrides separate for each catalog. If the alternative fails, the player can return to the original channel link. Recording and replay keep their existing format rules.
 
-- Android keeps neighbouring posters available during D-pad movement and cancels superseded artwork. It reuses source rows and subtitle cues, limits simultaneous provider work and skips redundant listing reads when no guide is present.
-- Android releases dismissed pickers and superseded Direct catalog connections sooner. Home reuses poster cards as you scroll and fetches watchlist details in small parallel groups.
-- Android writes library rows incrementally into the encrypted backup payload and checks its size as it goes. The archive format and size limit are unchanged.
-- Nuvora Server stages cloud files as pages arrive. The account page loads the Dashboard on demand. Production builds include Brotli and gzip assets and allow repeat visits to reuse versioned scripts and styles.
-- Nuvora Server streams encrypted backup exports and Stalker channel imports. Connected devices share a single session check per sync notification. Restoring a profile clears its obsolete sync receipts.
-- The Dashboard uploads each local restore file once. Nuvora Server verifies encrypted archives before staging large tables in batches and applies matching activity updates together.
-- Nuvora Server logs request IDs, route templates, timings and sanitized error details. Set `NUVORA_SLOW_QUERY_MS` to adjust the 250 ms database warning threshold.
-- PostgreSQL uses new indexes for source lookup and Live TV browsing. Allow time for indexing on first startup. See [upgrade notes](docs/deployment.md#upgrading-large-libraries).
-- Android and Nuvora Server support sync version 4. Upgraded installations retain the last batch per writer for safe retries. Older clients remain compatible. Upgrade the server first.
+### Home, browsing and subtitles
+
+- Fixed a flash of default artwork when changing titles. The current backdrop stays visible while the next loads. Moving from Resume to the same movie or series in Continue watching or Next up keeps the artwork and synopsis in place while the play action follows the selected episode.
+- Fixed repeated Home flicker after quickly backing out of Resume. Closing the picker stops further Xtream episode lookups, and pending imports can finish without moving focus.
+- Rapid D-pad movement keeps the selected poster in view as more results load. Home reuses cards and keeps neighbouring posters ready. Returning from details reuses the grid.
+- Fast scrolling cancels obsolete logo and artwork requests and defers uncached backdrops until scrolling settles. Dismissed pickers release their listeners, and replacing a Direct catalog closes the previous database connection.
+- Watchlist and Next up fetch details in small parallel groups. Android limits simultaneous source checks, moves addon catalog processing off the UI thread and reuses source rows when late results arrive.
+- The local guide skips repeated empty listing queries. Addon guide refreshes read the channel identifiers they need and generate XML incrementally.
+- Android indexes timed subtitles and reuses the displayed cues between changes. Seeking still handles overlapping captions and subtitle delays.
+
+### Refresh and backup schedules
+
+- The [schedule editor](docs/images/refresh-editor.png) on Android and the Dashboard lets you pick a local time or a minute each hour, select weekdays and check the time zone and next run. Existing intervals remain in place. Refreshes also support **Manual only**.
+- Set channel lists and programme guides independently. Indexed libraries and downloads have their own refresh controls. Direct connections refresh on each Android device when you next open the source after its scheduled time.
+- Server jobs check once a minute. Devices sharing a scheduled refresh coordinate each occurrence. Clock schedules skip missing daylight-saving hours and can run twice during a repeated hour.
+- Server and Offline backups support weekday and hourly schedules alongside 1–30 day intervals. The server catches up once after downtime. Android checks overdue work at launch, and power or storage restrictions can delay background runs.
+
+### Dashboard and web accounts
+
+- [First-time setup](docs/images/first-source-mobile.png) walks administrators through adding a provider, granting access to profiles and pairing an Android device. Returning administrators land on **Users**.
+- [Review addon features](docs/images/addon-features.png) separates Stremio capabilities from individual catalogs. Review streams and metadata, choose which catalogs to share and control Search and default Home rows where supported.
+- For M3U and Xtream, **Import content** lets you choose channels, movies, series and radio. **Refresh schedule** and **Stream limit** have separate controls. The stream limit explains how many streams can run at once across profiles.
+- The [profile chooser and account tools](docs/images/web-profile.png) show avatars, locked profiles and the signed-in account. You can cancel a PIN prompt. Keyboard focus is easier to see, and forms adapt to smaller screens.
+- Removed playlist upload from browser profiles. Personal imports remain available on Android under **Settings → Live TV → Playlists**.
+- Android and web builds bundle Manrope locally. The account page loads the Dashboard only when needed, combines overlapping account reads and cancels stale requests on profile changes. Production builds serve Brotli or gzip assets and let browsers reuse versioned scripts and styles.
+
+### Backups and sync
+
+- The Dashboard uploads a local restore file once for both preview and restore. Saved backups stay on the server. Temporary uploads belong to the administrator session and expire after 15 minutes or when you close the editor.
+- Nuvora Server encrypts exports as it reads rows, verifies archives before processing their contents and stages large restores in batches. Android writes library rows incrementally and checks size during export. [Archive limits and formats](docs/backups.md) are unchanged.
+- Sync version 4 lets Android retry an encrypted batch after a lost response or restart. The server remembers the last acknowledged batch per writer so a retry cannot apply the same edits twice. Earlier clients can still sync.
+- Connected devices share one session check per sync notification. Restoring a profile discards obsolete sync receipts.
+
+### Nuvora Server and deployment
+
+- Migrations 47–50 add sync retry tracking, indexes for title and provider lookup, Live TV browsing indexes and independent refresh schedules. Allow [time and disk space for indexing](docs/deployment.md#upgrading-large-libraries) on first startup. Search still works without the optional PostgreSQL `pg_trgm` extension.
+- Guide groups, filtered channel pages and programme searches do less work on large playlists. Broad programme searches can cross time slots without sorting every match.
+- Cloud folders and managed Stalker channels enter staging as results arrive. A late portal error or channel-count mismatch still blocks import and playback. Artwork downloads stop when a client disconnects.
+- Relay cleanup passes no longer overlap. A stream stops if the previous authorization check is still pending at the next check.
+- Match the response header `X-Request-Id` to [Docker logs](docs/deployment.md#debugging-requests-in-docker) for sanitized failures and database timings. Separate events identify failed backups and refreshes. Set `NUVORA_SLOW_QUERY_MS` to change the 250 ms cumulative database warning threshold or use 0 to disable it.
+
+### Performance measurements and verification
+
+These comparisons used synthetic workloads during development. The PostgreSQL figures are local median request times and exclude network and device time. Cold startup and time to first video frame showed no consistent improvement on SHIELD.
+
+| Workload | Before | After |
+| --- | ---: | ---: |
+| SHIELD artwork requests across three Home traversals | 979 | 193 |
+| PostgreSQL 18 movie lookup with two provider tags | 100 ms | 2 ms |
+| PostgreSQL 18 first guide page with totals for one playlist | 196 ms | 8 ms |
+| Peak server memory converting 100,000 Stalker channels | 378 MiB | 160 MiB |
+| Database queries for one sync notification to 100 matching sockets | 101 | 2 |
+
+- The SHIELD completed 900 navigation moves across paged results. The new `priority` TV test covers delayed providers, Resume across sources, manual takeover and a quick Back. A separate 30-minute test completed 56 playback and release cycles.
+- Release checks now compare the Android user agent and both lockfile versions with the package version, and verify the APK version code against Gradle. The beta 2 upgrade test checks that refresh intervals and addon choices survive migration and restart.
+
+See the [performance audit](docs/performance-audit.md), [server benchmarks](docs/performance.md#postgresql-source-picker-and-live-tv) and [release checks](PROGRESS.md#2026-12-27--beta-3-release-preparation) for test conditions and outstanding hardware coverage.
 
 ## [0.2.0-beta.2](https://github.com/NuvoraClient/nuvora/releases/tag/v0.2.0-beta.2) · 2026-12-24
 
