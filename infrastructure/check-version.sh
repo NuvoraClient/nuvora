@@ -2,8 +2,10 @@
 set -euo pipefail
 version=$(node -p "require('./package.json').version")
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+test "$version" = "$(node -p "require('./package-lock.json').version")"
 test "$version" = "$(node -p "require('./package-lock.json').packages[''].version")"
 grep -Fq "versionName = \"$version\"" apps/android/app/build.gradle.kts
+grep -Fq "\"Nuvora Android/$version\"" apps/android/app/src/main/java/dev/nuvora/player/Connect.kt
 grep -Fq "title: \"Nuvora Server\", version: \"$version\"" server/app.ts
 grep -Fxq "# Nuvora $version" docs/beta.md
 grep -Fxq "# NUVORA_IMAGE=ghcr.io/nuvoraclient/nuvora-server:$version" .env.example

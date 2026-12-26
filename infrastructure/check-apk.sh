@@ -6,7 +6,9 @@ tools="$ANDROID_HOME/build-tools/36.0.0"
 metadata=$(mktemp)
 trap 'rm -f "$metadata"' EXIT
 "$tools/aapt" dump badging "$apk" > "$metadata"
-grep -F "package: name='io.github.nuvoraclient.nuvora'" "$metadata" | grep -F "versionName='$version'"
+code=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)$/\1/p' apps/android/app/build.gradle.kts)
+[[ "$code" =~ ^[1-9][0-9]*$ ]]
+grep -F "package: name='io.github.nuvoraclient.nuvora'" "$metadata" | grep -F "versionName='$version'" | grep -F "versionCode='$code'"
 grep -F "sdkVersion:'24'" "$metadata"
 grep -F "leanback-launchable-activity:" "$metadata"
 "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$metadata"

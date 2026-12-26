@@ -1128,7 +1128,7 @@ Updated the debug APK in place and verified that it reopened with the original i
 
 ## Resume here
 
-The beta 2 image scan blocked publication on `0e4fb65`. After pushing the [server image fix](#2026-12-25--server-image-scan), wait for Verify Nuvora on the new commit and start a fresh [Release workflow](docs/release.md#publish-a-beta) on `main`. Keep the published beta 1 tag intact. Record the publication outcome and continue [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). Operator-managed remote access remains unverified.
+[Beta 2](https://github.com/NuvoraClient/nuvora/releases/tag/v0.2.0-beta.2) shipped from `3d7ea75`. The next candidate is [beta 3](docs/beta.md). Push the reviewed commit to `main`, wait for Verify Nuvora and start the [Release workflow](docs/release.md#publish-a-beta). Verify the signed upgrade from beta 2 and review both native scans before publication approval. Record the publication outcome and continue [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness). Operator-managed remote access remains unverified.
 
 Goal 13.5 passed focused checks on SHIELD, Dashboard and disposable servers. Only one physical Android device was available. Follow the [second-device checks](docs/family.md#rehearse-family-setup) on a phone or tablet with the same test profile and a second login. Verify that playback progress syncs between devices. Repeat the [provider checks](ROADMAP.md#family-verification-after-beta-1) with authorized services, including a real NAS, Emby, Plex, cloud downloads, Stalker, multi-version Direct playback and the split-host addon HLS case.
 
@@ -1234,7 +1234,7 @@ Debug assembly and lint passed with eight warnings. Android tests passed with 40
 
 ## 2026-12-24 · Beta 2 candidate
 
-Prepared `0.2.0-beta.2` for the manual release workflow. The unsigned universal APK reports `io.github.nuvoraclient.nuvora`, version code 3 and minimum SDK 24. The [release notes](docs/beta.md) cover upgrades from beta 1, including server migrations 44–46. The packaged Compose file pins the beta 2 server image and passed configuration checks with loopback and LAN addresses.
+Prepared `0.2.0-beta.2` for the manual release workflow. The unsigned universal APK reports `io.github.nuvoraclient.nuvora`, version code 3 and minimum SDK 24. The [release notes](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.2/docs/beta.md) cover upgrades from beta 1, including server migrations 44–46. The packaged Compose file pins the beta 2 server image and passed configuration checks with loopback and LAN addresses.
 
 Node 24.22.1 passed locked installation, formatting, dependency audit, repository checks (122 passed, one optional SMB skip) and browser end-to-end tests. Android release assembly, APK checks and release lint passed with eight warnings. Android tests passed with 400 executed and 17 conditional skips. Seven HTTPS contract tests passed with the addon SDK fixture.
 
@@ -1264,7 +1264,7 @@ Four PenguPlay links failed before the first episode played. Two had unsupported
 
 ## 2026-12-25 · Beta 2 release review
 
-Compared the candidate with the published beta 1 commit. Expanded the [release notes](docs/beta.md#what-changed-in-beta-2) with Android controls, addon data sharing, the order for upgrading connected installations and known playback limitations. Updated the TV source picker screenshot from a synthetic fixture. Verified the release links against local files and headings.
+Compared the candidate with the published beta 1 commit. Expanded the [release notes](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.2/docs/beta.md#what-changed-in-beta-2) with Android controls, addon data sharing, the order for upgrading connected installations and known playback limitations. Updated the TV source picker screenshot from a synthetic fixture. Verified the release links against local files and headings.
 
 A new embedded database test built schema 43 with synthetic data, applied migrations 44–46 and reopened the database. Playback progress, a series entry, profile permissions and a disabled addon assignment survived. The new pause and addon columns received their expected defaults. This check covers embedded PostgreSQL. The native image and signed Android upgrade checks remain open.
 
@@ -1359,3 +1359,12 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] On the Android 11 SHIELD, the disposable `priority` fixture paired a poster-only checkpoint with full banner artwork. Two D-pad Down and Up cycles retained the same image and request. Verified the installed debug APK checksum, resumed activity and test cleanup. No server changes were needed.
 - [x] Android passed 421 tests with 17 conditional skips. Both APK variants built. Lint reported zero errors and nine warnings per variant. Repository checks passed 138 tests with one private SMB skip.
 - [ ] The hardware test used synthetic media and simulated remote input. The Next up transition was checked in Robolectric. Real provider artwork, physical phones and tablets remain unverified.
+
+## 2026-12-27 · Beta 3 release preparation
+
+- [x] Confirmed the [beta 2 prerelease](https://github.com/NuvoraClient/nuvora/releases/tag/v0.2.0-beta.2), tag and published AMD64 image revision at `3d7ea75`. Prepared [beta 3](docs/beta.md) with Android version code 4 and migrations 47–50. Release checks also verify the top-level lockfile version, Android user agent and APK version code.
+- [x] Node 24 passed `npm ci`, formatting, `npm run check` (139 passed, private SMB skipped), browser end-to-end tests and Android HTTPS integration. npm audit reported zero vulnerabilities. All 59 server tests passed on disposable PostgreSQL 18. The embedded beta 2 upgrade preserved connection intervals and addon settings after reopening.
+- [x] Android passed 421 unit tests with 17 conditional skips. Debug and release builds each had zero lint errors and nine warnings. The unsigned release APK passed package, version, minimum SDK 24, TV launcher, license and alignment checks. The earlier SHIELD checks used a development build.
+- [x] Packaged Compose validated with loopback and LAN bindings. The AMD64 image passed clean proxy playback, revocation, restart and restore checks. A separate rehearsal upgraded a populated database from the published beta 2 image and restored the pre-upgrade dump under beta 2. Both rehearsals used disposable storage.
+- [x] Alpine 3.24 still listed `sqlite-libs` 3.54.1-r1 for both architectures. Kept the [pinned build](docs/release.md#server-sqlite-package) and verified the FTS5 check. Grype 0.97.1 with the December 26 database reported one Medium match for `ada-libs` on AMD64 and no High or Critical findings.
+- [ ] Run hosted verification after push, then review both native scans and the signed beta 2 to beta 3 Android upgrade before approving publication. Check public downloads and image manifests afterward. No physical phone or tablet was tested for this candidate.

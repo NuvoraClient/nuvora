@@ -33,7 +33,7 @@ Watch live TV, movies and series from your own sources on Android. Use Nuvora on
 
 Select a screenshot to enlarge it. See [movie details on a phone](docs/images/android-phone-title.png) and the [mobile Dashboard](docs/images/first-source-mobile.png). These screens use sample data and artwork. Nuvora includes no channels or movies.
 
-**[Download Nuvora](https://github.com/NuvoraClient/nuvora/releases)** for the signed Android APK, server setup files and checksums. The [0.2.0-beta.2 guide](docs/beta.md) covers [upgrading from beta 1](docs/beta.md#upgrade-from-beta-1), installation and verification. This English-language beta targets NVIDIA SHIELD. Phone and tablet support is experimental.
+**[Download Nuvora](https://github.com/NuvoraClient/nuvora/releases)** for the signed Android APK, server setup files and checksums. The [0.2.0-beta.3 guide](docs/beta.md) covers [upgrading from beta 2](docs/beta.md#upgrade-from-beta-2), installation and verification. This English-language beta targets NVIDIA SHIELD. Phone and tablet support is experimental.
 
 ## Start watching
 
@@ -44,7 +44,7 @@ The catalog shows titles even when no source has them. Select a movie or episode
 
 ## Family profiles and managed services
 
-Update Nuvora Server to 0.2.0-beta.2 before connecting the matching Android build. Server startup applies migrations through 46. See [Family setup](docs/family.md) for user grants, PINs, server connections, proxy coverage and the searchable Android settings page. Use **Dashboard → Profiles** for support and **Dashboard → Connections** to assign a provider. On Android use **Settings → Profiles** to switch, **Settings → Live TV → Playlists** for imports and **Settings → Sources → Server connections** for managed services.
+Update Nuvora Server to 0.2.0-beta.3 before connecting the matching Android build. Server startup applies migrations through 50. See [Family setup](docs/family.md) for user grants, PINs, server connections, proxy coverage and the searchable Android settings page. Use **Dashboard → Profiles** for support and **Dashboard → Connections** to assign a provider. On Android use **Settings → Profiles** to switch, **Settings → Live TV → Playlists** for imports and **Settings → Sources → Server connections** for managed services.
 
 For Jellyfin or Emby, enter the server address, username and password. Nuvora saves an encrypted access token and discards the password after sign-in. Plex uses a link code and server picker. Existing tokens are available under **Advanced**. For [managed downloads](docs/providers.md#managed-downloads) choose Real-Debrid, AllDebrid, Premiumize, TorBox or a custom feed.
 

@@ -168,7 +168,7 @@ private fun request(
             }
             useCaches = false
             requestMethod = method
-            setRequestProperty("User-Agent", "Nuvora Android/0.2.0-beta.2")
+            setRequestProperty("User-Agent", "Nuvora Android/0.2.0-beta.3")
             setRequestProperty("X-Nuvora", "1")
             setRequestProperty("Accept", "application/json")
             if (installation != null) {

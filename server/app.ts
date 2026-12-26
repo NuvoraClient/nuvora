@@ -91,7 +91,7 @@ export async function createApp(
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
   await app.register(swagger, {
-    openapi: { info: { title: "Nuvora Server", version: "0.2.0-beta.2" } },
+    openapi: { info: { title: "Nuvora Server", version: "0.2.0-beta.3" } },
   });
   app.addHook("onClose", () => db.close());
   app.addHook("onRequest", async (req, reply) => {

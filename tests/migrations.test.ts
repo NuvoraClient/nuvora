@@ -183,3 +183,47 @@ test("beta 1 upgrades preserve progress, series and disabled addon assignments",
     await db.close();
   }
 });
+
+test("beta 2 upgrades retain refresh intervals and addon choices without enabling clock schedules", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "nuvora-beta2-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "db");
+  const old = new PGlite(path);
+  try {
+    await old.exec(`
+      CREATE TABLE migrations(version integer primary key);
+      INSERT INTO migrations SELECT generate_series(1,46);
+      ${migrations.slice(0, 46).join("\n")}
+      INSERT INTO profiles(id,name) VALUES (10,'Family');
+      INSERT INTO connections(label,kind,secret,mode,expose,lan,hours,guide_hours,addon_disabled)
+        VALUES ('Example','addon','synthetic','proxy',false,false,12,6,'["subtitles"]');
+      INSERT INTO profile_connections(profile,connection,addon_hidden) VALUES (10,1,'["movie:popular"]');
+    `);
+  } finally {
+    await old.close();
+  }
+  const upgraded = await connect(path);
+  await upgraded.close();
+  const db = await connect(path, undefined, "existing");
+  try {
+    assert.deepEqual(
+      await db.query(`SELECT hours,guide_hours,refresh_schedule,guide_schedule,refresh_due,guide_due,
+        addon_disabled,addon_hidden FROM connections c JOIN profile_connections p ON c.id=p.connection
+        WHERE p.profile=10`),
+      [
+        {
+          hours: 12,
+          guide_hours: 6,
+          refresh_schedule: null,
+          guide_schedule: null,
+          refresh_due: null,
+          guide_due: null,
+          addon_disabled: ["subtitles"],
+          addon_hidden: ["movie:popular"],
+        },
+      ],
+    );
+  } finally {
+    await db.close();
+  }
+});

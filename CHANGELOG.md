@@ -1,35 +1,37 @@
 # Changelog
 
-## Unreleased
+## [0.2.0-beta.3](docs/beta.md)
 
+### Android playback and navigation
+
+- Catalog Play and Resume follow profile source priority. Higher-ranked sources get up to three seconds before the best available version starts. Choose Show sources to take over. Play next retains same-release matching.
+- Android live TV and Multiview now try MPEG-TS first on Automatic across all buffer settings. Saved channel choices still take priority.
+- Android TV, phones and tablets use larger title artwork, more distinct focus and progress indicators, and new layouts for pairing, search, settings, the guide and player controls.
+- Android keeps the current backdrop while the next title loads. Full-width Search results are back. Descriptions no longer take focus, and Episodes appears above the season tabs.
 - Home keeps the backdrop and description in place when you move from Resume to the same title in Continue watching or Next up. The Play button follows the selected episode.
 - Fixed a Home screen flicker after quickly leaving Resume. Android stops looking up further Xtream matches when the picker closes and preserves focus as pending episode imports finish.
+- Android keeps Home focus on the selected card during rapid directional navigation.
+- The new `npm run test:tv -- priority` check exercises ranked Play, Resume across sources and Show sources on Android TV with synthetic providers.
 
-- Android live TV and Multiview now try MPEG-TS first on Automatic across all buffer settings. Saved channel choices still take priority.
+### Schedules and account tools
 
-- Android keeps the current backdrop while the next title loads. Full-width Search results are back. Descriptions no longer take focus, and Episodes appears above the season tabs.
 - Set recurring refreshes and backups by hour, local time and weekday on Android and the Dashboard. Existing intervals remain available. Update Nuvora Server through migration 50 before configuring clock schedules.
+- The Dashboard guides first-time administrators through connections, profile access and pairing. Web account tools include profile tiles and PIN cancellation.
 - The Dashboard separates addon features from catalogs and gives Import content, Refresh schedule and Stream limit their own controls. Web profiles no longer show playlist upload.
 
-- Android TV, phones and tablets use larger title artwork, more distinct focus and progress indicators, and new layouts for pairing, search, settings, the guide and player controls.
-- Catalog Play and Resume follow profile source priority. Higher-ranked sources get up to three seconds before the best available version starts. Choose Show sources to take over. Play next retains same-release matching.
-- The new `npm run test:tv -- priority` check exercises ranked Play, Resume across sources and Show sources on Android TV with synthetic providers.
-- The Dashboard guides first-time administrators through connections, profile access and pairing. Web account tools include profile tiles and PIN cancellation.
+### Performance and reliability
 
 - Android keeps neighbouring posters available during D-pad movement and cancels superseded artwork. It reuses source rows and subtitle cues, limits simultaneous provider work and skips redundant listing reads when no guide is present.
+- Android releases dismissed pickers and superseded Direct catalog connections sooner. Home reuses poster cards as you scroll and fetches watchlist details in small parallel groups.
 - Android writes library rows incrementally into the encrypted backup payload and checks its size as it goes. The archive format and size limit are unchanged.
 - Nuvora Server stages cloud files as pages arrive. The account page loads the Dashboard on demand. Production builds include Brotli and gzip assets and allow repeat visits to reuse versioned scripts and styles.
-
+- Nuvora Server streams encrypted backup exports and Stalker channel imports. Connected devices share a single session check per sync notification. Restoring a profile clears its obsolete sync receipts.
+- The Dashboard uploads each local restore file once. Nuvora Server verifies encrypted archives before staging large tables in batches and applies matching activity updates together.
 - Nuvora Server logs request IDs, route templates, timings and sanitized error details. Set `NUVORA_SLOW_QUERY_MS` to adjust the 250 ms database warning threshold.
 - PostgreSQL uses new indexes for source lookup and Live TV browsing. Allow time for indexing on first startup. See [upgrade notes](docs/deployment.md#upgrading-large-libraries).
-- Android keeps Home focus on the selected card during rapid directional navigation.
-- The Dashboard uploads each local restore file once. Nuvora Server verifies encrypted archives before staging large tables in batches and applies matching activity updates together.
 - Android and Nuvora Server support sync version 4. Upgraded installations retain the last batch per writer for safe retries. Older clients remain compatible. Upgrade the server first.
 
-- Android releases dismissed pickers and superseded Direct catalog connections sooner. Home reuses poster cards as you scroll and fetches watchlist details in small parallel groups.
-- Nuvora Server streams encrypted backup exports and Stalker channel imports. Connected devices share a single session check per sync notification. Restoring a profile clears its obsolete sync receipts.
-
-## [0.2.0-beta.2](docs/beta.md)
+## [0.2.0-beta.2](https://github.com/NuvoraClient/nuvora/releases/tag/v0.2.0-beta.2) · 2026-12-24
 
 ### Playback and progress
 
@@ -59,7 +61,7 @@
 
 - Dashboard manages all 84 portable Android preferences through profiles, server defaults, locks and reusable templates. Connected devices share metadata provider selection, source order and individual playback segment settings.
 - Administrators can limit assigned addon features and catalogs. Each profile can hide additional imports.
-- Update Nuvora Server before Android. Migrations 44–46 add series identifiers, paused playback state and addon preferences. Existing disabled addon assignments stay disabled. See the [beta 1 upgrade steps](docs/beta.md#upgrade-from-beta-1).
+- Update Nuvora Server before Android. Migrations 44–46 add series identifiers, paused playback state and addon preferences. Existing disabled addon assignments stay disabled. See the [beta 1 upgrade steps](https://github.com/NuvoraClient/nuvora/blob/v0.2.0-beta.2/docs/beta.md#upgrade-from-beta-1).
 - Server images build the SQLite library required by Node.js without the FTS5 search extension affected by CVE-2026-154739 and CVE-2026-154740. The image check verifies that FTS5 is unavailable.
 - Release publication retries individual GHCR uploads when the registry reports a missing blob. Permission failures and duplicate versions remain visible.
 
