@@ -1,3 +1,4 @@
+import { CalendarClock, ListChecks, Puzzle, Users } from "lucide-react";
 import { useState } from "react";
 import {
   type Connection,
@@ -18,6 +19,7 @@ import {
   providers,
   StoredCredentials,
 } from "./provider-fields.tsx";
+import { readSchedule, ScheduleEditor, scheduleLabel } from "./schedule-editor.tsx";
 export const routes = { direct: "Direct", api: "Server-managed", full: "Full proxy" };
 export function ConnectionEditor({
   profiles,
@@ -166,6 +168,10 @@ export function ConnectionEditor({
                 providerProgress: data.has("providerProgress"),
                 hours: Number(data.get("hours") ?? service?.hours ?? 0),
                 guideHours: Number(data.get("guideHours") ?? service?.guideHours ?? 0),
+                schedule: data.has("schedule") ? readSchedule(data, "schedule") : service?.schedule,
+                guideSchedule: data.has("guideSchedule")
+                  ? readSchedule(data, "guideSchedule")
+                  : service?.guideSchedule,
                 endpoint,
                 addonDisabled: kind === "addon" ? disabled : undefined,
                 plexSelection,
@@ -250,7 +256,7 @@ export function ConnectionEditor({
             </>
           )}
           {kind === "addon" && (
-            <div className="connection-profiles">
+            <section className="addon-review">
               {replace && (
                 <label>
                   Live TV playlist URL (optional)
@@ -263,72 +269,85 @@ export function ConnectionEditor({
                   />
                 </label>
               )}
-              <button
-                type="button"
-                onClick={(e) => {
-                  const data = new FormData(e.currentTarget.form!);
-                  run(async () =>
-                    setManifest(
-                      await api<NonNullable<typeof manifest>>(
-                        "admin/connections/inspect-addon",
-                        "POST",
-                        {
-                          id: service?.id,
-                          lan,
-                          endpoint: replace
-                            ? {
-                                url: single(data, "url").replace(/^stremio:\/\//i, "https://"),
-                                key: single(data, "key") || undefined,
-                              }
-                            : undefined,
-                        },
+              <div className="feature-heading">
+                <div>
+                  <h3>
+                    <Puzzle size={18} />
+                    {manifest?.name ?? "Addon features"}
+                  </h3>
+                  <small>
+                    {manifest
+                      ? "Choose what profiles can use. Each profile can hide more features."
+                      : "Check the addon’s streams and catalogs before sharing it."}
+                  </small>
+                </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    const data = new FormData(e.currentTarget.form!);
+                    run(async () =>
+                      setManifest(
+                        await api<NonNullable<typeof manifest>>(
+                          "admin/connections/inspect-addon",
+                          "POST",
+                          {
+                            id: service?.id,
+                            lan,
+                            endpoint: replace
+                              ? {
+                                  url: single(data, "url").replace(/^stremio:\/\//i, "https://"),
+                                  key: single(data, "key") || undefined,
+                                }
+                              : undefined,
+                          },
+                        ),
                       ),
-                    ),
-                  );
-                }}
-              >
-                Review addon features
-              </button>
+                    );
+                  }}
+                >
+                  {manifest ? "Check again" : "Review addon features"}
+                </button>
+              </div>
               {manifest && (
                 <>
-                  <h3>{manifest.name}</h3>
-                  <small>Profiles can hide any of the features you allow here.</small>
-                  {supports("stream", "movie") && toggle("movie", "Movie streams")}
-                  {supports("stream", "series") && toggle("series", "Series streams")}
-                  {supports("meta") && toggle("meta", "Metadata")}
-                  {supports("subtitles") && toggle("subtitles", "Subtitles")}
-                  {(hasChannels || hasPlaylist) && toggle("live", "Live TV")}
-                  {hasPlaylist && toggle("playlist", "Linked M3U channels")}
-                  {hasSchedule && toggle("guide", "Programme guide")}
+                  <div className="feature-options">
+                    {supports("stream", "movie") && toggle("movie", "Movie streams")}
+                    {supports("stream", "series") && toggle("series", "Series streams")}
+                    {supports("meta") && toggle("meta", "Metadata")}
+                    {supports("subtitles") && toggle("subtitles", "Subtitles")}
+                    {(hasChannels || hasPlaylist) && toggle("live", "Live TV")}
+                    {hasPlaylist && toggle("playlist", "Linked M3U channels")}
+                    {hasSchedule && toggle("guide", "Programme guide")}
+                    {manifest.catalogs.some(
+                      (c) =>
+                        (c.type === "movie" || c.type === "series") &&
+                        c.extra?.some((e) => e.name === "search") &&
+                        c.extra.every((e) => !e.isRequired || ["skip", "search"].includes(e.name)),
+                    ) && toggle("search", "Include in Search")}
+                    {manifest.catalogs.some(
+                      (c) => !c.extra?.some((e) => e.isRequired && e.name !== "skip"),
+                    ) && toggle("home", "Show default Home rows")}
+                  </div>
                   {!hasChannels && !hasPlaylist && (
-                    <small>
-                      No TV channel catalog. Link an M3U playlist to add channels to Live TV.
-                    </small>
+                    <small>Link an M3U playlist to add Live TV channels.</small>
                   )}
-                  {manifest.catalogs.some(
-                    (c) =>
-                      (c.type === "movie" || c.type === "series") &&
-                      c.extra?.some((e) => e.name === "search") &&
-                      c.extra.every((e) => !e.isRequired || ["skip", "search"].includes(e.name)),
-                  ) && toggle("search", "Include in Search")}
-                  {manifest.catalogs.some(
-                    (c) => !c.extra?.some((e) => e.isRequired && e.name !== "skip"),
-                  ) && toggle("home", "Show default Home rows")}
                   {manifest.catalogs.length > 0 ? (
                     <h3>Catalogs</h3>
                   ) : (
                     <small>No catalogs published by this configuration.</small>
                   )}
-                  {manifest.catalogs.map((c) =>
-                    toggle("catalog:" + c.type + ":" + c.id, (c.name ?? c.id) + " · " + c.type),
-                  )}
+                  <div className="feature-options">
+                    {manifest.catalogs.map((c) =>
+                      toggle("catalog:" + c.type + ":" + c.id, (c.name ?? c.id) + " · " + c.type),
+                    )}
+                  </div>
                 </>
               )}
               <small>
                 Enabled movie and series search catalogs receive global search terms. Review before
                 sharing.
               </small>
-            </div>
+            </section>
           )}
           {!service?.owner && (
             <div className="connection-profiles">
@@ -436,93 +455,89 @@ export function ConnectionEditor({
               </div>
             </details>
           )}
-          {!isMetadata(kind) && (
-            <details key={"limits-" + kind}>
-              <summary>
-                {kind === "stalker"
-                  ? "Refresh schedule"
-                  : indexed
-                    ? "Refresh schedule and stream limit"
-                    : "Stream limit"}
-              </summary>
-              {["m3u", "xtream"].includes(kind) && (
-                <fieldset>
-                  <legend>Import content</legend>
-                  <div className="family-grid">
-                    {["Channels", "Movies", "Series", "Radio"].map((label, i) => (
-                      <label key={label}>
-                        <input
-                          type="checkbox"
-                          name="parts"
-                          value={1 << i}
-                          defaultChecked={!!((service?.parts ?? 15) & (1 << i))}
-                        />
-                        {label}
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-              )}
-              {service?.owner && ["jellyfin", "emby", "plex"].includes(kind) && (
-                <label>
-                  <input
-                    type="checkbox"
-                    name="providerProgress"
-                    defaultChecked={service.providerProgress}
-                  />
-                  Send this profile’s progress to the media server
-                </label>
-              )}
-              {indexed && (
-                <p>Enter 1–24 hours between updates or 0 to turn off automatic updates.</p>
-              )}
-              <div className="family-grid">
-                {indexed && (
-                  <label>
-                    {playlist
-                      ? "Channel list"
-                      : kind === "debrid" || cloudFiles(kind)
-                        ? "Downloads"
-                        : "Library"}{" "}
-                    refresh (hours)
+          {["m3u", "xtream"].includes(kind) && (
+            <fieldset key={"parts-" + kind} className="import-options">
+              <legend>
+                <ListChecks size={18} />
+                Import content
+              </legend>
+              <div className="feature-options">
+                {["Channels", "Movies", "Series", "Radio"].map((label, i) => (
+                  <label key={label}>
                     <input
-                      name="hours"
-                      type="number"
-                      min={0}
-                      max={24}
-                      defaultValue={service?.hours ?? 24}
+                      type="checkbox"
+                      name="parts"
+                      value={1 << i}
+                      defaultChecked={!!((service?.parts ?? 15) & (1 << i))}
                     />
+                    {label}
                   </label>
-                )}
-                {playlist && (kind === "xtream" || guide || !replace) && (
-                  <label>
-                    Guide refresh (hours)
-                    <input
-                      name="guideHours"
-                      type="number"
-                      min={0}
-                      max={24}
-                      defaultValue={
-                        service && (!replace || service.guideHours) ? service.guideHours : 24
-                      }
-                    />
-                  </label>
-                )}
-                {kind !== "stalker" && (
-                  <label>
-                    Stream limit
-                    <input
-                      type="number"
-                      min={1}
-                      max={999}
-                      name="capacity"
-                      defaultValue={service?.capacity ?? ""}
-                      placeholder="Unlimited"
-                    />
-                  </label>
-                )}
+                ))}
               </div>
+            </fieldset>
+          )}
+          {indexed && (
+            <details className="refresh-settings" key={"refresh-" + kind}>
+              <summary>
+                <CalendarClock size={18} />
+                Refresh schedule
+              </summary>
+              {mode === "direct" && (
+                <small>
+                  Each Android device refreshes when you next open the source after the scheduled
+                  time.
+                </small>
+              )}
+              <ScheduleEditor
+                title={
+                  playlist
+                    ? "Channel list"
+                    : kind === "debrid" || cloudFiles(kind)
+                      ? "Downloads"
+                      : "Library"
+                }
+                name="hours"
+                interval={service?.hours ?? 24}
+                plan={service?.schedule}
+              />
+              {playlist && (kind === "xtream" || guide || !replace) && (
+                <ScheduleEditor
+                  title="Programme guide"
+                  name="guideHours"
+                  interval={service && (!replace || service.guideHours) ? service.guideHours : 24}
+                  plan={service?.guideSchedule}
+                />
+              )}
             </details>
+          )}
+          {!isMetadata(kind) && kind !== "stalker" && (
+            <label className="stream-limit">
+              <span>
+                <strong>
+                  <Users size={18} />
+                  Stream limit
+                </strong>
+                <small>Maximum simultaneous streams across profiles.</small>
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={999}
+                name="capacity"
+                defaultValue={service?.capacity ?? ""}
+                placeholder="Unlimited"
+              />
+            </label>
+          )}
+          {service?.owner && ["jellyfin", "emby", "plex"].includes(kind) && (
+            <label>
+              <input
+                type="checkbox"
+                name="providerProgress"
+                defaultChecked={service.providerProgress}
+              />
+              Send this profile’s progress to the media server
+            </label>
           )}
           <div className="template-actions connection-save">
             <button type="submit" className="primary">
@@ -565,6 +580,8 @@ export function ConnectionEditor({
                     .map((p) => p.name)
                     .join(", ") || "None assigned. Edit this connection to give profiles access."}
             </p>
+            {service.schedule && <p>Refresh · {scheduleLabel(service.schedule)}</p>}
+            {service.guideSchedule && <p>Guide · {scheduleLabel(service.guideSchedule)}</p>}
             {indexed && mode !== "direct" && (
               <p>
                 {service.lastError ??

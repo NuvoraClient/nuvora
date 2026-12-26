@@ -15,7 +15,7 @@ Use server schema 43 and the matching Android build. Set NUVORA_ORIGIN to the ex
 
 ## Dashboard navigation
 
-The [first-run **Connections** screen](images/first-source-mobile.png) walks through adding a provider, choosing profiles and pairing Android. On later visits, administrators sign in to **Users**. Members open their [profile tools](images/web-profile.png) or choose a profile they can access. Administrators can open **My profile** to use the same tools. Use **Devices** for pairing and **Import M3U** for authorized playlist uploads. Playback is available in the Android app.
+The [first-run **Connections** screen](images/first-source-mobile.png) walks through adding a provider, choosing profiles and pairing Android. On later visits, administrators sign in to **Users**. Members open their [profile tools](images/web-profile.png) or choose a profile they can access. Administrators can open **My profile** to use the same tools. Use **Devices** for pairing. Playlist file import and playback are available in the Android app. In **Connections**, [review addon features](images/addon-features.png) to choose which streams, metadata and catalogs profiles can access.
 
 Live TV playlist controls show imported playlists and IPTV connections. Jellyfin, Emby, Plex, cloud downloads and shares use the same internal catalog index and remain available to the playback picker. Manage them under Connections. Direct server results can show different files for the same movie or episode. Server-indexed results use the metadata stored during import.
 

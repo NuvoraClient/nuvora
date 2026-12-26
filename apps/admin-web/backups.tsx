@@ -10,12 +10,15 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Schedule } from "../../core/schedule.ts";
 import { ApiError, api, message } from "../../packages/api/client.ts";
+import { readSchedule, ScheduleEditor, scheduleLabel } from "./schedule-editor.tsx";
 
 type Status = {
   files: string[];
   schedule: null | {
     days: number;
+    schedule?: Schedule;
     keep: number;
     last: number;
     failed: boolean;
@@ -170,7 +173,11 @@ export function Backups() {
               <h2>Automatic backups</h2>
               <p>
                 {plan
-                  ? (plan.days === 1 ? "Daily" : "Every " + plan.days + " days") +
+                  ? (plan.schedule
+                      ? scheduleLabel(plan.schedule)
+                      : plan.days === 1
+                        ? "Daily"
+                        : "Every " + plan.days + " days") +
                     " · Keep " +
                     plan.keep +
                     " · All profiles"
@@ -372,6 +379,7 @@ function BackupEditor({
       await api("backups/schedule", "PUT", {
         ...config,
         days: Number(data.get("days")),
+        schedule: readSchedule(data, "schedule") ?? undefined,
         keep: Number(data.get("keep")),
       });
       close("Schedule saved for all profiles.");
@@ -434,18 +442,13 @@ function BackupEditor({
                 Save the first copy now, then back up all profiles on this schedule. Only automatic
                 copies count toward this limit.
               </p>
+              <ScheduleEditor
+                name="days"
+                title="Backup schedule"
+                interval={plan?.days ?? 1}
+                plan={plan?.schedule}
+              />
               <div className="family-grid">
-                <label>
-                  Every (days)
-                  <input
-                    name="days"
-                    type="number"
-                    min={1}
-                    max={30}
-                    required
-                    defaultValue={plan?.days ?? 1}
-                  />
-                </label>
                 <label>
                   Keep copies
                   <input

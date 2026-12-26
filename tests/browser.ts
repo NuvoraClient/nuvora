@@ -242,11 +242,19 @@ try {
   await backups.getByRole("button", { name: "Set schedule" }).click();
   await passphrase.fill(archivePass);
   await admin.getByLabel("Keep copies").fill("3");
+  await admin.getByRole("combobox", { name: "Repeat" }).selectOption("time");
+  await admin.getByLabel("Run at").fill("04:45");
+  await admin.getByRole("button", { name: "Weekdays" }).click();
   await admin.getByRole("button", { name: "Save schedule" }).click();
-  await backups.getByText(/Daily · Keep 3/).waitFor();
+  await backups.getByText(/Mon, Tue, Wed, Thu, Fri at 04:45 .*Keep 3/).waitFor();
   await capture(admin, "backups");
   await backups.getByRole("button", { name: "Edit schedule" }).click();
   assert.equal(await admin.getByLabel("Keep copies").inputValue(), "3");
+  assert.equal(await admin.getByLabel("Run at").inputValue(), "04:45");
+  assert.equal(
+    await admin.getByRole("button", { name: "Sun", exact: true }).getAttribute("aria-pressed"),
+    "false",
+  );
   admin.once("dialog", (d) => d.accept());
   await admin.getByRole("button", { name: "Turn off" }).click();
   await backups.getByRole("button", { name: "Set schedule" }).waitFor();
@@ -289,7 +297,7 @@ try {
   await playerSettings.getByLabel("Close", { exact: true }).click();
   const first = await open();
   await account(first, "viewer", "Sign in");
-  await first.getByLabel("Playlist file").waitFor({ state: "attached" });
+  await first.locator(".profile-identity").waitFor();
   const context = first.context();
   const original = (await context.cookies()).find((c) => c.name === "nuvora_refresh");
   assert.ok(original?.httpOnly);
@@ -303,9 +311,7 @@ try {
     "UPDATE sessions SET access_expires=now() WHERE account=(SELECT id FROM accounts WHERE username='viewer')",
   );
   await Promise.all([first.reload(), another.goto(url)]);
-  await Promise.all(
-    [first, another].map((page) => page.getByLabel("Playlist file").waitFor({ state: "attached" })),
-  );
+  await Promise.all([first, another].map((page) => page.locator(".profile-identity").waitFor()));
   assert.equal(rotations, 1);
   assert.notEqual(
     (await context.cookies()).find((c) => c.name === "nuvora_refresh")?.value,
@@ -314,12 +320,26 @@ try {
   await another.close();
   await context.clearCookies({ name: "nuvora" });
   const playlist = `#EXTM3U\n#EXTINF:-1 group-title="Channels",Station One\n${url}/station.m3u8\n#EXTINF:20 group-title="Studio",Test pattern\n${url}/clip.webm`;
-  await first.getByLabel("Playlist file").setInputFiles({
-    name: "local.m3u",
-    mimeType: "text/plain",
-    buffer: Buffer.from(playlist),
-  });
-  await first.getByText(/2 processed/).waitFor();
+  assert.equal(await first.getByLabel("Playlist file").count(), 0);
+  assert.equal(await first.getByText("Playlist import").count(), 0);
+  // Seed the playback fixture through the authenticated API. The account UI has no uploader.
+  await first.reload();
+  await first.locator(".profile-identity").waitFor();
+  const imported = await first.evaluate(async (data) => {
+    const user = await (await fetch("/api/me")).json();
+    const response = await fetch("/api/playlist", {
+      method: "POST",
+      headers: {
+        "X-Nuvora": "1",
+        "X-Nuvora-Profile": String(user.profileId),
+        "X-Nuvora-Account": String(user.id),
+        "Content-Type": "text/plain",
+      },
+      body: data,
+    });
+    return response.json();
+  }, playlist);
+  assert.equal(imported.processed, 2);
   await noLibrary(first);
   await capture(first, "profile");
   assert.equal(rotations, 2);
@@ -381,7 +401,7 @@ try {
   await second.getByText("viewer", { exact: true }).waitFor();
   await capture(second, "manual-confirmation");
   await second.getByRole("button", { name: "Confirm sign-in" }).click();
-  await second.getByText("Playlist import").waitFor();
+  await second.locator(".profile-identity").waitFor();
   await noLibrary(second);
   assert.equal(manualAttempts, 1);
   await second.getByRole("button", { name: "Devices", exact: true }).click();
@@ -524,7 +544,7 @@ try {
     await page.getByRole("button", { name: "viewer", exact: true }).click();
     await page.locator('html[data-theme="oled"]').waitFor();
   }
-  await second.getByText(/Imports managed/).waitFor();
+  await second.locator(".profile-identity").waitFor();
   assert.equal(await second.getByLabel("Playlist file").count(), 0);
   await capture(second, "restricted");
   await second.locator('html[data-theme="oled"]').waitFor();
@@ -545,7 +565,7 @@ try {
   await admin.keyboard.press("Escape");
   await usersPage.click();
   await first.reload();
-  await first.getByText("Playlist import", { exact: true }).waitFor();
+  await first.locator(".profile-identity").waitFor();
   await first.locator('html[data-theme="light"]').waitFor();
   await admin.getByRole("button", { name: "Reset password", exact: true }).click();
   const dialog = admin.getByRole("dialog", { name: "Reset user password" });
@@ -567,7 +587,7 @@ try {
   await first.getByLabel("Username").fill("viewer");
   await first.getByLabel("Password", { exact: true }).fill(nextPassword);
   await first.getByRole("button", { name: "Sign in", exact: true }).click();
-  await first.getByText("Playlist import", { exact: true }).waitFor();
+  await first.locator(".profile-identity").waitFor();
   const memberDevices = admin.getByRole("button", { name: "Devices for viewer" });
   const sessions = admin.getByRole("dialog", { name: "Devices for viewer" });
   await admin.route(
@@ -641,7 +661,7 @@ try {
   await first.getByLabel("Username").fill("viewer");
   await first.getByLabel("Password", { exact: true }).fill(nextPassword);
   await first.getByRole("button", { name: "Sign in", exact: true }).click();
-  await first.getByText("Playlist import", { exact: true }).waitFor();
+  await first.locator(".profile-identity").waitFor();
   await first.getByRole("button", { name: "Devices", exact: true }).click();
   await first.getByText("Pair a device", { exact: true }).click();
   const withdrawn = await first.locator("output").innerText();
@@ -707,7 +727,7 @@ try {
   await target.getByText("Welcome back").waitFor();
   await target.goto(link);
   await target.getByRole("button", { name: "Confirm sign-in" }).click();
-  await target.getByText("Playlist import", { exact: true }).waitFor();
+  await target.locator(".profile-identity").waitFor();
   assert.equal(attempts, 1);
   assert.equal(leaked, false);
   await first.getByText(/Code no longer active/).waitFor({ timeout: 10000 });
@@ -849,7 +869,7 @@ try {
   await guest.getByRole("button", { name: "Kids" }).click();
   await guest.getByLabel("PIN for Kids").fill("0432");
   await guest.getByRole("button", { name: "Unlock" }).click();
-  await guest.getByText("Playlist import").waitFor();
+  await guest.locator(".profile-identity").waitFor();
   assert.equal(await guest.getByLabel("Playlist file").count(), 0);
   await guest.context().close();
   const ownerGrant = family
@@ -906,6 +926,16 @@ try {
   const services = admin.getByRole("dialog", { name: "Connections" });
   await admin.getByRole("button", { name: "Add connection" }).click();
   const provider = services.getByLabel("Provider");
+  await services.getByText("Import content").waitFor();
+  await services.getByText("Refresh schedule", { exact: true }).click();
+  await services.getByLabel("Repeat").selectOption("time");
+  await services.getByLabel("Run at").fill("04:15");
+  await services.getByRole("button", { name: "Weekdays" }).click();
+  await services.getByText(/Next run/).waitFor();
+  await services
+    .locator(".refresh-settings")
+    .evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await capture(admin, "refresh-editor");
   await provider.selectOption("webdav");
   assert.equal(await services.getByLabel("Routing").count(), 0);
   assert.equal(await services.locator("[name=key]").count(), 0);
@@ -962,7 +992,29 @@ try {
   );
   await services.getByLabel("Downloads feed URL", { exact: true }).waitFor();
   await provider.selectOption("addon");
-  await services.getByLabel("Manifest URL", { exact: true }).waitFor();
+  await services
+    .getByLabel("Manifest URL", { exact: true })
+    .fill("https://test.invalid/manifest.json");
+  await admin.route(
+    "**/api/admin/connections/inspect-addon",
+    (route) =>
+      route.fulfill({
+        json: {
+          name: "Cinema",
+          types: ["movie", "series"],
+          resources: ["stream", "meta", "subtitles"],
+          catalogs: [
+            { name: "New releases", id: "films", type: "movie" },
+            { name: "Popular", id: "shows", type: "series" },
+          ],
+        },
+      }),
+    { times: 1 },
+  );
+  await services.getByRole("button", { name: "Review addon features" }).click();
+  await services.getByLabel("Movie streams").uncheck();
+  await services.locator(".addon-review").evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await capture(admin, "addon-features");
   await services.getByText("Routing and network", { exact: false }).click();
   await services.getByLabel("Routing").selectOption("direct");
   assert.equal(await services.locator("[name=key]").count(), 0);
@@ -990,6 +1042,10 @@ try {
   await services
     .getByLabel("XMLTV guide URL (optional)", { exact: true })
     .fill("https://tv.invalid/guide.xml");
+  await services.getByText("Refresh schedule", { exact: true }).click();
+  const guideSchedule = services.getByRole("group", { name: "Programme guide" });
+  await guideSchedule.getByLabel("Repeat").selectOption("time");
+  await guideSchedule.getByLabel("Run at").fill("05:05");
   await services.getByRole("button", { name: "Save connection" }).click();
   await services.getByText("Connection saved").waitFor();
   assert.equal(await firstSource.count(), 0);
@@ -1001,6 +1057,8 @@ try {
   await services.getByText("02:00:00:00:01:02", { exact: true }).waitFor({ state: "detached" });
   await services.getByRole("button", { name: "Edit connection" }).click();
   assert.equal(await services.locator("[name=mac]").count(), 0);
+  await services.getByText("Refresh schedule", { exact: true }).click();
+  assert.equal(await guideSchedule.getByLabel("Run at").inputValue(), "05:05");
   await services.getByLabel("Replace address and credentials", { exact: true }).check();
   assert.equal(
     await services.getByLabel("Registered MAC address", { exact: true }).inputValue(),
@@ -1115,7 +1173,7 @@ try {
   assert.ok(!(await context.cookies()).some((c) => c.name.startsWith("nuvora")));
   assert.deepEqual(errors, []);
   console.log(
-    "Verified administrator setup, manual and QR pairing, account policy, profile import, test-only playback fixtures for favorites, HLS and WebM decode, resume, playback limits and remote stop across two browser profiles, password reset, member device revocation, audit history, template application, account search, server statistics and sign-in.",
+    "Verified administrator setup, manual and QR pairing, account policy, scheduled refreshes and backups, test-only playback fixtures for favorites, HLS and WebM decode, resume, playback limits and remote stop across two browser profiles, password reset, member device revocation, audit history, template application, account search, server statistics and sign-in.",
   );
 } finally {
   await browser.close();

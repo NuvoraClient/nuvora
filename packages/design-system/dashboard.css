@@ -1079,3 +1079,181 @@
   min-height: 36px;
   padding: 6px;
 }
+
+/* Connection controls share the same rhythm at desktop and phone widths. */
+.family .addon-review,
+.family .import-options,
+.family .refresh-settings,
+.family .stream-limit {
+  padding: 16px 0 0;
+  border-top: 1px solid var(--edge);
+}
+.family .feature-heading,
+.family .stream-limit,
+.schedule-editor .week-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.family .feature-heading > div,
+.family .stream-limit > span {
+  flex: 1 1 200px;
+}
+.family .feature-heading button {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--highlight) 38%, transparent);
+  color: var(--text);
+  min-height: 42px;
+}
+.family .addon-review h3,
+.family .import-options legend,
+.family .stream-limit strong,
+.family .refresh-settings summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text);
+  font: 700 1rem / 1.4 var(--heading);
+  margin: 0;
+}
+.family .addon-review svg,
+.family .stream-limit svg,
+.family .import-options svg,
+.family .refresh-settings svg {
+  color: var(--highlight);
+}
+.family .refresh-settings summary::after {
+  content: "";
+  margin-inline: auto 5px;
+  width: 8px;
+  height: 8px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.family .refresh-settings[open] summary::after {
+  transform: rotate(225deg);
+}
+.family .addon-review small,
+.family .stream-limit small {
+  display: block;
+  color: var(--muted);
+  margin-top: 5px;
+}
+.family .stream-limit input[type="number"] {
+  width: 128px;
+}
+.family .feature-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 6px;
+  margin-block: 10px;
+}
+.family .feature-options:empty {
+  display: none;
+}
+.family .feature-options label:has(input) {
+  min-height: 42px;
+  padding: 8px 11px;
+  background: var(--raised);
+  cursor: pointer;
+  border-radius: 8px;
+  gap: 10px;
+}
+.family .feature-options label:has(:checked) {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+.family .feature-options label:focus-within {
+  outline: 2px solid var(--highlight);
+}
+.family .feature-options input {
+  accent-color: var(--accent);
+}
+.family .import-options {
+  border: 0;
+  padding: 0;
+}
+.family .import-options .feature-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(112px, 100%), 1fr));
+  margin-bottom: 0;
+}
+.family .addon-review > h3,
+.family .feature-heading {
+  margin-top: 12px;
+}
+.dashboard .schedule-editor {
+  min-width: 0;
+  padding: 0;
+  margin: 16px 0 0;
+  border: 0;
+}
+.dashboard .schedule-editor legend {
+  font-weight: 700;
+  margin-bottom: 8px;
+  padding: 0;
+}
+.schedule-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  gap: 10px;
+}
+.dashboard .schedule-fields label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.dashboard .schedule-fields :is(select, input) {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px;
+  margin: 0;
+  color: var(--text);
+  background: var(--raised);
+  border-radius: 8px;
+}
+.schedule-editor .week-controls {
+  margin-block: 10px 6px;
+  font-size: 0.86rem;
+}
+.week-controls span {
+  margin-inline-end: auto;
+  color: var(--muted);
+}
+.schedule-editor .week-controls button {
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  color: var(--highlight);
+  font-size: 0.85rem;
+}
+.schedule-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.schedule-editor .schedule-week button {
+  min-width: 0;
+  min-height: 40px;
+  font-size: clamp(0.75rem, 3vw, 0.87rem);
+  padding: 5px 0;
+  border-radius: 7px;
+  border: 1px solid var(--edge);
+  background: var(--raised);
+}
+.schedule-editor .schedule-week [aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 25%, var(--surface));
+  border-color: var(--highlight);
+  color: var(--text);
+  opacity: 1;
+}
+.schedule-editor small {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
+}
