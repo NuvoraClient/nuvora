@@ -167,3 +167,30 @@ The following host checks compared the code at `3d7ea75` with the revised implem
 The backup probe supplied synthetic media rows to the collector and counted encoded output without writing it to disk. The revised writer stopped after 259,712 rows in the oversized run. The totals depend on field sizes. The portal measurements are medians of three fresh processes with a 10,066,688-byte response delivered in 64 KiB chunks. They include validation and conversion, exclude database ingestion and network latency, and check channel names, groups and references. Channel selection still reads the full response. The notification check counted calls through the response hook with simulated sockets. A separate local WebSocket test exercises session expiry against an embedded database.
 
 Run `npm run check` for the server regressions. From `apps/android`, run `./gradlew :app:testDebugUnitTest --tests '*CinemaTest' --tests '*LocalLibraryTest'` for the Android checks. Repeat long horizontal scrolling and picker dismissal under a device heap profiler before drawing conclusions about low-memory TVs.
+
+## 2026-12-26 browsing, restores and sync
+
+### Android TV
+
+Run `npm run test:tv -- browsing standalone` with the [isolated TV setup](platforms.md#android-tv-hardware-test). A synthetic rail contains 500 items and starts at position 250. Each of ten passes moves right 24 times and back again. The first five passes wait for scrolling to settle. The remaining passes allow another move after 32 ms. The fixture uses Android directional focus search and local icons.
+
+On the SHIELD, a rapid move during smooth scrolling previously lost focus near position 260. The revised rail kept focus across all 480 moves and created 11 cards. Two of 3,669 delivered frame samples exceeded 16.67 ms. The ten end-of-pass samples ranged from 124 to 141 MiB PSS, 9.9 to 10.8 MiB Java heap and 60 to 77 MiB native heap. The graphics counter returned zero, so graphics usage is unknown. These samples cover repeated visits to a fixed set. They do not measure unique-page growth, network artwork, video decoding or Fire TV. Loaded catalog metadata remains available for reverse navigation.
+
+### PostgreSQL benchmarks
+
+Use a fresh disposable PostgreSQL database for **each** run. The database name must start with `nuvora_bench_`. Set `NUVORA_TEST_DATABASE_URL` to that database. The harness migrates the database, inserts synthetic data and leaves the database available for inspection. Run `node tests/performance-benchmark.ts restore 100000`. Substitute `buffered` for the older in-memory decoder with per-row updates, `export` for streaming export, or `sync` for version 4 edits. The final argument is the row or operation count.
+
+Local Linux x86_64, Node 24.22.1 and separate PostgreSQL 18 processes produced these single-run results. Peak RSS covers the whole Node process including app initialization and fixture export. Restore time covers archive reading, authentication, validation, the database transaction and a count check. It excludes Dashboard transfer, preview and recovery backup creation. Export timing excludes key derivation.
+
+| Operation | Activity rows | Encoded MiB | Seconds | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Buffered restore | 10,000 | 4.6 | 2.621 | 217 |
+| Staged restore | 10,000 | 4.6 | 0.642 | 223 |
+| Buffered restore | 100,000 | 46.0 | 26.070 | 604 |
+| Staged restore | 100,000 | 46.0 | 4.845 | 335 |
+| Staged restore | 274,000 | 126.7 | 13.416 | 369 |
+| Streaming export | 100,000 | 46.0 | 0.416 | 264 |
+
+The 10,000-row run used slightly more memory with staging. At 100,000 rows, peak RSS decreased by 44% and elapsed time by 81%. The test checks existing media with matching fingerprints. Rebuilding an entire library with new IDs has a different cost. Measure external PostgreSQL, temporary storage and Node memory separately on the target NAS.
+
+One writer sent 100,000 preference edits in 2,000 batches through the authenticated in-process handler in 24.621 seconds. The final cursor was 100,000. One writer row held sequence 2,000 and the last batch results. No legacy receipts were created. Storage grows with distinct writers and with operations from older clients. Restoring a profile invalidates its old epoch and clears both sets of receipts.

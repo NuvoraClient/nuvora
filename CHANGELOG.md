@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Android keeps Home focus on the selected card during rapid directional navigation.
+- The Dashboard uploads each local restore file once. Nuvora Server verifies encrypted archives before staging large tables in batches and applies matching activity updates together.
+- Android and Nuvora Server support sync version 4. Upgraded installations retain the last batch per writer for safe retries. Older clients remain compatible. Upgrade the server first.
+
 - Android releases dismissed pickers and superseded Direct catalog connections sooner. Home reuses poster cards as you scroll and fetches watchlist details in small parallel groups.
 - Nuvora Server streams encrypted backup exports and Stalker channel imports. Connected devices share a single session check per sync notification. Restoring a profile clears its obsolete sync receipts.
 

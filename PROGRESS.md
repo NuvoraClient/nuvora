@@ -1289,3 +1289,15 @@ Fixed retention of dismissed Android dialogs, recycled Home poster rows, removed
 Nuvora Server streams encrypted exports into a private temporary file, validates sync sessions in one batch and discards obsolete receipts on profile restore. Active-epoch receipts remain necessary for duplicate detection. Managed Stalker reads the full current channel response incrementally and passes library entries directly to staging. Late errors or count mismatches still block publication and playback. Node 24 repository checks passed 128 tests with one optional SMB fixture skipped. See [measurements and limitations](docs/performance.md#2026-12-25-memory-review).
 
 Next, profile sustained Home browsing on physical Android TV and Fire TV devices. Check backup export and restore memory on a NAS with external PostgreSQL. Restores still buffer the archive. Keep the pending release checks from the preceding entry.
+
+## 2026-12-26 · Browsing, backup restore and sync retries
+
+The physical SHIELD reproduced lost Home focus during rapid horizontal scrolling. The revised rail passed 480 directional moves across ten repeated passes with 11 cards created. Added a focused browsing suite and a host assertion for detached artwork cancellation. The two-hour playback test was excluded at the user's request. The fixture reused a fixed catalog, so distinct-page retention remains unmeasured.
+
+Dashboard preview and restore now reference a saved file or a single private upload. Server restore authenticates the archive before parsing it, stages encrypted batches and maps library IDs in temporary SQLite. The 100,000-row PostgreSQL 18 activity restore used 335 MiB peak Node RSS and took 4.845 seconds. A 126.7 MiB archive also passed. See [measurements and reproduction](docs/performance.md#2026-12-26-browsing-restores-and-sync).
+
+Server migration 47 supports version 4 sync retries. Android drains older UUID edits and persists one encrypted batch across restarts. A local PostgreSQL run applied 100,000 edits with one writer row. Older clients still need their receipts. Upgrade the server first.
+
+Node 24 repository checks passed 129 tests with one optional SMB fixture skipped. The Dashboard browser workflow passed saved and uploaded preview and cancellation. Android debug assembly and 411 host tests passed with 17 conditional skips. All seven local HTTPS contract tests passed separately, including a lost reply and an edit replaced before restart.
+
+Next, measure unique catalog pages and images on lower-memory Android TV and Fire TV hardware, and repeat backups on a representative NAS. The separate beta release checks remain open.
