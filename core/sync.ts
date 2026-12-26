@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { configurable, customization } from "./customization.ts";
+import { scheduleRule } from "./schedule.ts";
 import { themes } from "./settings.ts";
 
 const language = z.string().regex(/^(?:[a-z]{2,3})?$/);
@@ -136,7 +137,12 @@ export function validRecord(name: string, value: unknown) {
       watched: z.boolean(),
     });
   if (/^refresh:[1-9]\d{0,8}$/.test(name))
-    rule = z.strictObject({ playlist: z.int().min(0).max(24), guide: z.int().min(0).max(24) });
+    rule = z.strictObject({
+      playlist: z.int().min(0).max(24),
+      guide: z.int().min(0).max(24),
+      schedule: scheduleRule.optional(),
+      guideSchedule: scheduleRule.optional(),
+    });
   if (name === "providers") rule = providers;
   if (name === "vault") rule = z.string().regex(/^[A-Za-z0-9+/=]{64,262144}$/);
   return !!rule && (value === null || rule.safeParse(value).success);

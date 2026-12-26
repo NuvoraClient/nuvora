@@ -13,6 +13,7 @@ import {
   proxyOnly,
 } from "../core/connections.ts";
 import type { Source } from "../core/media.ts";
+import { scheduledAt } from "../core/schedule.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { parsePlaylist } from "../packages/iptv/m3u.ts";
 import { xmltv } from "../packages/iptv/xmltv.ts";
@@ -51,7 +52,7 @@ const idOf = (params: unknown) => {
 };
 type Vault = ReturnType<typeof vault>;
 type Stored = Omit<Connection, "endpoint"> & { secret: string };
-const fields = `c.id,c.addon_disabled AS "addonDisabled",c.label,c.kind,c.mode,c.all_profiles AS "allProfiles",c.capacity,c.revision,c.owner,c.lan,c.expose,c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.refreshed,c.guided,c.last_error AS "lastError"`;
+const fields = `c.id,c.addon_disabled AS "addonDisabled",c.label,c.kind,c.mode,c.all_profiles AS "allProfiles",c.capacity,c.revision,c.owner,c.lan,c.expose,c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.refresh_schedule AS schedule,c.guide_schedule AS "guideSchedule",c.refreshed,c.guided,c.last_error AS "lastError"`;
 const list = `SELECT ${fields},ARRAY(SELECT profile FROM profile_connections WHERE connection=c.id ORDER BY profile) AS profiles`;
 const unavailable = () => new Failure(404, "Connection unavailable");
 
@@ -145,11 +146,13 @@ export async function refreshConnection(
     revision: number;
     playlist: boolean;
     guide: boolean;
+    schedule: Connection["schedule"];
+    guideSchedule: Connection["guideSchedule"];
   }>(
     `UPDATE connections SET lease=now()+interval '30 minutes',last_error=null
- WHERE id=$1 AND mode<>'direct' AND kind=ANY($3::text[]) AND (lease IS NULL OR lease<now() OR ($2 AND last_error IS NOT NULL)) RETURNING kind,revision,
- (hours>0 AND (refreshed IS NULL OR refreshed+hours*interval '1 hour'<=now())) AS playlist,
- (guide_hours>0 AND (guided IS NULL OR guided+guide_hours*interval '1 hour'<=now())) AS guide`,
+ WHERE id=$1 AND mode<>'direct' AND kind=ANY($3::text[]) AND (lease IS NULL OR lease<now() OR ($2 AND last_error IS NOT NULL)) RETURNING kind,revision,refresh_schedule AS schedule,guide_schedule AS "guideSchedule",
+ (hours>0 AND COALESCE(refresh_due,refreshed+hours*interval '1 hour','-infinity')<=now()) AS playlist,
+ (guide_hours>0 AND COALESCE(guide_due,guided+guide_hours*interval '1 hour','-infinity')<=now()) AS guide`,
     [id, force, kinds.filter(isIndexed)],
   );
   if (!claim) throw new Failure(409, "This connection is busy or uses device browsing");
@@ -279,8 +282,16 @@ export async function refreshConnection(
     }
     await db.query(
       `UPDATE connections SET lease=null,last_error=null,refreshed=CASE WHEN $2 THEN now() ELSE refreshed END,
- guided=CASE WHEN $3 THEN now() ELSE guided END WHERE id=$1`,
-      [id, force || claim.playlist, force || claim.guide],
+ guided=CASE WHEN $3 THEN now() ELSE guided END,
+ refresh_due=CASE WHEN $2 THEN $4 ELSE refresh_due END,
+ guide_due=CASE WHEN $3 THEN $5 ELSE guide_due END WHERE id=$1`,
+      [
+        id,
+        force || claim.playlist,
+        force || claim.guide,
+        scheduledAt(claim.schedule),
+        scheduledAt(claim.guideSchedule),
+      ],
     );
     return { ok: true };
   } catch (error) {
@@ -297,12 +308,13 @@ export async function refreshConnection(
             : `Refresh failed while ${phase}.`));
     await db.query(
       `UPDATE connections SET lease=now()+interval '5 minutes',last_error=$2,
-       refreshed=CASE WHEN $3 THEN now() ELSE refreshed END WHERE id=$1 AND revision=$4`,
+       refreshed=CASE WHEN $3 THEN now() ELSE refreshed END,refresh_due=CASE WHEN $3 THEN $5 ELSE refresh_due END WHERE id=$1 AND revision=$4`,
       [
         id,
         savedError,
         phase === "loading the XMLTV guide" && (claim.playlist || force),
         claim.revision,
+        scheduledAt(claim.schedule),
       ],
     );
     if (error instanceof Failure) throw error;
@@ -480,7 +492,7 @@ export function registerConnections(
     const user = await scoped(req);
     return {
       items: await db.query(
-        'SELECT c.id,c.identity AS "connectionRef",c.addon_disabled AS "addonDisabled",x.addon_hidden AS "addonHidden",c.label,c.kind,c.mode,c.all_profiles AS "allProfiles",c.revision,c.owner IS NOT NULL AS personal,c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.refreshed,c.guided,c.capacity,x.enabled,c.last_error AS error FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id',
+        'SELECT c.id,c.identity AS "connectionRef",c.addon_disabled AS "addonDisabled",x.addon_hidden AS "addonHidden",c.label,c.kind,c.mode,c.all_profiles AS "allProfiles",c.revision,c.owner IS NOT NULL AS personal,c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.refresh_schedule AS schedule,c.guide_schedule AS "guideSchedule",c.refreshed,c.guided,c.capacity,x.enabled,c.last_error AS error FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id',
         [user.id],
       ),
     };
@@ -599,6 +611,9 @@ export function registerConnections(
             ).map((row) => row.id);
             if (!v.allProfiles && profiles.length !== selected.length)
               throw new Failure(400, "Unknown profile");
+            const plan = isIndexed(v.kind) && v.hours ? v.schedule : null;
+            const guidePlan =
+              (data.guide || v.kind === "xtream") && v.guideHours ? v.guideSchedule : null;
             const args = [
               v.label,
               v.kind,
@@ -613,11 +628,15 @@ export function registerConnections(
               v.allProfiles,
               ["xtream", "m3u"].includes(v.kind) ? v.parts : 15,
               v.providerProgress,
+              plan ? JSON.stringify(plan) : null,
+              guidePlan ? JSON.stringify(guidePlan) : null,
+              scheduledAt(plan),
+              scheduledAt(guidePlan),
             ];
             const [saved] = await q<{ id: number; revision: number }>(
               id
-                ? "UPDATE connections SET label=$1,kind=$2,secret=$3,mode=$4,expose=$5,lan=$6,capacity=$7,owner=$8,hours=$9,guide_hours=$10,all_profiles=$11,parts=$12,provider_progress=$13,revision=revision+1,refreshed=null,guided=null,lease=null,last_error=null WHERE id=$14 RETURNING id,revision"
-                : "INSERT INTO connections(label,kind,secret,mode,expose,lan,capacity,owner,hours,guide_hours,all_profiles,parts,provider_progress) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id,revision",
+                ? "UPDATE connections SET label=$1,kind=$2,secret=$3,mode=$4,expose=$5,lan=$6,capacity=$7,owner=$8,hours=$9,guide_hours=$10,all_profiles=$11,parts=$12,provider_progress=$13,refresh_schedule=$14::jsonb,guide_schedule=$15::jsonb,refresh_due=$16,guide_due=$17,revision=revision+1,refreshed=null,guided=null,lease=null,last_error=null WHERE id=$18 RETURNING id,revision"
+                : "INSERT INTO connections(label,kind,secret,mode,expose,lan,capacity,owner,hours,guide_hours,all_profiles,parts,provider_progress,refresh_schedule,guide_schedule,refresh_due,guide_due) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17) RETURNING id,revision",
               id ? [...args, id] : args,
             );
             if (!saved) throw unavailable();
@@ -768,8 +787,8 @@ export function registerConnections(
       id: number;
     }>(`SELECT id FROM connections WHERE mode<>'direct' AND kind IN ('m3u','xtream','stalker','jellyfin','emby','plex','webdav','smb','debrid','alldebrid','premiumize','torbox')
  AND EXISTS(SELECT 1 FROM profile_connections WHERE connection=connections.id)
- AND (lease IS NULL OR lease<now()) AND ((hours>0 AND (refreshed IS NULL OR refreshed+hours*interval '1 hour'<=now()))
- OR (guide_hours>0 AND (guided IS NULL OR guided+guide_hours*interval '1 hour'<=now()))
+ AND (lease IS NULL OR lease<now()) AND ((hours>0 AND COALESCE(refresh_due,refreshed+hours*interval '1 hour','-infinity')<=now())
+ OR (guide_hours>0 AND COALESCE(guide_due,guided+guide_hours*interval '1 hour','-infinity')<=now())
  OR (all_profiles AND (refreshed IS NOT NULL OR hours>0 OR guide_hours>0) AND EXISTS(
    SELECT 1 FROM profile_connections x WHERE x.connection=connections.id AND NOT EXISTS(
      SELECT 1 FROM playlists p WHERE p.owner=x.profile AND p.connection=x.connection

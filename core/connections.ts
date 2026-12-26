@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { scheduleRule } from "./schedule.ts";
 export const kinds = [
   "m3u",
   "xtream",
@@ -72,6 +73,8 @@ export const connection = z.strictObject({
   providerProgress: z.boolean().default(false),
   hours: z.int().min(0).max(24).default(24),
   guideHours: z.int().min(0).max(24).default(24),
+  schedule: scheduleRule.nullish(),
+  guideSchedule: scheduleRule.nullish(),
   revision: z.int().positive().optional(),
 });
 export type Connection = z.infer<typeof connection> & {

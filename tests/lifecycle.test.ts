@@ -195,7 +195,25 @@ test("account, profile and shared provider lifetimes are independent", async (t)
   assert.equal((await call(b.cookie, "connections")).items.length, 1);
   assert.equal((await call(after.cookie, "connections")).items.length, 0);
 
-  const feed = await call(admin, "admin/connections", { ...source, allProfiles: true });
+  const plan = { cron: "10 4 * * 1,3", zone: "Europe/Berlin" };
+  await call(
+    admin,
+    "admin/connections",
+    { ...source, hours: 1, schedule: { ...plan, cron: "* * * * *" } },
+    400,
+  );
+  const feed = await call(admin, "admin/connections", {
+    ...source,
+    hours: 1,
+    schedule: plan,
+    allProfiles: true,
+  });
+  assert.deepEqual(
+    (await call(later.cookie, "connections")).items.find(
+      (row: { id: number }) => row.id === feed.id,
+    ).schedule,
+    plan,
+  );
   await t.test(
     "concurrent shared refreshes fetch once and publish only completed catalogs",
     async () => {
@@ -225,6 +243,31 @@ test("account, profile and shared provider lifetimes are independent", async (t)
     },
   );
   await call(b.cookie, "connections/" + feed.id + "/enabled", { enabled: false }, 200, "PUT");
+  await t.test(
+    "scheduled refresh waits for the selected time and advances after publication",
+    async () => {
+      let requests = 0;
+      const run = () =>
+        refreshConnection(db, vault(key), feed.id, false, async (...args) => {
+          requests++;
+          return fixture(...args);
+        });
+      await run();
+      assert.equal(requests, 0);
+      await db.query("UPDATE connections SET refresh_due=now()-interval '1 minute' WHERE id=$1", [
+        feed.id,
+      ]);
+      await run();
+      assert.equal(requests, 1);
+      await run();
+      assert.equal(requests, 1);
+      assert.equal(
+        (await db.query("SELECT id FROM connections WHERE refresh_due>now() AND id=$1", [feed.id]))
+          .length,
+        1,
+      );
+    },
+  );
   const existing = await db.query(
     "SELECT owner,revision,enabled FROM playlists WHERE connection=$1 ORDER BY owner",
     [feed.id],

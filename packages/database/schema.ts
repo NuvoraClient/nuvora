@@ -390,4 +390,6 @@ CREATE VIEW active_items AS SELECT * FROM playlist_items WHERE usable;`,
    EXCEPTION WHEN insufficient_privilege OR undefined_object THEN
      RAISE NOTICE 'Title indexing unavailable';
    END $picker$;`,
+  `ALTER TABLE connections ADD COLUMN refresh_schedule jsonb, ADD COLUMN guide_schedule jsonb,
+    ADD COLUMN refresh_due timestamptz, ADD COLUMN guide_due timestamptz;`,
 ];

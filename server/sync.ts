@@ -307,6 +307,7 @@ export function registerSync(
         kind: z.enum(["guide", "playlist"]),
         action: z.enum(["claim", "done", "release"]),
         hours: z.int().min(0).max(24),
+        scheduled: z.int().nonnegative().max(253402300799).optional(),
       })
       .safeParse(req.body);
     if (!parsed.success) throw new Failure(400, "Invalid refresh request");
@@ -331,8 +332,9 @@ export function registerSync(
         `INSERT INTO refresh_leases(playlist,kind,holder,expires) VALUES($1,$2,$3,now()+interval '20 minutes')
  ON CONFLICT(playlist,kind) DO UPDATE SET holder=$3,expires=excluded.expires
  WHERE (refresh_leases.expires IS NULL OR refresh_leases.expires<=now()) AND
- (refresh_leases.updated IS NULL OR refresh_leases.updated<=now()-$4::integer*interval '1 hour') RETURNING holder`,
-        [...args, hours],
+ (refresh_leases.updated IS NULL OR (refresh_leases.updated<=now()-$4::integer*interval '1 hour'
+   AND ($5::bigint IS NULL OR refresh_leases.updated<to_timestamp($5::bigint)))) RETURNING holder`,
+        [...args, hours, parsed.data.scheduled ?? null],
       );
       const [last] = await q<{ updated: number | null }>(
         "SELECT floor(extract(epoch from updated))::integer AS updated FROM refresh_leases WHERE playlist=$1 AND kind=$2",

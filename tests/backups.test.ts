@@ -61,6 +61,17 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   const blocked = await api(guest2, "sync/lease", lease);
   assert.equal(blocked.granted, false);
   assert.ok(blocked.updated > 0);
+  // A second device waking up late cannot repeat a finished clock slot.
+  await db.query("UPDATE refresh_leases SET updated=now()-interval '2 hours' WHERE playlist=$1", [
+    playlist,
+  ]);
+  const late = await api(guest2, "sync/lease", { ...lease, scheduled: blocked.updated - 3 * 3600 });
+  assert.equal(late.granted, false);
+  assert.equal(
+    (await api(guest2, "sync/lease", { ...lease, scheduled: blocked.updated - 3600 })).granted,
+    true,
+  );
+  await api(guest2, "sync/lease", { ...lease, action: "done" });
   const epoch = (await api(guest, "sync/snapshot")).epoch;
   const push = (revision: number, seconds: number) =>
     api(guest, "sync/push", {

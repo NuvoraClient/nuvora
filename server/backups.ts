@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Account } from "../core/media.ts";
+import { nextRun, type Schedule, scheduleRule } from "../core/schedule.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import {
   type Archive,
@@ -24,7 +25,11 @@ import { session } from "./sessions.ts";
 
 const password = z.string().min(12).max(256);
 const config = options.extend({ password });
-const schedule = config.extend({ days: z.int().min(1).max(30), keep: z.int().min(1).max(90) });
+const schedule = config.extend({
+  schedule: scheduleRule.optional(),
+  days: z.int().min(1).max(30),
+  keep: z.int().min(1).max(90),
+});
 const upload = z.strictObject({
   password,
   file: z.string().min(64).max(archiveLimit).optional(),
@@ -54,6 +59,8 @@ const all: Selection = {
   secrets: true,
 };
 type Plan = Selection & {
+  schedule?: Schedule;
+  retryAfter?: number;
   days: number;
   keep: number;
   wrapped: string;
@@ -136,18 +143,26 @@ export function registerBackups(
     running = true;
     try {
       const p = await plan();
-      if (!p || Date.now() - p.last < p.days * 86400000) return;
+      if (!p || (p.retryAfter ?? 0) > Date.now()) return;
+      if (
+        p.last &&
+        Date.now() <
+          (p.schedule ? nextRun(p.schedule, p.last).getTime() : p.last + p.days * 86400000)
+      )
+        return;
       try {
         const bytes = Buffer.from(cipher.open(p.wrapped), "base64");
         await make("auto", p, { salt: bytes.subarray(0, 16), key: bytes.subarray(16) });
         p.last = Date.now();
         p.failed = false;
+        delete p.retryAfter;
         await save("schedule.json", JSON.stringify(p));
         for (const name of (await list()).filter((n) => n.startsWith("auto-")).slice(p.keep))
           await unlink(path(name));
       } catch (error) {
         logBackup(error);
         p.failed = true;
+        p.retryAfter = Date.now() + 3600000;
         await save("schedule.json", JSON.stringify(p));
       }
     } finally {
@@ -156,7 +171,7 @@ export function registerBackups(
   }
   if (folder) {
     const tick = () => void due().catch(logBackup);
-    const interval = setInterval(tick, 3600000);
+    const interval = setInterval(tick, 60000);
     interval.unref();
     app.addHook("onReady", async () => tick());
     app.addHook("onClose", async () => {
@@ -172,6 +187,7 @@ export function registerBackups(
         ? {
             last: p.last,
             days: p.days,
+            schedule: p.schedule,
             keep: p.keep,
             failed: p.failed,
             sections: p.sections,

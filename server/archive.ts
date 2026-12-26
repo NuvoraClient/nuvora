@@ -10,6 +10,7 @@ import {
   endpointProblem,
   proxyOnly,
 } from "../core/connections.ts";
+import { scheduledAt } from "../core/schedule.ts";
 import { themes } from "../core/settings.ts";
 import { portable, settingsTemplate, validRecord } from "../core/sync.ts";
 import type { Query } from "../packages/database/index.ts";
@@ -407,7 +408,7 @@ async function* archiveChunks(q: Query, config: Selection, secret: string) {
       (config.sections.includes("providers") || config.sections.includes("library"))
     ) {
       const rows = await q<z.infer<typeof storedConnection> & { secret: string }>(
-        `SELECT c.addon_disabled AS "addonDisabled", x.addon_hidden AS "addonHidden", c.id,c.identity,c.label,c.kind,c.mode,c.capacity,(c.all_profiles AND $2) AS "allProfiles",c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.lan,c.expose,c.owner IS NOT NULL AS personal,c.secret,x.enabled,x.direct_layout AS layout
+        `SELECT c.addon_disabled AS "addonDisabled", x.addon_hidden AS "addonHidden", c.id,c.identity,c.label,c.kind,c.mode,c.capacity,(c.all_profiles AND $2) AS "allProfiles",c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.refresh_schedule AS schedule,c.guide_schedule AS "guideSchedule",c.lan,c.expose,c.owner IS NOT NULL AS personal,c.secret,x.enabled,x.direct_layout AS layout
       FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id`,
         [owner, !config.username],
       );
@@ -557,8 +558,8 @@ export async function restore(
     if (use("providers") || use("library")) {
       for (const row of member.connections ?? []) {
         const [service] = await q<{ id: number; owner: number | null }>(
-          `INSERT INTO connections(identity,label,kind,secret,mode,expose,lan,capacity,owner,hours,guide_hours,all_profiles,parts,provider_progress,addon_disabled)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb)
+          `INSERT INTO connections(identity,label,kind,secret,mode,expose,lan,capacity,owner,hours,guide_hours,all_profiles,parts,provider_progress,addon_disabled,refresh_schedule,guide_schedule,refresh_due,guide_due)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16::jsonb,$17::jsonb,$18,$19)
           ON CONFLICT(identity) DO UPDATE SET identity=excluded.identity RETURNING id,owner`,
           [
             row.identity,
@@ -576,6 +577,10 @@ export async function restore(
             row.parts,
             row.providerProgress,
             JSON.stringify(row.addonDisabled ?? []),
+            row.schedule ? JSON.stringify(row.schedule) : null,
+            row.guideSchedule ? JSON.stringify(row.guideSchedule) : null,
+            scheduledAt(row.schedule),
+            scheduledAt(row.guideSchedule),
           ],
         );
         if (!service || service.owner !== (row.personal ? owner : null))
