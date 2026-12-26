@@ -32,6 +32,7 @@ internal class PlaybackOptions(
     private val formats: StreamFormats? = null,
     private val active: () -> Delivery? = { null },
     private val choose: (Delivery?) -> Unit = {},
+    private val sources: (() -> Unit)? = null,
     private val save: (VideoSettings) -> Unit
 ) : ComponentDialog(design.context), Player.Listener {
     private val body = design.column()
@@ -162,7 +163,12 @@ internal class PlaybackOptions(
             }, 0)
         }
 
-        var first: View? = null
+        var first: View? = sources?.let { open ->
+            button(context.getString(R.string.show_sources)) {
+                dismiss()
+                open()
+            }.also { rows.stack(it, 0) }
+        }
         for ((label, run) in liveActions()) {
             val action = button(context.getString(label)) {
                 dismiss()

@@ -158,6 +158,7 @@ internal fun timelineView(
     val heading = line(if (compact) 16 else 21, true)
     val info = line(13, false).apply { setTextColor(accent) }
     val description = line(14, false)
+    val elapsed = watchMeter(null)
     column().apply {
         stack(header, 0)
         if(!wide && pos.playlist!=null) stack(location,0)
@@ -212,13 +213,21 @@ internal fun timelineView(
                 poster.visibility=if(image==null) View.GONE else View.VISIBLE
             }
             if(infoMode!="Off")stack(row().apply {
+                if(!compact) {
+                    background=panel()
+                    setPadding(dp(14),dp(9),dp(12),dp(9))
+                }
                 flex(column().apply {
                     stack(heading,0)
                     stack(info,2)
-                    if(!compact) stack(description,3)
+                    if(!compact) {
+                        stack(description,3)
+                        addView(elapsed,android.widget.LinearLayout.LayoutParams(MATCH,dp(3)).apply { topMargin=dp(6) })
+                    }
                 })
-                if(!compact && wide) addView(poster,dp(132),dp(74))
+                if(!compact && wide) addView(poster,dp(156),dp(88))
             }, if(compact) 4 else 12)
+            var updateTime: (Long) -> Unit = {}
             val grid = GuideGrid(design, state, model::moveGuide, { item,time ->
                 val listing=item.programmeAt(time)
                 if(listing==null || listing==item.programmeAt(System.currentTimeMillis()/1000)) model.play(item)
@@ -239,9 +248,16 @@ internal fun timelineView(
                 val range = show?.let { programmeRange(context, it) }
                     ?: DateFormat.getTimeFormat(context).format(Date(pos.time * 1000)) + "   ·   " +
                         context.getString(R.string.guide_missing)
-                info.text = listOf(item.title, range).joinToString("   ·   ")
+                updateTime = { current ->
+                    val fraction=show?.elapsed(current)
+                    elapsed.showFraction(fraction)
+                    info.text = listOfNotNull(if(fraction!=null) context.getString(R.string.guide_now) else null,
+                        item.title, range).joinToString("   ·   ")
+                }
+                updateTime(System.currentTimeMillis()/1000)
                 description.text = show?.description?.ifBlank { item.group } ?: item.group
             }
+            grid.onClock={ updateTime(it) }
             grid.logos.putAll(stations)
             grid.isLongClickable=true
             grid.details=open
@@ -269,3 +285,6 @@ internal fun timelineView(
         }
     }
 }
+
+internal fun Programme.elapsed(now:Long):Float? =
+    if(now in start until stop) (now-start).toFloat()/(stop-start) else null

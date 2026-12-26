@@ -129,7 +129,8 @@ internal fun homeView(
     val pages=column()
     val pinned=column()
     val results=FrameLayout(context).apply { visibility=View.GONE }
-    val pane=CinemaPane(design,model,state,pages,dashboard,catalog,pinned,scroll,results)
+    val scenery = FrameLayout(context)
+    val pane=CinemaPane(design,model,state,pages,dashboard,catalog,pinned,scroll,results,scenery)
     val area=column().apply {
         flex(scroll)
         flex(results)
@@ -187,6 +188,7 @@ internal fun homeView(
     }
     pane.homeId=home.id
     if (side) rail.stack(settings,12)
+    settings.setOnLongClickListener { model.settings(context.getString(R.string.settings_profiles)); true }
     content.stack(pages,0)
     pages.stack(dashboard,0)
     dashboard.stack(catalog,0)
@@ -243,6 +245,7 @@ internal fun homeView(
     pane.onDestination={ page ->
         for((name,tab) in destinations) {
             val color=if(name==page) accent else textColor
+            tab.isSelected = name == page
             tab.background=control(if(name==page) surface else Color.TRANSPARENT)
             tab.setTextColor(if(tv && options.optBoolean("expand",true) && !rail.hasFocus())Color.TRANSPARENT else color)
             tab.compoundDrawablesRelative.forEach { it?.setTint(color) }
@@ -277,7 +280,11 @@ internal fun homeView(
             return next
         }
     }.apply {
+        clipToPadding = false
         setPadding(inset,inset,inset,0)
+        if (tv) addView(scenery, FrameLayout.LayoutParams(MATCH, heroHeight + inset + dp(44)).apply {
+            setMargins(-inset, -inset, -inset, 0)
+        })
         val collapsed=tv && options.optBoolean("expand",true)
         val gutter=dp(if(collapsed)60 else 166)+inset
         addView(column().apply {

@@ -24,6 +24,9 @@ internal class SourcePicker(
     private val manageSources: (() -> Unit)? = null,
     private val preferences:SourcePreferences?=null,
     waiting: Boolean = false,
+    private val automatic: Boolean = false,
+    started: Long = android.os.SystemClock.elapsedRealtime(),
+    private val canStart: () -> Boolean = { true },
     retry: () -> Unit
 ) {
     private class Section(val box: LinearLayout, val heading: TextView, var count: Int = 0)
@@ -144,14 +147,32 @@ internal class SourcePicker(
     val dialog: AlertDialog
     private val content = FrameLayout(d.context)
     private val layout: LinearLayout
+    private var deferredRows = emptyList<WatchOption>()
+    private var bestAvailable: WatchOption? = null
+    private var graceElapsed = false
+    private var committed = false
+
+    // All transitions run on Main. Revealing the picker gives the viewer
+    // permanent control of this request, including during late provider replies.
+    fun candidate(choice: WatchOption, first: Boolean) {
+        if (committed || !automatic || !choice.playable || !dialog.isShowing || layout.parent != null) return
+        bestAvailable = choice
+        if (first || graceElapsed) playMatch(choice)
+    }
+
+    private fun chooseAvailable() {
+        graceElapsed = true
+        bestAvailable?.let(::playMatch)
+    }
 
     init {
         with(d) {
             addTab(null)
             layout = column().apply {
+                background = panel(d.background, 18)
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 stack(row().apply {
-                    flex(text(title, 18, true).apply {
+                    flex(text(title, 20, true).apply {
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                         setPadding(dp(4),0,dp(8),0)
@@ -194,10 +215,11 @@ internal class SourcePicker(
                 }
                 flex(list)
             }
-            if (waiting) content.addView(column().apply {
+            if (waiting || automatic) content.addView(column().apply {
                 setPadding(dp(20),dp(16),dp(20),dp(16))
-                stack(text("Finding your previous source…",16,true),0)
-                stack(button("Show sources", true) { reveal() })
+                stack(text(title,20,true),0)
+                stack(text(context.getString(if (automatic) R.string.source_searching else R.string.source_previous),15),4)
+                stack(button(context.getString(R.string.show_sources), true) { reveal() })
             })
             dialog = AlertDialog.Builder(context).setView(content).show()
             dialog.setOnDismissListener { jobs.cancel(); onDismiss() }
@@ -205,7 +227,10 @@ internal class SourcePicker(
                 setColor(d.background)
                 cornerRadius = dp(18).toFloat()
             })
-            if (!waiting) reveal()
+            if (automatic) jobs.launch {
+                delay((started + 3_000L - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+                chooseAvailable()
+            } else if (!waiting) reveal()
         }
     }
 
@@ -213,18 +238,25 @@ internal class SourcePicker(
     // manual takeover must also prevent a later result from starting playback.
     fun reveal() = with(d) {
         if (!dialog.isShowing || layout.parent != null) return@with
+        bestAvailable = null
         content.removeAllViews()
         content.addView(layout, MATCH, MATCH)
+        if (deferredRows.isNotEmpty()) {
+            show(deferredRows)
+            deferredRows = emptyList()
+        }
         val metrics = context.resources.displayMetrics
-        dialog.window?.setLayout(minOf(dp(880), metrics.widthPixels - dp(if(tv)64 else 24)),
-            minOf(dp(640), metrics.heightPixels - dp(if(tv)56 else 40)))
+        if (!wide) dialog.window?.setLayout(MATCH, MATCH)
+        else dialog.window?.setLayout(minOf(dp(960), metrics.widthPixels - dp(if(tv)64 else 24)),
+            minOf(dp(680), metrics.heightPixels - dp(if(tv)56 else 40)))
         if (tv) buttons.getValue(null).requestFocus()
     }
 
     private fun close() = dialog.dismiss()
 
     fun playMatch(choice: WatchOption) {
-        if (layout.parent != null || !dialog.isShowing || !choice.playable) return
+        if (!canStart() || committed || layout.parent != null || !dialog.isShowing || !choice.playable) return
+        committed = true
         close()
         choice.play()
     }
@@ -236,8 +268,9 @@ internal class SourcePicker(
             for ((key, control) in buttons) {
                 val active = key == tab
                 control.isSelected = active
-                control.background = control(if (active) context.getColor(R.color.violet) else surface)
-                control.setTextColor(if (active) context.getColor(R.color.text) else textColor)
+                val fill=if(active) color("accent",context.getColor(R.color.violet)) else surface
+                control.background = control(fill)
+                control.setTextColor(contrast(if(active) context.getColor(R.color.text) else textColor,fill))
             }
             update()
             resetResults()
@@ -466,6 +499,12 @@ internal class SourcePicker(
 
     fun show(choices: List<WatchOption>) = with(d) {
         if (done) return@with
+        // Batches are cumulative. Wait for a manual takeover before binding
+        // cards or requesting track metadata that autoplay will never display.
+        if (layout.parent == null) {
+            deferredRows = choices
+            return@with
+        }
         val before=shown
         for (i in before until choices.size) {
             val choice=choices[i]
@@ -482,7 +521,9 @@ internal class SourcePicker(
     }
 
     fun finish(incomplete: Boolean) {
-        if (done) return
+        if (done || !dialog.isShowing) return
+        if (automatic) chooseAvailable()
+        if (committed) return
         reveal()
         done = true
         partial = incomplete

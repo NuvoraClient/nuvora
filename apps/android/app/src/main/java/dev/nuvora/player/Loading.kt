@@ -21,7 +21,7 @@ internal fun EditText.searchOnPause(action: (String) -> Unit) {
 internal fun Design.skeleton(hero: Boolean = false, lines: Boolean = false) = column().apply {
     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     fun block() = View(context).apply { background = control(surface) }
-    if (hero) addView(block(), MATCH, dp(if (tv) 252 else if (wide) 268 else 330))
+    if (hero) addView(block(), MATCH, heroHeight)
     if (lines) repeat(3) { stack(block().apply { minimumHeight = dp(48) }, 8) }
     else repeat(if (hero) 1 else 2) {
         addView(block(), LinearLayout.LayoutParams(dp(140),dp(16)).apply { topMargin=dp(18) })

@@ -41,6 +41,10 @@ internal fun unifiedView(design: Design, state: Screen.Unified, model: LibraryMo
         return@with screen
     }
 
+    if (view.fromCatalog && view.notice != null && view.playing != null) {
+        screen.flex(scroll(catalogRecovery(view.playing, model, state, label(view.notice))))
+        return@with screen
+    }
     val body = column().apply {
         if (view.discovery != null) {
             val inset = dp(if (wide) 12 else 18)
@@ -198,3 +202,13 @@ internal fun unifiedView(design: Design, state: Screen.Unified, model: LibraryMo
     } }
     screen
 }
+
+internal fun Design.catalogRecovery(play: CatalogPlay, model: LibraryModel, state: Screen, message: String) =
+    column().apply {
+        background = panel()
+        setPadding(dp(20),dp(16),dp(20),dp(20))
+        stack(text(play.label,21,true).apply { maxLines=2 },0)
+        stack(text(message).apply { accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE },4)
+        stack(button(context.getString(R.string.retry_play),true) { model.recoverCatalog(state,play,false) })
+        stack(button(context.getString(R.string.choose_source)) { model.recoverCatalog(state,play,true) })
+    }

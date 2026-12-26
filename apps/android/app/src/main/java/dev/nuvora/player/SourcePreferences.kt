@@ -38,7 +38,6 @@ internal class SourcePreferences(context:Context, private val scope:String,
             CinemaNetwork.clearDetails()
         }
 
-    private val WatchTab.key get()=origin.name+":"+addon
     private fun saved():List<String> {
         val list=JSONArray(prefs.getString("$scope.order","[]"))
         return List(list.length()) { list.getString(it) }

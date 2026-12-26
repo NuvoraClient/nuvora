@@ -63,14 +63,21 @@ internal class Screens(
     }
 
     fun welcome(message: Int?): View = with(ui) {
-        val fields = column()
+        val fields = column().apply {
+            background = panel()
+            val inset = dp(if (wide) 22 else 16)
+            setPadding(inset,dp(10),inset,dp(18))
+        }
         val address = input(R.string.server, URL_TYPE, 1024).apply { hint = string(R.string.connect_address) }
         var approved: String? = null
         val banner = column().apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(brand())
             addView(text(string(R.string.tagline)))
-            if (wide) stack(text(string(R.string.offline_help), 15), 18)
+            stack(button(string(R.string.open_local), click = model::openLocal).apply {
+                setCompoundDrawablesRelative(icon(R.drawable.ic_devices, accent), null, null, null)
+            }, if(wide) 24 else 8)
+            stack(text(string(R.string.offline_help), 14), 2)
         }
         val user = input(R.string.username, limit = 48)
         fun render(mode: Mode) {
@@ -143,11 +150,6 @@ internal class Screens(
                 address.hideKeyboard()
                 render(if (mode == Mode.PAIR) Mode.LOGIN else Mode.PAIR)
             })
-            fields.stack(button(string(R.string.open_local), click = model::openLocal).apply {
-                setTextColor(accent)
-                setCompoundDrawablesRelative(icon(R.drawable.ic_devices, accent), null, null, null)
-            })
-            if (!wide) fields.stack(text(string(R.string.offline_help), 14), 0)
             if (tv) address.requestFocus()
         }
         render(Mode.PAIR)
@@ -163,9 +165,12 @@ internal class Screens(
             layout.flex(fields, gap = 24)
         } else {
             layout.stack(banner)
-            layout.stack(fields, 32)
+            layout.stack(fields, 12)
         }
-        scroll(layout)
+        android.widget.FrameLayout(context).apply {
+            addView(ProfileSky(ui,false),MATCH,MATCH)
+            addView(scroll(layout),MATCH,MATCH)
+        }
     }
 
     fun confirmPair(state: Screen.ConfirmPair) = with(ui) {
@@ -227,6 +232,10 @@ internal class Screens(
             addView(brand())
             if (result == null) {
                 stack(text(string(if (guide) R.string.guide_loading else if (named) R.string.named_loading else R.string.uploading)))
+                stack(android.widget.ProgressBar(context,null,android.R.attr.progressBarStyleHorizontal).apply {
+                    isIndeterminate=true
+                    indeterminateTintList=android.content.res.ColorStateList.valueOf(accent)
+                })
                 if (committed > 0) stack(text(context.getString(if (named) R.string.named_count else R.string.committed, committed)))
                 stack(button(string(android.R.string.cancel)) { model.cancelImport() })
             } else {

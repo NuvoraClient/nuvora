@@ -109,7 +109,10 @@ internal class Playback(
     private val options = lazy {
         PlaybackOptions(design, engine, info, view as? VideoView, timing,
             state.stream.episodes, ::switchEpisode, { liveActions() },
-            formats.takeIf { broadcast && it.choices.isNotEmpty() }, { activeFormat }, ::changeFormat) { model.saveVideoSettings(state, it) }
+            formats.takeIf { broadcast && it.choices.isNotEmpty() }, { activeFormat }, ::changeFormat,
+            sources = state.catalogPlay?.let { play ->
+                { save(); model.recoverCatalog(state,play,manual=true) }
+            }) { model.saveVideoSettings(state, it) }
     }
     fun showFormats() = options.value.showFormats()
     fun showOptions() = showMenu(options.value, R.string.player_options)

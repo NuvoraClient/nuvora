@@ -56,7 +56,10 @@ internal class VersionFilter(film:Film, matches:Set<String>,val playlist:Int?=nu
     val ids=matches.filterNot { it.startsWith("name:") }.flatMap { if(it.startsWith("tt")) listOf(it,"imdb:$it") else listOf(it) }
 }
 
-internal data class WatchTab(val origin:Origin, val addon:String="", val name:String=origin.display)
+internal data class WatchTab(val origin:Origin, val addon:String="", val name:String=origin.display) {
+    // Managed labels can change while a lookup is running.
+    val key get() = origin.name + ":" + addon
+}
 internal class WatchStep(var label:String, val tab:WatchTab?=null)
 internal class WatchOption(
     val label: String, val source: Origin, val tab: WatchTab = WatchTab(source),
@@ -197,6 +200,7 @@ internal class Cinema(
         preferred: EpisodeSource? = null,
         matched: suspend (WatchOption) -> Unit = {},
         unmatched: suspend () -> Unit = {},
+        automatic: (suspend (WatchOption, Boolean) -> Unit)? = null,
         ready:suspend (List<WatchOption>)->Unit={}):WatchResult=supervisorScope {
         val matches=film.matches(episode)
         val assignedRequest=async(Dispatchers.IO) {
@@ -225,8 +229,19 @@ internal class Cinema(
         val tasks=mutableListOf<Job>()
         // Publish one batch per addon. Never hold the option lock during UI work.
         val changed=kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        // The source picker also includes saved matches. Automatic playback must
+        // use a fresh result, even if a cached entry won the race to the list.
+        val freshChoices = linkedMapOf<String, WatchOption>()
+        var providerOrder = emptyList<String>()
         val publisher=launch {
-            for(signal in changed) ready(serial.withLock { options.values.toList() })
+            for(signal in changed) {
+                val (rows, candidates) = serial.withLock { options.values.toList() to freshChoices.toMap() }
+                if (automatic != null && candidates.isNotEmpty()) {
+                    val best = providerOrder.firstNotNullOfOrNull { candidates[it] } ?: candidates.values.first()
+                    automatic(best, best.tab.key == providerOrder.firstOrNull())
+                }
+                ready(rows)
+            }
         }
         // Continue only after this provider has returned all its pages. Other providers
         // can still be loading. Saved rows alone cannot confirm a fresh playable match.
@@ -237,6 +252,8 @@ internal class Cinema(
                 val before=options.size
                 for ((key, option) in batch) {
                     options.putIfAbsent(key, option)
+                    if (fresh && automatic != null && option.playable &&
+                        freshChoices.putIfAbsent(option.tab.key, option) == null) changed.trySend(Unit)
                     if (fresh && preferred != null && option.playable && option.continuation == preferred)
                         candidates.putIfAbsent(key, option)
                 }
@@ -313,7 +330,8 @@ internal class Cinema(
                 val results = Results(fresh)
                 var announced = false
                 val result = try {
-                    (if (selected) priority else ordinary).withPermit {
+                    val first = automatic != null && fresh && tab != null && tab.key == providerOrder.firstOrNull()
+                    (if (selected || first) priority else ordinary).withPermit {
                         withTimeoutOrNull(45000) {
                             val source = resolve() ?: return@withTimeoutOrNull "Done"
                             announced = true
@@ -388,6 +406,13 @@ internal class Cinema(
                 add(WatchTab(origin,prefix+service.getInt("id"),service.getString("label")))
             }
         }.distinctBy { it.addon }
+        if (automatic != null) {
+            val possible = tabs.toMutableList()
+            possible.addAll(scans.map { WatchTab(it.kind) })
+            if (profiles.any { it.enabled }) possible.add(WatchTab(Origin.CLOUD))
+            if (exclusive != null) possible.add(WatchTab(Origin.ADDON,ref.owner.identity,ref.owner.name))
+            providerOrder = preferences.ordered(possible.distinctBy { it.key }).map { it.key }
+        }
         order(tabs)
         checkCandidate("Saved matches",null,{ Unit },fresh=false) {
             sources.reconcile(index)

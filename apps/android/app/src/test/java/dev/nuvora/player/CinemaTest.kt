@@ -391,6 +391,7 @@ class CinemaTest {
             assertEquals(Origin.PLAYLIST,option.source)
             option.play()
             waitFor { model.screen.value is Screen.Playing }
+            val stream=(model.screen.value as Screen.Playing).stream
             model.checkpoint(35000)
             waitFor { cinema.index.continuing().singleOrNull()?.action=="Resume · 00:35" }
             val ids=listOf(film.id)
@@ -415,8 +416,10 @@ class CinemaTest {
                 index.clearProgress()
                 assertTrue(index.movieProgress(ids).isEmpty())
             }
+            model.exitLocal()
+            LocalStreams.acquire(stream)
+            LocalStreams.release(stream)
         }
-        model.exitLocal()
     }
 
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
@@ -1176,7 +1179,7 @@ class CinemaTest {
             val playing=model.screen.value as Screen.Playing
             model.advanceCatalog(playing,episodes[1])
             waitFor { model.screen.value is Screen.Home }
-            val source=requireNotNull(model.nextProvider)
+            val source=requireNotNull(model.pendingEpisode?.preferred)
             assertEquals(chosen.continuation,source)
             val picks=mutableListOf<WatchOption>()
             fun next(ep: Installment, preferred:EpisodeSource) = runBlocking {
@@ -1228,6 +1231,45 @@ class CinemaTest {
         }
     }
 
+    @Test fun automaticPlaybackHonoursPriorityDeadlineAndManualTakeover() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val design=Design(controller.get())
+            val played=mutableListOf<String>()
+            fun choice(name:String)=WatchOption(name, Origin.ADDON) { played+=name }
+            fun advance(ms:Long)=shadowOf(Looper.getMainLooper()).idleFor(ms,java.util.concurrent.TimeUnit.MILLISECONDS)
+            fun picker()=SourcePicker(design,"Title",automatic=true) {}
+            val start=android.os.SystemClock.elapsedRealtime()
+            val slow=picker()
+            slow.candidate(choice("third"),false)
+            advance(start+2999-android.os.SystemClock.elapsedRealtime())
+            slow.candidate(choice("second"),false)
+            assertTrue(played.isEmpty())
+            advance(1)
+            slow.candidate(choice("late"),true)
+            assertEquals(listOf("second"),played)
+            picker().candidate(choice("first"),true)
+            val manual=picker()
+            manual.candidate(choice("fallback"),false)
+            manual.reveal()
+            manual.candidate(choice("late"),true)
+            manual.finish(false)
+            assertTrue(manual.dialog.isShowing)
+            manual.dialog.dismiss()
+            val cancelled=picker()
+            cancelled.candidate(choice("cancelled"),false)
+            cancelled.dialog.dismiss()
+            val late=picker()
+            late.candidate(WatchOption("Unavailable",Origin.ADDON,playable=false) { fail() },true)
+            advance(3001)
+            assertTrue(late.dialog.isShowing)
+            late.candidate(choice("available"),false)
+            val done=picker()
+            done.candidate(choice("only"),false)
+            done.finish(false)
+            assertEquals(listOf("second","first","available","only"),played)
+        }
+    }
+
     @Test fun addonResultsArriveInOneRankedBatchWithoutDuplicates()=runBlocking {
         val cinema=model.cinema(home())
         val addon=sampleAddon()
@@ -1238,6 +1280,72 @@ class CinemaTest {
         val result=cinema.watch(film,null) { choices -> batches.add(choices.map { it.label }) }
         assertEquals(listOf(links.map { it.name }),batches)
         assertEquals(batches.single(),result.choices.map { it.label })
+        model.exitLocal()
+    }
+
+    @Test fun catalogPlayStartsDirectlyAndChangingSourcesRequiresAnExplicitPick() {
+        CinemaNetwork.clear()
+        val film=Film("tt1234567","Westward",false,2019)
+        LocalLibrary(app) { key }.use { library ->
+            library.publish(PlaylistTarget("Cinema"),
+                "#EXTINF:90,Westward (2019)\nhttps://example.invalid/film.mp4".byteInputStream(),{}, {})
+        }
+        UnifiedStore(app){ key }.use { store ->
+            store.library("local").cacheFeed(positionDigest(Cinemeta.details(film)),
+                """{"meta":{"id":"tt1234567","name":"Westward","type":"movie","releaseInfo":"2019"}}""".toByteArray())
+        }
+        val state=home()
+        model.cinemaRoute=CinemaRoute("Movies",film=film)
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity=controller.get()
+            fun display(home:Screen.Home):ViewGroup {
+                val root=Screens(activity,model) {}.home(home,Design(activity)) as ViewGroup
+                activity.setContentView(root)
+                return root
+            }
+            val root=display(state)
+            fun button(label:String)=root.descendants.filterIsInstance<Button>().firstOrNull { it.text==label }
+            waitFor { button("Sources")!=null }
+            button("Sources")!!.performClick()
+            val manual=ShadowAlertDialog.getLatestAlertDialog()
+            fun loaded(dialog:android.app.AlertDialog)=dialog.isShowing &&
+                (dialog.window!!.decorView as ViewGroup).descendants.filterIsInstance<Button>().any { it.text=="Cinema" }
+            waitFor { loaded(manual) }
+            assertSame(state,model.screen.value)
+            manual.dismiss()
+            button("Play")!!.performClick()
+            waitFor { model.screen.value is Screen.Playing }
+            val playing=model.screen.value as Screen.Playing
+            val play=requireNotNull(playing.catalogPlay)
+            assertEquals(film.id,play.film.id)
+            model.recoverCatalog(playing,play,manual=true)
+            waitFor { model.screen.value is Screen.Home }
+            display(model.screen.value as Screen.Home)
+            waitFor { loaded(ShadowAlertDialog.getLatestAlertDialog()) }
+            assertTrue(model.screen.value is Screen.Home)
+            ShadowAlertDialog.getLatestAlertDialog().dismiss()
+        }
+        model.exitLocal()
+    }
+
+    @Test fun automaticPlaybackUsesTheProfilesProviderOrderForFreshIndexedResults() = runBlocking {
+        LocalLibrary(app) { key }.use { library ->
+            for (provider in listOf("Original","Preferred")) {
+                library.publish(PlaylistTarget(provider),
+                    "#EXTINF:90,Westward (2019)\nhttps://example.invalid/$provider.mp4".byteInputStream(),{}, {})
+            }
+            val cinema=model.cinema(home())
+            val film=Film("tt1234567","Westward",false,2019)
+            val tabs=cinema.watch(film,null).choices.map { it.tab }
+            assertEquals(2,tabs.size)
+            cinema.preferences.save(tabs.sortedBy { it.name!="Preferred" })
+            try {
+                val choices=mutableListOf<Pair<String,Boolean>>()
+                cinema.watch(film,null,automatic={ choice,first -> choices.add(choice.tab.name to first) })
+                assertEquals("Preferred" to true,choices.last())
+                assertFalse("Original" to true in choices)
+            } finally { cinema.preferences.reset() }
+        }
         model.exitLocal()
     }
 

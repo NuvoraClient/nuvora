@@ -801,10 +801,17 @@ class MainActivity : ComponentActivity() {
             ::leavePlayer, model::switchChannel, { miniGuide?.show() }, { channelPad?.show() },
             video::showTracks, video.speed, video::showOptions,episodeMenu)
         val details=header.findViewWithTag<android.widget.TextView>("stream-details")
+        val liveProgress=header.findViewById<View>(R.id.live_progress)
         header.doOnAttach {
             val updates=lifecycleScope.launch {
                 while(true) {
-                    if(header.isVisible) details.text=video.summary()
+                    if(header.isVisible) {
+                        details.text=video.summary()
+                        if (liveProgress!=null) {
+                            val now=System.currentTimeMillis()/1000
+                            liveProgress.showFraction(state.title?.programmeAt(now)?.elapsed(now))
+                        }
+                    }
                     delay(1000)
                 }
             }
@@ -832,6 +839,22 @@ class MainActivity : ComponentActivity() {
                 setMargins(margin,0,margin,margin)
             })
             video.view.requestFocus()
+        }
+        state.catalogPlay?.let { play ->
+            video.engine.addListener(object : androidx.media3.common.Player.Listener {
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    player.post {
+                        if (!player.isAttachedToWindow || video.reconnecting || model.screen.value !== state ||
+                            video.engine.playerError == null) return@post
+                        status.isVisible=false
+                        video.view.hideController()
+                        val recovery=catalogRecovery(play,model,state,status.text.toString())
+                        player.addView(scroll(recovery),FrameLayout.LayoutParams(
+                            minOf(dp(470),player.width-dp(32)),WRAP,Gravity.CENTER))
+                        recovery.getChildAt(2).requestFocus()
+                    }
+                }
+            })
         }
         var showBroadcast:()->Unit={}
         if (broadcast) {
@@ -930,6 +953,12 @@ class MainActivity : ComponentActivity() {
             header.setPadding(dp(6),dp(10),dp(6),0)
             panel.addView(header,0,android.widget.LinearLayout.LayoutParams(MATCH,WRAP))
             val progress=panel.findViewById<View>(androidx.media3.ui.R.id.exo_progress)
+            (progress as? androidx.media3.ui.DefaultTimeBar)?.apply {
+                setPlayedColor(brandAccent)
+                setScrubberColor(android.graphics.Color.WHITE)
+                setBufferedColor(0x66ffffff)
+                setUnplayedColor(0x33ffffff)
+            }
             val actions=header.findViewWithTag<android.widget.LinearLayout>("player-actions")
             val tools=(0 until actions.childCount).map { actions.getChildAt(it) }.filterIsInstance<android.widget.Button>()
             for(tool in tools) {

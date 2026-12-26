@@ -715,8 +715,8 @@ class LibraryModel @JvmOverloads internal constructor(
         providerSummary="No shared providers"
         syncStatus.value="Connecting…"
         guideParent=null
-        requestedEpisode=null
-        nextProvider=null
+        pendingEpisode=null
+        recovery=null
         cinemaRoute = CinemaRoute()
         CinemaNetwork.clear()
         returnToUnified = null
@@ -971,6 +971,9 @@ class LibraryModel @JvmOverloads internal constructor(
 
     private fun closeLocal() {
         val library = baseSource as? LocalLibrary ?: return
+        // Reset clears the stream handles. Release the provider slot first so a
+        // subsequent profile can open the same source, including after an error.
+        activeStream?.let(::releasePlayback)
         reset()
         // Close behind pending writes, including when viewModelScope was just cancelled.
         io.dispatch(EmptyCoroutineContext) { library.close() }
@@ -2067,8 +2070,22 @@ class LibraryModel @JvmOverloads internal constructor(
     private fun unifiedView() = (state.value as? Screen.Unified)?.takeUnless { it.loading }?.browser
 
     internal var cinemaRoute = CinemaRoute()
-    internal var requestedEpisode:Installment?=null
-    internal var nextProvider:EpisodeSource?=null
+    internal data class PendingEpisode(
+        val episode: Installment,
+        val preferred: EpisodeSource? = null,
+        val manual: Boolean = false,
+        val started: Long = android.os.SystemClock.elapsedRealtime()
+    )
+    internal var pendingEpisode: PendingEpisode? = null
+    internal data class Recovery(val play: CatalogPlay, val manual: Boolean, val scope: String,
+        val started: Long = android.os.SystemClock.elapsedRealtime())
+    internal var recovery: Recovery? = null
+
+    internal fun recoverCatalog(origin: Screen, play: CatalogPlay, manual: Boolean) {
+        if (state.value !== origin) return
+        recovery = Recovery(play, manual, recordingScope() ?: return)
+        home()
+    }
     internal var cinemaBack:(()->Boolean)? = null
 
     internal suspend fun cinema(home:Screen.Home):Cinema {
@@ -2144,8 +2161,8 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     internal fun openNext(film:Film,episode:Installment) {
-        requestedEpisode=episode
-        cinemaRoute=cinemaRoute.copy(film=film,season=episode.season)
+        pendingEpisode=PendingEpisode(episode)
+        cinemaRoute=cinemaRoute.copy(film=film,season=episode.season,episodeId=episode.id)
         redrawHome()
     }
     internal fun openShow(cinema:Cinema,show:ProviderShow) {
@@ -4100,8 +4117,8 @@ class LibraryModel @JvmOverloads internal constructor(
         val film=playing.catalogPlay?.film
         if(film!=null) {
             val episode=film.episodes.find { it.season==target.season && it.number==target.episode } ?: return
-            cinemaRoute=cinemaRoute.copy(film=film,season=episode.season)
-            requestedEpisode=episode
+            cinemaRoute=cinemaRoute.copy(film=film,season=episode.season,episodeId=episode.id)
+            pendingEpisode=PendingEpisode(episode)
             reload()
         } else if(target.id>0 && target.id!=playing.title?.id) {
             start(Title(target.id,target.title,"","episode",0.0,false),false,episodePlaylist=target.playlist)
@@ -4111,9 +4128,8 @@ class LibraryModel @JvmOverloads internal constructor(
     internal fun advanceCatalog(playing:Screen.Playing,target:Installment) {
         if(state.value!==playing)return
         val play=playing.catalogPlay ?: return
-        cinemaRoute=cinemaRoute.copy(film=play.film,season=target.season)
-        requestedEpisode=target
-        nextProvider=play.provider
+        cinemaRoute=cinemaRoute.copy(film=play.film,season=target.season,episodeId=target.id)
+        pendingEpisode=PendingEpisode(target,play.provider,manual=play.provider==null)
         reload()
     }
 

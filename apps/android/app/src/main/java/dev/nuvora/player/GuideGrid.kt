@@ -38,6 +38,7 @@ internal class GuideGrid(
     private val load: (GuidePosition) -> Unit, private val open: (Title, Long) -> Unit,
     private val selected: (Title, Programme?) -> Unit
 ) : View(design.context) {
+    var onClock: ((Long) -> Unit)? = null
     var sidebar:(()->Unit)?=null
     var details:((Title,Long)->Unit)?=null
     val logos=mutableMapOf<Int,android.graphics.Bitmap>()
@@ -68,8 +69,12 @@ internal class GuideGrid(
     private val tick = object : Runnable {
         override fun run() {
             val show = item.programmeAt(pos.time)
-            if (replayable != (show?.canReplay(System.currentTimeMillis() / 1000) == true)) select()
-            else invalidate()
+            val now = System.currentTimeMillis()/1000
+            if (replayable != (show?.canReplay(now) == true)) select()
+            else {
+                onClock?.invoke(now)
+                invalidate()
+            }
             postDelayed(this, 30000)
         }
     }
@@ -267,6 +272,10 @@ internal class GuideGrid(
         for (index in pos.first until min(items.size, pos.first + visibleRows + 1)) {
             val top = (ruler + (index - pos.first) * rowHeight).toFloat()
             val center = top + rowHeight / 2
+            if(index==pos.row) {
+                brush.color=design.raised
+                canvas.drawRoundRect(0f,top+pad,channelWidth-pad,top+rowHeight-pad,radius,radius,brush)
+            }
             val channel = items[index]
             val name = (if(channel.favorite)"♥  " else "")+design.channelLabel(channel)
             val offset = if (channel.group.isEmpty()) 0 else design.dp(10)
@@ -296,6 +305,13 @@ internal class GuideGrid(
                 brush.alpha=brush.alpha*opacity/100
                 if (show == null && !chosen) brush.alpha = 135
                 canvas.drawRoundRect(left, top + pad, right, top + rowHeight - pad, radius, radius, brush)
+                if (chosen && hasFocus()) {
+                    brush.color=design.focusInk
+                    brush.style=android.graphics.Paint.Style.STROKE
+                    brush.strokeWidth=pad
+                    canvas.drawRoundRect(left,top+pad,right,top+rowHeight-pad,radius,radius,brush)
+                    brush.style=android.graphics.Paint.Style.FILL
+                }
                 val color = when {
                     chosen -> white
                     show == null -> design.contrast(design.secondary,programme)

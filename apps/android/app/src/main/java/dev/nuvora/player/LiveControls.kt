@@ -37,7 +37,7 @@ internal fun playerHeader(
         action(R.string.channel_last, R.string.previous_channel) { switch(ChannelAction.LAST) }
     }
     column().apply {
-        val heading = text(title?.title ?: context.getString(R.string.player),if(live) 19 else 16,true).apply {
+        val heading = text(title?.title ?: context.getString(R.string.player),if(wide) 19 else 16,true).apply {
             maxLines=1
             ellipsize=TextUtils.TruncateAt.END
             setPadding(0,0,0,0)
@@ -57,7 +57,15 @@ internal fun playerHeader(
                 maxLines=1
                 ellipsize=TextUtils.TruncateAt.END
             })
-            addView(heading)
+            if (live && wide && design.options.optBoolean("channelLogos",true) && title?.logo != null) {
+                addView(row().apply {
+                    addView(android.widget.ImageView(context).apply {
+                        scaleType=android.widget.ImageView.ScaleType.FIT_CENTER
+                        setImageBitmap(title.logo)
+                    },dp(38),dp(26))
+                    flex(heading,gap=8)
+                })
+            } else addView(heading)
             addView(stats)
         }
         val compact=!wide || context.resources.configuration.screenWidthDp < 780*context.resources.configuration.fontScale
@@ -98,6 +106,8 @@ internal fun playerHeader(
         stack(buttons,0)
         if(!live && compact) stack(details,4)
         if(live && compact) stack(controls(),4)
+        if(live) addView(watchMeter(null).apply { id=R.id.live_progress },
+            LinearLayout.LayoutParams(MATCH,dp(3)).apply { topMargin=dp(6) })
     }
 }
 

@@ -760,4 +760,10 @@
     <string name="season_progress">Season %1$d · Watched %2$d/%3$d</string>
     <string name="title_provider">Title metadata provider</string>
     <string name="source_order">Reorder sources</string>
+    <string name="show_sources">Show sources</string>
+    <string name="choose_source">Choose another source</string>
+    <string name="retry_play">Retry</string>
+    <string name="source_searching">Finding the best available source…</string>
+    <string name="source_previous">Finding your previous source…</string>
+    <item type="id" name="live_progress" />
 </resources>

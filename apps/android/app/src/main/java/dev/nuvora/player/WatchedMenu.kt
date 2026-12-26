@@ -4,11 +4,13 @@ import android.app.AlertDialog
 import android.view.View
 import android.widget.TextView
 
-internal fun View.watchedMenu(title: String, watched: Boolean, change: (Boolean) -> Unit): Boolean {
+internal fun View.watchedMenu(title: String, watched: Boolean, sources: (() -> Unit)? = null, change: (Boolean) -> Unit): Boolean {
     val action = context.getString(if (watched) R.string.mark_unwatched else R.string.mark_watched)
     AlertDialog.Builder(context)
         .setTitle(title)
-        .setItems(arrayOf(action)) { _, _ -> change(!watched) }
+        .setItems(if (sources == null) arrayOf(action) else arrayOf(action, context.getString(R.string.show_sources))) { _, index ->
+            if (index == 0) change(!watched) else sources?.invoke()
+        }
         .setNegativeButton(android.R.string.cancel, null)
         .show()
     return true

@@ -43,6 +43,35 @@ internal class Design(val context: Context, theme: String = "dark", val options:
     private val violet = color("accent",context.getColor(R.color.violet))
     val fontScale=options.optInt("fontScale",100).coerceIn(90,125)/100f
     val font=Typeface.create(options.optString("font").takeUnless { it.isBlank() || it=="Default" },Typeface.NORMAL)
+    private val displayFont by lazy {
+        if (options.optString("font") !in listOf("", "Default") || android.os.Build.VERSION.SDK_INT < 26) font
+        else context.resources.getFont(R.font.manrope)
+    }
+    val brandAccent = color("accent", context.getColor(R.color.electric_violet))
+    val raised = androidx.core.graphics.ColorUtils.blendARGB(surface, textColor, .055f)
+    val focusInk = contrast(color("focusColor", accent), background)
+    val targetSize get() = maxOf(dp(48), (48 * context.resources.displayMetrics.density).toInt())
+    val heroHeight get() = if (tv) (context.resources.displayMetrics.heightPixels * .45f).toInt()
+        .coerceIn(dp(206), dp(360)) else dp(if (wide) 312 else 348)
+
+    fun panel(fill: Int = surface, radius: Int = 14) = GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = dp(options.optInt("radius", radius).coerceIn(0,20)).toFloat()
+    }
+
+    // Only the artwork changes scale. The focus bounds and neighbouring cards stay fixed.
+    fun View.artworkMotion() {
+        if (!tv || scrollDuration == 0L) return
+        isDuplicateParentStateEnabled = true
+        val target = this
+        stateListAnimator = android.animation.StateListAnimator().apply {
+            fun zoom(scale: Float) = android.animation.ObjectAnimator.ofPropertyValuesHolder(target,
+                android.animation.PropertyValuesHolder.ofFloat("scaleX", scale),
+                android.animation.PropertyValuesHolder.ofFloat("scaleY", scale)).apply { duration = scrollDuration }
+            addState(intArrayOf(android.R.attr.state_focused), zoom(1.025f))
+            addState(intArrayOf(), zoom(1f))
+        }
+    }
     val gap=options.factor("spacing")
     fun dp(value: Int) = (value * context.resources.displayMetrics.density * (options.optInt("uiScale",100).coerceIn(90,120)/100f)).toInt()
     fun channelLabel(item:Title):String {
@@ -59,8 +88,15 @@ internal class Design(val context: Context, theme: String = "dark", val options:
         textSize = fontScale * (size * .91f + if (tv) 1.5f else 0f).coerceAtLeast(12f)
         setTextColor(if (bold) textColor else secondary)
         if (bold) {
-            setTypeface(typeface, Typeface.BOLD)
-            if(size>=20)letterSpacing=-.018f
+            if (size >= 18 && android.os.Build.VERSION.SDK_INT >= 28) {
+                val weight = if (size >= 24) 800 else 700
+                if (displayFont === font) typeface = Typeface.create(font, weight, false)
+                else {
+                    typeface = displayFont
+                    fontVariationSettings = "'wght' $weight"
+                }
+            } else setTypeface(if (size >= 18) displayFont else font, Typeface.BOLD)
+            if(size>=20)letterSpacing=-.025f
         }
         setPadding(0, dp(6), 0, dp(6))
     }
@@ -97,23 +133,24 @@ internal class Design(val context: Context, theme: String = "dark", val options:
         if (focused) setStroke(dp(3), contrast(color("focusColor",accent),if(fill==0) background else fill))
     }
     fun control(fill: Int = surface) = StateListDrawable().apply {
+        fun tint(amount: Float) = androidx.core.graphics.ColorUtils.blendARGB(fill, accent, amount)
+        addState(intArrayOf(android.R.attr.state_pressed), shape(tint(.24f), true))
         addState(intArrayOf(android.R.attr.state_focused), shape(fill, true))
-        addState(intArrayOf(android.R.attr.state_hovered), shape(fill, true))
-        addState(intArrayOf(android.R.attr.state_pressed), shape(fill, true))
-        addState(intArrayOf(android.R.attr.state_selected), shape(fill, true))
+        addState(intArrayOf(android.R.attr.state_hovered), shape(tint(.13f), false))
+        addState(intArrayOf(android.R.attr.state_selected), shape(if (fill == surface) tint(.16f) else fill, false))
         addState(intArrayOf(), shape(fill, false))
     }
 
     fun button(label: String, primary: Boolean = false, click: () -> Unit) = Button(context).apply {
         text = label
         isAllCaps = false
-        typeface=font
+        typeface=if (primary) Typeface.create(font, Typeface.BOLD) else font
         textSize = fontScale * (if (tv) 15f else 14f)
         setTextColor(if(primary) contrast(context.getColor(R.color.text),violet) else contrast(textColor,surface))
         background = control(if (primary) violet else surface)
-        minWidth = 0
-        minimumWidth = 0
-        minHeight = maxOf(dp(48),(48*resources.displayMetrics.density).toInt())
+        minimumWidth = targetSize
+        minHeight = targetSize
+        minWidth = targetSize
         setPadding(dp(14), dp(7), dp(14), dp(7))
         stateListAnimator=null
         letterSpacing=0f

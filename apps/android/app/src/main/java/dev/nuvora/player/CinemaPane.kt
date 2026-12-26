@@ -16,14 +16,16 @@ import androidx.core.view.doOnDetach
 import kotlinx.coroutines.*
 
 internal data class CinemaRoute(val page:String="Home",val query:String="",val genre:String="",val year:Int?=null,
-    val offset:Int=0,val shelf:String?=null,val sort:String="Popular",val film:Film?=null,val season:Int?=null,val focus:String?=null,val feed:String?=null,val filters:Map<String,String> = emptyMap())
+    val offset:Int=0,val shelf:String?=null,val sort:String="Popular",val film:Film?=null,val season:Int?=null,val episodeId:String?=null,val focus:String?=null,val feed:String?=null,val filters:Map<String,String> = emptyMap())
 
 internal class CinemaPane(private val d:Design,private val model:LibraryModel,private val home:Screen.Home,
     private val pages:LinearLayout,private val dashboard:LinearLayout,private val catalog:LinearLayout,
-    private val pinned:LinearLayout,private val scroll:ScrollView,private val gridBox:FrameLayout) {
+    private val pinned:LinearLayout,private val scroll:ScrollView,private val gridBox:FrameLayout,private val scenery:FrameLayout) {
     var homeId=View.NO_ID
     var focusRail:()->Boolean={ false }
     private var episodesTarget:View?=null
+    private var selectedEpisode: Installment? = null
+    private var episodeActions: (() -> Unit)? = null
     private var openSearch = false
     private var keepRail=d.tv && model.homeFocus in setOf("nav-${R.string.live_tv}","nav-${R.string.settings}")
     var onDestination:(String)->Unit={}
@@ -61,7 +63,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     private val hero get()=if(d.tv) pinned else catalog
     private val back:()->Boolean={
         when {
-            route.film!=null -> { show(route.copy(film=null,season=null)); true }
+            route.film!=null -> { show(route.copy(film=null,season=null,episodeId=null)); true }
             d.tv && focusRail() -> true
             route.page!="Home" -> { go("Home"); true }
             else -> false
@@ -88,6 +90,11 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                     linked=points.second
                     route.film?.let { loadMovieBars(listOf(it)) }
                     show(route)
+                    model.recovery?.let { request ->
+                        model.recovery = null
+                        if (model.screen.value === home && request.scope == recordingScope(home.origin,home.member))
+                            watch(request.play.film,request.play.episode,manual=request.manual,started=request.started)
+                    }
                 } catch (_:Exception) {
                     ensureActive()
                     with(d) { catalog.removeAllViews(); catalog.stack(text("Catalog unavailable · Live TV is still available")) }
@@ -114,8 +121,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     private fun show(target:CinemaRoute) {
         if(::cinema.isInitialized && target!=route) keepRail=false
         if(target.film==null) {
-            model.requestedEpisode=null
-            model.nextProvider=null
+            model.pendingEpisode=null
         }
         if(target.page!=route.page || target.film?.id!=route.film?.id)d.reveal(pages)
         model.cinemaRoute=target
@@ -126,12 +132,15 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         jobs=MainScope()
         refreshList=null
         episodesTarget=null
+        selectedEpisode=null
+        episodeActions=null
         gridBox.removeAllViews()
         gridBox.isVisible=false
-        scroll.layoutParams=LinearLayout.LayoutParams(MATCH,0,1f)
+        setSearchSplit(false)
         (pages.findFocus() as? EditText)?.hideKeyboard()
         pages.removeAllViews()
         pinned.removeAllViews()
+        scenery.removeAllViews()
         catalog.removeAllViews()
         scroll.scrollTo(0,0)
         with(d) {
@@ -199,6 +208,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             foreground=control(Color.TRANSPARENT)
             setPadding(dp(9),dp(9),dp(9),dp(9))
             addView(ImageView(context).apply {
+                artworkMotion()
                 background=control()
                 clipToOutline=true
             },MATCH,when(shape){"Landscape" -> width*9/16; "Square" -> width; else -> width*3/2})
@@ -213,8 +223,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
 
     private fun banner(box:LinearLayout,initial:Film,detail:Boolean): (Film)->Unit = with(d) {
         val backdrop=ImageView(context).apply { scaleType=ImageView.ScaleType.CENTER_CROP }
-        val ink=context.getColor(R.color.midnight)
-        val paper=context.getColor(R.color.text)
+        val ink=background
+        val paper=textColor
         fun copy(size:Int,lines:Int,bold:Boolean=false)=text("",size,bold).apply {
             maxLines=lines
             ellipsize=TextUtils.TruncateAt.END
@@ -222,36 +232,46 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             setPadding(0,dp(3),0,dp(3))
         }
         val logo=ImageView(context).apply { scaleType=ImageView.ScaleType.FIT_START; isVisible=false }
-        val heading=copy(if(wide) 32 else 26,if(tv && !detail) 1 else 2,true)
-        val specs=copy(13,if(tv && !detail) 1 else 2,true).apply { setTextColor(context.getColor(R.color.highlight)) }
-        val plot=copy(14,if(detail) 5 else 2)
+        val heading=copy(if(wide) 38 else 29,if(tv && !detail) 1 else 2,true)
+        val specs=copy(14,if(tv && !detail) 1 else 2,true).apply { setTextColor(contrast(accent,ink)) }
+        val plot=copy(15,if(detail) 3 else 2)
+        if (detail) {
+            plot.isFocusable = true
+            plot.background = control(Color.TRANSPARENT)
+            plot.setOnClickListener { plot.maxLines = if (plot.maxLines == 3) Int.MAX_VALUE else 3 }
+        }
         val meter=watchMeter(null)
         var current=initial
         fun followUp()=if(detail) null else current.episodes.firstOrNull {
             route.focus=="next-"+it.id || route.focus==it.id
         }
         fun progress()=resume.firstOrNull { it.play.film.id==current.id }
-        val primary=button("Watch",true) {
+        val primary=button("Play",true) {
             val episode=followUp() ?: progress()?.play?.episode
+                ?: if(detail) current.episodes.firstOrNull { it.season>0 } else null
             when {
                 episode!=null && current.episodes.isEmpty() && !detail -> {
                     // Resume cards store a single episode. Load the series before starting
                     // so the in-player picker can offer its other seasons.
-                    model.requestedEpisode=episode
+                    model.pendingEpisode=LibraryModel.PendingEpisode(episode)
                     show(route.copy(film=current,season=episode.season))
                 }
                 episode!=null -> watch(current,current.episodes.find { it.id==episode.id } ?: episode)
-                current.series && detail -> {
-                    episodesTarget?.let { first ->
-                        if(first.isInTouchMode) first.requestFocusFromTouch() else first.requestFocus()
-                        first.requestRectangleOnScreen(android.graphics.Rect(0,0,first.width,first.height),true)
-                    }
-                }
+                current.series && detail -> focusEpisode()
                 current.series -> show(route.copy(film=current))
                 else -> watch(current,null)
             }
         }
         if(tv && !detail && options.optString("side")!="Right") primary.nextFocusLeftId=homeId
+        val sources = button("Sources") {
+            val ep = followUp() ?: selectedEpisode ?: progress()?.play?.episode
+                ?: current.episodes.firstOrNull { it.season>0 }
+            if (!current.series || ep != null) watch(current,ep,manual=true)
+        }
+        val more = action("More actions", R.drawable.ic_more) {
+            if (current.series) episodeActions?.invoke()
+            else movieMenu(primary,current) { show(route) }
+        }
         val save=IconAction(d)
         save.setOnClickListener {
             val card=current.card()
@@ -270,35 +290,47 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             }
         }
         val overlay=column().apply {
-            val inset=dp(if(wide) 22 else 14)
-            setPadding(inset,if(wide) inset else dp(106),inset,inset)
+            val inset=dp(if(wide) 12 else 10)
+            setPadding(inset,if(wide) inset else dp(126),inset,inset)
             gravity=Gravity.BOTTOM
-            minimumHeight=dp(if(tv) 222 else if(wide) 268 else 330)
+            minimumHeight=if (detail && wide) dp(228) else heroHeight
             addView(logo,MATCH,dp(52))
             stack(heading,0)
             stack(specs,0)
             stack(plot,2)
             addView(meter,LinearLayout.LayoutParams(MATCH,dp(4)).apply { topMargin=dp(6) })
+            val compact = (!wide && context.resources.configuration.screenWidthDp < 400) ||
+                context.resources.configuration.fontScale * fontScale > 1.15f
             stack(ActionRow(d.context).apply {
-                if(wide) addView(primary) else flex(primary)
+                if(wide && !compact) addView(primary) else flex(primary)
+                if(!compact) addView(sources,LinearLayout.LayoutParams(WRAP,WRAP).apply { marginStart=dp(8) })
                 addView(save,LinearLayout.LayoutParams(WRAP,WRAP).apply { marginStart=dp(8) })
-            },9)
+                if (detail) addView(more,LinearLayout.LayoutParams(WRAP,WRAP).apply { marginStart=dp(8) })
+            },10)
+            if (compact) stack(sources,6)
         }
-        box.stack(FrameLayout(context).apply {
-            background=GradientDrawable().apply { setColor(ink); cornerRadius=dp(16).toFloat() }
-            clipToOutline=true
+        val art = FrameLayout(context).apply {
             addView(Panorama(context),MATCH,MATCH)
             addView(backdrop,MATCH,MATCH)
-            addView(View(context).apply {
-                background=GradientDrawable(if(wide) GradientDrawable.Orientation.LEFT_RIGHT else GradientDrawable.Orientation.BOTTOM_TOP,
-                    intArrayOf(ink,0xcf000000.toInt() or (ink and 0xffffff),Color.TRANSPARENT))
-            },MATCH,MATCH)
-            addView(overlay,FrameLayout.LayoutParams(if(wide) dp(460) else MATCH,WRAP,Gravity.BOTTOM))
-        },if(detail) 12 else 0)
-        if(tv && !detail) {
-            val frame=box.getChildAt(box.childCount-1)
-            frame.layoutParams=frame.layoutParams.apply { height=dp(252) }
+            fun shade(direction: GradientDrawable.Orientation, vararg colors: Int) =
+                addView(View(context).apply { background=GradientDrawable(direction, colors) },MATCH,MATCH)
+            val transparent = ink and 0xffffff
+            val shadow = androidx.core.graphics.ColorUtils.setAlphaComponent(ink, 218)
+            if(wide) shade(GradientDrawable.Orientation.LEFT_RIGHT, ink, shadow, transparent)
+            shade(GradientDrawable.Orientation.BOTTOM_TOP, ink, if(wide) transparent else shadow, transparent)
+            if (tv && options.optString("side") == "Right") {
+                shade(GradientDrawable.Orientation.RIGHT_LEFT, ink, transparent, transparent, transparent)
+            }
         }
+        // Measure the backdrop against its copy. A nested MATCH_PARENT frame can
+        // collapse to zero height in a wrap-content ScrollView on tablets.
+        val stage = if (tv && !detail) {
+            scenery.addView(art,MATCH,MATCH)
+            FrameLayout(context)
+        } else art
+        stage.addView(overlay,FrameLayout.LayoutParams(if(wide) dp(460).coerceAtMost(
+            context.resources.displayMetrics.widthPixels - dp(128)) else MATCH,WRAP,Gravity.BOTTOM))
+        box.stack(stage,0)
         var artworkUrl:String?=null
         var enrichment:Job?=null
         var logoRequest:Job?=null
@@ -323,9 +355,23 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             specs.text=listOfNotNull(film.year?.toString(),film.rating.takeIf { it.isNotBlank() && options.optBoolean("ratings",true) }?.let { "★ $it" },
                 film.runtime,film.genres).filter(String::isNotBlank).joinToString("   ·   ")
             plot.text=film.description
+            plot.isVisible=film.description.isNotBlank() && (detail || !tv || context.resources.configuration.fontScale*fontScale <= 1.25f)
+            sources.isVisible = !film.series || (detail && film.episodes.any { it.season>0 }) || progress()?.play?.episode != null || followUp()!=null
+            more.isVisible = !film.series || episodeActions!=null
             val next=followUp()
             primary.text=next?.let { "Play S${it.season}E${it.number}" } ?: progress()?.action
-                ?: if(film.series) "Episodes" else "▶  Watch"
+                ?: if(film.series) {
+                    if(detail) film.episodes.firstOrNull { it.season>0 }?.let { "Play S${it.season}E${it.number}" } ?: "Episodes"
+                    else "Episodes"
+                } else "Play"
+            val wasLoading = !primary.isEnabled
+            primary.isEnabled = !detail || !film.series || film.episodes.any { it.season>0 } || progress()!=null
+            if (wasLoading && primary.isEnabled && tv && !keepRail &&
+                pages.findFocus()?.contentDescription=="Back") primary.requestFocus()
+            if(wide || primary.text.length < 10) {
+                primary.setCompoundDrawablesRelative(icon(if(primary.text=="Episodes") R.drawable.ic_episode else R.drawable.ic_play, primary.currentTextColor,18),null,null,null)
+                primary.compoundDrawablePadding=dp(7)
+            } else primary.setCompoundDrawablesRelative(null,null,null,null)
             val fraction=if(next!=null) null else progress()?.fraction ?: movieFraction(film)
             meter.showFraction(fraction)
             primary.contentDescription=primary.text.toString()+fraction.watchLabel()
@@ -471,6 +517,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 foreground=control(Color.TRANSPARENT)
                 setPadding(dp(8),dp(8),dp(8),dp(7))
                 addView(FrameLayout(context).apply {
+                    artworkMotion()
                     background=GradientDrawable().apply { setColor(surface); cornerRadius=dp(9).toFloat() }
                     clipToOutline=true
                     addView(art,MATCH,MATCH)
@@ -501,13 +548,16 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 tile.contentDescription=value.play.label+if(next) " · Play next" else " · "+value.elapsed+value.fraction.watchLabel()
                 tile.setOnLongClickListener { view ->
                     if(episode==null) movieMenu(view,film) { show(route) }
-                    else view.watchedMenu(value.play.label,false) { watched ->
+                    else view.watchedMenu(value.play.label,false, sources={ watch(film,episode,manual=true) }) { watched ->
                         mark(listOf(value.play),watched) { show(route) }
                     }
                 }
                 tile.setOnClickListener {
-                    if(next) model.requestedEpisode=episode
-                    show(route.copy(film=film,focus=key,season=episode?.season))
+                    if (episode == null) watch(film,null)
+                    else {
+                        model.pendingEpisode=LibraryModel.PendingEpisode(episode)
+                        show(route.copy(film=film,focus=key,season=episode.season))
+                    }
                 }
                 tile.setOnFocusChangeListener { _,focused ->
                     if(focused) { model.cinemaRoute=route.copy(focus=key); select(film) }
@@ -815,6 +865,15 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         choose(0)
     }
 
+    private fun setSearchSplit(split: Boolean) {
+        val area = gridBox.parent as LinearLayout
+        area.orientation = if (split) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        scroll.layoutParams = if (split) LinearLayout.LayoutParams(0,MATCH,.28f)
+            else LinearLayout.LayoutParams(MATCH,0,1f)
+        gridBox.layoutParams = if (split) LinearLayout.LayoutParams(0,MATCH,.72f).apply { marginStart=d.dp(16) }
+            else LinearLayout.LayoutParams(MATCH,0,1f)
+    }
+
     private fun browse(target:CinemaRoute) = with(d) {
         val search=target.page=="Search"
         if(search) {
@@ -829,7 +888,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 jobs=MainScope()
                 gridBox.removeAllViews()
                 gridBox.isVisible=false
-                scroll.layoutParams=LinearLayout.LayoutParams(MATCH,0,1f)
+                setSearchSplit(false)
                 while(pages.childCount>2) pages.removeViewAt(2)
                 model.cinemaRoute=CinemaRoute("Search",query)
                 if(query.isNotBlank()) results(route)
@@ -843,10 +902,13 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             if (openSearch) field.beginEditing()
             else if (!keepRail && target.focus == null) field.post { field.requestFocus() }
             openSearch = false
-            if(target.query.isBlank()) return@with
+            if(target.query.isBlank()) {
+                pages.stack(text("Search for a movie or series. Find channels and programmes in Live TV.", 15))
+                return@with
+            }
         } else {
             pages.stack(ActionRow(d.context).apply {
-                val selector=button("Catalog") {
+                val selector=button(if (target.feed == null) "Catalog" else "Addon") {
                     jobs.launch {
                         val feeds=cinema.catalogs().filter { it.catalog.type==if(target.page=="Movies")"movie" else "series" }
                         val labels=feeds.map { it.label }
@@ -861,12 +923,12 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 if(target.feed==null)flex(button(target.genre.ifBlank { "Genre" }) {
                     choices("Genre",listOf("Any","Action","Adventure","Animation","Comedy","Crime","Documentary",
                         "Drama","Family","Fantasy","History","Horror","Mystery","Romance","Sci-Fi","Thriller","War","Western")) {
-                        show(CinemaRoute(target.page,genre=if(it=="Any") "" else it))
+                        show(target.copy(genre=if(it=="Any") "" else it,offset=0,focus=null))
                     }
                 })
                 if(target.feed==null)flex(button(target.year?.toString() ?: "Year") {
                     choices("Year",listOf("Any")+(year downTo 1900).map(Int::toString)) {
-                        show(CinemaRoute(target.page,year=it.toIntOrNull(),sort=target.sort))
+                        show(target.copy(year=it.toIntOrNull(),offset=0,focus=null))
                     }
                 },gap=6)
                 flex(button(target.sort) {
@@ -907,7 +969,12 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val six=tv || (wide && context.resources.configuration.screenWidthDp>=800)
         val grid=PosterGrid(d).apply {
             columnWidth=width+dp(18)
-            numColumns=if(six) 6 else GridView.AUTO_FIT
+            numColumns=when {
+                six -> 6
+                !wide && context.resources.configuration.screenWidthDp<600 ->
+                    if(context.resources.configuration.screenWidthDp>=375 && fontScale * context.resources.configuration.fontScale <= 1.15f && options.optString("posterSize")!="Large") 3 else 2
+                else -> GridView.AUTO_FIT
+            }
             horizontalSpacing=dp(12)
             verticalSpacing=dp(12)
             stretchMode=GridView.STRETCH_COLUMN_WIDTH
@@ -926,9 +993,9 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 override fun getItem(position:Int)=films[position]
                 override fun getItemId(position:Int)=position.toLong()
                 override fun getView(position:Int,recycled:View?,parent:ViewGroup):View {
-                    val artWidth=if(six) (this@apply.columnWidth-dp(18)).coerceAtLeast(dp(48)) else width
+                    val artWidth=if(columnWidth>dp(18)) (this@apply.columnWidth-dp(18)).coerceAtLeast(dp(48)) else width
                     val tile=recycled as? LinearLayout ?: card(artWidth,search)
-                    if(six) tile.getChildAt(0).layoutParams.height=when(options.optString("aspect")){
+                    if(columnWidth>dp(18)) tile.getChildAt(0).layoutParams.height=when(options.optString("aspect")){
                         "Landscape" -> artWidth*9/16
                         "Square" -> artWidth
                         else -> artWidth*3/2
@@ -1018,7 +1085,29 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 if(results.isEmpty()) results.stack(text(context.getString(R.string.no_titles)))
                 return@load
             }
-            scroll.layoutParams=LinearLayout.LayoutParams(MATCH,WRAP)
+            if (search && wide && context.resources.configuration.screenWidthDp >= 900) {
+                setSearchSplit(true)
+                val preview=column()
+                results.stack(preview,16)
+                fun previewFilm(film:Film) {
+                    preview.removeAllViews()
+                    preview.stack(text(film.title,22,true).apply { maxLines=3; ellipsize=TextUtils.TruncateAt.END },0)
+                    preview.stack(text(listOfNotNull(if(film.series)"Series" else "Movie",film.year,
+                        film.rating.takeIf { options.optBoolean("ratings",true) && it.isNotBlank() }?.let { "★ $it" }
+                    ).joinToString("   ·   "),14,true).apply { setTextColor(accent) },0)
+                    if(film.description.isNotBlank())preview.stack(text(film.description,15).apply {
+                        maxLines=6
+                        ellipsize=TextUtils.TruncateAt.END
+                    },4)
+                }
+                previewFilm(films.getOrElse(saved?.selected ?: 0) { films.first() })
+                grid.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(parent:AdapterView<*>,view:View?,position:Int,id:Long) {
+                        films.getOrNull(position)?.let(::previewFilm)
+                    }
+                    override fun onNothingSelected(parent:AdapterView<*>)=Unit
+                }
+            } else scroll.layoutParams=LinearLayout.LayoutParams(MATCH,WRAP)
             gridBox.isVisible=true
             gridBox.addView(grid,MATCH,MATCH)
             (grid.adapter as BaseAdapter).notifyDataSetChanged()
@@ -1059,6 +1148,13 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         }
     }
 
+    private fun focusEpisode() {
+        episodesTarget?.let { first ->
+            if(first.isInTouchMode) first.requestFocusFromTouch() else first.requestFocus()
+            first.requestRectangleOnScreen(android.graphics.Rect(0,0,first.width,first.height),true)
+        }
+    }
+
     private fun detail(seed:Film) = with(d) {
         val box=column()
         pages.stack(box,0)
@@ -1067,32 +1163,36 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         box.stack(waiting)
         load(box) {
             val film=try { cinema.details(seed) } finally { box.removeView(waiting) }
-            select(film)
             if(film.credits.isNotBlank()) box.stack(text(film.credits))
-            if(!film.series) return@load
+            if(!film.series) { select(film); return@load }
             val history=runCatching { model.episodeProgress(film) }.getOrDefault(emptyMap()).toMutableMap()
             currentCoroutineContext().ensureActive()
             val seasons=film.episodes.map { it.season }.filter { it>0 }.distinct()
-            if(seasons.isEmpty()) { box.stack(text("No episode information available")); return@load }
+            if(seasons.isEmpty()) { select(film); box.stack(text("No episode information available")); return@load }
             val tabs=ActionRow(d.context)
             val count=text("",13,true).apply { setPadding(dp(10),0,dp(10),0) }
             pages.stack(row().apply {
-                flex(carousel().apply { addView(tabs,WRAP,WRAP) })
+                addView(button("Episodes",click=::focusEpisode))
+                flex(carousel().apply { addView(tabs,WRAP,WRAP) },gap=8)
                 if(wide) addView(count)
             },10)
+            if(!wide) pages.stack(count,4)
             val cards=row().apply { gravity=Gravity.TOP }
             val episodeBar=carousel().apply { addView(cards,WRAP,WRAP) }
             pages.stack(episodeBar,10)
+            val saved=resume.firstOrNull { it.play.film.id==film.id }?.play?.episode
             var visibleSeason:Int?=null
             fun selectSeason(season:Int) {
                 if(visibleSeason==season)return
                 visibleSeason=season
-                model.cinemaRoute=route.copy(season=season)
+                val restore = route.episodeId.takeIf { route.season == season }
+                model.cinemaRoute=route.copy(season=season,episodeId=restore)
                 for(i in seasons.indices) {
                     val tab=tabs.getChildAt(i) as Button
                     val active=seasons[i]==season
-                    tab.setTextColor(if(active) context.getColor(R.color.text) else textColor)
-                    tab.background=control(if(active) context.getColor(R.color.violet) else surface)
+                    val fill=if(active) color("accent",context.getColor(R.color.violet)) else surface
+                    tab.setTextColor(contrast(if(active) context.getColor(R.color.text) else textColor,fill))
+                    tab.background=control(fill)
                     tab.isSelected=active
                     if(active && !tab.hasFocus()) tab.post {
                         if(tab.isSelected) (tabs.parent as HorizontalScrollView).scrollTo(tab.left,0)
@@ -1102,14 +1202,36 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 episodeBar.scrollTo(0,0)
                 val episodes=film.episodes.filter { it.season==season }
                 val selected=tabs.getChildAt(seasons.indexOf(season))
+                selectedEpisode=episodes.firstOrNull { it.id==restore }
+                    ?: episodes.firstOrNull { it.id==saved?.id } ?: episodes.firstOrNull()
+                val initial = episodes.indexOf(selectedEpisode).coerceAtLeast(0)
+                fun selectEpisode(ep: Installment) {
+                    selectedEpisode=ep
+                    model.cinemaRoute=route.copy(episodeId=ep.id)
+                }
+                episodeActions = {
+                    val ep = selectedEpisode
+                    if (ep != null) AlertDialog.Builder(context).setTitle("Episode ${ep.number} · ${ep.title}")
+                        .setItems(arrayOf("Play", "Sources", "Watched status", "Season status")) { _, action ->
+                            val tile = cards.findViewWithTag<View>(ep.id)
+                            when(action) {
+                                0 -> watch(film, ep)
+                                1 -> watch(film, ep, manual=true)
+                                2 -> tile?.performLongClick()
+                                3 -> selected.performLongClick()
+                            }
+                        }.show()
+                }
                 fun updateCount() {
                     count.text=context.getString(R.string.season_progress,season,episodes.count { history[it.id]==1f },episodes.size)
                 }
                 updateCount()
                 val width=dp(if(wide) 240 else 208)
-                fun chunk(start:Int) {
-                    for(ep in episodes.drop(start).take(16)) {
+                fun chunk(start:Int, prepend:Boolean=false) {
+                    val batch = episodes.subList(start,minOf(start+16,episodes.size))
+                    for(ep in if(prepend) batch.asReversed() else batch) {
                         val still=ImageView(context).apply {
+                            artworkMotion()
                             scaleType=ImageView.ScaleType.CENTER_CROP
                             background=control()
                             clipToOutline=true
@@ -1119,11 +1241,13 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                         val artHeight=(width-dp(18))*9/16
                         val tile=column().apply {
                             id=View.generateViewId()
+                            tag=ep.id
                             nextFocusUpId=selected.id
                             foreground=control(Color.TRANSPARENT)
                             contentDescription="Episode ${ep.number} · ${ep.title}"+fraction.watchLabel()
                             isFocusable=true
-                            setOnClickListener { watch(film,ep) }
+                            setOnFocusChangeListener { _,yes -> if(yes) selectEpisode(ep) }
+                            setOnClickListener { selectEpisode(ep); watch(film,ep) }
                             setPadding(dp(9),dp(9),dp(9),dp(9))
                             addView(still,MATCH,artHeight)
                             addView(watchMeter(fraction),LinearLayout.LayoutParams(MATCH,dp(4)).apply { topMargin=-dp(4) })
@@ -1143,8 +1267,9 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                             },0)
                         }
                         tile.setOnLongClickListener {
+                            selectEpisode(ep)
                             val title="Episode ${ep.number} · ${ep.title}"
-                            it.watchedMenu(title,history[ep.id]==1f) { watched ->
+                            it.watchedMenu(title,history[ep.id]==1f, sources={ watch(film,ep,manual=true) }) { watched ->
                                 mark(listOf(CatalogPlay(film,ep)),watched) {
                                     if(watched)history[ep.id]=1f else history.remove(ep.id)
                                     tile.bindProgress(title,history[ep.id])
@@ -1158,13 +1283,30 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                                 }
                             }
                         }
-                        cards.addView(tile,LinearLayout.LayoutParams(width,WRAP).apply { marginEnd=dp(14) })
+                        cards.addView(tile,if(prepend) 0 else -1,LinearLayout.LayoutParams(width,WRAP).apply { marginEnd=dp(14) })
                         tile.whenVisible { image(still,ep.image.ifBlank { film.background },480,film.poster) }
                     }
-                    if(start+16<episodes.size) cards.getChildAt(cards.childCount-2).whenVisible { chunk(start+16) }
+                    if(!prepend && start+16<episodes.size)
+                        cards.getChildAt(cards.childCount-2).whenVisible { chunk(start+16) }
+                    if(start>0 && (prepend || start==initial/16*16)) {
+                        cards.getChildAt(0).whenVisible {
+                            val x=episodeBar.scrollX
+                            chunk(start-16,true)
+                            episodeBar.post { episodeBar.scrollTo(x+16*(width+dp(14)),0) }
+                        }
+                    }
                 }
-                chunk(0)
-                episodesTarget=cards.getChildAt(0)
+                val start=initial/16*16
+                chunk(start)
+                episodesTarget=cards.getChildAt(initial-start)
+                episodesTarget?.let { target ->
+                    target.post {
+                        if (target.parent === cards) {
+                            episodeBar.scrollTo(target.left,0)
+                            if (restore != null && !tabs.hasFocus() && !target.isInTouchMode) target.requestFocus()
+                        }
+                    }
+                }
             }
             for(season in seasons) tabs.addView(button("Season $season") { selectSeason(season) }.apply {
                 id=View.generateViewId()
@@ -1185,28 +1327,36 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 }
             },
                 LinearLayout.LayoutParams(WRAP,WRAP).apply { marginEnd=dp(8) })
-            val saved=resume.firstOrNull { it.play.film.id==film.id }?.play?.episode
             selectSeason((route.season ?: saved?.season)?.takeIf { it in seasons } ?: seasons.first())
-            model.requestedEpisode?.let { target ->
-                model.requestedEpisode=null
-                val preferred=model.nextProvider
-                model.nextProvider=null
-                film.episodes.find { it.id==target.id }?.let { watch(film,it,preferred) }
+            select(film)
+            model.pendingEpisode?.let { request ->
+                model.pendingEpisode=null
+                film.episodes.find { it.id==request.episode.id }?.let {
+                    watch(film,it,request.preferred,request.manual,request.started)
+                }
             }
         }
     }
 
-    private fun watch(film:Film,ep:Installment?,preferred:EpisodeSource?=null):Unit=with(d) {
+    private fun watch(film:Film,ep:Installment?,preferred:EpisodeSource?=null,manual:Boolean=false,
+                      started:Long=android.os.SystemClock.elapsedRealtime()):Unit=with(d) {
         val manageSources: (() -> Unit)? = if (home.member.canImport) {
             { model.settings(context.getString(R.string.settings_sources)) }
         } else null
-        val picker = SourcePicker(d, ep?.title ?: film.title, manageSources, cinema.preferences, waiting=preferred!=null) { watch(film, ep) }
+        val auto = !manual && preferred==null
+        val picker = SourcePicker(d, CatalogPlay(film,ep).label, manageSources, cinema.preferences,
+            waiting=preferred!=null, automatic=auto, started=started,
+            canStart={ pages.isAttachedToWindow && model.screen.value === home }) { watch(film, ep, manual=true) }
         val dialog=picker.dialog
         // The resolver batches results before crossing to the main thread.
         val job=jobs.launch {
             val request=launch(Dispatchers.IO) {
                 val result=try {
-                    cinema.watch(film,ep,preferred=preferred,matched={ choice ->
+                    cinema.watch(film,ep,preferred=preferred,automatic=if(!auto) null else { choice, first ->
+                        withContext(Dispatchers.Main) {
+                            if (pages.isAttachedToWindow && model.screen.value === home) picker.candidate(choice, first)
+                        }
+                    },matched={ choice ->
                         withContext(Dispatchers.Main) { picker.playMatch(choice) }
                     },unmatched={
                         withContext(Dispatchers.Main) { picker.reveal() }

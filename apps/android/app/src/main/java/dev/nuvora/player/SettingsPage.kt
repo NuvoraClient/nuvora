@@ -63,57 +63,74 @@ internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,acti
             if(!editable) setCompoundDrawablesRelative(icon(android.R.drawable.ic_lock_lock,secondary),null,null,null)
         }
     }
-    if(page.isBlank()){
+    val split = (wide || context.resources.configuration.screenWidthDp >= 720) &&
+        context.resources.configuration.screenWidthDp >= 600
+    val menu=column()
+    val content=scroll(list)
+    val navigation=scroll(menu)
+    val panes=row().apply {
+        gravity=Gravity.TOP
+        if(split) flex(navigation,.39f)
+        flex(content,.61f,if(split) 18 else 0)
+    }
+    fun displaySection(section:Category, focus:Boolean) {
+        list.removeAllViews()
+        content.scrollTo(0,0)
+        if(split) list.stack(text(section.name,21,true).apply { setTextColor(accent) },0)
+        list.stack(text(section.hint),0)
+        val actions=section.keys.map { entry(it) }
+        actions.forEach { list.stack(it,6) }
+        if(tv && focus)actions.firstOrNull { it.isEnabled }?.let { button -> button.post { button.requestFocus() } }
+        for(i in 0 until menu.childCount) {
+            val item=menu.getChildAt(i)
+            item.isSelected=item.contentDescription==section.name
+            item.background=control(if(item.isSelected)raised else android.graphics.Color.TRANSPARENT)
+        }
+    }
+    if(page.isBlank() || split){
         val search=input(R.string.search).apply { hint=context.getString(R.string.settings_find_a_setting) }
         search.editorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) { search.hideKeyboard() }
         root.stack(search)
+        val selected=categories.firstOrNull { it.name==page || page.isBlank() && it.name==home.focusTile } ?: categories.first()
         fun display(query:String){
+            menu.removeAllViews()
             list.removeAllViews()
+            content.scrollTo(0,0)
+            navigation.visibility=if(query.isEmpty())View.VISIBLE else View.GONE
             if(query.isNotBlank()){
                 categories.forEach { category->
                     val matches=category.keys.filter { label(it).contains(query,true)||category.name.contains(query,true)||category.hint.contains(query,true) }
-                    if(matches.isNotEmpty())list.stack(text(category.name,15,true))
+                    if(matches.isNotEmpty())list.stack(text(category.name,15,true).apply { setTextColor(accent) })
                     matches.forEach { list.stack(entry(it),5) }
                 }
                 if(list.isEmpty())list.stack(text(context.getString(R.string.settings_no_matching_settings)))
                 return
             }
-            val configuration=context.resources.configuration
-            val preferred=if(wide)3 else 2
-            val columns=(configuration.screenWidthDp/(190*maxOf(1f,configuration.fontScale*fontScale))).toInt().coerceIn(1,preferred)
-            for(group in categories.chunked(columns))list.stack(row().apply {
-                gravity=Gravity.TOP
-                for((i,section) in group.withIndex()){
-                    val card=column().apply {
-                        background=control()
-                        isFocusable=true
-                        contentDescription=section.name
-                        androidx.core.view.ViewCompat.setTooltipText(this,section.hint)
-                        setOnClickListener { model.settings(section.name) }
-                        setPadding(dp(18),dp(12),dp(18),dp(12))
-                        val title=text(section.name,15,true).apply {
-                            setCompoundDrawablesRelative(icon(section.icon,accent,21),null,null,null)
-                            gravity=Gravity.START or Gravity.CENTER_VERTICAL
-                            compoundDrawablePadding=dp(8)
-                        }
-                        stack(title,0)
-                        stack(text(section.hint,14).apply { minLines=if(columns==1 || wide)1 else 2 },0)
-                        if(home.focusTile==section.name || home.focusTile==null && tv && section==categories.first())post { requestFocus() }
-                    }
-                    flex(card,1f,if(i==0)0 else 14)
+            for(section in categories){
+                val card=column().apply {
+                    background=control()
+                    isFocusable=true
+                    contentDescription=section.name
+                    setOnClickListener { model.settings(section.name) }
+                    if(split) setOnFocusChangeListener { _,yes -> if(yes) displaySection(section,false) }
+                    setPadding(dp(14),dp(9),dp(14),dp(9))
+                    stack(text(section.name,16,true).apply {
+                        setCompoundDrawablesRelative(icon(section.icon,accent,21),null,null,null)
+                        gravity=Gravity.START or Gravity.CENTER_VERTICAL
+                        compoundDrawablePadding=dp(10)
+                    },0)
+                    if(!split)stack(text(section.hint,14),0)
+                    if(page.isBlank() && section==selected && (tv || home.focusTile!=null))post { requestFocus() }
                 }
-                repeat(columns-group.size){flex(View(context),1f,10)}
-            })
+                (if(split)menu else list).stack(card,5)
+            }
+            if(split)displaySection(selected,page.isNotBlank())
         }
         search.doAfterTextChanged { display(it.toString().trim()) }
         display("")
     }else{
-        val section=categories.first { it.name==page }
-        list.stack(text(section.hint))
-        val actions=section.keys.map { entry(it) }
-        actions.forEach { list.stack(it) }
-        if(tv)actions.firstOrNull { it.isEnabled }?.let { button -> button.post { button.requestFocus() } }
+        displaySection(categories.first { it.name==page },true)
     }
-    root.flex(scroll(list),1f,8)
+    root.flex(panes,1f,8)
     root
 }
