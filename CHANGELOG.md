@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Home keeps the backdrop and description in place when you move from Resume to the same title in Continue watching or Next up. The Play button follows the selected episode.
 - Fixed a Home screen flicker after quickly leaving Resume. Android stops looking up further Xtream matches when the picker closes and preserves focus as pending episode imports finish.
 
 - Android live TV and Multiview now try MPEG-TS first on Automatic across all buffer settings. Saved channel choices still take priority.

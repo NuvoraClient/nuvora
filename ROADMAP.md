@@ -10,7 +10,9 @@ Keep existing destinations and layout defaults. Host checks cover artwork, grid 
 
 Android and the Dashboard offer weekday and clock controls for recurring provider refreshes and backups. Migration 50 keeps the previous interval schedules. Verify long-running Android background delivery under power restrictions and cross-device timing with different time zones. Search uses the full grid, and the episode shortcut is separate from seasons. The browser profile omits file import.
 
-## Quick exit from Resume
+## Home artwork and Resume
+
+Keep artwork stable when moving from Resume to a matching Continue watching or Next up card. Verify the episode action still follows focus and a different title can replace the backdrop.
 
 Check cancellation between Xtream series matches and stable Home focus during background episode imports. Confirm that changes to Continue watching, layout and permissions still reach Home. Repeat with a large managed playlist on phone and tablet.
 

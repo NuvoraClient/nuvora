@@ -445,6 +445,61 @@ class CinemaTest {
     }
 
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun homeKeepsLoadedArtworkWhenResumeAndNextUpShareASeries() {
+        CinemaNetwork.clear()
+        val summary = requireNotNull(Cinemeta.parse(JSONObject(series))).copy(description = "")
+        val point = ContinueItem(CatalogPlay(summary, summary.episodes.single()), 65, duration = 130)
+        val art = "https://image.tmdb.org/t/p/w780/harbour.png"
+        val details = JSONObject(series).put("background", art)
+        details.getJSONArray("videos")
+            .put(JSONObject("""{"season":2,"episode":2,"title":"Crossing"}"""))
+            .put(JSONObject("""{"season":2,"episode":3,"title":"Return"}"""))
+        val full = requireNotNull(Cinemeta.parse(details))
+        UnifiedStore(app) { key }.use {
+            val index = it.library("local")
+            index.mark(listOf(CatalogPlay(full, full.episodes[1])), true)
+            index.progress(point)
+            val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+            for (filter in listOf(null, year)) for (show in listOf(true, false))
+                index.cacheFeed(positionDigest(Cinemeta.page(show, year = filter)), """{"metas":[$series]}""".toByteArray())
+            val image = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888)
+            val buffer = java.io.ByteArrayOutputStream()
+            image.compress(Bitmap.CompressFormat.PNG, 100, buffer)
+            index.cacheFeed(positionDigest(art), buffer.toByteArray())
+            index.cacheFeed(positionDigest(Cinemeta.details(summary)), JSONObject().put("meta", details).toString().toByteArray())
+        }
+        val state = home()
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val root = Screens(activity, model) {}.home(state, Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            fun card(label: String) = root.descendants.firstOrNull { it.contentDescription?.contains(label) == true }
+            fun backdrop() = root.descendants.filterIsInstance<android.widget.ImageView>()
+                .firstOrNull { it.width >= root.width / 2 && it.drawable is android.graphics.drawable.BitmapDrawable }
+            fun synopsis() = root.descendants.filterIsInstance<TextView>().any { it.isShown && it.text == full.description }
+            waitFor { backdrop() != null && synopsis() && card("Return · Play next") != null }
+            val primary = root.descendants.filterIsInstance<Button>().first { it.text == point.action }
+            val resume = requireNotNull(card(point.play.label + " · 01:05"))
+            val next = requireNotNull(card("Return · Play next"))
+            val hero = requireNotNull(backdrop())
+            val drawable = hero.drawable
+            val request = hero.tag
+            repeat(2) {
+                assertTrue(primary.requestFocus())
+                for (target in listOf(resume, next)) {
+                    assertTrue(target.requestFocus())
+                    assertEquals(if (target === resume) point.action else "Play S2E3", primary.text.toString())
+                    assertSame(request, hero.tag)
+                    assertTrue(synopsis())
+                    shadowOf(Looper.getMainLooper()).idleFor(300, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    assertSame(drawable, hero.drawable)
+                }
+            }
+        }
+        model.exitLocal()
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun continueCardOpensSeriesOnSavedSeason() {
         CinemaNetwork.clear()
         val film=requireNotNull(Cinemeta.parse(JSONObject(series)))

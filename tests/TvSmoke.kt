@@ -1775,6 +1775,37 @@ class TvSmoke : Instrumentation() {
             }
         }
         results.appendLine("Quick Back kept Home focus through three episode cache updates and a late provider response")
+
+        // The saved card has only a poster. The full metadata supplies the backdrop.
+        val index = kotlinx.coroutines.runBlocking { model.cinema(home).index }
+        val point = index.continuing().single { it.play.film.id == "tt1234567" }
+        val summary = point.play.film.copy(background = "", poster = "$origin/art/checkpoint")
+        index.progress(point.copy(play = point.play.copy(film = summary)))
+        ui { model.redrawHome() }
+        fun backdrop() = root.descendants.filterIsInstance<android.widget.ImageView>().firstOrNull {
+            it.width >= root.width / 2 && it.drawable is android.graphics.drawable.BitmapDrawable
+        }
+        await("Resume banner loaded the full backdrop") {
+            model.screen.value !== home && backdrop() != null &&
+                root.descendants.filterIsInstance<Button>().firstOrNull {
+                    it.isShown && it.text.startsWith("Resume S2E1")
+                }?.requestFocus() == true
+        }
+        waitForIdleSync()
+        val banner = ui { requireNotNull(backdrop()) }
+        val request = ui { requireNotNull(banner.tag) }
+        val artwork = ui { banner.drawable }
+        repeat(2) {
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Down focused the matching Continue watching card") {
+                model.cinemaRoute.focus == "resume-tt1234567" &&
+                    root.findFocus()?.contentDescription?.toString()?.contains("S2E1") == true
+            }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Up returned to Resume") { (root.findFocus() as? Button)?.text?.startsWith("Resume S2E1") == true }
+            ui { check(backdrop() === banner && banner.tag === request && banner.drawable === artwork) }
+        }
+        results.appendLine("Resume and its card kept the same loaded backdrop")
     }
 
     private fun series(origin: String) {

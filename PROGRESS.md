@@ -1352,3 +1352,10 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] The host regression tests stopped a cancelled lookup after the first of 55 matches, preserved Home across 55 updates and applied a new resume point. Android passed 420 tests with 17 conditional skips. Debug and release APKs built with zero lint errors and nine warnings each. Repository checks passed 138 tests with one private SMB skip.
 - [x] The Android 11 SHIELD passed the extended Offline `priority` test with synthetic media. Resume opened in 3,511 ms. Quick Back from Home retained focus through three simulated cache updates and a late provider reply. Verified the installed debug APK checksum and foreground activity. No temporary test package or reverse port remained.
 - [ ] The SHIELD check used a disposable library. Cancellation during an actual managed provider import and physical phone and tablet behavior remain unverified.
+
+## 2026-12-27 · Home artwork on matching cards
+
+- [x] Reproduced a second backdrop request when moving from Resume to the same series in Continue watching. Home now retains the loaded artwork, synopsis and pending requests while the episode action follows focus. The regression test switches between Continue watching and Next up for one series and checks the image, request, description and episode label.
+- [x] On the Android 11 SHIELD, the disposable `priority` fixture paired a poster-only checkpoint with full banner artwork. Two D-pad Down and Up cycles retained the same image and request. Verified the installed debug APK checksum, resumed activity and test cleanup. No server changes were needed.
+- [x] Android passed 421 tests with 17 conditional skips. Both APK variants built. Lint reported zero errors and nine warnings per variant. Repository checks passed 138 tests with one private SMB skip.
+- [ ] The hardware test used synthetic media and simulated remote input. The Next up transition was checked in Robolectric. Real provider artwork, physical phones and tablets remain unverified.

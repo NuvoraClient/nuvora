@@ -330,6 +330,30 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         var enrichment:Job?=null
         var logoRequest:Job?=null
         var logoUrl:String?=null
+        var displayedEpisode: String? = null
+        fun bindPlayback(next: Installment?) {
+            displayedEpisode = next?.id
+            val film = current
+            sources.isVisible = !film.series || (detail && film.episodes.any { it.season>0 }) || progress()?.play?.episode != null || next!=null
+            more.isVisible = !film.series || episodeActions!=null
+            primary.text=next?.let { "Play S${it.season}E${it.number}" } ?: progress()?.action
+                ?: if(film.series) {
+                    if(detail) film.episodes.firstOrNull { it.season>0 }?.let { "Play S${it.season}E${it.number}" } ?: "Episodes"
+                    else "Episodes"
+                } else "Play"
+            val wasLoading = !primary.isEnabled
+            primary.isEnabled = !detail || !film.series || film.episodes.any { it.season>0 } || progress()!=null
+            if (wasLoading && primary.isEnabled && tv && !keepRail &&
+                pages.findFocus()?.contentDescription=="Back") primary.requestFocus()
+            if(wide || primary.text.length < 10) {
+                primary.setCompoundDrawablesRelative(icon(if(primary.text=="Episodes") R.drawable.ic_episode else R.drawable.ic_play, primary.currentTextColor,18),null,null,null)
+                primary.compoundDrawablePadding=dp(7)
+            } else primary.setCompoundDrawablesRelative(null,null,null,null)
+            val fraction=if(next!=null) null else progress()?.fraction ?: movieFraction(film)
+            meter.showFraction(fraction)
+            primary.contentDescription=primary.text.toString()+fraction.watchLabel()
+            showWatched(primary,fraction)
+        }
         fun select(film:Film, hydrate:Boolean=true) {
             current=film
             heading.text=film.title
@@ -356,25 +380,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 film.runtime,film.genres).filter(String::isNotBlank).joinToString("   ·   ")
             plot.text=film.description
             plot.isVisible=film.description.isNotBlank() && (detail || !tv || context.resources.configuration.fontScale*fontScale <= 1.25f)
-            sources.isVisible = !film.series || (detail && film.episodes.any { it.season>0 }) || progress()?.play?.episode != null || followUp()!=null
-            more.isVisible = !film.series || episodeActions!=null
             val next=followUp()
-            primary.text=next?.let { "Play S${it.season}E${it.number}" } ?: progress()?.action
-                ?: if(film.series) {
-                    if(detail) film.episodes.firstOrNull { it.season>0 }?.let { "Play S${it.season}E${it.number}" } ?: "Episodes"
-                    else "Episodes"
-                } else "Play"
-            val wasLoading = !primary.isEnabled
-            primary.isEnabled = !detail || !film.series || film.episodes.any { it.season>0 } || progress()!=null
-            if (wasLoading && primary.isEnabled && tv && !keepRail &&
-                pages.findFocus()?.contentDescription=="Back") primary.requestFocus()
-            if(wide || primary.text.length < 10) {
-                primary.setCompoundDrawablesRelative(icon(if(primary.text=="Episodes") R.drawable.ic_episode else R.drawable.ic_play, primary.currentTextColor,18),null,null,null)
-                primary.compoundDrawablePadding=dp(7)
-            } else primary.setCompoundDrawablesRelative(null,null,null,null)
-            val fraction=if(next!=null) null else progress()?.fraction ?: movieFraction(film)
-            meter.showFraction(fraction)
-            primary.contentDescription=primary.text.toString()+fraction.watchLabel()
+            bindPlayback(next)
             val poster=film.poster.ifBlank { "https://images.metahub.space/poster/medium/${film.id}/img" }
             val url=film.background.ifBlank { poster }
             if(artworkUrl!=url) {
@@ -392,7 +399,6 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                         poster=full.poster.ifBlank { film.poster }),false)
                 }
             }
-            showWatched(primary,fraction)
             primary.setOnLongClickListener(null)
             primary.isLongClickable=false
             if(!film.series) primary.setOnLongClickListener { view ->
@@ -410,7 +416,18 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             if(primary.isAttachedToWindow && (detail || model.homeFocus==null ||
                     model.homeFocus=="nav-${R.string.home}")) primary.requestFocus()
         }
-        return@with { film:Film -> select(film) }
+        return@with { film: Film ->
+            if (detail || current.id != film.id || current.series != film.series) {
+                select(film)
+            } else {
+                // A resume card can omit the artwork and synopsis already loaded above it.
+                // Keep the banner and its pending requests. Only Next up changes the action.
+                if (current.episodes.isEmpty() && film.episodes.isNotEmpty())
+                    current = current.copy(episodes = film.episodes)
+                val next = followUp()
+                if (next?.id != displayedEpisode) bindPlayback(next)
+            }
+        }
     }
 
     private fun strip(box:LinearLayout,title:String,initial:CinemaNetwork.CatalogPage,select:((Film)->Unit)?,
