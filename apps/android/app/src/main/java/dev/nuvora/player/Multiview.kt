@@ -32,6 +32,14 @@ internal class Multiview(
     private var extra: ExoPlayer? = null
     private var slot: Stream? = null
     private var retries = LiveRetries()
+    private var alternate = false
+    private val fallback = Runnable {
+        val formats = slot?.formats ?: return@Runnable
+        extra?.apply {
+            setLiveChannel(design.context, formats.item(formats.primary), model.trackDefaults().buffer)
+            prepare()
+        }
+    }
     private val retry = Runnable {
         extra?.apply {
             seekToDefaultPosition()
@@ -75,6 +83,7 @@ internal class Multiview(
             video.player = player
             listen(false)
             player.addListener(secondary)
+            alternate = stream.formats.selected != stream.formats.primary
             player.setLiveChannel(design.context, stream.formats.item(), defaults.buffer)
             player.prepare()
             player.play()
@@ -113,15 +122,24 @@ internal class Multiview(
                 Player.STATE_IDLE -> Unit
                 Player.STATE_READY -> status.text = title
                 Player.STATE_BUFFERING -> status.setText(R.string.loading)
-                Player.STATE_ENDED -> fail()
+                Player.STATE_ENDED -> if (!tryOriginal()) fail()
             }
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (tryOriginal()) return
             val delay = retries.retry(error.errorCode, SystemClock.elapsedRealtime()) ?: return fail()
             status.setText(R.string.reconnecting)
             video.postDelayed(retry, delay)
         }
+    }
+
+    private fun tryOriginal(): Boolean {
+        if (!alternate) return false
+        alternate = false
+        status.setText(R.string.reconnecting)
+        video.post(fallback)
+        return true
     }
 
     private fun fail() {
@@ -133,6 +151,8 @@ internal class Multiview(
 
     private fun stop() {
         video.removeCallbacks(retry)
+        video.removeCallbacks(fallback)
+        alternate = false
         extra?.let {
             it.removeListener(secondary)
             video.player = null

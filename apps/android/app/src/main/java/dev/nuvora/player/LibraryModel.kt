@@ -3884,14 +3884,19 @@ class LibraryModel @JvmOverloads internal constructor(
     private val formatPrefs = application.getSharedPreferences("channel-formats", android.content.Context.MODE_PRIVATE)
 
     private fun formatKey(api: LibrarySource, id: Int): String? {
-        val scope = if (api is LocalLibrary) localScope else (api as? Connect)?.accountScope ?: return null
+        val scope = when (api) {
+            is LocalLibrary -> api.localScope
+            is DirectLibrary -> api.local.localScope
+            else -> (api as? Connect)?.accountScope ?: return null
+        }
         return "$scope:$id"
     }
 
     internal fun rememberFormat(playing: Screen.Playing, choice: Delivery?) {
         if (state.value !== playing || playing.title?.kind != "live" || playing.timeshift) return
-        val key = formatKey(source ?: return, playing.title.id) ?: return
-        if(client?.profile?.has("profileId")==true){
+        val api = source ?: return
+        val key = formatKey(api, playing.title.id) ?: return
+        if(api is Connect && api.profile?.has("profileId")==true){
             val values=style.optJSONObject("channelFormats") ?: org.json.JSONObject()
             setProfileOption("channelFormats",values.put(playing.title.id.toString(),choice?.name))
             return
@@ -3899,17 +3904,23 @@ class LibraryModel @JvmOverloads internal constructor(
         formatPrefs.edit { if (choice == null) remove(key) else putString(key, choice.name) }
     }
 
-    private fun loadFormats(api: LibrarySource, id: Int, stream: Stream, main: Boolean) {
+    private fun loadFormats(api: LibrarySource, id: Int, stream: Stream) {
         val formats = stream.formats
-        val key = formatKey(api, id) ?: return
-        val wanted = if(api is Connect && api.profile?.has("profileId")==true)style.optJSONObject("channelFormats")?.optString(id.toString()) else formatPrefs.getString(key, null)
+        val wanted = if (api is Connect && api.profile?.has("profileId") == true)
+            style.optJSONObject("channelFormats")?.optString(id.toString())
+        else formatKey(api, id)?.let { formatPrefs.getString(it, null) }
         if (formats.primary != null) {
-            val handle = if (api is LocalLibrary) api.liveHandle(id) else stream.liveHandle
-            val member = if (api is LocalLibrary) localScope else (api as? Connect)?.playlistMember
-            if (handle != null && member != null) {
+            val handle = when (api) {
+                is LocalLibrary -> api.liveHandle(id)
+                is DirectLibrary -> api.local.localScope
+                else -> stream.liveHandle
+            }
+            if (handle != null) {
                 val now = SystemClock.elapsedRealtime()
                 try {
-                    val account = PlaylistLinks(getApplication(), api.origin, member, playlistKey).xtream(handle)
+                    val member = if (api is LocalLibrary) api.localScope else (api as? Connect)?.playlistMember
+                    val account = if (api is DirectLibrary) api.xtream
+                        else member?.let { PlaylistLinks(getApplication(), api.origin, it, playlistKey).xtream(handle) }
                     val base = account?.liveBase(stream.url)
                     if (base != null) {
                         val available = formatSupport[handle]?.takeIf { it.first > now }?.second
@@ -3918,7 +3929,6 @@ class LibraryModel @JvmOverloads internal constructor(
                                 formatSupport[handle] = (now + 900_000L) to it
                             }
                         for (type in available) formats.choices.putIfAbsent(type, "$base." + type.extension)
-                        formats.autoTs = main && formats.primary == Delivery.HLS && trackDefaults().buffer == LiveBuffer.AUTO
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -3928,7 +3938,7 @@ class LibraryModel @JvmOverloads internal constructor(
                 }
             }
         }
-        formats.preferred = formats.choices.keys.firstOrNull { it.name == wanted }
+        formats.selectLive(wanted)
     }
 
     // Cancellation can arrive after the server granted a slot but before dispatch
@@ -3987,7 +3997,7 @@ class LibraryModel @JvmOverloads internal constructor(
                 }.also { stream ->
                     acquired = stream
                     if (selected.kind == "live" && api !is AddonLive && !stream.portal)
-                        loadFormats(api, selected.id, stream, primary == null)
+                        loadFormats(api, selected.id, stream)
                 } to selected
             }
             if ((api is LocalLibrary || api is AddonLive && api.parent is LocalLibrary) && result != null) LocalStreams.acquire(result.first)

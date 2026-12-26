@@ -35,6 +35,24 @@ class LiveChannelsTest {
         assertNull(account.liveBase("$prefix.mp4"))
     }
 
+    @Test fun automaticUsesOnlyOfferedFormatsAndHonorsSavedChoicesAfterDiscovery() {
+        val live = StreamFormats("https://tv.invalid/live/42.m3u8", null)
+        live.selectLive("TS")
+        assertEquals(Delivery.HLS, live.selected)
+        live.choices[Delivery.TS] = "https://tv.invalid/live/42.ts"
+        live.selectLive(null)
+        assertEquals(Delivery.TS, live.selected)
+        live.selectLive("DASH")
+        assertEquals(Delivery.TS, live.selected)
+        live.selectLive("HLS")
+        assertEquals(Delivery.HLS, live.selected)
+        live.selectLive("TS")
+        assertEquals(Delivery.TS, live.selected)
+        val unknown = StreamFormats("https://tv.invalid/live/42", null)
+        unknown.selectLive(null)
+        assertNull(unknown.selected)
+    }
+
     @Test fun networkRetriesBackOffAndResetOnlyAfterStablePlayback() {
         val retry = LiveRetries()
         val network = androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED

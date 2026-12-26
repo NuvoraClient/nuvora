@@ -57,9 +57,15 @@ internal class StreamFormats(val original: String, config: StreamConfig?) {
         config?.alternatives?.forEach { (type, url) -> putIfAbsent(type, url) }
     }
     var preferred: Delivery? = null
-    var autoTs = false
-    val selected get() = preferred?.takeIf { it in choices } ?:
-        if (autoTs && Delivery.TS in choices) Delivery.TS else primary
+    private var automatic = primary
+    val selected get() = preferred?.takeIf { it in choices } ?: automatic
+
+    // Choose only after live alternatives have been authorized and discovered.
+    // Keep the original URL for recovery and for non-live uses of the same entry.
+    fun selectLive(saved: String?) {
+        automatic = if (Delivery.TS in choices) Delivery.TS else primary
+        preferred = choices.keys.firstOrNull { it.name == saved }
+    }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun item(type: Delivery? = selected): MediaItem {

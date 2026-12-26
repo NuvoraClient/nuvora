@@ -113,13 +113,13 @@ The Android player reads visible Media3 chapters. It recognizes the English chap
 
 ## Xtream live playback
 
-The Android player checks the linked Xtream account’s advertised output formats when tuning. It only constructs alternatives for the matching provider, account and numeric live channel. A first lookup has 1.5-second connect and read timeouts. Successful results last 15 minutes. A failed check keeps the original format and can retry after one minute. Refresh rotates the playlist handle. Connected mode requires the updated server and the device holding the provider link.
+Android checks a linked Xtream account’s advertised output formats when tuning. It only constructs alternatives for the matching provider, account and numeric live channel. A first lookup has 1.5-second connect and read timeouts. Successful results last 15 minutes. A failed check leaves any imported alternatives available and can retry after one minute. A connected player can use formats supplied by Nuvora Server without a local account link.
 
 ## Android DASH and format selection
 
 Android plays clear HTTP or HTTPS `.mpd` manifests, including links with query strings. For extensionless DASH, put `#KODIPROP:inputstream.adaptive.manifest_type=mpd` or `#KODIPROP:mimetype=application/dash+xml` between the channel metadata and the URL. No DRM licenses are requested. See [Android recording formats](#android-recording-formats) for DASH capture limits.
 
-For a channel with more than one delivery format, optional Nuvora M3U attributes `nuvora-mpd`, `nuvora-m3u8` and `nuvora-ts` supply alternate addresses on the same origin. Here the default is HLS.
+For a channel with more than one delivery format, optional Nuvora M3U attributes `nuvora-mpd`, `nuvora-m3u8` and `nuvora-ts` supply alternate addresses on the same origin. In this example, Automatic tries MPEG-TS first and falls back to the original HLS link if that attempt fails.
 
 ```m3u
 #EXTM3U

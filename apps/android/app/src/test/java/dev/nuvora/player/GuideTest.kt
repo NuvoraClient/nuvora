@@ -76,6 +76,27 @@ class GuideTest {
         }
     }
 
+    @Test fun automaticLivePlaybackPrefersDeclaredTsAfterReopenAndKeepsTheOriginalForRecovery() {
+        val hls = "https://media.invalid/live/1.m3u8"
+        val ts = "https://media.invalid/live/1.ts"
+        val file = "#EXTINF:-1 nuvora-ts=\"$ts\",Station\n$hls"
+        library().use { it.importPlaylist(file.byteInputStream(), {}, {}) }
+        library().use { db ->
+            val id = db.library(Filter()).items.single().id
+            val formats = db.stream(id).formats
+            fun playing() = formats.item().localConfiguration?.uri.toString()
+            assertEquals(hls, playing())
+            formats.selectLive(null)
+            assertEquals(ts, playing())
+            assertEquals(hls, formats.item(formats.primary).localConfiguration?.uri.toString())
+            formats.selectLive("HLS")
+            assertEquals(hls, playing())
+            formats.preferred = null
+            assertEquals(ts, playing())
+            assertEquals(hls, db.capture(id).url)
+        }
+    }
+
     @Test fun replayUsesCorrectedTimeAndRejectsChangedOrHiddenListingsAfterReopen() {
         val link = "https://example.invalid:8443/live/a%20b/c%2Bd/123.ts"
         val file = """#EXTINF:-1 tvg-id="one" catchup="xc" catchup-days="3" nuvora-zone="Europe/Berlin",One

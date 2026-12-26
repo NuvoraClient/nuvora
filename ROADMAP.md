@@ -10,6 +10,10 @@ Keep existing destinations and layout defaults. Host checks cover artwork, grid 
 
 Android and the Dashboard offer weekday and clock controls for recurring provider refreshes and backups. Migration 50 keeps the previous interval schedules. Verify long-running Android background delivery under power restrictions and cross-device timing with different time zones. Search uses the full grid, and the episode shortcut is separate from seasons. The browser profile omits file import.
 
+## Live TV stream selection
+
+Android prefers advertised MPEG-TS for Automatic playback, including Multiview. Check real provider availability, automatic recovery and saved overrides across devices and buffer settings.
+
 ## Memory and performance verification
 
 The [application-wide review](docs/performance-audit.md) records the disposition of each finding. A SHIELD running Android 11 completed 900 paged Home moves with delayed art. Artwork requests fell from 979 to 193. End-of-run memory grew and frame time results varied. Verify retained pages and image memory on physical low-RAM boxes, test sustained server loads on a NAS, investigate release shrinking separately and measure an app-specific baseline profile on representative journeys.

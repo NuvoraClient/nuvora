@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Android live TV and Multiview now try MPEG-TS first on Automatic across all buffer settings. Saved channel choices still take priority.
+
 - Android keeps the current backdrop while the next title loads. Full-width Search results are back. Descriptions no longer take focus, and Episodes appears above the season tabs.
 - Set recurring refreshes and backups by hour, local time and weekday on Android and the Dashboard. Existing intervals remain available. Update Nuvora Server through migration 50 before configuring clock schedules.
 - The Dashboard separates addon features from catalogs and gives Import content, Refresh schedule and Stream limit their own controls. Web profiles no longer show playlist upload.

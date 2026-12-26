@@ -42,7 +42,7 @@
     <string name="stats_progress">%1$s · %2$s · %3$.2f×</string>
     <string name="format_active">Stream type · %1$s</string>
     <string name="format_playing">%1$s · Playing</string>
-    <string name="format_hint">This choice applies to the current channel. Automatic uses the provider’s available formats.</string>
+    <string name="format_hint">Automatic tries MPEG-TS first when available. Choose a format to override it for this channel.</string>
     <string name="format_only">The source lists one format for this channel.</string>
     <string name="format_fallback">Selected format unavailable. Trying the original stream.</string>
     <string name="stats_stream_type">Stream type</string>

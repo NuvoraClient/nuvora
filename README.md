@@ -403,9 +403,9 @@ Multiview needs two available decoders and two authorized connections. Each play
 
 From **Home → Settings**, choose **Playback defaults → Live buffer**. Save for the next channel or radio station.
 
-During live playback, choose **Playback options → Stream type** to see available formats and switch between MPEG-TS, HLS and clear MPEG-DASH. A check mark identifies the saved choice. **Playing** identifies the current stream. The choice stays on this device for that channel and account. Select **Automatic** to clear it. An unavailable alternative falls back to the original link. A channel with only one known format cannot be switched to another.
+During live playback, choose **Playback options → Stream type** to switch between MPEG-TS, HLS and clear MPEG-DASH. A check mark identifies the saved choice. **Playing** identifies the current stream. Connected channels save your choice to the profile. Offline and Direct channels keep it on this device. Select **Automatic** to clear it.
 
-With both settings on **Automatic**, the main player prefers continuous MPEG-TS on linked Xtream HLS channels when the provider advertises it. **Quick start** and **Steady** keep the original format unless you choose one explicitly. For [M3U alternatives and extensionless DASH links](docs/providers.md#android-dash-and-format-selection), refresh the playlist once. Connected libraries need the updated server for format metadata.
+**Automatic** tries MPEG-TS first whenever the channel offers it, including in Multiview. **Quick start** and **Steady** only affect buffering. If MPEG-TS is missing or an alternate stream fails, the player uses the original channel link. A saved manual format takes priority when available. Existing channels with known alternatives work immediately. Refresh the playlist if you have added [M3U alternatives or extensionless DASH hints](docs/providers.md#android-dash-and-format-selection).
 
 Reopening **Playlists and groups** in the guide, mini guide or Multiview brings the selected group back into view. Multiview keeps its own selection while the primary player is open.
 
