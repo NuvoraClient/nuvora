@@ -10,4 +10,5 @@
 !infrastructure/Dockerfile
 !LICENSE
 !infrastructure/notices.mjs
+!infrastructure/assets.mjs
 !apps/android/app/src/main/assets/licenses/**

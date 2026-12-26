@@ -125,6 +125,22 @@ try {
   await admin.getByRole("button", { name: "Create administrator" }).click();
   const firstSource = admin.getByText("No connections yet.", { exact: true });
   await firstSource.waitFor();
+  // Dispatch in a single turn so none of the responses can arrive between events.
+  const refreshes = await admin.evaluate(() => {
+    const original = window.fetch;
+    let count = 0;
+    window.fetch = (input, init) => {
+      if (input === "/api/me") count++;
+      return original(input, init);
+    };
+    try {
+      for (let i = 0; i < 10; i++) window.dispatchEvent(new Event("focus"));
+      return count;
+    } finally {
+      window.fetch = original;
+    }
+  });
+  assert.equal(refreshes, 1, "overlapping focus events should share one account read");
   await noLibrary(admin);
   assert.equal(await admin.getByText("Watch on Android").count(), 0);
   await admin.mouse.move(0, 0);

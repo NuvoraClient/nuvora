@@ -920,6 +920,15 @@ export async function createApp(
       return saved;
     },
   );
-  if (options.web) await app.register(files, { root: options.web });
+  if (options.web)
+    await app.register(files, {
+      root: options.web,
+      preCompressed: true,
+      setHeaders(reply, path) {
+        // Only Vite content hashes are immutable. Revalidate HTML on every visit.
+        if (/[\\/]assets[\\/][\w-]+-[\w-]{8}\.(js|css)(\.(br|gz))?$/.test(path))
+          reply.header("Cache-Control", "public, max-age=31536000, immutable");
+      },
+    });
   return app;
 }

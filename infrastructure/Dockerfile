@@ -8,7 +8,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 COPY tsconfig*.json LICENSE ./
-COPY infrastructure/notices.mjs infrastructure/
+COPY infrastructure/notices.mjs infrastructure/assets.mjs infrastructure/
 COPY server server
 COPY core core
 COPY packages packages

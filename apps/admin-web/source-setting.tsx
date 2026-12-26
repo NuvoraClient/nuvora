@@ -20,25 +20,34 @@ export function useSettingSources(active: boolean, profile?: number) {
   const [error, warn] = useState("");
   useEffect(() => {
     if (!active) return;
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     show([]);
     warn("");
     busy(true);
     async function load() {
-      const items = await api<Source[]>(path + (profile ? "?profile=" + profile : ""));
-      if (cancelled) return;
+      const items = await api<Source[]>(
+        path + (profile ? "?profile=" + profile : ""),
+        "GET",
+        undefined,
+        signal,
+      );
+      if (signal.aborted) return;
       show(items);
       const queue = items.filter((s) => s.addon);
       async function inspect() {
-        while (!cancelled) {
+        while (!signal.aborted) {
           const source = queue.shift();
           if (!source) return;
           const { addon, disabled = [] } = source;
           try {
             const info = await api<{ meta: boolean; movie: boolean; series: boolean }>(
               path + "/" + addon,
+              "GET",
+              undefined,
+              signal,
             );
-            if (cancelled) return;
+            if (signal.aborted) return;
             const metadata =
               info.meta && !disabled.includes("meta") ? "addon:server-" + addon : undefined;
             const order =
@@ -50,7 +59,7 @@ export function useSettingSources(active: boolean, profile?: number) {
               current.map((row) => (row.addon === addon ? { ...row, metadata, order } : row)),
             );
           } catch {
-            if (!cancelled) warn("Some addons could not be checked. Saved choices are kept.");
+            if (!signal.aborted) warn("Some addons could not be checked. Saved choices are kept.");
           }
         }
       }
@@ -58,13 +67,13 @@ export function useSettingSources(active: boolean, profile?: number) {
     }
     load()
       .catch(() => {
-        if (!cancelled) warn("Could not load providers. Reopen this setting to retry.");
+        if (!signal.aborted) warn("Could not load providers. Reopen this setting to retry.");
       })
       .finally(() => {
-        if (!cancelled) busy(false);
+        if (!signal.aborted) busy(false);
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [active, profile]);
   const names: Record<string, string> = { auto: "Automatic", cinemeta: "Cinemeta" };

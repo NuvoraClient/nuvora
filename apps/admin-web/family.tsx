@@ -44,24 +44,39 @@ export function Family({ services }: { services: boolean }) {
       wait(false);
     }
   };
-  const reload = useCallback(async () => {
-    const [p, u, c] = await Promise.all([
-      api<Profile[]>("admin/profiles"),
-      services ? [] : api<Account[]>("users"),
-      services ? api<Connection[]>("admin/connections") : [],
-    ]);
-    show(p);
-    members(u);
-    setConnections(c);
-  }, [services]);
-  const load = useCallback(() => {
-    setLoading(true);
-    setError("");
-    reload()
-      .catch((e) => setError(message(e)))
-      .finally(() => setLoading(false));
-  }, [reload]);
-  useEffect(load, [load]);
+  const reload = useCallback(
+    async (signal?: AbortSignal) => {
+      const [p, u, c] = await Promise.all([
+        api<Profile[]>("admin/profiles", "GET", undefined, signal),
+        services ? [] : api<Account[]>("users", "GET", undefined, signal),
+        services ? api<Connection[]>("admin/connections", "GET", undefined, signal) : [],
+      ]);
+      if (signal?.aborted) return;
+      show(p);
+      members(u);
+      setConnections(c);
+    },
+    [services],
+  );
+  const load = useCallback(
+    (signal?: AbortSignal) => {
+      setLoading(true);
+      setError("");
+      reload(signal)
+        .catch((e) => {
+          if (!signal?.aborted) setError(message(e));
+        })
+        .finally(() => {
+          if (!signal?.aborted) setLoading(false);
+        });
+    },
+    [reload],
+  );
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
   function start(next = 0) {
     choose(next);
     report("");
@@ -147,7 +162,7 @@ export function Family({ services }: { services: boolean }) {
       ) : error ? (
         <p role="alert">
           {error}{" "}
-          <button type="button" onClick={load}>
+          <button type="button" onClick={() => load()}>
             Retry
           </button>
         </p>

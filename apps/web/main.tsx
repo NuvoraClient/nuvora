@@ -1,9 +1,8 @@
 import { ContactRound, Info, Lock, LogOut, Users } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Account } from "../../core/media.ts";
 import { ApiError, api, message } from "../../packages/api/client.ts";
-import { Dashboard } from "../admin-web/dashboard.tsx";
 import { Appearance } from "./appearance.tsx";
 import { ConfirmPair, readPairingLink } from "./confirm-pair.tsx";
 import { Credentials } from "./credentials.tsx";
@@ -11,6 +10,25 @@ import { Devices, PairLogin } from "./devices.tsx";
 import { Profile } from "./profile.tsx";
 import "../../packages/design-system/style.css";
 import "../../packages/design-system/dashboard.css";
+
+const Dashboard = lazy(async () => {
+  try {
+    return { default: (await import("../admin-web/dashboard.tsx")).Dashboard };
+  } catch {
+    return {
+      default: function Unavailable() {
+        return (
+          <main>
+            <p role="alert">Could not load the Dashboard.</p>
+            <button type="button" onClick={() => location.reload()}>
+              Retry
+            </button>
+          </main>
+        );
+      },
+    };
+  }
+});
 
 type Status = { setupRequired: boolean; codeRequired: boolean };
 function WebNotice() {
@@ -160,26 +178,39 @@ function App() {
   }, []);
   useEffect(() => {
     if (!userId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let pending = false;
     async function refresh() {
-      if (document.hidden) return;
+      if (document.hidden || pending) return;
+      pending = true;
       try {
-        const current = await api<Account>("me");
+        const current = await api<Account>("me", "GET", undefined, signal);
+        if (signal.aborted) return;
         if (current.id !== userId) {
           location.reload();
           return;
         }
-        setUser((previous) => (previous?.id === current.id ? current : previous));
+        setUser((previous) =>
+          previous?.id === current.id && previous.profileId === user?.profileId
+            ? current
+            : previous,
+        );
       } catch (e) {
-        if (e instanceof ApiError && e.status === 401) window.dispatchEvent(new Event("expired"));
+        if (!signal.aborted && e instanceof ApiError && e.status === 401)
+          window.dispatchEvent(new Event("expired"));
+      } finally {
+        pending = false;
       }
     }
     const timer = setInterval(refresh, 10000);
     window.addEventListener("focus", refresh);
     return () => {
+      controller.abort();
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
-  }, [userId]);
+  }, [userId, user?.profileId]);
   if (error)
     return (
       <main>
@@ -306,7 +337,9 @@ function App() {
       </header>
       <WebNotice />
       {user.admin && page !== "Profile" ? (
-        <Dashboard owner={user} saved={setUser} initialPage={page} />
+        <Suspense fallback={<main role="status">Connecting to Nuvora…</main>}>
+          <Dashboard owner={user} saved={setUser} initialPage={page} />
+        </Suspense>
       ) : user.profileId ? (
         <Profile key={user.profileId} user={user} />
       ) : (

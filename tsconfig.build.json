@@ -1,1 +1,4 @@
-{ "extends": "./tsconfig.json", "exclude": ["tests", "apps/web", "apps/admin-web"] }
+{
+  "extends": "./tsconfig.json",
+  "exclude": ["tests", "apps/web", "apps/admin-web", "packages/playback/player.tsx"]
+}
