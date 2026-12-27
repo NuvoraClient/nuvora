@@ -953,6 +953,7 @@ internal class Screens(
                             }
                             dialog.setNegativeButton(android.R.string.cancel,null).present()
                         }
+                        R.string.app_updates -> (context as? MainActivity)?.showUpdates()
                         R.string.about_nuvora -> (context as? MainActivity)?.showAbout()
                         SERVICES -> connections(design,member)
                         R.string.title_provider -> {

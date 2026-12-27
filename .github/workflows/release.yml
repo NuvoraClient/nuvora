@@ -1,13 +1,21 @@
 name: Release
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        description: Components to release
+        required: true
+        default: combined
+        options: [combined, android, server]
 permissions:
   contents: read
 concurrency: nuvora-release
 jobs:
   preflight:
     outputs:
-      version: ${{ steps.candidate.outputs.version }}
+      android: ${{ steps.candidate.outputs.android }}
+      server: ${{ steps.candidate.outputs.server }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -22,15 +30,26 @@ jobs:
           node-version: 24
       - name: Validate release source and version
         id: candidate
+        env:
+          TARGET: ${{ inputs.target }}
+          NUVORA_CATALOG_PUBLIC_KEY: ${{ vars.NUVORA_CATALOG_PUBLIC_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(bash infrastructure/check-version.sh release)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "## Nuvora $version · $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          [[ "$TARGET" =~ ^(server|android|combined)$ ]]
+          for component in server android; do
+            if [[ "$TARGET" == combined || "$TARGET" == "$component" ]]; then
+              version=$(bash infrastructure/check-version.sh release "$component")
+              echo "$component=$version" >> "$GITHUB_OUTPUT"
+              echo "## Nuvora $component $version · $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+              if [[ "$component" == android ]]; then VERSION="$version" node infrastructure/update-catalog.ts check; fi
+            fi
+          done
       - name: Check environments and reuse Verify Nuvora
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node infrastructure/check-verification.ts
       - name: Check release versions and deployment package
+        if: inputs.target != 'android'
         run: |
           bash infrastructure/package-compose.sh deployment
           cd deployment
@@ -38,11 +57,13 @@ jobs:
           docker compose config --quiet
           NUVORA_HOST=192.0.2.10 docker compose config --quiet
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: inputs.target != 'android'
         with:
           name: deployment
           path: deployment/
           if-no-files-found: error
   android:
+    if: inputs.target != 'server'
     needs: preflight
     runs-on: ubuntu-24.04
     steps:
@@ -58,8 +79,10 @@ jobs:
           # The pinned action defaults to the obsolete "tools" package.
           packages: "platform-tools platforms;android-36 build-tools;36.0.0"
       - env:
-          version: ${{ needs.preflight.outputs.version }}
+          version: ${{ needs.preflight.outputs.android }}
+          NUVORA_CATALOG_PUBLIC_KEY: ${{ vars.NUVORA_CATALOG_PUBLIC_KEY }}
         run: |
+          test -n "$NUVORA_CATALOG_PUBLIC_KEY"
           (cd apps/android && ./gradlew :app:assembleRelease :app:lintRelease)
           bash infrastructure/check-apk.sh apps/android/app/build/outputs/apk/release/app-release-unsigned.apk "$version"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -68,6 +91,7 @@ jobs:
           path: apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
   image:
+    if: inputs.target != 'android'
     needs: preflight
     strategy:
       fail-fast: false
@@ -122,9 +146,12 @@ jobs:
           if-no-files-found: error
   sign:
     needs: [preflight, android, image]
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'NuvoraClient/nuvora' && github.ref == 'refs/heads/main'
+    if: >-
+      !cancelled() && needs.preflight.result == 'success' && needs.android.result == 'success' &&
+      (inputs.target == 'android' || needs.image.result == 'success') &&
+      github.event_name == 'workflow_dispatch' && github.repository == 'NuvoraClient/nuvora' && github.ref == 'refs/heads/main'
     env:
-      VERSION: ${{ needs.preflight.outputs.version }}
+      VERSION: ${{ needs.preflight.outputs.android }}
     runs-on: ubuntu-24.04
     environment: beta-signing
     steps:
@@ -151,7 +178,7 @@ jobs:
           file="$RUNNER_TEMP/release.jks"
           trap 'rm -f "$file"' EXIT
           printf %s "$STORE" | base64 -d > "$file"
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
           apk="Nuvora-$VERSION.apk"
           "$tools/apksigner" sign --ks "$file" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk" app-release-unsigned.apk
           "$tools/zipalign" -c 4 "$apk"
@@ -166,43 +193,57 @@ jobs:
             certificate.txt
           if-no-files-found: error
   publish:
-    needs: [preflight, sign]
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'NuvoraClient/nuvora' && github.ref == 'refs/heads/main'
+    needs: [preflight, sign, image]
+    if: >-
+      !cancelled() && needs.preflight.result == 'success' &&
+      (inputs.target == 'server' || needs.sign.result == 'success') &&
+      (inputs.target == 'android' || needs.image.result == 'success') &&
+      github.event_name == 'workflow_dispatch' && github.repository == 'NuvoraClient/nuvora' && github.ref == 'refs/heads/main'
     environment: beta-publication
     permissions:
       contents: write
       packages: write
     runs-on: ubuntu-24.04
     env:
-      VERSION: ${{ needs.preflight.outputs.version }}
+      NUVORA_CATALOG_PUBLIC_KEY: ${{ vars.NUVORA_CATALOG_PUBLIC_KEY }}
       IMAGE: ghcr.io/nuvoraclient/nuvora-server
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        if: inputs.target != 'server'
         with:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        if: inputs.target != 'server'
         with:
           packages: "build-tools;36.0.0"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: inputs.target != 'android'
         with:
           pattern: image-*
           merge-multiple: true
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: inputs.target != 'server'
         with:
           name: beta-apk
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: inputs.target != 'android'
         with:
           name: deployment
           path: assets
-      - name: Verify the approved APK, deployment files and native images
+      - name: Verify the approved APK
+        if: inputs.target != 'server'
         env:
+          VERSION: ${{ needs.preflight.outputs.android }}
           EXPECTED: ${{ vars.ANDROID_CERT_SHA256 }}
         run: |
-          version=$(bash infrastructure/check-version.sh release)
+          version=$(bash infrastructure/check-version.sh release android)
           test "$version" = "$VERSION"
           apk="Nuvora-$version.apk"
           [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
@@ -210,11 +251,37 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" > verified.txt
           grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED" verified.txt
           cmp certificate.txt verified.txt
+      - name: Verify the approved server
+        if: inputs.target != 'android'
+        run: |
           bash infrastructure/package-compose.sh expected
           diff -r expected assets
           bash infrastructure/verify-images.sh
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Publish reviewed artifacts
+        if: inputs.target != 'android'
+      - name: Verify catalog signing credentials before publishing
+        if: inputs.target != 'server'
         env:
+          CATALOG_PRIVATE_KEY: ${{ secrets.CATALOG_PRIVATE_KEY }}
+        run: node infrastructure/update-catalog.ts init > /dev/null
+      - name: Publish server and bundled web interface
+        if: inputs.target != 'android'
+        env:
+          COMPONENT: server
+          VERSION: ${{ needs.preflight.outputs.server }}
           GH_TOKEN: ${{ github.token }}
         run: bash infrastructure/publish.sh
+      - name: Publish signed Android APK
+        if: inputs.target != 'server'
+        env:
+          COMPONENT: android
+          VERSION: ${{ needs.preflight.outputs.android }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash infrastructure/publish.sh
+      - name: Promote verified Android downloads
+        if: inputs.target != 'server'
+        env:
+          VERSION: ${{ needs.preflight.outputs.android }}
+          GH_TOKEN: ${{ github.token }}
+          CATALOG_PRIVATE_KEY: ${{ secrets.CATALOG_PRIVATE_KEY }}
+        run: node infrastructure/update-catalog.ts publish

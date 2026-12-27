@@ -52,7 +52,11 @@ On connected Android devices, **Settings → Metadata → Server metadata** cont
 
 ## Release builds
 
-For the next release, [update the version and increment the Android version code](docs/release.md#during-development) before merging to `main`. Open **Actions → Release → Run workflow**. Release reuses the successful CI result for the selected commit, builds and scans both server images and signs the Android APK. Approve **beta-publication** once to publish. The workflow creates the version tag and checks the public downloads. See the [one-time setup](docs/release.md#maintainer-setup) and [release guide](docs/release.md#publish-a-beta).
+Nuvora Server, Dashboard and web ship in one image. Android has its own signed APK for phones, tablets and TV. The development versions are [Server 0.2.0-beta.4](docs/releases/server.md) and [Android 0.2.0-beta.4](docs/releases/android.md) (build 5). The [beta 3 installation guide](docs/beta.md) covers the earlier combined package.
+
+Install the first updater APK manually over beta 3. Then use **Settings → System → Updates** for compatible releases. Administrators can [review device versions and send reminders](docs/family.md#client-updates). Self-hosted servers never check for releases. Operators [deploy the image manually](docs/deployment.md#backups-and-upgrades).
+
+Maintainers can choose **server**, **android** or **combined** in **Actions → Release**. Review the [setup, signing and publication steps](docs/release.md) before dispatch.
 
 ## Local development
 

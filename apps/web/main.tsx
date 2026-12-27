@@ -2,6 +2,7 @@ import { ContactRound, Info, Lock, LogOut, Users } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Account } from "../../core/media.ts";
+import { serverVersion } from "../../core/releases.ts";
 import { ApiError, api, message } from "../../packages/api/client.ts";
 import { Appearance } from "./appearance.tsx";
 import { ConfirmPair, readPairingLink } from "./confirm-pair.tsx";
@@ -30,7 +31,7 @@ const Dashboard = lazy(async () => {
   }
 });
 
-type Status = { setupRequired: boolean; codeRequired: boolean };
+type Status = { serverVersion?: string; setupRequired: boolean; codeRequired: boolean };
 function WebNotice() {
   return (
     <div className="web-notice">
@@ -149,6 +150,18 @@ function App() {
   const [pairing, setPairing] = useState<string>();
   const [user, setUser] = useState<Account>();
   const userId = user?.id;
+  const [stale, setStale] = useState(false);
+  useEffect(() => {
+    if (!userId) return;
+    const controller = new AbortController();
+    void api(
+      "devices/version",
+      "POST",
+      { platform: "web", version: serverVersion },
+      controller.signal,
+    ).catch(() => {});
+    return () => controller.abort();
+  }, [userId]);
   useEffect(() => {
     document.documentElement.dataset.theme = user?.theme ?? "dark";
   }, [user?.theme]);
@@ -184,6 +197,7 @@ function App() {
             if (!(e instanceof ApiError && e.status === 401)) throw e;
           }
         if (result.setupRequired) setPairing(undefined);
+        setStale(!!result.serverVersion && result.serverVersion !== serverVersion);
         setStatus(result);
       } catch (e) {
         setError(message(e));
@@ -206,8 +220,14 @@ function App() {
       if (document.hidden || pending) return;
       pending = true;
       try {
-        const current = await api<Account>("me", "GET", undefined, signal);
+        const current = await api<Account & { serverVersion?: string }>(
+          "me",
+          "GET",
+          undefined,
+          signal,
+        );
         if (signal.aborted) return;
+        setStale(!!current.serverVersion && current.serverVersion !== serverVersion);
         if (current.id !== userId) {
           location.reload();
           return;
@@ -357,7 +377,16 @@ function App() {
           </button>
         </nav>
       </header>
-      <WebNotice />
+      {stale ? (
+        <div className="web-notice" role="status">
+          The web interface has changed. Save any changes before reloading.
+          <button type="button" onClick={() => location.reload()}>
+            Reload
+          </button>
+        </div>
+      ) : (
+        <WebNotice />
+      )}
       {user.admin && page !== "Profile" ? (
         <Suspense fallback={<main role="status">Connecting to Nuvora…</main>}>
           <Dashboard owner={user} saved={setUser} initialPage={page} />

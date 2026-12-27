@@ -28,7 +28,7 @@ internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,acti
         section(context.getString(R.string.settings_recordings),context.getString(R.string.settings_schedules_and_saved_video),R.drawable.ic_history,R.string.recordings)
         section(context.getString(R.string.settings_profiles),member.profileName ?: member.name,R.drawable.ic_account,SWITCH_PROFILE,if(offline)EDIT_PROFILE else R.string.devices,if(offline)DELETE_PROFILE else 0)
         section(context.getString(R.string.settings_system),if(offline)context.getString(R.string.settings_backups_and_history) else context.getString(R.string.settings_synchronization_and_sign_out),R.drawable.ic_devices,
-            R.string.performance_profile,R.string.about_nuvora,if(offline)R.string.local_backups else R.string.sync_settings,if(offline)R.string.clear_history else 0,if(offline)R.string.exit_local else R.string.logout)
+            R.string.performance_profile,R.string.app_updates,R.string.about_nuvora,if(offline)R.string.local_backups else R.string.sync_settings,if(offline)R.string.clear_history else 0,if(offline)R.string.exit_local else R.string.logout)
     }
     fun label(key:Int)=when(key){
         MANAGED_METADATA->context.getString(R.string.settings_server_metadata)
@@ -47,7 +47,7 @@ internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,acti
             R.string.metadata_settings,R.string.media_servers,R.string.folders,R.string.debrid,R.string.addons->member.canImport
             R.string.playlists->member.canImport||member.canEdit
             R.string.title_provider->!model.sourcePreferences(recordingScope(home.origin,member)).metadataLocked
-            R.string.about_nuvora,SERVICES,MANAGED_METADATA,SWITCH_PROFILE,EDIT_PROFILE,DELETE_PROFILE,R.string.devices,R.string.sync_settings,R.string.logout,R.string.recordings,R.string.exit_local->true
+            R.string.app_updates,R.string.about_nuvora,SERVICES,MANAGED_METADATA,SWITCH_PROFILE,EDIT_PROFILE,DELETE_PROFILE,R.string.devices,R.string.sync_settings,R.string.logout,R.string.recordings,R.string.exit_local->true
             else->member.canEdit
         }
         val suffix=when {

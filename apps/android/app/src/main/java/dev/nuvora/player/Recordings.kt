@@ -258,6 +258,7 @@ internal class Recordings(private val context: Context) {
         private var cleaned = false
         private val lock = Any()
         private val running = mutableSetOf<Int>()
+        fun capturing() = synchronized(lock) { running.isNotEmpty() }
         private val stopping = mutableSetOf<Int>()
     }
 }

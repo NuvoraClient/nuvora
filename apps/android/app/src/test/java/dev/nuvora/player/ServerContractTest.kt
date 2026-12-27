@@ -1590,6 +1590,11 @@ class ServerContractTest {
             model.previewPair(origin, code.lowercase())
             model.confirmPair(await<Screen.ConfirmPair>(model))
             val pairedHome = await<Screen.Home>(model)
+            val updates = requireNotNull(model.updateClient)
+            val rules = requireNotNull(Connect.updateRules(origin))
+            assertEquals(rules, ClientRules.read(requireNotNull(updates.profile)))
+            assertTrue(rules.accepts(BuildConfig.VERSION_CODE, BuildConfig.CONNECT_PROTOCOL))
+            assertNull(updates.reportVersion(versionReport()))
             assertNull(pairedHome.shelves.featured)
             checkAssignedStreamTabs(model, pairedHome, Connect(requireNotNull(store.restore())))
             val cloudStore = DebridStore(app) { key }

@@ -129,3 +129,11 @@ Opening a chart sends the selected chart and locale to TMDB. Recommendations use
 Ordinary sync exposes setting values, provider descriptions and origins, saved title metadata, progress and identifiers to the account server. The optional credential vault is encrypted on Android using the transfer passphrase. The server stores its ciphertext. Private playlist media already hosted by the server retain their existing server-side protection. Connected users cannot export configuration through the backup API or by entering Offline mode.
 
 Use distinct passphrases for transfer and backups. Dashboard archive creation and restore send the backup passphrase to Nuvora Server over HTTPS. Exclude request bodies from application and proxy logs. Server schedules retain wrapped key material under the server media key. Android uses a dedicated Keystore key to wrap the Offline schedule key. Treat the server media key, private backup files and authorized devices as sensitive. See [recovery instructions](docs/backups.md).
+
+## Client updates
+
+Version headers and device reports are self-declarations. Authentication, permissions and session expiry remain mandatory. The administrator can send a reminder to an eligible session. A reminder carries no download address or installation command.
+
+Official Android builds contact GitHub directly for the public signed release list and requested APK. GitHub receives the device network address. These requests use an independent HTTPS client without Nuvora cookies, household identifiers or provider credentials. The app verifies the catalog against a bundled public key, rejects older cached revisions, limits release URLs and redirects, checks size and SHA-256, and matches the package, version, higher build and installed signing certificate before requesting Android confirmation. A first installation has no previously observed catalog revision. Cached metadata cannot prove that a newer release has been published.
+
+Keep the catalog signing key separate from the Android keystore. Protect the updates branch and signing environments. If the catalog key is lost or compromised, stop promotion and distribute a reviewed replacement APK with a new public key using the trusted Android signing identity. Existing installations need a manual upgrade in that case. See the [release runbook](docs/release.md).

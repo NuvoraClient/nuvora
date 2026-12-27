@@ -36,11 +36,11 @@ type DeviceRow = {
 
 export async function listDevices(query: Query, account: number, access?: string) {
   const rows = await query<DeviceRow>(
-    `SELECT s.id,s.device,s.name,s.started,s.expires,${access ? "s.digest=$2 AND s.access_expires>statement_timestamp() AS current," : ""}
+    `SELECT s.id,s.device,s.name,s.started,s.expires,s.client,s.reported,s.reminder,${access ? "s.digest=$2 AND s.access_expires>statement_timestamp() AS current," : ""}
      count(p.id)::int AS "activePlaybacks",max(p.id) AS "lastPlaybackId"
      FROM sessions s LEFT JOIN playbacks p ON p.device=s.id AND NOT p.paused AND p.expires>statement_timestamp()
      WHERE s.account=$1 AND s.expires>statement_timestamp()
-     GROUP BY s.id,s.device,s.name,s.started,s.expires,s.digest,s.access_expires
+     GROUP BY s.id,s.client,s.reported,s.reminder,s.device,s.name,s.started,s.expires,s.digest,s.access_expires
      ORDER BY s.started DESC,s.id DESC`,
     access ? [account, access] : [account],
   );

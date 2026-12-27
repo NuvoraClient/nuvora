@@ -37,7 +37,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node tests/server.test.ts
+      - run: |
+          node tests/server.test.ts
+          docker exec ${{ job.services.db.id }} createdb -U postgres nuvora_versions
+          NUVORA_TEST_DATABASE_URL="${NUVORA_TEST_DATABASE_URL}_versions" node tests/client-versions.test.ts
         env:
           NUVORA_TEST_DATABASE_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/nuvora
   android:

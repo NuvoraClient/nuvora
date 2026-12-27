@@ -6,13 +6,18 @@ android {
     namespace = "dev.nuvora.player"
     sourceSets.getByName("main").kotlin.srcDirs("../../../core/kotlin", "../../../packages/metadata/kotlin")
     compileSdk = 36
+    buildFeatures { buildConfig = true }
+    val catalogKey = providers.environmentVariable("NUVORA_CATALOG_PUBLIC_KEY").orElse("").get()
+    require(catalogKey.matches(Regex("[A-Za-z0-9+/=]*")))
     testOptions.unitTests.isIncludeAndroidResources = true
     defaultConfig {
         applicationId = providers.gradleProperty("nuvoraId").orElse("dev.nuvora.player").get()
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.0-beta.3"
+        versionCode = 5
+        versionName = "0.2.0-beta.4"
+        buildConfigField("int", "CONNECT_PROTOCOL", "4")
+        buildConfigField("String", "CATALOG_PUBLIC_KEY", "\"$catalogKey\"")
     }
 }
 

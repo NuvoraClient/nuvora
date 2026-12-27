@@ -1,6 +1,8 @@
 # Family setup
 
-Use server schema 43 and the matching Android build. Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback, or use the [private LAN setup](deployment.md#private-lan-access-for-android) for a trusted home network. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
+The client update tools require migration 51 and an Android build with the updater.
+
+Set NUVORA_ORIGIN to the external HTTPS origin before testing relay playback, or use the [private LAN setup](deployment.md#private-lan-access-for-android) for a trusted home network. Back up the database and server media key separately. Keep request paths, provider headers, cookies and bodies out of access logs.
 
 ## First connection
 
@@ -12,6 +14,16 @@ Use server schema 43 and the matching Android build. Set NUVORA_ORIGIN to the ex
 | First connection in the Dashboard | Android TV sign-in |
 | --- | --- |
 | ![Connections before adding a source](images/first-source.png) | ![Nuvora Connect with pairing, password and Offline mode options](images/android-connect.png) |
+
+## Client updates
+
+1. The server operator installs the [server package](deployment.md#backups-and-upgrades). It includes Dashboard and web. Save any open forms and choose **Reload** if the page changes. Only the operator deploys server upgrades.
+2. Install the first signed updater APK manually over the existing Android app on each device. Preserve app data. Older apps cannot display the new prompts. Development builds can report their version but cannot use the official updater.
+3. While Home is open, Android checks for releases about every six hours. It selects the highest build compatible with the device, release channel and connected server. Choose **Update now**, allow Nuvora as an installation source if asked, then confirm in Android. **Later** pauses offers for that build for seven days. Finish recordings and imports first.
+4. Use **Settings → System → Updates → Check now** to retry. Beta builds include betas by default. Turn off **Include beta releases** to wait for a higher stable build. Offline mode has its own automatic check switch and uses device and channel compatibility only.
+5. In Dashboard open **Users → Synchronization** for the household or a member’s **Devices** for one account. Refresh to see installed and offered versions, last check and reported outcome. **Remind to update** or **Remind all** queues an offer for eligible sessions, including devices that chose Later. The next foreground Home check displays it. Acknowledgement means the offer appeared. Check the reported build after relaunch to confirm installation. Signing out removes that session’s status and reminders.
+
+If GitHub is unreachable, compatible playback continues. Last known information can be stale. A server without compatibility metadata gets no automatic connected offers. When the server rejects your version, choose **Retry**, check for a compatible upgrade when available, or choose **Change server** to return to sign-in and **Offline mode**. Contact the administrator if no supported upgrade exists. Keep the installed app and its data. Offline mode has a separate library.
 
 ## Dashboard navigation
 

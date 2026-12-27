@@ -1,8 +1,10 @@
 import { RefreshCw, X } from "lucide-react";
 import { useRef, useState } from "react";
+import type { DeviceVersion } from "../../core/releases.ts";
 import { api, message } from "../../packages/api/client.ts";
+import { Remind, VersionDetails } from "../web/device-version.tsx";
 
-type Device = {
+type Device = DeviceVersion & {
   id: number;
   username: string;
   name: string | null;
@@ -57,12 +59,17 @@ export function Synchronization() {
         <button type="button" disabled={busy} onClick={() => void run(refresh)}>
           {busy ? "Updating…" : "Refresh devices"}
         </button>
+        <Remind devices={devices} refresh={() => void run(refresh)} bulk />
         {!busy && !devices.length && <p>No connected devices</p>}
         {devices.map((d) => (
           <section className="account-entry" key={d.id}>
             <strong>
-              {d.username} · {d.name || d.device}
+              {d.username} · {d.name || (d.client ? "Device #" + d.id : d.device)}
             </strong>
+            <div className="device-info">
+              <VersionDetails device={d} />
+            </div>
+            <Remind devices={[d]} refresh={() => void run(refresh)} />
             <p>
               {d.synced
                 ? "Last contact " + new Date(d.synced).toLocaleString()

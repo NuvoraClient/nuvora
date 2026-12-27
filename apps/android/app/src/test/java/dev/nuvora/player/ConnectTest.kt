@@ -5,6 +5,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectTest {
+    @Test fun onlyCompatibilityConflictsLeaveConnectedMode() {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1",0),0)
+        var unsupported = true
+        server.createContext("/api/me") { request ->
+            if (unsupported && request.requestHeaders.getFirst("X-Nuvora-Client") == clientHeader)
+                request.responseHeaders.set("X-Nuvora-Error", "CLIENT_UNSUPPORTED")
+            request.sendResponseHeaders(409, -1)
+            request.close()
+        }
+        server.start()
+        try {
+            val origin = "http://127.0.0.1:${server.address.port}"
+            val api = Connect(Session(origin, "a".repeat(64)))
+            assertEquals(origin, assertThrows(UnsupportedClient::class.java) { api.me() }.origin)
+            unsupported = false
+            val conflict = assertThrows(ServerError::class.java) { api.me() }
+            assertFalse(conflict is UnsupportedClient)
+            assertEquals(409, conflict.status)
+        } finally { server.stop(0) }
+    }
+
     @Test fun explicitHttpSupportsHostsAndRelayGrantsStayOnTheirServer() {
         for (host in listOf("10.2.3.4", "172.16.0.10", "192.168.10.11", "server.local", "media.example", "[::1]")) {
             val url = "http://$host:8787"

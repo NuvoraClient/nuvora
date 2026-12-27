@@ -23,6 +23,7 @@ import java.util.UUID
 
 private const val JOB=4207
 private val writing=Mutex()
+internal fun backupInProgress() = writing.isLocked
 
 // Android grants access to the whole app. Another profile may still use the same tree.
 internal fun releaseTree(context:Context,folders:FolderStore,uri:Uri) {

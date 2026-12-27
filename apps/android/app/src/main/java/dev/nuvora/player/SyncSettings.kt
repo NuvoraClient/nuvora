@@ -75,6 +75,7 @@ internal class SyncEvents(private val wake:()->Unit) {
         socket=null
         current=session ?: return
         val request=Request.Builder().url(session.origin+"/api/sync/events")
+            .header("X-Nuvora-Client", clientHeader)
             .header("Cookie","nuvora="+session.token).build()
         val transport = if (session.origin.startsWith("http://"))
             http.newBuilder().proxy(java.net.Proxy.NO_PROXY).build() else http

@@ -3,10 +3,12 @@ import { QRCodeCanvas } from "qrcode.react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { displayNamePattern } from "../../core/accounts.ts";
 import type { Account } from "../../core/media.ts";
+import type { DeviceVersion } from "../../core/releases.ts";
 import { api, message } from "../../packages/api/client.ts";
+import { Remind, VersionDetails } from "./device-version.tsx";
 import { isLocalDashboard } from "./server-address.ts";
 
-interface Device {
+interface Device extends DeviceVersion {
   id: number;
   device: string;
   name: string | null;
@@ -225,6 +227,7 @@ function DeviceList({ member, reload }: { member?: Account; reload: () => void }
       {devices && !error && (
         <div className="bar">
           <strong>Signed-in devices</strong>
+          {member && <Remind devices={devices} refresh={reload} bulk />}
           <button type="button" disabled={busy !== undefined} onClick={reload}>
             <RefreshCw /> Refresh
           </button>
@@ -249,7 +252,9 @@ function DeviceList({ member, reload }: { member?: Account; reload: () => void }
                 ? `${d.activePlaybacks} active ${d.activePlaybacks === 1 ? "player" : "players"}`
                 : "No active players"}
             </span>
-            <small>{d.device}</small>
+            {!d.client && <small>{d.device}</small>}
+            <VersionDetails device={d} />
+            {member && <Remind devices={[d]} refresh={reload} />}
             <span>Signed in {new Date(d.started).toLocaleString()}</span>
             <span>Expires {new Date(d.expires).toLocaleString()}</span>
           </div>

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased · Server and Android 0.2.0-beta.4
+
+- **Server, Dashboard and web** ship together. Migration 51 adds per-session version status and pending reminders. Administrators can remind one device or all eligible devices. Open browser tabs let you save your work before reloading after deployment. Self-hosted servers perform no release checks.
+- **Android build 5** introduces compatible update offers on phones, tablets and TV. Install this first signed updater manually over beta 3. Future updates require Android confirmation. An unsupported client can retry, switch servers or use its separate Offline library.
+- **Releases** can publish Server, Android or both. Android verifies a signed release list, filters by device and server support, then checks the APK and signer. See [family instructions](docs/family.md#client-updates) and [maintainer setup](docs/release.md).
+
 ## [0.2.0-beta.3](docs/beta.md)
 
 **A cinematic redesign for Android and the Dashboard, fewer steps to start watching, and faster browsing in large libraries.** On SHIELD, Home kept focus through 900 remote moves while making 80% fewer artwork requests in our scrolling test.

@@ -4,6 +4,24 @@ Run the built server from the repository root. Read the generated request schema
 
 Responses include a server-generated `X-Request-Id`. Use it to correlate a failure or a slow request with [server logs](deployment.md#debugging-requests-in-docker). Internal errors still return a generic response body.
 
+## Client compatibility
+
+`GET /status` (public) and `GET /me` (authenticated) include the same built-in compatibility fields. Example for the migration 51 server build
+
+```json
+{
+  "serverVersion": "0.2.0-beta.4",
+  "apiVersion": 4,
+  "clients": { "android": { "minimumBuild": 4, "supportedProtocols": [4] } }
+}
+```
+
+Send `X-Nuvora-Client: android/5/4` for build 5 requiring protocol 4, including on the sync socket. The server checks the minimum build and protocol membership. Unsupported API calls receive HTTP 409, `X-Nuvora-Error: CLIENT_UNSUPPORTED`, the matching JSON code and the rules. Status, refresh, version reporting and logout remain available. Incompatible sync upgrades are refused. Beta 3 remains compatible by user agent. Unversioned browser and integration requests retain their existing access checks.
+
+- `POST /devices/version` reports the caller’s active session only. Web sends `{"platform":"web","version":"0.2.0-beta.4"}`. Android sends `{"platform":"android","version":"0.2.0-beta.4","build":5,"protocol":4,"latest":{"version":"0.2.0-beta.5","build":6},"checkedAt":1798329600000,"result":"checked"}`. The build and protocol must match the header. Use null for unknown latest release or check time (Unix milliseconds). Results are `unknown`, `checked`, `check-failed`, `download-failed`, `install-failed`, `cancelled` or `installed`. The response contains `reminder`, a UUID or null. Send the UUID in optional `acknowledge` after showing the offer. Matching acknowledgements and reports of reaching the target clear the reminder.
+- `GET /devices`, `GET /users/{id}/devices` and `GET /sync/devices` include nullable `client`, `reported` (server timestamp) and `reminder`. The latter two routes require administrator access.
+- `POST /devices/remind-update` requires an administrator and accepts `{"devices":[1,2]}` with 1–200 session IDs. It returns `{"queued":2}` for two distinct eligible devices. Missing, expired, unsupported, already queued or non-upgradable sessions reject the entire request with 409. Each queued reminder adds an audit entry.
+
 ## Profile scope
 
 - `GET /profiles` lists granted profiles. `POST /profiles/{id}/unlock` takes an optional string PIN and selects a profile. `POST /profiles/lock` ends its playback reservations. Inspect profileId, profileName, profileCount, canEdit and canImport on `GET /me`. Include `X-Nuvora-Profile` on scoped requests to reject stale operations.

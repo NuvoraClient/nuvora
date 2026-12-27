@@ -1,28 +1,33 @@
 # Release Nuvora
 
-The current target is `v0.2.0-beta.3` with Android version code `4`. Preserve the published tags and Android signing identity. See [current progress](../PROGRESS.md#resume-here) and the [release notes and upgrade guide](beta.md).
+The [beta 3 package](beta.md) uses the original combined tag. Preserve existing downloads and the APK signing identity. The next candidates are Server 0.2.0-beta.4 with migration 51 and Android 0.2.0-beta.4 with build 5. Their versions may diverge.
 
 ## Publish a beta
 
-Complete the [one-time setup](#maintainer-setup) before the first run. Each release takes one manual start and one publication approval.
+Complete [maintainer setup](#maintainer-setup), including the [Android catalog](#4-bootstrap-the-android-catalog) before shipping an updater APK. Merge reviewed changes to `main`. Open **Actions → [Release](https://github.com/NuvoraClient/nuvora/actions/workflows/release.yml) → Run workflow** on `main` and select a target.
 
-1. Merge the reviewed changes into `main`. **Verify Nuvora** runs on pushes and pull requests. The release uses the push result for the exact commit selected when you start the workflow.
-2. Open **Actions → [Release](https://github.com/NuvoraClient/nuvora/actions/workflows/release.yml) → Run workflow** and select `main`. The workflow reads the version from the repository. It waits up to 30 minutes for pending CI and rejects missing, failed or mismatched runs. Fix failed CI or rerun it before trying again.
-3. Review the version, commit, image scans and signed `beta-apk` in the run. For beta 3, [check the signed upgrade](#check-the-signed-upgrade) before approval. Approve **beta-publication** once to create the tag, publish the GitHub prerelease and publish both server architectures. Reject the deployment to stop here. Signing has already happened and the signed APK is available to people who can download workflow artifacts.
-4. Check the final job result. It pulls the versioned images anonymously, downloads the public release files, verifies their checksums and then updates the `beta` alias. Follow the [recovery notes](#recovery) if it fails.
+| Target | Output | Promotion |
+| --- | --- | --- |
+| `server` | `server-v<version>`, Linux amd64 and arm64 images, Compose and env examples, licenses, notices, inventories and checksums | After anonymous pulls and release download checks, advance the GHCR `beta` or `stable` alias. Operators [deploy a pinned version](deployment.md#backups-and-upgrades) themselves. |
+| `android` | `android-v<version>`, one signed APK for phone, tablet and TV, certificate details, licenses and checksums | Verify public bytes, append the release to the signed catalog and update the `updates` branch with the expected file SHA. Compatible devices discover it without a server change. |
+| `combined` | Both components from the same commit, each with its own version and tag | Publish the server first, then Android. Each promotion stands independently. |
 
-The workflow builds the release APK and runs release lint. Both native Linux builds test startup, proxy playback, revocation, restart and restore. Grype blocks High and Critical findings. The run retains separate scan reports, SPDX inventories, notices and image archives. The signing job receives only the unsigned APK and has no repository checkout. Publication rechecks the certificate, APK, deployment package, image architectures and commit before publishing.
+1. **Verify Nuvora** must have a successful push run for the exact dispatched commit. Release waits up to 30 minutes for pending verification. Preflight rejects existing component tags. Android additionally verifies the existing catalog, build number and protocol.
+2. Review the versions and commit. Server jobs test startup, proxy playback, revocation, restart and restore on both architectures. Grype blocks High and Critical findings. Review both scan reports. Android runs release lint and packaging. The checkout-free `beta-signing` job receives the unsigned APK and produces `beta-apk`. Anyone with access to workflow artifacts may be able to download the signed build.
+3. [Check the signed upgrade](#check-the-signed-upgrade) when publishing Android. Approve **beta-publication** once to publish the selected artifacts or reject to stop before publication. Publication rechecks the selected artifacts and commit.
+4. Verify the run, tags, checksums, public downloads and applicable promotions. Check the signed list from an earlier updater installation. Follow [recovery](#recovery) for partial failures.
 
 ### Check the signed upgrade
 
-Use a test device with the published beta 2 app and a sample library. Verify the APK from the signing job against the trusted certificate fingerprint, then run `adb install -r Nuvora-0.2.0-beta.3.apk`. Check that profiles, settings and resume positions survive. The debug app uses a separate package and cannot verify this upgrade.
+For the first updater, install over a test device running beta 3 with a sample library. Check the trusted signing fingerprint and use `adb install -r Nuvora-0.2.0-beta.4.apk`. Verify profiles, preferences and resume positions survive. Earlier APKs cannot discover their replacement. Confirm **Settings → System → Updates** opens. For subsequent builds exercise the in-app flow on a TV and touch device, including Later, a Dashboard reminder, denial and retry of install permission, Android cancellation, successful confirmation and the new build report after relaunch. Also test an incompatible server, unavailable GitHub and Offline mode. Debug APKs have a separate identity.
 
 ## During development
 
-- Review changes for credentials and private data. Check the MIT license, dependency notices, [security boundaries](../SECURITY.md), setup and backup handling. Keep logs, credentials and signing files outside Git.
-- Keep package.json, package-lock.json, OpenAPI, Android versionName, the Android user agent, release notes and packaged image examples in step. Increment versionCode for each replacement. Run `bash infrastructure/check-version.sh` and confirm the version code in the release APK. Keep the application ID and signing identity stable.
-- Run the applicable checks before merging. See [development](../README.md#local-development), [performance](performance.md) and [SHIELD suites](platforms.md#android-tv-hardware-test). Exercise TV focus and navigation for interface changes, upgrade for persistence changes, family for access changes, and extended playback for stability risks. Record device, software version, results and limitations. Use generated fixtures for screenshots. Hardware regression and the two-hour soak are development tools. Dispatching a release does not require repeating them.
-- For deployment changes, check a clean Compose install and playback over the intended LAN origin. Use `bash infrastructure/check-image.sh IMAGE` with FFmpeg, OpenSSL and Docker or set `CONTAINER_ENGINE=podman`. Set `PREVIOUS_IMAGE` to a trusted image for a populated upgrade and rollback rehearsal. Use disposable storage. Check [limitations](beta.md#limitations-and-recovery) for hardware and service coverage.
+- For Server, update `package.json`, both lockfile versions, `core/releases.ts`, `.env.example` and [server notes](releases/server.md). Run `bash infrastructure/check-version.sh check server`. Server, Dashboard and web always ship together.
+- For Android, update Gradle `versionName`, increment `versionCode` beyond every distributed build, and edit [Android notes](releases/android.md). The first paragraph after the heading appears on devices (maximum 2,048 characters). Run `bash infrastructure/check-version.sh check android`. Keep the application ID and signing identity stable. Use a plain semantic version for stable releases or append `-beta.N` for betas.
+- Keep the Connect protocol unchanged for compatible fixes. For a breaking change assign a distinct protocol, test supported pairs and update the server rules before offering the client. The device filters the signed catalog by protocol, build floor, minimum Android API and channel. Keep older compatible releases in the catalog.
+- Review credentials, MIT license, dependency notices, [security](../SECURITY.md), setup and backups. Run the [development checks](../README.md#local-development), [performance checks](performance.md) and [SHIELD suites](platforms.md#android-tv-hardware-test) relevant to the change. Record results and limitations. Use generated fixtures for screenshots.
+- For deployment changes, check a clean Compose install and playback over the intended LAN origin. Use `bash infrastructure/check-image.sh IMAGE` with FFmpeg, OpenSSL and Docker or set `CONTAINER_ENGINE=podman`. Set `PREVIOUS_IMAGE` to a trusted image for a populated upgrade and rollback rehearsal. Use disposable storage.
 
 ### Server SQLite package
 
@@ -41,9 +46,9 @@ If you used the previous tag-based setup, keep both environments and their exist
 1. Protect `main` against untrusted changes. Require the **Verify Nuvora** jobs on pull requests and review workflow changes carefully. Code merged to `main` can request access to the signing environment.
 2. In [Settings → Environments](https://github.com/NuvoraClient/nuvora/settings/environments), configure `beta-signing` and `beta-publication`. In **both**, choose **Selected branches and tags**, add a **Branch** rule for exactly `main` and remove every other pattern, including the old tag rule. Keep administrator bypass disabled.
 3. Once the branch restrictions are saved, turn off **Required reviewers** for `beta-signing`. Keep **Required reviewers** on `beta-publication` and add `NuvoraClient`. Leave **Prevent self-review** unchecked for the sole maintainer. The workflow checks both environments before building.
-4. Under **Settings → Rules → Rulesets**, keep the `v*-beta.*` protections against tag updates and deletions. The release job must be able to create a new tag with its workflow token. If the old **Restrict creations** rule permits only administrators, allow the release workflow to create these tags or disable that creation rule for this pattern. A tag push no longer starts Release. Never move a published tag.
+4. Under **Settings → Rules → Rulesets**, protect `android-v*` and `server-v*` and keep the original `v*-beta.*` protections against tag updates and deletions. The release job must be able to create a new tag with its workflow token. If the old **Restrict creations** rule permits only administrators, allow the release workflow to create these tags or disable that creation rule for this pattern. A tag push no longer starts Release. Never move a published tag.
 
-See GitHub's [environment settings](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) and [ruleset controls](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets). If the signing credentials and fingerprint are already configured, continue to [Publish a beta](#publish-a-beta).
+See GitHub's [environment settings](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) and [ruleset controls](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets). If the signing credentials and fingerprint are already configured, continue to [catalog setup](#4-bootstrap-the-android-catalog).
 
 ### 2. Generate the Android key yourself
 
@@ -83,6 +88,32 @@ Use **Add environment variable** in **both** environments to set `ANDROID_CERT_S
 
 Treat the Base64 file as a copy of the keystore. Use a private local editor to copy the value. Clear clipboard history and discard the temporary Base64 copy after entry. Keep the original keystore and backup.
 
+### 4. Bootstrap the Android catalog
+
+Do this once in a private Linux terminal at the reviewed checkout with OpenSSL and Node 24. Use a separate P-256 key. The example refuses to reuse a directory and writes outside the repository. Keep an encrypted offline backup of the private key. Never paste private material into chat, logs or Git.
+
+```bash
+(
+  set -euo pipefail
+  umask 077
+  dir="$HOME/.local/share/nuvora/catalog"
+  mkdir -p "$HOME/.local/share/nuvora"
+  mkdir "$dir"
+  openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$dir/private.pem"
+  openssl pkcs8 -topk8 -nocrypt -in "$dir/private.pem" -outform DER | base64 -w0 > "$dir/private.b64"
+  openssl pkey -pubout -in "$dir/private.pem" -outform DER | base64 -w0 > "$dir/public.b64"
+  export NUVORA_CATALOG_PUBLIC_KEY="$(cat "$dir/public.b64")"
+  export CATALOG_PRIVATE_KEY="$(cat "$dir/private.b64")"
+  node infrastructure/update-catalog.ts init > "$dir/android.json"
+)
+```
+
+1. In GitHub **Settings → Secrets and variables → Actions → Variables** set repository variable `NUVORA_CATALOG_PUBLIC_KEY` to the single line from `public.b64`. This is the public SPKI key embedded in release APKs.
+2. In the protected **beta-publication** environment set secret `CATALOG_PRIVATE_KEY` to the single line from `private.b64` (PKCS#8). Treat this file as a private key. Clear the temporary copy and clipboard after securely backing up the key.
+3. Create a public `updates` branch in `NuvoraClient/nuvora` with only the signed `android.json` at its root. Use an orphan branch in a clean scratch checkout. Protect against deletion and force pushes. Allow the approved workflow token to update that file. Verify anonymous access to [the catalog](https://raw.githubusercontent.com/NuvoraClient/nuvora/updates/android.json). Never reinitialize a live catalog.
+
+The envelope contains Base64 payload bytes and a Base64 DER ECDSA signature over those bytes using SHA-256. Revision 1 is empty. The publisher appends to the verified list, increments the revision and signs the result. Public clients reject lower revisions. The Android keystore stays in the separate signing environment. Nuvora Server needs none of these credentials.
+
 ## Recovery
 
 After a workflow fix, start a new **Release** run on `main` once the updated commit passes CI. Rerunning the previous attempt uses its original commit.
@@ -92,3 +123,6 @@ After a workflow fix, start a new **Release** run on `main` once the updated com
 - **Package is private** — When first publishing, GitHub may create a private package. Make the reviewed server package public, then rerun the failed job if no release tag or versioned image was created.
 - **Tag or version already exists** — Stop and inspect the tag, registry and GitHub release. The workflow rejects existing versions. Use a new version and Android versionCode for a replacement. Restore an earlier deployment using the [rollback guide](deployment.md).
 - **Download check failed** — The prerelease may already be visible. Check anonymous access to the package and release assets and compare `SHA256SUMS`. Investigate before promoting the version. A failed download check leaves the previous `beta` alias in place.
+
+- **Combined run partially published** — Inspect both components. If the server succeeded, dispatch Android alone after fixing the problem. Use fresh versions for any tags already reserved.
+- **Catalog promotion failed** — Check the public APK, signing key configuration and branch permissions. Never overwrite a concurrent edit or reinitialize the list. If the new entry is absent, use a new Android version and higher build for a replacement. A failed promotion may leave the APK publicly downloadable without an in-app offer. Correct a bad release with a higher compatible build. The updater refuses downgrades.

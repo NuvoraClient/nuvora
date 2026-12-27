@@ -58,8 +58,9 @@ internal class RefreshWorker(
     private val store = RefreshStore(context, key)
     private class Superseded : Exception()
 
-    private companion object {
-        val running=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    companion object {
+        fun refreshing() = running.isNotEmpty()
+        private val running=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     }
 
     fun guide(id:String,api:LibrarySource,checkActive:()->Unit) {

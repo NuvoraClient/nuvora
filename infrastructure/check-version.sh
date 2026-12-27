@@ -1,26 +1,37 @@
 #!/usr/bin/env bash
 set -euo pipefail
-version=$(node -p "require('./package.json').version")
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
-test "$version" = "$(node -p "require('./package-lock.json').version")"
-test "$version" = "$(node -p "require('./package-lock.json').packages[''].version")"
-grep -Fq "versionName = \"$version\"" apps/android/app/build.gradle.kts
-grep -Fq "\"Nuvora Android/$version\"" apps/android/app/src/main/java/dev/nuvora/player/Connect.kt
-grep -Fq "title: \"Nuvora Server\", version: \"$version\"" server/app.ts
-grep -Fxq "# Nuvora $version" docs/beta.md
-grep -Fxq "# NUVORA_IMAGE=ghcr.io/nuvoraclient/nuvora-server:$version" .env.example
-if [[ $# -gt 0 ]]; then
-  test "$1" = release
+mode=${1:-check}
+component=${2:-server}
+gradle=apps/android/app/build.gradle.kts
+case "$component" in
+  server)
+    version=$(node -p "require('./package.json').version")
+    test "$version" = "$(node -p "require('./package-lock.json').version")"
+    test "$version" = "$(node -p "require('./package-lock.json').packages[''].version")"
+    grep -Fxq "export const serverVersion = \"$version\";" core/releases.ts
+    grep -Fxq "# NUVORA_IMAGE=ghcr.io/nuvoraclient/nuvora-server:$version" .env.example
+    ;;
+  android)
+    version=$(sed -nE 's/^ +versionName = "([^"]+)"$/\1/p' "$gradle")
+    grep -Eq '^ +versionCode = [1-9][0-9]*$' "$gradle"
+    grep -Eq 'buildConfigField\("int", "CONNECT_PROTOCOL", "[1-9][0-9]*"\)' "$gradle"
+    ;;
+  *) exit 1 ;;
+esac
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
+grep -Fxq "# Nuvora ${component^} $version" "docs/releases/$component.md"
+if [[ "$mode" == release ]]; then
   test "$GITHUB_EVENT_NAME" = workflow_dispatch
   test "$GITHUB_REPOSITORY" = NuvoraClient/nuvora
   test "$GITHUB_REF" = refs/heads/main
   test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
-  # Only exit status 2 means the exact tag is absent. Fail closed on network errors.
-  if git ls-remote --exit-code --refs origin "refs/tags/v$version" >/dev/null; then
-    echo "Tag v$version already exists. Choose a new version." >&2
+  if git ls-remote --exit-code --refs origin "refs/tags/$component-v$version" >/dev/null; then
+    echo "Tag $component-v$version already exists. Choose a new version." >&2
     exit 1
   else
     test "$?" -eq 2
   fi
+else
+  test "$mode" = check
 fi
 printf '%s\n' "$version"

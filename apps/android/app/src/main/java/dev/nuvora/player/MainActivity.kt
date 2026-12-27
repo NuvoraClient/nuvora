@@ -54,6 +54,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val updates by lazy { AppUpdates(this, model) }
+    internal fun showUpdates() = updates.settings()
+    override fun onPostResume() {
+        super.onPostResume()
+        updates.resumePermission()
+    }
+
     internal fun showAbout() {
         val report=BetaDiagnostics.summary(this)
         android.app.AlertDialog.Builder(this).setTitle(R.string.about_nuvora)
@@ -444,6 +451,8 @@ class MainActivity : ComponentActivity() {
                         if((state===Screen.Working || state===Screen.OpeningPlayback) &&
                             (rendered is Screen.Home || rendered is Screen.Library)) delay(160)
                         if (state !== playback?.state && !(state === rendered && screens.pickingFile)) render(state)
+                        if (state is Screen.Home) updates.poll()
+                        if (state is Screen.Welcome) state.incompatibleOrigin?.let(updates::blocked)
                         if (state is Screen.Library) followGuide(root, model, state)
                     }
                 }
@@ -466,6 +475,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 while (true) {
+                    updates.poll()
                     Reminders.checkDue(application)
                     delay(10000)
                     model.verifySession()

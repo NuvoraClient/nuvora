@@ -23,16 +23,17 @@ test("only manual releases from the verified main checkout may reserve an unused
   git("commit", "-qm", "fixture", "--allow-empty");
   const sha = git("rev-parse", "HEAD");
   git("remote", "add", "origin", dir);
-  const tag = `v${version}`;
+  const tag = `server-v${version}`;
   const candidate = {
     GITHUB_REPOSITORY: "NuvoraClient/nuvora",
     GITHUB_REF: "refs/heads/main",
     GITHUB_SHA: sha,
     GITHUB_EVENT_NAME: "workflow_dispatch",
   };
-  function passes(changes: Partial<typeof candidate>) {
+  const android = execFileSync("bash", [script, "check", "android"], { encoding: "utf8" }).trim();
+  function passes(changes: Partial<typeof candidate>, component = "server") {
     return (
-      spawnSync("bash", [script, "release"], {
+      spawnSync("bash", [script, "release", component], {
         env: { ...env, GIT_DIR: join(dir, ".git"), ...candidate, ...changes },
       }).status === 0
     );
@@ -49,6 +50,9 @@ test("only manual releases from the verified main checkout may reserve an unused
     assert.equal(passes(change), false, JSON.stringify(change));
   git("tag", tag);
   assert.equal(passes({}), false);
+  assert.ok(passes({}, "android"));
+  git("tag", "android-v" + android);
+  assert.equal(passes({}, "android"), false);
   git("remote", "remove", "origin");
   assert.equal(passes({}), false);
 });
@@ -101,11 +105,12 @@ test("publication creates the exact tag once and promotes only verified public d
   const dir = mkdtempSync(join(tmpdir(), "nuvora-publish-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "infrastructure"));
-  mkdirSync(join(dir, "docs"));
+  mkdirSync(join(dir, "docs/releases"), { recursive: true });
   mkdirSync(join(dir, "assets"));
   for (const file of [
     "docs/third-party.md",
-    "docs/beta.md",
+    "docs/releases/server.md",
+    "docs/releases/android.md",
     "assets/compose.yaml",
     "assets/env.example",
     "certificate.txt",
@@ -171,15 +176,22 @@ ${src}
   fake("jq", "grep -q manifests");
   fake(
     "curl",
-    `[[ "$*" == *"https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/"* ]]
+    `[[ "$*" == *"https://github.com/$GITHUB_REPOSITORY/releases/download/$COMPONENT-v$VERSION/"* ]]
   dest="\${!#}"
-  cp "assets/\${dest##*/}" "$dest"
-  if [[ "$SCENARIO" = corrupt && "$dest" == *.apk ]]; then echo corrupt >> "$dest"; fi`,
+  cp "$ARTIFACTS/\${dest##*/}" "$dest"
+  if [[ "$SCENARIO" = corrupt && "$dest" == *LICENSE ]]; then echo corrupt >> "$dest"; fi`,
   );
   const sha = "a".repeat(40);
-  const run = (scenario: string) => {
+  const run = (scenario: string, component = "server") => {
     writeFileSync(join(dir, "calls"), "");
-    for (const name of ["created", "pushed", "downloads", "assets/SHA256SUMS"])
+    for (const name of [
+      "created",
+      "pushed",
+      "downloads-server",
+      "downloads-android",
+      "android-assets",
+      "assets/SHA256SUMS",
+    ])
       rmSync(join(dir, name), { recursive: true, force: true });
     const result = spawnSync("bash", [resolve("infrastructure/publish.sh")], {
       cwd: dir,
@@ -187,6 +199,8 @@ ${src}
       env: {
         PATH: `${dir}:${process.env.PATH}`,
         VERSION: version,
+        COMPONENT: component,
+        ARTIFACTS: component === "server" ? "assets" : "android-assets",
         GH_TOKEN: "test",
         GITHUB_REPOSITORY: "NuvoraClient/nuvora",
         GITHUB_SHA: sha,
@@ -232,10 +246,15 @@ ${src}
     );
   assert.ok(
     calls.includes(
-      `POST repos/NuvoraClient/nuvora/git/refs -f ref=refs/tags/v${version} -f sha=${sha}`,
+      `POST repos/NuvoraClient/nuvora/git/refs -f ref=refs/tags/server-v${version} -f sha=${sha}`,
     ),
   );
-  assert.ok(calls.includes(`gh release create v${version} --verify-tag --prerelease`));
-  assert.ok(calls.includes(`/download/v${version}/Nuvora-${version}.apk`));
+  assert.ok(calls.includes(`gh release create server-v${version} --verify-tag --prerelease`));
+  assert.ok(calls.includes(`/download/server-v${version}/compose.yaml`));
+  assert.doesNotMatch(calls, /Nuvora-.*apk/);
+  const android = run("success", "android");
+  assert.ok(android.includes(`/download/android-v${version}/Nuvora-${version}.apk`));
+  assert.doesNotMatch(android, /docker |compose.yaml/);
+  run("corrupt", "android");
   assert.ok(calls.indexOf(":beta ") > calls.lastIndexOf("curl "));
 });

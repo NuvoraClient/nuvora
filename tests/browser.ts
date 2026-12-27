@@ -165,11 +165,26 @@ try {
   await admin.getByRole("button", { name: "Synchronization", exact: true }).click();
   const sync = admin.getByRole("dialog", { name: "Synchronization" });
   await sync.getByText("Waiting for first sync").first().waitFor();
+  await sync
+    .getByText(/^Web .*Current/)
+    .first()
+    .waitFor();
   assert.equal(await sync.getByRole("combobox").count(), 0);
   await sync.getByLabel("Close synchronization").click();
   await admin.getByRole("button", { name: "Settings templates", exact: true }).click();
   const custom = admin.getByRole("dialog", { name: "Settings templates" });
   await custom.getByLabel("Name", { exact: true }).fill("Night mode");
+  await admin.route("**/api/me", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), serverVersion: "0.3.0" } });
+  });
+  const reloadNotice = admin.getByText(/The web interface has changed/);
+  await admin.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await reloadNotice.waitFor({ state: "attached" });
+  assert.equal(await custom.getByLabel("Name", { exact: true }).inputValue(), "Night mode");
+  await admin.unroute("**/api/me");
+  await admin.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await reloadNotice.waitFor({ state: "detached" });
   await custom.locator("summary").filter({ hasText: "Appearance" }).click();
   await custom.getByLabel("Accent", { exact: true }).fill("#16AEDE");
   await custom.locator("summary").filter({ hasText: "Playback segments" }).click();
@@ -453,7 +468,24 @@ try {
     const v = document.querySelector("video");
     return v && !v.paused && v.readyState >= 2;
   });
+  // Simulate a second client on this test session while keeping real session and reminder checks.
+  const reported = await first.request.post(new URL("/api/devices/version", first.url()).href, {
+    headers: { "X-Nuvora": "1", "X-Nuvora-Client": "android/5/4" },
+    data: {
+      platform: "android",
+      version: "0.2.0-beta.4",
+      build: 5,
+      protocol: 4,
+      checkedAt: Date.now(),
+      result: "checked",
+      latest: { version: "0.2.0-beta.5", build: 6 },
+    },
+  });
+  assert.equal(reported.status(), 200);
   await admin.getByRole("button", { name: "Devices for viewer" }).click();
+  await playerSettings.getByText("Update available · 0.2.0-beta.5").waitFor();
+  await playerSettings.getByRole("button", { name: "Remind to update" }).click();
+  await playerSettings.getByText(/Reminder queued/).waitFor();
   const stop = playerSettings.getByRole("button", { name: "Stop playback" });
   await playerSettings.getByText("1 active player").waitFor();
   await playerSettings.getByText("Living room TV", { exact: true }).waitFor();

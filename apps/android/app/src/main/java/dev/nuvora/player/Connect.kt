@@ -12,7 +12,9 @@ import java.net.URLEncoder
 import org.json.JSONArray
 import org.json.JSONObject
 
-class ServerError(val status: Int) : IOException()
+open class ServerError(val status: Int) : IOException()
+internal class UnsupportedClient(val origin: String) : ServerError(409)
+internal val clientHeader = "android/${BuildConfig.VERSION_CODE}/${BuildConfig.CONNECT_PROTOCOL}"
 class UnsupportedStream : IOException()
 
 internal fun webUri(value: String): URI {
@@ -168,7 +170,8 @@ private fun request(
             }
             useCaches = false
             requestMethod = method
-            setRequestProperty("User-Agent", "Nuvora Android/0.2.0-beta.3")
+            setRequestProperty("User-Agent", "Nuvora Android/${BuildConfig.VERSION_NAME}")
+            setRequestProperty("X-Nuvora-Client", clientHeader)
             setRequestProperty("X-Nuvora", "1")
             setRequestProperty("Accept", "application/json")
             if (installation != null) {
@@ -203,6 +206,8 @@ private fun request(
             }
         }
         val status = connection.responseCode
+        if (status == 409 && connection.getHeaderField("X-Nuvora-Error") == "CLIENT_UNSUPPORTED")
+            throw UnsupportedClient(origin)
         if (status !in 200..299) throw ServerError(status)
         val cookies = connection.headerFields.entries
             .firstOrNull { it.key.equals("Set-Cookie", ignoreCase = true) }?.value.orEmpty()
@@ -300,6 +305,9 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         private set
 
     companion object {
+        internal fun updateRules(origin: String) =
+            ClientRules.read(request(serverOrigin(origin), "status", "GET", null, null).json)
+
         private fun authenticate(address: String, path: String, body: JSONObject, installation: String?, staySignedIn: Boolean): Connect {
             val origin = serverOrigin(address)
             val response = request(origin, path, "POST", body, null, installation, staySignedIn)
@@ -475,6 +483,14 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         call("profiles/$id/unlock","POST",JSONObject().apply { if(pin.isNotEmpty())put("pin",pin) })
         session.selected=id.toInt()
     }
+    // A departing client must never rotate or overwrite a replacement session.
+    internal fun reportUnsupported() {
+        request(origin, "devices/version", "POST", versionReport(), session)
+    }
+
+    internal fun reportVersion(data: JSONObject): String? =
+        call("devices/version", "POST", data).let { if(it.isNull("reminder")) null else it.getString("reminder") }
+
     override fun me(): Member = bind(call("me"))
     internal fun bind(data:JSONObject):Member = data.also { profile=it; guideArtwork = it.optBoolean("guideArtwork"); supportsSync=it.optInt("syncVersion")>=1 }.member().also {
         session.selected=it.profileId

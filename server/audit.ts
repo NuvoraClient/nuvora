@@ -71,6 +71,7 @@ const details = z.union([
     device: id.shape.id,
     count: id.shape.id,
   }),
+  z.strictObject({ action: z.literal("update_reminder"), device: id.shape.id }),
   z.strictObject({ action: z.literal("device_revoked"), device: id.shape.id }),
   z.strictObject({
     action: z.enum(["created", "updated"]),
@@ -114,6 +115,8 @@ export function auditEntry({ resource, ...row }: AuditRow) {
   if (!parsed.success) return unknown;
   const event = parsed.data;
   const entry = { ...row, action: JSON.stringify(event), target };
+  if ("action" in event && event.action === "update_reminder")
+    return { ...entry, description: `Sent an update reminder to device #${event.device}` };
   if ("source" in event)
     return {
       ...entry,

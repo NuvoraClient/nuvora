@@ -725,6 +725,7 @@
     <string name="source_video">"Video    %1$s"</string>
     <string name="source_audio">"Audio    %1$s"</string>
     <string name="performance_profile">Performance profile</string>
+    <string name="app_updates">Updates</string>
     <string name="about_nuvora">About Nuvora</string>
     <string name="export_diagnostics">Export</string>
     <string name="settings_appearance">Appearance</string>

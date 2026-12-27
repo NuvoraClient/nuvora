@@ -6,6 +6,7 @@ import swagger from "@fastify/swagger";
 import { Ajv } from "ajv";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import type { Account } from "../core/media.ts";
+import { compatibility, serverVersion } from "../core/releases.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database } from "../packages/database/index.ts";
 import { PlaylistError } from "../packages/iptv/m3u.ts";
@@ -18,6 +19,7 @@ import { channelGroupFilter, registerChannelGroups } from "./channel-groups.ts";
 import { channelTitle, registerChannelLabels } from "./channel-labels.ts";
 import { registerChannelLogos } from "./channel-logos.ts";
 import { channelPosition, registerChannelOrder } from "./channel-order.ts";
+import { incompatible, registerClientVersions } from "./client-versions.ts";
 import { registerConnections } from "./connections.ts";
 import { diagnostics, logError } from "./diagnostics.ts";
 import { Failure } from "./failure.ts";
@@ -91,7 +93,7 @@ export async function createApp(
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
   await app.register(swagger, {
-    openapi: { info: { title: "Nuvora Server", version: "0.2.0-beta.3" } },
+    openapi: { info: { title: "Nuvora Server", version: serverVersion } },
   });
   app.addHook("onClose", () => db.close());
   app.addHook("onRequest", async (req, reply) => {
@@ -103,6 +105,21 @@ export async function createApp(
         "Content-Security-Policy",
         "default-src 'self'; frame-ancestors 'none'; media-src http: https: blob:; connect-src 'self' http: https:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'",
       );
+    const route = req.routeOptions.url;
+    if (
+      route?.startsWith("/api/") &&
+      !["/api/status", "/api/logout", "/api/refresh", "/api/devices/version"].includes(route) &&
+      incompatible(req.headers)
+    ) {
+      return reply
+        .header("X-Nuvora-Error", "CLIENT_UNSUPPORTED")
+        .code(409)
+        .send({
+          code: "CLIENT_UNSUPPORTED",
+          error: "This client is incompatible with this server.",
+          ...compatibility,
+        });
+    }
     const origin = browserOrigin(req.host);
     if (!options.origin && !origin) throw new Failure(403, "Unexpected host");
     if (req.method !== "GET" && req.method !== "HEAD") {
@@ -145,6 +162,7 @@ export async function createApp(
     if (admin && !user.admin) throw new Failure(403, "Administrator access required");
     return user;
   }
+  registerClientVersions(app, db, current);
   registerProfiles(app, db, current);
   async function scoped(req: FastifyRequest, admin = false) {
     const user = await current(req, admin);
@@ -177,6 +195,7 @@ export async function createApp(
   });
   app.get("/api/openapi.json", { schema: { hide: true } }, async () => app.swagger());
   app.get("/api/status", async () => ({
+    ...compatibility,
     setupRequired: !(await db.query("SELECT 1 FROM accounts WHERE admin")).length,
     codeRequired: !!options.code,
   }));
@@ -400,6 +419,7 @@ export async function createApp(
   });
   app.get("/api/me", async (req) => ({
     ...(await current(req)),
+    ...compatibility,
     familyVersion: 2,
     guideArtwork: true,
     bufferedPause: true,

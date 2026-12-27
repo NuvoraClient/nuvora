@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 
 sealed interface Screen {
     data class Profiles(val viewers:List<Viewer>,val offline:Boolean,val error:String?=null):Screen
-    data class Welcome(val message: Int? = null) : Screen
+    data class Welcome(val message: Int? = null, val incompatibleOrigin:String?=null) : Screen
     data object Working : Screen
     data class Importing(val committed: Int = 0, val named: Boolean = false, val guide: Boolean = false) : Screen
     data class Imported(val result: ImportSummary) : Screen
@@ -557,7 +557,7 @@ class LibraryModel @JvmOverloads internal constructor(
                     } catch(e:Exception) {
                         if(e is CancellationException)throw e
                         if(client!==api)continue
-                        if(e is ServerError && e.status==401 || e is SessionStorageError) {
+                        if(e is ServerError && e.status==401 || e is UnsupportedClient || e is SessionStorageError) {
                             handle(e)
                             continue
                         }
@@ -579,6 +579,18 @@ class LibraryModel @JvmOverloads internal constructor(
     @Volatile private var source: LibrarySource? = null
     private val baseSource get()=(source as? AddonLive)?.parent ?: (source as? DirectLibrary)?.remote ?: source
     private val client get() = baseSource as? Connect
+    internal val updateClient get() = client
+    internal fun retryConnection(origin:String) {
+        if (source!=null) return
+        runAction {
+            val stored=withContext(io){store.client()}?.takeIf { it.origin==origin }
+            if(stored==null) Screen.Welcome() else {
+                source=stored
+                withContext(io){ stored.me() }
+                withContext(io) { stored.lockViewer(); Screen.Profiles(stored.viewers(),false) }
+            }
+        }
+    }
     private val liveIndexes by lazy { AddonLiveIndexes(getApplication(),localKey) }
     internal val currentLiveAddon get()=source as? AddonLive
     internal fun browseAddonLive(addon:Addon,page:LivePage?=null) {
@@ -774,6 +786,15 @@ class LibraryModel @JvmOverloads internal constructor(
         returnToAddon = null
         returnToServer = null
         progress = null
+        if (error is UnsupportedClient) {
+            if (action !== currentCoroutineContext()[Job]) action?.cancel()
+            client?.takeIf { it.origin == error.origin }?.let { api ->
+                viewModelScope.launch(io) { runCatching { api.reportUnsupported() } }
+            }
+            reset()
+            state.value = Screen.Welcome(incompatibleOrigin=error.origin)
+            return
+        }
         if (error is SessionStorageError || (error is ServerError && error.status == 401)) {
             val hadSession = client != null
             // Sync and playback can both discover a revoked session on resume.
@@ -883,7 +904,7 @@ class LibraryModel @JvmOverloads internal constructor(
             } catch (e: Exception) {
                 ensureActive()
                 if (form != null && state.value === initial && source === library &&
-                    e !is SessionStorageError && !(client != null && e is ServerError && e.status == 401)) {
+                    e !is UnsupportedClient && e !is SessionStorageError && !(client != null && e is ServerError && e.status == 401)) {
                     val reason = when {
                         initial is Screen.Welcome && e is ServerError && e.status in listOf(400, 401) ->
                             if (pending === Screen.CheckingCode) R.string.invalid_pair_code else R.string.login_failed
@@ -972,7 +993,7 @@ class LibraryModel @JvmOverloads internal constructor(
             val allowed=withContext(io){
                 if(page.offline)offlineProfiles.unlock(viewer.id,pin) else try {
                     requireNotNull(api).unlockViewer(viewer.id,pin);true
-                } catch(e:ServerError){ if(e.status==401)throw e;false }
+                } catch(e:ServerError){ if(e.status==401 || e is UnsupportedClient)throw e;false }
             }
             if(!allowed)return@runAction page.copy(error="Check the PIN or profile access. Too many attempts? Wait a minute.")
             if(page.offline)source=LocalLibrary(getApplication(),viewer.id,localKey)

@@ -2759,11 +2759,14 @@ https://media.invalid/manifest
       const active = rows.find((d: { id: number }) => d.id === id);
       assert.deepEqual(Object.keys(active).sort(), [
         "activePlaybacks",
+        "client",
         "device",
         "expires",
         "id",
         "lastPlaybackId",
         "name",
+        "reminder",
+        "reported",
         "started",
       ]);
       assert.equal(active.activePlaybacks, 0);

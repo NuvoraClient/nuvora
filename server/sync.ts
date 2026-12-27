@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Account } from "../core/media.ts";
 import { portable, push, validRecord } from "../core/sync.ts";
 import type { Database, Query } from "../packages/database/index.ts";
+import { incompatible } from "./client-versions.ts";
 import { Failure } from "./failure.ts";
 import { policy as effectivePolicy } from "./profiles.ts";
 import { digest } from "./security.ts";
@@ -55,6 +56,7 @@ export function registerSync(
     socket.on("error", () => socket.destroy());
     const expected = browserOrigin(req.headers.host ?? "");
     if (
+      incompatible(req.headers) ||
       req.url !== "/api/sync/events" ||
       !expected ||
       (req.headers.origin && req.headers.origin !== expected)
@@ -347,7 +349,7 @@ export function registerSync(
   app.get("/api/sync/devices", async (req) => {
     await current(req, true);
     return db.query(
-      `SELECT s.id,a.username,s.device,s.name,s.synced FROM sessions s JOIN accounts a ON a.id=s.account WHERE expires>now() ORDER BY synced DESC NULLS LAST LIMIT 200`,
+      `SELECT s.id,a.username,s.device,s.name,s.synced,s.client,s.reported,s.reminder FROM sessions s JOIN accounts a ON a.id=s.account WHERE expires>now() ORDER BY synced DESC NULLS LAST LIMIT 200`,
     );
   });
   app.get("/api/users/:id/sync", async (req) => {

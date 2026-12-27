@@ -2,9 +2,11 @@
 # Run only in the approved publication job, after the artifact checks.
 set -euo pipefail
 
-test "$(bash infrastructure/check-version.sh release)" = "$VERSION"
+component=${COMPONENT:?Choose server or android}
+[[ "$component" == server || "$component" == android ]]
+test "$(bash infrastructure/check-version.sh release "$component")" = "$VERSION"
 test "$IMAGE" = ghcr.io/nuvoraclient/nuvora-server
-tag="v$VERSION"
+tag="$component-v$VERSION"
 repo="repos/$GITHUB_REPOSITORY"
 test "$(gh api "$repo" --jq .visibility)" = public
 
@@ -32,55 +34,77 @@ pushWithBlobRetries() {
   done
 }
 
-loginToContainerRegistry
-trap 'docker logout ghcr.io >/dev/null' EXIT
-if docker buildx imagetools inspect "$IMAGE:$VERSION" >check.log 2>&1; then
-  echo "Version already exists" >&2
-  exit 1
-fi
-# Reject transport and authorization failures as well as existing versions.
-if ! grep -Eiq 'manifest unknown|manifest_unknown|: not found$' check.log; then
-  cat check.log >&2
-  exit 1
-fi
-echo "Version $VERSION is available for publication."
-for arch in amd64 arm64; do
-  docker tag "nuvora-server:$arch" "$IMAGE:$GITHUB_SHA-$arch"
-  pushWithBlobRetries docker push "$IMAGE:$GITHUB_SHA-$arch"
-done
-# New packages can be private until the owner changes visibility.
-docker logout ghcr.io
-for arch in amd64 arm64; do
-  if ! docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA-$arch"; then
-    echo "::error::Anonymous access failed for $arch. Check package visibility in GHCR before retrying." >&2
+if [[ "$component" == server ]]; then
+  loginToContainerRegistry
+  trap 'docker logout ghcr.io >/dev/null' EXIT
+  if docker buildx imagetools inspect "$IMAGE:$VERSION" >check.log 2>&1; then
+    echo "Version already exists" >&2
     exit 1
   fi
-done
+  # Reject transport and authorization failures as well as existing versions.
+  if ! grep -Eiq 'manifest unknown|manifest_unknown|: not found$' check.log; then
+    cat check.log >&2
+    exit 1
+  fi
+  echo "Version $VERSION is available for publication."
+  for arch in amd64 arm64; do
+    docker tag "nuvora-server:$arch" "$IMAGE:$GITHUB_SHA-$arch"
+    pushWithBlobRetries docker push "$IMAGE:$GITHUB_SHA-$arch"
+  done
+  # New packages can be private until the owner changes visibility.
+  docker logout ghcr.io
+  for arch in amd64 arm64; do
+    if ! docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA-$arch"; then
+      echo "::error::Anonymous access failed for $arch. Check package visibility in GHCR before retrying." >&2
+      exit 1
+    fi
+  done
+fi
 
 # Create only. A concurrent tag creation fails instead of moving a release.
 gh api --method POST "$repo/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
 test "$(gh api "$repo/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
-loginToContainerRegistry
-pushWithBlobRetries docker buildx imagetools create -t "$IMAGE:$VERSION" "$IMAGE:$GITHUB_SHA-amd64" "$IMAGE:$GITHUB_SHA-arm64"
-docker logout ghcr.io
-docker buildx imagetools inspect "$IMAGE:$VERSION" > images.txt
-docker buildx imagetools inspect "$IMAGE:$VERSION" --raw | jq -e '
-  [.manifests[].platform | select(.os=="linux") | .architecture] | sort == ["amd64","arm64"]'
-for arch in amd64 arm64; do
-  docker pull --platform "linux/$arch" "$IMAGE:$VERSION"
-done
-cp "Nuvora-$VERSION.apk" certificate.txt *.spdx.json notices-*.txt LICENSE images.txt docs/third-party.md docs/beta.md assets/
-(cd assets && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS)
-gh release create "$tag" --verify-tag --prerelease --title "Nuvora $VERSION" --notes-file docs/beta.md assets/*
+if [[ "$component" == server ]]; then
+  loginToContainerRegistry
+  pushWithBlobRetries docker buildx imagetools create -t "$IMAGE:$VERSION" "$IMAGE:$GITHUB_SHA-amd64" "$IMAGE:$GITHUB_SHA-arm64"
+  docker logout ghcr.io
+  docker buildx imagetools inspect "$IMAGE:$VERSION" > images.txt
+  docker buildx imagetools inspect "$IMAGE:$VERSION" --raw | jq -e '
+    [.manifests[].platform | select(.os=="linux") | .architecture] | sort == ["amd64","arm64"]'
+  for arch in amd64 arm64; do
+    docker pull --platform "linux/$arch" "$IMAGE:$VERSION"
+  done
+  cp *.spdx.json notices-*.txt images.txt assets/
+else
+  mkdir android-assets
+  cp "Nuvora-$VERSION.apk" certificate.txt android-assets/
+fi
+assets=assets
+if [[ "$component" == android ]]; then assets=android-assets; fi
+downloads="downloads-$component"
+cp LICENSE docs/third-party.md "docs/releases/$component.md" "$assets"/
+(cd "$assets" && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS)
+flags=()
+channel=stable
+if [[ "$VERSION" == *-beta.* ]]; then
+  flags+=(--prerelease)
+  channel=beta
+fi
+gh release create "$tag" --verify-tag "${flags[@]}" --title "Nuvora ${component^} $VERSION" --notes-file "docs/releases/$component.md" "$assets"/*
 
 # Fetch as a public client before promoting this version to the rolling alias.
-mkdir downloads
-for file in assets/*; do
+mkdir "$downloads"
+for file in "$assets"/*; do
   name=${file##*/}
   curl -q --fail --silent --show-error --location --proto '=https' --retry 4 --retry-all-errors \
-    --max-time 120 "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$name" -o "downloads/$name"
+    --max-time 120 "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$name" -o "$downloads/$name"
 done
-cmp assets/SHA256SUMS downloads/SHA256SUMS
-(cd downloads && sha256sum -c SHA256SUMS)
-loginToContainerRegistry
-pushWithBlobRetries docker buildx imagetools create -t "$IMAGE:beta" "$IMAGE:$VERSION"
+cmp "$assets"/SHA256SUMS "$downloads"/SHA256SUMS
+(cd "$downloads" && sha256sum -c SHA256SUMS)
+if [[ "$component" == server ]]; then
+  loginToContainerRegistry
+  pushWithBlobRetries docker buildx imagetools create -t "$IMAGE:$channel" "$IMAGE:$VERSION"
+else
+  # The next, separately credentialed step signs the public bytes just verified.
+  cmp "Nuvora-$VERSION.apk" "$downloads/Nuvora-$VERSION.apk"
+fi
