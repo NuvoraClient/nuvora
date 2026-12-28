@@ -11,6 +11,20 @@ import android.graphics.Typeface
 import java.io.ByteArrayOutputStream
 import org.json.JSONObject
 
+// Some checkpoints intentionally omit artwork. Seed the two generated
+// fallback URLs as well so these synthetic IDs cannot fetch real posters.
+internal fun UnifiedStore.Index.samplePosterFallback(id: String) {
+    val poster = Bitmap.createBitmap(128,192,Bitmap.Config.ARGB_8888)
+    poster.eraseColor(0xff443675.toInt())
+    val data = ByteArrayOutputStream()
+    poster.compress(Bitmap.CompressFormat.PNG,100,data)
+    poster.recycle()
+    val bytes = data.toByteArray()
+    for (size in listOf("small","medium")) {
+        cacheFeed(positionDigest("https://images.metahub.space/poster/$size/$id/img"),bytes)
+    }
+}
+
 // Render repeatable provider artwork for screenshot checks without a network
 // request or copyrighted poster assets. Exercise the real image pipeline.
 internal fun UnifiedStore.Index.sampleCatalog(context: Context, series: String): List<JSONObject> {

@@ -192,11 +192,15 @@ Waiting for settled focus before uncached logo and background work reduced cance
 | Low memory, cached | 1280×720 | 9.416 / 11.296 | 0 / 0 | 160,602 |
 | Automatic, cached | 1920×1080 | 9.433 / 12.619 | 0 / 0 | 135,171 |
 
+A repeat after changing how Home handles pending rows held focus for another 900 moves. The p95 frame times were 9.950, 9.085 and 9.217 ms in the same order. The fresh install made 153 requests, none cancelled. Both cached passes made zero requests.
+
 The test checks the settled header before rapid movement. During movement, the app defers uncached backdrops and title graphics. These frame samples reflect poster browsing on one SHIELD. Slow providers, high-entropy images and lower-memory hardware still need separate checks.
 
 ### Search with a slow catalog
 
 In three isolated SHIELD runs of `npm run test:tv -- priority`, the fixture delayed the movie response by 2,200 ms. The first series appeared 251, 229 and 378 ms after submitting Search. The movie joined the grid at 2,352, 2,380 and 2,417 ms. The focused series stayed selected. Network conditions and providers affect these timings. Each catalog advances its own cursor. A completed page is reusable when returning from details.
+
+The same suite deliberately holds a custom movie row until episode details are open. On SHIELD the reply reached the catalog cache while the original Home card remained attached and hidden. Back restored focus on that card and displayed the new row. A separate host test checks a saved episode when every public page is empty.
 
 ## 2026-12-26 browsing, restores and sync
 

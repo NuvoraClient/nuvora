@@ -239,14 +239,16 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         }
     }
 
-    private fun load(box:LinearLayout,action:suspend ()->Unit)=jobs.launch {
-        try { action() }
-        catch (e:CancellationException) { throw e }
-        catch (_:Exception) {
-            ensureActive()
-            with(d) { box.stack(button("Couldn’t load · Retry") { show(route) }) }
+    private fun load(box:LinearLayout, owner: BrowseJobs? = null, action:suspend ()->Unit) =
+        (owner?.previews ?: jobs).launch {
+            try { action() }
+            catch (e:CancellationException) { throw e }
+            catch (_:Exception) {
+                ensureActive()
+                owner?.awaitVisible()
+                with(d) { box.stack(button("Couldn’t load · Retry") { show(route) }) }
+            }
         }
-    }
 
     private fun image(view:ImageView,url:String,size:Int,fallback:String="",rail:ShelfRail<*>?=null, clearOnFailure:Boolean=false) {
         (view.tag as? Job)?.cancel()
@@ -511,6 +513,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     private fun strip(box:LinearLayout,title:String,initial:CinemaNetwork.CatalogPage,select:((Film)->Unit)?,
                       step:Int,open:((Film)->Unit)?=null,more:suspend (Int)->CinemaNetwork.CatalogPage) = with(d) {
         if(initial.films.isEmpty()) return@with
+        val owner = jobs
         val heading=text(title,18,true)
         box.stack(heading,14)
         val width=(dp(if(tv) 112 else if(wide) 123 else 106)*options.factor("posterSize")).toInt()
@@ -547,9 +550,10 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             if(films.isEmpty())return
             val focus=if(!keepRail && tv && route.shelf==title)films.indexOfFirst { it.id==route.focus } else -1
             fun advance() {
-                load(box) {
+                load(box,owner) {
                     val next=more(offset+step)
-                    loadMovieBars(next.films)
+                    owner.awaitVisible()
+                    loadMovieBars(next.films,owner)
                     append(next,offset+step)
                 }
             }
@@ -579,6 +583,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     private fun activityShelf(box:LinearLayout, items:List<ContinueItem>, unmatched:List<Title>, next:Boolean,
                               select:(Film)->Unit)=with(d) {
         val row=row()
+        val owner = jobs
         val width=dp(if(wide) 236 else 194)
         val heading=text(if(next)"Next up" else "Continue watching",18,true)
         box.stack(heading,8)
@@ -648,9 +653,9 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 tile.whenVisible {
                     val source=episode?.image?.takeIf(String::isNotBlank) ?: film.background.ifBlank { film.poster }
                     if(source.isNotBlank())image(art,source,480,film.background.ifBlank { film.poster })
-                    else jobs.launch {
+                    else owner.previews.launch {
                         val detail=runCatching { cinema.details(film) }.getOrNull() ?: return@launch
-                        ensureActive()
+                        owner.awaitVisible()
                         val still=detail.episodes.find { it.id==episode?.id }?.image.orEmpty()
                         image(art,still.ifBlank { detail.background.ifBlank { detail.poster } },480,detail.background.ifBlank { detail.poster })
                     }
@@ -709,24 +714,36 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         return menu.show()
     }
 
-    private fun customLanding(box:LinearLayout)=with(d) {
+    // Both Home layouts keep their header in a stable slot. On touch
+    // screens this avoids detaching the rows when the first page arrives.
+    private inner class HomePreview {
+        val enabled = d.options.optBoolean("hero",true)
+        private val slot = with(d) {
+            val column = column()
+            if (enabled) {
+                if (hero === catalog) catalog.addView(column,0) else hero.stack(column,0)
+            }
+            column
+        }
+        private var update: ((Film) -> Unit)? = null
+        val empty get() = update == null
+
+        fun show(film: Film) {
+            if (!enabled) return
+            val select = update
+            if (select == null) update = banner(slot,film,false) else select(film)
+        }
+    }
+
+    private fun customLanding(box: LinearLayout, preview: HomePreview) = with(d) {
+        val owner = jobs
         val rows=(options.optJSONArray("shelves") ?: model.defaultRows()).objectsList().filterNot { it.optBoolean("hidden") }
         val featured=options.optString("heroRow").takeIf { id->rows.any { it.optString("id")==id } }
-        var update:((Film)->Unit)?=null
-        val bannerBox=column()
-        if(options.optBoolean("hero",true)) {
-            if(hero===catalog)catalog.addView(bannerBox,0) else hero.stack(bannerBox,0)
-        }
-        fun feature(film:Film) {
-            if(!options.optBoolean("hero",true))return
-            val change=update
-            if(change==null)update=banner(bannerBox,film,false) else change(film)
-        }
         if(options.optBoolean("continueRow",true)) {
-            continueShelf(box,::feature)
-            if(featured==null) activity.visible.firstOrNull()?.play?.film?.let(::feature)
+            continueShelf(box,preview::show)
+            if(featured==null) activity.visible.firstOrNull()?.play?.film?.let(preview::show)
         }
-        if(options.optJSONArray("shelves")?.objectsList().orEmpty().none { it.optString("source")=="next" }) nextShelf(box,::feature)
+        if(options.optJSONArray("shelves")?.objectsList().orEmpty().none { it.optString("source")=="next" }) nextShelf(box,preview::show)
         val addonBox=column()
         if(rows.isEmpty() && box.isEmpty())box.stack(text("Add rows in Settings → Home screen"))
         val listReloads=mutableListOf<()->Unit>()
@@ -780,7 +797,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                     }
                     tile.browseFocus {
                         model.cinemaRoute=target
-                        if(film!=null)feature(film)
+                        if(film!=null)preview.show(film)
                     }
                 }) { tile,item ->
                     initialFocus(tile)
@@ -805,15 +822,16 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 val waiting=skeleton()
                 slot.stack(waiting)
                 fun loadPage(page:Int) {
-                    running=jobs.launch {
+                    running=owner.previews.launch {
                         val batch=try { feed.next() } catch(e:CancellationException){throw e}
                             catch(_:Exception) {
+                                owner.awaitVisible()
                                 slot.removeView(waiting)
                                 slot.stack(button("$title · Source unavailable · Retry") { start() })
                                 return@launch
                             }
-                        ensureActive()
-                        loadMovieBars(batch.tiles.mapNotNull { it.film })
+                        owner.awaitVisible()
+                        loadMovieBars(batch.tiles.mapNotNull { it.film },owner)
                         if(page==0) {
                             slot.removeView(waiting)
                             if(batch.tiles.isEmpty() && !batch.more) {
@@ -828,7 +846,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                             else slot.stack(text("No matching titles in $title"))
                             return@launch
                         }
-                        if(update==null && (featured==null || id==featured))batch.tiles.firstNotNullOfOrNull { it.film }?.let(::feature)
+                        if (preview.empty && (featured == null || id == featured))
+                            batch.tiles.firstNotNullOfOrNull { it.film }?.let(preview::show)
                         val focus=if(!keepRail && tv && route.shelf==id)batch.tiles.indexOfFirst { it.id==route.focus } else -1
                         val restoring=route.shelf==id && page<route.offset
                         val next:(()->Unit)?=if(batch.more && !restoring)({ loadPage(page+1) }) else null
@@ -843,7 +862,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             if(row===rows.firstOrNull() || id==featured || route.shelf==id)start() else slot.whenVisible { start() }
         }
         box.stack(addonBox,0)
-        addonRows(addonBox,::feature)
+        addonRows(addonBox,preview::show)
     }
 
     private fun addonRows(box:LinearLayout,select:(Film)->Unit) = with(d) {
@@ -886,44 +905,46 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     private fun landing() = with(d) {
         val box=column()
         catalog.stack(box,0)
+        val preview = HomePreview()
         if(options.has("shelves") || options.has("heroRow")) {
-            customLanding(box)
+            customLanding(box,preview)
             return@with
         }
         val slots=List(5) { column() }
         val fields=homeRows.keys.toList()
         model.order("rows").forEach { box.stack(slots[fields.indexOf(it)],0) }
-        val loading=skeleton(hero=true)
+        val owner = jobs
+        // An existing checkpoint can fill the header before a public page
+        // arrives. Keep the rows attached when that first response is late.
+        val resumeTitle = activity.visible.firstOrNull()?.play?.film?.takeIf { options.optBoolean("continueRow",true) }
+        val loading = skeleton(hero = resumeTitle == null && preview.enabled)
         box.stack(loading,0)
-        var select:((Film)->Unit)?=null
-        var featured=activity.visible.firstOrNull()?.play?.film?.takeIf { options.optBoolean("continueRow",true) }
-        fun feature(film:Film) {
-            featured=film
-            select?.invoke(film)
-        }
+        resumeTitle?.let(preview::show)
         suspend fun shelf(slot:Int,title:String,page:CinemaNetwork.CatalogPage,step:Int,
                   more:suspend (Int)->CinemaNetwork.CatalogPage) {
             if(page.films.isEmpty()) return
-            loadMovieBars(page.films)
-            if(select==null) {
-                box.removeView(loading)
-                select=if(options.optBoolean("hero",true)) banner(hero,featured ?: page.films.first(),false) else ({ _:Film -> })
-                if(hero==catalog) { catalog.removeView(box); catalog.stack(box,0) }
-            }
-            strip(slots[slot],title,page,select,step,more=more)
+            owner.awaitVisible()
+            loadMovieBars(page.films,owner)
+            box.removeView(loading)
+            if (preview.empty) preview.show(page.films.first())
+            strip(slots[slot],title,page,preview::show,step,more=more)
         }
         val progress=column()
         box.addView(progress,0)
-        if(options.optBoolean("continueRow",true))continueShelf(progress,::feature)
-        nextShelf(progress,::feature)
-        addonRows(box,::feature)
+        if(options.optBoolean("continueRow",true))continueShelf(progress,preview::show)
+        nextShelf(progress,preview::show)
+        addonRows(box,preview::show)
         var remaining=4
-        for(i in 0..3) load(slots[i+1]) {
+        var hasCatalog = false
+        for(i in 0..3) load(slots[i+1],owner) {
             suspend fun feed(offset:Int)=cinema.net.page(i%2==1,year=year.takeIf { i>=2 },offset=offset)
             val page=runCatching { feed(0) }.getOrNull()
-            currentCoroutineContext().ensureActive()
-            if(page!=null) shelf(i+1,listOf("Popular movies","Popular series","New movies","New series")[i],page,50,::feed)
-            if(--remaining==0 && select==null) {
+            owner.awaitVisible()
+            if (page != null && page.films.isNotEmpty()) {
+                hasCatalog = true
+                shelf(i+1,listOf("Popular movies","Popular series","New movies","New series")[i],page,50,::feed)
+            }
+            if(--remaining==0 && !hasCatalog) {
                 box.removeView(loading)
                 box.stack(button("Catalog unavailable · Retry") { go("Home") })
             }
@@ -931,7 +952,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         var listing:Job?=null
         fun reload() {
             listing?.cancel()
-            listing=load(slots[0]) {
+            listing=load(slots[0],owner) {
                 suspend fun saved(offset:Int):CinemaNetwork.CatalogPage {
                     val cards=withContext(Dispatchers.IO) { cinema.index.discover.picks(WATCHLIST,offset) }
                     val list=cards.take(12).mapShelf { card ->
@@ -939,7 +960,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                         if (seed == null) Film("library:"+card.id,card.title,card.kind!=VideoKind.MOVIE,card.year)
                         else runCatching { cinema.details(seed) }.getOrDefault(seed)
                     }
-                    currentCoroutineContext().ensureActive()
+                    owner.awaitVisible()
                     list.forEachIndexed { index,film -> if (film.id.startsWith("library:")) indexed[film.id]=cards[index] }
                     return CinemaNetwork.CatalogPage(list,cards.size>12)
                 }

@@ -177,8 +177,9 @@ class CinemaTest {
         val state=home()
         UnifiedStore(app){ key }.use { store ->
             val index=store.library("local")
+            val sample = index.sampleCatalog(app,series).first()
             for(show in listOf(true,false)) index.cacheFeed(positionDigest(Cinemeta.page(show,"West")),
-                """{"metas":[$series]}""".toByteArray())
+                """{"metas":[$sample]}""".toByteArray())
         }
         model.cinemaRoute=CinemaRoute("Search")
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
@@ -495,6 +496,7 @@ class CinemaTest {
         val full = requireNotNull(Cinemeta.parse(details))
         UnifiedStore(app) { key }.use {
             val index = it.library("local")
+            index.samplePosterFallback(summary.id)
             index.mark(listOf(CatalogPlay(full, full.episodes[1])), true)
             index.progress(point)
             val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
@@ -547,6 +549,7 @@ class CinemaTest {
         val point=ContinueItem(CatalogPlay(film,film.episodes.single()),65,duration=130)
         UnifiedStore(app){ key }.use {
             val index=it.library("local")
+            index.samplePosterFallback(film.id)
             index.progress(point)
             for(year in listOf(null,java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)))
                 for(show in listOf(true,false)) index.cacheFeed(positionDigest(Cinemeta.page(show,year=year)),
@@ -570,11 +573,12 @@ class CinemaTest {
             waitFor { card()!=null }
             waitFor { card()!!.width>0 && root.descendants.filterIsInstance<TextView>().any { it.text=="2 min left" } }
             card()!!.requestFocus()
-            waitFor { root.descendants.filterIsInstance<android.widget.ImageView>().count {
-                it.drawable is android.graphics.drawable.BitmapDrawable && it.width>=200
-            } >= 2 }
-            val backdrop = root.descendants.filterIsInstance<android.widget.ImageView>()
-                .filter { it.drawable is android.graphics.drawable.BitmapDrawable }.maxBy { it.width }
+            fun fullBackdrop() = root.descendants.filterIsInstance<android.widget.ImageView>().firstOrNull {
+                it.isShown && it.width >= root.width/2 &&
+                    (it.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.width == 640
+            }
+            waitFor { fullBackdrop() != null }
+            val backdrop = requireNotNull(fullBackdrop())
             val frame = backdrop.drawable
             val neighbour = root.descendants.filterIsInstance<ShelfRail<*>>().first { it.childCount>0 }.getChildAt(0)
             assertTrue(neighbour.requestFocus())
@@ -1977,10 +1981,10 @@ class CinemaTest {
     fun phoneMovieProgressFollowsCustomRowsAndVisibilitySetting() {
         CinemaNetwork.clear()
         val state=home()
-        val film=Film("tt3214567","Harbour Lights",false,2024)
-        val metadata="""{"id":"tt3214567","name":"Harbour Lights","type":"movie","releaseInfo":"2024",
-            "description":"A little harbour on the Atlantic coast."}"""
         val index=runBlocking { model.cinema(state) }.index
+        val metadata=index.sampleCatalog(app,series)[1].put("id","tt3214567").put("type","movie")
+            .put("name","Harbour Lights").put("releaseInfo","2024").put("imdbRating","")
+        val film=requireNotNull(Cinemeta.parse(metadata))
         index.progress(ContinueItem(CatalogPlay(film,null),30,duration=120))
         index.cacheFeed(positionDigest(Cinemeta.page(false)),"""{"metas":[$metadata]}""".toByteArray())
         index.cacheFeed(positionDigest(Cinemeta.details(film)),"""{"meta":$metadata}""".toByteArray())
@@ -2018,6 +2022,46 @@ class CinemaTest {
                     }
                 }
             }
+        }
+        model.exitLocal()
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun savedEpisodeFillsHomeAndOpensDetailsWhenPublicCatalogsAreEmpty() {
+        CinemaNetwork.clear()
+        val state = home()
+        val index = runBlocking { model.cinema(state) }.index
+        val row = index.sampleCatalog(app,series).first()
+        val film = requireNotNull(Cinemeta.parse(row))
+        val point = ContinueItem(CatalogPlay(film,film.episodes.first()),30,duration=120)
+        index.progress(point)
+        index.cacheFeed(positionDigest(Cinemeta.details(film)), """{"meta":$row}""".toByteArray())
+        for (year in listOf(null,java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)))
+            for (show in listOf(true,false)) index.cacheFeed(positionDigest(Cinemeta.page(show,year=year)),
+                """{"metas":[]}""".toByteArray())
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val options = JSONObject("""{"motion":0}""")
+            val root = Screens(activity,model) {}.home(state,Design(activity,options=options)) as ViewGroup
+            activity.setContentView(root)
+            fun card() = root.descendants.firstOrNull {
+                it.isShown && it.contentDescription == point.play.label + " · 00:30 · 25% watched"
+            }
+            waitFor {
+                card() != null && root.descendants.filterIsInstance<Button>().any {
+                    it.isShown && it.text == "Catalog unavailable · Retry"
+                } && root.descendants.filterIsInstance<android.widget.ImageView>().any {
+                    it.isShown && it.contentDescription == "Westward" &&
+                        it.drawable is android.graphics.drawable.BitmapDrawable
+                }
+            }
+            captureActivity(root,"local-preview")
+            assertTrue(requireNotNull(card()).performClick())
+            waitFor { root.descendants.filterIsInstance<TextView>().any { it.isShown && it.text == "Resume · 00:30" } }
+            assertEquals(point.play.episode?.id,model.cinemaRoute.episodeId)
+            assertNull(model.pendingEpisode)
+            assertTrue(model.cinemaBack!!.invoke())
+            waitFor { card()?.hasFocus() == true }
         }
         model.exitLocal()
     }

@@ -31,7 +31,9 @@ Watch live TV, movies and series from your own sources on Android. Use Nuvora on
 | **Android TV settings** | **Family Dashboard** |
 | [![Settings categories with Appearance focused](docs/images/android-tv-settings.png)](docs/images/android-tv-settings.png) | [![Dashboard showing logins and profile access](docs/images/dashboard-users.png)](docs/images/dashboard-users.png) |
 
-Select a screenshot to enlarge it. See [movie details on a phone](docs/images/android-phone-title.png) and the [mobile Dashboard](docs/images/first-source-mobile.png). These screens use sample data and artwork. Nuvora includes no channels or movies.
+Select a screenshot to enlarge it. See [Home on a phone](docs/images/android-home-phone.png), [movie details](docs/images/android-phone-title.png), [tablet browsing](docs/images/android-grid-tablet.png) and the [mobile Dashboard](docs/images/first-source-mobile.png). These screens use sample data and artwork. Nuvora includes no channels or movies.
+
+The [Android beta 4 preview](docs/releases/android.md) adds [long-press actions](docs/images/android-title-actions.png), [automatic source preferences](docs/images/android-source-settings.png) and four opt-in [Android TV channels](docs/images/android-tv-channels.png). Continue watching and Next up open details so you can choose when to play.
 
 **[Download Nuvora](https://github.com/NuvoraClient/nuvora/releases)** for the signed Android APK, server setup files and checksums. The [0.2.0-beta.3 guide](docs/beta.md) covers [upgrading from beta 2](docs/beta.md#upgrade-from-beta-2), installation and verification. This English-language beta targets NVIDIA SHIELD. Phone and tablet support is experimental.
 

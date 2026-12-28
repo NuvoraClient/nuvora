@@ -2,7 +2,7 @@
 
 Find Nuvora on Android TV by its wide wordmark banner. Phones and tablets get a new launcher icon with a themed variant on supported devices.
 
-Browse with full-width artwork, title logos, a compact expanding TV sidebar and phone tabs. Focus or hover updates the header. Continue watching and Next up open the selected title or episode. Select Play or Resume when ready. In Settings, move Left to return to your category and Right to reach your last control.
+Browse with full-width artwork, title logos, a compact expanding TV sidebar and phone tabs. Focus or hover updates the header. Home can preview a saved title even when the public catalog is unavailable. Continue watching and Next up open the selected title or episode. Select Play or Resume when ready. In Settings, move Left to return to your category and Right to reach your last control.
 
 Search shows matches as soon as they arrive. Browse Movies and Series with a live title preview on wide screens. In Media, use Media options (•••) for account and library tools.
 

@@ -1,5 +1,7 @@
 # Progress
 
+[Resume here](#resume-here) for the current release and hardware checks. The dated entries below are chronological.
+
 ## 2026-12-16 · Foundation
 
 Read the permanent specification and inspected the initial repository. Established the session protocol, architecture and acceptance gates.
@@ -1128,7 +1130,7 @@ Updated the debug APK in place and verified that it reopened with the original i
 
 ## Resume here
 
-[Beta 3](https://github.com/NuvoraClient/nuvora/releases/tag/v0.2.0-beta.3) is the published baseline. Server and Android 0.2.0-beta.4 are local candidates. Before releasing, configure the [signed update catalog](docs/release.md#4-bootstrap-the-android-catalog), protect both component tag patterns and verify the signed Android upgrade over beta 3. Review hosted CI and both native image scans before publication. Record the release result and check the next Android-only update on TV and phone. Continue [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness).
+[Beta 3](https://github.com/NuvoraClient/nuvora/releases/tag/v0.2.0-beta.3) is the published baseline. Server and Android 0.2.0-beta.4 are local candidates. The `updates` branch was initialized at `4df9b25` with the signed `android.json`. Keep its history intact. Before releasing, verify the [signing keys and branch permissions](docs/release.md#4-bootstrap-the-android-catalog), protect both component tag patterns and verify the signed Android upgrade over beta 3. Review hosted CI and both native image scans before publication. Record the release result and check the next Android-only update on TV and phone. Continue [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness).
 
 Goal 13.5 passed focused checks on SHIELD, Dashboard and disposable servers. Only one physical Android device was available. Follow the [second-device checks](docs/family.md#rehearse-family-setup) on a phone or tablet with the same test profile and a second login. Verify that playback progress syncs between devices. Repeat the [provider checks](ROADMAP.md#family-verification-after-beta-1) with authorized services, including a real NAS, Emby, Plex, cloud downloads, Stalker, multi-version Direct playback and the split-host addon HLS case.
 
@@ -1459,3 +1461,10 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] Added `npm run test:tv -- pages-hd` and verified all 900 SHIELD moves. Visible backdrops decoded at 1920×1080, 1280×720 in Low memory and 1920×1080 again. [Frame times, requests and memory](docs/performance.md#full-hd-artwork-on-shield). Added [phone](docs/images/android-home-phone.png) and [tablet](docs/images/android-grid-tablet.png) renders.
 - [x] The adaptive icon now declares all layers together. APK validation verifies the app icon, launch entries and banners. Full host tests, assembly, both lint tasks, the release APK check, SHIELD navigation and all ten categories passed. Both SHIELD channels runs passed, including connected grant revocation. Repository checks passed with the optional SMB fixture skipped.
 - [ ] Check physical launcher cropping and permission UI with a consenting profile. Address the Home header waiting for a public response when it already has a saved title.
+
+## 2026-12-28 · Home with delayed or unavailable catalogs
+
+- [x] Home uses the first saved title immediately. Empty public catalogs leave Continue watching usable with a separate retry. Default and custom layouts share a stable header slot. Returning from details reuses the selected card while pending rows wait for Home. Tests use generated fallback posters for synthetic IDs.
+- [x] Android debug and release assembly, both lint tasks, 459 host tests and the unsigned release APK check passed. Lint reported 15 debug and nine release warnings with no errors. Seventeen host tests require optional fixtures. Node 24 passed `npm run check` with 142 passes and one optional SMB skip.
+- [x] SHIELD passed `priority` with the catalog reply held until details opened. Back reused the original card and showed the late row. A repeat of `pages-hd` kept focus for all 900 moves with p95 frame times of 9.085–9.950 ms. The isolated test packages were removed.
+- [ ] Verify the signed upgrade, touch devices and visible launcher prompts as described under [Resume here](#resume-here).

@@ -1878,6 +1878,33 @@ class TvSmoke : Instrumentation() {
             ui { check(backdrop() === banner && banner.drawable === artwork && engine == null && panel() == null) }
         }
         results.appendLine("Continue watching and the matching poster kept the same loaded backdrop")
+        if (CinemaNetwork.canRetainHome) {
+            val old = ui { requireNotNull(checkpoint()) }
+            val shelves = org.json.JSONArray("""[{"id":"late","title":"Delayed movies","source":"movies","filter":"Lights"}]""")
+            ui { model.customize(org.json.JSONObject().put("shelves",shelves), listOf("shelves")) }
+            await("Fresh activity row before the custom movie shelf") {
+                !old.isAttachedToWindow && checkpoint()?.requestFocus() == true && backdrop() != null
+            }
+            val saved = ui { requireNotNull(checkpoint()) }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Episode details while the movie shelf is still pending") {
+                model.cinemaRoute.episodeId == "tt1234567:2:1" && engine == null &&
+                    root.descendants.filterIsInstance<Button>().any { it.isShown && it.text.startsWith("Resume S2E1") }
+            }
+            fun lateShelf() = root.descendants.filterIsInstance<TextView>().any { it.text=="Delayed movies" }
+            ui { check(saved.isAttachedToWindow && !saved.isShown && !lateShelf()) }
+            java.net.URL("$origin/fixture/release-shelf").openStream().close()
+            // Wait for the same in-flight page to reach the cache before checking
+            // that it did not attach to the hidden Home or steal detail focus.
+            val response = kotlinx.coroutines.runBlocking { model.cinema(home).net.page(false,"Lights") }
+            check(response.films.single().title=="Harbour lights")
+            waitForIdleSync()
+            ui { check(!lateShelf() && !saved.isShown && engine == null && panel() == null) }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back restores the original card and attaches the late custom shelf") {
+                lateShelf() && checkpoint() === saved && saved.hasFocus() && passive() && engine == null
+            }
+        }
         ui { model.settings("") }
         chooseSetting("Playback", R.string.auto_sources)
         await("source selection mode focused") {

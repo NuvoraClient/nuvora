@@ -129,6 +129,7 @@ let pageRun = 0;
 let cancelledArt = 0;
 let preferredRequests = 0;
 let streamingHome = false;
+let releaseShelf: (() => void) | undefined;
 let previewChannels = false;
 let davOffline = false;
 let mediaUnavailable = false;
@@ -795,10 +796,20 @@ try {
           .catch(() => res.writeHead(500).end());
         return;
       }
+      if (req.url === "/fixture/release-shelf") {
+        const respond = releaseShelf;
+        releaseShelf = undefined;
+        respond?.();
+        res.writeHead(respond ? 204 : 409).end();
+        return;
+      }
       if (req.url?.startsWith("/catalog/") || req.url?.startsWith("/meta/")) {
         assert.ok(!req.headers.cookie && !req.headers["x-nuvora"] && !req.headers.authorization);
         const image = `https://${req.headers.host}/logo.png`;
-        if (req.url === "/catalog/movie/top/search=Harbour.json") {
+        if (
+          req.url === "/catalog/movie/top/search=Harbour.json" ||
+          req.url === "/catalog/movie/top/search=Lights.json"
+        ) {
           const metas = [
             {
               id: "tt1000350",
@@ -808,12 +819,19 @@ try {
               background: image,
             },
           ];
-          setTimeout(() => {
+          const send = () => {
             if (!res.destroyed)
               res
                 .writeHead(200, { "content-type": "application/json" })
                 .end(JSON.stringify({ metas }));
-          }, 2200);
+          };
+          if (req.url.endsWith("Lights.json")) {
+            // TvSmoke releases the response while the user is viewing details.
+            releaseShelf = send;
+            res.on("close", () => {
+              if (releaseShelf === send) releaseShelf = undefined;
+            });
+          } else setTimeout(send, 2200);
           return;
         }
         if (pageRun && req.url.startsWith("/catalog/movie/top")) {
