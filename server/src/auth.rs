@@ -67,7 +67,7 @@ async fn signed_in(app: &Shared, access: &str) -> ApiResult<Value> {
 }
 pub async fn current(app: &Shared, h: &HeaderMap) -> ApiResult<Value> {
     let user = signed_in(app, &access(h)).await?;
-    if header(h, "x-nuvora-account").is_some_and(|a| !a.is_empty() && a != user["id"].to_string()) {
+    if header(h, "x-nuvora-account").is_some_and(|a| !a.is_empty() && a != id(&user).to_string()) {
         return Err(Error(401, "Account changed. Sign in again."));
     }
     Ok(user)

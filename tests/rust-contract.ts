@@ -17,14 +17,18 @@ if (
   throw Error("Use infrastructure/rust-postgres.sh");
 const db = new pg.Client({ connectionString: url });
 await db.connect();
+const member = { username: "viewer", password: token() };
 const binary = process.env.NUVORA_RUST_BINARY ?? "target/debug/nuvora-server";
 const code = token();
 const owner = { username: "operator", password: token() };
+const reference = process.argv.includes("--node");
 function launch(...args: string[]) {
-  const child = spawn(binary, args, {
+  const command = reference ? process.execPath : binary;
+  const argv = reference ? [`server/${args[0] ?? "main"}.ts`, ...args.slice(1)] : args;
+  const child = spawn(command, argv, {
     env: { ...process.env, NUVORA_SETUP_CODE: code, NUVORA_PORT: "0" },
   });
-  child.stderr.pipe(process.stderr);
+  if (!process.argv.includes("--quiet")) child.stderr.pipe(process.stderr);
   return child;
 }
 async function start() {
@@ -61,7 +65,12 @@ function client(base: string) {
   ) => {
     const response = await fetch(base + path, {
       method,
-      headers: { cookie, "x-nuvora": "1", "content-type": "application/json", ...headers },
+      headers: {
+        cookie,
+        "x-nuvora": "1",
+        ...(payload === undefined ? {} : { "content-type": "application/json" }),
+        ...headers,
+      },
       body: payload === undefined ? undefined : JSON.stringify(payload),
     });
     const text = await response.text();
@@ -131,6 +140,186 @@ try {
     await call("/api/me", 401, undefined, rotated.cookie);
     const another = (await call("/api/pairing", 200, {}, cookie)).body;
     assert.equal((await call("/api/pairing/cancel", 200, another, cookie)).body.cancelled, true);
+    const viewer = (
+      await call(
+        "/api/users",
+        201,
+        { ...member, newProfile: { name: "Living room", pin: "3425", sources: false } },
+        cookie,
+      )
+    ).body;
+    const account = `/api/users/${viewer.id}`;
+    await call("/api/users", 409, member, cookie);
+    await call("/api/users", 400, { ...member, admin: true }, cookie);
+    assert.equal((await call("/api/users", 200, undefined, cookie)).body.length, 2);
+    assert.equal(
+      (await call("/api/users/page?q=VI&page=4", 200, undefined, cookie)).body.items[0].id,
+      viewer.id,
+    );
+    await call(`${account}/device-limit`, 400, { deviceLimit: 0 }, cookie, "PUT");
+    await call(`${account}/device-limit`, 200, { deviceLimit: 1 }, cookie, "PUT");
+    await call(`${account}/playback-limit`, 200, { playbackLimit: 2 }, cookie, "PUT");
+    const viewerSession = await call("/api/login", 200, member);
+    const viewerCookie = viewerSession.cookie;
+    assert.equal(viewerSession.body.profileId, null);
+    await call("/api/login", 409, member);
+    await call("/api/users", 403, undefined, viewerCookie);
+    await call("/api/admin/profiles", 403, undefined, viewerCookie);
+    const self = (await call("/api/devices", 200, undefined, viewerCookie)).body[0];
+    const sessionPath = `/api/devices/${self.id}`;
+    assert.equal(self.current, true);
+    await call(sessionPath, 404, undefined, viewerCookie, "DELETE");
+    await call(`${sessionPath}/name`, 200, { name: "Bedroom TV" }, viewerCookie, "PUT");
+    const report = {
+      platform: "android",
+      build: 5,
+      protocol: 4,
+      version: "0.2.0-beta.4",
+      result: "checked",
+      latest: { version: "0.2.0-beta.5", build: 6 },
+      checkedAt: 123456789,
+    };
+    const clientHeaders = { "x-nuvora-client": "android/5/4" };
+    await call("/api/devices/version", 400, report, viewerCookie);
+    await call("/api/devices/version", 200, report, viewerCookie, "POST", clientHeaders);
+    await call("/api/devices/remind-update", 403, { devices: [self.id] }, viewerCookie);
+    await call("/api/devices/remind-update", 200, { devices: [self.id] }, cookie);
+    await call("/api/devices/remind-update", 409, { devices: [self.id] }, cookie);
+    const selected = (await call(`${account}/devices`, 200, undefined, cookie)).body[0];
+    assert.equal(selected.name, "Bedroom TV");
+    assert.ok(selected.reminder);
+    assert.equal(
+      (
+        await call(
+          "/api/devices/version",
+          200,
+          { ...report, acknowledge: selected.reminder },
+          viewerCookie,
+          "POST",
+          clientHeaders,
+        )
+      ).body.reminder,
+      null,
+    );
+    const playback = async () =>
+      (
+        await db.query(
+          "INSERT INTO playbacks(device,expires) VALUES ($1,now()+interval '1 minute') RETURNING id",
+          [self.id],
+        )
+      ).rows[0].id;
+    const old = await playback();
+    const stop = `${sessionPath}/stop-playback`;
+    await call(stop, 409, { activePlaybacks: 1, lastPlaybackId: old + 1 }, viewerCookie);
+    await call(stop, 204, { activePlaybacks: 1, lastPlaybackId: old }, viewerCookie);
+    await call(
+      `${account}/devices/${self.id}/stop-playback`,
+      204,
+      { activePlaybacks: 1, lastPlaybackId: await playback() },
+      cookie,
+    );
+    const extraDevice = await call("/api/login", 200, owner);
+    const review = (await call("/api/devices", 200, undefined, cookie)).body.find(
+      (v: { current: boolean }) => v.current,
+    ).signOutReview;
+    await call("/api/devices/sign-out-others", 204, { review }, cookie);
+    await call("/api/me", 401, undefined, extraDevice.cookie);
+    await call("/api/audit", 403, undefined, viewerCookie);
+    await call("/api/overview", 403, undefined, viewerCookie);
+    const overview = (await call("/api/overview", 200, undefined, cookie)).body;
+    assert.equal(overview.accounts.total, 2);
+    assert.ok(overview.memoryBytes > 0);
+    assert.ok(overview.storage.totalBytes > 0);
+    assert.equal(overview.accounts.devices, 2);
+    const history = (await call("/api/audit", 200, undefined, cookie)).body;
+    assert.ok(history.some((v: { description: string }) => v.description === "Created account"));
+    assert.ok(
+      history.some((v: { description: string }) =>
+        v.description.startsWith("Sent an update reminder"),
+      ),
+    );
+    assert.ok(
+      (await call(`/api/audit?before=${history[0].id}`, 200, undefined, cookie)).body.length <
+        history.length,
+    );
+    const profiles = (await call("/api/profiles", 200, undefined, viewerCookie)).body;
+    const { id: profileId } = profiles[0];
+    assert.equal(profiles[0].sources, false);
+    const unlock = `/api/profiles/${profileId}/unlock`;
+    await call(unlock, 403, { pin: "1111" }, viewerCookie);
+    assert.equal(
+      (await call(unlock, 200, { pin: "3425" }, viewerCookie)).body.profileId,
+      profileId,
+    );
+    const appearance = "/api/settings/appearance";
+    await call("/api/settings/defaults/appearance", 200, { defaultTheme: "dark" }, cookie, "PUT");
+    await call(appearance, 200, { theme: "light" }, viewerCookie, "PUT");
+    await call(`${account}/appearance`, 200, { lockedTheme: "oled" }, cookie, "PUT");
+    await call(appearance, 403, { theme: "dark" }, viewerCookie, "PUT");
+    assert.equal((await call("/api/me", 200, undefined, viewerCookie)).body.theme, "oled");
+    await call(`${account}/appearance`, 200, undefined, cookie, "DELETE");
+    const group = (await call("/api/groups", 201, { name: "Group", theme: "light" }, cookie)).body;
+    await call("/api/groups", 409, { name: "GROUP", theme: "dark" }, cookie);
+    await call(`/api/groups/${group.id}`, 200, { name: "House", theme: "oled" }, cookie, "PUT");
+    assert.equal((await call("/api/groups", 200, undefined, cookie)).body[0].name, "House");
+    await call(`${account}/group`, 200, { groupId: group.id }, cookie, "PUT");
+    assert.equal((await call("/api/me", 200, undefined, viewerCookie)).body.theme, "oled");
+    await call(`/api/groups/${group.id}`, 204, undefined, cookie, "DELETE");
+    const templates = "/api/appearance-templates";
+    const style = { name: "Evening", mode: "lock", theme: "dark" };
+    const template = (await call(templates, 201, style, cookie)).body;
+    assert.equal((await call(templates, 200, undefined, cookie)).body[0].id, template.id);
+    const edit = `${templates}/${template.id}`;
+    await call(edit, 200, { ...style, revision: 1, theme: "light" }, cookie, "PUT");
+    await call(`${edit}/apply`, 409, { members: [viewer.id], revision: 1 }, cookie);
+    await call(`${edit}/apply`, 200, { members: [viewer.id], revision: 2 }, cookie);
+    assert.equal((await call("/api/me", 200, undefined, viewerCookie)).body.lockedTheme, "light");
+    await call(`${edit}?revision=2`, 204, undefined, cookie, "DELETE");
+    await call(
+      `${account}/appearance/copy`,
+      400,
+      { members: [viewer.id], preferredTheme: null },
+      cookie,
+    );
+    await call("/api/profiles/lock", 200, {}, viewerCookie);
+    const directory = (await call("/api/admin/profiles", 200, undefined, cookie)).body;
+    assert.equal(directory.length, 2);
+    const shared = (await call("/api/admin/profiles", 200, { name: "Shared" }, cookie)).body;
+    const path = `/api/admin/profiles/${shared.id}`;
+    const grant = {
+      account: viewer.id,
+      watch: true,
+      settings: false,
+      sources: false,
+      revision: shared.revision,
+    };
+    await call(`${path}/access`, 200, grant, cookie, "PUT");
+    await call(`${path}/access`, 409, grant, cookie, "PUT");
+    const sharedUnlock = `/api/profiles/${shared.id}/unlock`;
+    assert.equal((await call(sharedUnlock, 200, {}, viewerCookie)).body.canEdit, false);
+    await call(`${path}/access`, 200, { ...grant, watch: false, revision: 2 }, cookie, "PUT");
+    assert.equal((await call("/api/me", 200, undefined, viewerCookie)).body.profileId, null);
+    await call(sharedUnlock, 403, {}, viewerCookie);
+    await call(path, 200, { name: "Shared", revision: 3, pin: "9876" }, cookie, "PUT");
+    await call(`${path}?revision=3`, 409, undefined, cookie, "DELETE");
+    await call(`${path}?revision=4`, 200, undefined, cookie, "DELETE");
+    await call(account, 200, { disabled: true }, cookie, "PUT");
+    await call("/api/me", 401, undefined, viewerCookie);
+    await call(account, 200, { disabled: false }, cookie, "PUT");
+    member.password = token();
+    await call(
+      `${account}/password`,
+      204,
+      { adminPassword: owner.password, newPassword: member.password },
+      cookie,
+      "PUT",
+    );
+    await call("/api/login", 200, member);
+    const device = (await call(`${account}/devices`, 200, undefined, cookie)).body[0];
+    await call(`${account}/devices/${device.id}`, 204, undefined, cookie, "DELETE");
+    await call(`/api/users/${user.id}`, 403, undefined, cookie, "DELETE");
+    const extra = await call("/api/users", 201, { username: "extra", password: token() }, cookie);
+    await call(`/api/users/${extra.body.id}`, 200, undefined, cookie, "DELETE");
     previous = cookie;
   } finally {
     await first.stop();
@@ -154,6 +343,15 @@ try {
       (await db.query("SELECT password FROM accounts WHERE admin")).rows[0].password,
     ),
   );
+  const transfer = launch("transfer-owner", owner.username, member.username);
+  const newPassword = token();
+  transfer.stdin.end([password, newPassword, newPassword, ""].join("\n"));
+  assert.equal((await once(transfer, "exit"))[0], 0);
+  assert.equal(
+    (await db.query("SELECT username FROM accounts WHERE admin")).rows[0].username,
+    member.username,
+  );
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM sessions")).rows[0].n, 0);
   await db.query("INSERT INTO migrations VALUES(52)");
   assert.notEqual((await once(launch(), "exit"))[0], 0);
   await db.query("DELETE FROM migrations WHERE version=50");

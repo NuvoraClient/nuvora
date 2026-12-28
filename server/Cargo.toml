@@ -26,3 +26,7 @@ base64 = "0.22"
 rpassword = "7"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
 url = "2"
+regex = "1"
+chrono = "0.4"
+rustix = { version = "1", features = ["fs", "time"] }
+futures-util = "0.3"

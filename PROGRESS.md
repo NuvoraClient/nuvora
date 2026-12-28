@@ -1513,3 +1513,9 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - Verified the 174-operation OpenAPI reference and 51 SQL scripts. One unconstrained beta 4 PostgreSQL 18 benchmark imported 100,000 channels in 5.504 s with search p95 3.67 ms and peak Node RSS 278,412 KiB. This is not a paired cutover measurement.
 - Installed Rust 1.101.0. Three Rust tests passed including beta 4 Argon2id and media vault fixtures. Disposable PostgreSQL 18 checks passed for 12 HTTP operations, restart, rotation replay, owner recovery, future and gapped schemas. A separate synthetic PGlite transfer preserved row counts, sequences, passwords and media and refused a populated destination.
 - Continue with profile and user administration, owner transfer, and cross-runtime tests. No hardware, live provider, ARM64 or publication checks performed for Rust.
+
+## 2026-12-29 · Rust family access and administration
+
+- Compared 55 registered HTTP operations against the current beta 4 server using the same black-box assertions on separate disposable PostgreSQL databases. Both passed. Coverage includes profile PINs, grant changes, session rotation, owner transfer, device limits, player revocation, reminders, stale templates, theme inheritance, overview and audit authorization. Some routes have only rejection coverage. Complete behavior parity remains open.
+- Four Rust tests passed. TypeScript checks passed. The previous full Node run passed 144 tests with one conditional skip. Clippy still reports unused vault code pending library integration.
+- Continue with the connected library and encrypted streaming ingestion. Profile option queries, synchronized settings, settings templates and remaining parity gates are tracked in [the matrix](docs/rust-migration.md).

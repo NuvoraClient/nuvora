@@ -8,7 +8,7 @@ Install Rust 1.101.0 with rustfmt and Clippy, Node 24, npm, OpenSSL and Docker. 
 
 - `npm run dev:rust` starts a local server on loopback with a disposable PostgreSQL 18 container. Stop with Ctrl+C. Its key, files and database are temporary.
 - `npm run test:rust` runs workspace tests and separate disposable HTTP and transfer checks.
-- `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked` check Rust. Run `npm run check` for the reference, clients and baseline fixtures.
+- `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked` check Rust. Use `bash infrastructure/rust-postgres.sh node tests/rust-contract.ts --node` for the matching beta 4 HTTP run. Run `npm run check` for the reference, clients and baseline fixtures.
 - For persistent experiments use a dedicated empty database and a private random 32-byte hexadecimal media key. Set NUVORA_DATABASE_URL, NUVORA_MEDIA_KEY and NUVORA_HOME and run `cargo run --locked -p nuvora-server`. Protect the environment. A non-loopback bind also requires NUVORA_ORIGIN and a private setup code at least 24 characters long.
 
 Inspect the candidate's /api/openapi.json for currently registered HTTP operations. Each registration uses the matching request schema from the captured contract. The reference has 174 operations on 145 paths. Registration alone does not certify parity. Cover the sync WebSocket, static assets and the schema endpoint separately.
@@ -28,8 +28,8 @@ For the Rust maintenance CLI stop the server, retain the same database environme
 | 1. Baseline | Captured OpenAPI and SQL fixtures | Paired behavior and constrained reference measurements |
 | 2. Foundation | Rust workspace, Axum, health, startup and shutdown | Full diagnostics and load testing |
 | 3. Database | All 51 scripts, advisory lock and offline transfer | Populated upgrade matrix and full library transfer rehearsal |
-| 4. Accounts | Setup, sign-in, refresh replay, pairing, restart, owner recovery | Transfer, concurrent limits and compatibility checks |
-| 5. Administration | Pending | Profiles, policy, templates, devices, overview and audit |
+| 4. Accounts | Setup, sign-in, refresh replay, pairing, restart, owner recovery | Owner transfer verified. Concurrent limits and full upgrade checks pending |
+| 5. Administration | Profiles, grants, devices, appearance templates, audit and overview | Profile options, sync settings and policy templates |
 | 6. Library | Pending | Search, browse, history, episodes and progress |
 | 7. IPTV | Pending | Streaming imports, refresh and organization |
 | 8. Guide | Pending | XMLTV, schedules, paging and replay |

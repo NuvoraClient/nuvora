@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Rust family controls
+
+- Added profile permissions, account administration, device management, appearance groups and templates, resource readings and a filtered audit history to the Rust candidate.
+
 ## Unreleased · Rust server candidate
 
 - Added a separate Rust service with PostgreSQL schema 51, setup, sign-in, pairing, renewal and owner maintenance tools. The existing server remains the default.

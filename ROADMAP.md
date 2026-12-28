@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Rust family controls
+
+The paired HTTP suite covers the initial 55 operations. Finish profile settings and source options with their respective sync and provider dependencies. Exercise playback and administration together after streaming is connected.
+
 ## Nuvora Server beta 5
 
 Follow the [Rust migration matrix](docs/rust-migration.md). The reference contract, PostgreSQL initialization, embedded transfer rehearsal and first session tests are in place. Finish all feature groups, compare both runtimes, rehearse rollback and qualify both CPU architectures before switching defaults.

@@ -1,6 +1,11 @@
+mod accounts;
 mod api;
+mod appearance;
 mod auth;
+mod devices;
+mod diagnostics;
 mod owner;
+mod profiles;
 mod security;
 
 use anyhow::{Context, Result, ensure};
@@ -22,6 +27,7 @@ struct App {
     origin: Option<url::Url>,
     budgets: Budgets,
     vault: security::Vault,
+    metrics: diagnostics::Metrics,
     spec: Value,
 }
 type Shared = Arc<App>;
@@ -87,12 +93,22 @@ async fn main() -> Result<()> {
     routes.add("/health", "get", get(health));
     routes.add("/api/status", "get", get(status));
     auth::register(&mut routes);
+    diagnostics::register(&mut routes);
+    appearance::register(&mut routes);
+    devices::register(&mut routes);
+    accounts::register(&mut routes);
+    profiles::register(&mut routes);
     let state = Arc::new(App {
         db: db.clone(),
         origin,
         code,
         budgets: Budgets::default(),
         vault,
+        metrics: diagnostics::Metrics::new(
+            env::var_os("NUVORA_HOME")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| ".nuvora".into()),
+        ),
         spec: routes.spec,
     });
     let router: Router = routes
