@@ -184,7 +184,7 @@ Waiting for settled focus before uncached logo and background work reduced cance
 
 ### Full-HD artwork on SHIELD
 
-`npm run test:tv -- pages-hd` uses the same 120 ms server delay and 40 ms between directional moves. The fixture serves synthetic JPEGs at 1920×1080 for backdrops, 600×900 for posters and 1024×256 for title graphics. Each pass first checks the dimensions on the visible Android image views. The title was 800×200 and the poster 320×480 on all passes. All 900 moves kept focus.
+The earlier single-row version of `npm run test:tv -- pages-hd` used the same 120 ms server delay and 40 ms between directional moves. The fixture serves synthetic JPEGs at 1920×1080 for backdrops, 600×900 for posters and 1024×256 for title graphics. Each pass first checks the dimensions on the visible Android image views. The title was 800×200 and the poster 320×480 on all passes. All 900 moves kept focus.
 
 | Pass | Backdrop decoded | p95 / p99 frame time (ms) | Requests / cancelled | Final PSS (KiB) |
 | --- | ---: | ---: | ---: | ---: |
@@ -195,6 +195,35 @@ Waiting for settled focus before uncached logo and background work reduced cance
 A repeat after changing how Home handles pending rows held focus for another 900 moves. The p95 frame times were 9.950, 9.085 and 9.217 ms in the same order. The fresh install made 153 requests, none cancelled. Both cached passes made zero requests.
 
 The test checks the settled header before rapid movement. During movement, the app defers uncached backdrops and title graphics. These frame samples reflect poster browsing on one SHIELD. Slow providers, high-entropy images and lower-memory hardware still need separate checks.
+
+### Vertical browsing and artwork reuse
+
+On 2026-12-28 the expanded `npm run test:tv -- pages-hd` ran on one Android 11 SHIELD. Four rows served the same full-HD fixtures with a 120 ms delay. Each pass moved up or down 36 times, first at 260 ms intervals and then at 100 ms, and horizontally 300 times at 40 ms intervals. The process restarted between passes and retained its encrypted disk cache. The first and third passes used Automatic and the second used Low memory.
+
+The baseline used app code from `5f2212a` with the same four-row traversal. Frame times come from Android’s `FrameMetrics.TOTAL_DURATION`. The slow column counts vertical frames above 16.67 ms. Requests include cancellations before a response.
+
+| Build and pass | Vertical p95 (ms) | Slow / sampled | Horizontal p95 (ms) | Image requests / cancelled |
+| --- | ---: | ---: | ---: | ---: |
+| Before, fresh | 12.117 | 6 / 419 | 9.559 | 184 / 3 |
+| Before, Low memory | 11.116 | 6 / 417 | 9.182 | 110 / 31 |
+| Before, Automatic again | 12.812 | 9 / 428 | 9.719 | 102 / 3 |
+| After, fresh | 10.120 | 4 / 410 | 9.671 | 186 / 6 |
+| After, Low memory | 9.405 | 6 / 424 | 10.314 | 0 / 0 |
+| After, Automatic again | 10.371 | 7 / 423 | 10.225 | 0 / 0 |
+
+All 108 vertical and 900 horizontal moves reached their targets. The sidebar test sent Left and Right through Android’s input system at four intervals, including 50 and 80 ms reversals. The Home icon and content row kept their horizontal positions across all 193 sampled frames. Each first reveal showed all six visible posters, the title graphic and the backdrop.
+
+| Pass | Time to Home (ms) | Back from details (ms) | Decoded backdrop |
+| --- | ---: | ---: | ---: |
+| Automatic, fresh | 1,688 | 107 | 1920×1080 |
+| Low memory, cached | 1,184 | 367 | 1280×720 |
+| Automatic, cached | 1,334 | 212 | 1920×1080 |
+
+Time to Home starts at the Offline profile selection, includes the loading circle and fade, and excludes starting the activity. Back measures the first focused card with its bitmap, before any remaining transition finishes. The Low memory profile rebuilds Home. Automatic keeps the page when possible.
+
+Vertical p95 improved in each pass. Horizontal p95 rose by 0.1–1.1 ms and 17 of 1,257 vertical frames still exceeded the 60 Hz budget. The main network saving came on repeat visits. In another three-pass run on the same build the two cached passes made one request between them. Image complexity, provider response times, device load and cache eviction can change these results.
+
+A separate `npm run test:tv -- browsing` stress check used 500 items with local icons. In ten passes it kept focus for 480 moves and created 13 card views, all in the first pass. Two of 3,605 sampled frames exceeded 16.67 ms. This test isolates view reuse from network and decode costs.
 
 ### Search with a slow catalog
 

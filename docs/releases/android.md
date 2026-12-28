@@ -2,7 +2,7 @@
 
 Find Nuvora on Android TV by its wide wordmark banner. Phones and tablets get a new launcher icon with a themed variant on supported devices.
 
-Browse with full-width artwork, title logos, a compact expanding TV sidebar and phone tabs. Focus or hover updates the header. Home can preview a saved title even when the public catalog is unavailable. Continue watching and Next up open the selected title or episode. Select Play or Resume when ready. In Settings, move Left to return to your category and Right to reach your last control.
+Browse with full-width artwork, title logos, a compact expanding TV sidebar and phone tabs. The first screen shows a loading circle while Nuvora prepares the header and visible cards, with a two-second limit for artwork. Nearby rows load in the background. When you move to a new poster, the landscape and title appear together. Sidebar icons stay in place as the labels fade. Home can preview a saved title even when the public catalog is unavailable. Continue watching and Next up open the selected title or episode. On series pages, select an episode to play it. Hold the episode for Play or Resume, Choose source, My list, Collections, watched controls and the option to hide its saved position from Home. In Settings, move Left to return to your category and Right to reach your last control.
 
 Search shows matches as soon as they arrive. Browse Movies and Series with a live title preview on wide screens. In Media, use Media options (•••) for account and library tools.
 
@@ -10,7 +10,7 @@ Hold a movie or series to open details, play or resume, choose a source, update 
 
 In Settings → Playback → Automatic source selection, choose Provider first, Best match or Always ask. Adjust video quality, dynamic range, language, codec, size limits, provider priority and wait time for your profile or this device.
 
-Add Continue watching, Next up, Combined and Watchlist to supported Android TV launchers in Settings → Home & navigation → Android TV channels. Sharing is off by default. Everyone using that TV can see shared titles and artwork. Opening protected details requires the profile PIN.
+Add Continue watching, Next up, Combined and Watchlist to supported Android TV launchers in Settings → Home & navigation → Android TV channels. The first three rows use 16:9 artwork with an episode badge. Watchlist keeps posters. Sharing is off by default. Everyone using that TV can see shared titles and artwork. Opening protected details requires the profile PIN.
 
 Check for compatible updates in Settings → System → Updates. A connected device can receive a reminder from its administrator. Android asks for confirmation before installing an update.
 
