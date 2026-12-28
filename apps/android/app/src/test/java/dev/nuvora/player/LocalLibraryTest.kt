@@ -1229,10 +1229,19 @@ class LocalLibraryTest {
                 ShadowAlertDialog.getLatestAlertDialog().getButton(button).performClick()
                 idle()
             }
+            fun openSettings() {
+                idle()
+                val member = (model.screen.value as Screen.Home).member
+                val label = activity.getString(R.string.account_menu,member.profileName ?: member.name)
+                val icon = root.descendants.filterIsInstance<Button>().single { it.contentDescription == label }
+                assertTrue(icon.isShown)
+                assertTrue(icon.performClick())
+                idle()
+            }
             await<Screen.Welcome>(model)
             click("Offline mode")
             await<Screen.Home>(model)
-            click("Settings")
+            openSettings()
             assertFalse(root.descendants.filterIsInstance<Button>().any { it.text in listOf("Import M3U","Collections","Radio") })
             root.descendants.single { it.contentDescription=="Live TV" }.performClick()
             click("Playlists")
@@ -1271,7 +1280,7 @@ class LocalLibraryTest {
             assertTrue(await<Screen.Home>(model).shelves.history.single().favorite)
             fun clear(button: Int) {
                 if((model.screen.value as Screen.Home).settingsPage==null){
-                    click("Settings")
+                    openSettings()
                     root.descendants.single { it.contentDescription=="System" }.performClick()
                 }
                 click("Clear history")

@@ -2024,6 +2024,13 @@ class CinemaTest {
 
     @Test @Config(qualifiers="w960dp-h540dp-land-television")
     fun backReusesTheSettledHomeRowAndTextCanReplaceProviderLogos() {
+        // These view tests host Screens directly. Explicitly configure the
+        // process-wide caches as MainActivity would for each hardware tier.
+        val memory = shadowOf(app.getSystemService(android.app.ActivityManager::class.java))
+        memory.setMemoryClass(256)
+        memory.setIsLowRamDevice(false)
+        CinemaNetwork.configure(app,"Balanced")
+        assertTrue(CinemaNetwork.canRetainHome)
         CinemaNetwork.clear()
         val state = home()
         val index = runBlocking { model.cinema(state) }.index
@@ -2054,6 +2061,22 @@ class CinemaTest {
             assertTrue(model.cinemaBack!!.invoke())
             waitFor { rail()?.hasFocus() == true }
             assertSame(tile,rail()?.findFocus())
+            try {
+                // On a constrained TV Back must rebuild and still focus the same title.
+                memory.setIsLowRamDevice(true)
+                CinemaNetwork.configure(app,"Balanced")
+                assertFalse(CinemaNetwork.canRetainHome)
+                assertTrue(tile.performClick())
+                waitFor { model.cinemaRoute.film?.id == film.id && rail() == null }
+                assertTrue(model.cinemaBack!!.invoke())
+                waitFor { rail()?.hasFocus() == true }
+                val restored = requireNotNull(rail()?.findFocus())
+                assertNotSame(tile,restored)
+                assertEquals(tile.contentDescription,restored.contentDescription)
+            } finally {
+                memory.setIsLowRamDevice(false)
+                CinemaNetwork.configure(app,"Balanced")
+            }
         }
         model.exitLocal()
     }

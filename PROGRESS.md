@@ -1447,3 +1447,9 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] Added long presses inside movie and series addon catalogs, personal media server lists and custom server shelves. A direct provider choice rechecks the video and lists current editions. Personal editions reuse scanned identities. Xtream series expand on request with results limited to the selected playlist. Leaving a lookup cancels it.
 - [x] Debug assembly, lint and 236 focused host tests passed. SHIELD `servers` passed standalone and connected with Jellyfin, Plex and Emby fixtures, including title actions, moving to the alternative 1080p cut, resuming HLS and revoking access. Both `addons` runs passed with focus, captions and resume.
 - [ ] Confirm provider-specific fields and interactive controls against authorized household sources. Run full Android and repository gates and final SHIELD regression tests.
+
+## 2026-12-28 · Android release regression checks
+
+- [x] The file picker and history test now opens the phone’s account settings icon by its accessibility label. Back navigation runs on explicit regular and low-memory TV configurations. It verifies view reuse in one and a fresh row with the same title focused in the other.
+- [x] The full host suite passed twice with 458 tests and 17 environment-dependent skips. All seven HTTPS contract tests then passed with their fixture. Debug and release assembly, both lint tasks and `bash infrastructure/check-apk.sh` passed. The local release APK is unsigned. The browser end-to-end test passed. The SHIELD repeated priority and server edition selection successfully.
+- [ ] The private service, WebDAV, Samba, AllDebrid demo and scale benchmarks need their own fixtures. Continue with full-size TV artwork and the final gate summary.
