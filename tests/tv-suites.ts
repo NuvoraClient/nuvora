@@ -2,6 +2,7 @@ export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
   restart        Library, guide, pairing and resume through cold starts
   upgrade        Retain local favorites and resume across a test APK update (standalone)
   performance    Repeated activity starts, paged Home, recycling and playback (both modes)
+  channels       Private Android TV rows, PIN checks and profile cleanup
   navigation     Settings category focus and D-pad return targets (standalone)
   pages          Paged Home with delayed artwork in two memory profiles (standalone)
   mixed          Thirty minutes of alternating live and movie playback (standalone)
@@ -130,6 +131,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
         ...(local ? ["local-recording", "local-recording-restore"] : []),
         ...(connected ? ["connected-recording", "connected-recording-restore"] : []),
       ];
+    case "channels":
     case "sync":
     case "unified":
     case "folders":

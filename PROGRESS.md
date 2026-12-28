@@ -1417,3 +1417,9 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] The gradient ribbon, adaptive foreground and background, themed silhouette, startup theme and five legacy densities share the Nuvora mark. A separate 16∶9 banner includes the full app name. [Reproduction instructions](docs/platforms.md#android-launcher-artwork).
 - [x] Debug APK and 185 launcher, Cinema and Screens tests passed. Reviewed actual rendered icons and banners. AAPT reported both banner entries. The Android 11 SHIELD navigation run resolved the wide banner and adaptive icon and passed all ten Settings categories.
 - [ ] Verify launcher-specific cropping, icon caching and user theme tints on physical phones and tablets. Continue with opt-in Android TV channels.
+
+## 2026-12-28 · Private Android TV channels
+
+- [x] Added Continue watching, Next up, Combined and Watchlist as four per-profile, per-TV choices. Each starts off. Protected links use the existing PIN and grant checks before opening details. Private posters use limited read grants. Clearing a channel invalidates its links and sign-out clears published rows.
+- [x] Debug assembly, Android lint and 188 focused host tests passed. Type checking, repository lint and TV suite selection passed with existing diagnostics. On SHIELD, `npm run test:tv -- channels` passed both modes, including watch-only access, cancelled requests, real preview provider inserts and private poster reads, dismissal, both PIN outcomes, a fresh activity, no autoplay, opt-out, revocation and sign-out.
+- [ ] The fixture intercepted Android’s approval dialog and kept rows unlisted. Verify launcher display, physical remote dismissal, reboot and OEM behavior manually on a designated test profile. Continue with Android library layouts and final regression checks.

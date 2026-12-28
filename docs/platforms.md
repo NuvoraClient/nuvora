@@ -15,6 +15,14 @@ The Android icon uses the Nuvora ribbon on a dark background. The [adaptive icon
 
 To regenerate the PNGs from the Android ribbon vector and bundled Manrope font, set `NUVORA_SCREENSHOTS` to an empty output directory. Run `./gradlew :app:testDebugUnitTest --tests '*LauncherArtworkTest*' --rerun-tasks` from `apps/android`. Review the two icon layers and copy the five generated `mipmap-*dpi` folders into `app/src/main/res`. The navigation fixture checks the icon and banner reported by the TV package manager. Check the actual Home row on each launcher because launchers may cache previous images.
 
+## Android TV preview channels
+
+On Android TV 8 and later, Nuvora uses [app preview channels](https://developer.android.com/training/tv/discovery/recommendations-channel). Each row is optional. A tap opens details. The separate system [Watch Next program](https://developer.android.com/training/tv/discovery/watch-next-add-programs) has its own eligibility and playback requirements. Nuvora publishes only app channels. For setup see [Android TV Home screen](family.md#android-tv-home-screen).
+
+Use `npm run test:tv -- channels` on an authorized idle Android TV. The isolated test application creates synthetic previews, checks the private poster URI, exercises PIN entry, then removes its rows. The fixture intercepts the Android confirmation request and returns Cancel. Test cards are inserted into unlisted channels without asking the launcher to show them. The test leaves the regular Nuvora installation alone.
+
+For a manual check, enable a row on a test profile, accept the Android prompt and inspect the actual launcher. Check artwork after reboot and after an update. Dismiss a card with the remote, open Nuvora again and verify it stays off that row. Try a different profile, remove the channel and revoke access from the Dashboard. A disconnected TV can learn about revocation only once it reconnects. Check third-party launchers separately.
+
 ## Android playback output
 
 Run `npm run test:tv -- output` on an idle, authorized Android 10 or later TV with the [hardware setup](#android-tv-hardware-test). Expect short HDMI interruptions during mode changes. The test needs FFmpeg with libx264, libx265, libvpx-vp9, libaom-av1, AAC, AC-3, E-AC-3, DCA and TrueHD encoders. It uses synthetic patterns and silent audio. See [startup measurements](performance.md#android-playback-startup).

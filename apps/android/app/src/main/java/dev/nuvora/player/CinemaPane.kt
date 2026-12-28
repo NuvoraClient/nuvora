@@ -404,6 +404,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                     value
                 }
                 model.syncNow()
+                model.tvChannels.changed()
                 forgetLanding()
                 refreshList?.invoke()
                 Toast.makeText(context, if (enabled) "Saved to My list on Home" else "Removed from My list",
@@ -1242,6 +1243,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 refreshActivity()
                 forgetLanding()
                 model.syncNow()
+                model.tvChannels.changed()
                 done()
             } catch(e:Exception) {
                 ensureActive()

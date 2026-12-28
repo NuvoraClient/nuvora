@@ -2,6 +2,10 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
+## Android TV channels
+
+All four optional rows passed Android 11 SHIELD checks with synthetic media. The standalone and connected runs checked privacy consent, isolated previews, a fresh PIN prompt on warm and cold entry, preserved progress and cleanup. Check the launcher’s own approval and dismissal UI, artwork after reboot and availability across TV brands.
+
 ## Android launcher
 
 The adaptive and monochrome layers passed safe-area tests. The SHIELD resolved a separate banner and square adaptive icon. Check actual launcher cropping on Google TV and Android phone and tablet models.
@@ -16,7 +20,7 @@ Provider first, Best match, Always ask, individual device overrides and automati
 
 ## Android title actions
 
-Catalog holds, saved positions and episode selection passed host checks. SHIELD verified long presses on the grid and Continue watching. Confirm the bottom sheet with touch and screen readers. Check that hiding a title also removes its Android TV preview once channel support is enabled.
+Catalog holds, saved positions and episode selection passed host checks. SHIELD verified long presses on the grid and Continue watching. Confirm the bottom sheet with touch and screen readers. The SHIELD also removed a hidden title from both activity rows and retained the checkpoint.
 
 ## Cinematic Android and web redesign
 

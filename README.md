@@ -96,6 +96,8 @@ Use **Hide from Continue watching** to keep progress and remove just that checkp
 
 **Next up** shows the next unwatched episode after a completed catalog episode, including across seasons. It skips specials and waits for known release dates. An episode already in progress stays in Continue watching. Select a card to open the series page with that episode selected. Browsing these rows never starts playback. Automatic advancement during playback is a separate setting.
 
+On Android TV 8 or newer, open **Settings → Home & navigation → [Android TV channels](docs/family.md#android-tv-home-screen)**. Add Continue watching, Next up, Combined or Watchlist separately. Everyone using this TV can see titles and artwork. Nuvora asks for the profile PIN before opening a protected card.
+
 On TV and wide tablets, Movies, Series and Search show six posters per row. On TV, moving up or down between Home rows brings the row heading into view. Use Left and Right to switch tabs. Moving vertically back to the row restores its selection. Focus or hover over an icon to see its action.
 
 Open **Settings → Playback → [Automatic source selection](docs/images/android-source-settings.png)** to choose how Play and Resume work. **Provider first** is the default. It prefers your highest-ranked provider and compares versions from that provider. **Best match** compares versions across providers, using provider order to break ties. **Always ask** opens the manual picker.

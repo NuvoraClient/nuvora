@@ -34,7 +34,7 @@ internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,acti
     val categories=buildList {
         fun section(name:String,hint:String,icon:Int,vararg keys:Int)=add(Category(name,hint,icon,keys.filter {it!=0}))
         section(context.getString(R.string.settings_appearance),context.getString(R.string.settings_themes_and_background),R.drawable.ic_settings,R.string.appearance,R.string.custom_style,R.string.custom_background)
-        section(context.getString(R.string.settings_home_navigation),context.getString(R.string.settings_rows_tabs_and_startup),R.drawable.ic_home,R.string.custom_home,R.string.custom_nav)
+        section(context.getString(R.string.settings_home_navigation),context.getString(R.string.settings_rows_tabs_and_startup),R.drawable.ic_home,R.string.custom_home,R.string.custom_nav,if(tv && model.tvChannels.supported) R.string.tv_channels else 0)
         section(context.getString(R.string.settings_playback),context.getString(R.string.settings_audio_subtitles_and_controls),R.drawable.ic_play,R.string.track_defaults,R.string.auto_sources)
         section(context.getString(R.string.settings_live_tv),context.getString(R.string.settings_guide_channels_and_playlists),R.drawable.ic_live,R.string.custom_live,if(member.canImport||member.canEdit)R.string.playlists else 0)
         section(context.getString(R.string.settings_sources),context.getString(R.string.settings_servers_addons_and_folders),R.drawable.ic_library,if(!offline)SERVICES else 0,if(offline)R.string.media_servers else 0,if(offline)R.string.addons else 0,if(offline)R.string.debrid else 0,R.string.folders)
@@ -83,7 +83,7 @@ internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,acti
             R.string.metadata_settings,R.string.media_servers,R.string.folders,R.string.debrid,R.string.addons->member.canImport
             R.string.playlists->member.canImport||member.canEdit
             R.string.title_provider->!model.sourcePreferences(recordingScope(home.origin,member)).metadataLocked
-            R.string.app_updates,R.string.about_nuvora,SERVICES,MANAGED_METADATA,SWITCH_PROFILE,EDIT_PROFILE,DELETE_PROFILE,R.string.devices,R.string.sync_settings,R.string.logout,R.string.recordings,R.string.exit_local->true
+            R.string.tv_channels,R.string.app_updates,R.string.about_nuvora,SERVICES,MANAGED_METADATA,SWITCH_PROFILE,EDIT_PROFILE,DELETE_PROFILE,R.string.devices,R.string.sync_settings,R.string.logout,R.string.recordings,R.string.exit_local->true
             else->member.canEdit
         }
         val suffix=when {

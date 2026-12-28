@@ -937,7 +937,22 @@ internal class Screens(
     fun servers(state: Screen.Servers, design: Design) = serverView(design, state, model) { present() }
 
     fun home(state: Screen.Home, design: Design):View {
-        if(state.settingsPage==null)return homeView(design, state, model, { titleActions(it, design) }, { recordings(design).list() }) { model.settings("") }
+        if (state.settingsPage == null) {
+            val view = homeView(design, state, model, { titleActions(it, design) }, { recordings(design).list() }) { model.settings("") }
+            model.previewDetails?.let { target ->
+                view.post {
+                    if (view.isAttachedToWindow && model.screen.value === state && model.previewDetails === target) {
+                        model.previewDetails = null
+                        when (target) {
+                            is TvTarget.Legacy -> titleActions(target.title,design)
+                            is TvTarget.Saved -> model.openCard(target.card)
+                            is TvTarget.Catalog -> Unit
+                        }
+                    }
+                }
+            }
+            return view
+        }
         val member=state.member
         return settingsPage(design,state,model) { choice ->
                     val editor=CustomizationEditor(design,model,state){ it.present() }
@@ -1004,6 +1019,8 @@ internal class Screens(
                         R.string.addons -> model.openAddons()
                         R.string.media_servers -> model.mediaServers()
                         R.string.recordings -> recordings(design).list()
+                        R.string.tv_channels -> if (context is MainActivity)
+                            design.tvSettings(state, model, context::offerChannel) { it.present() }
                         R.string.auto_sources -> design.sourceSettings(state, model) { it.present() }
                         R.string.track_defaults -> {
                             val scope = libraryScope(state.origin, member)
@@ -1037,8 +1054,8 @@ internal class Screens(
         }
     }
 
-    fun profiles(state: Screen.Profiles, design: Design): View =
-        profileChooser(design, state, model::switchProfiles, model::leaveProfiles, { profileForm(design) }) { viewer ->
+    fun profiles(state: Screen.Profiles, design: Design): View {
+        fun select(viewer: Viewer) {
             if (!viewer.protected) model.selectViewer(state, viewer, "")
             else with(design) {
                 val pin = input(R.string.password, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD, 6).apply {
@@ -1050,7 +1067,9 @@ internal class Screens(
                     addView(pin, MATCH, WRAP)
                 }
                 val prompt = AlertDialog.Builder(context).setTitle(viewer.name).setView(form)
-                    .setPositiveButton("Unlock", null).setNegativeButton("Cancel", null).present()
+                    .setPositiveButton("Unlock", null)
+                    .setNegativeButton("Cancel") { _, _ -> model.cancelPreview(state) }
+                    .setOnCancelListener { model.cancelPreview(state) }.present()
                 prompt.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                 val unlock = prompt.getButton(AlertDialog.BUTTON_POSITIVE)
                 unlock.setOnClickListener {
@@ -1059,6 +1078,14 @@ internal class Screens(
                 prompt.editFields(pin)
             }
         }
+        val chooser = profileChooser(design,state,model::switchProfiles,model::leaveProfiles,{ profileForm(design) },::select)
+        state.viewers.firstOrNull { it.id == state.requestedViewer && it.protected && state.error == null }?.let { target ->
+            chooser.post {
+                if (chooser.isAttachedToWindow && model.screen.value === state && !dialogOpen) select(target)
+            }
+        }
+        return chooser
+    }
 
     private fun confirmClearHistory() {
         AlertDialog.Builder(context).setMessage(R.string.clear_history_prompt)

@@ -2,6 +2,7 @@
 
 ## Unreleased · Server and Android 0.2.0-beta.4
 
+- **Android TV channels** let each profile add Continue watching, Next up, Combined and Watchlist separately on supported launchers. All four start off. Protected profiles require their PIN when a card opens.
 - **Android launcher artwork** includes an adaptive icon, a themed silhouette, legacy icons and a dedicated wide Nuvora TV banner.
 - **Automatic source selection** supports Provider first, Best match and Always ask. Set media preferences, automatic limits and wait time per profile or device. Dashboard locks and templates apply to the new settings.
 - **Title actions** on a long press include Play or Resume, source selection, My list, Collections and watched controls. Hide a title from Continue watching without deleting its saved position. Server sync version 5 shares hidden checkpoints within a profile.

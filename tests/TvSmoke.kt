@@ -281,7 +281,18 @@ class TvSmoke : Instrumentation() {
             ui { model.openLocal() }
             await("local library ready") { model.screen.value is Screen.Home && model.standalone }
         }
-        if (phase.endsWith("-sync")) {
+        if (phase == "local-channels") {
+            ui { model.saveLocalProfile("TV family","2491",true) }
+            await("PIN profile created") { model.screen.value is Screen.Profiles }
+            ui {
+                val page = model.screen.value as Screen.Profiles
+                model.selectViewer(page,page.viewers.single(),"2491")
+            }
+            await("Profile open") { model.screen.value is Screen.Home }
+            previewChannels(origin,false)
+            return
+        }
+        if (phase.endsWith("-sync") || phase=="connected-channels") {
             val home=model.screen.value as Screen.Home
             if(connected) {
                 await("Initial sync") { model.syncStatus.value.startsWith("Connected") }
@@ -309,6 +320,10 @@ class TvSmoke : Instrumentation() {
                 check(model.recordingScope()!=recordingScope(home.origin,home.member))
                 check(model.trackDefaults().rewindSeconds!=60)
                 check(!model.style.has("side"))
+                if (phase=="connected-channels") {
+                    previewChannels(origin,true)
+                    return
+                }
                 if (phase=="connected-family-sync") return
                 ui { model.switchProfiles() }
                 await("Switch back to first profile") { model.screen.value is Screen.Profiles }
@@ -2946,6 +2961,142 @@ class TvSmoke : Instrumentation() {
         results.appendLine("Passed $cycles cycles in ${SystemClock.elapsedRealtime() - start} ms")
     }
 
+    // Do not request browsability from the launcher during instrumentation.
+    // The temporary APK only owns the preview channels created in this run.
+    private fun previewChannels(origin: String, connected: Boolean) {
+        val provider = TvPreviewStore(targetContext)
+        var manager = model.tvChannels
+        val scope = requireNotNull(model.recordingScope())
+        check(manager.supported && manager.selected(scope).isEmpty() && provider.channels().isEmpty())
+        fun panel() = android.view.inspector.WindowInspector.getGlobalWindowViews()
+            .filterIsInstance<ViewGroup>().singleOrNull { it.hasWindowFocus() && it !== root }
+        ui { model.settings("") }
+        chooseSetting("Home & navigation",R.string.tv_channels)
+        await("Privacy warning before enabling any channel") {
+            panel()?.descendants?.filterIsInstance<TextView>()?.any {
+                it.text == activity.getString(R.string.tv_row_privacy)
+            } == true && panel()?.findFocus()?.contentDescription?.startsWith("Continue watching · Off") == true
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Adding a new row requires consent") {
+            panel()?.descendants?.filterIsInstance<Button>()?.any { it.text=="Add channel" }==true
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        key(KeyEvent.KEYCODE_BACK)
+        await("Cancel leaves previews disabled") { activity.hasWindowFocus() && manager.selected(scope).isEmpty() }
+        // Intercept the Android visibility dialog so a test never publishes
+        // a test row to a household's launcher.
+        val request = addMonitor(android.content.IntentFilter(android.media.tv.TvContract.ACTION_REQUEST_CHANNEL_BROWSABLE),
+            ActivityResult(Activity.RESULT_CANCELED,null),true)
+        try {
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Channels reopen") { panel()?.findFocus()?.contentDescription?.startsWith("Continue watching · Off")==true }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Confirm channel request") { panel()?.descendants?.filterIsInstance<Button>()?.any { it.text=="Add channel" }==true }
+            ui { check(requireNotNull(panel()).descendants.filterIsInstance<Button>().single { it.text=="Add channel" }.performClick()) }
+            await("Declining system visibility rolls back a new channel") {
+                request.hits==1 && manager.selected(scope).isEmpty() && provider.channels().isEmpty()
+            }
+            if (ui { panel()!=null }) key(KeyEvent.KEYCODE_BACK)
+        } finally { removeMonitor(request) }
+        val home = model.screen.value as Screen.Home
+        val index = kotlinx.coroutines.runBlocking { model.cinema(home).index }
+        val series = Film("tt1234567","Westward",true,2019)
+        val episode = Installment("tt1234567:2:1",2,1,"Home again","","","",null)
+        val point = ContinueItem(CatalogPlay(Film("tt1000001","Ridge",false,2018,background="$origin/art/preview"),null),27,0,180)
+        index.progress(ContinueItem(CatalogPlay(series,episode),0),watched=true)
+        index.progress(point)
+        index.discover.set(Card(VideoKind.MOVIE,"name:relay:2018","Relay",2018), WATCHLIST,true)
+        ui { model.syncNow() }
+        fun change(row: TvRow, enabled: Boolean) = kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                manager.change(model.screen.value as Screen.Home,row,enabled)
+            }
+        }
+        for (row in TvRow.entries) check(change(row,true)!=null)
+        data class Published(val title: String, val link: String, val image: String)
+        fun rows(row: TvRow): List<Published> {
+            val channel=provider.channels()[row] ?: return emptyList()
+            val uri = android.media.tv.TvContract.buildPreviewProgramsUriForChannel(channel.id)
+            return requireNotNull(targetContext.contentResolver.query(uri,arrayOf("title","intent_uri","poster_art_uri"),null,null,null)).use { cursor ->
+                buildList { while(cursor.moveToNext()) add(Published(cursor.getString(0),cursor.getString(1),cursor.getString(2))) }
+            }
+        }
+        await("All four unlisted preview rows have the right cards",30000) {
+            rows(TvRow.COMBINED).size==2 && rows(TvRow.CONTINUE).singleOrNull()?.title=="Ridge" &&
+                rows(TvRow.NEXT).singleOrNull()?.let { it.title.contains("S2E2") && it.image.startsWith("content://") }==true &&
+                rows(TvRow.WATCHLIST).singleOrNull()?.let { it.title=="Relay" && it.image.startsWith("content://") }==true
+        }
+        val saved = rows(TvRow.WATCHLIST).single()
+        val savedIntent = Intent.parseUri(saved.link,Intent.URI_INTENT_SCHEME)
+        val savedToken = requireNotNull(manager.request(savedIntent)).token
+        check(TvChoices(targetContext).dismiss(TvRow.WATCHLIST,savedToken))
+        manager.changed()
+        await("Removing a launcher card does not remove it from My list") {
+            rows(TvRow.WATCHLIST).isEmpty() && manager.request(savedIntent)==null &&
+                index.discover.picks(WATCHLIST,0).any { it.title=="Relay" }
+        }
+        val next=rows(TvRow.NEXT).single()
+        check(next.image.startsWith("content://"+targetContext.packageName+".preview-art/"))
+        check(!next.link.contains("tt1234567") && !next.link.contains("Westward") && !next.link.contains(origin))
+        requireNotNull(targetContext.contentResolver.openInputStream(android.net.Uri.parse(next.image))).use {
+            check(android.graphics.BitmapFactory.decodeStream(it)!=null)
+        }
+        val link=Intent.parseUri(next.link,Intent.URI_INTENT_SCHEME)
+        check(manager.request(link)?.row==TvRow.NEXT)
+        val stale=Intent.parseUri(rows(TvRow.CONTINUE).single().link,Intent.URI_INTENT_SCHEME)
+        index.dismiss(ResumeKey.of(point))
+        manager.changed()
+        await("Hiding a checkpoint removes both cards and keeps progress") {
+            rows(TvRow.CONTINUE).isEmpty() && rows(TvRow.COMBINED).size==1 &&
+                manager.request(stale)==null && index.position(point.play)?.seconds==27.0
+        }
+        ui { activity.startActivity(link) }
+        await("A launcher tap relocks an already open profile") {
+            model.screen.value is Screen.Profiles && panel()?.descendants?.filterIsInstance<EditText>()?.any()==true
+        }
+        fun unlock(pin: String) {
+            ui {
+                val dialog = requireNotNull(panel())
+                dialog.descendants.filterIsInstance<EditText>().first().setText(pin)
+                check(dialog.descendants.filterIsInstance<Button>().first { it.text=="Unlock" }.performClick())
+            }
+        }
+        unlock("0000")
+        await("Incorrect PIN cannot open TV details") {
+            model.screen.value is Screen.Profiles && panel()?.descendants?.filterIsInstance<EditText>()
+                ?.firstOrNull()?.error!=null && engine==null
+        }
+        unlock(if (connected) "1492" else "2491")
+        await("Unlock opens the selected episode without playback") {
+            model.screen.value is Screen.Home && model.cinemaRoute.episodeId=="tt1234567:2:2" &&
+                engine==null && panel()==null
+        }
+        check(rows(TvRow.WATCHLIST).isEmpty())
+        ui { activity.finish() }
+        waitForIdleSync()
+        await("Closed activity retains previews") { activity.isDestroyed && rows(TvRow.NEXT).size==1 }
+        activity = startActivitySync(link) as MainActivity
+        model = ui { ViewModelProvider(activity)[LibraryModel::class.java] }
+        manager = model.tvChannels
+        await("Launcher cold entry protects the requested profile") {
+            model.screen.value is Screen.Profiles && panel()?.descendants?.filterIsInstance<EditText>()?.any()==true && engine==null
+        }
+        unlock(if (connected) "1492" else "2491")
+        await("New activity opens episode details after unlock") {
+            model.screen.value is Screen.Home && model.cinemaRoute.episodeId=="tt1234567:2:2" && engine==null
+        }
+        change(TvRow.NEXT,false)
+        await("Opting out invalidates the old link") { TvRow.NEXT !in provider.channels() && manager.request(link)==null }
+        if (connected) {
+            val revoke = java.net.URL("$origin/fixture/remove-grant").openConnection() as java.net.HttpURLConnection
+            try { revoke.requestMethod="POST"; check(revoke.responseCode==204) } finally { revoke.disconnect() }
+            await("Grant revocation clears TV previews") { model.screen.value is Screen.Profiles && provider.channels().isEmpty() }
+            ui { model.leaveProfiles() }
+        } else ui { model.exitLocal() }
+        await("Signed out with no remaining channels") { model.screen.value is Screen.Welcome && provider.channels().isEmpty() }
+    }
+
     private fun navigation() {
         val info=targetContext.packageManager.getActivityInfo(activity.componentName,0)
         val banner = requireNotNull(info.loadBanner(targetContext.packageManager))
@@ -4409,7 +4560,7 @@ class TvSmoke : Instrumentation() {
                 "local-catalog", "connected-catalog", "connected-devices", "connected-lifecycle",
                 "local-controls", "connected-controls", "local-controls-restore", "connected-controls-restore",
                 "local-seek-defaults", "connected-seek-defaults", "local-seek", "connected-seek",
-                "local-sync", "connected-sync", "local-unified", "connected-unified",
+                "local-channels", "connected-channels", "local-sync", "connected-sync", "local-unified", "connected-unified",
                 "connected-family-sync", "connected-family-return", "connected-direct",
                 "local-folders", "connected-folders",
                 "local-debrid", "connected-debrid",

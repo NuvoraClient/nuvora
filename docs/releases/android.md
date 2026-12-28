@@ -8,6 +8,8 @@ Hold a movie or series to open details, play or resume, choose a source, update 
 
 In Settings → Playback → Automatic source selection, choose Provider first, Best match or Always ask. Adjust video quality, dynamic range, language, codec, size limits, provider priority and wait time for your profile or this device.
 
+Add Continue watching, Next up, Combined and Watchlist to supported Android TV launchers in Settings → Home & navigation → Android TV channels. Sharing is off by default. Everyone using that TV can see shared titles and artwork. Opening protected details requires the profile PIN.
+
 Check for compatible updates in Settings → System → Updates. A connected device can receive a reminder from its administrator. Android asks for confirmation before installing an update.
 
 Install this first updater build over the existing signed app. Keep the same application ID and signing certificate. Connect to a server with client compatibility information to receive automatic offers. Offline mode can check independently.

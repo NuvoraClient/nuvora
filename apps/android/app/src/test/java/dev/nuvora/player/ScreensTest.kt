@@ -844,6 +844,35 @@ class ScreensTest {
     }
 
     @Test @Config(qualifiers = "w960dp-h540dp-land-television")
+    fun tvChannelPrivacyAndConsent() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val home = Screen.Home(member, Shelves(emptyList(),emptyList(),emptyList()), null)
+            Design(activity).tvSettings(home,model,{ _,_,_ -> fail("Unexpected system request") }) { it.show() }
+            val main = shadowOf(Looper.getMainLooper())
+            main.idle()
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            val panel = requireNotNull(dialog.window).decorView as ViewGroup
+            val controls = panel.descendants.filter { it.contentDescription?.contains(" · Off · ") == true }.toList()
+            assertEquals(TvRow.entries.map { it.label },controls.map { it.contentDescription.toString().substringBefore(" ·") })
+            assertTrue(panel.descendants.filterIsInstance<TextView>().any { it.text == activity.getString(R.string.tv_row_privacy) })
+            capture(panel,"tv-channels")
+            for (control in controls) {
+                assertTrue(control.performClick())
+                val consent = ShadowAlertDialog.getLatestAlertDialog()
+                assertNotSame(dialog,consent)
+                assertEquals(activity.getString(R.string.tv_row_privacy),
+                    consent.findViewById<TextView>(android.R.id.message).text)
+                consent.cancel()
+                main.idle()
+                assertTrue(model.tvChannels.selected("local").isEmpty())
+            }
+            dialog.dismiss()
+        }
+    }
+
+    @Test @Config(qualifiers = "w960dp-h540dp-land-television")
     fun settingsLeftReturnsToEveryActiveCategoryAndRemembersLastAction() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

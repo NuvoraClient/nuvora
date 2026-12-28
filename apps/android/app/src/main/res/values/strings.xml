@@ -765,6 +765,11 @@
     <string name="about_details">%1$s\nMIT · NuvoraClient\nExport saves the counters above to a text file. Nothing is sent automatically. Search and artwork may contact catalog providers.\n\n%2$s</string>
     <string name="season_progress">Season %1$d · Watched %2$d/%3$d</string>
     <string name="title_provider">Title metadata provider</string>
+    <string name="tv_channels">Android TV channels</string>
+    <string name="tv_row_status">Only the active profile shares rows on this TV. Empty rows appear when titles are available.</string>
+    <string name="tv_row_updating">Updating channel…</string>
+    <string name="tv_row_failed">Couldn’t update this TV channel. Try again or check your launcher settings.</string>
+    <string name="tv_row_privacy">Anyone using this TV can see titles and artwork on the Home screen, including before entering a profile PIN. Opening a card in a protected profile still requires its PIN.</string>
     <string name="auto_sources">Automatic source selection</string>
     <string name="source_size">Maximum file size (GB)</string>
     <string name="source_order">Reorder sources</string>

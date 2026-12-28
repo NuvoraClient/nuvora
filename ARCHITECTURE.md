@@ -2,6 +2,12 @@
 
 The permanent requirements live in [PROJECT_SPEC.md](PROJECT_SPEC.md). The first acceptance path is section 31. These decisions separate the working foundation from planned adapters.
 
+## Android TV preview channels
+
+Each TV keeps its own opt-in choices per profile. Android's preview provider can display titles, episode info, progress and cover art outside the app. Publishing starts only after a disclosure in Settings. Rows are limited to 16 distinct works. Combined favors a partial checkpoint over an upcoming episode for the same series. Continue watching uses the same suppression rules as Home.
+
+Only app-owned preview rows are reconciled. Serialize content-provider writes, cancel obsolete work and rotate link tokens on an owner change. Remove rows and revoke artwork grants on profile changes, sign-out or observed revocation. The TV sees an explicit activity intent with an opaque token and a local poster URI. Keep source URLs, access tokens, account IDs and profile selection out of the intent. Verify the active token, lock the viewer, use the existing PIN and profile grant checks, then resolve the token against current results. A link can only open details.
+
 ## Android addon resources · schema 46
 
 Personal settings stay in the encrypted installation record. Assignment restrictions and profile visibility live in separate JSON arrays and survive backup and restore. The Android directory combines enabled installations and profile assignments. Direct clients use the publisher transport. Server-managed and Full proxy connections resolve through the authenticated resource endpoint. A short manifest cache shares publisher reads while each request checks assignment, revision and permissions. Media choices and captions have separate sealed grants.

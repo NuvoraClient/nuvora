@@ -56,6 +56,23 @@ Offline mode includes an **Add profile** tile and a separate exit action. The po
 
 ![TV profile chooser with sample profiles and a lock on the focused avatar](images/android-tv-profiles.png)
 
+### Android TV Home screen
+
+Go to **Settings → Home & navigation → Android TV channels** on a compatible TV. Every profile starts with all four rows off on each TV. Anyone with access to the TV can see titles and artwork on its launcher, even when the profile has a PIN. Only add a row if the household is comfortable sharing it.
+
+![Android TV channels and privacy warning with all four rows off](images/android-tv-channels.png)
+
+| Row | What appears |
+| --- | --- |
+| Continue watching | Movies and episodes with a saved position |
+| Next up | Unwatched episodes after a completed one |
+| Combined | Continue watching followed by Next up, with each series listed once |
+| Watchlist | Titles saved to My list |
+
+Select the row, choose **Add channel** and approve the request on the TV. If a channel says **Hidden**, select **Show on TV** or check the launcher’s channel settings. Some launchers do not display app channels. Empty rows need at least one title. Open Nuvora to refresh after changes on another device.
+
+Choose a card to open details. A protected profile always asks for its PIN again. Removing a channel or dismissing a card on the launcher keeps progress and list membership. Switching profiles or signing out clears the published rows. The TV remembers each profile’s row preferences. If you return to a profile, the launcher may ask you to show its channels again.
+
 ## Settings
 
 On Android TV and wide tablets, move through settings categories on the left and open controls on the right. Phones show a single list. Search across categories to find a setting. Hold the Settings shortcut on Home to open profile controls.

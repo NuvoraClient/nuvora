@@ -129,6 +129,7 @@ let pageRun = 0;
 let cancelledArt = 0;
 let preferredRequests = 0;
 let streamingHome = false;
+let previewChannels = false;
 let davOffline = false;
 let mediaUnavailable = false;
 let apiRequests = 0;
@@ -173,6 +174,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
         radioRequests = 0;
         pageRun = phase === "local-pages" ? pageRun + 1 : 0;
         testingCatalog = phase.endsWith("-catalog");
+        previewChannels = phase.endsWith("-channels");
         streamingHome =
           phase === "local-priority" || phase.endsWith("-guide-refresh") || phase.endsWith("-sync");
         radioReady = false;
@@ -214,7 +216,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
         );
         console.log(output);
         assert.match(output, /INSTRUMENTATION_CODE: -1/);
-        if (phase === "connected-sync" || returning)
+        if (phase === "connected-sync" || phase === "connected-channels" || returning)
           await db.query("DELETE FROM profiles WHERE name='TV guest'");
         if (phase === "connected-direct") {
           assert.ok(!offline && deniedRenewals > 0);
@@ -793,7 +795,12 @@ try {
           releaseInfo: "2019",
           poster: image,
           background: image,
-          videos: [{ season: 2, episode: 1, title: "Home again" }],
+          videos: [
+            { season: 2, episode: 1, title: "Home again" },
+            ...(previewChannels
+              ? [{ season: 2, episode: 2, title: "Open water", thumbnail: image }]
+              : []),
+          ],
         };
         const response = req.url.startsWith("/meta/")
           ? { meta: series }

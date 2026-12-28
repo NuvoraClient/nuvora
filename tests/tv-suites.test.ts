@@ -29,6 +29,7 @@ test("focused TV checks skip unrelated setup, playback and restart phases", () =
   assert.deepEqual(tvPhases(["restart", "standalone"]), ["local", "local-restore"]);
   assert.deepEqual(tvPhases(["restart", "connected"]), ["pair", "unavailable", "restore"]);
   assert.deepEqual(tvPhases(["navigation"]), ["local-navigation"]);
+  assert.deepEqual(tvPhases(["channels"]), ["local-channels", "connected-channels"]);
   assert.deepEqual(tvPhases(["priority"]), ["local-priority"]);
   assert.deepEqual(tvPhases(["mixed"]), ["local-mixed"]);
   const performance = tvPhases(["performance"]);

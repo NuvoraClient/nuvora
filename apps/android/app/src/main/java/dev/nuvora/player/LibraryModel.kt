@@ -25,7 +25,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 sealed interface Screen {
-    data class Profiles(val viewers:List<Viewer>,val offline:Boolean,val error:String?=null):Screen
+    data class Profiles(val viewers:List<Viewer>,val offline:Boolean,val error:String?=null,
+        val requestedViewer:String?=null, val previewToken:String?=null):Screen
     data class Welcome(val message: Int? = null, val incompatibleOrigin:String?=null) : Screen
     data object Working : Screen
     data class Importing(val committed: Int = 0, val named: Boolean = false, val guide: Boolean = false) : Screen
@@ -546,6 +547,9 @@ class LibraryModel @JvmOverloads internal constructor(
                                 if(row.guideRefresh!=null)refresh.configure(scope,row,true,hours.getInt("guide"),clock=hours.clockSchedule("guideSchedule"))
                             }
                         }
+                        if (changes.any { it.startsWith("watch:") || it.startsWith("episode:") ||
+                            it.startsWith("dismissed:") || it.startsWith("pick:watchlist:") || it == "reset" })
+                            tvChannels.changed()
                         val shelves=if(state.value is Screen.Home)withContext(Dispatchers.IO) { api.home() } else null
                         if(client!==api)continue
                         val visible=state.value
@@ -708,7 +712,11 @@ class LibraryModel @JvmOverloads internal constructor(
     var topOffset = 0
     var localPosition = 0L
 
+    internal val tvChannels = TvChannels(application,this)
+    internal var previewDetails: TvTarget? = null
+
     init {
+        tvChannels.observe()
         viewModelScope.launch {
             val session = try {
                 withContext(io) {
@@ -738,7 +746,9 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
-    private fun reset() {
+    private fun reset(keepChannels: Boolean = false) {
+        if (!keepChannels) tvChannels.deactivate()
+        previewDetails = null
         pendingHome = null
         pickerToken = null
         events.connect(null)
@@ -972,6 +982,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     fun leaveProfiles(){
+        tvChannels.deactivate()
         if(client!=null)disconnect() else state.value=Screen.Welcome()
     }
 
@@ -996,26 +1007,96 @@ class LibraryModel @JvmOverloads internal constructor(
 
     fun selectViewer(page:Screen.Profiles,viewer:Viewer,pin:String){
         if(state.value!==page || viewer !in page.viewers)return
-        runAction {
-            val api=client
-            val allowed=withContext(io){
-                if(page.offline)offlineProfiles.unlock(viewer.id,pin) else try {
-                    requireNotNull(api).unlockViewer(viewer.id,pin);true
-                } catch(e:ServerError){ if(e.status==401 || e is UnsupportedClient)throw e;false }
+        runAction { selectViewerResult(page,viewer,pin) }
+    }
+
+    private suspend fun selectViewerResult(page: Screen.Profiles, viewer: Viewer, pin: String): Screen {
+        val api = client
+        val allowed = withContext(io) {
+            if (page.offline) offlineProfiles.unlock(viewer.id,pin) else try {
+                requireNotNull(api).unlockViewer(viewer.id,pin)
+                true
+            } catch (e: ServerError) {
+                if (e.status == 401 || e is UnsupportedClient) throw e
+                false
             }
-            if(!allowed)return@runAction page.copy(error="Check the PIN or profile access. Too many attempts? Wait a minute.")
-            if(page.offline)source=LocalLibrary(getApplication(),viewer.id,localKey)
-            if(api!=null)synchronize(true)
-            load(requireNotNull(source))
+        }
+        if (!allowed) return page.copy(error="Check the PIN or profile access. Too many attempts? Wait a minute.")
+        if (page.offline) source = LocalLibrary(getApplication(),viewer.id,localKey)
+        val request = page.previewToken?.takeIf { viewer.id == page.requestedViewer }?.let {
+            tvChannels.request(getApplication<Application>().previewIntent(it))
+        }
+        if (api != null && request == null) synchronize(true)
+        val result = load(requireNotNull(source))
+        if (request != null && result is Screen.Home) {
+            // Reconcile connected titles before resolving the opaque launcher ID.
+            // A missing card, changed account or failed sync returns to browsing.
+            startedScope = uiScope
+            val target = try {
+                if (api != null && api.supportsSync) withContext(Dispatchers.IO) {
+                    worker.withLock {
+                        val index = catalog.library(requireNotNull(api.recordingScope))
+                        index.journal.exchange(api,index)
+                    }
+                }
+                tvChannels.resolve(result,request)
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (e is UnsupportedClient || e is SessionStorageError || e is ServerError && e.status == 401) throw e
+                null
+            }
+            when (target) {
+                is TvTarget.Catalog -> {
+                    val episode = target.play.episode
+                    cinemaRoute = CinemaRoute(film=target.play.film,season=episode?.season,episodeId=episode?.id)
+                }
+                null -> Toast.makeText(getApplication(),"This TV card is no longer available.",Toast.LENGTH_SHORT).show()
+                else -> previewDetails = target
+            }
+            if (api != null) synchronize(true)
+        }
+        return result
+    }
+
+    internal fun cancelPreview(page: Screen.Profiles) {
+        if (state.value === page && page.previewToken != null)
+            state.value = page.copy(requestedViewer=null,previewToken=null)
+    }
+
+    internal fun openPreview(request: TvRequest) {
+        val api = client
+        val offline = request.scope.offlineScope()
+        if (offline != (api == null) || recordingScope()?.let { it != request.scope } == true) return
+        if (api == null && !standalone && state.value !is Screen.Welcome && state.value !is Screen.Profiles) return
+        synchronize(false)
+        tvChannels.pause()
+        if (standalone) closeLocal(keepChannels = true)
+        else if (api != null) {
+            activeStream?.let(::releasePlayback)
+            reset(keepChannels = true)
+            source = api
+        }
+        runAction {
+            val viewers = withContext(io) {
+                if (api == null) offlineProfiles.list()
+                else { api.lockViewer(); api.viewers() }
+            }
+            val target = viewers.singleOrNull { it.id == request.viewer }
+            if (target == null) {
+                tvChannels.deactivate()
+                return@runAction Screen.Profiles(viewers,offline)
+            }
+            val page = Screen.Profiles(viewers,offline,requestedViewer=target.id,previewToken=request.token)
+            if (target.protected) page else selectViewerResult(page,target,"")
         }
     }
 
-    private fun closeLocal() {
+    private fun closeLocal(keepChannels: Boolean = false) {
         val library = baseSource as? LocalLibrary ?: return
         // Reset clears the stream handles. Release the provider slot first so a
         // subsequent profile can open the same source, including after an error.
         activeStream?.let(::releasePlayback)
-        reset()
+        reset(keepChannels)
         // Close behind pending writes, including when viewModelScope was just cancelled.
         io.dispatch(EmptyCoroutineContext) { library.close() }
     }
@@ -1055,7 +1136,7 @@ class LibraryModel @JvmOverloads internal constructor(
         io.dispatch(EmptyCoroutineContext) { liveIndexes.close() }
         synchronize(false)
         activeStream?.let(::releasePlayback)
-        closeLocal()
+        closeLocal(keepChannels = true)
         io.dispatch(EmptyCoroutineContext) { catalog.close() }
         folderIo.dispatch(EmptyCoroutineContext) { folderStore.close() }
         super.onCleared()
@@ -2135,8 +2216,8 @@ class LibraryModel @JvmOverloads internal constructor(
             catalog.library(scope).action()
         }
 
-    internal suspend fun cinema(home:Screen.Home):Cinema {
-        val api=requireNotNull(source)
+    internal suspend fun cinema(home:Screen.Home, useBaseSource: Boolean = false):Cinema {
+        val api=requireNotNull(if (useBaseSource) baseSource else source)
         val scope=requireNotNull(recordingScope())
         return withContext(io) {
             Cinema(this@LibraryModel,home.member,api,links(api,home.member),catalog.library(scope),
@@ -2259,6 +2340,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val card = page.title ?: return
         unifiedRequest(view) { _, _ ->
             discover.set(card,id,id !in page.saved)
+            if (id == WATCHLIST) tvChannels.changed()
             view.copy(discovery=page.copy(saved=discover.membership(card),focus=id,scroll=scroll),notice=null,selected=null)
         }
     }
@@ -3491,8 +3573,9 @@ class LibraryModel @JvmOverloads internal constructor(
         if (!item.canResume) return
         val scope=recordingScope()
         update {
-            savePosition(it,item.id,Position(0.0,revision,!item.watched))
+            val saved = savePosition(it,item.id,Position(0.0,revision,!item.watched))
             if(scope!=null && it !is DirectLibrary) {
+                tvChannels.progress(scope,item,saved)
                 val index=catalog.library(scope)
                 index.linked(item.id)?.let { play -> index.mark(listOf(play),!item.watched);syncNow() }
             }
@@ -4318,7 +4401,12 @@ class LibraryModel @JvmOverloads internal constructor(
                     ensureActive()
                 }
             }
-            progress = if (item.canResume) ProgressWriter(stream.position) { savePosition(api,item.id,it) } else null
+            val owner = if (api is Connect || api is LocalLibrary) recordingScope() else null
+            progress = if (item.canResume) ProgressWriter(stream.position) {
+                val saved = savePosition(api,item.id,it)
+                if (owner != null) tvChannels.progress(owner,item,saved)
+                saved
+            } else null
             Screen.Playing(stream, selected, restart, replay, resume?.replayPosition ?: 0, resume?.tracks).also {
                 it.quietTune=quietTune
                 it.timeshift = shift
@@ -4374,6 +4462,7 @@ class LibraryModel @JvmOverloads internal constructor(
     private fun saveCatalogCheckpoint(scope:String,item:ContinueItem,watched:Boolean) {
         runCatching {
             catalog.library(scope).progress(item,watched)
+            tvChannels.changed()
             syncNow()
         }
     }

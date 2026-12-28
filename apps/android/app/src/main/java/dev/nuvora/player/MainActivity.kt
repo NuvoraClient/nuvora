@@ -55,6 +55,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private val updates by lazy { AppUpdates(this, model) }
+    private val channelVisibility = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        model.tvChannels.visibilityResult(result.resultCode == RESULT_OK)
+    }
+    internal fun offerChannel(row: TvRow, channel: PublishedChannel, added: Boolean) {
+        if (Build.VERSION.SDK_INT < 26 || channel.visible) return
+        model.tvChannels.requested(row,channel.id,added)
+        try {
+            channelVisibility.launch(Intent(android.media.tv.TvContract.ACTION_REQUEST_CHANNEL_BROWSABLE)
+                .putExtra(android.media.tv.TvContract.EXTRA_CHANNEL_ID,channel.id))
+        } catch (_: ActivityNotFoundException) {
+            model.tvChannels.visibilityResult(true)
+            Toast.makeText(this,"Choose this channel in your TV launcher settings.",Toast.LENGTH_LONG).show()
+        } catch (_: SecurityException) {
+            model.tvChannels.visibilityResult(false)
+        }
+    }
     internal fun showUpdates() = updates.settings()
     override fun onPostResume() {
         super.onPostResume()
@@ -114,9 +130,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openPending(state: Screen) {
-        val action = intent?.action?.takeIf { it.startsWith(Reminders.OPEN) } ?: return
         if (state === Screen.Working || state === Screen.OpeningPlayback ||
             state is Screen.Importing || state is Screen.Connecting) return
+        if (intent?.action == Intent.ACTION_VIEW) {
+            val request = model.tvChannels.request(intent)
+            setIntent(Intent(Intent.ACTION_MAIN))
+            if (request != null) model.openPreview(request)
+            return
+        }
+        val action = intent?.action?.takeIf { it.startsWith(Reminders.OPEN) } ?: return
         intent.action = null
         model.openReminder(action.removePrefix(Reminders.OPEN))
     }
@@ -1129,7 +1151,8 @@ class MainActivity : ComponentActivity() {
             LiveAudioService.audioOnly(false)
             retained.audioOnly(false)
             model.verifySession()
-        } else if (stopped && intent?.action?.startsWith(Reminders.OPEN) != true) model.resume()
+        } else if (stopped && intent?.action != Intent.ACTION_VIEW &&
+            intent?.action?.startsWith(Reminders.OPEN) != true) model.resume()
         stopped = false
         super.onStart()
     }

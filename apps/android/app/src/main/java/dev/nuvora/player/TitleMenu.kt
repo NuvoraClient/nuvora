@@ -92,7 +92,10 @@ internal class TitleMenu(
         model.viewModelScope.launch {
             try {
                 val value = model.titleData(library,read)
-                if (change) model.syncNow()
+                if (change) {
+                    model.syncNow()
+                    model.tvChannels.changed()
+                }
                 if (current()) done(value)
             } catch (e: CancellationException) {
                 throw e
