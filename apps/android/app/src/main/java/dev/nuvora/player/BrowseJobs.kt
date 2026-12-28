@@ -6,6 +6,7 @@ import kotlinx.coroutines.*
 // These requests can outlive the visible Home without touching the detail
 // page. Direct viewer actions (including playback) must never be deferred.
 internal class BrowseJobs : CoroutineScope by MainScope() {
+    val frames = ArtworkFrames()
     private val previewJob = SupervisorJob(coroutineContext.job)
     val previews = CoroutineScope(coroutineContext + previewJob)
     private var hidden: CompletableDeferred<Unit>? = null

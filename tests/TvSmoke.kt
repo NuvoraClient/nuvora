@@ -84,6 +84,10 @@ class TvSmoke : Instrumentation() {
         } finally { bitmap.recycle() }
     }
 
+    private fun loadingHome() = root.descendants.any {
+        it is android.widget.ProgressBar && it.isShown && it.contentDescription == activity.getString(R.string.working)
+    }
+
     private fun holdSelect(vararg actions: String, dismiss: Boolean = true) {
         check(uiAutomation.rootInActiveWindow?.packageName == targetContext.packageName)
         val down = SystemClock.uptimeMillis()
@@ -424,7 +428,7 @@ class TvSmoke : Instrumentation() {
         }
         if (phase.endsWith("-guide-refresh")) {
             await("empty library loads the public catalog layout and artwork") {
-                root.descendants.filterIsInstance<TextView>().any { it.text=="Popular series" && it.isShown } &&
+                !loadingHome() && root.descendants.filterIsInstance<TextView>().any { it.text=="Popular series" && it.isShown } &&
                     root.descendants.filterIsInstance<android.widget.ImageView>().count { it.isShown && it.drawable is android.graphics.drawable.BitmapDrawable }>=2
             }
             await("Series destination") {
@@ -1744,6 +1748,9 @@ class TvSmoke : Instrumentation() {
         }
         fun playing(file: String) = (model.screen.value as? Screen.Playing)?.stream?.url == "$origin/$file"
 
+        await("Home ready for Select") {
+            !loadingHome() && root.descendants.any { it.tag=="destination:search" && it.isShown }
+        }
         press("Search")
         await("Catalog keyboard") { activity.currentFocus is EditText }
         val searching = SystemClock.elapsedRealtime()
@@ -1773,7 +1780,19 @@ class TvSmoke : Instrumentation() {
         holdSelect("View details","Play","Choose source","Add to My list","Collections",
             "Episode watched status","Season watched status")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        press("Play S2E1")
+        fun playEpisode(): Long {
+            await("Selected episode focused without header actions") {
+                activity.currentFocus?.tag == "tt1234567:2:1" &&
+                    root.descendants.filterIsInstance<Button>().none { it.isShown &&
+                        (it.text.startsWith("Resume") || it.text.startsWith("Play") || it.text == "Sources") }
+            }
+            val start = SystemClock.elapsedRealtime()
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            return start
+        }
+        await("First episode focused on opening series") { activity.currentFocus?.tag == "tt1234567:2:1" }
+        holdSelect("Play","Choose source","Add to My list","Collections","Mark watched","Season watched status")
+        playEpisode()
         frames("ranked Play decoded the preferred release")
         ui {
             check(playing("preferred.mp4"))
@@ -1782,7 +1801,7 @@ class TvSmoke : Instrumentation() {
         await("episode advanced") { engine!!.isPlaying && engine!!.currentPosition >= 15000L }
         exitPlayback()
 
-        val started = press("Resume S2E1")
+        val started = playEpisode()
         await("Resume chose the available provider") { playing("movie.mp4") }
         val elapsed = SystemClock.elapsedRealtime() - started
         results.appendLine("Resume opened after $elapsed ms")
@@ -1792,7 +1811,7 @@ class TvSmoke : Instrumentation() {
         ui { check(engine!!.currentPosition >= 14000L) }
         exitPlayback()
 
-        press("Resume S2E1")
+        playEpisode()
         await("Show sources focused") {
             (panel()?.findFocus() as? Button)?.text == activity.getString(R.string.show_sources)
         }
@@ -1823,11 +1842,12 @@ class TvSmoke : Instrumentation() {
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("Continue watching opens the right episode without playback") {
             model.cinemaRoute.episodeId == "tt1234567:2:1" && engine == null && panel() == null &&
-                root.descendants.filterIsInstance<Button>().any { it.isShown && it.text.startsWith("Resume S2E1") }
+                activity.currentFocus?.tag == "tt1234567:2:1" && passive()
         }
         SystemClock.sleep(500)
         ui { check(engine == null && panel() == null) }
-        press("Resume S2E1")
+        holdSelect("Choose source","Collections","Hide from Continue watching")
+        playEpisode()
         await("Explicit Resume opened the player") { playing("movie.mp4") }
         exitPlayback()
         await("Back returned to the series page") { model.screen.value is Screen.Home && model.cinemaRoute.film != null }
@@ -1889,7 +1909,7 @@ class TvSmoke : Instrumentation() {
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Episode details while the movie shelf is still pending") {
                 model.cinemaRoute.episodeId == "tt1234567:2:1" && engine == null &&
-                    root.descendants.filterIsInstance<Button>().any { it.isShown && it.text.startsWith("Resume S2E1") }
+                    activity.currentFocus?.tag == "tt1234567:2:1" && passive()
             }
             fun lateShelf() = root.descendants.filterIsInstance<TextView>().any { it.text=="Delayed movies" }
             ui { check(saved.isAttachedToWindow && !saved.isShown && !lateShelf()) }
@@ -1922,12 +1942,12 @@ class TvSmoke : Instrumentation() {
         ui { model.settings(null) }
         await("continue after choosing Best match") { checkpoint()?.requestFocus()==true }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        press("Resume S2E1")
+        playEpisode()
         frames("Best match decoded higher resolution from lower-priority provider")
         ui { check(playing("movie.mp4")) }
         exitPlayback()
         ui { model.sourcePreferences(scope).change("sourceMaxHeight",480) }
-        press("Resume S2E1")
+        playEpisode()
         await("no eligible automatic source opens the manual list") {
             engine == null && panel()?.descendants?.mapNotNull { it.tag as? WatchOption }?.count() == 2 &&
                 panel()?.descendants?.filterIsInstance<TextView>()?.any {
@@ -3079,12 +3099,12 @@ class TvSmoke : Instrumentation() {
             }
         }
         for (row in TvRow.entries) check(change(row,true)!=null)
-        data class Published(val title: String, val link: String, val image: String)
+        data class Published(val title: String, val link: String, val image: String, val ratio: Int, val position: Int)
         fun rows(row: TvRow): List<Published> {
             val channel=provider.channels()[row] ?: return emptyList()
             val uri = android.media.tv.TvContract.buildPreviewProgramsUriForChannel(channel.id)
-            return requireNotNull(targetContext.contentResolver.query(uri,arrayOf("title","intent_uri","poster_art_uri"),null,null,null)).use { cursor ->
-                buildList { while(cursor.moveToNext()) add(Published(cursor.getString(0),cursor.getString(1),cursor.getString(2))) }
+            return requireNotNull(targetContext.contentResolver.query(uri,arrayOf("title","intent_uri","poster_art_uri","poster_art_aspect_ratio","last_playback_position_millis"),null,null,null)).use { cursor ->
+                buildList { while(cursor.moveToNext()) add(Published(cursor.getString(0),cursor.getString(1),cursor.getString(2),cursor.getInt(3),cursor.getInt(4))) }
             }
         }
         await("All four unlisted preview rows have the right cards",30000) {
@@ -3092,6 +3112,17 @@ class TvSmoke : Instrumentation() {
                 rows(TvRow.NEXT).singleOrNull()?.let { it.title.contains("S2E2") && it.image.startsWith("content://") }==true &&
                 rows(TvRow.WATCHLIST).singleOrNull()?.let { it.title=="Relay" && it.image.startsWith("content://") }==true
         }
+        for (row in listOf(TvRow.CONTINUE,TvRow.NEXT,TvRow.COMBINED)) {
+            for (listing in rows(row)) {
+                check(listing.ratio == android.media.tv.TvContract.PreviewPrograms.ASPECT_RATIO_16_9)
+                if (listing.title == "Ridge") check(listing.position == 27000)
+                requireNotNull(targetContext.contentResolver.openInputStream(android.net.Uri.parse(listing.image))).use {
+                    val card = requireNotNull(android.graphics.BitmapFactory.decodeStream(it))
+                    check(card.width == 640 && card.height == 360)
+                }
+            }
+        }
+        results.appendLine("Wide 640×360 activity cards and native resume position")
         val saved = rows(TvRow.WATCHLIST).single()
         val savedIntent = Intent.parseUri(saved.link,Intent.URI_INTENT_SCHEME)
         val savedToken = requireNotNull(manager.request(savedIntent)).token
@@ -3198,15 +3229,130 @@ class TvSmoke : Instrumentation() {
         await("Exit") { model.screen.value is Screen.Welcome }
     }
 
+    private fun sidebarMotion(rail: ShelfRail<*>) {
+        val home = ui { root.descendants.filterIsInstance<Button>().single { it.tag == "destination:home" } }
+        val first = ui { rail.getChildAt(0) }
+        val point = IntArray(2)
+        fun View.xOnScreen(): Int { getLocationOnScreen(point); return point[0] }
+        val samples = mutableSetOf<Pair<Int,Int>>()
+        var frames = 0
+        val listener = android.view.ViewTreeObserver.OnPreDrawListener {
+            samples.add(home.xOnScreen() to rail.xOnScreen())
+            frames++
+            true
+        }
+        fun move(key: Int, target: View) {
+            step = "Sidebar ${KeyEvent.keyCodeToString(key)}"
+            check(ui { activity.hasWindowFocus() && root.isShown })
+            // ViewRootImpl performs default focus traversal for unhandled keys.
+            // Sending directly to the decor view bypasses that step.
+            val down = SystemClock.uptimeMillis()
+            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                sendKeySync(KeyEvent(down,SystemClock.uptimeMillis(),action,key,0).apply {
+                    source = android.view.InputDevice.SOURCE_DPAD
+                })
+            }
+            ui {
+                if (!target.hasFocus()) {
+                    val focused = activity.currentFocus
+                    results.appendLine("Sidebar focus ${focused?.tag} in row ${focused?.parent === rail}")
+                    error("Unexpected sidebar focus")
+                }
+            }
+        }
+        step = "Sidebar entry and exit"
+        ui { root.viewTreeObserver.addOnPreDrawListener(listener) }
+        try {
+            for (interval in listOf(250L, 50L, 80L, 250L)) {
+                move(KeyEvent.KEYCODE_DPAD_LEFT,home)
+                SystemClock.sleep(interval)
+                move(KeyEvent.KEYCODE_DPAD_RIGHT,first)
+                SystemClock.sleep(interval)
+            }
+        } finally {
+            ui { root.viewTreeObserver.removeOnPreDrawListener(listener) }
+        }
+        check(frames > 0 && samples.size == 1) { "Sidebar and content moved: $samples" }
+        results.appendLine("Sidebar and content anchored across $frames frames")
+    }
+
+    private fun verticalPages() {
+        val rails = ui { root.descendants.filterIsInstance<ShelfRail<*>>().toList() }
+        check(rails.size == 4)
+        val frames = mutableListOf<Long>()
+        val listener = android.view.Window.OnFrameMetricsAvailableListener { _, frame, _ ->
+            frames.add(frame.getMetric(android.view.FrameMetrics.TOTAL_DURATION))
+        }
+        ui { activity.window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(activity.mainLooper)) }
+        try {
+            repeat(6) { pass ->
+                for (index in (1..3) + (2 downTo 0)) {
+                    step = "Vertical pass $pass row $index"
+                    ui {
+                        val position = rails.indexOfFirst { it.hasFocus() }
+                        val key = if (index > position) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP
+                        root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+                        root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+                        check(rails[index].hasFocus()) { "Expected row $index from $position, got ${rails.indexOfFirst { it.hasFocus() }}" }
+                    }
+                    SystemClock.sleep(if (pass < 3) 260 else 100)
+                }
+            }
+            SystemClock.sleep(360)
+        } finally {
+            ui {
+                activity.window.removeOnFrameMetricsAvailableListener(listener)
+                if (frames.isNotEmpty()) {
+                    val sorted = frames.sorted()
+                    val times = listOf(50,95,99).map { sorted[(sorted.size-1)*it/100]/1000 }
+                    results.appendLine("Vertical us frames=$times count=${frames.size} over16ms=${frames.count { it > 16_666_667L }}")
+                }
+            }
+        }
+    }
+
     private fun pages() {
         await("Welcome") { model.screen.value is Screen.Welcome && activity.hasWindowFocus() }
-        ui { model.openLocal() }
-        await("Local Home") { model.screen.value is Screen.Home }
         val profile = if (args.getString("profile") == "low") "Low memory" else "Automatic"
-        ui { model.customize(org.json.JSONObject().put("performance",profile).put("logos",true),listOf("performance","logos")) }
+        ui { model.custom.saveDevice("local", model.custom.device("local").put("performance",profile).put("logos",true)) }
         results.appendLine(profile)
+        val started = SystemClock.elapsedRealtime()
+        ui { model.openLocal() }
         fun movies() = root.descendants.filterIsInstance<ShelfRail<*>>()
             .firstOrNull { (it.heading as? TextView)?.text == "Popular movies" }
+        var covered = false
+        var homeAt = 0L
+        var rowsAt = 0L
+        step = "First Home viewport"
+        while (!ui {
+            val loading = loadingHome()
+            if (loading) covered = true
+            val age = SystemClock.elapsedRealtime()-started
+            if (homeAt == 0L && model.screen.value is Screen.Home) homeAt = age
+            if (rowsAt == 0L && movies()?.getChildAt(0)?.isLaidOut == true) rowsAt = age
+            !loading && homeAt != 0L && rowsAt != 0L
+        }) {
+            check(SystemClock.elapsedRealtime() - started < 10000)
+            SystemClock.sleep(16)
+        }
+        results.appendLine("Local open to Home ${SystemClock.elapsedRealtime()-started} ms including fade, covered=$covered, model=$homeAt, row=$rowsAt")
+        if (args.getString("phase") == "local-pages-hd") {
+            step = "First revealed HD artwork"
+            ui {
+                val bounds = android.graphics.Rect()
+                val visible = root.descendants.filterIsInstance<ArtworkView>().filter {
+                    it.isShown && it.getGlobalVisibleRect(bounds)
+                }.toList()
+                val images = visible.mapNotNull { (it.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap }
+                val posters = visible.filter { it.parent?.parent is ShelfRail<*> }
+                val ready = posters.count { it.drawable is android.graphics.drawable.BitmapDrawable }
+                val side = minOf(1920,CinemaNetwork.backdropSize(targetContext.resources.displayMetrics.widthPixels))
+                val complete = ready > 0 && ready == posters.size && images.any { it.width == side } &&
+                    images.any { it.width == 800 && it.height == 200 }
+                results.appendLine("First reveal $ready/${posters.size} posters, complete=$complete")
+                check(covered && (complete || SystemClock.elapsedRealtime()-started >= 2000))
+            }
+        }
         var stable = 0
         await("Movie posters") {
             val tile = movies()?.getChildAt(0)
@@ -3228,6 +3374,9 @@ class TvSmoke : Instrumentation() {
                 (side to side*9/16) in sizes && (800 to 200) in sizes && (320 to 480) in sizes
             }
             results.appendLine(ui { "Visible bitmaps ${images()}" })
+            await("All four HD rows") { root.descendants.filterIsInstance<ShelfRail<*>>().count { it.childCount > 0 } == 4 }
+            verticalPages()
+            sidebarMotion(rail)
         }
         val frameTimes = mutableListOf<Long>()
         val keys = mutableListOf<Long>()
@@ -3268,9 +3417,28 @@ class TvSmoke : Instrumentation() {
                     listOf(50,95,99).map { sorted[(sorted.size - 1)*it/100]/1000 }
                 }
                 if (frameTimes.isNotEmpty()) results.appendLine("Home us frames=${percentiles(frameTimes)} keys=${percentiles(keys)} count=${frameTimes.size}")
-                model.exitLocal()
             }
         }
+        if (args.getString("phase") == "local-pages-hd") {
+            val first = ui { rail.findFocus() }
+            ui { check(first.performClick()) }
+            await("Title open") { model.cinemaRoute.film != null && !rail.isShown }
+            val backAt = SystemClock.elapsedRealtime()
+            ui { check(model.cinemaBack?.invoke() == true) }
+            while (!ui {
+                val row = movies()
+                val tile = row?.getChildAt(0) as? ViewGroup
+                val art = tile?.getChildAt(0) as? android.widget.ImageView
+                row?.isShown == true && tile?.hasFocus() == true &&
+                    art?.drawable is android.graphics.drawable.BitmapDrawable &&
+                    root.descendants.none { it is android.widget.ProgressBar && it.isShown }
+            }) {
+                check(SystemClock.elapsedRealtime()-backAt < 5000)
+                SystemClock.sleep(16)
+            }
+            results.appendLine("Detail to focused Home ${SystemClock.elapsedRealtime()-backAt} ms, retained=${ui { movies() === rail }}")
+        }
+        ui { model.exitLocal() }
         await("Exit") { model.screen.value is Screen.Welcome }
     }
 

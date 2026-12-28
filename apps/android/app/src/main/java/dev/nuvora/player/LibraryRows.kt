@@ -33,7 +33,7 @@ private fun Design.line(size: Int, bold: Boolean = false) = text("",size,bold).a
 
 @Suppress("ViewConstructor")
 internal class LibraryPreview(private val design: Design) : FrameLayout(design.context) {
-    private val cover = ImageView(context)
+    private val cover = ArtworkView(context)
     private val category = design.line(13,true)
     private val name = design.line(24,true)
     private val note = design.line(14)
@@ -79,7 +79,8 @@ internal class LibraryPreview(private val design: Design) : FrameLayout(design.c
         }
         if (selected != item) {
             selected = item
-            category.text = design.category(item).uppercase()
+            category.isVisible = item.kind != "vod"
+            category.text = if (category.isVisible) design.category(item).uppercase() else ""
             name.text = item.title
             val current = item.programmeAt(System.currentTimeMillis()/1000)
             note.text = current?.title ?: listOfNotNull(item.group.ifBlank { null },
@@ -98,7 +99,7 @@ internal class LibraryPreview(private val design: Design) : FrameLayout(design.c
 
 @Suppress("ViewConstructor")
 private class LibraryRow(private val design: Design) : LinearLayout(design.context) {
-    private val picture = ImageView(context)
+    private val picture = ArtworkView(context)
     private val title = design.line(17,true)
     private val info = design.line(14)
     private val listings = List(2) { design.line(13) }
@@ -132,9 +133,8 @@ private class LibraryRow(private val design: Design) : LinearLayout(design.conte
 
     fun image(bitmap: Bitmap?) {
         if (bitmap != null) {
-            picture.scaleType = if (kind == "vod" || kind == "episode")
-                ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
-            picture.setImageBitmap(bitmap)
+            picture.bind(bitmap,if (kind == "vod" || kind == "episode")
+                ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER)
         } else {
             val icon = when (kind) {
                 "episode" -> R.drawable.ic_episode
@@ -185,9 +185,16 @@ internal class TitleAdapter(private val design: Design, var items: List<Title>,
     private val missing = LruCache<Int,Boolean>(128)
     private var window = IntRange.EMPTY
     private var batch: Job? = null
+    private val requests = mutableMapOf<Int,Job>()
+    private val frames = ArtworkFrames()
+
+    private fun cancelOutside(visible: Set<Int>) {
+        for (id in requests.keys.filterNot(visible::contains)) requests.remove(id)?.cancel()
+    }
 
     fun clearArtwork() {
         batch?.cancel()
+        cancelOutside(emptySet())
         window = IntRange.EMPTY
         images.evictAll()
         missing.evictAll()
@@ -217,12 +224,14 @@ internal class TitleAdapter(private val design: Design, var items: List<Title>,
             if (range == window) return@viewport
             window = range
             batch?.cancel()
+            // Keep work shared by overlapping viewports while the list moves.
+            if (requests.isNotEmpty()) cancelOutside(range.mapNotNullTo(hashSetOf()) { items.getOrNull(it)?.id })
             if (range.isEmpty()) return@viewport
             batch = scope.launch {
                 delay(75)
                 selected()
                 val visible = range.mapNotNull(items::getOrNull)
-                    .filter { it.logo == null && images.get(it.id) == null && missing.get(it.id) == null }
+                    .filter { it.logo == null && it.id !in requests && images.get(it.id) == null && missing.get(it.id) == null }
                 if (visible.isEmpty()) return@launch
                 val addresses = urls(visible)
                 for (item in visible) {
@@ -231,17 +240,21 @@ internal class TitleAdapter(private val design: Design, var items: List<Title>,
                         missing.put(item.id,true)
                         continue
                     }
-                    launch {
+                    val work = scope.launch(start=CoroutineStart.LAZY) {
                         val image = try { download(address,if (design.wide) 480 else 192) }
                             catch (_: Exception) { ensureActive(); null }
                         ensureActive()
                         if (image == null) missing.put(item.id,true)
                         else {
+                            frames.next()
                             images.put(item.id,image)
                             list.children.filterIsInstance<LibraryRow>().firstOrNull { it.mediaId==item.id }?.image(image)
                             selected()
                         }
                     }
+                    requests[item.id] = work
+                    work.invokeOnCompletion { if (requests[item.id] === work) requests.remove(item.id) }
+                    work.start()
                 }
             }
         }

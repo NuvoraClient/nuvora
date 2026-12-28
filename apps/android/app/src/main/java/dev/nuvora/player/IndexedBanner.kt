@@ -97,12 +97,12 @@ internal class IndexedBanner(private val design: Design, private val compact: Bo
         var load: ((Card) -> Unit)? = null
         fun label(item: Card, details: CachedDetails? = null) {
             val title = details?.title?.ifBlank { null } ?: item.title
-            bind(context.kindName(item.kind),title,listOfNotNull(
+            bind(context.previewKind(item.kind),title,listOfNotNull(
                 item.year?.takeUnless { title.contains(it.toString()) },
                 details?.fields?.optString("genres")?.ifBlank { null }
             ).joinToString("   ·   "),details?.artwork)
         }
-        label(initial)
+        if (initial.catalogFilm() == null) label(initial)
         view.doOnAttach {
             val owner = model.screen.value
             val scope = model.recordingScope() ?: return@doOnAttach
@@ -110,46 +110,57 @@ internal class IndexedBanner(private val design: Design, private val compact: Bo
             var request: Job? = null
             var picture: TitleArtwork? = null
             var logo: TitleIdentity? = null
+            var preview: TitlePreview? = null
             val cinema = jobs.async(start=CoroutineStart.LAZY) { model.cinema(member) }
             fun active() = view.isAttachedToWindow && model.screen.value === owner && model.recordingScope() == scope
             fun select(item: Card) {
                 request?.cancel()
                 request = jobs.launch {
-                    delay(90)
-                    if (!active()) return@launch
-                    label(item)
-                    picture?.view?.isVisible = false
-                    logo?.view?.isVisible = false
                     val seed = item.catalogFilm()
-                    try {
-                        if (seed == null) {
-                            val details = model.titleData(scope) { details(item.id) }
-                            ensureActive()
-                            if (active()) label(item,details)
-                            return@launch
-                        }
-                        val source = cinema.await()
-                        val title = source.details(seed)
-                        ensureActive()
+                    if (seed == null) {
+                        preview?.cancel()
+                        delay(75)
                         if (!active()) return@launch
-                        val background = picture ?: TitleArtwork(design,jobs,source.net).also {
-                            picture = it
-                            view.addView(it.view,0,FrameLayout.LayoutParams(MATCH,MATCH))
+                        val details = runCatching { model.titleData(scope) { details(item.id) } }.getOrNull()
+                        ensureActive()
+                        if (active()) {
+                            picture?.view?.isVisible = false
+                            logo?.view?.isVisible = false
+                            label(item,details)
                         }
-                        val mark = logo ?: TitleIdentity(design,jobs,source.net,false,compact=true).also {
-                            logo = it
-                            identity.addView(it.view,MATCH,WRAP)
+                        return@launch
+                    }
+                    val source = runCatching { cinema.await() }.getOrNull()
+                    ensureActive()
+                    if (!active()) return@launch
+                    if (source == null) {
+                        label(item)
+                        return@launch
+                    }
+                    val controller = preview ?: TitlePreview(design,jobs,source) { frame ->
+                        if (active()) {
+                            val background = picture ?: TitleArtwork(design).also {
+                                picture = it
+                                view.addView(it.view,0,FrameLayout.LayoutParams(MATCH,MATCH))
+                            }
+                            val mark = logo ?: TitleIdentity(design,false,compact=true).also {
+                                logo = it
+                                identity.addView(it.view,MATCH,WRAP)
+                            }
+                            art.isVisible = false
+                            name.isVisible = false
+                            eyebrow.isVisible = false
+                            background.view.isVisible = true
+                            mark.view.isVisible = true
+                            background.bind(frame.landscape)
+                            mark.bind(frame)
+                            val title = frame.film
+                            facts.text = listOfNotNull(title.year?.toString(),
+                                title.rating.takeIf { it.isNotBlank() && design.options.optBoolean("ratings",true) }?.let { "★ $it" },
+                                title.genres.takeIf(String::isNotBlank)).joinToString("   ·   ")
                         }
-                        art.isVisible = false
-                        name.isVisible = false
-                        background.view.isVisible = true
-                        mark.view.isVisible = true
-                        background.bind(title,null)
-                        mark.bind(title,null)
-                        facts.text = listOfNotNull(title.year?.toString(),
-                            title.rating.takeIf { it.isNotBlank() && design.options.optBoolean("ratings",true) }?.let { "★ $it" },
-                            title.genres.takeIf(String::isNotBlank)).joinToString("   ·   ")
-                    } catch (_: Exception) { ensureActive() }
+                    }.also { preview = it }
+                    controller.select(seed)
                 }
             }
             load = ::select

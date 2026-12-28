@@ -13,6 +13,9 @@ import android.widget.ScrollView
 import android.widget.Toast
 
 internal fun Context.kindName(kind: VideoKind) = resources.getStringArray(R.array.discover_kinds)[kind.ordinal]
+internal fun Context.previewKind(kind: VideoKind) =
+    if (kind == VideoKind.MOVIE || kind == VideoKind.SHOW) "" else kindName(kind)
+
 private fun Context.chartName(chart: Chart) = resources.getStringArray(R.array.discover_charts)[chart.ordinal]
 private fun Context.seasonName(n: Int) = if (n == 0) getString(R.string.discover_specials)
     else getString(R.string.discover_season,n)
@@ -31,7 +34,7 @@ internal fun DiscoveryPage.heading(context: Context) = with(context) {
         Section.COLLECTIONS, Section.ORGANIZE -> getString(R.string.discover_collections)
         Section.SAVED -> list?.name ?: getString(R.string.discover_watch)
         Section.CHART -> chartName(requireNotNull(chart))
-        Section.DETAILS -> kindName(requireNotNull(title).kind)
+        Section.DETAILS -> previewKind(requireNotNull(title).kind).ifBlank { "Details" }
     }
 }
 
@@ -49,7 +52,7 @@ internal fun Design.summary(card: Card, info: CachedDetails?, showKind: Boolean 
     )
     val banner = IndexedBanner(this)
     val genres = data?.optString("genres").orEmpty()
-    val heading = if (showKind) context.kindName(card.kind) else genres
+    val heading = if (showKind) context.previewKind(card.kind) else genres
     val lines = if (showKind && genres.isNotBlank()) facts + genres else facts
     banner.bind(heading,name,lines.joinToString("   ·   "),info?.artwork)
     return column().apply {
@@ -112,10 +115,10 @@ internal class DiscoverView(private val design: Design, private val body: Linear
         }
     }
 
-    private fun place(vararg buttons: View) = with(design) {
+    private fun place(vararg buttons: View, container: LinearLayout = body) = with(design) {
         buttons.toList().chunked(if (columns) 2 else 1).forEach { pair ->
-            if (pair.size == 1) body.stack(pair[0],8)
-            else body.stack(row().apply {
+            if (pair.size == 1) container.stack(pair[0],8)
+            else container.stack(row().apply {
                 flex(pair[0])
                 flex(pair[1],gap=12)
             },8)
@@ -189,7 +192,18 @@ internal class DiscoverView(private val design: Design, private val body: Linear
                 val card = requireNotNull(page.title)
                 body.stack(summary(card,view.details,showKind=false),4)
                 val group = card.kind == VideoKind.SHOW || card.kind == VideoKind.SEASON
-                if (!group && view.versions.isEmpty()) note(R.string.discover_unavailable)
+                if (group) {
+                    // Season and episode cards come directly after the summary.
+                    // Keep library management below the entire paged list.
+                    val show = card.kind == VideoKind.SHOW
+                    note(if (show) R.string.discover_seasons else R.string.discover_episodes,true)
+                    if (page.items.isEmpty()) note(if (show) R.string.discover_no_seasons else R.string.discover_no_episodes)
+                    else {
+                        val list = column()
+                        body.stack(list,0)
+                        items(container=list)
+                    }
+                } else if (view.versions.isEmpty()) note(R.string.discover_unavailable)
                 if (view.versions.isNotEmpty()) play = playback()
                 place(control(WATCHLIST,label(if (WATCHLIST in page.saved) R.string.discover_unsave else R.string.discover_save),
                     if (WATCHLIST in page.saved) R.drawable.ic_heart_filled else R.drawable.ic_heart) {
@@ -200,12 +214,6 @@ internal class DiscoverView(private val design: Design, private val body: Linear
                         R.drawable.ic_search,click=model::fetchMetadata))
                 else if (view.versions.isNotEmpty()) note(R.string.metadata_needed)
                 credits(body,view.details)
-                if (group) {
-                    val show = card.kind == VideoKind.SHOW
-                    note(if (show) R.string.discover_seasons else R.string.discover_episodes,true)
-                    if (page.items.isEmpty()) note(if (show) R.string.discover_no_seasons else R.string.discover_no_episodes)
-                    items()
-                }
             }
             else -> {
                 if (page.section == Section.SUGGESTIONS) note(R.string.discover_signals)
@@ -224,7 +232,7 @@ internal class DiscoverView(private val design: Design, private val body: Linear
 
     private fun feature(item: Card) = with(design) {
         val title = view.details?.title?.takeIf { it.isNotBlank() } ?: item.title
-        val facts = listOfNotNull(context.kindName(item.kind),item.year?.takeUnless { title.contains(it.toString()) },
+        val facts = listOfNotNull(context.previewKind(item.kind).ifBlank { null },item.year?.takeUnless { title.contains(it.toString()) },
             view.details?.fields?.optString("genres")?.ifBlank { null })
         val banner = IndexedBanner(design)
         banner.bind(label(R.string.featured),title,facts.joinToString("   ·   "),view.details?.artwork)
@@ -241,7 +249,10 @@ internal class DiscoverView(private val design: Design, private val body: Linear
         controls[item.id] = tile
     }
 
-    private fun items(cards: List<Card> = page.items, offset:Int=page.offset, start:Int=0) {
+    private fun items(cards: List<Card> = page.items, offset:Int=page.offset, start:Int=0,
+                      container: LinearLayout = body) {
+        val series = page.title?.takeIf { page.section == Section.DETAILS &&
+            it.kind in setOf(VideoKind.SHOW,VideoKind.SEASON) }?.copy(kind=VideoKind.SHOW,season=null)
         val end=minOf(offset+UNIFIED_PAGE,cards.size)
         place(*cards.subList(start,end).map { item ->
             val title = when (item.kind) {
@@ -263,13 +274,14 @@ internal class DiscoverView(private val design: Design, private val body: Linear
                     }
                 }
                 setOnLongClickListener {
-                    it.indexedTitleMenu(design,model,item,{ model.refreshSaved(item.id,panel.scrollY) },panel.scrollY) { performClick() }
+                    it.indexedTitleMenu(design,model,item,{ model.refreshSaved(item.id,panel.scrollY) },
+                        panel.scrollY,series ?: item) { performClick() }
                 }
             }
-        }.toTypedArray())
-        if (cards.size > end) design.loadMore(body) {
+        }.toTypedArray(),container=container)
+        if (cards.size > end) design.loadMore(container) {
             val next=model.moreDiscovery()
-            items(next.items,next.offset,end)
+            items(next.items,next.offset,end,container)
         }
     }
 

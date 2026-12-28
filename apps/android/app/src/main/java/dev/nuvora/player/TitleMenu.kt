@@ -280,6 +280,15 @@ internal class TitleMenu(
         }
     }
 
+    fun visibility(point: ContinueItem, changed: () -> Unit) {
+        // Home may still be refreshing when the user immediately reopens
+        // the menu. Read the current state for this exact checkpoint.
+        data(read = {
+            val key = ResumeKey.of(point)
+            key to dismissed(key)
+        }) { (key, hidden) -> visibility({ key },hidden,changed) }
+    }
+
     fun visibility(key: () -> ResumeKey, hidden: Boolean, changed: () -> Unit) {
         option(if (hidden) "Show in Continue watching" else "Hide from Continue watching", R.drawable.ic_history) {
             data(true, { dismiss(key(), !hidden) }) {
@@ -346,9 +355,10 @@ internal fun Card.catalogFilm(): Film? = if ((match.imdb || match.startsWith("ad
     kind in setOf(VideoKind.MOVIE,VideoKind.SHOW)) Film(match,title,kind == VideoKind.SHOW,year) else null
 
 internal fun View.indexedTitleMenu(design: Design, model: LibraryModel, card: Card,
-                                   changed: () -> Unit = {}, scroll: Int = 0, details: () -> Unit): Boolean {
+                                   changed: () -> Unit = {}, scroll: Int = 0, listTarget: Card = card,
+                                   details: () -> Unit): Boolean {
     val origin = model.screen.value
-    val menu = TitleMenu(design,model,this,card.title,context.kindName(card.kind))
+    val menu = TitleMenu(design,model,this,card.title,context.previewKind(card.kind))
     menu.option("View details",R.drawable.ic_discover,details)
     val film = card.catalogFilm()
     menu.data(read={
@@ -384,7 +394,7 @@ internal fun View.indexedTitleMenu(design: Design, model: LibraryModel, card: Ca
                 menu.playlistActions(versions.first(),play,changed)
         } else if (card.kind == VideoKind.SHOW || card.kind == VideoKind.SEASON)
             menu.option("Choose episode",R.drawable.ic_episode,details)
-        menu.lists(card,changed)
+        menu.lists(listTarget,changed)
         if (series != null) menu.episodeActions(::select) { plays,value ->
             menu.data(true,{ mark(plays,value) }) { changed() }
         } else if (film != null) {
@@ -392,9 +402,7 @@ internal fun View.indexedTitleMenu(design: Design, model: LibraryModel, card: Ca
                 menu.data(true,{ mark(listOf(CatalogPlay(film,null)),!watched) }) { changed() }
             }
         }
-        if (point != null) menu.data(read={ dismissed(ResumeKey.of(point)) }) { hidden ->
-            menu.visibility({ ResumeKey.of(point) },hidden,changed)
-        }
+        if (point != null) menu.visibility(point,changed)
         menu.show()
     }
     return true

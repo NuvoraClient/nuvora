@@ -41,7 +41,8 @@ internal class ContentScroll(context: Context, duration: Long = 0) : ScrollView(
         heading.getDrawingRect(rect)
         offsetDescendantRectToMyCoords(heading, rect)
         val gap = (heading.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.topMargin ?: 0
-        scrollTo(0, (rect.top - gap).coerceAtLeast(0))
+        val last = (getChildAt(0).height + paddingTop + paddingBottom - height).coerceAtLeast(0)
+        scrollTo(0, (rect.top - gap).coerceIn(0,last))
     }
 
     override fun requestChildFocus(child: View, focused: View) = motion.focus {
@@ -53,30 +54,44 @@ internal class ContentScroll(context: Context, duration: Long = 0) : ScrollView(
         super.onLayout(changed, l, t, r, b)
         // Late catalogs may insert rows above the selection.
         findFocus()?.heading()?.let { title -> motion.focus { align(title) } }
+        viewport.moved(0)
     }
     override fun scrollTo(x: Int, y: Int) {
         if (motion.focusing) motion.animate(scrollY, y)
-        else { motion.cancel(); super.scrollTo(x, y) }
+        else if (y != scrollY || x != scrollX) { motion.cancel(); super.scrollTo(x, y) }
     }
-    override fun onDetachedFromWindow() { motion.cancel(); super.onDetachedFromWindow() }
-    val edges = mutableSetOf<() -> Unit>()
+    val viewport = ScrollViewport(this)
+    val moving get() = motion.moving
+    suspend fun awaitIdle() = motion.awaitIdle()
+    override fun onDetachedFromWindow() {
+        motion.cancel()
+        viewport.detach()
+        super.onDetachedFromWindow()
+    }
     override fun onScrollChanged(x:Int, y:Int, oldX:Int, oldY:Int) {
         super.onScrollChanged(x,y,oldX,oldY)
-        edges.toList().forEach { it() }
+        viewport.moved(y-oldY)
     }
 }
 
 // One-shot triggers work with touch, accessibility scrolling and TV focus scrolling.
 // Re-arm only after the caller has appended another batch.
-internal fun View.whenVisible(load: () -> Unit): Unit = doOnAttach {
-    val rect = Rect()
+internal fun View.whenVisible(load: () -> Unit) = whenInViewport(null,load=load)
+
+// Artwork bindings can also release distant bitmaps and bind again on return.
+internal fun View.whenInViewport(near: (() -> Job?)?, release: (() -> Unit)? = null,
+                                 load: () -> Unit): Unit = doOnAttach {
     val scroll = ancestors.filterIsInstance<ContentScroll>().firstOrNull()
+    if (scroll != null) {
+        scroll.viewport.register(this,near,release,load)
+        return@doOnAttach
+    }
+    val rect = Rect()
     var active = true
     lateinit var check: () -> Unit
     val listener = ViewTreeObserver.OnScrollChangedListener { check() }
     fun remove() {
         active = false
-        scroll?.edges?.remove(check)
         if (viewTreeObserver.isAlive) viewTreeObserver.removeOnScrollChangedListener(listener)
     }
     check = {
@@ -88,7 +103,6 @@ internal fun View.whenVisible(load: () -> Unit): Unit = doOnAttach {
             }
         }
     }
-    scroll?.edges?.add(check)
     viewTreeObserver.addOnScrollChangedListener(listener)
     doOnDetach { remove() }
     doOnLayout { post { check() } }

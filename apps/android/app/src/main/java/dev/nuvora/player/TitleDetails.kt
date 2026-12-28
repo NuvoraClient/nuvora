@@ -38,7 +38,7 @@ internal fun titleDetails(
     val body = column().apply {
         val padding = dp(if (tv) 26 else 20)
         setPadding(padding, padding, padding, padding)
-        stack(text(category(item).uppercase(),12,true).apply {
+        if (item.kind != "vod") stack(text(category(item).uppercase(),12,true).apply {
             setTextColor(accent)
             letterSpacing = .12f
         }, 0)

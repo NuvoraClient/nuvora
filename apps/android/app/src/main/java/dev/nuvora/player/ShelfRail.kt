@@ -22,13 +22,11 @@ internal class ShelfRail<T>(
 ) : RecyclerView(heading.context) {
     private class Holder(val tile: LinearLayout) : ViewHolder(tile) {
         fun clearArt() {
-            val art = tile.getChildAt(0) as ImageView
-            (art.tag as? Job)?.cancel()
-            art.tag = null
-            art.setImageDrawable(null)
+            (tile.getChildAt(0) as ImageView).releaseArtwork()
         }
     }
 
+    var prefetch: ((T) -> Job?)? = null
     private val items = mutableListOf<T>()
     private val offsets = mutableListOf<Int>()
     private var more: (() -> Unit)? = null
@@ -61,8 +59,10 @@ internal class ShelfRail<T>(
                     tile.requestFocusFromTouch()
                 }
             }
-            tile.whenVisible {
-                if (holder.bindingAdapterPosition != position) return@whenVisible
+            tile.whenInViewport(prefetch?.let { warm ->
+                { if (holder.bindingAdapterPosition == position) warm(items[position]) else null }
+            }, release = holder::clearArt) {
+                if (holder.bindingAdapterPosition != position) return@whenInViewport
                 visible(tile, items[position])
                 if (position >= items.size - 3) {
                     val advance = more

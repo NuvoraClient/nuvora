@@ -73,6 +73,166 @@ class CinemaTest {
         return model.screen.value as Screen.Home
     }
 
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun startupCoversTheFirstViewportUntilBothHeaderAndCardsOrTheDeadline() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val design = Design(activity,options = JSONObject().put("motion",0))
+            val main = shadowOf(Looper.getMainLooper())
+            fun step(ms: Long) = main.idleFor(ms,java.util.concurrent.TimeUnit.MILLISECONDS)
+            for (slow in listOf(false,true)) {
+                val startup = BrowseStartup(design)
+                val card = Button(activity)
+                val page = startup.cover(card) as ViewGroup
+                activity.setContentView(page)
+                startup.expectHeader()
+                val image = kotlinx.coroutines.Job()
+                startup.card(card,image)
+                step(40)
+                assertTrue(startup.active)
+                assertTrue(page.descendants.any { it is android.widget.ProgressBar && it.isShown })
+                startup.headerReady()
+                step(60)
+                assertTrue(startup.active)
+                if (slow) {
+                    step(1800)
+                    assertTrue(startup.active)
+                    step(150)
+                } else {
+                    image.complete()
+                    step(40)
+                }
+                assertFalse(startup.active)
+                assertEquals(1,page.childCount)
+                assertSame(card,page.getChildAt(0))
+                assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO,card.importantForAccessibility)
+                image.cancel()
+            }
+        }
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun viewportWarmsAheadAndReleasesDistantRowsWithoutLosingTheReturnPath() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val design = Design(activity)
+            val content = design.column()
+            val list = ContentScroll(activity)
+            list.addView(content,MATCH,WRAP)
+            val counts = IntArray(6)
+            val prefetch = mutableMapOf<Int,kotlinx.coroutines.Job>()
+            val covers = List(counts.size) { i ->
+                val view = ArtworkView(activity)
+                content.addView(view,MATCH,200)
+                view.whenInViewport({ kotlinx.coroutines.Job().also { prefetch[i] = it } },view::releaseArtwork) {
+                    counts[i]++
+                    view.setImageDrawable(android.graphics.drawable.ColorDrawable(i))
+                }
+                view
+            }
+            val frame = android.widget.FrameLayout(activity)
+            frame.addView(list,MATCH,300)
+            activity.setContentView(frame)
+            val main = shadowOf(Looper.getMainLooper())
+            fun settle() = main.idleFor(240,java.util.concurrent.TimeUnit.MILLISECONDS)
+            settle()
+            assertArrayEquals(intArrayOf(1,1,0,0,0,0),counts)
+            assertEquals(setOf(2),prefetch.keys)
+            list.scrollTo(0,900)
+            settle()
+            assertNull(covers[0].drawable)
+            assertNull(covers[1].drawable)
+            assertTrue(prefetch.getValue(2).isCancelled)
+            assertArrayEquals(intArrayOf(1,1,0,0,1,1),counts)
+            list.scrollTo(0,0)
+            settle()
+            assertNotNull(covers[0].drawable)
+            assertNull(covers[5].drawable)
+            assertArrayEquals(intArrayOf(2,2,0,0,1,1),counts)
+        }
+    }
+
+    @Test fun fixedArtworkKeepsItsParentLaidOutWhenSwitchingFromIconToPoster() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val parent = android.widget.FrameLayout(activity)
+            val art = ArtworkView(activity).apply {
+                scaleType = android.widget.ImageView.ScaleType.CENTER
+                setImageResource(R.drawable.ic_movie)
+            }
+            parent.addView(art,120,180)
+            activity.setContentView(parent)
+            waitFor { art.isLaidOut && !parent.isLayoutRequested }
+            val bitmap = Bitmap.createBitmap(320,480,Bitmap.Config.ARGB_8888)
+            art.bind(bitmap,android.widget.ImageView.ScaleType.CENTER_CROP)
+            assertFalse(parent.isLayoutRequested)
+            assertSame(bitmap,(art.drawable as android.graphics.drawable.BitmapDrawable).bitmap)
+            assertEquals(120,art.width)
+            assertEquals(180,art.height)
+        }
+    }
+
+    @Test fun selectHeldWhileLoadingCannotActivateAnUnseenCard() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val startup = BrowseStartup(Design(activity))
+            var selections = 0
+            val card = Button(activity).apply {
+                setOnClickListener { selections++ }
+                setOnLongClickListener { selections++; true }
+            }
+            val page = startup.cover(card)
+            activity.setContentView(page)
+            waitFor { card.isLaidOut }
+            assertTrue(card.requestFocusFromTouch())
+            val key = KeyEvent.KEYCODE_DPAD_CENTER
+            assertTrue(page.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,key)))
+            assertFalse(startup.active)
+            assertTrue(page.dispatchKeyEvent(KeyEvent(0,600,KeyEvent.ACTION_DOWN,key,1)))
+            assertTrue(page.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP,key)))
+            assertEquals(0,selections)
+            assertTrue(page.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,key)))
+            assertTrue(page.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP,key)))
+            waitFor { selections == 1 }
+        }
+    }
+
+    @Test fun previewsCommitOnceAndOnlyUseLateLogosOnRevisit() {
+        CinemaNetwork.clear()
+        val cinema = runBlocking { model.cinema(home()) }
+        val row = cinema.index.sampleCatalog(app,series).first()
+        val full = requireNotNull(Cinemeta.parse(row))
+        val seed = full.copy(background = "", logo = "", episodes = emptyList())
+        val other = Film("library:one","Local film",false)
+        val slow = kotlinx.coroutines.CompletableDeferred<Result<Film>>()
+        val scope = kotlinx.coroutines.MainScope()
+        val main = shadowOf(Looper.getMainLooper())
+        val frames = mutableListOf<PreviewFrame>()
+        val preview = TitlePreview(Design(app),scope,cinema) { frames.add(it) }
+        preview.select(other)
+        preview.select(seed,resolved=slow)
+        main.idleFor(450,java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertEquals(listOf(other),frames.map { it.film })
+        main.idleFor(60,java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertEquals(listOf(other,seed),frames.map { it.film })
+        assertNull(frames.last().logo)
+        assertNull(frames.last().landscape)
+        slow.complete(Result.success(full))
+        val side = CinemaNetwork.backdropSize(app.resources.displayMetrics.widthPixels)
+        waitFor { cinema.net.cachedImage(full.logo,800) != null && cinema.net.cachedImage(full.background,side) != null }
+        assertEquals(2,frames.size)
+        preview.select(other)
+        preview.select(seed)
+        assertEquals(4,frames.size)
+        assertNotNull(frames.last().logo)
+        assertNotNull(frames.last().landscape)
+        preview.select(seed)
+        main.idleFor(600,java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertEquals(4,frames.size)
+        scope.cancel()
+        model.exitLocal()
+    }
+
     @Test fun retainedHomeDefersLateRowsAndCancelsThemWhenThePageIsDiscarded() {
         val page = BrowseJobs()
         val main = shadowOf(Looper.getMainLooper())
@@ -587,7 +747,7 @@ class CinemaTest {
             card()!!.requestFocus()
             captureActivity(root,"continue")
             assertTrue(card()!!.performLongClick())
-            waitFor { menuItem("Add to My list") != null }
+            waitFor { menuItem("Add to My list") != null && menuItem("Hide from Continue watching") != null }
             for (label in listOf("View details","Choose source","Collections","Episode watched status",
                 "Season watched status","Hide from Continue watching")) assertNotNull(label,menuItem(label))
             captureActivity(requireNotNull(menuWindow()),"menu-tv")
@@ -603,17 +763,47 @@ class CinemaTest {
                 it.contentDescription == "Episode 1 · Home again · 50% watched"
             }
             assertEquals(5000, episode.getChildAt(1).foreground.level)
-            episode.requestFocus()
+            waitFor { episode.hasFocus() }
             captureActivity(root,"episode")
-            assertTrue(root.descendants.filterIsInstance<Button>().any { it.text==point.action })
+            assertFalse(root.descendants.filterIsInstance<Button>().any { it.isShown &&
+                (it.text==point.action || it.text=="Sources" || it.contentDescription=="More actions") })
+            assertTrue(episode.performLongClick())
+            waitFor { menuItem("Add to My list") != null && menuItem("Hide from Continue watching") != null }
+            for (label in listOf(point.action,"Choose source","Collections","Mark watched",
+                "Season watched status","Hide from Continue watching")) assertNotNull(label,menuItem(label))
+            captureActivity(requireNotNull(menuWindow()),"episode-menu-tv")
+            menuItem("Add to My list")!!.performClick()
+            waitFor { runBlocking { model.cinema(state).index.discover.picks(WATCHLIST,0) }.any { it.title==film.title } }
+            assertTrue(episode.hasFocus())
+            assertTrue(episode.performLongClick())
+            waitFor { menuItem("Remove from My list")!=null }
+            menuItem("Remove from My list")!!.performClick()
+            waitFor { runBlocking { model.cinema(state).index.discover.picks(WATCHLIST,0) }.isEmpty() }
+            assertTrue(episode.hasFocus())
             fun choose(view:View,label:String) {
                 assertTrue(view.performLongClick())
+                if (view === episode) {
+                    waitFor { menuItem(label) != null }
+                    menuItem(label)!!.performClick()
+                    shadowOf(Looper.getMainLooper()).idle()
+                    return
+                }
                 val dialog=ShadowAlertDialog.getLatestAlertDialog()
                 val list=dialog.listView
                 val index=(0 until list.count).single { list.getItemAtPosition(it)==label }
                 list.performItemClick(null,index,index.toLong())
                 shadowOf(Looper.getMainLooper()).idle()
             }
+            val index = runBlocking { model.cinema(state).index }
+            choose(episode,"Hide from Continue watching")
+            waitFor { index.dismissed(ResumeKey.of(point)) }
+            assertEquals(65L, index.continuing().single().seconds)
+            assertTrue(episode.hasFocus())
+            waitFor { index.activityRows(emptyList()).visible.isEmpty() }
+            choose(episode,"Show in Continue watching")
+            waitFor { !index.dismissed(ResumeKey.of(point)) }
+            assertEquals(65L,index.continuing().single().seconds)
+            assertTrue(episode.hasFocus())
             choose(episode,"Mark watched")
             waitFor { episode.contentDescription=="Episode 1 · Home again · Watched" }
             assertEquals(View.GONE,episode.getChildAt(1).visibility)
@@ -625,6 +815,7 @@ class CinemaTest {
             ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
             waitFor { root.descendants.any { it.contentDescription=="Episode 1 · Home again · Watched" } }
             assertTrue(tab.hasFocus())
+            assertTrue(episode.isAttachedToWindow)
             choose(tab,"Mark season unwatched")
             ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick()
             shadowOf(Looper.getMainLooper()).idle()
@@ -636,10 +827,47 @@ class CinemaTest {
             assertTrue(root.descendants.single {
                 it.contentDescription?.contains("Second harbour · Next up") == true
             }.performClick())
-            waitFor { root.descendants.filterIsInstance<Button>().any { it.text == "Play S3E1" } }
+            waitFor { root.findFocus()?.contentDescription == "Episode 1 · Second harbour" }
             assertEquals(3,model.cinemaRoute.season)
             assertNull(model.pendingEpisode)
             assertFalse(ShadowAlertDialog.getLatestAlertDialog()?.isShowing == true)
+        }
+        model.exitLocal()
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun holdingAnotherEpisodeChoosesItsOwnSourceAndDoesNotHideTheSavedEpisode() {
+        CinemaNetwork.clear()
+        val state = home()
+        val index = runBlocking { model.cinema(state).index }
+        val meta = index.sampleCatalog(app,series).first()
+        meta.getJSONArray("videos").put(JSONObject("""{"season":2,"episode":2,"title":"Crossing"}"""))
+        val film = requireNotNull(Cinemeta.parse(meta))
+        val point = ContinueItem(CatalogPlay(film,film.episodes.first()),39,duration=130)
+        val second = CatalogPlay(film,film.episodes.last())
+        index.progress(point)
+        index.cacheFeed(positionDigest(Cinemeta.details(film)),JSONObject().put("meta",meta).toString().toByteArray())
+        model.cinemaRoute = CinemaRoute(film=film)
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val root = Screens(activity,model) {}.home(state,Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            fun card() = root.descendants.firstOrNull { it.tag == second.episode!!.id }
+            waitFor { card()?.isLaidOut == true }
+            val target = requireNotNull(card())
+            assertTrue(target.performLongClick())
+            waitFor { menuItem("Add to My list") != null }
+            assertNotNull(menuItem("Play"))
+            assertNull(menuItem(point.action))
+            assertNull(menuItem("Hide from Continue watching"))
+            assertTrue(menuItem("Choose source")!!.performClick())
+            waitFor { menuWindow()?.descendants?.filterIsInstance<TextView>()?.any { it.text == second.label } == true }
+            assertEquals(second.episode!!.id,model.cinemaRoute.episodeId)
+            ShadowAlertDialog.getLatestAlertDialog().dismiss()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertSame(target,card())
+            assertEquals(39L,index.activityRows(emptyList()).visible.single().seconds)
+            assertSame(state,model.screen.value)
         }
         model.exitLocal()
     }
@@ -766,7 +994,7 @@ class CinemaTest {
             fun poster() = root.descendants.firstOrNull { it.isShown && it.contentDescription=="Coast · 25% watched" }
             waitFor { card() != null && poster() != null }
             assertTrue(card()!!.performLongClick())
-            waitFor { menuItem("Add to My list") != null }
+            waitFor { menuItem("Add to My list") != null && menuItem("Hide from Continue watching") != null }
             for (label in listOf("View details","Resume · 00:30","Choose source","Collections",
                 "Mark watched","Hide from Continue watching")) assertNotNull(label,menuItem(label))
             captureActivity(requireNotNull(menuWindow()),"menu-phone")
@@ -1418,7 +1646,7 @@ class CinemaTest {
         val large = Film("tt1234567", "Ridge", false, background = "https://image.tmdb.org/t/p/w780/ridge.jpg",
             poster = "https://image.tmdb.org/t/p/w500/portrait.jpg")
         assertEquals(listOf("https://image.tmdb.org/t/p/original/ridge.jpg",
-            "https://image.tmdb.org/t/p/w1280/ridge.jpg", large.background, large.poster),
+            "https://image.tmdb.org/t/p/w1280/ridge.jpg", large.background),
             large.backdropChoices(1920))
         assertEquals("https://image.tmdb.org/t/p/w1280/ridge.jpg", large.backdropChoices(1280).first())
         assertEquals(large.background + "?v=1", large.copy(background = large.background + "?v=1").backdropChoices(1920).first())
@@ -2161,6 +2389,42 @@ class CinemaTest {
         model.exitLocal()
     }
 
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun sidebarIconsAndContentStayAnchoredOnEitherEdgeDuringReversals() {
+        val state = home()
+        val index = runBlocking { model.cinema(state).index }
+        for (show in listOf(true,false)) index.cacheFeed(positionDigest(Cinemeta.page(show)),
+            """{"metas":[$series]}""".toByteArray())
+        index.cacheFeed(positionDigest(Cinemeta.details(requireNotNull(Cinemeta.parse(JSONObject(series))))),
+            """{"meta":$series}""".toByteArray())
+        index.samplePosterFallback("tt1234567")
+        for (edge in listOf("Left","Right")) {
+            val options = JSONObject("""{"side":"$edge","shelves":[{"id":"series","source":"series","title":"Shows"}]}""")
+            Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+                val activity = controller.get()
+                val design = Design(activity,options=options)
+                val root = Screens(activity,model) {}.home(state,design) as ViewGroup
+                activity.setContentView(root)
+                val button = root.descendants.filterIsInstance<Button>().single { it.tag=="destination:home" }
+                fun tile() = root.descendants.filterIsInstance<ShelfRail<*>>().firstOrNull()?.getChildAt(0)
+                waitFor { tile()?.isLaidOut == true && button.isLaidOut }
+                val card = requireNotNull(tile())
+                fun x(view: View) = IntArray(2).also { view.getLocationOnScreen(it) }[0]
+                val icon = x(button)
+                val content = x(card.parent as View)
+                val main = shadowOf(Looper.getMainLooper())
+                for (delay in listOf(30L,60L,240L)) for (target in listOf(button,card)) {
+                    assertTrue(target.requestFocusFromTouch())
+                    main.idleFor(delay, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    assertEquals(design.sidebarWidth,button.width)
+                    assertEquals(icon,x(button))
+                    assertEquals(content,x(card.parent as View))
+                }
+            }
+        }
+        model.exitLocal()
+    }
+
     @Test @Config(qualifiers="w375dp-h780dp-port") fun catalogPhone()=catalog("phone")
     @Test @Config(qualifiers="w960dp-h540dp-land-television") fun catalogTV()=catalog("tv")
     @Test @Config(qualifiers="w1024dp-h768dp-land") fun catalogTablet()=catalog("tablet")
@@ -2187,10 +2451,11 @@ class CinemaTest {
             fun find(label:String)=root.descendants.filterIsInstance<TextView>().firstOrNull { it.text==label && it.isShown }
             waitFor {
                 if(find("Couldn’t load · Retry")!=null || find("Catalog offline · Library and Live TV are still available")!=null) fail("Catalog failed")
-                find("Popular series")!=null && find("SERIES")!=null
+                find("Popular series")!=null
             }
             assertNull(find("Episodes"))
             assertNull(find("Sources"))
+            assertNull(find("SERIES"))
             waitFor { root.descendants.filterIsInstance<android.widget.ImageView>().any {
                 it.contentDescription=="Westward" && it.drawable != null && it.isShown
             } }
@@ -2210,7 +2475,12 @@ class CinemaTest {
             (find("Series") as Button).performClick()
             waitFor { find("Popular")!=null && find("Westward")!=null }
             val grid=root.descendants.filterIsInstance<android.widget.GridView>().single()
-            waitFor { grid.childCount > 0 }
+            waitFor {
+                grid.childCount > 0 && (0 until grid.childCount).all { i ->
+                    val card = grid.getChildAt(i) as ViewGroup
+                    (card.getChildAt(0) as android.widget.ImageView).drawable is android.graphics.drawable.BitmapDrawable
+                }
+            }
             captureActivity(root,"grid-$layout")
             if (layout != "phone") {
                 val gridTop = grid.top
@@ -2245,10 +2515,27 @@ class CinemaTest {
             assertNull(find("Mark watched"))
             assertTrue(episode.isLongClickable)
             assertTrue(find("Season 2")!!.isLongClickable)
+            waitFor { root.descendants.filterIsInstance<android.widget.ImageView>().any {
+                it.contentDescription == "Westward" && it.isShown && it.drawable != null
+            } }
+            waitFor { (episode as ViewGroup).descendants.filterIsInstance<ArtworkView>().any {
+                it.drawable is android.graphics.drawable.BitmapDrawable
+            } }
+            captureActivity(root,"episode-$layout")
             assertFalse(root.descendants.filterIsInstance<IconAction>().any { it.contentDescription=="Mark watched" })
             if(Design(activity).tv) assertEquals(6,grid.numColumns)
             assertTrue(episode.height>0)
             assertTrue(episode.hasFocus())
+            assertNull(find("SERIES"))
+            assertNull(find("Sources"))
+            assertNull(find("Play S2E1"))
+            assertTrue(episode.performLongClick())
+            waitFor { menuItem("Play") != null && menuItem("Add to My list") != null }
+            assertNotNull(menuItem("Choose source"))
+            assertNull(menuItem("Hide from Continue watching"))
+            if (layout != "tv") captureActivity(requireNotNull(menuWindow()),"episode-menu-$layout")
+            ShadowAlertDialog.getLatestAlertDialog().dismiss()
+            shadowOf(Looper.getMainLooper()).idle()
             episode.performClick()
             val dialog=ShadowAlertDialog.getLatestAlertDialog()
             waitFor { (dialog.window!!.decorView as ViewGroup).descendants.filterIsInstance<TextView>()

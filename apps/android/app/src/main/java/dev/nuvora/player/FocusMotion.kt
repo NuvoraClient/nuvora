@@ -8,6 +8,8 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.GridView
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import androidx.core.animation.doOnEnd
+import kotlinx.coroutines.CompletableDeferred
 
 internal enum class Motion(val millis: Long) {
     PRESS(90), FOCUS(130), SIDEBAR(160), PAGE(180), BACKDROP(250)
@@ -65,16 +67,18 @@ internal fun Design.reveal(view: View, back: Boolean = false, motion: Motion = M
 // jump requested by requestChildFocus. Touch, flings and restoring offsets stay native.
 internal class FocusMotion(private val duration: Long, private val move: (Int) -> Unit) {
     private var animation: ValueAnimator? = null
+    private var destination = 0
     var focusing = false
         private set
 
     fun focus(request: () -> Unit) {
-        cancel()
         focusing = duration > 0
         try { request() } finally { focusing = false }
     }
 
     fun animate(from: Int, to: Int) {
+        if (to == destination && animation?.isStarted == true) return
+        destination = to
         cancel()
         if (from == to) return
         animation = ValueAnimator.ofInt(from, to).apply {
@@ -82,6 +86,17 @@ internal class FocusMotion(private val duration: Long, private val move: (Int) -
             interpolator = DecelerateInterpolator()
             addUpdateListener { move(it.animatedValue as Int) }
             start()
+        }
+    }
+
+    val moving get() = animation?.isStarted == true
+
+    suspend fun awaitIdle() {
+        while (true) {
+            val active = animation?.takeIf { it.isStarted } ?: return
+            val end = CompletableDeferred<Unit>()
+            val listener = active.doOnEnd { end.complete(Unit) }
+            try { end.await() } finally { active.removeListener(listener) }
         }
     }
 
@@ -98,7 +113,7 @@ internal class Carousel(design: Design, val heading: View?) : HorizontalScrollVi
         motion.focus { super.requestChildFocus(child, focused) }
     override fun scrollTo(x: Int, y: Int) {
         if (motion.focusing) motion.animate(scrollX, x)
-        else { motion.cancel(); super.scrollTo(x, y) }
+        else if (x != scrollX || y != scrollY) { motion.cancel(); super.scrollTo(x, y) }
     }
     override fun onDetachedFromWindow() { motion.cancel(); super.onDetachedFromWindow() }
 }

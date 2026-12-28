@@ -135,7 +135,9 @@ internal fun homeView(
     val pinned=column()
     val results=FrameLayout(context).apply { visibility=View.GONE }
     val scenery = FrameLayout(context)
-    val pane=CinemaPane(design,model,state,pages,dashboard,catalog,pinned,scroll,results,scenery,actions)
+    val startup = if (model.startedScope != model.uiScope && model.cinemaRoute == CinemaRoute() &&
+        options.optString("startup","home") in setOf("home","movies","series")) BrowseStartup(design) else null
+    val pane=CinemaPane(design,model,state,pages,dashboard,catalog,pinned,scroll,results,scenery,actions,startup)
     val area=column().apply {
         flex(scroll)
         flex(results)
@@ -266,7 +268,7 @@ internal fun homeView(
             tab.isSelected = name == page
             tab.background = control(if (name == page)
                 androidx.core.graphics.ColorUtils.blendARGB(surface, accent, .14f) else Color.TRANSPARENT)
-            tab.setTextColor(if(tv && options.optBoolean("expand",true) && !rail.hasFocus())Color.TRANSPARENT else color)
+            tab.setTextColor(if(tv && options.optBoolean("expand",true))Color.TRANSPARENT else color)
             tab.compoundDrawablesRelative.forEach { it?.setTint(color) }
         }
     }
@@ -299,7 +301,7 @@ internal fun homeView(
         }
     }
     pane.attach()
-    if (side) object:FrameLayout(context) {
+    val page = if (side) object:FrameLayout(context) {
         override fun focusSearch(focused:View?,direction:Int):View? {
             val next=super.focusSearch(focused,direction)
             if(direction==(if(right)View.FOCUS_RIGHT else View.FOCUS_LEFT) && next?.parent===rail && !rail.hasFocus())
@@ -326,7 +328,10 @@ internal fun homeView(
         val fullWidth = dp(176)
         if (collapsed) {
             val fade = if (right) GradientDrawable.Orientation.RIGHT_LEFT else GradientDrawable.Orientation.LEFT_RIGHT
-            val scrim = View(context).apply {
+            // Icons, hit targets and focus geometry never move. Only the
+            // non-focusable label layer and gradient fade over the content.
+            val scrim = FrameLayout(context).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 background = GradientDrawable(fade, intArrayOf(design.background, design.background,
                     design.background, Color.TRANSPARENT))
                 alpha = 0f
@@ -335,47 +340,63 @@ internal fun homeView(
                 topMargin = -inset
                 if (right) marginEnd = -inset else marginStart = -inset
             })
-            var open: Boolean? = null
-            fun resize() {
-                val expanded = rail.hasFocus()
-                if (open == expanded) return
-                val duration = if (open == null) 0L else duration(Motion.SIDEBAR)
-                open = expanded
-                val width = if (expanded) fullWidth else sidebarWidth
-                // The content gutter never changes. Only measure the rail at its
-                // two endpoints, and animate the overlay independently of layout.
-                sidebar.layoutParams = sidebar.layoutParams.apply { this.width = width }
-                val edgeOffset = dp(if (right) 12 else -12).toFloat()
-                scrim.animate().cancel()
-                sidebar.animate().cancel()
-                if (duration == 0L) {
-                    scrim.alpha = if (expanded) 1f else 0f
-                    sidebar.translationX = 0f
-                } else {
-                    scrim.animate().alpha(if (expanded) 1f else 0f).setDuration(duration).start()
-                    sidebar.translationX = if (expanded) edgeOffset else -edgeOffset * .4f
-                    sidebar.animate().translationX(0f).setDuration(duration)
-                        .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
-                }
-                for (i in 0 until rail.childCount) {
-                    val label = rail.getChildAt(i) as TextView
-                    label.setSingleLine()
-                    label.ellipsize = TruncateAt.END
-                    label.setTextColor(when {
-                        !expanded -> Color.TRANSPARENT
-                        destinations[model.cinemaRoute.page] === label -> focusInk
-                        else -> textColor
-                    })
-                    if (label is Button) label.setPadding(dp(15),dp(7),dp(12),dp(7))
-                }
-            }
             addView(sidebar, FrameLayout.LayoutParams(sidebarWidth, MATCH, edge))
-            resize()
-            val focus = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ -> resize() }
+            val labels = (0 until rail.childCount).map { i ->
+                val tab = rail.getChildAt(i) as TextView
+                tab.setSingleLine()
+                tab.ellipsize = TruncateAt.END
+                tab.setTextColor(Color.TRANSPARENT)
+                if (tab is Button) tab.setPadding(dp(15),dp(7),0,dp(7))
+                val label = TextView(context).apply {
+                    text = tab.text
+                    typeface = tab.typeface
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, tab.textSize)
+                    setSingleLine()
+                    ellipsize = TruncateAt.END
+                    gravity = Gravity.CENTER_VERTICAL or if (right) Gravity.END else Gravity.START
+                    if (tab is Button) setOnClickListener { tab.performClick() }
+                    isFocusable = false
+                }
+                scrim.addView(label, FrameLayout.LayoutParams(fullWidth - sidebarWidth, WRAP, edge).apply {
+                    if (right) marginEnd = inset + sidebarWidth else marginStart = inset + sidebarWidth
+                })
+                fun align() {
+                    label.translationY = (inset + tab.top - sidebar.scrollY).toFloat()
+                    if (label.layoutParams.height != tab.height) label.layoutParams =
+                        label.layoutParams.apply { height = tab.height }
+                }
+                tab.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> align() }
+                tab to label
+            }
+            sidebar.setOnScrollChangeListener { _,_,y,_,_ ->
+                for ((tab,label) in labels) label.translationY = (inset + tab.top - y).toFloat()
+            }
+            var open: Boolean? = null
+            fun update() {
+                val expanded = rail.hasFocus()
+                for ((tab,label) in labels)
+                    label.setTextColor(if (tab.isSelected || tab.isFocused) focusInk else textColor)
+                if (open == expanded) return
+                val time = if (open == null) 0L else duration(Motion.SIDEBAR)
+                open = expanded
+                scrim.animate().cancel()
+                scrim.visibility = View.VISIBLE
+                val opacity = if (expanded) 1f else 0f
+                fun finish() { if (!rail.hasFocus()) scrim.visibility = View.INVISIBLE }
+                if (time == 0L) {
+                    scrim.alpha = opacity
+                    finish()
+                } else scrim.animate().alpha(opacity).setDuration(time).withEndAction(::finish).start()
+            }
+            update()
+            val focus = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ -> update() }
             sidebar.doOnAttach {
                 sidebar.viewTreeObserver.addOnGlobalFocusChangeListener(focus)
-                sidebar.doOnDetach { sidebar.viewTreeObserver.removeOnGlobalFocusChangeListener(focus) }
-                sidebar.post { if (sidebar.isAttachedToWindow) resize() }
+                sidebar.doOnDetach {
+                    scrim.animate().cancel()
+                    sidebar.viewTreeObserver.removeOnGlobalFocusChangeListener(focus)
+                }
+                sidebar.post { if (sidebar.isAttachedToWindow) update() }
             }
         } else addView(sidebar, FrameLayout.LayoutParams(fullWidth, MATCH, edge))
     } else column().apply {
@@ -387,4 +408,5 @@ internal fun homeView(
         val bar = if (options.itemsFor("navigation").size > 5) carousel().apply { addView(rail, WRAP, WRAP) } else rail
         addView(bar, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(inset, dp(4), inset, 0) })
     }
+    startup?.cover(page) ?: page
 }

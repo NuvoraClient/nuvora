@@ -243,6 +243,15 @@ async function test(port: number, issueCode: () => Promise<string>) {
             "cancelled before response",
             cancelledArt,
           );
+          if (phase === "local-pages-hd") {
+            const requests = artworkRequests.filter((key) => key.startsWith("tt"));
+            console.log(
+              "HD requests (posters, backgrounds, logos):",
+              ["p", "b", "l"].map((type) => requests.filter((key) => key.endsWith(type)).length),
+              "unique",
+              new Set(requests).size,
+            );
+          }
         }
         if (phase === "local-priority") assert.equal(preferredRequests, 6);
         if (phase.endsWith("-radio")) {
@@ -646,8 +655,8 @@ try {
     "image2pipe",
     "pipe:1",
   ]);
-  // Keep the original 640×360 run comparable. The HD suite varies only image
-  // dimensions and format, leaving request timing and D-pad movement unchanged.
+  // Give the HD suite four distinct rows for vertical navigation. Keep the
+  // original 640×360 run and horizontal D-pad cadence unchanged.
   const hdArt = new Map<string, Buffer>();
   if (phases.includes("local-pages-hd")) {
     for (const [suffix, size] of Object.entries({ b: "1920x1080", p: "600x900", l: "1024x256" })) {
@@ -834,15 +843,22 @@ try {
           } else setTimeout(send, 2200);
           return;
         }
-        if (pageRun && req.url.startsWith("/catalog/movie/top")) {
+        if (
+          pageRun &&
+          (req.url.startsWith("/catalog/movie/top") ||
+            (hdArt.size > 0 && req.url.startsWith("/catalog/")))
+        ) {
+          const seriesPage = req.url.startsWith("/catalog/series/");
+          const row = (seriesPage ? 1 : 0) + (req.url.includes("/year/") ? 2 : 0);
           const offset = Number(/skip=(\d+)/.exec(req.url)?.[1] ?? 0);
           const metas = Array.from({ length: offset < 200 ? 50 : 0 }, (_, i) => {
-            const id = "tt" + (1000000 + offset + i);
+            const id = "tt" + (1000000 + row * 1000 + offset + i);
             const art = `https://${req.headers.host}/art/${id}`;
             return {
               id,
               name: "Film " + id,
-              type: "movie",
+              type: seriesPage ? "series" : "movie",
+              description: "A synthetic navigation fixture for " + id,
               poster: art + "p",
               background: art + "b",
               logo: art + "l",

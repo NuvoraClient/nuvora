@@ -787,7 +787,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Importing -> screens.importStatus(null, state.committed, state.named, state.guide)
             is Screen.Imported -> screens.importStatus(state.result)
             is Screen.Pairing -> pairingView(design, state, model)
-            Screen.Working -> design.skeleton(lines=true)
+            Screen.Working -> design.loadingCircle()
             Screen.CheckingCode, is Screen.Issuing, Screen.OpeningPlayback ->
                 design.text(getString(R.string.working)).apply { gravity = Gravity.CENTER }
         }
