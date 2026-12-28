@@ -9,6 +9,7 @@ mod guide;
 mod ingest;
 mod library;
 mod owner;
+mod playback;
 mod playlists;
 mod profiles;
 mod security;
@@ -98,6 +99,7 @@ async fn main() -> Result<()> {
     routes.add("/health", "get", get(health));
     routes.add("/api/status", "get", get(status));
     auth::register(&mut routes);
+    playback::register(&mut routes);
     guide::register(&mut routes);
     channels::register(&mut routes);
     playlists::register(&mut routes);

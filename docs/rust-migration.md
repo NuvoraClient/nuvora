@@ -30,12 +30,12 @@ For the Rust maintenance CLI stop the server, retain the same database environme
 | 3. Database | All 51 scripts, advisory lock and offline transfer | Populated upgrade matrix and full library transfer rehearsal |
 | 4. Accounts | Setup, sign-in, refresh replay, pairing, restart, owner recovery | Owner transfer verified. Concurrent limits and full upgrade checks pending |
 | 5. Administration | Profiles, grants, devices, appearance templates, audit and overview | Profile options, sync settings and policy templates |
-| 6. Library | Home shelves, search, versions, paging, episodes, favorites and progress | Provider progress reports and live history |
+| 6. Library | Home shelves, search, versions, paging, episodes, favorites and progress | Provider progress reports |
 | 7. IPTV | Quick and staged encrypted streams, manual publication, refresh, sections and playlist order | Managed refresh and credentialed artwork |
-| 8. Guide | Streamed programme records, schedules, overrides, artwork, channels, groups, search and paging | Provider XMLTV parsing, replay and scale |
+| 8. Guide | Streamed programme records, schedules, overrides, artwork, channels, groups, search and paging | Provider XMLTV parsing, replay qualification and scale |
 | 9. Integrations | Pending | All assigned providers and addon resources |
 | 10. SMB | Pending | Signed read-only native client with private Samba fixture |
-| 11. Playback | Pending | All reservation, proxy, range and revocation paths |
+| 11. Playback | Direct reservations, account and provider capacity, pause, history, capture, episodes and replay checks | Managed sources, proxy, ranges, playback revocation under load |
 | 12. Sync | Pending | Version 5, earlier writers, leases and authenticated WebSocket |
 | 13. Backups | Pending | v1/v2 interoperability, restore, scheduling and rollback |
 | 14. Dashboard | Pending | Production assets, Chrome and Android HTTPS contracts |

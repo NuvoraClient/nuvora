@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Rust direct playback
+
+- Added direct stream, folder and recording reservations with provider limits, episode navigation, pause, resume and live history.
+
 ## Unreleased · Rust guide candidate
 
 - Added channel organization, logo overrides, programme search, atomic guide replacement, guide offsets and artwork to the Rust candidate.

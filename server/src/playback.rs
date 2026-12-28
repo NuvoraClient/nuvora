@@ -1,0 +1,614 @@
+use crate::{
+    Shared,
+    api::*,
+    auth::{access, id as account_id, scoped},
+    security::digest,
+};
+use axum::{
+    Json,
+    extract::{MatchedPath, Path, State},
+    http::{HeaderMap, StatusCode},
+    response::IntoResponse,
+    routing::{delete, get, post, put},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::{PgConnection, Postgres, Transaction};
+use std::sync::LazyLock;
+
+pub fn register(r: &mut Routes) {
+    for path in [
+        "/api/media/{id}/playback",
+        "/api/media/{id}/capture",
+        "/api/media/{id}/recording-playback",
+    ] {
+        r.add(path, "post", post(start))
+    }
+    r.add("/api/media/{id}/replay", "post", post(replay));
+    r.add("/api/media/{id}/episode-playback", "post", post(episode));
+    r.add("/api/media/{id}/capture", "get", get(capture));
+    r.add("/api/addons", "get", get(addons));
+    r.add("/api/folders/playback", "post", post(folder));
+    r.add("/api/media-server/playback", "post", post(remote));
+    r.add("/api/addons/playback", "post", post(remote));
+    r.add("/api/playback/{id}/started", "post", post(started));
+    r.add("/api/live-history", "delete", delete(clear));
+    r.add("/api/playback/{id}/pause", "post", post(pause));
+    r.add("/api/playback/{id}/resume", "post", post(pause));
+    r.add("/api/playback/{id}", "put", put(renew));
+    r.add("/api/playback/{id}", "delete", delete(release));
+}
+
+const CAP: Error = Error(409, "Provider connection limit reached");
+const BLOCKED: Error = Error(403, "Connection unavailable");
+struct Player {
+    tx: Transaction<'static, Postgres>,
+    owner: i32,
+    device: i32,
+    account: i32,
+    limit: Option<i32>,
+}
+impl Player {
+    async fn lock(app: &Shared, h: &HeaderMap) -> ApiResult<Self> {
+        let owner = scoped(app, h).await?.0;
+        let mut tx = app.db.begin().await?;
+        let digest = access(h);
+        let (account,limit)=sqlx::query_as("SELECT id,playback_limit FROM accounts WHERE id=(SELECT account FROM sessions WHERE profile=$1 AND digest=$2) AND NOT disabled FOR UPDATE")
+            .bind(owner).bind(&digest).fetch_optional(&mut *tx).await?.ok_or(SIGN_IN)?;
+        let device = sqlx::query_scalar(include_str!("sql/player-session.sql"))
+            .bind(owner)
+            .bind(digest)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(SIGN_IN)?;
+        Ok(Self {
+            tx,
+            owner,
+            device,
+            account,
+            limit,
+        })
+    }
+    async fn capacity(&mut self) -> ApiResult<()> {
+        sqlx::query("DELETE FROM playbacks WHERE expires<=statement_timestamp()")
+            .execute(&mut *self.tx)
+            .await?;
+        if let Some(limit) = self.limit
+            && sqlx::query_scalar::<_, i32>(include_str!("sql/player-usage.sql"))
+                .bind(self.account)
+                .fetch_one(&mut *self.tx)
+                .await?
+                >= limit
+        {
+            return Err(Error(
+                409,
+                "Playback limit reached. Pause another player and try again.",
+            ));
+        }
+        Ok(())
+    }
+    async fn provider(&mut self, key: Option<&str>, limit: Option<i32>) -> ApiResult<()> {
+        if let Some(key) = key {
+            // Two accounts may share this profile and its provider allowance.
+            sqlx::query("SELECT pg_advisory_xact_lock(75213,$1)")
+                .bind(self.owner)
+                .execute(&mut *self.tx)
+                .await?;
+            let (used, cap): (i32, Option<i32>) =
+                sqlx::query_as(include_str!("sql/player-provider.sql"))
+                    .bind(self.owner)
+                    .bind(key)
+                    .fetch_one(&mut *self.tx)
+                    .await?;
+            if [limit, cap].into_iter().flatten().any(|n| used >= n) {
+                return Err(CAP);
+            }
+        }
+        Ok(())
+    }
+    async fn reserve(
+        &mut self,
+        media: Option<i32>,
+        key: Option<&str>,
+        limit: Option<i32>,
+        capture: bool,
+        addon: bool,
+    ) -> ApiResult<i32> {
+        self.provider(key, limit).await?;
+        Ok(sqlx::query_scalar(include_str!("sql/player-reserve.sql"))
+            .bind(self.device)
+            .bind(media)
+            .bind(key)
+            .bind(limit)
+            .bind(capture)
+            .bind(addon)
+            .fetch_one(&mut *self.tx)
+            .await?)
+    }
+    async fn finish(self, result: Value) -> ApiResult {
+        self.tx.commit().await?;
+        Ok((StatusCode::CREATED, Json(result)).into_response())
+    }
+}
+async fn capture(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i32>) -> ApiResult {
+    if id <= 0 {
+        return Err(INVALID);
+    }
+    let (owner, user) = scoped(&app, &h).await?;
+    let allowed = sqlx::query(include_str!("sql/player-capture.sql"))
+        .bind(id)
+        .bind(owner)
+        .bind(account_id(&user))
+        .fetch_optional(&app.db)
+        .await?
+        .is_some();
+    Ok(Json(json!({"allowed":allowed})).into_response())
+}
+async fn addons(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
+    scoped(&app, &h).await?;
+    Ok(Json(json!({"revision":1,"personal":true,"rules":[]})).into_response())
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+async fn folder(State(app): State<Shared>, h: HeaderMap, Body(_): Body<Empty>) -> ApiResult {
+    let mut p = Player::lock(&app, &h).await?;
+    p.capacity().await?;
+    let id = p.reserve(None, None, None, false, false).await?;
+    p.finish(json!({"playbackId":id})).await
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Remote {
+    origin: String,
+    #[serde(default, deserialize_with = "optional")]
+    revision: Option<i32>,
+    #[serde(default, deserialize_with = "optional")]
+    addons: Option<Vec<String>>,
+}
+fn valid_origin(value: &str) -> bool {
+    value.len() <= 512
+        && nuvora_iptv::direct(value).is_some_and(|url| {
+            url.origin().ascii_serialization() == value
+                && url.port() != Some(0)
+                && !url.host_str().unwrap_or("").ends_with('.')
+        })
+}
+async fn remote(
+    State(app): State<Shared>,
+    path: MatchedPath,
+    h: HeaderMap,
+    Body(input): Body<Remote>,
+) -> ApiResult {
+    let addon = path.as_str() == "/api/addons/playback";
+    if addon != input.addons.is_some()
+        || input.revision.is_some_and(|n| !addon || n <= 0)
+        || input.origin.encode_utf16().count() > 512
+    {
+        return Err(INVALID);
+    }
+    if !valid_origin(&input.origin) {
+        return Err(Error(400, "Expected an HTTP or HTTPS origin"));
+    }
+    if let Some(addons) = input.addons {
+        if !(1..=4).contains(&addons.len()) {
+            return Err(INVALID);
+        }
+        if !addons.iter().all(|s| valid_origin(s)) {
+            return Err(Error(400, "Expected HTTP or HTTPS addon origins"));
+        }
+    }
+    let mut p = Player::lock(&app, &h).await?;
+    p.capacity().await?;
+    let key = digest(&json!([p.owner, input.origin]).to_string());
+    let id = p.reserve(None, Some(&key), None, false, addon).await?;
+    p.finish(json!({"playbackId":id})).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Replay {
+    #[serde(default, deserialize_with = "optional")]
+    playlist: Option<i32>,
+    start: i64,
+    stop: i64,
+    title: String,
+}
+impl Replay {
+    async fn zone(&self, p: &mut Player, id: i32) -> ApiResult<String> {
+        let missing = || Error(404, "Replay unavailable");
+        let (days,zone,stop,title)=sqlx::query_as::<_,(Option<i32>,Option<String>,i64,String)>(concat!(include_str!("sql/guide-source.sql"),
+            "SELECT s.archive_days,s.archive_zone,g.ends+s.delta,g.title FROM source s JOIN programmes g ON g.playlist=s.playlist AND g.channel=s.channel WHERE g.starts=$3::bigint-s.delta"))
+            .bind(p.owner).bind(id).bind(self.start).bind(self.playlist).fetch_optional(&mut *p.tx).await?.ok_or_else(missing)?;
+        let now = chrono::Utc::now().timestamp();
+        if self.title != title
+            || self.stop != stop
+            || stop > now
+            || self.start < now - i64::from(days.ok_or_else(missing)?) * 86400
+        {
+            return Err(missing());
+        }
+        zone.ok_or_else(missing)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Episode {
+    #[serde(default, deserialize_with = "optional")]
+    playlist: Option<i32>,
+    title: String,
+    #[serde(default, deserialize_with = "optional")]
+    from: Option<Anchor>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Anchor {
+    id: i32,
+    playlist: i32,
+    direction: String,
+}
+async fn anchor(
+    conn: &mut PgConnection,
+    owner: i32,
+    id: i32,
+    list: Option<i32>,
+) -> ApiResult<Value> {
+    let item = sqlx::query_scalar::<_, Value>(
+        "SELECT row_to_json(t) FROM (SELECT i.playlist,i.series,i.season,i.episode,i.title,i.kind
+        FROM active_items i JOIN playlists p ON p.id=i.playlist
+        WHERE i.media=$1 AND p.owner=$2 AND p.enabled AND ($3::integer IS NULL OR p.id=$3)
+        ORDER BY p.quick DESC,p.id LIMIT 1) t",
+    )
+    .bind(id)
+    .bind(owner)
+    .bind(list)
+    .fetch_optional(conn)
+    .await?;
+    item.filter(|v| v["kind"] == "episode")
+        .ok_or(Error(412, "Episode unavailable. Refresh the library."))
+}
+async fn adjacent(
+    conn: &mut PgConnection,
+    owner: i32,
+    media: i32,
+    item: &Value,
+    next: bool,
+) -> ApiResult<Value> {
+    let Some(series) = item["series"].as_str() else {
+        return Ok(Value::Null);
+    };
+    let (order, cmp) = if next { ("ASC", ">") } else { ("DESC", "<") };
+    Ok(sqlx::query_scalar::<_,Value>(&format!("SELECT row_to_json(t) FROM (SELECT i.media AS id,i.playlist,i.title,i.season,i.episode FROM active_items i
+        JOIN playlists p ON p.id=i.playlist
+        WHERE i.series=$1 AND (i.season,i.episode) {cmp} ($2,$3)
+        AND i.media<>$4 AND p.owner=$5 AND p.enabled AND i.kind='episode'
+        ORDER BY i.season {order},i.episode {order},i.media,p.quick DESC,p.id LIMIT 1) t"))
+        .bind(series).bind(item["season"].as_i64().ok_or(INTERNAL)? as i32).bind(item["episode"].as_i64().ok_or(INTERNAL)? as i32)
+        .bind(media).bind(owner).fetch_optional(conn).await?.unwrap_or(Value::Null))
+}
+impl Episode {
+    async fn navigation(&self, p: &mut Player, id: i32) -> ApiResult<Value> {
+        let item = anchor(&mut p.tx, p.owner, id, self.playlist).await?;
+        if item["title"] != self.title {
+            return Err(Error(412, "Episode changed. Refresh the library."));
+        }
+        if let Some(from) = &self.from {
+            let source = anchor(&mut p.tx, p.owner, from.id, Some(from.playlist)).await?;
+            let target = adjacent(
+                &mut p.tx,
+                p.owner,
+                from.id,
+                &source,
+                from.direction == "next",
+            )
+            .await?;
+            if target["id"] != id || target["playlist"] != item["playlist"] {
+                return Err(Error(412, "Episode order changed. Refresh the library."));
+            }
+        }
+        let previous = adjacent(&mut p.tx, p.owner, id, &item, false).await?;
+        let next = adjacent(&mut p.tx, p.owner, id, &item, true).await?;
+        Ok(json!({"playlist":item["playlist"],"previous":previous,"next":next}))
+    }
+}
+enum Purpose {
+    Play,
+    Capture,
+    Recording,
+    Episode(Episode),
+    Replay(Replay),
+}
+async fn start(
+    State(app): State<Shared>,
+    path: MatchedPath,
+    h: HeaderMap,
+    Path(id): Path<i32>,
+) -> ApiResult {
+    let purpose = match path.as_str() {
+        "/api/media/{id}/capture" => Purpose::Capture,
+        "/api/media/{id}/recording-playback" => Purpose::Recording,
+        _ => Purpose::Play,
+    };
+    play(&app, &h, id, purpose).await
+}
+async fn replay(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Path(id): Path<i32>,
+    Body(q): Body<Replay>,
+) -> ApiResult {
+    if q.playlist.is_some_and(|n| n <= 0)
+        || q.title.is_empty()
+        || q.title.encode_utf16().count() > 256
+        || ![q.start, q.stop]
+            .iter()
+            .all(|v| (-86400..=253402387199).contains(v))
+    {
+        return Err(INVALID);
+    }
+    play(&app, &h, id, Purpose::Replay(q)).await
+}
+async fn episode(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Path(id): Path<i32>,
+    Body(q): Body<Episode>,
+) -> ApiResult {
+    if q.playlist.is_some_and(|n| n <= 0)
+        || q.title.is_empty()
+        || q.title.encode_utf16().count() > 512
+        || q.from.as_ref().is_some_and(|f| {
+            f.id <= 0 || f.playlist <= 0 || !matches!(f.direction.as_str(), "next" | "previous")
+        })
+    {
+        return Err(INVALID);
+    }
+    play(&app, &h, id, Purpose::Episode(q)).await
+}
+
+async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResult {
+    if id <= 0 {
+        return Err(INVALID);
+    }
+    let mut p = Player::lock(app, h).await?;
+    let (cipher, seconds, revision, watched, allowed, handle, mut connections) =
+        sqlx::query_as::<
+            _,
+            (
+                String,
+                f64,
+                i32,
+                bool,
+                bool,
+                Option<uuid::Uuid>,
+                Option<i32>,
+            ),
+        >(include_str!("sql/player-media.sql"))
+        .bind(id)
+        .bind(p.owner)
+        .bind(p.account)
+        .fetch_optional(&mut *p.tx)
+        .await?
+        .ok_or(Error(404, "Media not found"))?;
+    let capture = matches!(purpose, Purpose::Capture | Purpose::Recording);
+    if capture && !allowed {
+        return Err(Error(403, "Recording is unavailable"));
+    }
+    let mut result = json!({"seconds":seconds,"revision":revision,"watched":watched});
+    let zone = match &purpose {
+        Purpose::Episode(q) => {
+            result["navigation"] = q.navigation(&mut p, id).await?;
+            None
+        }
+        Purpose::Replay(q) => Some(q.zone(&mut p, id).await?),
+        _ => None,
+    };
+    p.capacity().await?;
+    if matches!(purpose, Purpose::Recording) {
+        let slot = p.reserve(Some(id), None, None, true, false).await?;
+        return p.finish(json!({"playbackId":slot})).await;
+    }
+    // Do not disclose a managed address to a direct player.
+    if sqlx::query("SELECT 1 FROM playlist_items i JOIN playlists l ON l.id=i.playlist WHERE i.media=$1 AND l.owner=$2 AND l.connection IS NOT NULL")
+        .bind(id).bind(p.owner).fetch_optional(&mut *p.tx).await?.is_some(){return Err(BLOCKED)}
+    let raw = app.vault.open(&cipher)?;
+    let decoded: Value = if raw.starts_with('{') {
+        serde_json::from_str(&raw).map_err(|_| INTERNAL)?
+    } else {
+        json!({"url":raw})
+    };
+    let address = decoded["url"].as_str().ok_or(INTERNAL)?;
+    static PORTAL: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"^nuvora-portal:[a-f0-9]{32}:[0-9]{1,18}$").unwrap());
+    let portal = PORTAL.is_match(address);
+    let origin = if portal {
+        connections = Some(1);
+        "portal".into()
+    } else {
+        nuvora_iptv::direct(address)
+            .ok_or(Error(422, "Unsupported source"))?
+            .origin()
+            .ascii_serialization()
+    };
+    let key = digest(&json!([p.owner, origin]).to_string());
+    let slot = p
+        .reserve(
+            zone.is_none().then_some(id),
+            Some(&key),
+            connections,
+            capture,
+            false,
+        )
+        .await?;
+    if let Some(zone) = zone {
+        return p
+            .finish(json!({"playbackId":slot,"liveUrl":address,"zone":zone}))
+            .await;
+    }
+    if portal {
+        let handle = sqlx::query_scalar::<_, uuid::Uuid>(include_str!("sql/player-portal.sql"))
+            .bind(p.owner)
+            .bind(id)
+            .fetch_optional(&mut *p.tx)
+            .await?
+            .ok_or(Error(404, "Channel unavailable"))?;
+        result["portal"] = json!(address);
+        result["handle"] = json!(handle.to_string());
+    } else {
+        let input = if capture {
+            decoded["formats"]["m3u8"].as_str().unwrap_or(address)
+        } else {
+            address
+        };
+        result["url"] = json!(input);
+        if let Some(handle) = handle
+            && matches!(purpose, Purpose::Play)
+        {
+            result["liveHandle"] = json!(handle.to_string())
+        }
+    }
+    if let Some(formats) = decoded.get("formats") {
+        result["formats"] = formats.clone()
+    }
+    if let Some(limit) = connections {
+        result["connections"] = json!(limit)
+    }
+    if allowed {
+        result["recordable"] = json!(true)
+    }
+    result["playbackId"] = json!(slot);
+    p.finish(result).await
+}
+
+async fn history_lock(
+    app: &Shared,
+    h: &HeaderMap,
+) -> ApiResult<(i32, Transaction<'static, Postgres>)> {
+    let owner = scoped(app, h).await?.0;
+    let mut tx = app.db.begin().await?;
+    sqlx::query("SELECT id FROM profiles WHERE id=$1 FOR UPDATE")
+        .bind(owner)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(SIGN_IN)?;
+    Ok((owner, tx))
+}
+async fn started(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i32>) -> ApiResult {
+    if id <= 0 {
+        return Err(INVALID);
+    }
+    let (owner, mut tx) = history_lock(&app, &h).await?;
+    let (media, reported): (i32, bool) = sqlx::query_as(include_str!("sql/player-started.sql"))
+        .bind(id)
+        .bind(access(&h))
+        .bind(owner)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(Error(404, "Live playback unavailable"))?;
+    if !reported {
+        sqlx::query(include_str!("sql/player-history.sql"))
+            .bind(owner)
+            .bind(media)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE playbacks SET reported=true WHERE id=$1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+async fn clear(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
+    let (owner, mut tx) = history_lock(&app, &h).await?;
+    sqlx::query("UPDATE retained_activity SET live_watched=NULL WHERE owner=$1")
+        .bind(owner)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE media SET live_watched=NULL WHERE owner=$1 AND live_watched IS NOT NULL")
+        .bind(owner)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+async fn pause(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Path(id): Path<i32>,
+    path: MatchedPath,
+) -> ApiResult {
+    if id <= 0 {
+        return Err(INVALID);
+    }
+    let mut p = Player::lock(&app, &h).await?;
+    let (paused, connection, key, cap) = sqlx::query_as::<
+        _,
+        (bool, Option<i32>, Option<String>, Option<i32>),
+    >(include_str!("sql/player-slot.sql"))
+    .bind(id)
+    .bind(p.device)
+    .bind(p.owner)
+    .fetch_optional(&mut *p.tx)
+    .await?
+    .ok_or(Error(404, "Playback stopped or expired"))?;
+    let pause = path.as_str().ends_with("/pause");
+    if paused != pause {
+        if !pause {
+            p.capacity().await?;
+            if let Some(connection) = connection {
+                let capacity =
+                    sqlx::query_scalar::<_, Option<i32>>(include_str!("sql/player-assigned.sql"))
+                        .bind(connection)
+                        .bind(p.owner)
+                        .fetch_optional(&mut *p.tx)
+                        .await?
+                        .ok_or(BLOCKED)?;
+                let used:i32=sqlx::query_scalar("SELECT count(*)::int FROM playbacks WHERE connection=$1 AND NOT paused AND expires>now()").bind(connection).fetch_one(&mut *p.tx).await?;
+                if [capacity, cap].into_iter().flatten().any(|n| used >= n) {
+                    return Err(CAP);
+                }
+            }
+            p.provider(key.as_deref(), cap).await?;
+        }
+        sqlx::query(include_str!("sql/player-pause.sql"))
+            .bind(id)
+            .bind(pause)
+            .fetch_optional(&mut *p.tx)
+            .await?
+            .ok_or(Error(404, "Playback expired"))?;
+    }
+    p.tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+async fn renew(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i32>) -> ApiResult {
+    if id <= 0 {
+        return Err(INVALID);
+    }
+    scoped(&app, &h).await?;
+    sqlx::query(include_str!("sql/player-renew.sql"))
+        .bind(id)
+        .bind(access(&h))
+        .fetch_optional(&app.db)
+        .await?
+        .ok_or(Error(
+            404,
+            "Playback stopped or expired. Reopen this title to continue.",
+        ))?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+async fn release(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i32>) -> ApiResult {
+    if id <= 0 {
+        return Err(INVALID);
+    }
+    scoped(&app, &h).await?;
+    sqlx::query(
+        "DELETE FROM playbacks p USING sessions s WHERE p.id=$1 AND p.device=s.id AND s.digest=$2",
+    )
+    .bind(id)
+    .bind(access(&h))
+    .execute(&app.db)
+    .await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}

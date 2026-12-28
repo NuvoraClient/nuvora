@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Rust playback
+
+Direct playback reservations and history have paired coverage. Verify successful replay, managed capacity and relay streaming with the provider milestones.
+
 ## Rust guide
 
 The manual guide and channel controls pass the paired smoke suite. Connect replay and managed XMLTV, then verify broad prefix searches and seek latency on the full fixture.

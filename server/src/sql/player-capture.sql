@@ -1,0 +1,4 @@
+SELECT 1 FROM media m JOIN accounts a ON a.id=$3
+       WHERE m.id=$1 AND m.owner=$2 AND NOT a.disabled AND m.visible AND m.kind='live' AND EXISTS (
+  SELECT 1 FROM active_items i JOIN playlists l ON l.id=i.playlist
+  WHERE l.owner=m.owner AND l.enabled AND i.media=m.id AND i.kind='live')

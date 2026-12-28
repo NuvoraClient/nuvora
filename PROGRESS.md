@@ -1530,3 +1530,8 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 
 - Rust registers 101 operations. Paired beta 4 and Rust HTTP checks passed for locked profile writes, labels and numbering, thumbnails, channel moves, hidden channels, custom groups and guide publication. The guide fixture checks 56 simultaneous titles, cursor ties, invalid end markers, unmatched rollback, manual offsets and encrypted artwork. TypeScript and Clippy passed.
 - Manual imports accept the beta 4 programme record stream. Provider XMLTV parsing, managed artwork, playback and large guide benchmarks remain. No remote services were used.
+
+## 2026-12-29 · Rust direct playback
+
+- Both PostgreSQL contract runs passed with 117 Rust operations registered. A simultaneous pair of starts on a capped source yielded one reservation and one conflict. Resume rechecked capacity, expired slots remained expired, repeated start reports respected history clears, and episodes, local recordings, addon and folder reservations were exercised. Replay has rejection coverage. TypeScript and Clippy passed.
+- Rust serializes competing provider checks per profile. Managed addresses are blocked pending the provider and relay work. Continue with synchronization, settings and provider integrations.

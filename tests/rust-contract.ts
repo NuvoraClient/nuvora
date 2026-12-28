@@ -581,6 +581,69 @@ try {
       (await browse(`/api/guide/artwork?media=${ch.id}&start=2800`)).url,
       station.artwork,
     );
+    const startSlot = async (path: string, body: unknown = {}) =>
+      (await call(path, 201, body, cookie)).body;
+    const slotPath = (slot: { playbackId: number }) => `/api/playback/${slot.playbackId}`;
+    const stopSlot = (slot: { playbackId: number }) =>
+      call(slotPath(slot), 204, undefined, cookie, "DELETE");
+    assert.equal((await browse("/api/addons")).personal, true);
+    const origin = "https://test.invalid";
+    await call("/api/media-server/playback", 400, { origin: `${origin}/private` }, cookie);
+    await stopSlot(await startSlot("/api/media-server/playback", { origin }));
+    await stopSlot(await startSlot("/api/addons/playback", { origin, addons: [origin] }));
+    const local = await startSlot("/api/folders/playback");
+    await db.query("UPDATE playbacks SET expires=now()-interval '1 second' WHERE id=$1", [
+      local.playbackId,
+    ]);
+    await call(slotPath(local), 404, undefined, cookie, "PUT");
+    assert.equal((await browse(`${channel}/capture`)).allowed, true);
+    await call(`${media}/capture`, 403, {}, cookie);
+    const liveSlot = await startSlot(`${channel}/playback`);
+    assert.equal(liveSlot.url, `${origin}/live/0`);
+    assert.equal(liveSlot.recordable, true);
+    assert.ok(liveSlot.liveHandle);
+    await call(`${slotPath(liveSlot)}/started`, 204, {}, cookie);
+    assert.equal((await browse("/api/library?kind=liveHistory")).items[0].id, ch.id);
+    await call("/api/live-history", 204, undefined, cookie, "DELETE");
+    await call(`${slotPath(liveSlot)}/started`, 204, {}, cookie);
+    assert.equal((await browse("/api/home")).liveHistory.length, 0);
+    await call(slotPath(liveSlot), 204, undefined, cookie, "PUT");
+    await stopSlot(liveSlot);
+    await call(slotPath(liveSlot), 404, undefined, cookie, "PUT");
+    await stopSlot(await startSlot(`${channel}/capture`));
+    const recording = await startSlot(`${channel}/recording-playback`);
+    assert.deepEqual(Object.keys(recording), ["playbackId"]);
+    await stopSlot(recording);
+    await call(
+      `${channel}/replay`,
+      404,
+      { title: station.title, start: 2800, stop: 4000, playlist },
+      cookie,
+    );
+    const episodePath = `/api/media/${episode.id}/episode-playback`;
+    await call(episodePath, 412, { title: "Changed", playlist }, cookie);
+    const episodeSlot = await startSlot(episodePath, { title: "Pilot", playlist });
+    assert.equal(episodeSlot.navigation.next.title, "Finale");
+    await stopSlot(episodeSlot);
+    await upload(
+      "/api/playlist",
+      '#EXTINF:-1 nuvora-connections="1",Limited\nhttps://limited.invalid/live/stream',
+    );
+    const limitedId = (await browse("/api/library?q=Limited")).items[0].id;
+    const limitedPath = `/api/media/${limitedId}/playback`;
+    const races = await Promise.all(
+      [0, 1].map(() =>
+        fetch(first.base + limitedPath, { method: "POST", headers: { cookie, "x-nuvora": "1" } }),
+      ),
+    );
+    assert.deepEqual(races.map((r) => r.status).sort(), [201, 409]);
+    const winner = await races.find((r) => r.status === 201)?.json();
+    await call(`${slotPath(winner)}/pause`, 204, {}, cookie);
+    const competingSlot = await startSlot(limitedPath);
+    await call(`${slotPath(winner)}/resume`, 409, {}, cookie);
+    await stopSlot(competingSlot);
+    await call(`${slotPath(winner)}/resume`, 204, {}, cookie);
+    await stopSlot(winner);
     previous = cookie;
   } finally {
     await first.stop();
