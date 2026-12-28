@@ -185,7 +185,7 @@ test("two installations reconcile offline edits, duplicates, locks and deleted r
   await api(a, "sync/devices", undefined, 403);
   await api(a, "sync/changes?after=0&epoch=" + epoch);
   assert.equal(first.syncVersion, 5);
-  const hide = "dismissed:" + "a".repeat(64);
+  const hide = `dismissed:${"a".repeat(64)}`;
   const checkpoint = "b".repeat(64);
   assert.equal(validRecord(hide, "https://source.invalid/"), false);
   assert.equal(validRecord("dismissed:movie", checkpoint), false);

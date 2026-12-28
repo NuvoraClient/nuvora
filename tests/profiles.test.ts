@@ -481,7 +481,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
           );
         else if (
           req.url === "/3/movie/14/images?include_image_language=en,null" &&
-          req.headers.authorization === "Bearer " + secret
+          req.headers.authorization === `Bearer ${secret}`
         )
           res.end(
             JSON.stringify({

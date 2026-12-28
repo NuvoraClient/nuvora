@@ -61,11 +61,11 @@ export function settingValue(key: string, value: unknown) {
   if (typeof value === "boolean") return value ? "On" : "Off";
   if (key === "sourceAudio" && value === "") return "Use playback language";
   if (key === "sourceWait")
-    return value === 0 ? "First match" : value + (value === 1 ? " second" : " seconds");
-  if (key === "sourceMaxGB") return value === 0 ? "Unlimited" : value + " GB";
+    return value === 0 ? "First match" : `${value} ${value === 1 ? "second" : "seconds"}`;
+  if (key === "sourceMaxGB") return value === 0 ? "Unlimited" : `${value} GB`;
   if (key === "sourceMaxHeight" || key === "sourceQuality") {
     if (value === 0) return key === "sourceMaxHeight" ? "Unlimited" : "Auto";
-    return value === 2160 ? "4K (2160p)" : value + "p";
+    return value === 2160 ? "4K (2160p)" : `${value}p`;
   }
   if (value === "") return "Automatic";
   if (key.startsWith("skip")) {

@@ -92,7 +92,7 @@ export async function lookupMetadata(
           const logo =
             logos.find((row) => row.iso_639_1 === "en") ??
             logos.find((row) => row.iso_639_1 === null);
-          if (logo) item.logo = "https://image.tmdb.org/t/p/w500" + logo.file_path;
+          if (logo) item.logo = `https://image.tmdb.org/t/p/w500${logo.file_path}`;
         }
       } catch {
         // Keep the existing poster, backdrop and text title.
