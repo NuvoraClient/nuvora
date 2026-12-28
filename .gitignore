@@ -30,3 +30,5 @@ DerivedData/
 *.idsig
 *.key
 release-artifacts/
+
+/target/

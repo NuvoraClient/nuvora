@@ -1,0 +1,147 @@
+mod api;
+mod auth;
+mod owner;
+mod security;
+
+use anyhow::{Context, Result, ensure};
+use api::{ApiResult, Budgets};
+use axum::{
+    Json, Router,
+    extract::State,
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use nuvora_database::{Mode, connect};
+use serde_json::{Value, json};
+use std::{env, net::SocketAddr, sync::Arc};
+use tokio::net::TcpListener;
+
+struct App {
+    db: sqlx::PgPool,
+    code: Option<String>,
+    origin: Option<url::Url>,
+    budgets: Budgets,
+    vault: security::Vault,
+    spec: Value,
+}
+type Shared = Arc<App>;
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt().json().with_target(false).init();
+    let args: Vec<_> = env::args().skip(1).collect();
+    let port: u16 = env::var("NUVORA_PORT")
+        .unwrap_or_else(|_| "8787".into())
+        .parse()?;
+    if args == ["healthcheck"] {
+        let status = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(std::time::Duration::from_secs(4))
+            .build()?
+            .get(format!("http://127.0.0.1:{port}/health"))
+            .send()
+            .await?
+            .status();
+        ensure!(status.is_success(), "Health check failed");
+        return Ok(());
+    }
+    let url = env::var("NUVORA_DATABASE_URL").context("Set NUVORA_DATABASE_URL for PostgreSQL")?;
+    if !args.is_empty() {
+        return owner::run(&url, &args).await;
+    }
+    let host = env::var("NUVORA_HOST").unwrap_or_else(|_| "127.0.0.1".into());
+    let code = env::var("NUVORA_SETUP_CODE").ok().filter(|v| !v.is_empty());
+    let origin = env::var("NUVORA_ORIGIN")
+        .ok()
+        .map(|s| url::Url::parse(&s))
+        .transpose()?;
+    if let Some(o) = &origin {
+        ensure!(
+            matches!(o.scheme(), "http" | "https")
+                && o.username().is_empty()
+                && o.password().is_none()
+                && o.path() == "/"
+                && o.query().is_none()
+                && o.fragment().is_none(),
+            "Invalid NUVORA_ORIGIN"
+        );
+    }
+    ensure!(
+        host == "127.0.0.1" || (origin.is_some() && code.as_ref().is_some_and(|s| s.len() >= 24)),
+        "Set NUVORA_ORIGIN and a strong NUVORA_SETUP_CODE before binding externally"
+    );
+    let vault =
+        security::Vault::new(&env::var("NUVORA_MEDIA_KEY").context("Set NUVORA_MEDIA_KEY")?)?;
+    let db = connect(&url, Mode::Upgrade).await.map_err(|e| {
+        tracing::error!(
+            event = "startup_failed",
+            cause = if e.is::<sqlx::Error>() {
+                "database unavailable or migration failed"
+            } else {
+                "unsupported schema"
+            }
+        );
+        anyhow::anyhow!("Unable to initialize database")
+    })?;
+    let mut routes = api::Routes::new();
+    routes.add("/health", "get", get(health));
+    routes.add("/api/status", "get", get(status));
+    auth::register(&mut routes);
+    let state = Arc::new(App {
+        db: db.clone(),
+        origin,
+        code,
+        budgets: Budgets::default(),
+        vault,
+        spec: routes.spec,
+    });
+    let router: Router = routes
+        .router
+        .route("/api/openapi.json", get(spec))
+        .fallback(|| async { api::Error(404, "Not found") })
+        .layer(axum::extract::DefaultBodyLimit::max(8192))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            api::guard,
+        ))
+        .with_state(state);
+    let listener = TcpListener::bind((host.as_str(), port)).await?;
+    println!(
+        "{}",
+        json!({"service":"nuvora-server","address":format!("http://{}",listener.local_addr()?)})
+    );
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown())
+    .await?;
+    db.close().await;
+    Ok(())
+}
+async fn shutdown() {
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("SIGTERM");
+        tokio::select! {_=term.recv()=>{},_=tokio::signal::ctrl_c()=>{}}
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
+}
+async fn health(State(app): State<Shared>) -> ApiResult {
+    sqlx::query("SELECT 1").execute(&app.db).await?;
+    Ok(Json(json!({"status":"ok"})).into_response())
+}
+async fn status(State(app): State<Shared>) -> ApiResult {
+    let setup: bool = sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM accounts WHERE admin)")
+        .fetch_one(&app.db)
+        .await?;
+    let mut info = nuvora_core::compatibility();
+    info["setupRequired"] = json!(setup);
+    info["codeRequired"] = json!(app.code.is_some());
+    Ok(Json(info).into_response())
+}
+async fn spec(State(app): State<Shared>) -> Response {
+    Json(&app.spec).into_response()
+}

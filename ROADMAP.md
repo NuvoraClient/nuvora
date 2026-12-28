@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Nuvora Server beta 5
+
+Follow the [Rust migration matrix](docs/rust-migration.md). The reference contract, PostgreSQL initialization, embedded transfer rehearsal and first session tests are in place. Finish all feature groups, compare both runtimes, rehearse rollback and qualify both CPU architectures before switching defaults.
+
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
 ## Android browsing

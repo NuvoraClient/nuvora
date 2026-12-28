@@ -1,5 +1,11 @@
 # Nuvora architecture
 
+## Rust server transition
+
+The [beta 5 candidate](docs/rust-migration.md) uses Rust 2024, Tokio, Axum and SQLx with PostgreSQL 18. It runs independently of the beta 4 service. The Rust database crate embeds the 51 versioned scripts and keeps the existing transaction lock and migration table. The Node test suite compares both sets of scripts. The reference HTTP contract supplies schemas only for registered Rust handlers. Cross-language fixtures check password and media key compatibility. Keep managed accounts, encrypted data and relay authority inside the server boundary.
+
+The TypeScript runtime decisions below continue to govern the shipping beta until the documented cutover gates pass.
+
 The permanent requirements live in [PROJECT_SPEC.md](PROJECT_SPEC.md). The first acceptance path is section 31. These decisions separate the working foundation from planned adapters.
 
 ## Android TV preview channels

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased · Rust server candidate
+
+- Added a separate Rust service with PostgreSQL schema 51, setup, sign-in, pairing, renewal and owner maintenance tools. The existing server remains the default.
+- Added [local development and offline PGlite transfer checks](docs/rust-migration.md).
+
 ## [Server and Android 0.2.0-beta.4](docs/beta-4.md)
 
 **Continue watching and Next up now open details.** Hold a card to resume immediately or choose a different source. [Compare the old and new Home screens](docs/beta-4.md#what-changed-since-beta-3).

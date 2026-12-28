@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = ["server", "core/rust", "packages/database/rust"]
+
+[workspace.package]
+version = "0.2.0-beta.5"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring", "json", "uuid", "chrono"] }
+tracing = "0.1"
+anyhow = "1"
+
+[profile.release]
+strip = true
+lto = "thin"
+
+[profile.dev]
+debug = 0

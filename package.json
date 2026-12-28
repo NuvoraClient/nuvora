@@ -29,6 +29,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
+    "@electric-sql/pglite-tools": "0.5.3",
     "@types/node": "24.19.5",
     "@types/pg": "8.23.1",
     "@types/react": "19.3.4",
@@ -55,7 +56,10 @@
     "e2e": "node tests/browser.ts",
     "addon": "node packages/addons/inspect.ts",
     "test:tv": "node tests/android-tv.ts",
-    "test:android": "node tests/android.ts"
+    "test:android": "node tests/android.ts",
+    "dev:rust": "bash infrastructure/rust-postgres.sh cargo run --locked -p nuvora-server",
+    "test:rust": "cargo test --locked --workspace && cargo build --locked -p nuvora-server && bash infrastructure/rust-postgres.sh node tests/rust-contract.ts && bash infrastructure/rust-postgres.sh node tests/rust-transfer.ts",
+    "transfer:pglite": "node packages/database/transfer-pglite.ts"
   },
   "bin": {
     "nuvora": "dist/apps/desktop/main.js",

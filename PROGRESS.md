@@ -1506,3 +1506,10 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 
 - [x] Compared the 24 commits from the last push (`4c1af22`) through `e86e2ff`. Verified the public beta 3 Home screenshot matches the previous branch version byte for byte. Added [side-by-side changes](docs/beta-4.md#what-changed-since-beta-3), a source selection example and illustrated GitHub release notes for both components.
 - [x] Browser E2E passed with `NUVORA_SCREENSHOTS` enabled. The two Dashboard captures use disposable sessions, a simulated future offer and a sample profile. Node quality checks passed with 142 tests and one conditional skip. Publication remains pending.
+
+## 2026-12-29 · Rust server foundation
+
+- Created `rewrite/rust-server` from `d10573c`. The [migration matrix](docs/rust-migration.md) tracks the independent beta 5 candidate. Node remains the default. Do not publish or use the operator database.
+- Verified the 174-operation OpenAPI reference and 51 SQL scripts. One unconstrained beta 4 PostgreSQL 18 benchmark imported 100,000 channels in 5.504 s with search p95 3.67 ms and peak Node RSS 278,412 KiB. This is not a paired cutover measurement.
+- Installed Rust 1.101.0. Three Rust tests passed including beta 4 Argon2id and media vault fixtures. Disposable PostgreSQL 18 checks passed for 12 HTTP operations, restart, rotation replay, owner recovery, future and gapped schemas. A separate synthetic PGlite transfer preserved row counts, sequences, passwords and media and refused a populated destination.
+- Continue with profile and user administration, owner transfer, and cross-runtime tests. No hardware, live provider, ARM64 or publication checks performed for Rust.
