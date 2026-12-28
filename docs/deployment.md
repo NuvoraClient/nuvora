@@ -1,6 +1,6 @@
 # Self-hosting Nuvora Server
 
-For the downloadable package, start with the [beta installation guide](beta.md). The following build commands apply to a source checkout. The Compose file keeps PostgreSQL private and publishes the application on loopback by default. Run commands at the repository root with Docker Compose v2 or newer. The standalone Compose executable accepts `docker-compose` in place of `docker compose`.
+For the downloadable package, start with the [beta installation guide](beta-4.md). The following build commands apply to a source checkout. The Compose file keeps PostgreSQL private and publishes the application on loopback by default. Run commands at the repository root with Docker Compose v2 or newer. The standalone Compose executable accepts `docker-compose` in place of `docker compose`.
 
 1. Copy `.env.example` to a new private `.env` file and restrict its permissions to the server operator. For each blank generate a different value with `openssl rand -hex 32`. The database password must be URL-safe. Preserve the media key across deployments.
 2. Run `docker compose config --quiet`, then `docker compose up -d --build`. Check `docker compose ps` and `curl -fsS http://localhost:8787/health`. Allow time for the initial migrations.

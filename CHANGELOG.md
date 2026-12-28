@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased · Server and Android 0.2.0-beta.4
+## [Server and Android 0.2.0-beta.4](docs/beta-4.md)
+
+For connected libraries, [upgrade Server first](docs/beta-4.md#upgrade-from-beta-3). Install the signed Android APK over beta 3 once to enable in-app updates.
 
 - **Startup and scrolling** show a loading circle while preparing the first screen, limit the wait for artwork to two seconds and load nearby images in the background. A bounded encrypted cache reuses artwork across launches. Preview images and title logos appear together, and TV sidebar icons stay fixed.
 - **Series details** open with focus on the selected episode. Tap or press Select to play. [Hold the episode](docs/images/android-episode-actions.png) for source, progress, list and watched controls. Preview headers, detail headers and title menus omit the movie and series type labels.

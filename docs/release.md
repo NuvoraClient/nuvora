@@ -1,6 +1,6 @@
 # Release Nuvora
 
-The [beta 3 package](beta.md) uses the original combined tag. Preserve existing downloads and the APK signing identity. The next candidates are Server 0.2.0-beta.4 with migration 51 and Android 0.2.0-beta.4 with build 5. Their versions may diverge.
+The [beta 3 package](beta.md) uses the original combined tag. Preserve existing downloads and the APK signing identity. For [beta 4](beta-4.md), select **combined** to release Server 0.2.0-beta.4 with migration 51 and Android 0.2.0-beta.4 with build 5. Their versions may diverge later. Preserve the existing `updates` branch and catalog key pair. Catalog setup is a one-time operation.
 
 ## Publish a beta
 

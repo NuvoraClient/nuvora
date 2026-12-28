@@ -5,7 +5,7 @@
   <a href="#showcase">Screenshots</a> ·
   <a href="#start-watching">Get started</a> ·
   <a href="docs/deployment.md">Self-host</a> ·
-  <a href="docs/beta.md">Beta guide</a>
+  <a href="docs/beta-4.md">Beta guide</a>
 </p>
 
 Watch live TV, movies and series from your own sources on Android. Use Nuvora on a single device or self-host Nuvora Server to share access with your family.
@@ -33,9 +33,9 @@ Watch live TV, movies and series from your own sources on Android. Use Nuvora on
 
 Select a screenshot to enlarge it. See [Home on a phone](docs/images/android-home-phone.png), [movie details](docs/images/android-phone-title.png), [tablet browsing](docs/images/android-grid-tablet.png) and the [mobile Dashboard](docs/images/first-source-mobile.png). These screens use sample data and artwork. Nuvora includes no channels or movies.
 
-The [Android beta 4 preview](docs/releases/android.md) adds [long-press actions](docs/images/android-title-actions.png), [automatic source preferences](docs/images/android-source-settings.png) and four opt-in [Android TV channels](docs/images/android-tv-channels.png). Continue watching and Next up open details so you can choose when to play.
+[Android beta 4](docs/releases/android.md) adds [long-press actions](docs/images/android-title-actions.png), [automatic source preferences](docs/images/android-source-settings.png) and four opt-in [Android TV channels](docs/images/android-tv-channels.png). Continue watching and Next up open details so you can choose when to play.
 
-**[Download Nuvora](https://github.com/NuvoraClient/nuvora/releases)** for the signed Android APK, server setup files and checksums. The [0.2.0-beta.3 guide](docs/beta.md) covers [upgrading from beta 2](docs/beta.md#upgrade-from-beta-2), installation and verification. This English-language beta targets NVIDIA SHIELD. Phone and tablet support is experimental.
+**[Download Nuvora](https://github.com/NuvoraClient/nuvora/releases)** for the signed Android APK, server setup files and checksums. Use the [beta 4 installation guide](docs/beta-4.md) for the separate Android and Server downloads, verification and upgrades from beta 3. This English-language beta targets NVIDIA SHIELD. Phone and tablet support is experimental.
 
 ## Start watching
 
@@ -46,7 +46,7 @@ The catalog shows titles even when no source has them. Select a movie or episode
 
 ## Family profiles and managed services
 
-Update Nuvora Server to 0.2.0-beta.3 before connecting the matching Android build. Server startup applies migrations through 50. See [Family setup](docs/family.md) for user grants, PINs, server connections, proxy coverage and the searchable Android settings page. Use **Dashboard → Profiles** for support and **Dashboard → Connections** to assign a provider. On Android use **Settings → Profiles** to switch, **Settings → Live TV → Playlists** for imports and **Settings → Sources → Server connections** for managed services.
+For a connected library, [upgrade Server first](docs/beta-4.md#upgrade-from-beta-3). Beta 4 applies migration 51 and includes the matching Dashboard. See [Family setup](docs/family.md) for user grants, PINs, server connections, proxy coverage and the searchable Android settings page. Use **Dashboard → Profiles** for support and **Dashboard → Connections** to assign a provider. On Android use **Settings → Profiles** to switch, **Settings → Live TV → Playlists** for imports and **Settings → Sources → Server connections** for managed services.
 
 For Jellyfin or Emby, enter the server address, username and password. Nuvora saves an encrypted access token and discards the password after sign-in. Plex uses a link code and server picker. Existing tokens are available under **Advanced**. For [managed downloads](docs/providers.md#managed-downloads) choose Real-Debrid, AllDebrid, Premiumize, TorBox or a custom feed.
 
@@ -54,7 +54,7 @@ On connected Android devices, **Settings → Metadata → Server metadata** cont
 
 ## Release builds
 
-Nuvora Server, Dashboard and web ship in one image. Android has its own signed APK for phones, tablets and TV. The development versions are [Server 0.2.0-beta.4](docs/releases/server.md) and [Android 0.2.0-beta.4](docs/releases/android.md) (build 5). The [beta 3 installation guide](docs/beta.md) covers the earlier combined package.
+Nuvora Server, Dashboard and web ship in one image. Android has its own signed APK for phones, tablets and TV. The beta 4 builds are [Server 0.2.0-beta.4](docs/releases/server.md) and [Android 0.2.0-beta.4](docs/releases/android.md) (build 5). The [beta 3 installation guide](docs/beta.md) covers the earlier combined package.
 
 Install the first updater APK manually over beta 3. Then use **Settings → System → Updates** for compatible releases. Administrators can [review device versions and send reminders](docs/family.md#client-updates). Self-hosted servers never check for releases. Operators [deploy the image manually](docs/deployment.md#backups-and-upgrades).
 
