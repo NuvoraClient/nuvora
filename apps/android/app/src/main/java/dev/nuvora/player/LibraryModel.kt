@@ -480,8 +480,7 @@ class LibraryModel @JvmOverloads internal constructor(
                             if(!snapshot.has("epoch")) {
                                 index.discover.seed()
                                 for(card in index.continuing().asReversed()) {
-                                    val data=org.json.JSONObject(String(card.encode())).put("watched",false)
-                                    for(field in listOf("poster","art","description","image"))data.remove(field)
+                                    val data=card.syncValue(false)
                                     journal.edit("watch:"+syncHash(card.play.film.id),data,true)
                                     card.play.episode?.let { journal.edit("episode:"+syncHash(it.id),data,true) }
                                 }

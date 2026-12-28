@@ -1468,3 +1468,9 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] Android debug and release assembly, both lint tasks, 459 host tests and the unsigned release APK check passed. Lint reported 15 debug and nine release warnings with no errors. Seventeen host tests require optional fixtures. Node 24 passed `npm run check` with 142 passes and one optional SMB skip.
 - [x] SHIELD passed `priority` with the catalog reply held until details opened. Back reused the original card and showed the late row. A repeat of `pages-hd` kept focus for all 900 moves with p95 frame times of 9.085–9.950 ms. The isolated test packages were removed.
 - [ ] Verify the signed upgrade, touch devices and visible launcher prompts as described under [Resume here](#resume-here).
+
+## 2026-12-28 · Local title logos on resume
+
+- [x] New resume points keep the available title logo URL, rating, runtime and genres in the encrypted local library. Activity exports and the initial and incremental sync records use a shared set of portable fields. Older checkpoints still load with text fallback.
+- [x] A saved episode showed its cached logo when both public catalogs were empty and the detail response omitted that logo. The storage test reopened the database and checked the backup, watch and episode fields. All seven Android HTTPS contract tests passed against the disposable server. The final host run passed 460 tests with 17 conditional skips. Both builds, lint tasks and unsigned release APK validation passed.
+- [ ] Verify the installed release with household metadata providers and physical touch devices. SHIELD hardware verification preceded the final change to locally stored logo fields.

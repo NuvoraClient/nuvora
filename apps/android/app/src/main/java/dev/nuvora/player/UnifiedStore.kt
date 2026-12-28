@@ -330,7 +330,7 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
             val playable = item.play.episode?.id ?: item.play.film.id.takeUnless { item.play.film.series }
             if(playable!=null) {
                 val key=positionDigest(id,playable)
-                val point=JSONObject(String(item.encode())).put("watched",watched)
+                val point=item.localValue().put("watched",watched)
                 execSQL("INSERT OR REPLACE INTO play_points VALUES(?,?,?,?,?)",arrayOf(scope,id,key,
                     if(item.seconds>0 && !watched)1 else 0,seal(point.toString().toByteArray(),"point:$key")))
                 if(item.media>0)execSQL("INSERT OR REPLACE INTO play_sources VALUES(?,?,?,?)",arrayOf<Any>(scope,item.media,id,key))
@@ -341,18 +341,11 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
                     if(it.moveToFirst())ContinueItem.decode(JSONObject(read(it.getBlob(1),"point:"+it.getString(0)))) else null
                 }
             if(!remote && !scope.offlineScope()) {
-                fun portable(row:ContinueItem,completed:Boolean):JSONObject {
-                    val value=JSONObject(String(row.encode())).put("watched",completed)
-                    for(field in listOf("poster","art","description","image"))value.remove(field)
-                    value.put("title",row.play.film.title.take(512))
-                    row.play.episode?.let { value.put("name",it.title.take(512)) }
-                    return value
-                }
-                val value=portable(item,watched)
+                val value=item.syncValue(watched)
                 item.play.episode?.let {
                     journal.edit("episode:"+syncHash(it.id),value)
                 }
-                journal.edit("watch:"+syncHash(item.play.film.id),if(latest!=null && latest!==item)portable(latest,false) else value)
+                journal.edit("watch:"+syncHash(item.play.film.id),if(latest!=null && latest!==item)latest.syncValue(false) else value)
             }
             if (playable != null) {
                 val key = positionDigest(id, playable)
@@ -431,8 +424,8 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
                     val point=JSONObject(read(rows.getBlob(2),"episode:"+rows.getString(1)))
                     if(!rows.isNull(3)) {
                         val value=JSONObject(read(rows.getBlob(3),"point:"+rows.getString(1)))
-                        for(field in listOf("poster","image","art","description"))value.remove(field)
-                        point.put("checkpoint",value)
+                        val checkpoint = ContinueItem.decode(value).portable().put("watched",value.optBoolean("watched"))
+                        point.put("checkpoint",checkpoint)
                     }
                     result.put(point.put("work",rows.getString(0)))
                 }

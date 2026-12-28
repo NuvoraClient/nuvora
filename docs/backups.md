@@ -33,6 +33,8 @@ Open **Settings → Backups and restore** while using Offline mode. Connected us
 - **Restore from folder** lists .nuvora files. Enter the passphrase, review sections and choose **Merge** or **Replace**. Merge keeps playlists, updates matching activity and adds saved titles. Replace can rebuild playlists from private links and replace selected lists and resume data. Include Activity to replace a library with existing playback history or favorites. The app writes a recovery copy first. Use it if a provider or storage failure leaves settings partially applied.
 - Offline archives contain version 1 JSON with kind offline, creation time, parts, private-link flag and the selected local data. Files are limited to 32 MiB encoded. Use smaller selections for large libraries. Media, recordings, programme caches, hardware settings and Android storage grants stay on the device. Refresh the guide after restoring.
 
+Activity backups include the saved title, episode identifiers and playback position. Artwork links, logos, synopses, ratings, runtime and genre labels stored with a resume point stay on the device. Restored progress can be used before the receiving device reloads those details.
+
 ## Server migration details
 
 Managed Stalker Portal registrations are included only with encrypted private credentials and the providers or library section. Confirm that the provider permits the destination server to use the registration. Test the connection and refresh its channels after restoring. Registrations saved by the separate Android playlist importer stay on that device.

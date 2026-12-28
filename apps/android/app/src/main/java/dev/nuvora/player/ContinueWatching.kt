@@ -64,22 +64,41 @@ internal data class ContinueItem(val play:CatalogPlay,val seconds:Long,val media
     } else elapsed
     val elapsed get()=DateUtils.formatElapsedTime(seconds)
     val action get()=play.episode?.let { "Resume S${it.season}E${it.number} · $elapsed" } ?: "Resume · $elapsed"
-    fun encode():ByteArray {
-        val film=play.film
-        val ep=play.episode
+    // Backups and sync share an explicit set of portable fields. URLs and
+    // provider display metadata stay in the encrypted local library.
+    fun portable(): JSONObject {
+        val film = play.film
+        val episode = play.episode
         return JSONObject().put("id",film.id).put("title",film.title).put("year",film.year).put("tmdb",film.tmdb)
-            .put("poster",film.poster).put("art",film.background).put("description",film.description)
-            .put("video",ep?.id).put("season",ep?.season).put("episode",ep?.number).put("name",ep?.title)
-            .put("image",ep?.image).put("tvdb",ep?.tvdb).put("seconds",seconds).put("media",media).put("duration",duration)
-            .toString().toByteArray()
+            .put("video",episode?.id).put("season",episode?.season).put("episode",episode?.number)
+            .put("name",episode?.title).put("tvdb",episode?.tvdb)
+            .put("seconds",seconds).put("media",media).put("duration",duration)
     }
+    fun syncValue(watched: Boolean): JSONObject = portable().apply {
+        put("watched",watched)
+        put("title",play.film.title.take(512))
+        play.episode?.let { put("name",it.title.take(512)) }
+    }
+    fun localValue(): JSONObject = portable().apply {
+        val film = play.film
+        put("poster",film.poster)
+        put("art",film.background)
+        put("logo",film.logo)
+        put("description",film.description)
+        put("rating",film.rating)
+        put("runtime",film.runtime)
+        put("genres",film.genres)
+        put("image",play.episode?.image)
+    }
+    fun encode(): ByteArray = localValue().toString().toByteArray()
     companion object {
         fun decode(json:JSONObject):ContinueItem=with(json) {
             fun number(key:String)=optInt(key).takeIf { it>0 }
             val episode=if(has("video")) Installment(getString("video"),getInt("season"),getInt("episode"),
                 getString("name"),optString("image"),"","",number("tvdb")) else null
             val film=Film(getString("id"),getString("title"),episode!=null,number("year"),number("tmdb"),
-                optString("poster"),optString("art"),optString("description"))
+                optString("poster"),optString("art"),optString("description"),optString("rating"),
+                optString("runtime"),optString("genres"),logo=optString("logo").takeIf(String::isNotBlank)?.let(Cinemeta::art).orEmpty())
             ContinueItem(CatalogPlay(film,episode),getLong("seconds"),optInt("media"),optLong("duration"))
         }
     }

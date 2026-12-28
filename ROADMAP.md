@@ -4,7 +4,7 @@
 
 ## Android browsing
 
-TV and tablet grids share a passive title preview. A host test verified that Home shows a saved episode and restores focus with empty public catalogs. The [SHIELD benchmark](docs/performance.md#full-hd-artwork-on-shield) verified full-HD backdrops in Automatic, 720p in Low memory and focus on all 900 moves. Search streams results from independent catalogs. The SHIELD kept focus as a late result arrived and restored season and watchlist navigation in both modes. Check split-screen resizing and touch navigation on physical tablets.
+TV and tablet grids share a passive title preview. Host tests verified that Home shows a saved episode and cached title logo and restores focus with empty public catalogs. Progress sync and Offline activity exports exclude artwork links. The [SHIELD benchmark](docs/performance.md#full-hd-artwork-on-shield) verified full-HD backdrops in Automatic, 720p in Low memory and focus on all 900 moves. Search streams results from independent catalogs. The SHIELD kept focus as a late result arrived and restored season and watchlist navigation in both modes. Check split-screen resizing and touch navigation on physical tablets.
 
 ## Android TV channels
 

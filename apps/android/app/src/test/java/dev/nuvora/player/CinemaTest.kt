@@ -1096,6 +1096,40 @@ class CinemaTest {
         }
     }
 
+    @Test fun resumeArtworkSurvivesReopenButNeverEntersSyncOrBackups() {
+        val url = "https://image.tmdb.org/t/p/original/sample.png"
+        val film = requireNotNull(Cinemeta.parse(JSONObject(series))).copy(
+            poster=url,background=url,logo=url,runtime="45 min",genres="Drama")
+        val episode = film.episodes.single().copy(image=url)
+        val point = ContinueItem(CatalogPlay(film,episode),30,media=2,duration=120)
+        UnifiedStore(app) { key }.use { store ->
+            store.library("local").progress(point)
+            store.library("managed").progress(point)
+        }
+        UnifiedStore(app) { key }.use { store ->
+            val offline = store.library("local")
+            val local = offline.continuing().single()
+            assertEquals(url,local.play.film.logo)
+            assertEquals(film.rating,local.play.film.rating)
+            assertEquals(film.runtime,local.play.film.runtime)
+            assertEquals(film.genres,local.play.film.genres)
+            val fromBackup = offline.savedEpisodes().getJSONObject(0).getJSONObject("checkpoint")
+            val journal = store.library("managed").journal
+            val watch = journal.get("watch:" + syncHash(film.id)) as JSONObject
+            val video = journal.get("episode:" + syncHash(episode.id)) as JSONObject
+            for (record in listOf(local.portable(),fromBackup,watch,video)) {
+                for (field in listOf("poster","art","image","logo","description","rating","runtime","genres"))
+                    assertFalse(field,record.has(field))
+                assertFalse(record.toString().contains(url))
+                val restored = ContinueItem.decode(record)
+                assertEquals(episode.id,restored.play.episode?.id)
+                assertEquals(point.seconds,restored.seconds)
+                assertEquals("",restored.play.film.logo)
+            }
+            assertEquals("",ContinueItem.decode(point.localValue().put("logo","file:///invalid")).play.film.logo)
+        }
+    }
+
     @Test fun sharedProgressPersistsAcrossVersionsAndSeasonResetDoesNotAffectOtherTitles() {
         val film=requireNotNull(Cinemeta.parse(JSONObject(series)))
         val ep=film.episodes.single()
@@ -2035,6 +2069,8 @@ class CinemaTest {
         val film = requireNotNull(Cinemeta.parse(row))
         val point = ContinueItem(CatalogPlay(film,film.episodes.first()),30,duration=120)
         index.progress(point)
+        // No source other than the saved checkpoint knows the title logo.
+        row.remove("logo")
         index.cacheFeed(positionDigest(Cinemeta.details(film)), """{"meta":$row}""".toByteArray())
         for (year in listOf(null,java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)))
             for (show in listOf(true,false)) index.cacheFeed(positionDigest(Cinemeta.page(show,year=year)),

@@ -164,9 +164,8 @@ internal class OfflineBackups(private val context:Context,private val profileSco
             .put("customization",Customization(context).account(profileScope))
             .put("tabs",JSONArray(layouts.order(profileScope,"tabs"))).put("rows",JSONArray(layouts.order(profileScope,"rows")))
         if("Lists" in parts)data.put("lists",index.savedLists())
-        if("Activity" in parts)data.put("episodes",index.savedEpisodes()).put("resume",JSONArray(index.continuing().map { item ->
-            JSONObject(String(item.encode())).also { row -> listOf("poster","image","art","description").forEach { row.remove(it) } }
-        }))
+        if ("Activity" in parts) data.put("episodes",index.savedEpisodes())
+            .put("resume",JSONArray(index.continuing().map { it.portable() }))
         if("Providers" in parts) {
             data.put("providers",providers.descriptions())
             if(secrets)data.put("credentials",providers.export(local.playlists(),profileScope))
