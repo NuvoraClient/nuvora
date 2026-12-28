@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Rust library candidate
+
+- Added streaming M3U imports, two-step named playlist refresh, group selection, guide paging, home shelves, search and playback progress to the experimental server. Production remains on beta 4.
+
 ## Unreleased · Rust family controls
 
 - Added profile permissions, account administration, device management, appearance groups and templates, resource readings and a filtered audit history to the Rust candidate.

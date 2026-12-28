@@ -4,7 +4,10 @@ mod appearance;
 mod auth;
 mod devices;
 mod diagnostics;
+mod ingest;
+mod library;
 mod owner;
+mod playlists;
 mod profiles;
 mod security;
 
@@ -93,6 +96,9 @@ async fn main() -> Result<()> {
     routes.add("/health", "get", get(health));
     routes.add("/api/status", "get", get(status));
     auth::register(&mut routes);
+    playlists::register(&mut routes);
+    library::register(&mut routes);
+    ingest::register(&mut routes);
     diagnostics::register(&mut routes);
     appearance::register(&mut routes);
     devices::register(&mut routes);

@@ -1519,3 +1519,9 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - Compared 55 registered HTTP operations against the current beta 4 server using the same black-box assertions on separate disposable PostgreSQL databases. Both passed. Coverage includes profile PINs, grant changes, session rotation, owner transfer, device limits, player revocation, reminders, stale templates, theme inheritance, overview and audit authorization. Some routes have only rejection coverage. Complete behavior parity remains open.
 - Four Rust tests passed. TypeScript checks passed. The previous full Node run passed 144 tests with one conditional skip. Clippy still reports unused vault code pending library integration.
 - Continue with the connected library and encrypted streaming ingestion. Profile option queries, synchronized settings, settings templates and remaining parity gates are tracked in [the matrix](docs/rust-migration.md).
+
+## 2026-12-29 · Rust library and playlist publication
+
+- Rust now registers 79 HTTP operations. The paired PostgreSQL 18 runs passed with synthetic channels, movies, episodes and shows. Verified the reference vault can open Rust addresses, an interrupted quick import preserved 250 rows, a stale upload left the published list intact, and progress survived reimport and removal of a second playlist.
+- Six Rust tests passed. TypeScript and Clippy with warnings denied passed. The portal test only staged an opaque reference. No external endpoints were contacted. Managed artwork and provider progress reporting await provider integration.
+- Continue with channel editing, guide import and playback. The memory and cutover gates remain open.

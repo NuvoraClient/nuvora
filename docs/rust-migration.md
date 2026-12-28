@@ -7,7 +7,7 @@ The production server remains beta 4 (reference commit `d10573c`). Rust is an in
 Install Rust 1.101.0 with rustfmt and Clippy, Node 24, npm, OpenSSL and Docker. Run `npm ci`. For Podman set `CONTAINER_ENGINE=podman`. From the repository root use these commands.
 
 - `npm run dev:rust` starts a local server on loopback with a disposable PostgreSQL 18 container. Stop with Ctrl+C. Its key, files and database are temporary.
-- `npm run test:rust` runs workspace tests and separate disposable HTTP and transfer checks.
+- `npm run test:rust` runs workspace tests and separate disposable HTTP and transfer checks. Use `npm run test:parity` to repeat the HTTP scenarios on beta 4 as well.
 - `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked` check Rust. Use `bash infrastructure/rust-postgres.sh node tests/rust-contract.ts --node` for the matching beta 4 HTTP run. Run `npm run check` for the reference, clients and baseline fixtures.
 - For persistent experiments use a dedicated empty database and a private random 32-byte hexadecimal media key. Set NUVORA_DATABASE_URL, NUVORA_MEDIA_KEY and NUVORA_HOME and run `cargo run --locked -p nuvora-server`. Protect the environment. A non-loopback bind also requires NUVORA_ORIGIN and a private setup code at least 24 characters long.
 
@@ -30,9 +30,9 @@ For the Rust maintenance CLI stop the server, retain the same database environme
 | 3. Database | All 51 scripts, advisory lock and offline transfer | Populated upgrade matrix and full library transfer rehearsal |
 | 4. Accounts | Setup, sign-in, refresh replay, pairing, restart, owner recovery | Owner transfer verified. Concurrent limits and full upgrade checks pending |
 | 5. Administration | Profiles, grants, devices, appearance templates, audit and overview | Profile options, sync settings and policy templates |
-| 6. Library | Pending | Search, browse, history, episodes and progress |
-| 7. IPTV | Pending | Streaming imports, refresh and organization |
-| 8. Guide | Pending | XMLTV, schedules, paging and replay |
+| 6. Library | Home shelves, search, versions, paging, episodes, favorites and progress | Provider progress reports and live history |
+| 7. IPTV | Quick and staged encrypted streams, manual publication, refresh, sections and playlist order | Managed refresh and channel controls |
+| 8. Guide | Channel pages, schedules, anchors and totals | XMLTV, search, settings and replay |
 | 9. Integrations | Pending | All assigned providers and addon resources |
 | 10. SMB | Pending | Signed read-only native client with private Samba fixture |
 | 11. Playback | Pending | All reservation, proxy, range and revocation paths |

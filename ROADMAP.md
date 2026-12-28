@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Rust library
+
+Exercise the [candidate](docs/rust-migration.md) with `npm run test:parity`. Quick and named playlist paths, search, episode pages, guide windows and local progress are available. Add channel editing, XMLTV, playback and managed sources before claiming library parity.
+
 ## Rust family controls
 
 The paired HTTP suite covers the initial 55 operations. Finish profile settings and source options with their respective sync and provider dependencies. Exercise playback and administration together after streaming is connected.

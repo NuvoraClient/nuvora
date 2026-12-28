@@ -30,3 +30,4 @@ regex = "1"
 chrono = "0.4"
 rustix = { version = "1", features = ["fs", "time"] }
 futures-util = "0.3"
+nuvora-iptv = { path = "../packages/iptv/rust" }

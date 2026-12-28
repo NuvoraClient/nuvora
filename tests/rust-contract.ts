@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { createInterface } from "node:readline";
 import pg from "pg";
 import { migrations } from "../packages/database/schema.ts";
-import { matches, token } from "../server/security.ts";
+import { matches, token, vault } from "../server/security.ts";
 
 const url = process.env.NUVORA_TEST_DATABASE_URL;
 if (
@@ -71,7 +71,12 @@ function client(base: string) {
         ...(payload === undefined ? {} : { "content-type": "application/json" }),
         ...headers,
       },
-      body: payload === undefined ? undefined : JSON.stringify(payload),
+      body:
+        payload === undefined
+          ? undefined
+          : typeof payload === "string"
+            ? payload
+            : JSON.stringify(payload),
     });
     const text = await response.text();
     assert.equal(response.status, status, `${method} ${path} returned ${response.status}`);
@@ -297,6 +302,9 @@ try {
     await call(`${path}/access`, 409, grant, cookie, "PUT");
     const sharedUnlock = `/api/profiles/${shared.id}/unlock`;
     assert.equal((await call(sharedUnlock, 200, {}, viewerCookie)).body.canEdit, false);
+    await call("/api/playlist", 403, "https://test.invalid", viewerCookie, "POST", {
+      "content-type": "text/plain",
+    });
     await call(`${path}/access`, 200, { ...grant, watch: false, revision: 2 }, cookie, "PUT");
     assert.equal((await call("/api/me", 200, undefined, viewerCookie)).body.profileId, null);
     await call(sharedUnlock, 403, {}, viewerCookie);
@@ -320,6 +328,157 @@ try {
     await call(`/api/users/${user.id}`, 403, undefined, cookie, "DELETE");
     const extra = await call("/api/users", 201, { username: "extra", password: token() }, cookie);
     await call(`/api/users/${extra.body.id}`, 200, undefined, cookie, "DELETE");
+    const upload = (path: string, data: string, status = 200) =>
+      call(path, status, data, cookie, "POST", { "content-type": "text/plain; charset=utf-8" });
+    const browse = async (path: string) => (await call(path, 200, undefined, cookie)).body;
+    const shows =
+      '#EXTINF:50 series-id="s1" season="1" episode="1",Pilot\nhttps://test.invalid/series/1\n#EXTINF:60 series-id="s1" season="1" episode="2",Finale\nhttps://test.invalid/series/2';
+    const movieUrl = "https://test.invalid/movie/private_token/1.mp4";
+    const channels = Array.from(
+      { length: 56 },
+      (_, i) =>
+        `#EXTINF:-1 tvg-id="network-${i}" group-title="News, Local",News ${i}\nhttps://test.invalid/live/${i}`,
+    ).join("\n");
+    const content = [
+      "#EXTM3U",
+      channels,
+      shows,
+      '#EXTINF:90.1 tvg-id="tt1234567",Film',
+      movieUrl,
+      "ftp://test.invalid/a",
+    ].join("\n");
+    await upload("/api/playlist", "#EXT-X-VERSION:3", 422);
+    await upload("/api/playlist", "!".repeat(16385), 422);
+    await upload("/api/playlist", "nuvora-portal:bad", 422);
+    assert.deepEqual((await upload("/api/playlist", content)).body, { processed: 59, skipped: 1 });
+    const live = await browse("/api/library?kind=live");
+    assert.equal(live.items.length, 50);
+    assert.equal(live.items[0].playlistName, "Imported files");
+    assert.equal((await browse(`/api/library?kind=live&after=${live.next}`)).items.length, 6);
+    assert.equal((await browse("/api/library?q=News")).items.length, 50);
+    const versions = (await browse("/api/library/versions?after=0&word=Film")).items;
+    assert.equal(versions.length, 1);
+    const playlist = versions[0].playlist;
+    const grid = await browse(`/api/guide?ordered=true&totals=true&start=100&playlist=${playlist}`);
+    assert.equal(grid.total, 56);
+    assert.equal(grid.items.length, 12);
+    assert.equal(
+      (await browse(`/api/guide?ordered=true&start=100&after=${grid.next}`)).previous,
+      0,
+    );
+    assert.equal((await browse("/api/guide/number?number=3")).items.length, 0);
+    assert.equal(
+      (await browse(`/api/guide/channel?media=${grid.items[0].id}&start=100`)).items.length,
+      1,
+    );
+    const episode = (await browse("/api/library?kind=episode")).items[0];
+    assert.equal(
+      (await browse(`/api/media/${episode.id}/episodes?playlist=${playlist}&after=100001`)).items[0]
+        .title,
+      "Finale",
+    );
+    const film = (await browse("/api/library?kind=vod")).items[0];
+    assert.ok(!JSON.stringify(film).includes("private_token"));
+    const encrypted = (await db.query("SELECT address FROM media WHERE id=$1", [film.id])).rows[0]
+      .address;
+    assert.equal(vault(process.env.NUVORA_MEDIA_KEY ?? "").open(encrypted), movieUrl);
+    const media = `/api/media/${film.id}`;
+    assert.deepEqual(await browse(media), { revision: 0, seconds: 0 });
+    await call(`${media}/favorite`, 200, { favorite: true }, cookie, "PUT");
+    const pos = { revision: 0, seconds: 12.5 };
+    await call(`${media}/progress`, 200, pos, cookie, "PUT");
+    await call(`${media}/progress`, 409, pos, cookie, "PUT");
+    await call(`${media}/progress`, 400, { ...pos, watched: true }, cookie, "PUT");
+    await upload("/api/playlist", content);
+    const home = await browse("/api/home");
+    assert.equal(home.favorites[0].movieId, "tt1234567");
+    assert.equal(home.continueWatching[0].seconds, 12.5);
+    await call(`${media}/progress`, 200, { revision: 1, seconds: 0, watched: true }, cookie, "PUT");
+    assert.equal((await browse("/api/home")).continueWatching.length, 0);
+    await upload("/api/portal-uploads", channels, 422);
+    const portal = (
+      await upload(
+        "/api/portal-uploads",
+        `#EXTINF:-1 tvg-id="a" group-title="B",Station\nnuvora-portal:${"a".repeat(32)}:123`,
+      )
+    ).body;
+    assert.equal(portal.processed, 1);
+    const staged = (await upload("/api/playlist-uploads?parts=4", content)).body;
+    assert.equal(staged.processed, 2);
+    assert.equal(
+      (
+        await db.query("SELECT count(*)::int n FROM playlist_stage WHERE upload=$1", [
+          staged.upload,
+        ])
+      ).rows[0].n,
+      2,
+    );
+    const batch = Array.from(
+      { length: 251 },
+      (_, i) => `https://test.invalid/live/interrupted/${i}`,
+    ).join("\n");
+    await upload("/api/playlist", `${batch}\n#EXT-X-VERSION:3`, 422);
+    assert.equal((await db.query("SELECT count(*)::int n FROM media")).rows[0].n, 309);
+    const namedData =
+      '#EXTINF:-1 group-title="Family",Family News\nhttps://test.invalid/live/family\n#EXTINF:-1 group-title="Shows" tvg-logo="https://example.invalid/poster",Series\nnuvora-show:123';
+    const named = {
+      name: "Family",
+      upload: (await upload("/api/playlist-uploads", namedData)).body.upload,
+    };
+    const created = (await call("/api/playlists", 200, named, cookie)).body;
+    await call("/api/playlists", 409, named, cookie);
+    const itemPath = `/api/playlists/${created.id}`;
+    const listing = `/api/library?kind=live&playlist=${created.id}`;
+    assert.equal((await browse(listing)).items[0].title, "Family News");
+    assert.equal((await browse("/api/playlists"))[0].entries, 2);
+    assert.equal((await browse("/api/profile-playlists")).length, 0);
+    assert.equal((await browse("/api/guide/playlists")).items.length, 2);
+    assert.equal(
+      (await browse(`${itemPath}/shows?kind=episode`)).items[0].poster,
+      "https://example.invalid/poster",
+    );
+    const order = { expected: [created.id, playlist], order: [playlist, created.id] };
+    await call("/api/playlists/order", 200, order, cookie, "PUT");
+    await call("/api/playlists/order", 409, order, cookie, "PUT");
+    assert.equal((await browse("/api/playlists?picker=1"))[0].id, playlist);
+    const groups = await browse(`${itemPath}/groups?kind=live`);
+    assert.equal(groups.all, true);
+    const selection = {
+      revision: groups.revision,
+      kind: "live",
+      enabled: false,
+      code: groups.items[0].code,
+    };
+    await call(`${itemPath}/groups`, 200, selection, cookie, "PUT");
+    assert.equal((await browse(listing)).items.length, 0);
+    await call(`${itemPath}/groups`, 409, selection, cookie, "PUT");
+    await call(
+      `${itemPath}/groups`,
+      200,
+      { kind: "live", enabled: true, revision: 2 },
+      cookie,
+      "PUT",
+    );
+    await call(
+      `${itemPath}/group-order`,
+      409,
+      { revision: 3, direction: "reset", kind: "live", category: "" },
+      cookie,
+      "PUT",
+    );
+    await call(itemPath, 409, { revision: 3, upload: named.upload }, cookie, "PUT");
+    assert.equal((await browse(listing)).items[0].title, "Family News");
+    await call(itemPath, 200, { revision: 3, upload: staged.upload, append: true }, cookie, "PUT");
+    assert.equal((await browse(`/api/library?playlist=${created.id}`)).items.length, 3);
+    const refreshStage = (await upload("/api/playlist-uploads", content)).body;
+    const changed = (
+      await call(itemPath, 200, { revision: 3, upload: refreshStage.upload }, cookie, "PUT")
+    ).body;
+    assert.notEqual(changed.handle, created.handle);
+    await call(itemPath, 200, { revision: 4, name: "Archived", enabled: false }, cookie, "PUT");
+    assert.equal((await browse(listing)).items.length, 0);
+    await call(itemPath, 200, { revision: 5 }, cookie, "DELETE");
+    assert.deepEqual(await browse(media), { revision: 2, seconds: 0 });
     previous = cookie;
   } finally {
     await first.stop();
@@ -357,9 +516,7 @@ try {
   await db.query("DELETE FROM migrations WHERE version=50");
   assert.notEqual((await once(launch(), "exit"))[0], 0);
   assert.equal((await db.query("SELECT max(version) AS n FROM migrations")).rows[0].n, 52);
-  console.log(
-    "PostgreSQL migration, authentication, rotation, pairing, restart and recovery passed",
-  );
+  console.log("PostgreSQL and HTTP compatibility scenarios passed");
 } finally {
   await db.end();
 }
