@@ -33,7 +33,7 @@ Watch live TV, movies and series from your own sources on Android. Use Nuvora on
 
 Select a screenshot to enlarge it. See [Home on a phone](docs/images/android-home-phone.png), [movie details](docs/images/android-phone-title.png), [tablet browsing](docs/images/android-grid-tablet.png) and the [mobile Dashboard](docs/images/first-source-mobile.png). These screens use sample data and artwork. Nuvora includes no channels or movies.
 
-[Android beta 4](docs/releases/android.md) adds [long-press actions](docs/images/android-title-actions.png), [automatic source preferences](docs/images/android-source-settings.png) and four opt-in [Android TV channels](docs/images/android-tv-channels.png). Continue watching and Next up open details so you can choose when to play.
+[Compare beta 3 and beta 4](docs/beta-4.md#what-changed-since-beta-3) side by side. [Android beta 4](docs/releases/android.md) adds [long-press actions](docs/images/android-title-actions.png), [automatic source preferences](docs/images/android-source-settings.png) and four opt-in [Android TV channels](docs/images/android-tv-channels.png). Continue watching and Next up open details so you can choose when to play.
 
 **[Download Nuvora](https://github.com/NuvoraClient/nuvora/releases)** for the signed Android APK, server setup files and checksums. Use the [beta 4 installation guide](docs/beta-4.md) for the separate Android and Server downloads, verification and upgrades from beta 3. This English-language beta targets NVIDIA SHIELD. Phone and tablet support is experimental.
 

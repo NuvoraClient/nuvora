@@ -1,5 +1,34 @@
 # Nuvora 0.2.0-beta.4
 
+**Select a title to see details. Hold it to resume, change sources or hide it without losing your place.** Beta 4 also adds optional Android TV Home rows, automatic source preferences and in-app updates.
+
+[Skip to downloads](#downloads) · [Upgrade from beta 3](#upgrade-from-beta-3) · [First installation](#first-installation)
+
+## What changed since beta 3
+
+| Beta 3 · Resume in the header | Beta 4 · Hold the card for playback controls |
+| --- | --- |
+| ![Beta 3 preview with Resume, Sources and a heart button](https://raw.githubusercontent.com/NuvoraClient/nuvora/v0.2.0-beta.3/docs/images/android-continue.png) | ![The same episode with a larger backdrop and progress on the card](images/android-continue.png) |
+
+| When you… | In beta 3 | In beta 4 |
+| --- | --- | --- |
+| Select Continue watching or Next up | Playback starts immediately. | Details open with the right episode selected. Select it to play or [hold for actions](images/android-episode-actions.png). |
+| Browse on TV | The preview includes playback buttons. | Artwork and text fade together. The [sidebar](images/android-sidebar.png) expands in place and [Filters](images/android-grid-tv.png) keeps controls above the artwork. |
+| Pick a stream | Provider order decides which source goes first. | Keep Provider first, prefer the closest match across providers or ask every time. [Adjust this profile or device](images/android-source-settings.png). |
+| Open Android TV Home | Open Nuvora to browse saved rows. | [Add four optional rows](images/android-tv-channels.png) on supported launchers. Shared artwork and titles are visible to everyone using the TV. |
+| Help a family member update | Each device needs a manual APK download. | After the initial upgrade, compatible updates appear in the app. Admins can check status and send reminders. Android asks for confirmation. |
+| Deploy a server update | One release tag covers both downloads. | Update Server, Dashboard and web together. Android can ship independently. |
+
+| Device status and reminders | Source selection by profile |
+| --- | --- |
+| ![Living room TV showing a simulated future update](images/dashboard-update.png) | ![The Best match preference for the Kids profile](images/dashboard-source-policy.png) |
+
+*The Dashboard screenshots use a test household and a simulated beta 5 offer.*
+
+See the illustrated [Android changes](releases/android.md), [Dashboard changes](releases/server.md) and [SHIELD measurements](performance.md#vertical-browsing-and-artwork-reuse).
+
+## Downloads
+
 **Android and Server have separate downloads.** Find each tag in [GitHub Releases](https://github.com/NuvoraClient/nuvora/releases). If a tag is missing, that component has yet to be published. For the previous combined package, see [beta 3](beta.md).
 
 | What you use | Release tag | Files to download |

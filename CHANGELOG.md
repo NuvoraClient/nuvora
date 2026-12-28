@@ -2,21 +2,30 @@
 
 ## [Server and Android 0.2.0-beta.4](docs/beta-4.md)
 
+**Continue watching and Next up now open details.** Hold a card to resume immediately or choose a different source. [Compare the old and new Home screens](docs/beta-4.md#what-changed-since-beta-3).
+
 For connected libraries, [upgrade Server first](docs/beta-4.md#upgrade-from-beta-3). Install the signed Android APK over beta 3 once to enable in-app updates.
 
-- **Startup and scrolling** show a loading circle while preparing the first screen, limit the wait for artwork to two seconds and load nearby images in the background. A bounded encrypted cache reuses artwork across launches. Preview images and title logos appear together, and TV sidebar icons stay fixed.
-- **Series details** open with focus on the selected episode. Tap or press Select to play. [Hold the episode](docs/images/android-episode-actions.png) for source, progress, list and watched controls. Preview headers, detail headers and title menus omit the movie and series type labels.
-- **TV navigation** highlights the full sidebar row. Down from Search reaches results and Up returns to the query. Movies and Series keep their controls in a single Filters menu. Text and artwork fade together. Continue watching and Next up look up episode stills for the app and launcher, even when a saved position lacks an image.
-- **Android browsing** shows a title preview above Movies, Series and Search on wide screens. Search shows matches as each provider responds. Watchlist and Collections open saved catalog titles even before the device finds a copy. The Media list loads artwork for visible rows and puts account and library tools in Media options.
-- **Android TV channels** let each profile add Continue watching, Next up, Combined and Watchlist separately on supported launchers. Continue watching, Next up and Combined use wide images with episode badges. Watchlist keeps posters. All four start off. Protected profiles require their PIN when a card opens.
-- **Android launcher artwork** includes an adaptive icon, a themed silhouette, legacy icons and a dedicated wide Nuvora TV banner. Release checks verify both launcher entries and their artwork.
-- **Automatic source selection** supports Provider first, Best match and Always ask. Set media preferences, automatic limits and wait time per profile or device. Dashboard locks and templates apply to the new settings. Track information can correct release labels before selection.
-- **Title actions** on a long press include Play or Resume, source selection, My list, Collections and watched controls. Hide a title from Continue watching without deleting its saved position. Server sync version 5 shares hidden checkpoints within a profile. Hold a Jellyfin, Plex or Emby title to choose an edition before playback.
-- **Home** shows full-width backdrops and optional title logos. Saved episodes appear while the catalog loads and reuse cached title logos. Continue watching and Next up open details with the right episode selected. The preview header has no buttons.
-- **Android navigation** has a narrower expanding TV sidebar, refreshed mobile tabs and shorter transitions. Left in Settings returns to the selected category and Right restores the last control.
-- **Server, Dashboard and web** ship together. Migration 51 adds per-session version status and pending reminders. Administrators can remind one device or all eligible devices. Open browser tabs let you save your work before reloading after deployment. Self-hosted servers perform no release checks.
-- **Android build 5** introduces compatible update offers on phones, tablets and TV. Install this first signed updater manually over beta 3. Future updates require Android confirmation. An unsupported client can retry, switch servers or use its separate Offline library.
-- **Releases** can publish Server, Android or both. Android verifies a signed release list, filters by device and server support, then checks the APK and signer. See [family instructions](docs/family.md#client-updates) and [maintainer setup](docs/release.md).
+### Android · Browsing and playback
+
+- **Home and details.** Full-width backdrops, optional title logos and text fade together. Preview and series headers leave actions to the cards. [Hold a title](docs/images/android-title-actions.png) or [episode](docs/images/android-episode-actions.png) to play, resume, choose a source, change watched status, edit My list or Collections, or hide a saved position without losing it.
+- **Navigation.** A compact [TV sidebar](docs/images/android-sidebar.png) highlights the whole row and keeps its icons fixed. Phones and tablets get [bottom tabs](docs/images/android-home-phone.png). In Settings, Left returns to your category and Right restores the last control.
+- **Search and discovery.** Results appear as providers respond. Down moves into results and Up returns to the query. Movies and Series put catalog, genre, year and sort under [Filters](docs/images/android-grid-tv.png). Watchlist and Collections can open saved details while sources load. Media options groups account and library controls.
+- **Choosing a stream.** [Automatic source selection](docs/images/android-source-settings.png) keeps Provider first as the default and adds Best match and Always ask. Set resolution, HDR, audio language, codec, file size, provider order and wait time. Track information can correct release labels. Use Choose source for a specific Jellyfin, Plex or Emby edition.
+- **Android TV Home.** Enable [Continue watching, Next up, Combined or Watchlist](docs/images/android-tv-channels.png) independently. The first three use wide artwork with episode badges and episode stills when available. Watchlist keeps posters. Rows start off. Protected details require the PIN. TV gets a wide banner and Android gets adaptive, themed and legacy icons.
+
+### Loading and responsiveness
+
+- Home prepares the first visible cards behind a loading circle with a two-second artwork fallback. Saved titles can appear while the catalog loads. Nearby images load in the background and an encrypted cache reuses artwork across launches.
+- In a [full-HD SHIELD test](docs/performance.md#vertical-browsing-and-artwork-reuse), all 108 vertical and 900 horizontal moves reached their targets. Both repeat passes used cached artwork with zero image requests in that run. The fixture used synthetic media.
+
+### Family profiles and updates
+
+- **Dashboard.** [Device reports and reminders](docs/releases/server.md) show available updates and installation outcomes. Send a reminder to one eligible device or the household. Set automatic source defaults by profile or template. Locks take precedence over device overrides.
+- **Android build 5.** The app checks signed releases against device and server support, verifies the APK and asks for Android confirmation. Unsupported clients can retry, switch servers or use their separate Offline library.
+- **Server, Dashboard and web.** Migration 51 stores version reports and reminders. Sync version 5 shares hidden Continue watching entries within a profile. Open browser tabs offer a reload after deployment. Server upgrades remain manual.
+- **Distribution.** [Release](docs/release.md) can publish either component or both from one commit. Server and Android have their own tags and checksums.
+
 
 ## [0.2.0-beta.3](docs/beta.md)
 

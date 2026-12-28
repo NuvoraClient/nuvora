@@ -484,6 +484,14 @@ try {
   assert.equal(reported.status(), 200);
   await admin.getByRole("button", { name: "Devices for viewer" }).click();
   await playerSettings.getByText("Update available · 0.2.0-beta.5").waitFor();
+  if (process.env.NUVORA_SCREENSHOTS)
+    await playerSettings
+      .locator(".user")
+      .filter({ hasText: "Living room TV" })
+      .screenshot({
+        animations: "disabled",
+        path: join(process.env.NUVORA_SCREENSHOTS, "dashboard-update.png"),
+      });
   await playerSettings.getByRole("button", { name: "Remind to update" }).click();
   await playerSettings.getByText(/Reminder queued/).waitFor();
   const stop = playerSettings.getByRole("button", { name: "Stop playback" });
@@ -947,6 +955,14 @@ try {
   await admin.unroute("**/admin/setting-sources/14");
   await family.getByLabel("Setting", { exact: true }).selectOption("sourceMode");
   await family.locator("#policy-value").selectOption({ label: "Best match" });
+  if (process.env.NUVORA_SCREENSHOTS)
+    await family
+      .locator("form")
+      .filter({ has: admin.locator("#policy-value") })
+      .screenshot({
+        animations: "disabled",
+        path: join(process.env.NUVORA_SCREENSHOTS, "dashboard-source-policy.png"),
+      });
   await family.getByRole("button", { name: "Apply setting" }).click();
   await family.getByText("Setting updated").waitFor();
   await family.getByText("Best match", { exact: true }).first().waitFor();
