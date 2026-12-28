@@ -27,6 +27,7 @@ internal class SourcePicker(
     private val automatic: Boolean = false,
     started: Long = android.os.SystemClock.elapsedRealtime(),
     private val canStart: () -> Boolean = { true },
+    private val rules: SourceRules = SourceRules(),
     retry: () -> Unit
 ) {
     private class Section(val box: LinearLayout, val heading: TextView, var count: Int = 0)
@@ -40,6 +41,11 @@ internal class SourcePicker(
         setTextColor(d.contrast(d.accent,d.background))
         accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
         setPadding(0,0,d.dp(12),0)
+    }
+    private val fallback = d.text("No verified match within your limits. Choose a source manually.", 13).apply {
+        isVisible = false
+        setTextColor(d.contrast(d.accent, d.background))
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val sections = linkedMapOf<WatchTab, Section>()
     private val buttons = linkedMapOf<WatchTab?, Button>()
@@ -86,10 +92,9 @@ internal class SourcePicker(
 
     private fun reorder() {
         val prefs=preferences ?: return
-        val draft = sections.keys.filter { it in buttons }.toMutableList()
-        if (draft.isEmpty()) return
-        fun applyOrder(reset:Boolean) {
-            if(reset)prefs.reset() else prefs.save(draft)
+        val current = sections.keys.filter { it in buttons }
+        if (current.isEmpty()) return
+        d.providerOrder(prefs, current, { it.show().ownedBy(content) }) {
             val ordered=prefs.ordered(original.toList())
             val before=sections.toMap()
             sections.clear()
@@ -108,32 +113,6 @@ internal class SourcePicker(
             resetResults()
             buttons[selected]?.requestFocus()
         }
-        val editor=d.column()
-        val panel=AlertDialog.Builder(d.context).setTitle(R.string.source_order)
-            .setView(d.scroll(editor)).setNegativeButton(android.R.string.cancel,null)
-            .setNeutralButton("Reset") { _,_->applyOrder(true) }
-            .setPositiveButton("Save") { _,_->applyOrder(false) }.create()
-        fun render(focus:Int=-1,direction:Int=0):Unit = with(d) {
-            editor.removeAllViews()
-            for((i,tab) in draft.withIndex())editor.stack(row().apply {
-                flex(text(tab.name,15,true))
-                for(delta in listOf(-1,1)) {
-                    val destination=i+delta
-                    val up=delta<0
-                    val move=button(if(up)"↑" else "↓") {
-                        draft.add(destination,draft.removeAt(i))
-                        render(destination,if(destination+delta in draft.indices)delta else -delta)
-                    }
-                    move.contentDescription=(if(up)"Move up " else "Move down ")+tab.name
-                    move.isEnabled=destination in draft.indices
-                    move.alpha=if(move.isEnabled)1f else .3f
-                    addView(move)
-                    if(i==focus && direction==delta)move.post { move.requestFocus() }
-                }
-            },4)
-        }
-        render()
-        panel.show()
     }
     private val jobs = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val metadata = Dispatchers.IO.limitedParallelism(3)
@@ -162,7 +141,12 @@ internal class SourcePicker(
 
     private fun chooseAvailable() {
         graceElapsed = true
-        bestAvailable?.let(::playMatch)
+        val match = bestAvailable
+        if (match != null) playMatch(match)
+        else if (rules.limited && deferredRows.isNotEmpty() && layout.parent == null) {
+            fallback.isVisible = true
+            reveal()
+        }
     }
 
     init {
@@ -170,9 +154,9 @@ internal class SourcePicker(
             addTab(null)
             layout = column().apply {
                 background = panel(d.background, 18)
-                setPadding(dp(12), dp(8), dp(12), dp(8))
+                setPadding(dp(16), dp(10), dp(16), dp(10))
                 stack(row().apply {
-                    flex(text(title, 20, true).apply {
+                    flex(text(title, if (spacious) 24 else 20, true).apply {
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                         setPadding(dp(4),0,dp(8),0)
@@ -190,8 +174,9 @@ internal class SourcePicker(
                 stack(carousel().apply {
                     isHorizontalScrollBarEnabled = false
                     addView(tabs, WRAP, WRAP)
-                }, 5)
+                }, 8)
                 if(!spacious)stack(message,4)
+                stack(fallback,4)
                 flex(results)
                 list.adapter=adapter
                 // Some TV remotes have channel keys but no page keys. Use the actual
@@ -219,6 +204,8 @@ internal class SourcePicker(
                 setPadding(dp(20),dp(16),dp(20),dp(16))
                 stack(text(title,20,true),0)
                 stack(text(context.getString(if (automatic) R.string.source_searching else R.string.source_previous),15),4)
+                if (automatic) stack(text(rules.mode + "  ·  " + if (rules.waitSeconds == 0) "First match"
+                    else "Wait up to ${rules.waitSeconds} s for a better match", 13), 4)
                 stack(button(context.getString(R.string.show_sources), true) { reveal() })
             })
             dialog = AlertDialog.Builder(context).setView(content).show()
@@ -228,7 +215,7 @@ internal class SourcePicker(
                 cornerRadius = dp(18).toFloat()
             })
             if (automatic) jobs.launch {
-                delay((started + 3_000L - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+                delay((started + rules.waitSeconds * 1_000L - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
                 chooseAvailable()
             } else if (!waiting) reveal()
         }
@@ -241,6 +228,7 @@ internal class SourcePicker(
         bestAvailable = null
         content.removeAllViews()
         content.addView(layout, MATCH, MATCH)
+        reveal(layout)
         if (deferredRows.isNotEmpty()) {
             show(deferredRows)
             deferredRows = emptyList()
@@ -310,7 +298,7 @@ internal class SourcePicker(
             original.add(tab)
             with(d) {
                 val heading = text("", 13, true).apply {
-                    setPadding(dp(4), dp(3), 0, 0)
+                    setPadding(dp(4), dp(6), 0, dp(2))
                     setTextColor(contrast(accent, d.background))
                 }
                 val box = column()
@@ -422,11 +410,13 @@ internal class SourcePicker(
                 provider.setTextColor(tint)
                 details.setTextColor(tint)
                 this@SourceCard.background=control()
+                if(!recycled) scaleFeedback(duration(Motion.PRESS))
                 isFocusable=!recycled
                 orientation=if(spacious) HORIZONTAL else VERTICAL
                 gravity=Gravity.CENTER_VERTICAL
                 minimumHeight=if(tv)dp(44) else maxOf(dp(48),(48*resources.displayMetrics.density).toInt())
-                setPadding(dp(12),dp(7),dp(12),dp(7))
+                val inset = dp(if (recycled && spacious) 7 else 12)
+                setPadding(dp(14),inset,dp(14),inset)
                 if(recycled && spacious) {
                     val left=column()
                     left.stack(provider,0)
@@ -436,10 +426,10 @@ internal class SourcePicker(
                 val body=if(spacious)column().also { flex(it,1f,if(recycled)10 else 0) } else this@SourceCard
                 if(recycled && !spacious)body.stack(provider,0)
                 body.stack(title,0)
-                body.stack(details,1)
+                body.stack(details,if (recycled) 1 else 4)
                 body.stack(description,2)
-                tracks.stack(line(""),1)
-                tracks.stack(line(""),1)
+                tracks.stack(line("",size=14),if (spacious) 1 else 5)
+                tracks.stack(line(""),3)
                 if(spacious)flex(tracks,1.35f,14) else body.stack(tracks,0)
             }
         }
@@ -448,6 +438,11 @@ internal class SourcePicker(
             tag=choice
             if(!recycled)setOnClickListener { if(choice.playable){ close();choice.play() } }
             provider.text=choice.tab.name
+            if (spacious && !recycled) {
+                val mark = if (choice.playable) R.drawable.ic_play else R.drawable.ic_close
+                title.setCompoundDrawablesRelative(d.icon(mark, if (choice.playable) d.focusInk else d.secondary, 16),null,null,null)
+                title.compoundDrawablePadding = d.dp(8)
+            }
             title.text=choice.label.substringBefore('\n')
             description.text=choice.label.substringAfter('\n',"")
             description.isVisible=description.text.isNotBlank()

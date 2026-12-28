@@ -6,6 +6,10 @@
 
 All ten Settings categories passed the D-pad return test on SHIELD. The same device verified details-first browsing, steady backdrops and explicit Resume. Repeat with large text, reduced motion, managed controls and keyboard navigation on tablets.
 
+## Automatic source selection
+
+Provider first, Best match, Always ask, individual device overrides and automatic limits have host coverage. The SHIELD played the selected priority and quality variants, then fell back to a manual list when neither passed the resolution ceiling. Verify incomplete track and file information with authorized household providers.
+
 ## Android title actions
 
 Catalog holds, saved positions and episode selection passed host checks. SHIELD verified long presses on the grid and Continue watching. Confirm the bottom sheet with touch and screen readers. Check that hiding a title also removes its Android TV preview once channel support is enabled.

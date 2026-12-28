@@ -45,8 +45,10 @@ export function Policy({
   const numeric = schema.type === "integer" || schema.type === "number";
   const structured = schema.type === "object" || schema.type === "array";
   const hint =
-    key === "audio"
-      ? "Language code, e.g. en"
+    key === "audio" || key === "sourceAudio"
+      ? key === "sourceAudio"
+        ? "e.g. en, blank follows playback"
+        : "Language code, e.g. en"
       : key === "subtitles"
         ? "Language code, forced or off"
         : key === "language"

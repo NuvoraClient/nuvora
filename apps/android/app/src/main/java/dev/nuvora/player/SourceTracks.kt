@@ -10,8 +10,15 @@ internal data class TrackLines(val video: String = "", val audio: String = "") {
 
 internal class SourceTracks(
     val known: TrackLines = TrackLines(),
-    val lookup: (() -> TrackLines)? = null
-)
+    lookup: (() -> TrackLines)? = null
+) {
+    // A bounded automatic check and a manual card may need the same metadata.
+    private val resolved by lazy {
+        val found = lookup?.invoke() ?: return@lazy known
+        TrackLines(found.video.ifBlank { known.video }, found.audio.ifBlank { known.audio })
+    }
+    val lookup: (() -> TrackLines)? = if (lookup == null) null else ({ resolved })
+}
 
 private fun JSONObject.field(vararg keys: String) =
     keys.firstNotNullOfOrNull { (opt(it) as? String)?.takeIf(String::isNotBlank) }?.lowercase(Locale.ROOT).orEmpty()

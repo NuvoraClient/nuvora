@@ -2,6 +2,7 @@
 
 ## Unreleased · Server and Android 0.2.0-beta.4
 
+- **Automatic source selection** supports Provider first, Best match and Always ask. Set media preferences, automatic limits and wait time per profile or device. Dashboard locks and templates apply to the new settings.
 - **Title actions** on a long press include Play or Resume, source selection, My list, Collections and watched controls. Hide a title from Continue watching without deleting its saved position. Server sync version 5 shares hidden checkpoints within a profile.
 - **Home** shows full-width backdrops and optional title logos. Continue watching and Next up open details with the right episode selected. The preview header has no buttons.
 - **Android navigation** has a narrower expanding TV sidebar, refreshed mobile tabs and shorter transitions. Left in Settings returns to the selected category and Right restores the last control.

@@ -1459,6 +1459,97 @@ class CinemaTest {
         }
     }
 
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvSourceSettings() = exerciseSourceSettings("tv")
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun phoneSourceSettings() = exerciseSourceSettings("phone")
+
+    private fun exerciseSourceSettings(device: String) {
+        val home = home()
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val ui = Design(controller.get())
+            val prefs = model.sourcePreferences(requireNotNull(model.recordingScope()))
+            ui.sourceSettings(home,model) { it.show() }
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            val root = dialog.window!!.decorView as ViewGroup
+            waitFor { root.width > 0 }
+            captureActivity(root, "sources-$device")
+            fun field(name: String) = root.descendants.first { it.contentDescription?.startsWith("$name · ") == true }
+            fun choose(name: String, index: Int) {
+                assertTrue(field(name).performClick())
+                val list = ShadowAlertDialog.getLatestAlertDialog().listView
+                list.performItemClick(null, index, index.toLong())
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            choose("Selection",1)
+            assertEquals("Best match",prefs.rules().mode)
+            root.descendants.filterIsInstance<Button>().first { it.text=="This device" }.performClick()
+            choose("Wait time",0)
+            choose("Preferred resolution",1)
+            assertTrue(field("Preferred resolution").contentDescription.endsWith("Device"))
+            field("Maximum file size").performClick()
+            val editor = ShadowAlertDialog.getLatestAlertDialog()
+            val entry = (editor.window!!.decorView as ViewGroup).descendants.filterIsInstance<android.widget.EditText>().single()
+            entry.setText("1001")
+            editor.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            assertNotNull(entry.error)
+            entry.setText("2.75")
+            editor.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            assertEquals(SourceRules(mode="Best match", quality=2160, waitSeconds=0, maxGB=2.75),prefs.rules())
+            root.descendants.filterIsInstance<Button>().first { it.text=="Profile" }.performClick()
+            assertEquals(SourceRules(mode="Best match"),prefs.rules())
+            dialog.dismiss()
+        }
+        model.exitLocal()
+    }
+
+    @Test fun ranksFreshAddonBatchesWithinAProviderAndKeepsIneligibleFilesManual() = runBlocking {
+        val cinema = model.cinema(home())
+        val addon = sampleAddon()
+        val film = Film("tt1234567","Westward",false,2019)
+        fun link(title: String, bytes: Long, unsupported: String? = null) =
+            AddonLink(addon, "https://addon.invalid/$bytes",title,emptyList(),
+                hints=JSONObject().put("videoSize",bytes), unsupported=unsupported)
+        val options = listOf(link("720p x264",100),link("1080p HEVC DV",0),link("1080p HEVC DV",200,"Unavailable"),
+            link("1080p HEVC DV",300),link("2160p HEVC DV",400))
+        cinema.videoIds[film.id] = AddonVideoRef(film.id,addon,options,film.id)
+        val rules=SourceRules(quality=1080,hdr="Dolby Vision",codec="HEVC",maxGB=.01)
+        val found = mutableListOf<WatchOption>()
+        val results = cinema.watch(film,null,rules=rules,automatic={ choice,_ -> found.add(choice) })
+        assertEquals(300L,found.single().bytes)
+        assertEquals(5,results.choices.size)
+        assertFalse(results.choices[2].playable)
+        val manual = cinema.watch(film,null,rules=rules.copy(maxHeight=480),automatic={ _,_ -> fail() })
+        assertEquals(5,manual.choices.size)
+        model.exitLocal()
+    }
+
+    @Test fun customWaitAndManualFallbackPreventLateAutomaticPlayback() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val ui = Design(controller.get())
+            val events = mutableListOf<String>()
+            val item = WatchOption("Title",Origin.ADDON) { events.add("play") }
+            val start = android.os.SystemClock.elapsedRealtime()
+            val picker = SourcePicker(ui,"Title",automatic=true,started=start,rules=SourceRules(waitSeconds=1)) {}
+            picker.candidate(item,false)
+            val main = shadowOf(Looper.getMainLooper())
+            main.idleFor(start+999-android.os.SystemClock.elapsedRealtime(),java.util.concurrent.TimeUnit.MILLISECONDS)
+            assertTrue(events.isEmpty())
+            main.idleFor(1,java.util.concurrent.TimeUnit.MILLISECONDS)
+            assertEquals(listOf("play"),events)
+            val limit = SourcePicker(ui,"Title",automatic=true,rules=SourceRules(maxGB=1.0,waitSeconds=1)) {}
+            limit.show(listOf(item))
+            main.idleFor(1100,java.util.concurrent.TimeUnit.MILLISECONDS)
+            limit.candidate(item,true)
+            limit.finish(false)
+            assertEquals(1,events.size)
+            val root=limit.dialog.window!!.decorView as ViewGroup
+            assertTrue(root.descendants.filterIsInstance<TextView>().any { it.isShown && it.text.startsWith("No verified match") })
+            limit.dialog.dismiss()
+        }
+    }
+
     @Test fun automaticPlaybackHonoursPriorityDeadlineAndManualTakeover() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val design=Design(controller.get())

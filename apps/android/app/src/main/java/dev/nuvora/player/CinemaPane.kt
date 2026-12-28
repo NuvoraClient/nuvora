@@ -1431,16 +1431,18 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val manageSources: (() -> Unit)? = if (home.member.canImport) {
             { model.settings(context.getString(R.string.settings_sources)) }
         } else null
-        val auto = !manual && preferred==null
+        val rules = cinema.preferences.rules(model.trackDefaults().audio)
+        val previous = preferred.takeUnless { manual || rules.mode == SourceRules.ASK }
+        val auto = !manual && previous == null && rules.mode != SourceRules.ASK
         val picker = SourcePicker(d, CatalogPlay(film,ep).label, manageSources, cinema.preferences,
-            waiting=preferred!=null, automatic=auto, started=started,
+            waiting=previous!=null, automatic=auto, started=started, rules=rules,
             canStart={ pages.isAttachedToWindow && model.screen.value === home }) { watch(film, ep, manual=true) }
         val dialog=picker.dialog
         // The resolver batches results before crossing to the main thread.
         val job=jobs.launch {
             val request=launch(Dispatchers.IO) {
                 val result=try {
-                    cinema.watch(film,ep,preferred=preferred,automatic=if(!auto) null else { choice, first ->
+                    cinema.watch(film,ep,preferred=previous,rules=rules,automatic=if(!auto) null else { choice, first ->
                         withContext(Dispatchers.Main) {
                             if (pages.isAttachedToWindow && model.screen.value === home) picker.candidate(choice, first)
                         }

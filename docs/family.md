@@ -62,7 +62,9 @@ On Android TV and wide tablets, move through settings categories on the left and
 
 Open **Dashboard → Profiles**, choose a profile and open **Settings**. Choose a setting and inspect its saved value, inherited default and lock. Set a profile preference or choose **All profiles** for server defaults. Enforce a value at either scope. A server lock has the highest priority. Legacy group data and template records remain on the server for compatibility. Clearing a lock restores the underlying choice. Use the preview to check Home rows, navigation, remote controls and channel settings. Reset an override to inherit the default. Use **Settings templates** for bulk changes.
 
-Android uses the same source priority for **Play** and **Resume**. Anyone watching can open **Show sources** to choose a version for that session. This leaves the profile order unchanged.
+Under **Sources**, set **Automatic source selection** to **Provider first**, **Best match** or **Always ask**. Set a preferred resolution, dynamic range, codec, language code and wait time. An empty language follows playback defaults. Maximum resolution and file size apply to automatic choices. A file without the required metadata stays available manually. A limit of zero GB means unlimited. Settings templates accept the same values.
+
+Android uses the same selection rules for **Play** and **Resume**. In **Settings → Playback → Automatic source selection**, members with permission to change settings can select **This device** to override individual fields locally. A lock overrides both saved profile choices and device-specific values. These are playback preferences. Use source assignments and permissions to restrict access. Anyone watching can open **Show sources** to choose a version for that session. This leaves the profile order unchanged.
 
 Under **Sources**, choose a **Metadata provider** or edit **Source picker order**. Add providers in priority order, move them with the arrows and remove them with ×. Unlisted providers keep their relative order after the ranked ones. Only assigned and enabled sources can supply results. Each provider keeps its own stream ranking.
 

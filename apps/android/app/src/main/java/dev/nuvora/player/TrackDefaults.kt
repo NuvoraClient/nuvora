@@ -125,7 +125,7 @@ internal class TrackPreferences(context: Context) {
     }
 }
 
-private val languages by lazy {
+internal val languages by lazy {
     languageCodes.associateWith { Locale.forLanguageTag(it).getDisplayLanguage(Locale.ENGLISH) }
         .entries.sortedBy { it.value }.associate { it.toPair() }
 }

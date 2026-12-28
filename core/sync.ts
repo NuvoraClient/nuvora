@@ -12,6 +12,7 @@ const order = (ids: string[]) =>
     .length(ids.length)
     .refine((rows) => new Set(rows).size === ids.length);
 const interval = z.literal([5, 10, 15, 20, 30, 60]);
+const resolution = z.literal([0, 2160, 1080, 720, 480]);
 const skipMode = z.enum(["BUTTON", "AUTO", "OFF"]);
 // IDs are hints for ranking existing sources. Never accept endpoints or provider credentials.
 const sourceKey = z
@@ -29,6 +30,14 @@ export const portable = {
     .array(sourceKey)
     .max(500)
     .refine((keys) => new Set(keys).size === keys.length),
+  sourceMode: z.enum(["Provider first", "Best match", "Always ask"]),
+  sourceQuality: resolution,
+  sourceMaxHeight: resolution,
+  sourceHdr: z.enum(["Auto", "SDR", "HDR10", "HDR10+", "Dolby Vision"]),
+  sourceCodec: z.enum(["Auto", "HEVC", "H.264", "AV1", "VP9"]),
+  sourceAudio: language,
+  sourceMaxGB: z.number().min(0).max(1000).multipleOf(0.01),
+  sourceWait: z.literal([0, 1, 3, 5, 10, 15]),
   skipRecap: skipMode,
   skipIntro: skipMode,
   skipCredits: skipMode,

@@ -253,14 +253,14 @@ export function SettingsTemplates() {
                           </option>
                         ))}
                       </select>
-                    ) : key === "audio" || key === "subtitles" ? (
+                    ) : key === "audio" || key === "sourceAudio" || key === "subtitles" ? (
                       <div>
                         <input
                           aria-label={label(key)}
                           placeholder={
                             value === ""
-                              ? "Automatic"
-                              : key === "audio"
+                              ? settingValue(key, "")
+                              : key !== "subtitles"
                                 ? "en"
                                 : "en, forced or off"
                           }
@@ -272,7 +272,7 @@ export function SettingsTemplates() {
                           aria-pressed={value === ""}
                           onClick={() => change(key, "")}
                         >
-                          Automatic
+                          {settingValue(key, "")}
                         </button>
                       </div>
                     ) : (

@@ -60,7 +60,7 @@ internal class LocalProfiles(private val context: Context) {
         catalog.removeProfile(id)
         PlaylistLinks(context,null,id,::playlistKey).apply { snapshot().forEach(::forget) }
         for(name in listOf("addons","debrid","media-servers","addon-positions","debrid-positions",
-            "customization","layout","track-defaults","recordings","live-backups","channel-formats")) {
+            "customization","layout","source_preferences","track-defaults","recordings","live-backups","channel-formats")) {
             val prefs=context.getSharedPreferences(name,Context.MODE_PRIVATE)
             prefs.edit(commit=true) {
                 for(key in prefs.all.keys)if(when(name) {

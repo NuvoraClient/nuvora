@@ -29,6 +29,14 @@ const settingNames: Record<string, string> = {
   small: "Prefer lower resolution",
   metadataProvider: "Metadata provider",
   sourceOrder: "Source picker order",
+  sourceMode: "Automatic source selection",
+  sourceQuality: "Preferred resolution",
+  sourceMaxHeight: "Maximum resolution",
+  sourceHdr: "Preferred dynamic range",
+  sourceCodec: "Preferred video codec",
+  sourceAudio: "Preferred source audio language",
+  sourceMaxGB: "Maximum file size (GB, 0 for unlimited)",
+  sourceWait: "Source wait time",
   skipIntro: "Skip intro",
   skipRecap: "Skip recap",
   skipCredits: "Skip credits",
@@ -51,6 +59,14 @@ export const settingName = (key: string) =>
 
 export function settingValue(key: string, value: unknown) {
   if (typeof value === "boolean") return value ? "On" : "Off";
+  if (key === "sourceAudio" && value === "") return "Use playback language";
+  if (key === "sourceWait")
+    return value === 0 ? "First match" : value + (value === 1 ? " second" : " seconds");
+  if (key === "sourceMaxGB") return value === 0 ? "Unlimited" : value + " GB";
+  if (key === "sourceMaxHeight" || key === "sourceQuality") {
+    if (value === 0) return key === "sourceMaxHeight" ? "Unlimited" : "Auto";
+    return value === 2160 ? "4K (2160p)" : value + "p";
+  }
   if (value === "") return "Automatic";
   if (key.startsWith("skip")) {
     if (value === "BUTTON") return "Show button";

@@ -4,6 +4,8 @@ Browse with full-width artwork, title logos, a compact expanding TV sidebar and 
 
 Hold a movie or series to open details, play or resume, choose a source, update My list or collections and set watched status. Hide a title from Continue watching to keep your progress. Resume it later from details.
 
+In Settings → Playback → Automatic source selection, choose Provider first, Best match or Always ask. Adjust video quality, dynamic range, language, codec, size limits, provider priority and wait time for your profile or this device.
+
 Check for compatible updates in Settings → System → Updates. A connected device can receive a reminder from its administrator. Android asks for confirmation before installing an update.
 
 Install this first updater build over the existing signed app. Keep the same application ID and signing certificate. Connect to a server with client compatibility information to receive automatic offers. Offline mode can check independently.

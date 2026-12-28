@@ -1404,3 +1404,10 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] Added touch and TV menus for catalog posters, activity cards, watchlist and library entries. Existing collections and watched state use the same profile store. Dismissals preserve playback data. Server sync version 5 exchanges only checkpoint fingerprints for this choice and clients keep older-server changes local until a compatible snapshot.
 - [x] Debug assembly, 185 Cinema, Screens and Discover tests, three server sync tests and the local HTTPS Android contract passed. A third client seeded a pre-upgrade dismissal without overwriting another device’s choice. Type checking and lint passed with existing warnings. The SHIELD priority run verified poster and Continue watching holds, explicit playback and focus recovery.
 - [ ] Verify menu accessibility and touch input on physical phones and tablets. Continue with automatic selection, launch icons and opt-in TV rows.
+
+## 2026-12-28 · Automatic source preferences
+
+- [x] Settings → Playback offers Provider first (default), Best match and Always ask, preferred and maximum resolution, dynamic range, language, codec, file-size ceiling, provider order and wait. Manual takeover stays final. Only fresh candidates with known values meeting the configured limits qualify.
+- [x] Sync v5 accepts these fields in member settings, templates and Dashboard locks. A device override changes only that device and yields to locks. The HTTPS two-installation test retained the first device’s local override while the second received its profile values.
+- [x] Debug assembly and 191 Android tests passed. The 15 focused server tests, type checking, lint, production build and browser workflow passed, with existing diagnostics. SHIELD verified default priority, 3,494 ms to the Resume fallback, Best match selection via the remote and manual fallback for two over-limit options.
+- [ ] Test real provider track labels and file-size coverage. Finish adaptive launcher artwork, opt-in TV channels and remaining browsing checks.

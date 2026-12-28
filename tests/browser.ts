@@ -945,6 +945,16 @@ try {
   await family.getByText("Cinema → Studio", { exact: true }).first().waitFor();
   await admin.unroute("**/admin/setting-sources?profile=*");
   await admin.unroute("**/admin/setting-sources/14");
+  await family.getByLabel("Setting", { exact: true }).selectOption("sourceMode");
+  await family.locator("#policy-value").selectOption({ label: "Best match" });
+  await family.getByRole("button", { name: "Apply setting" }).click();
+  await family.getByText("Setting updated").waitFor();
+  await family.getByText("Best match", { exact: true }).first().waitFor();
+  await family.getByLabel("Setting", { exact: true }).selectOption("sourceMaxGB");
+  await family.locator("#policy-value").fill("2.75");
+  await family.getByRole("button", { name: "Apply setting" }).click();
+  await family.getByText("Setting updated").waitFor();
+  await family.getByText("2.75 GB", { exact: true }).first().waitFor();
   await family.getByLabel("Setting", { exact: true }).selectOption("metadataProvider");
   assert.equal(await family.getByLabel("Title details from").inputValue(), "cinemeta");
   await family.getByLabel("Setting", { exact: true }).selectOption("skipIntro");

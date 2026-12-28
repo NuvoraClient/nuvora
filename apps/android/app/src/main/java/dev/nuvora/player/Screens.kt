@@ -1004,6 +1004,7 @@ internal class Screens(
                         R.string.addons -> model.openAddons()
                         R.string.media_servers -> model.mediaServers()
                         R.string.recordings -> recordings(design).list()
+                        R.string.auto_sources -> design.sourceSettings(state, model) { it.present() }
                         R.string.track_defaults -> {
                             val scope = libraryScope(state.origin, member)
                             val preferences = model.trackPreferences

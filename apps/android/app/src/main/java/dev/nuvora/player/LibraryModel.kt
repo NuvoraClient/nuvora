@@ -239,7 +239,8 @@ class LibraryModel @JvmOverloads internal constructor(
 
     internal fun sourcePreferences(scope:String)=SourcePreferences(getApplication(),scope,
         client?.profile?.optBoolean("canEdit",true)!=false) { name,value ->
-        if(scope==recordingScope() && (client?.profile?.optInt("syncVersion") ?: 0)>=3)queuePreference(name,value)
+        val required = if (name in sourceRuleKeys) 5 else 3
+        if (scope == recordingScope() && (client?.profile?.optInt("syncVersion") ?: 0) >= required) queuePreference(name,value)
     }
 
     private fun queuePreference(name:String,value:Any?) {
@@ -463,10 +464,13 @@ class LibraryModel @JvmOverloads internal constructor(
                         val scope=requireNotNull(api.accountScope)
                         val index=withContext(io) { catalog.library(requireNotNull(api.recordingScope)) }
                         val journal=index.journal
-                        val modern=(api.profile?.optInt("syncVersion") ?: 0)>=3
+                        val syncVersion = api.profile?.optInt("syncVersion") ?: 0
+                        val modern = syncVersion >= 3
                         val sources=sourcePreferences(index.scope)
                         val changes=withContext(Dispatchers.IO) {
                             val snapshot=journal.state()
+                            if (syncVersion >= 5 && snapshot.optInt("settingsVersion") < 5 && remote.canEdit)
+                                sources.seedRules(journal)
                             if(modern && snapshot.optInt("settingsVersion")<3 && remote.canEdit) {
                                 sources.seed(journal)
                                 val saved=trackPreferences.raw(scope).portable()
@@ -514,7 +518,7 @@ class LibraryModel @JvmOverloads internal constructor(
                             fun effective(key:String):Any? = if(locks.has(key)) {
                                 if(locks.isNull(key))inherited?.opt(key) else locks.get(key)
                             } else journal.get(key) ?: inherited?.opt(key)
-                            if(modern)sources.sync(locks,inherited,::effective)
+                            if (modern) sources.sync(locks, inherited, ::effective, rules = syncVersion >= 5)
                             for (name in listOf("small","language")) {
                                 if (name in changes || changes.any { it in setOf("locks","defaults","reset","rejected") }) {
                                     index.applySynced(name,effective(name))

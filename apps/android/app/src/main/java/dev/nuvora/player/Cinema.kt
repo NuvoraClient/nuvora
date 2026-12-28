@@ -82,8 +82,15 @@ internal data class WatchTab(val origin:Origin, val addon:String="", val name:St
 internal class WatchStep(var label:String, val tab:WatchTab?=null)
 internal class WatchOption(
     val label: String, val source: Origin, val tab: WatchTab = WatchTab(source),
-    val details: String = "", val bytes: Long = 0, val tracks: SourceTracks? = null, val playable:Boolean=true,val continuation:EpisodeSource?=null, val play: () -> Unit
-)
+    val details: String = "", val bytes: Long = 0, val tracks: SourceTracks? = null,
+    val playable: Boolean = true, val continuation: EpisodeSource? = null,
+    val height: Int = 0, val release: String = label, val play: () -> Unit
+) {
+    fun facts(rules: SourceRules, lines: TrackLines? = tracks?.known): SourceFacts {
+        if (!rules.needsTags) return SourceFacts(bytes = bytes)
+        return SourceFacts.read(release, height, bytes, lines?.video.orEmpty(), lines?.audio.orEmpty(), rules.audio.isNotEmpty())
+    }
+}
 
 internal fun sourceDetails(
     kind: String?, name: String, category: String, seconds: Long,
@@ -213,6 +220,50 @@ internal class Cinema(
         return if (lookup == null && known.empty) null else SourceTracks(known, lookup)
     }
 
+    private fun Playlist.tab() = WatchTab(Origin.PLAYLIST,
+        connection?.let { "connection-$it" } ?: "playlist-$id", name)
+
+    private fun serviceTab(service: org.json.JSONObject, type: String): WatchTab? {
+        val kind = service.optString("kind")
+        val origin = when (kind) {
+            "addon" -> Origin.ADDON
+            "xtream", "m3u" -> Origin.PLAYLIST
+            "jellyfin", "plex", "emby" -> Origin.SERVER
+            "debrid", "alldebrid", "premiumize", "torbox" -> Origin.CLOUD
+            "smb", "webdav" -> Origin.FOLDER
+            else -> return null
+        }
+        if (origin == Origin.ADDON && (type in service.strings("addonDisabled") ||
+            type in service.strings("addonHidden"))) return null
+        if (origin == Origin.PLAYLIST && !service.optInt("parts",15).includes(if (type == "series") "episode" else "vod")) return null
+        val prefix = when {
+            kind == "addon" -> "server-"
+            service.optString("mode") == "direct" -> "direct-"
+            else -> "connection-"
+        }
+        return WatchTab(origin, prefix + service.getInt("id"), service.getString("label"))
+    }
+
+    // List enabled assignments without requesting media or opening every provider.
+    suspend fun preferenceTabs(): List<WatchTab> = withContext(Dispatchers.IO) {
+        val types = listOf("movie", "series")
+        val result = mutableListOf<WatchTab>()
+        runCatching { links.list(api.pickerPlaylists(),emptySet()) }.getOrDefault(emptyList())
+            .filter { it.enabled && it.isPlaylist && (it.parts.includes("vod") || it.parts.includes("episode")) }
+            .mapTo(result) { it.tab() }
+        if (online) for (entry in addons.read(scope).filter { it.enabled }) {
+            val addon = entry.addon
+            if (addon.resources.any { r -> r.name == "stream" && types.any { it in r.types && addon.enabled("stream", it) } })
+                result.add(WatchTab(Origin.ADDON, addon.identity, addon.name))
+        }
+        if (api is Connect) for (service in runCatching { api.services() }.getOrDefault(emptyList())) {
+            if (service.optBoolean("enabled")) types.firstNotNullOfOrNull { serviceTab(service,it) }?.let(result::add)
+        }
+        sources.scans(scope) { ensureActive() }.mapTo(result) { WatchTab(it.kind) }
+        if (clouds.profiles(scope).any { it.enabled }) result.add(WatchTab(Origin.CLOUD))
+        preferences.ordered(result.distinctBy { it.key })
+    }
+
     // Each check publishes independently. A slow cloud account must never hold up a playable link.
     suspend fun watch(film:Film,episode:Installment?,
         order:suspend (List<WatchTab>)->Unit={},
@@ -221,6 +272,7 @@ internal class Cinema(
         matched: suspend (WatchOption) -> Unit = {},
         unmatched: suspend () -> Unit = {},
         automatic: (suspend (WatchOption, Boolean) -> Unit)? = null,
+        rules: SourceRules = preferences.rules(model.trackDefaults().audio),
         ready:suspend (List<WatchOption>)->Unit={}):WatchResult=supervisorScope {
         val matches=film.matches(episode)
         val assignedRequest=async(Dispatchers.IO) {
@@ -233,7 +285,6 @@ internal class Cinema(
             .filter { it.enabled && it.parts.includes(if(film.series)"episode" else "vod") }
         val byId=libraryRows.associateBy { it.id }
         val xtream=libraryRows.filter { film.series && (it.xtream || it.connectionKind=="xtream") }
-        fun Playlist.tab()=WatchTab(Origin.PLAYLIST,connection?.let { "connection-$it" } ?: "playlist-$id",name)
         val assigned=assignedRequest.await()
         val key=episode?.id ?: film.id
         if(online && film.id.startsWith("addon:") && key !in videoIds.keys) {
@@ -251,15 +302,32 @@ internal class Cinema(
         val changed=kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
         // The source picker also includes saved matches. Automatic playback must
         // use a fresh result, even if a cached entry won the race to the list.
-        val freshChoices = linkedMapOf<String, WatchOption>()
-        var providerOrder = emptyList<String>()
+        var best: Pair<WatchOption, SourceRank>? = null
+        var providerOrder = emptyMap<String, Int>()
+        val probes = mutableListOf<Job>()
+        val metadata = Dispatchers.IO.limitedParallelism(3)
+        // Called under serial. Never probe stream URLs to fill in missing facts.
+        fun rank(option: WatchOption, facts: SourceFacts) {
+            val score = rules.rank(providerOrder[option.tab.key] ?: Int.MAX_VALUE, facts) ?: return
+            if (best?.let { score >= it.second } == true) return
+            best = option to score
+            changed.trySend(Unit)
+        }
+        fun consider(option: WatchOption) {
+            val facts = option.facts(rules)
+            rank(option, facts)
+            val lookup = option.tracks?.lookup ?: return
+            if (rules.waitSeconds == 0 || !rules.needsTracks(facts) || probes.size >= 12) return
+            probes += launch(metadata) {
+                val found = try { runInterruptible { lookup() } } catch (_: Exception) { ensureActive(); return@launch }
+                val enriched = option.facts(rules, found)
+                serial.withLock { rank(option, enriched) }
+            }
+        }
         val publisher=launch {
             for(signal in changed) {
-                val (rows, candidates) = serial.withLock { options.values.toList() to freshChoices.toMap() }
-                if (automatic != null && candidates.isNotEmpty()) {
-                    val best = providerOrder.firstNotNullOfOrNull { candidates[it] } ?: candidates.values.first()
-                    automatic(best, best.tab.key == providerOrder.firstOrNull())
-                }
+                val (rows, candidate) = serial.withLock { options.values.toList() to best }
+                if (automatic != null && candidate != null) automatic(candidate.first, candidate.second.immediate)
                 ready(rows)
             }
         }
@@ -272,9 +340,9 @@ internal class Cinema(
                 val before=options.size
                 for ((key, option) in batch) {
                     options.putIfAbsent(key, option)
-                    if (fresh && automatic != null && option.playable &&
-                        freshChoices.putIfAbsent(option.tab.key, option) == null) changed.trySend(Unit)
-                    if (fresh && preferred != null && option.playable && option.continuation == preferred)
+                    if (fresh && automatic != null && option.playable) consider(option)
+                    if (fresh && preferred != null && option.playable && option.continuation == preferred &&
+                        rules.mode != SourceRules.ASK && rules.allowed(option.facts(rules)))
                         candidates.putIfAbsent(key, option)
                 }
                 if(before!=options.size) changed.trySend(Unit)
@@ -325,7 +393,8 @@ internal class Cinema(
                 else -> null
             }
             val source=tab.versionSource(episode,row)
-            offer(tab.addon+"/"+row.id, WatchOption(label, origin, tab, details, row.extra.optLong("size"), tracks, continuation=source) {
+            offer(tab.addon+"/"+row.id, WatchOption(label, origin, tab, details, row.extra.optLong("size"), tracks,
+                continuation=source, height=row.quality, release=row.title) {
                 model.watchVersion(row,CatalogPlay(film,episode,source,video))
             })
         }
@@ -350,7 +419,7 @@ internal class Cinema(
                 val results = Results(fresh)
                 var announced = false
                 val result = try {
-                    val first = automatic != null && fresh && tab != null && tab.key == providerOrder.firstOrNull()
+                    val first = automatic != null && fresh && tab != null && providerOrder[tab.key] == 0
                     (if (selected || first) priority else ordinary).withPermit {
                         withTimeoutOrNull(45000) {
                             ensureActive()
@@ -381,7 +450,8 @@ internal class Cinema(
                 val label=listOfNotNull(link.unsupported?.let { "Unavailable · $it" },link.name,link.detail)
                     .distinct().joinToString("\n")
                 positionDigest(tab.addon,link.url) to WatchOption(label,Origin.ADDON,tab,
-                    bytes=link.hints.optLong("videoSize"),playable=link.unsupported==null,continuation=source) {
+                    bytes=link.hints.optLong("videoSize"), playable=link.unsupported==null, continuation=source,
+                    release=label + link.lang?.let { " " + it.uppercase() }.orEmpty()) {
                     if(link.selection!=null)model.watchManaged(link.selection,play,scope,link=link)
                     else {
                         val view=AddonBrowser(member,scope,listOf(Installation(addon)),source=addon,
@@ -406,36 +476,22 @@ internal class Cinema(
         val tabs=buildList {
             addAll(libraryRows.filter { it.isPlaylist }.map { it.tab() })
             for (addon in streaming) add(WatchTab(Origin.ADDON, addon.identity, addon.name))
-            for(service in assigned?.getOrNull().orEmpty()) {
-                val kind=service.optString("kind")
-                val origin=when(kind) {
-                    "addon" -> Origin.ADDON
-                    "xtream","m3u" -> Origin.PLAYLIST
-                    "jellyfin","plex","emby" -> Origin.SERVER
-                    "debrid","alldebrid","premiumize","torbox" -> Origin.CLOUD
-                    "smb","webdav" -> Origin.FOLDER
-                    else -> continue
-                }
-                if (origin == Origin.ADDON && (film.type in service.strings("addonDisabled") ||
-                    film.type in service.strings("addonHidden") ||
-                    exclusive != null && ref.owner.service?.first != service.getInt("id"))) continue
-                if(origin==Origin.PLAYLIST && !service.optInt("parts",15).includes(if(film.series)"episode" else "vod")) continue
-                val prefix=when {
-                    kind=="addon" -> "server-"
-                    service.optString("mode")=="direct" -> "direct-"
-                    else -> "connection-"
-                }
-                add(WatchTab(origin,prefix+service.getInt("id"),service.getString("label")))
+            for (service in assigned?.getOrNull().orEmpty()) {
+                val tab = serviceTab(service,film.type) ?: continue
+                if (tab.origin == Origin.ADDON && exclusive != null && ref.owner.service?.first != service.getInt("id")) continue
+                add(tab)
             }
         }.distinctBy { it.addon }
+        val possible = buildList {
+            addAll(tabs)
+            addAll(scans.map { WatchTab(it.kind) })
+            if (profiles.any { it.enabled }) add(WatchTab(Origin.CLOUD))
+            if (exclusive != null) add(WatchTab(Origin.ADDON,ref.owner.identity,ref.owner.name))
+        }.distinctBy { it.key }
         if (automatic != null) {
-            val possible = tabs.toMutableList()
-            possible.addAll(scans.map { WatchTab(it.kind) })
-            if (profiles.any { it.enabled }) possible.add(WatchTab(Origin.CLOUD))
-            if (exclusive != null) possible.add(WatchTab(Origin.ADDON,ref.owner.identity,ref.owner.name))
-            providerOrder = preferences.ordered(possible.distinctBy { it.key }).map { it.key }
+            providerOrder = preferences.ordered(possible).withIndex().associate { it.value.key to it.index }
         }
-        order(tabs)
+        order(possible)
         checkCandidate("Saved matches",null,{ Unit },fresh=false) {
             sources.reconcile(index)
             for(match in matches) {
@@ -529,7 +585,7 @@ internal class Cinema(
                                     val source=tab.serverSource(tab.addon,library.id,item.series.orEmpty(),
                                         cut?.height ?: 0,tracks.known)
                                     offer(key, WatchOption(item.name, Origin.SERVER,
-                                        tab, details, cut?.size ?: 0, tracks, continuation=source) {
+                                        tab, details, cut?.size ?: 0, tracks, continuation=source, height=cut?.height ?: 0) {
                                         model.watchDirectServer(selection, item.copy(selectedCut = cut?.id), CatalogPlay(film, episode,source,video))
                                     })
                                 }
@@ -550,7 +606,8 @@ internal class Cinema(
                             val label = if (origin == Origin.PLAYLIST) row.title else "${origin.display} · ${tab.name}\n${row.title}"
                             val tracks = if (origin == Origin.PLAYLIST) playlistTracks(row, shelf, service.getString("kind")) else null
                             val source=tab.versionSource(episode,row)
-                            offer(tab.addon+"/"+row.id, WatchOption(label, origin, tab, details, tracks = tracks, continuation=source) {
+                            offer(tab.addon+"/"+row.id, WatchOption(label, origin, tab, details, row.extra.optLong("size"), tracks,
+                                continuation=source, height=row.quality, release=row.title) {
                                 model.watchDirect(shelf,row,CatalogPlay(film,episode,source,video),scope)
                             })
                         }
@@ -632,6 +689,7 @@ internal class Cinema(
         }
         if (preferred != null && !checkingPreferred) unmatched()
         tasks.joinAll()
+        probes.joinAll()
         changed.close()
         publisher.join()
         WatchResult(options.values.sortedBy { tabs.indexOf(it.tab).takeIf { n -> n>=0 } ?: Int.MAX_VALUE },partial)

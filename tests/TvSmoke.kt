@@ -1825,6 +1825,37 @@ class TvSmoke : Instrumentation() {
             ui { check(backdrop() === banner && banner.drawable === artwork && engine == null && panel() == null) }
         }
         results.appendLine("Continue watching and the matching poster kept the same loaded backdrop")
+        ui { model.settings("") }
+        chooseSetting("Playback", R.string.auto_sources)
+        await("source selection mode focused") {
+            panel()?.findFocus()?.contentDescription?.startsWith("Selection · Provider first")==true
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Provider first selected") {
+            panel()?.descendants?.filterIsInstance<ListView>()?.firstOrNull()?.checkedItemPosition == 0
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Best match selected") { model.sourcePreferences(scope).rules().mode == "Best match" }
+        key(KeyEvent.KEYCODE_BACK)
+        await("closed source settings") { activity.hasWindowFocus() }
+        ui { model.settings(null) }
+        await("continue after choosing Best match") { checkpoint()?.requestFocus()==true }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        press("Resume S2E1")
+        frames("Best match decoded higher resolution from lower-priority provider")
+        ui { check(playing("movie.mp4")) }
+        exitPlayback()
+        ui { model.sourcePreferences(scope).change("sourceMaxHeight",480) }
+        press("Resume S2E1")
+        await("no eligible automatic source opens the manual list") {
+            engine == null && panel()?.descendants?.mapNotNull { it.tag as? WatchOption }?.count() == 2 &&
+                panel()?.descendants?.filterIsInstance<TextView>()?.any {
+                    it.isShown && it.text.startsWith("No verified match")
+                } == true
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("dismissed fallback") { activity.hasWindowFocus() && engine==null }
     }
 
     private fun series(origin: String) {

@@ -15,6 +15,20 @@ test("every Android sync preference is offered exactly once in templates", () =>
   assert.equal(validRecord("sourceOrder", ["ADDON:server-1", "ADDON:server-1"]), false);
   assert.equal(validRecord("sourceOrder", ["SERVER:https://private"]), false);
   assert.equal(validRecord("skipIntro", "always"), false);
+  for (const [name, value] of Object.entries({
+    sourceMode: "Any",
+    sourceQuality: 4320,
+    sourceMaxHeight: -1,
+    sourceAudio: "English",
+    sourceCodec: "MP3",
+    sourceHdr: "unknown",
+    sourceWait: 30,
+    sourceMaxGB: 0.001,
+  }))
+    assert.equal(validRecord(name, value), false, name);
+  assert.ok(validRecord("sourceMaxGB", 0));
+  assert.ok(validRecord("sourceWait", 0));
+  assert.ok(validRecord("sourceAudio", ""));
   assert.ok(validRecord("metadataProvider", "addon:" + "A".repeat(43) + "="));
 });
 
@@ -99,6 +113,14 @@ test("two installations reconcile offline edits, duplicates, locks and deleted r
       "FOLDER:",
       "CLOUD:",
     ],
+    sourceMode: "Best match",
+    sourceQuality: 1080,
+    sourceMaxHeight: 2160,
+    sourceAudio: "de",
+    sourceCodec: "AV1",
+    sourceHdr: "HDR10+",
+    sourceWait: 5,
+    sourceMaxGB: 4.75,
     skipIntro: "AUTO",
     skipPreview: "OFF",
     skipRecap: "BUTTON",
@@ -134,6 +156,8 @@ test("two installations reconcile offline edits, duplicates, locks and deleted r
       write("skipIntro", "BUTTON"),
       write("metadataProvider", "auto"),
       write("sourceOrder", []),
+      write("sourceMode", "Provider first"),
+      write("sourceMaxGB", 0),
     )
   ).results)
     assert.equal(result.status, "locked");

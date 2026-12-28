@@ -241,7 +241,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
             cancelledArt,
           );
         }
-        if (phase === "local-priority") assert.equal(preferredRequests, 4);
+        if (phase === "local-priority") assert.equal(preferredRequests, 6);
         if (phase.endsWith("-radio")) {
           assert.ok(denied > 0);
           assert.ok(radioRequests >= (focusedAccount ? 2 : 1));
@@ -840,10 +840,22 @@ try {
         assert.ok(decodeURIComponent(req.url).endsWith("/stream/series/tt1234567:2:1.json"));
         // First Play rewards waiting briefly. Resume and manual takeover
         // both have to work while the preferred source is still pending.
-        const wait = preferred ? (++preferredRequests === 1 ? 900 : 6000) : 0;
+        const wait = preferred
+          ? ++preferredRequests === 1
+            ? 900
+            : preferredRequests > 4
+              ? 350
+              : 6000
+          : 0;
         setTimeout(() => {
           if (res.destroyed) return;
-          const streams = [{ name: file, url: `https://${req.headers.host}/${file}` }];
+          const streams = [
+            {
+              name: file,
+              title: preferred ? "720p H.264" : "1080p HEVC",
+              url: `https://${req.headers.host}/${file}`,
+            },
+          ];
           res
             .writeHead(200, { "content-type": "application/json" })
             .end(JSON.stringify({ streams }));
