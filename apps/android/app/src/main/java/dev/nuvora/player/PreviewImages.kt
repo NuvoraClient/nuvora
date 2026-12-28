@@ -67,7 +67,7 @@ internal class TvArtwork(private val context: Context) {
     }
 
     private fun name(scope: String, item: TvListing, urls: List<String>) =
-        syncHash("v2|$scope|${item.coverKey}|" + urls.joinToString("|").ifEmpty { "title|${item.title}" })
+        syncHash("v3|$scope|${item.coverKey}|" + urls.joinToString("|").ifEmpty { "title|${item.title}" })
 
     fun cached(item: TvListing, scope: String): TvCoverArt? {
         val urls = urls(item)
@@ -79,7 +79,12 @@ internal class TvArtwork(private val context: Context) {
         if (!item.wide) return null
         // Publish the episode badge immediately, even offline or if the batch
         // hits its deadline. A temporary rendition must not suppress retries.
-        val retry = urls.isNotEmpty()
+        val retry = urls.isNotEmpty() || item.play?.episode != null
+        val secondary = File(root,"$name-background.jpg")
+        if (secondary.isFile) {
+            val retryAfter = System.currentTimeMillis() - secondary.lastModified()
+            return TvCoverArt(uri(secondary),false,provisional=retryAfter !in 0..1_800_000L)
+        }
         val fallback = File(root,if (retry) "$name-fallback.jpg" else "$name-w.jpg")
         return runCatching {
             if (!fallback.isFile) writeWide(null,item,fallback)
@@ -90,6 +95,14 @@ internal class TvArtwork(private val context: Context) {
     suspend fun load(cinema: Cinema, item: TvListing, scope: String): TvCoverArt? {
         val urls = urls(item)
         val name = name(scope,item,urls)
+        val play = item.play
+        if (item.wide && play?.episode != null) {
+            val art = cinema.episodeArtwork(play,640,ArtPriority.BACKGROUND) ?: return null
+            currentCoroutineContext().ensureActive()
+            val file = File(root,if (art.still) "$name-w.jpg" else "$name-background.jpg")
+            writeWide(art.bitmap,item,file)
+            return TvCoverArt(uri(file),false)
+        }
         var poster: Bitmap? = null
         for (address in urls) {
             val bitmap = try { cinema.net.image(address,if (item.wide) 640 else 480,ArtPriority.BACKGROUND) }
@@ -126,15 +139,12 @@ internal class TvArtwork(private val context: Context) {
     internal fun wideCard(image: Bitmap?, episode: Installment?): Bitmap = createBitmap(640,360).also { card ->
         val canvas = Canvas(card)
         val ink = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        if (image == null || image.width <= image.height) {
+        if (image == null) {
             ink.shader = LinearGradient(0f,0f,640f,360f,context.getColor(R.color.midnight),
                 context.getColor(R.color.sky_dusk), Shader.TileMode.CLAMP)
             canvas.drawPaint(ink)
             ink.shader = null
-            if (image != null) {
-                val half = (180f * image.width / image.height).toInt()
-                canvas.drawBitmap(image,null,Rect(320-half,0,320+half,360),ink)
-            } else context.getDrawable(R.mipmap.ic_launcher)?.apply {
+            context.getDrawable(R.mipmap.ic_launcher)?.apply {
                 setBounds(232,92,408,268)
                 draw(canvas)
             }

@@ -119,7 +119,9 @@ class TvRowsTest {
         assertEquals(640,wide.width)
         assertEquals(360,wide.height)
         assertEquals(android.graphics.Color.GREEN,wide.getPixel(320,15))
-        assertNotEquals(android.graphics.Color.GREEN,wide.getPixel(16,15))
+        // A portrait-only fallback fills the landscape frame without side bars.
+        assertEquals(android.graphics.Color.GREEN,wide.getPixel(16,15))
+        assertEquals(android.graphics.Color.GREEN,plain.getPixel(620,345))
         assertNotEquals(wide.getPixel(32,300),plain.getPixel(32,300))
         assertEquals(plain.getPixel(240,300),wide.getPixel(240,300))
         assertEquals(plain.getPixel(320,350),wide.getPixel(320,350))

@@ -69,7 +69,7 @@ Go to **Settings → Home & navigation → Android TV channels** on a compatible
 | Combined | Continue watching followed by Next up, with each series listed once |
 | Watchlist | Titles saved to My list |
 
-The three activity rows use wide artwork. An episode badge such as **S2 E1** identifies the episode. Nuvora sends the title and playback position separately so the launcher can display them. The launcher controls whether it shows progress. Watchlist keeps poster artwork when available.
+The three activity rows use wide artwork. The app and launcher look up the same season and episode still, including for progress synced from another device. A landscape backdrop can fill in when the still is unavailable. An episode badge such as **S2 E1** identifies the episode. Nuvora sends the title and playback position separately so the launcher can display them. The launcher controls whether it shows progress. Watchlist keeps poster artwork when available.
 
 Select the row, choose **Add channel** and approve the request on the TV. If a channel says **Hidden**, select **Show on TV** or check the launcher’s channel settings. Some launchers do not display app channels. Empty rows need at least one title. Open Nuvora to refresh after changes on another device.
 

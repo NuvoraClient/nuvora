@@ -114,7 +114,13 @@ internal class TvPreviewStore(private val context: Context) {
         put(Programs.COLUMN_DURATION_MILLIS,milliseconds(item.duration))
         put(Programs.COLUMN_LAST_PLAYBACK_POSITION_MILLIS,milliseconds(item.seconds))
         put(Programs.COLUMN_INTENT_URI,context.previewIntent(entry.token).toUri(Intent.URI_INTENT_SCHEME))
-        put(Programs.COLUMN_POSTER_ART_URI,(entry.cover?.uri ?: fallback).toString())
+        val image = (entry.cover?.uri ?: fallback).toString()
+        put(Programs.COLUMN_POSTER_ART_URI,image)
+        if (item.wide) {
+            // Launchers may switch from poster to thumbnail on focus.
+            put(Programs.COLUMN_THUMBNAIL_URI,image)
+            put(Programs.COLUMN_THUMBNAIL_ASPECT_RATIO,Programs.ASPECT_RATIO_16_9)
+        }
         put(Programs.COLUMN_POSTER_ART_ASPECT_RATIO,if (!item.wide && entry.cover?.portrait == true)
             Programs.ASPECT_RATIO_2_3 else Programs.ASPECT_RATIO_16_9)
     }
