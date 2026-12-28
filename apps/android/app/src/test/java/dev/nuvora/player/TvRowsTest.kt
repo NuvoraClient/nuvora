@@ -109,6 +109,43 @@ class TvRowsTest {
         assertEquals(all,reloaded.visible("another-profile",row,all))
     }
 
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun activityArtIsAlwaysWideAndOnlyEpisodesHaveBadges() {
+        val art = TvArtwork(app)
+        val poster = android.graphics.Bitmap.createBitmap(320,480,android.graphics.Bitmap.Config.ARGB_8888)
+        poster.eraseColor(android.graphics.Color.GREEN)
+        val wide = art.wideCard(poster,first)
+        val plain = art.wideCard(poster,null)
+        assertEquals(640,wide.width)
+        assertEquals(360,wide.height)
+        assertEquals(android.graphics.Color.GREEN,wide.getPixel(320,15))
+        assertNotEquals(android.graphics.Color.GREEN,wide.getPixel(16,15))
+        assertNotEquals(wide.getPixel(32,300),plain.getPixel(32,300))
+        assertEquals(plain.getPixel(240,300),wide.getPixel(240,300))
+        assertEquals(plain.getPixel(320,350),wide.getPixel(320,350))
+        assertNotEquals(TvListing.catalog(movie).coverKey,TvListing.saved(movie.film.card()).coverKey)
+        assertTrue(TvListing.catalog(movie).wide)
+        assertFalse(TvListing.saved(movie.film.card()).wide)
+        val fallback = art.wideCard(null,first)
+        assertEquals(640,fallback.width)
+        assertEquals(360,fallback.height)
+    }
+
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun offlineWideFallbackCanBePublishedAndRetriedWithoutAffectingWatchlist() {
+        val art = TvArtwork(app)
+        val entry = TvListing.catalog(episode)
+        val first = requireNotNull(art.cached(entry,"local"))
+        assertFalse(first.portrait)
+        assertTrue(first.provisional)
+        assertEquals(first,art.cached(entry,"local"))
+        assertNotEquals(first,art.cached(entry,"another"))
+        assertNull(art.cached(TvListing.saved(movie.film.card()),"local"))
+        val noSource = TvListing.legacy(Title(11,"Local title","Local","vod",33.0,false,187))
+        assertFalse(requireNotNull(art.cached(noSource,"local")).provisional)
+        art.retain(emptySet())
+    }
+
     @Test fun mobileNeverExposesPreviewSettings() {
         assertFalse(app.supportsTvRows())
     }

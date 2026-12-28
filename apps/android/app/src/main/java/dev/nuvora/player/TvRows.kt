@@ -29,19 +29,22 @@ internal sealed interface TvTarget {
 
 internal data class TvListing(
     val work: String, val title: String, val target: TvTarget, val seconds: Long = 0,
-    val duration: Long = 0, val note: String = ""
+    val duration: Long = 0, val note: String = "", val wide: Boolean = true
 ) {
     val play get() = (target as? TvTarget.Catalog)?.play
     val key get() = play?.episode?.id?.let { "$work|$it" } ?: work
     val film get() = play?.film
+    // The same movie may be a wide checkpoint and a Watchlist poster.
+    // Keep its launch token and dismissal independent of the image rendition.
+    val coverKey get() = if (wide) "wide|$key" else "saved|$key"
     val dismissal by lazy { syncHash(key) }
     val image get() = play?.episode?.image?.takeIf(String::isNotBlank)
         ?: film?.background?.takeIf(String::isNotBlank) ?: film?.poster.orEmpty()
 
     companion object {
         fun catalog(play: CatalogPlay) = TvListing("title:" + play.film.id, play.label, TvTarget.Catalog(play))
-        fun saved(card: Card) = card.catalogFilm()?.let { catalog(CatalogPlay(it,null)) }
-            ?: TvListing("saved:" + card.id,card.title,TvTarget.Saved(card))
+        fun saved(card: Card) = card.catalogFilm()?.let { catalog(CatalogPlay(it,null)).copy(wide=false) }
+            ?: TvListing("saved:" + card.id,card.title,TvTarget.Saved(card),wide=false)
         fun legacy(item: Title) = TvListing(item.movieId?.let { "title:$it" } ?: "library:" + item.id,
             item.title,TvTarget.Legacy(item),item.seconds.toLong(),item.duration?.toLong() ?: 0)
     }

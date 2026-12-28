@@ -69,9 +69,11 @@ Go to **Settings → Home & navigation → Android TV channels** on a compatible
 | Combined | Continue watching followed by Next up, with each series listed once |
 | Watchlist | Titles saved to My list |
 
+The three activity rows use wide artwork. An episode badge such as **S2 E1** identifies the episode. Nuvora sends the title and playback position separately so the launcher can display them. The launcher controls whether it shows progress. Watchlist keeps poster artwork when available.
+
 Select the row, choose **Add channel** and approve the request on the TV. If a channel says **Hidden**, select **Show on TV** or check the launcher’s channel settings. Some launchers do not display app channels. Empty rows need at least one title. Open Nuvora to refresh after changes on another device.
 
-Choose a card to open details. A protected profile always asks for its PIN again. Removing a channel or dismissing a card on the launcher keeps progress and list membership. Switching profiles or signing out clears the published rows. The TV remembers each profile’s row preferences. If you return to a profile, the launcher may ask you to show its channels again.
+Choose a card to open details. A protected profile always asks for its PIN again. Select an episode to play it or hold **Select** for **Choose source**, list and watched controls. Hold the current episode and choose **Hide from Continue watching** to remove that checkpoint from Home and the shared activity rows while keeping the saved time. Removing a channel or dismissing a card on the launcher keeps progress and list membership. Switching profiles or signing out clears the published rows. The TV remembers each profile’s row preferences. If you return to a profile, the launcher may ask you to show its channels again.
 
 ## Settings
 

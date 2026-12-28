@@ -191,9 +191,9 @@ internal class TvChannels(private val app: Application, private val model: Libra
                         for ((row, items) in listings) {
                             ensureActive()
                             val entries = choices.visible(scope,row,items).map { item ->
-                                if (readCache && item.key !in covers)
-                                    art.cached(item,scope)?.let { covers[item.key] = it }
-                                val cover = covers[item.key]
+                                if (readCache && item.coverKey !in covers)
+                                    art.cached(item,scope)?.let { covers[item.coverKey] = it }
+                                val cover = covers[item.coverKey]
                                 if (cover != null && used.add(cover.uri)) art.allow(cover.uri)
                                 TvEntry(item,choices.token(row,item),cover)
                             }
@@ -207,7 +207,7 @@ internal class TvChannels(private val app: Application, private val model: Libra
                 // Remove stale cards and publish fresh positions before any downloads.
                 publish(readCache = true)
                 val missing = listings.flatMap { (row,items) -> choices.visible(scope,row,items) }
-                    .distinctBy { it.key }.filterNot { it.key in covers }
+                    .distinctBy { it.coverKey }.filter { covers[it.coverKey]?.provisional != false }
                 if (missing.isNotEmpty()) {
                     val fetched = loadArtwork(cinema,scope,missing)
                     if (fetched.isNotEmpty()) {
@@ -232,7 +232,7 @@ internal class TvChannels(private val app: Application, private val model: Libra
                     for (item in items) launch {
                         pool.withPermit {
                             try {
-                                art.load(cinema,item,scope)?.let { covers[item.key] = it }
+                                art.load(cinema,item,scope)?.let { covers[item.coverKey] = it }
                             } catch (_: Exception) { ensureActive() }
                         }
                     }
