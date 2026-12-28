@@ -31,6 +31,11 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val o
         private fun lock(key:String) = requests[key.hashCode() and 63]
         @Volatile private var configured = 16
         val canRetainHome get() = configured > 8
+        val diskBudget get() = artworkDiskBudget(configured)
+        private val queue = ArtworkQueue { if (configured <= 8) 2 else if (configured >= 32) 4 else 3 }
+        private val refresh = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val refreshing = mutableSetOf<String>()
+        private const val ART_TTL = 86_400_000L
         fun backdropSize(width: Int): Int = when {
             configured <= 4 -> 960
             configured <= 8 -> 1280
@@ -42,22 +47,37 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val o
             val limit=artBudget(profile,manager.memoryClass,manager.isLowRamDevice)
             if (limit==configured) return
             configured=limit
-            bitmaps.resize(limit*1024*1024)
+            val size = limit * 1024 * 1024 / 2
+            backdrops.resize(size)
+            tiles.resize(size)
             pages.resize(limit*3/2)
             details.resize(limit*2)
+            previews.resize(limit*4)
             workers=Dispatchers.IO.limitedParallelism(if(limit<=8) 2 else if(limit>=32) 4 else 3)
         }
-        private val bitmaps=object: LruCache<String,Bitmap>(16*1024*1024) {
-            override fun sizeOf(key:String,value:Bitmap)=value.byteCount
+        private data class ImageKey(val scope: String, val address: String, val side: Int)
+        private fun images() = object: LruCache<ImageKey,Cached<Bitmap>>(8*1024*1024) {
+            override fun sizeOf(key: ImageKey, value: Cached<Bitmap>) = value.value.allocationByteCount
         }
+        private val tiles = images()
+        private val backdrops = images()
+        private fun cache(key: ImageKey) = if (key.side >= 960) backdrops else tiles
+        private fun memory(key: ImageKey) = cache(key).get(key)
+            ?.takeIf { it.expires > android.os.SystemClock.elapsedRealtime() }?.value
         private data class Cached<T>(val value:T, val expires:Long)
         private val pages=LruCache<String,Cached<CatalogPage>>(24)
         private val details=LruCache<String,Cached<Film>>(32)
-        fun clearDetails() = details.evictAll()
+        private val previews = LruCache<String,Cached<Film>>(64)
+        fun clearDetails() {
+            details.evictAll()
+            previews.evictAll()
+        }
         fun clear() {
             pages.evictAll()
-            details.evictAll()
-            bitmaps.evictAll()
+            clearDetails()
+            refresh.coroutineContext.cancelChildren()
+            tiles.evictAll()
+            backdrops.evictAll()
         }
         private suspend fun <T> cached(cache:LruCache<String,Cached<T>>, key:String, fetch:suspend ()->T):T {
             val now=android.os.SystemClock.elapsedRealtime()
@@ -74,8 +94,11 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val o
             }
         }
     }
+    private val namespace = index.artwork.namespace
+    private val available get() = online && index.artwork.active
+
     private fun permitted(address:String) {
-        require(online && (address.startsWith(Cinemeta.origin+"/") || Cinemeta.art(address).isNotBlank()))
+        require(available && (address.startsWith(Cinemeta.origin+"/") || Cinemeta.art(address).isNotBlank()))
     }
     // Execute on the existing bounded IO workers. Cancel the socket read
     // even when a superseded request is still waiting for its first byte.
@@ -113,11 +136,11 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val o
         error("Invalid catalog response")
     }
 
-    private suspend fun <T> read(address:String, art:Boolean, limit:Int, decode:(ByteArray)->T):T = withContext(workers) {
+    private suspend fun <T> read(address:String, limit:Int, decode:(ByteArray)->T):T = withContext(workers) {
         permitted(address)
         val key=positionDigest(address)
         val cache=index.feed(key)
-        if(cache!=null && System.currentTimeMillis()-cache.first in 0..(if(art) 86400000L else 10800000L)) return@withContext decode(cache.second)
+        if(cache!=null && System.currentTimeMillis()-cache.first in 0..10800000L) return@withContext decode(cache.second)
         try {
             val data=download(address,limit)
             ensureActive()
@@ -129,14 +152,14 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val o
     }
     private suspend fun json(url:String) = withContext(workers) {
         require(url.startsWith(Cinemeta.origin+"/"))
-        read(url,false,4*1024*1024) { providerJson(it.decodeToString(throwOnInvalidSequence=true)) as JSONObject }
+        read(url,4*1024*1024) { providerJson(it.decodeToString(throwOnInvalidSequence=true)) as JSONObject }
     }
     data class CatalogPage(val films:List<Film>,val more:Boolean)
 
     suspend fun page(series:Boolean,query:String="",genre:String="",year:Int?=null,offset:Int=0):CatalogPage {
         val url=Cinemeta.page(series,query,genre,year,offset)
         permitted(url)
-        return cached(pages,index.scope+url) {
+        return cached(pages,namespace+url) {
             val rows=json(url).getJSONArray("metas")
             val films=(0 until minOf(rows.length(),50)).mapNotNull { rows.optJSONObject(it)?.let(Cinemeta::parse) }
                 .filter { it.series==series }.distinctBy { it.id }
@@ -148,7 +171,7 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val o
     suspend fun details(item:Film,managed:Boolean=true,provider:Int?=null):Film {
         val url=Cinemeta.details(item)
         permitted(url)
-        return cached(details,index.scope+"|$managed|$provider|"+url) {
+        return cached(details,namespace+"|$managed|$provider|"+url) {
             // Managed metadata services do not supply episode lists. Keep the
             // catalog seed for movies and load episode coordinates for series.
             val base=if(provider!=null && !item.series)item else
@@ -159,19 +182,77 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val o
         }
     }
 
-    suspend fun image(address:String,side:Int,beforeLoad:suspend ()->Unit={}):Bitmap? {
-        if (Cinemeta.art(address).isBlank()) return null
-        permitted(address)
-        val key=positionDigest(index.scope,address,side.toString())
-        bitmaps.get(key)?.let { return it }
+    private fun previewKey(film: Film) = namespace + "|" + film.type + "|" + film.id
+
+    fun preview(film: Film): Film? = if (!available) null else previews.get(previewKey(film))
+        ?.takeIf { it.expires > android.os.SystemClock.elapsedRealtime() }?.value
+
+    // Store only display fields. Playback and provider IDs still require fresh authorization.
+    fun rememberPreview(film: Film) {
+        if (!available) return
+        val display = film.copy(episodes = emptyList(), trailer = null, credits = "")
+        previews.put(previewKey(film), Cached(display,android.os.SystemClock.elapsedRealtime()+15*60*1000L))
+    }
+
+    fun cachedImage(address: String, side: Int): Bitmap? =
+        if (available) memory(ImageKey(namespace,address,side)) else null
+
+    suspend fun image(address: String, side: Int, priority: ArtPriority = ArtPriority.VISIBLE,
+                      beforeLoad: suspend () -> Unit = {}): Bitmap? {
+        if (address.isBlank() || !available) return null
+        val key = ImageKey(namespace,address,side)
+        memory(key)?.let { return it }
         beforeLoad()
-        return withContext(workers) {
-            lock(key).withLock {
-                val limit = if (side >= 960) MAX_CATALOG_ART else 2 * 1024 * 1024
-                bitmaps.get(key) ?: decodeArtwork(read(address,true,limit) { it },side,true) {
-                    ensureActive()
-                }.also { ensureActive();bitmaps.put(key,it) }
+        return withContext(Dispatchers.IO) {
+            if (Cinemeta.art(address).isBlank()) return@withContext null
+            val id = positionDigest(address)
+            val source = namespace + "|" + id
+            queue.run(source,priority) {
+                memory(key)?.let { return@run it }
+                // Existing installations can still use the old encrypted feed cache.
+                val saved = index.artwork.read(id) ?: runCatching { index.feed(id) }.getOrNull()
+                ensureActive()
+                val decoded = saved?.let { runCatching { decode(it.second,side) }.getOrNull() }
+                ensureActive()
+                if (decoded != null) {
+                    remember(key,decoded)
+                    if (System.currentTimeMillis() - saved.first !in 0..ART_TTL)
+                        refreshLater(source,id,key)
+                    decoded
+                } else fetch(id,key)
             }
         }
+    }
+
+    private suspend fun decode(data: ByteArray, side: Int): Bitmap {
+        val context = currentCoroutineContext()
+        return decodeArtwork(data,side,true) { context.ensureActive() }.also {
+            context.ensureActive()
+            it.prepareToDraw()
+        }
+    }
+
+    private fun remember(key: ImageKey, image: Bitmap) {
+        val store = cache(key)
+        if (image.allocationByteCount <= store.maxSize())
+            store.put(key,Cached(image,android.os.SystemClock.elapsedRealtime()+15*60*1000L))
+    }
+
+    private suspend fun fetch(id: String, key: ImageKey): Bitmap {
+        val data = download(key.address,if (key.side >= 960) MAX_CATALOG_ART else 2*1024*1024)
+        val bitmap = decode(data,key.side)
+        currentCoroutineContext().ensureActive()
+        // A full or unwritable cache must not prevent displaying valid artwork.
+        runCatching { index.artwork.write(id,data) }
+        currentCoroutineContext().ensureActive()
+        remember(key,bitmap)
+        return bitmap
+    }
+
+    private fun refreshLater(source: String, id: String, key: ImageKey) {
+        if (!synchronized(refreshing) { refreshing.add(source) }) return
+        refresh.launch {
+            runCatching { queue.run(source,ArtPriority.BACKGROUND) { fetch(id,key) } }
+        }.invokeOnCompletion { synchronized(refreshing) { refreshing.remove(source) } }
     }
 }

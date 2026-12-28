@@ -30,6 +30,7 @@ internal data class Edition(val version: Version, val count: Int)
 internal class UnifiedStore(context: Context, databaseName:String, private val master: () -> SecretKey) :
     SQLiteOpenHelper(context, databaseName, null, 7) {
     constructor(context:Context,master:()->SecretKey):this(context,"unified.db",master)
+    private val artwork by lazy { ArtworkDisk.open(context.cacheDir) }
     private fun feeds(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS pending_points(scope TEXT PRIMARY KEY)")
         db.execSQL("""CREATE TABLE IF NOT EXISTS play_points(
@@ -68,7 +69,7 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
                 while (keys.moveToNext()) {
                     val scope=keys.getString(0)
                     val key=SecretKeySpec(Envelope.decrypt(master(),keys.getBlob(1),scope.toByteArray()),"AES")
-                    Index(db,scope,key).removeAccountLabels(oldVersion>=2)
+                    Index(db,scope,key,artwork).removeAccountLabels(oldVersion>=2)
                 }
             }
         }
@@ -79,6 +80,7 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
     }
 
     fun removeProfile(scope:String) {
+        artwork.remove(scope)
         writableDatabase.transaction {
             for(table in listOf("pending_points","play_points","play_sources","episode_progress","continuing","feeds","expansions","journal","versions",
                 "corrections","cache","settings","catalog","words","collections","picks","pending_catalog","keys")) {
@@ -97,10 +99,11 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
                 }
             }
         }
-        return Index(db, scope, key).apply { migrate() }
+        return Index(db, scope, key,artwork).apply { migrate() }
     }
 
-    class Index(private val db: SQLiteDatabase, val scope: String, private val key: SecretKey) {
+    class Index(private val db: SQLiteDatabase, val scope: String, private val key: SecretKey, storage: ArtworkDisk) {
+        val artwork = storage.Library(scope,key)
         private fun seal(bytes: ByteArray, binding: String) = Envelope.encrypt(key, bytes, binding.toByteArray())
         private fun read(bytes: ByteArray, binding: String) = String(Envelope.decrypt(key, bytes, binding.toByteArray()))
 
