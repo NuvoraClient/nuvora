@@ -26,6 +26,23 @@ class DiscoverTest {
     private val view = UnifiedBrowser(Member("Viewer","dark",false,true),"local")
     private fun movie(i: Int, name: String) = playlistVersion(i,name,"Cinema","vod","",null,null)
 
+    @Test fun returningToAPagedWatchlistRechecksMembershipAndKeepsTheNextCursor() = runBlocking {
+        store().use {
+            val library = it.library("local")
+            val cards = List(57) { i -> movie(i+1,"Harbour $i (2024)").card() }.reversed()
+            for (card in cards.reversed()) library.discover.set(card,WATCHLIST,true)
+            val previous = DiscoveryPage(Section.SAVED,items=cards.take(49),offset=24,focus=cards[40].id,scroll=160)
+            library.discover.set(cards[2],WATCHLIST,false)
+            val restored = requireNotNull(library.discover(view,previous).discovery)
+            assertEquals(previous.focus,restored.focus)
+            assertEquals(160,restored.scroll)
+            assertEquals(cards.filterIndexed { index,_ -> index != 2 }.take(49),restored.items)
+            val next = library.discover(view,previous.copy(items=emptyList(),offset=48)).discovery!!
+            assertEquals(restored.items.last(),next.items.first())
+            assertEquals(cards.last(),next.items.last())
+        }
+    }
+
     @Test fun seasonOrderSpecialsPagingAndIndependentShowIdentifiers() {
         store().use {
             val library = it.library("local")
@@ -213,6 +230,8 @@ class DiscoverTest {
                 form.descendants.filterIsInstance<EditText>().first().setText("Harbour")
                 form.click("Type · Any")
                 form.click("Search")
+                // A form stays on screen until the write or query succeeds.
+                await { it is Screen.Unified && it.browser.discovery?.section == Section.RESULTS }
                 val results = render()
                 val scroll = results.descendants.filterIsInstance<android.widget.ScrollView>().single()
                 shadowOf(Looper.getMainLooper()).idleFor(100,java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -227,7 +246,8 @@ class DiscoverTest {
                 val panel = render()
                 panel.descendants.filterIsInstance<EditText>().single().setText("Travel")
                 panel.click("Create and add title")
-                assertTrue(current().discovery!!.saved.isNotEmpty())
+                await { it is Screen.Unified && it.browser.discovery?.saved?.isNotEmpty() == true }
+                assertEquals("Travel",current().discovery!!.lists.single().name)
                 model.unifiedBack()
                 assertEquals(selected.id,current().versions.single().group)
                 library.changePlaylist(library.playlists().single(),null,false)

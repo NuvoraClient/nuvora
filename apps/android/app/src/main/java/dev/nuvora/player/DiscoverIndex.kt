@@ -289,8 +289,8 @@ internal class DiscoverIndex(private val db: SQLiteDatabase, private val scope: 
         else delete("picks","scope=? AND list=? AND work=?",arrayOf(scope,list,card.id))
     }
 
-    fun picks(list: String, offset: Int) = db.rawQuery("""SELECT work,data FROM picks WHERE scope=? AND list=?
-        ORDER BY rowid DESC LIMIT ${UNIFIED_PAGE+1} OFFSET ?""",arrayOf(scope,list,offset.toString())).use {
+    fun picks(list: String, offset: Int, limit: Int = UNIFIED_PAGE) = db.rawQuery("""SELECT work,data FROM picks WHERE scope=? AND list=?
+        ORDER BY rowid DESC LIMIT ? OFFSET ?""",arrayOf(scope,list,(limit+1).toString(),offset.toString())).use {
         buildList { while (it.moveToNext()) add(Card.decode(read(it.getBlob(1),"pick:$list:${it.getString(0)}"))) }
     }
 }

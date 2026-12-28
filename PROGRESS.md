@@ -1435,3 +1435,9 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] The picker compares late track corrections against the remaining choices. A pending resolution check with a ceiling cannot trigger early playback. After a timed search, a first late result outside the limits offers manual selection. First match continues to wait for an eligible result.
 - [x] Debug assembly, lint and 192 Android host tests passed, including out-of-order corrections, ties, the 720p label with a 2160p track, manual takeover and the late-reply paths.
 - [ ] Exercise personal provider metadata when available. Continue with secondary title cards and final integration checks.
+
+## 2026-12-28 · Saved and indexed titles
+
+- [x] Added a [Watchlist and Collections preview](docs/images/android-watchlist.png), full catalog pages for saved titles without local copies and an updated list on Back. Indexed titles expose the same actions. An original playlist lookup verifies identity before adding progress controls.
+- [x] Debug assembly, lint (zero errors) and 214 focused Android tests passed. The SHIELD unified suite passed in standalone and connected mode, including long presses on indexed movies and saved episodes, returning to the selected row and removing saved titles.
+- [ ] Check direct provider cards and run final client and server regressions. Test touch and accessibility with physical phones and tablets when available.

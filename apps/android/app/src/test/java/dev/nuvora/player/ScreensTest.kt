@@ -134,7 +134,7 @@ class ScreensTest {
                 shadowOf(Looper.getMainLooper()).idle()
                 assertTrue(tree.descendants.filterIsInstance<android.widget.ScrollView>().single().height > design.dp(128))
                 for (button in tree.descendants.filterIsInstance<Button>()) {
-                    assertTrue(button.height >= design.dp(48))
+                    assertTrue("$file-$name, ${button.text} has height ${button.height}",button.height >= design.dp(48))
                     assertTrue(button.width <= tree.width)
                 }
                 capture(tree,"$file-$name")

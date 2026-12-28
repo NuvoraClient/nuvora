@@ -47,7 +47,9 @@ internal fun unifiedView(design: Design, state: Screen.Unified, model: LibraryMo
             setPadding(inset,0,inset,dp(22))
         }
     }
-    val panel = scroll(body)
+    // Backdrop layers match their title slot. A second fill-viewport pass
+    // can stretch the image to the entire window and collapse controls below.
+    val panel = scroll(body).apply { isFillViewport = false }
     var focus: View? = null
     fun note(value: String, strong: Boolean = false) = with(body) { stack(text(value, if (strong) 18 else 15, strong), 4) }
     fun action(title: String, primary: Boolean = false, selected: Boolean = false, iconId: Int? = null,
@@ -156,7 +158,16 @@ internal fun unifiedView(design: Design, state: Screen.Unified, model: LibraryMo
             if (edit.source in setOf(Origin.ADDON, Origin.CLOUD)) action(label(R.string.unified_remove)) { model.removeVersion() }
         }
         view.discovery != null -> {
-            focus = DiscoverView(design,body,panel,model,view).render {
+            val page = view.discovery
+            val config = context.resources.configuration
+            val preview = if (page.section == Section.SAVED && page.items.isNotEmpty() &&
+                options.optBoolean("hero",true) && config.fontScale * fontScale <= 1.25f &&
+                config.screenHeightDp >= if (wide) 470 else 660) {
+                val banner = IndexedBanner(design,compact=true)
+                screen.stack(banner.view,6)
+                banner.follow(model,view.member,page.items.firstOrNull { it.id==page.focus } ?: page.items.first())
+            } else null
+            focus = DiscoverView(design,body,panel,model,view,preview).render {
                 if (current != null) playback(current)
                 focus
             }
@@ -182,6 +193,9 @@ internal fun unifiedView(design: Design, state: Screen.Unified, model: LibraryMo
                     val count = context.resources.getQuantityString(R.plurals.unified_versions, edition.count, edition.count)
                     action(row.title + "\n" + count, selected = row.group == view.focus || start+index == 0,
                         iconId = if (row.episode) R.drawable.ic_episode else R.drawable.ic_movie) { model.versions(edition) }
+                        .setOnLongClickListener {
+                            it.indexedTitleMenu(design,model,row.card()) { model.versions(edition) }
+                        }
                 }
                 if (source.page.size>end) loadMore(body) { append(model.moreIndex(state,false),end) }
             }

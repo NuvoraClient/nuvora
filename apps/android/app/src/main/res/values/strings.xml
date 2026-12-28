@@ -477,6 +477,7 @@
     <string name="runtime">Runtime %1$s</string>
     <string name="elapsed">%1$s of %2$s</string>
     <string name="resume">Resume at %1$s</string>
+    <string name="resume_title">Resume · %1$s</string>
     <string name="appearance">Appearance</string>
     <string name="this_device">This device</string>
     <string name="my_account">My account</string>

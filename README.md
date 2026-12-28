@@ -92,6 +92,8 @@ Choose **Offline mode** while signed out. Your settings and sources stay on this
 
 Hold **Select** on a poster or press and hold on a touchscreen to open [title actions](docs/images/android-title-actions.png). Choose **View details**, **Play** or **Resume**, **Choose source**, **My list** or **Collections**. A series uses the highlighted or saved episode when available. Choose episode or season status to change watched markers. Marking watched clears the saved position.
 
+In [Watchlist and Collections](docs/images/android-watchlist.png), select a saved catalog title to open its full page, even if this device has yet to find a local copy. Back returns to the updated list. Hold an indexed edition to choose a source. For playlist items, watched status and resume actions appear when Nuvora confirms that the original item is still available.
+
 Use **Hide from Continue watching** to keep progress and remove just that checkpoint from Home. Hold the poster and choose **Show in Continue watching** to undo. Playing again and saving progress also brings it back. These choices sync with a connected profile on Server beta 4. Earlier servers keep them on this device until the first compatible sync. Offline profiles remain separate.
 
 **Next up** shows the next unwatched episode after a completed catalog episode, including across seasons. It skips specials and waits for known release dates. An episode already in progress stays in Continue watching. Select a card to open the series page with that episode selected. Browsing these rows never starts playback. Automatic advancement during playback is a separate setting.

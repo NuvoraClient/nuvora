@@ -156,6 +156,8 @@ The Home header has no focus targets or playback work. A large background layer 
 
 Android distinguishes all resume points from the visible Continue watching row. Sync version 5 adds a profile-owned `dismissed:<digest>` journal value that identifies one position on one playable. A fresh local progress write clears it. Another position also stops matching on older clients’ writes. The hidden point still owns its playlist matches and can be resumed from details. Before the first compatible sync these records stay local. Revision-zero entries seed after the full snapshot, so existing server records and tombstones win. Offline scope never publishes these changes.
 
+Saved lists keep the discovery page, cursor, scroll offset and focused ID while a catalog title is open. Returning re-queries membership through the previously loaded page. A saved catalog ID can resolve details independently of the device’s scanned editions. For private titles the banner uses cached local metadata and never searches by filename. An indexed playlist action must resolve the same ID, media kind and title before exposing that item’s checkpoint controls.
+
 ## Connected Home
 
 Migration 11 records the time of each accepted progress write. A partial index covers movies and episodes with positive progress. Existing resume points sort after timestamped entries, with descending ID breaking ties. A reset to zero removes the title from Continue watching. Reimport keeps the original ID and progress.

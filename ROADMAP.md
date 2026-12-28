@@ -24,7 +24,7 @@ Provider first, Best match, Always ask, individual device overrides and automati
 
 ## Android title actions
 
-Catalog holds, saved positions and episode selection passed host checks. SHIELD verified long presses on the grid and Continue watching. Confirm the bottom sheet with touch and screen readers. The SHIELD also removed a hidden title from both activity rows and retained the checkpoint.
+Catalog holds, saved positions and episode selection passed host checks. SHIELD verified long presses on the grid, Continue watching, indexed editions and saved episodes. Host tests verified a saved series with no scanned copy, season actions and a paged return to Watchlist. Confirm the bottom sheet with touch and screen readers. The SHIELD also removed a hidden title from both activity rows and retained the checkpoint.
 
 ## Cinematic Android and web redesign
 

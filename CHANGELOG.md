@@ -2,7 +2,7 @@
 
 ## Unreleased · Server and Android 0.2.0-beta.4
 
-- **Android browsing** shows a title preview above Movies, Series and Search on wide screens. Search shows matches as each provider responds. The Media list loads artwork for visible rows and puts account and library tools in Media options.
+- **Android browsing** shows a title preview above Movies, Series and Search on wide screens. Search shows matches as each provider responds. Watchlist and Collections open saved catalog titles even before the device finds a copy. The Media list loads artwork for visible rows and puts account and library tools in Media options.
 - **Android TV channels** let each profile add Continue watching, Next up, Combined and Watchlist separately on supported launchers. All four start off. Protected profiles require their PIN when a card opens.
 - **Android launcher artwork** includes an adaptive icon, a themed silhouette, legacy icons and a dedicated wide Nuvora TV banner.
 - **Automatic source selection** supports Provider first, Best match and Always ask. Set media preferences, automatic limits and wait time per profile or device. Dashboard locks and templates apply to the new settings. Track information can correct release labels before selection.

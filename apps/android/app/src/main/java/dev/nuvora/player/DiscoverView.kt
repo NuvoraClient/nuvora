@@ -8,8 +8,6 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
@@ -37,7 +35,7 @@ internal fun DiscoveryPage.heading(context: Context) = with(context) {
     }
 }
 
-internal fun Design.summary(card: Card, info: CachedDetails?): View {
+internal fun Design.summary(card: Card, info: CachedDetails?, showKind: Boolean = true): View {
     val data = info?.fields
     val episode = card.season != null && card.number != null
     val name = if (card.kind == VideoKind.SEASON) listOf(card.title,
@@ -49,28 +47,17 @@ internal fun Design.summary(card: Card, info: CachedDetails?): View {
         data?.optInt("runtime")?.takeIf { it > 0 }?.let { context.getString(R.string.discover_runtime,it) },
         data?.optDouble("rating")?.takeIf { it > 0 }?.let { "%.1f / 10".format(it) }
     )
-    val copy = column().apply {
-        stack(text(name, if (wide) 26 else 22,true).apply { letterSpacing = -.02f },0)
-        if (facts.isNotEmpty()) stack(text(facts.joinToString("   ·   "),14,true).apply { setTextColor(accent) },0)
-        data?.optString("genres")?.takeIf { it.isNotBlank() }?.let { stack(text(it,14),0) }
+    val banner = IndexedBanner(this)
+    val genres = data?.optString("genres").orEmpty()
+    val heading = if (showKind) context.kindName(card.kind) else genres
+    val lines = if (showKind && genres.isNotBlank()) facts + genres else facts
+    banner.bind(heading,name,lines.joinToString("   ·   "),info?.artwork)
+    return column().apply {
+        stack(banner.view,0)
         val synopsis = info?.description?.ifBlank { null } ?: card.description
-        if (synopsis.isNotBlank()) stack(text(synopsis,15),4)
+        if (synopsis.isNotBlank()) stack(text(synopsis,15),8)
         val credit = info?.credit ?: if (card.description.isNotBlank()) "TMDB" else ""
-        if (credit.isNotBlank()) stack(text(credit,13,true).apply { setTextColor(accent) },2)
-    }
-    val image = info?.artwork ?: return copy
-    val poster = ImageView(context).apply {
-        setImageBitmap(image)
-        scaleType = ImageView.ScaleType.FIT_CENTER
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-    return if (wide && context.resources.configuration.fontScale <= 1.4f) row().apply {
-        gravity = Gravity.TOP
-        addView(poster,dp(175),dp(245))
-        flex(copy,gap=20)
-    } else column().apply {
-        addView(poster,MATCH,dp(184))
-        stack(copy)
+        if (credit.isNotBlank()) stack(text(credit,13,true).apply { setTextColor(focusInk) },2)
     }
 }
 
@@ -96,7 +83,8 @@ internal fun Design.credits(body: LinearLayout, info: CachedDetails?) = with(bod
 }
 
 internal class DiscoverView(private val design: Design, private val body: LinearLayout,
-    private val panel: ScrollView, private val model: LibraryModel, private val view: UnifiedBrowser) {
+    private val panel: ScrollView, private val model: LibraryModel, private val view: UnifiedBrowser,
+    private val preview: ((Card) -> Unit)? = null) {
     private val page = requireNotNull(view.discovery)
     private val context = design.context
     private val columns = with(context.resources.configuration) {
@@ -199,16 +187,17 @@ internal class DiscoverView(private val design: Design, private val body: Linear
             }
             Section.DETAILS -> {
                 val card = requireNotNull(page.title)
-                body.stack(summary(card,view.details),4)
+                body.stack(summary(card,view.details,showKind=false),4)
                 val group = card.kind == VideoKind.SHOW || card.kind == VideoKind.SEASON
                 if (!group && view.versions.isEmpty()) note(R.string.discover_unavailable)
                 if (view.versions.isNotEmpty()) play = playback()
-                place(control(WATCHLIST,label(if (WATCHLIST in page.saved) R.string.discover_unsave else R.string.discover_save)) {
+                place(control(WATCHLIST,label(if (WATCHLIST in page.saved) R.string.discover_unsave else R.string.discover_save),
+                    if (WATCHLIST in page.saved) R.drawable.ic_heart_filled else R.drawable.ic_heart) {
                     model.savePick(WATCHLIST,panel.scrollY)
                 },link("organize",label(R.string.discover_organize),R.drawable.ic_playlists,DiscoveryPage(Section.ORGANIZE,title=card)))
                 if (card.match.startsWith("name:") || MediaMatch.external(card.match,card.kind == VideoKind.EPISODE) != null)
                     place(control("lookup",label(if (view.details == null) R.string.metadata_lookup else R.string.metadata_refresh),
-                        click=model::fetchMetadata))
+                        R.drawable.ic_search,click=model::fetchMetadata))
                 else if (view.versions.isNotEmpty()) note(R.string.metadata_needed)
                 credits(body,view.details)
                 if (group) {
@@ -235,49 +224,15 @@ internal class DiscoverView(private val design: Design, private val body: Linear
 
     private fun feature(item: Card) = with(design) {
         val title = view.details?.title?.takeIf { it.isNotBlank() } ?: item.title
-        val copy = column().apply {
-            gravity = Gravity.BOTTOM
-            minimumHeight = dp(if (wide) 158 else 174)
-            setPadding(dp(18),dp(28),dp(18),dp(16))
-            if (!wide) background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(
-                    androidx.core.graphics.ColorUtils.setAlphaComponent(context.getColor(R.color.midnight),190),
-                    android.graphics.Color.TRANSPARENT))
-            stack(text(label(R.string.featured).uppercase(),11,true).apply {
-                setTextColor(context.getColor(R.color.highlight))
-                letterSpacing = .12f
-            },0)
-            stack(text(title,if (wide) 26 else 22,true).apply {
-                setTextColor(context.getColor(R.color.text))
-                maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            },0)
-            val facts = listOfNotNull(context.kindName(item.kind),item.year?.takeUnless { title.contains(it.toString()) },
-                view.details?.fields?.optString("genres")?.ifBlank { null })
-            stack(text(facts.joinToString("  ·  "),13).apply {
-                setTextColor(context.getColor(R.color.text))
-            },0)
-        }
-        val tile = Panorama(context).apply {
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(context.getColor(R.color.midnight))
-            }
-            clipToOutline = true
+        val facts = listOfNotNull(context.kindName(item.kind),item.year?.takeUnless { title.contains(it.toString()) },
+            view.details?.fields?.optString("genres")?.ifBlank { null })
+        val banner = IndexedBanner(design)
+        banner.bind(label(R.string.featured),title,facts.joinToString("   ·   "),view.details?.artwork)
+        val tile = banner.view.apply {
             foreground = control(android.graphics.Color.TRANSPARENT)
-            view.details?.artwork?.let { art ->
-                addView(ImageView(context).apply {
-                    setImageBitmap(art)
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                },FrameLayout.LayoutParams(dp(if (wide) 180 else 94),MATCH,Gravity.END))
-            }
-            addView(copy,FrameLayout.LayoutParams(MATCH,WRAP).apply {
-                if (view.details?.artwork != null) marginEnd = dp(if (wide) 180 else 94)
-            })
             isFocusable = true
             contentDescription = label(R.string.featured) + ", " + title
-            setOnLongClickListener { it.indexedTitleMenu(design,model,item,{ model.discoverPage(0) }) { performClick() } }
+            setOnLongClickListener { it.indexedTitleMenu(design,model,item,{ model.refreshSaved(item.id,panel.scrollY) }) { performClick() } }
             setOnClickListener {
                 model.explore(DiscoveryPage(Section.DETAILS,title=item),item.id,panel.scrollY)
             }
@@ -295,9 +250,21 @@ internal class DiscoverView(private val design: Design, private val body: Linear
                     "\n" + item.title else item.title
                 else -> item.title + (item.year?.takeUnless { item.title.contains(it.toString()) }?.let { " · $it" } ?: "")
             }
-            link(item.id,title,if (item.kind == VideoKind.MOVIE) R.drawable.ic_movie else R.drawable.ic_episode,
-                DiscoveryPage(Section.DETAILS,title=item)).apply {
-                setOnLongClickListener { it.indexedTitleMenu(design,model,item,{ model.discoverPage(0) }) { performClick() } }
+            control(item.id,title,if (item.kind == VideoKind.MOVIE) R.drawable.ic_movie else R.drawable.ic_episode) {
+                if (!model.openSavedTitle(item,panel.scrollY))
+                    model.explore(DiscoveryPage(Section.DETAILS,title=item),item.id,panel.scrollY)
+            }.apply {
+                if (preview != null) {
+                    setOnFocusChangeListener { _,focused -> if (focused) preview.invoke(item) }
+                    setOnHoverListener { _,event ->
+                        if (event.actionMasked == android.view.MotionEvent.ACTION_HOVER_ENTER)
+                            preview.invoke(item)
+                        false
+                    }
+                }
+                setOnLongClickListener {
+                    it.indexedTitleMenu(design,model,item,{ model.refreshSaved(item.id,panel.scrollY) },panel.scrollY) { performClick() }
+                }
             }
         }.toTypedArray())
         if (cards.size > end) design.loadMore(body) {

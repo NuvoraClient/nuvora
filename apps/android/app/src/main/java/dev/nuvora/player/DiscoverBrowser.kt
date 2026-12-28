@@ -33,7 +33,10 @@ internal suspend fun UnifiedStore.Index.discover(view: UnifiedBrowser, destinati
     val detail = destination.section == Section.DETAILS
     val folder = card?.kind == VideoKind.SHOW || card?.kind == VideoKind.SEASON
     val versions = if (detail && !folder) versions(requireNotNull(card).id,0,small) else emptyList()
-    val items = if (destination.items.size>offset && offset>0) destination.items else when (destination.section) {
+    val restoring = destination.items.size > offset && offset > 0
+    val items = if (restoring && destination.section == Section.SAVED)
+        discover.picks(destination.list?.id ?: WATCHLIST,0,offset+UNIFIED_PAGE)
+    else if (restoring) destination.items else when (destination.section) {
         Section.DISCOVER -> page(0).take(8).map { it.version.card() }
         Section.RESULTS -> browse(destination.filter,offset)
         Section.SUGGESTIONS -> browse(Criteria(),offset,recommend=true)

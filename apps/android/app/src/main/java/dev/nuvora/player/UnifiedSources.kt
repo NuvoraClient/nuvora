@@ -13,6 +13,17 @@ internal fun playlistVersion(id: Int, title: String, playlist: String, kind: Str
         JSONObject().put("series", series).put("season", season).put("number", number))
 }
 
+// Resolve the current row by its immutable playlist reference. Recheck both
+// kind and name before using progress or offering any action on the media ID.
+internal fun LibrarySource.resolvePlaylist(version: Version): Title {
+    require(version.source == Origin.PLAYLIST)
+    val id = version.ref.toInt()
+    val kind = if (version.episode) "episode" else "vod"
+    val item = library(Filter(kind,after=id-1)).items.first()
+    require(item.id == id && item.kind == kind && item.title == version.title)
+    return item
+}
+
 internal fun CloudSelection.version(scope: String): Version {
     val episode = MediaMatch.episode(file.name)
     return Version(Origin.CLOUD, profile.prefix(scope), profile.positionKey(scope, file), file.name,
@@ -145,13 +156,7 @@ internal class UnifiedSources(private val folders: FolderStore, private val serv
         val member = browser.member
         val data = version.extra
         return when (version.source) {
-            Origin.PLAYLIST -> {
-                val id = version.ref.toInt()
-                val kind = if (version.episode) "episode" else "vod"
-                val item = api.library(Filter(kind, after = id-1)).items.first()
-                require(item.id == id && item.title == version.title)
-                ChoiceOfVersion.Playlist(item)
-            }
+            Origin.PLAYLIST -> ChoiceOfVersion.Playlist(api.resolvePlaylist(version))
             Origin.FOLDER -> {
                 val roots = folders.roots(scope)
                 val root = roots.single { it.id == version.owner }

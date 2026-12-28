@@ -2216,11 +2216,14 @@ class LibraryModel @JvmOverloads internal constructor(
             catalog.library(scope).action()
         }
 
-    internal suspend fun cinema(home:Screen.Home, useBaseSource: Boolean = false):Cinema {
+    internal suspend fun cinema(home:Screen.Home, useBaseSource: Boolean = false) =
+        cinema(home.member,useBaseSource)
+
+    internal suspend fun cinema(member: Member, useBaseSource: Boolean = false):Cinema {
         val api=requireNotNull(if (useBaseSource) baseSource else source)
         val scope=requireNotNull(recordingScope())
         return withContext(io) {
-            Cinema(this@LibraryModel,home.member,api,links(api,home.member),catalog.library(scope),
+            Cinema(this@LibraryModel,member,api,links(api,member),catalog.library(scope),
                 unifiedSources,!(api is Connect && disconnected),addonStore,cloudStore,cloudTransport)
         }
     }
@@ -2325,13 +2328,32 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
-    internal fun discoverPage(step: Int) {
+    // Saved catalog titles may have no scanned editions on this device. Keep
+    // discovery navigation separate from playback and re-read the list on Back.
+    internal fun openSavedTitle(card: Card, scroll: Int, play: CatalogPlay? = null, manual: Boolean = false): Boolean {
+        val film = card.catalogFilm() ?: return false
+        val view = unifiedView() ?: return false
+        val page = view.discovery ?: return false
+        if (view.scope != recordingScope() || page.section != Section.SAVED || card !in page.items) return false
+        val episode = play?.episode
+        val parent = page.copy(focus=card.id,scroll=scroll)
+        cinemaRoute = CinemaRoute(film=play?.film ?: film, season=episode?.season, episodeId=episode?.id, savedList=parent)
+        recovery = play?.let { Recovery(it,manual,view.scope) }
+        home()
+        return true
+    }
+
+    internal fun returnToSaved(home: Screen.Home, page: DiscoveryPage) {
+        if (state.value !== home || page !== cinemaRoute.savedList) return
+        val view = UnifiedBrowser(home.member, recordingScope() ?: return, discovery=page)
+        cinemaRoute = CinemaRoute()
+        unifiedRequest(view) { _,_ -> discover(view,page) }
+    }
+
+    internal fun refreshSaved(focus: String, scroll: Int) {
         val view = unifiedView() ?: return
-        val current = view.discovery ?: return
-        val offset = current.offset + step * UNIFIED_PAGE
-        if (offset >= 0) unifiedRequest(view) { _, _ ->
-            discover(view,current.copy(offset=offset,focus=null,scroll=0))
-        }
+        val page = view.discovery ?: return
+        unifiedRequest(view) { _,_ -> discover(view,page.copy(focus=focus,scroll=scroll)) }
     }
 
     internal fun savePick(id: String, scroll: Int) {
@@ -3572,14 +3594,17 @@ class LibraryModel @JvmOverloads internal constructor(
         val revision = item.revision ?: return
         if (!item.canResume) return
         val scope=recordingScope()
-        update {
-            val saved = savePosition(it,item.id,Position(0.0,revision,!item.watched))
-            if(scope!=null && it !is DirectLibrary) {
+        fun change(api: LibrarySource) {
+            val saved = savePosition(api,item.id,Position(0.0,revision,!item.watched))
+            if (scope!=null && api !is DirectLibrary) {
                 tvChannels.progress(scope,item,saved)
                 val index=catalog.library(scope)
-                index.linked(item.id)?.let { play -> index.mark(listOf(play),!item.watched);syncNow() }
+                index.linked(item.id)?.let { play -> index.mark(listOf(play),saved.watched);syncNow() }
             }
         }
+        val view = unifiedView()
+        if (view == null) update(::change)
+        else unifiedRequest(view) { api,_ -> change(api); view }
     }
 
     fun theme(value:String?,device:Boolean) {

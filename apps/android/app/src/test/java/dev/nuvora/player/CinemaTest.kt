@@ -709,6 +709,63 @@ class CinemaTest {
         model.exitLocal()
     }
 
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun savedSeriesWithoutAnIndexedCopySupportsActionsAndReturnsToItsUpdatedList() {
+        CinemaNetwork.clear()
+        val home = home()
+        val index = runBlocking { model.cinema(home) }.index
+        val sample = index.sampleCatalog(app,series).first()
+        val film = requireNotNull(Cinemeta.parse(sample))
+        val card = film.card()
+        index.cacheFeed(positionDigest(Cinemeta.details(film)), """{"meta":$sample}""".toByteArray())
+        index.discover.set(card,WATCHLIST,true)
+        model.openDiscover(Section.SAVED)
+        fun saved() = (model.screen.value as? Screen.Unified)?.takeUnless { it.loading }
+        waitFor { saved()?.browser?.discovery?.items?.contains(card)==true }
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val design = Design(activity)
+            fun list() = (unifiedView(design,requireNotNull(saved()),model) as ViewGroup).also { activity.setContentView(it) }
+            val rows = list()
+            fun item() = rows.descendants.filterIsInstance<Button>().firstOrNull { it.isShown && it.text.startsWith("Westward") }
+            waitFor { item()?.hasFocus()==true }
+            waitFor { rows.descendants.filterIsInstance<android.widget.ImageView>().any {
+                it.isShown && it.contentDescription == "Westward" && it.drawable != null
+            } }
+            captureActivity(rows,"watchlist-tv")
+            assertTrue(item()!!.height >= design.targetSize)
+            assertTrue(item()!!.getGlobalVisibleRect(android.graphics.Rect()))
+            assertTrue(item()!!.performLongClick())
+            waitFor { menuItem("Remove from My list") != null }
+            for (label in listOf("View details","Play","Choose source","Collections","Episode watched status",
+                "Season watched status")) assertNotNull(label,menuItem(label))
+            menuItem("Season watched status")!!.performClick()
+            waitFor { ShadowAlertDialog.getLatestAlertDialog()?.listView?.count == 2 }
+            assertEquals("Mark season watched",ShadowAlertDialog.getLatestAlertDialog().listView.getItemAtPosition(0))
+            ShadowAlertDialog.getLatestAlertDialog().dismiss()
+            assertTrue(item()!!.performLongClick())
+            waitFor { menuItem("Remove from My list") != null }
+            menuItem("View details")!!.performClick()
+            waitFor { model.screen.value is Screen.Home }
+            val page = model.screen.value as Screen.Home
+            assertEquals(card.id,model.cinemaRoute.savedList?.focus)
+            val root = Screens(activity,model) {}.home(page,design) as ViewGroup
+            activity.setContentView(root)
+            waitFor { root.descendants.any { it.isShown && it.contentDescription=="Episode 1 · Home again" } }
+            assertNull(menuWindow())
+            assertNull(model.recovery)
+            assertTrue(model.cinemaBack!!.invoke())
+            waitFor { saved()?.browser?.discovery?.focus == card.id }
+            val again = list()
+            waitFor { (again.findFocus() as? Button)?.text?.startsWith("Westward")==true }
+            assertTrue(again.findFocus().performLongClick())
+            waitFor { menuItem("Remove from My list") != null }
+            menuItem("Remove from My list")!!.performClick()
+            waitFor { saved()?.browser?.discovery?.items?.isEmpty() == true }
+        }
+        model.exitLocal()
+    }
+
     @Test fun dismissalsAreScopedAndNewPlaybackRestoresBothCatalogAndPlaylistCards() {
         val film = Film("tt1234567","Westward",false)
         val point = ContinueItem(CatalogPlay(film,null),44,media=8,duration=100)

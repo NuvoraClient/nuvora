@@ -1601,6 +1601,8 @@ class TvSmoke : Instrumentation() {
         ui { check(root.descendants.filterIsInstance<Button>().single {
             it.text.startsWith("Harbour (2024)")
         }.requestFocus()) }
+        holdSelect("View details","Play","Choose source","Add to My list","Collections","Mark watched")
+        await("Holding an indexed edition kept the selected work") { focused("Harbour (2024)") }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         select(R.string.unified_auto)
         frames("preferred video")
@@ -1673,6 +1675,8 @@ class TvSmoke : Instrumentation() {
         focusOn("Watchlist")
         select(R.string.discover_watch)
         await("saved episode") { focused("S2 · E3") }
+        holdSelect("View details","Choose source","Remove from My list","Collections","Mark watched")
+        await("Holding a saved episode returned to the same item") { focused("S2 · E3") }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("watchlist details") { focused("Play automatically") }
         focusOn("Remove from watchlist")

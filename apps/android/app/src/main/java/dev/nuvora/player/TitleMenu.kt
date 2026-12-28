@@ -11,6 +11,9 @@ import android.widget.Toast
 import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 // Keep every dialog bound to its originating screen. A profile change, revoked
@@ -169,6 +172,84 @@ internal class TitleMenu(
         window.editFields(field)
     }
 
+    fun episodeActions(select: ((Film,Installment) -> Unit) -> Unit,
+                       mark: (List<CatalogPlay>,Boolean) -> Unit) {
+        option("Episode watched status",R.drawable.ic_check) {
+            select { title, episode ->
+                data(read={ episodeProgress(title)[episode.id] == 1f }) { watched ->
+                    anchor.watchedMenu("S${episode.season} E${episode.number} · ${episode.title}",watched) {
+                        mark(listOf(CatalogPlay(title,episode)),it)
+                    }
+                }
+            }
+        }
+        option("Season watched status",R.drawable.ic_episode) {
+            select { title, episode ->
+                val season = episode.season
+                val episodes = title.episodes.filter { it.season == season }
+                if (episodes.isEmpty()) message("No episode information available")
+                else anchor.seasonMenu(season,episodes.size) { watched ->
+                    mark(episodes.map { CatalogPlay(title,it) },watched)
+                }
+            }
+        }
+    }
+
+    // An unplayed saved series has no checkpoint. Resolve only after the
+    // viewer explicitly asks to play, pick a source or change watched status.
+    fun resolveSeries(seed: Film, saved: Installment?, action: (Film,Installment) -> Unit) {
+        val member = when (owner) {
+            is Screen.Home -> owner.member
+            is Screen.Unified -> owner.browser.member
+            else -> return
+        }
+        if (!current()) return
+        model.viewModelScope.launch {
+            var dialog: AlertDialog? = null
+            val work = coroutineContext.job
+            val pending = launch loading@{
+                delay(180)
+                if (!current()) return@loading
+                dialog = AlertDialog.Builder(context).setMessage(R.string.working)
+                    .setNegativeButton(android.R.string.cancel,null).show().ownedBy(anchor)
+                dialog?.setOnDismissListener { work.cancel() }
+            }
+            try {
+                val full = try { model.cinema(member).details(seed) }
+                    catch (_: Exception) { ensureActive(); seed }
+                ensureActive()
+                if (!current() || dialog?.isShowing == false) return@launch
+                val episode = if (saved != null) full.episodes.find { it.id == saved.id } ?: saved
+                    else full.episodes.firstOrNull { it.season > 0 }
+                if (episode == null) message("No episode information available") else action(full,episode)
+            } finally {
+                pending.cancel()
+                dialog?.setOnDismissListener(null)
+                dialog?.dismiss()
+            }
+        }
+    }
+
+    // Start with local actions. A slow connected lookup only delays the
+    // optional checkpoint controls, never presentation of the menu.
+    fun playlistActions(version: Version, play: Button, changed: () -> Unit) {
+        model.viewModelScope.launch {
+            val item = try { model.readMore(owner) { it.resolvePlaylist(version) } }
+                catch (_: Exception) { ensureActive(); return@launch }
+            if (!dialog.isShowing || !current()) return@launch
+            if (item.revision != null) option(if (item.watched) "Mark unwatched" else "Mark watched",R.drawable.ic_check) {
+                model.toggleWatched(item)
+            }
+            if (item.seconds > 0 && !item.watched) {
+                play.text = context.getString(R.string.resume_title,android.text.format.DateUtils.formatElapsedTime(item.seconds.toLong()))
+                data(read={
+                    val key = checkpoint(item)
+                    key to dismissed(key)
+                }) { (key,hidden) -> visibility({ key },hidden,changed) }
+            }
+        }
+    }
+
     fun visibility(key: () -> ResumeKey, hidden: Boolean, changed: () -> Unit) {
         option(if (hidden) "Show in Continue watching" else "Hide from Continue watching", R.drawable.ic_history) {
             data(true, { dismiss(key(), !hidden) }) {
@@ -179,6 +260,13 @@ internal class TitleMenu(
     }
 }
 
+private fun UnifiedStore.Index.checkpoint(item: Title, link: CatalogPlay? = linked(item.id)): ResumeKey {
+    val point = link?.let { selection -> continuing().firstOrNull {
+        it.play.film.id == selection.film.id && it.play.episode?.id == selection.episode?.id
+    } }
+    return point?.let(ResumeKey::of) ?: ResumeKey.of(item)
+}
+
 // Unmatched playlist entries retain their real media ID. Resolving another
 // indexed edition still checks the grant, source and current title at play time.
 internal fun View.libraryTitleMenu(design: Design, model: LibraryModel, item: Title,
@@ -187,15 +275,14 @@ internal fun View.libraryTitleMenu(design: Design, model: LibraryModel, item: Ti
     val menu = TitleMenu(design,model,this,item.title,item.group)
     menu.option("View details",R.drawable.ic_discover,details)
     val progress = item.seconds > 0 && !item.watched
-    menu.option(if (progress) "Resume · " + android.text.format.DateUtils.formatElapsedTime(item.seconds.toLong())
+    menu.option(if (progress) context.getString(R.string.resume_title,android.text.format.DateUtils.formatElapsedTime(item.seconds.toLong()))
         else "Play", R.drawable.ic_play) { model.play(item) }
     val source = playlistVersion(item.id,item.title,item.playlistName ?: item.group,item.kind,
         item.movieId.orEmpty(),null,null)
     menu.data(read={
         val version = try { saved(source) } catch (_: IllegalArgumentException) { source }
         val link = linked(item.id)
-        val point = link?.let { selection -> continuing().firstOrNull { it.play.film.id == selection.film.id } }
-        val key = point?.let { ResumeKey.of(it) } ?: ResumeKey.of(item)
+        val key = checkpoint(item,link)
         Triple(version,link?.film?.card() ?: version.card(),key to dismissed(key))
     }) { (version,card,visibility) ->
         menu.option("Choose source",R.drawable.ic_tracks) {
@@ -229,37 +316,50 @@ internal fun Card.catalogFilm(): Film? = if ((match.imdb || match.startsWith("ad
     kind in setOf(VideoKind.MOVIE,VideoKind.SHOW)) Film(match,title,kind == VideoKind.SHOW,year) else null
 
 internal fun View.indexedTitleMenu(design: Design, model: LibraryModel, card: Card,
-                                   changed: () -> Unit, details: () -> Unit): Boolean {
+                                   changed: () -> Unit = {}, scroll: Int = 0, details: () -> Unit): Boolean {
     val origin = model.screen.value
     val menu = TitleMenu(design,model,this,card.title,context.kindName(card.kind))
     menu.option("View details",R.drawable.ic_discover,details)
+    val film = card.catalogFilm()
     menu.data(read={
         val point = continuing().firstOrNull { it.play.film.id == card.match }
-        val rows = if (card.kind == VideoKind.SHOW || card.kind == VideoKind.SEASON) emptyList()
+        val rows = if (film != null || card.kind == VideoKind.SHOW || card.kind == VideoKind.SEASON) emptyList()
             else versions(card.id,0,settings().optBoolean("small"))
-        val movie = card.catalogFilm()?.takeUnless { it.series }
-        Triple(rows,point,movie?.let { movieProgress(listOf(it.id))[it.id] == 1f })
+        val watched = film != null && !film.series && movieProgress(listOf(film.id))[film.id] == 1f
+        Triple(rows,point,watched)
     }) { (versions,point,watched) ->
-        val movie = card.catalogFilm()?.takeUnless { it.series }
-        val catalog = point?.play ?: movie?.let { CatalogPlay(it,null) }
-        if (versions.isNotEmpty() || catalog != null) {
-            menu.option(point?.action ?: "Play",R.drawable.ic_play) {
-                if (catalog != null) model.recoverCatalog(origin,catalog,false)
-                else model.playFromMenu(versions.first())
-            }
-            menu.option("Choose source",R.drawable.ic_tracks) {
-                if (catalog != null) model.recoverCatalog(origin,catalog,true)
-                else AlertDialog.Builder(context).setTitle("Choose source").setItems(
+        val series = film?.takeIf { it.series }
+        fun select(action: (Film,Installment) -> Unit) {
+            menu.resolveSeries(requireNotNull(series),point?.play?.episode,action)
+        }
+        fun play(value: CatalogPlay, manual: Boolean) {
+            if (!model.openSavedTitle(card,scroll,value,manual)) model.recoverCatalog(origin,value,manual)
+        }
+        fun start(manual: Boolean) {
+            when {
+                point != null -> play(point.play,manual)
+                series != null -> select { title, episode -> play(CatalogPlay(title,episode),manual) }
+                film != null -> play(CatalogPlay(film,null),manual)
+                !manual -> model.playFromMenu(versions.first())
+                else -> AlertDialog.Builder(context).setTitle("Choose source").setItems(
                     versions.map { "${it.label} · ${it.title}" }.toTypedArray()) { _,i ->
                         if (model.screen.value === origin) model.playFromMenu(versions[i])
                     }.setNegativeButton(android.R.string.cancel,null).show().ownedBy(this)
             }
+        }
+        if (versions.isNotEmpty() || point != null || film != null) {
+            val play = menu.option(point?.action ?: "Play",R.drawable.ic_play) { start(false) }
+            menu.option("Choose source",R.drawable.ic_tracks) { start(true) }
+            if (point == null && versions.firstOrNull()?.source == Origin.PLAYLIST)
+                menu.playlistActions(versions.first(),play,changed)
         } else if (card.kind == VideoKind.SHOW || card.kind == VideoKind.SEASON)
             menu.option("Choose episode",R.drawable.ic_episode,details)
         menu.lists(card,changed)
-        if (movie != null && watched != null) {
+        if (series != null) menu.episodeActions(::select) { plays,value ->
+            menu.data(true,{ mark(plays,value) }) { changed() }
+        } else if (film != null) {
             menu.option(if (watched) "Mark unwatched" else "Mark watched",R.drawable.ic_check) {
-                menu.data(true,{ mark(listOf(CatalogPlay(movie,null)),!watched) }) { changed() }
+                menu.data(true,{ mark(listOf(CatalogPlay(film,null)),!watched) }) { changed() }
             }
         }
         if (point != null) menu.data(read={ dismissed(ResumeKey.of(point)) }) { hidden ->

@@ -17,7 +17,8 @@ import androidx.core.view.doOnDetach
 import kotlinx.coroutines.*
 
 internal data class CinemaRoute(val page:String="Home",val query:String="",val genre:String="",val year:Int?=null,
-    val offset:Int=0,val shelf:String?=null,val sort:String="Popular",val film:Film?=null,val season:Int?=null,val episodeId:String?=null,val focus:String?=null,val feed:String?=null,val filters:Map<String,String> = emptyMap())
+    val offset:Int=0,val shelf:String?=null,val sort:String="Popular",val film:Film?=null,val season:Int?=null,val episodeId:String?=null,val focus:String?=null,val feed:String?=null,val filters:Map<String,String> = emptyMap(),
+    val savedList: DiscoveryPage? = null)
 
 internal class CinemaPane(private val d:Design,private val model:LibraryModel,private val home:Screen.Home,
     private val pages:LinearLayout,private val dashboard:LinearLayout,private val catalog:LinearLayout,
@@ -112,7 +113,12 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     private val hero get()=if(d.tv) pinned else catalog
     private val back:()->Boolean={
         when {
-            route.film!=null -> { show(route.copy(film=null,season=null,episodeId=null), returning = true); true }
+            route.film!=null -> {
+                val saved = route.savedList
+                if (saved != null) model.returnToSaved(home,saved)
+                else show(route.copy(film=null,season=null,episodeId=null), returning = true)
+                true
+            }
             d.tv && focusRail() -> true
             route.page!="Home" -> { go("Home"); true }
             else -> false
@@ -1341,25 +1347,9 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 }
             }
         } else {
-            menu.option("Episode watched status", R.drawable.ic_check) {
-                withEpisode { title, ep ->
-                    val point = requireNotNull(ep)
-                    menu.data(read={ episodeProgress(title)[point.id] == 1f }) { watched ->
-                        anchor.watchedMenu("S${point.season} E${point.number} · ${point.title}",watched) {
-                            mark(listOf(CatalogPlay(title,point)),it,::refresh)
-                        }
-                    }
-                }
-            }
-            menu.option("Season watched status", R.drawable.ic_episode) {
-                withEpisode { title, ep ->
-                    val season = requireNotNull(ep).season
-                    val episodes = title.episodes.filter { it.season == season }
-                    if (episodes.isNotEmpty()) anchor.seasonMenu(season,episodes.size) { watched ->
-                        mark(episodes.map { CatalogPlay(title,it) },watched,::refresh)
-                    }
-                }
-            }
+            menu.episodeActions({ action ->
+                withEpisode { title,ep -> action(title,requireNotNull(ep)) }
+            }) { plays,watched -> mark(plays,watched,::refresh) }
         }
         if (saved != null) menu.visibility({ ResumeKey.of(saved) },saved !in activity.visible) {
             jobs.launch {
