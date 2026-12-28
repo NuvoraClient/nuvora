@@ -1525,3 +1525,8 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - Rust now registers 79 HTTP operations. The paired PostgreSQL 18 runs passed with synthetic channels, movies, episodes and shows. Verified the reference vault can open Rust addresses, an interrupted quick import preserved 250 rows, a stale upload left the published list intact, and progress survived reimport and removal of a second playlist.
 - Six Rust tests passed. TypeScript and Clippy with warnings denied passed. The portal test only staged an opaque reference. No external endpoints were contacted. Managed artwork and provider progress reporting await provider integration.
 - Continue with channel editing, guide import and playback. The memory and cutover gates remain open.
+
+## 2026-12-29 · Rust guide and channel controls
+
+- Rust registers 101 operations. Paired beta 4 and Rust HTTP checks passed for locked profile writes, labels and numbering, thumbnails, channel moves, hidden channels, custom groups and guide publication. The guide fixture checks 56 simultaneous titles, cursor ties, invalid end markers, unmatched rollback, manual offsets and encrypted artwork. TypeScript and Clippy passed.
+- Manual imports accept the beta 4 programme record stream. Provider XMLTV parsing, managed artwork, playback and large guide benchmarks remain. No remote services were used.

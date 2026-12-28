@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Rust guide candidate
+
+- Added channel organization, logo overrides, programme search, atomic guide replacement, guide offsets and artwork to the Rust candidate.
+
 ## Unreleased · Rust library candidate
 
 - Added streaming M3U imports, two-step named playlist refresh, group selection, guide paging, home shelves, search and playback progress to the experimental server. Production remains on beta 4.

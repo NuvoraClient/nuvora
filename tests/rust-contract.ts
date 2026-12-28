@@ -305,6 +305,7 @@ try {
     await call("/api/playlist", 403, "https://test.invalid", viewerCookie, "POST", {
       "content-type": "text/plain",
     });
+    await call("/api/channel-groups", 403, { name: "Forbidden" }, viewerCookie);
     await call(`${path}/access`, 200, { ...grant, watch: false, revision: 2 }, cookie, "PUT");
     assert.equal((await call("/api/me", 200, undefined, viewerCookie)).body.profileId, null);
     await call(sharedUnlock, 403, {}, viewerCookie);
@@ -337,7 +338,7 @@ try {
     const channels = Array.from(
       { length: 56 },
       (_, i) =>
-        `#EXTINF:-1 tvg-id="network-${i}" group-title="News, Local",News ${i}\nhttps://test.invalid/live/${i}`,
+        `#EXTINF:-1 tvg-logo="https://img.invalid/logo.png" tvg-id="network-${i}" group-title="News, Local",News ${i}\nhttps://test.invalid/live/${i}`,
     ).join("\n");
     const content = [
       "#EXTM3U",
@@ -479,6 +480,107 @@ try {
     assert.equal((await browse(listing)).items.length, 0);
     await call(itemPath, 200, { revision: 5 }, cookie, "DELETE");
     assert.deepEqual(await browse(media), { revision: 2, seconds: 0 });
+    const [ch, other] = live.items;
+    const channel = `/api/media/${ch.id}`;
+    const label = { revision: 0, name: " Local ", number: 37, playlist };
+    assert.equal((await browse(`${channel}/channel`)).original, ch.title);
+    await call(`${channel}/channel`, 204, label, cookie, "PUT");
+    await call(`${channel}/channel`, 409, label, cookie, "PUT");
+    await call(`/api/media/${other.id}/channel`, 409, label, cookie, "PUT");
+    assert.equal((await browse("/api/guide/number?number=37")).items[0].title, "37 · Local");
+    const logo = "https://img.invalid/logo.png";
+    assert.equal((await browse(`${channel}/logo`)).provider, logo);
+    const logoQuery = { ids: [ch.id], playlist };
+    assert.equal(
+      (await call("/api/media-artwork", 200, logoQuery, cookie)).body.items[0].url,
+      logo,
+    );
+    const pixels = "/".repeat(32768);
+    await call(`${channel}/logo`, 204, { revision: 0, pixels }, cookie, "PUT");
+    await call(`${channel}/logo`, 409, { revision: 0, pixels: null }, cookie, "PUT");
+    assert.equal(
+      (await call("/api/channel-logos", 200, logoQuery, cookie)).body.items[0].pixels,
+      pixels,
+    );
+    const move = {
+      source: { id: ch.id, position: ch.channelPosition },
+      target: { id: other.id, position: other.channelPosition },
+      playlist,
+    };
+    await call("/api/guide/order", 204, move, cookie, "PUT");
+    await call("/api/guide/order", 409, move, cookie, "PUT");
+    assert.equal((await browse("/api/library?kind=live")).items[0].id, other.id);
+    const hidden = "/api/guide/hidden";
+    await call(hidden, 204, { media: ch.id }, cookie);
+    assert.equal((await browse("/api/guide/number?number=37")).items.length, 0);
+    const entry = (await browse(hidden)).items[0];
+    assert.equal(entry.name, "37 · Local");
+    await call(`${hidden}/${entry.id}`, 204, undefined, cookie, "DELETE");
+    await call(`${hidden}/${entry.id}`, 404, undefined, cookie, "DELETE");
+    const custom = "/api/channel-groups";
+    const gid = (await call(custom, 200, { name: " Sports ", media: ch.id }, cookie)).body.id;
+    const groupPath = `${custom}/${gid}`;
+    assert.equal((await browse(`${custom}?media=${ch.id}`)).groups[0].member, true);
+    assert.equal((await browse(`/api/guide?start=1&customGroup=${gid}`)).items[0].id, ch.id);
+    await call(groupPath, 204, { revision: 1, name: "Weekend" }, cookie, "PUT");
+    await call(`${groupPath}/members/${ch.id}`, 204, { revision: 2, member: false }, cookie, "PUT");
+    await call(groupPath, 409, { revision: 2 }, cookie, "DELETE");
+    await call(groupPath, 204, { revision: 3 }, cookie, "DELETE");
+    const guidePath = `/api/playlists/${playlist}/guide`;
+    const target = `${guidePath}/${ch.id}`;
+    const revision = (await browse(target)).revision;
+    const guideUpload = (data: string, status: number, rev = revision) =>
+      call(`${guidePath}?revision=${rev}`, status, data, cookie, "PUT", {
+        "content-type": "text/plain",
+      });
+    const station = {
+      channel: "network-0",
+      title: "Morning Report",
+      description: "Daily news",
+      start: 1000,
+      stop: 2200,
+      artwork: "https://img.invalid/news",
+    };
+    const schedule = `${Array.from({ length: 56 }, (_, i) => JSON.stringify({ ...station, channel: `network-${i}` })).join("\n")}\n`;
+    await guideUpload(schedule, 422);
+    await guideUpload(`${schedule}{"end":55}\n`, 422);
+    assert.deepEqual((await guideUpload(`${schedule}{"end":56}\n`, 200)).body, {
+      processed: 56,
+      skipped: 0,
+    });
+    await guideUpload(schedule, 409);
+    const unmatched = `${JSON.stringify({ ...station, channel: "elsewhere" })}\n{"end":1}\n`;
+    await guideUpload(unmatched, 422, revision + 1);
+    assert.equal(
+      (await browse("/api/guide?ordered=true&start=1100")).items[0].guide[0].title,
+      station.title,
+    );
+    assert.equal(
+      (await browse(`/api/guide/artwork?media=${ch.id}&start=1000`)).url,
+      station.artwork,
+    );
+    assert.ok((await browse("/api/guide/groups")).groups.includes("News, Local"));
+    assert.deepEqual((await browse("/api/guide/groups?favorites=true")).groups, []);
+    assert.equal((await browse("/api/guide/channels?q=Local")).items[0].id, ch.id);
+    const firstPage = await browse("/api/guide/search?q=Mor");
+    assert.equal(firstPage.more, true);
+    assert.equal(
+      (
+        await browse(
+          `/api/guide/search?q=Mor&afterStart=1000&afterChannel=${firstPage.items[49].id}`,
+        )
+      ).items.length,
+      6,
+    );
+    assert.equal((await browse("/api/guide/search?q=Morning%20R")).items.length, 50);
+    const config = { revision: revision + 1, minutes: 30, channel: "network-1" };
+    await call(target, 200, config, cookie, "PUT");
+    await call(target, 409, config, cookie, "PUT");
+    assert.equal((await browse(target)).minutes, 30);
+    assert.equal(
+      (await browse(`/api/guide/artwork?media=${ch.id}&start=2800`)).url,
+      station.artwork,
+    );
     previous = cookie;
   } finally {
     await first.stop();

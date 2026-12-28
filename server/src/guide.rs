@@ -1,0 +1,520 @@
+use crate::{
+    Shared,
+    api::*,
+    auth::scoped,
+    channels::direct_art,
+    ingest::{lock, owner, require_text},
+    security::token,
+};
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+    http::HeaderMap,
+    response::IntoResponse,
+    routing::{get, put},
+};
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+pub fn register(r: &mut Routes) {
+    r.add("/api/playlists/{id}/guide", "put", put(import));
+    r.add("/api/playlists/{id}/guide/{media}", "get", get(settings));
+    r.add("/api/playlists/{id}/guide/{media}", "put", put(save));
+    r.add("/api/guide/artwork", "get", get(artwork));
+    r.add("/api/guide/groups", "get", get(groups));
+    r.add("/api/guide/channels", "get", get(channels));
+    r.add("/api/guide/search", "get", get(search));
+}
+
+const BAD_GUIDE: Error = Error(422, "Incomplete or invalid guide");
+const STALE: Error = Error(409, "Review the playlist again");
+const LAST: i64 = 253402300799;
+fn valid(s: &str, max: usize) -> bool {
+    !s.contains('\0') && s.encode_utf16().count() <= max
+}
+fn tag(owner: i32, id: i32, start: i64, channel: &str) -> String {
+    format!("art:{}:", json!([owner, id, start, channel]))
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Programme {
+    channel: String,
+    start: i64,
+    stop: i64,
+    title: String,
+    description: String,
+    #[serde(default, deserialize_with = "optional")]
+    artwork: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct End {
+    end: i32,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Import {
+    revision: i32,
+    #[serde(default)]
+    keep_unmatched: bool,
+}
+
+struct Stage<'a> {
+    app: &'a Shared,
+    owner: i32,
+    id: i32,
+    upload: String,
+    batch: Vec<Programme>,
+    count: i32,
+    done: bool,
+}
+impl Stage<'_> {
+    async fn flush(&mut self) -> ApiResult<()> {
+        if self.batch.is_empty() {
+            return Ok(());
+        }
+        sqlx::query(include_str!("sql/guide-stage.sql"))
+            .bind(&self.upload)
+            .bind(sqlx::types::Json(&self.batch))
+            .execute(&self.app.db)
+            .await?;
+        self.batch.clear();
+        Ok(())
+    }
+    async fn record(&mut self, bytes: &[u8]) -> ApiResult<()> {
+        if self.done
+            || std::str::from_utf8(bytes)
+                .map_err(|_| BAD_GUIDE)?
+                .encode_utf16()
+                .count()
+                > 8192
+        {
+            return Err(BAD_GUIDE);
+        }
+        let mut row = match serde_json::from_slice::<Programme>(bytes) {
+            Ok(row) => row,
+            Err(_) => {
+                let marker: End = serde_json::from_slice(bytes).map_err(|_| BAD_GUIDE)?;
+                if marker.end != self.count || marker.end <= 0 {
+                    return Err(BAD_GUIDE);
+                }
+                self.done = true;
+                return Ok(());
+            }
+        };
+        if row.start < 0
+            || row.stop > LAST
+            || row.stop <= row.start
+            || row.stop - row.start > 604800
+            || row.channel.trim().is_empty()
+            || row.title.trim().is_empty()
+            || !valid(&row.channel, 256)
+            || !valid(&row.title, 256)
+            || !valid(&row.description, 512)
+        {
+            return Err(BAD_GUIDE);
+        }
+        if let Some(raw) = row.artwork.take() {
+            if !valid(&raw, 2048) {
+                return Err(BAD_GUIDE);
+            }
+            if let Some(url) = nuvora_iptv::direct(&raw)
+                && url.scheme() == "https"
+                && url.port() != Some(0)
+                && !raw.contains('#')
+                && url.as_str().len() <= 2048
+            {
+                row.artwork =
+                    Some(self.app.vault.seal(
+                        &(tag(self.owner, self.id, row.start, &row.channel) + url.as_str()),
+                    )?);
+            }
+        }
+        self.count += 1;
+        self.batch.push(row);
+        if self.batch.len() == 500 {
+            self.flush().await?
+        }
+        Ok(())
+    }
+    async fn receive(&mut self, body: axum::body::Body) -> ApiResult<()> {
+        let mut stream = body.into_data_stream();
+        let mut size = 0;
+        let mut line = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|_| BAD_GUIDE)?;
+            size += chunk.len();
+            if size > 512 * 1024 * 1024 {
+                return Err(Error(413, "Playlist exceeds 512 MiB"));
+            }
+            for part in chunk.split_inclusive(|b| *b == b'\n') {
+                if line.len() + part.len() > 32769 {
+                    return Err(BAD_GUIDE);
+                }
+                line.extend_from_slice(part);
+                if part.ends_with(b"\n") {
+                    line.pop();
+                    self.record(&line).await?;
+                    line.clear();
+                }
+            }
+        }
+        if !line.is_empty() || !self.done {
+            return Err(BAD_GUIDE);
+        }
+        self.flush().await
+    }
+    async fn publish(&self, h: &HeaderMap, q: Import) -> ApiResult<Value> {
+        let mut tx = self.app.db.begin().await?;
+        lock(&mut tx, self.owner, h).await?;
+        sqlx::query("UPDATE playlists SET revision=revision+1 WHERE id=$1 AND owner=$2 AND revision=$3 RETURNING id")
+            .bind(self.id).bind(self.owner).bind(q.revision).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
+        sqlx::query("DELETE FROM programmes WHERE playlist=$1")
+            .bind(self.id)
+            .execute(&mut *tx)
+            .await?;
+        let processed: i32 = sqlx::query_scalar(include_str!("sql/guide-publish.sql"))
+            .bind(self.id)
+            .bind(&self.upload)
+            .bind(q.keep_unmatched)
+            .fetch_one(&mut *tx)
+            .await?;
+        if processed == 0 {
+            return Err(Error(422, "No matching guide entries"));
+        }
+        tx.commit().await?;
+        Ok(json!({"processed":processed,"skipped":self.count-processed}))
+    }
+}
+async fn import(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Path(id): Path<i32>,
+    Query(q): Query<Import>,
+    body: axum::body::Body,
+) -> ApiResult {
+    let owner = owner(&app, &h).await?;
+    if id <= 0 || q.revision <= 0 {
+        return Err(INVALID);
+    }
+    sqlx::query("SELECT 1 FROM playlists WHERE id=$1 AND owner=$2 AND revision=$3")
+        .bind(id)
+        .bind(owner)
+        .bind(q.revision)
+        .fetch_optional(&app.db)
+        .await?
+        .ok_or(STALE)?;
+    require_text(&h)?;
+    sqlx::query("DELETE FROM guide_stage WHERE expires<=now()")
+        .execute(&app.db)
+        .await?;
+    let mut stage = Stage {
+        app: &app,
+        owner,
+        id,
+        upload: token(),
+        batch: Vec::with_capacity(500),
+        done: false,
+        count: 0,
+    };
+    let result = match stage.receive(body).await {
+        Ok(()) => stage.publish(&h, q).await,
+        Err(e) => Err(e),
+    };
+    sqlx::query("DELETE FROM guide_stage WHERE upload=$1")
+        .bind(stage.upload)
+        .execute(&app.db)
+        .await?;
+    Ok(Json(result?).into_response())
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct Ids {
+    after: String,
+    q: String,
+}
+async fn settings(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Path((id, media)): Path<(i32, i32)>,
+    Query(q): Query<Ids>,
+) -> ApiResult {
+    if id <= 0 || media <= 0 || !valid(&q.after, 256) || !valid(&q.q, 256) {
+        return Err(INVALID);
+    }
+    let owner = owner(&app, &h).await?;
+    let mut result = sqlx::query_scalar::<_, Value>(concat!(
+        "SELECT row_to_json(t) FROM (",
+        include_str!("sql/guide-settings.sql"),
+        ") t"
+    ))
+    .bind(id)
+    .bind(owner)
+    .bind(media)
+    .fetch_optional(&app.db)
+    .await?
+    .ok_or(Error(404, "Live channel not found"))?;
+    let mut ids = sqlx::query_scalar::<_, String>(include_str!("sql/guide-ids.sql"))
+        .bind(id)
+        .bind(owner)
+        .bind(q.after)
+        .bind(q.q)
+        .fetch_all(&app.db)
+        .await?;
+    result["more"] = json!(ids.len() > 50);
+    ids.truncate(50);
+    result["ids"] = json!(ids);
+    Ok(Json(result).into_response())
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Change {
+    revision: i32,
+    minutes: i32,
+    #[serde(deserialize_with = "crate::channels::nullable")]
+    channel: Option<String>,
+}
+async fn save(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Path((id, media)): Path<(i32, i32)>,
+    Body(q): Body<Change>,
+) -> ApiResult {
+    if id <= 0 || media <= 0 || q.revision <= 0 || !(-1440..=1440).contains(&q.minutes) {
+        return Err(INVALID);
+    }
+    if q.channel
+        .as_ref()
+        .is_some_and(|s| s.trim().is_empty() || !valid(s, 256))
+    {
+        return Err(Error(400, "Invalid guide channel ID"));
+    }
+    let owner = owner(&app, &h).await?;
+    let mut tx = app.db.begin().await?;
+    lock(&mut tx, owner, &h).await?;
+    let revision: i32 = sqlx::query_scalar(include_str!("sql/guide-revise.sql"))
+        .bind(id)
+        .bind(owner)
+        .bind(q.revision)
+        .bind(media)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(Error(409, "Review the channel again"))?;
+    if q.channel.is_none() && q.minutes == 0 {
+        sqlx::query("DELETE FROM guide_settings WHERE playlist=$1 AND media=$2")
+            .bind(id)
+            .bind(media)
+            .execute(&mut *tx)
+            .await?;
+    } else {
+        sqlx::query(include_str!("sql/guide-save.sql"))
+            .bind(id)
+            .bind(media)
+            .bind(q.channel)
+            .bind(q.minutes)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(Json(json!({"revision":revision})).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Art {
+    media: i32,
+    playlist: Option<i32>,
+    start: i64,
+    library: Option<String>,
+}
+async fn artwork(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Art>) -> ApiResult {
+    if q.media <= 0
+        || q.playlist.is_some_and(|id| id <= 0)
+        || !(-86400..=LAST + 86400).contains(&q.start)
+        || !matches!(q.library.as_deref(), None | Some("1"))
+    {
+        return Err(INVALID);
+    }
+    let owner = scoped(&app, &h).await?.0;
+    let unavailable = || Error(404, "Programme artwork unavailable");
+    let (list,channel,starts,stop,title,cipher)=sqlx::query_as::<_,(i32,String,i64,i64,String,Option<String>)>(concat!(include_str!("sql/guide-source.sql"),
+        "SELECT g.playlist,g.channel,g.starts,g.ends+s.delta,g.title,g.artwork FROM source s JOIN programmes g ON g.playlist=s.playlist AND g.channel=s.channel WHERE g.starts=$3::bigint-s.delta"))
+        .bind(owner).bind(q.media).bind(q.start).bind(q.playlist).fetch_optional(&app.db).await?.ok_or_else(unavailable)?;
+    let url = if q.library.is_some() {
+        let matches = sqlx::query_as::<_, (i32, String)>(include_str!("sql/guide-poster.sql"))
+            .bind(owner)
+            .bind(&title)
+            .fetch_all(&app.db)
+            .await?;
+        if matches.len() == 1 {
+            direct_art(&app, &matches[0].1)?
+        } else {
+            None
+        }
+    } else {
+        let value = app.vault.open(&cipher.ok_or_else(unavailable)?)?;
+        Some(
+            value
+                .strip_prefix(&tag(owner, list, starts, &channel))
+                .ok_or_else(unavailable)?
+                .to_owned(),
+        )
+    };
+    Ok(Json(json!({"title":title,"stop":stop,"url":url})).into_response())
+}
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Groups {
+    playlist: Option<i32>,
+    #[serde(default)]
+    favorites: bool,
+    after_group: Option<String>,
+    #[serde(default)]
+    q: String,
+}
+async fn groups(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Groups>) -> ApiResult {
+    if q.playlist.is_some_and(|n| n <= 0)
+        || !valid(&q.q, 120)
+        || q.after_group.as_ref().is_some_and(|s| !valid(s, 256))
+    {
+        return Err(INVALID);
+    }
+    let owner = scoped(&app, &h).await?.0;
+    let channels = if q.favorites {
+        include_str!("sql/guide-favorites.sql")
+    } else {
+        include_str!("sql/guide-categories.sql")
+    };
+    let sql = include_str!("sql/guide-groups.sql").replace("{channels}", channels);
+    let mut rows = sqlx::query_scalar::<_, String>(&sql)
+        .bind(owner)
+        .bind(q.playlist)
+        .bind(q.after_group)
+        .bind(q.q)
+        .fetch_all(&app.db)
+        .await?;
+    let more = rows.len() > 50;
+    rows.truncate(50);
+    Ok(Json(json!({"groups":rows,"more":more})).into_response())
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Search {
+    playlist: Option<i32>,
+    #[serde(default)]
+    favorites: bool,
+    custom_group: Option<i32>,
+    group: Option<String>,
+    q: String,
+    after: Option<i32>,
+    after_channel: Option<i32>,
+    after_start: Option<i64>,
+}
+impl Search {
+    fn check(&self) -> ApiResult<()> {
+        if self.playlist.is_some_and(|v| v <= 0)
+            || self.custom_group.is_some_and(|v| v <= 0)
+            || self.group.as_ref().is_some_and(|s| !valid(s, 256))
+            || self.q.is_empty()
+            || !valid(&self.q, 120)
+        {
+            return Err(INVALID);
+        }
+        Ok(())
+    }
+}
+fn results(mut items: Vec<Value>) -> ApiResult {
+    let more = items.len() > 50;
+    items.truncate(50);
+    Ok(Json(json!({"items":items,"more":more})).into_response())
+}
+async fn channels(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Query(mut q): Query<Search>,
+) -> ApiResult {
+    q.q = q.q.trim().to_owned();
+    q.check()?;
+    if q.after_start.is_some() || q.after_channel.is_some() || q.after.is_some_and(|n| n < 0) {
+        return Err(INVALID);
+    }
+    let owner = scoped(&app, &h).await?.0;
+    results(
+        sqlx::query_scalar::<_, Value>(concat!(
+            "SELECT row_to_json(t) FROM (",
+            include_str!("sql/guide-channels.sql"),
+            ") t"
+        ))
+        .bind(owner)
+        .bind(q.q)
+        .bind(q.playlist)
+        .bind(q.favorites)
+        .bind(q.group)
+        .bind(q.custom_group)
+        .bind(q.after.unwrap_or_default())
+        .fetch_all(&app.db)
+        .await?,
+    )
+}
+async fn search(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Search>) -> ApiResult {
+    q.check()?;
+    if q.after.is_some()
+        || q.after_start.is_some_and(|v| !(0..=LAST).contains(&v))
+        || q.after_channel.is_some_and(|n| n <= 0)
+    {
+        return Err(INVALID);
+    }
+    let owner = scoped(&app, &h).await?.0;
+    static WORDS: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"[\p{L}\p{N}]+").unwrap());
+    let words: Vec<_> = WORDS
+        .find_iter(&q.q)
+        .map(|v| format!("{}:*", v.as_str()))
+        .collect();
+    if words.is_empty() || q.after_start.is_some() != q.after_channel.is_some() {
+        return Err(Error(400, "Enter a programme title and a valid cursor"));
+    }
+    let query = words.join(" & ");
+    let mut tx = app.db.begin().await?;
+    // Probe bounded prefixes before the full-text join for frequent titles.
+    for (enabled, sql, full) in [
+        (
+            q.after_start.is_some(),
+            include_str!("sql/guide-ties.sql"),
+            false,
+        ),
+        (words.len() == 1, include_str!("sql/guide-heads.sql"), false),
+        (true, include_str!("sql/guide-search.sql"), true),
+    ] {
+        if !enabled {
+            continue;
+        }
+        if full {
+            sqlx::query("SET LOCAL enable_nestloop = off")
+                .execute(&mut *tx)
+                .await?;
+        }
+        let sql = format!(
+            "SELECT row_to_json(t) FROM ({} {sql}) t",
+            include_str!("sql/guide-candidates.sql")
+        );
+        let rows = sqlx::query_scalar::<_, Value>(&sql)
+            .bind(owner)
+            .bind(&query)
+            .bind(q.playlist)
+            .bind(q.favorites)
+            .bind(&q.group)
+            .bind(q.custom_group)
+            .bind(q.after_start)
+            .bind(q.after_channel)
+            .fetch_all(&mut *tx)
+            .await?;
+        if full || rows.len() == 51 {
+            tx.commit().await?;
+            return results(rows);
+        }
+    }
+    Err(INTERNAL)
+}

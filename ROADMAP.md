@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Rust guide
+
+The manual guide and channel controls pass the paired smoke suite. Connect replay and managed XMLTV, then verify broad prefix searches and seek latency on the full fixture.
+
 ## Rust library
 
 Exercise the [candidate](docs/rust-migration.md) with `npm run test:parity`. Quick and named playlist paths, search, episode pages, guide windows and local progress are available. Add channel editing, XMLTV, playback and managed sources before claiming library parity.

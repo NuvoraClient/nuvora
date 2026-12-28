@@ -31,8 +31,8 @@ For the Rust maintenance CLI stop the server, retain the same database environme
 | 4. Accounts | Setup, sign-in, refresh replay, pairing, restart, owner recovery | Owner transfer verified. Concurrent limits and full upgrade checks pending |
 | 5. Administration | Profiles, grants, devices, appearance templates, audit and overview | Profile options, sync settings and policy templates |
 | 6. Library | Home shelves, search, versions, paging, episodes, favorites and progress | Provider progress reports and live history |
-| 7. IPTV | Quick and staged encrypted streams, manual publication, refresh, sections and playlist order | Managed refresh and channel controls |
-| 8. Guide | Channel pages, schedules, anchors and totals | XMLTV, search, settings and replay |
+| 7. IPTV | Quick and staged encrypted streams, manual publication, refresh, sections and playlist order | Managed refresh and credentialed artwork |
+| 8. Guide | Streamed programme records, schedules, overrides, artwork, channels, groups, search and paging | Provider XMLTV parsing, replay and scale |
 | 9. Integrations | Pending | All assigned providers and addon resources |
 | 10. SMB | Pending | Signed read-only native client with private Samba fixture |
 | 11. Playback | Pending | All reservation, proxy, range and revocation paths |
