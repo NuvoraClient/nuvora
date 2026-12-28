@@ -480,6 +480,20 @@ test("profiles separate authentication, shared libraries, permissions and admini
             JSON.stringify({ movie_results: [{ id: 14, overview: "A film" }], tv_results: [] }),
           );
         else if (
+          req.url === "/3/movie/14/images?include_image_language=en,null" &&
+          req.headers.authorization === "Bearer " + secret
+        )
+          res.end(
+            JSON.stringify({
+              id: 14,
+              logos: [
+                { iso_639_1: "en", file_path: "//untrusted.invalid/file.png" },
+                { iso_639_1: null, file_path: "/generic.png" },
+                { iso_639_1: "en", file_path: "/westward.png" },
+              ],
+            }),
+          );
+        else if (
           req.url?.startsWith("/Items?") &&
           (req.headers["x-emby-token"] === secret ||
             req.headers.authorization?.endsWith('Token="' + secret + '"'))
@@ -934,6 +948,10 @@ test("profiles separate authentication, shared libraries, permissions and admini
         endpoint: { url: root, key: secret },
       });
       assert.equal((await call(alice.cookie, "metadata/tt1234567")).movie.overview, "A film");
+      assert.equal(
+        (await call(alice.cookie, "metadata/tt1234567?type=movie")).movie.logo,
+        "https://image.tmdb.org/t/p/w500/westward.png",
+      );
       const choices = await call(alice.cookie, "connections/" + addon.id + "/streams", {
         type: "movie",
         video: "tt1234567",

@@ -68,7 +68,7 @@ internal class ContentScroll(context: Context, duration: Long = 0) : ScrollView(
 
 // One-shot triggers work with touch, accessibility scrolling and TV focus scrolling.
 // Re-arm only after the caller has appended another batch.
-internal fun View.whenVisible(load: () -> Unit) = doOnAttach {
+internal fun View.whenVisible(load: () -> Unit): Unit = doOnAttach {
     val rect = Rect()
     val scroll = ancestors.filterIsInstance<ContentScroll>().firstOrNull()
     var active = true
@@ -82,7 +82,10 @@ internal fun View.whenVisible(load: () -> Unit) = doOnAttach {
     check = {
         if (active && isShown && getGlobalVisibleRect(rect)) {
             remove()
-            post { if (isAttachedToWindow) load() }
+            post {
+                if (isAttachedToWindow && isShown) load()
+                else if (isAttachedToWindow) whenVisible(load)
+            }
         }
     }
     scroll?.edges?.add(check)

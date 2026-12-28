@@ -110,7 +110,7 @@ npm run test:tv -- guide-refresh connected
 | `navigation` | Enter each Settings category, move to its last action, return Left and re-enter with Right | Offline |
 | `pages` | 150 posters out and back with delayed images on Automatic, Low memory and Automatic | Offline |
 | `mixed` | Thirty minutes of alternating live and on-demand playback with guide navigation and PSS samples | Offline |
-| `priority` | Catalog Play, timed Resume fallback, manual selection and quick Back from Resume. Check that a late provider reply and three simulated episode cache updates leave Home focus in place. Move between Resume and its card twice and verify the same backdrop stays loaded. | Offline |
+| `priority` | Catalog Play, timed Resume fallback, manual selection and quick Back from Resume. Check that a late provider reply and three simulated episode cache updates leave Home focus in place. Check that Continue watching opens the saved episode without starting playback. After explicit Resume and Back, move between the card and matching poster twice and verify the same backdrop stays loaded. | Offline |
 | `browsing` | Repeated and rapid directional navigation across recycled Home cards with frame and memory samples | Offline |
 | `family` | Offline backup and profile removal, connected sync, protected profile restart, grant removal, Direct checks, playback and device revocation | Both |
 | `direct` | Import an M3U on the device, record and replay a live channel, queue a favorite during an outage, expire playback and disable the connection | Connected |

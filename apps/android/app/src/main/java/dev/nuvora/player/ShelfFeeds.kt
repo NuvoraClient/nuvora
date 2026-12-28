@@ -74,7 +74,8 @@ internal suspend fun Cinema.sourcesFor(type:String,model:LibraryModel):List<Shel
     }
 }
 internal data class ShelfTile(val id:String,val title:String,val film:Film?=null,val detail:String="",
-    val station:Title?=null,val art:String?=null,val choices:List<ShelfTile> = emptyList(),val click:(()->Unit)?=null)
+    val station:Title?=null,val art:String?=null,val choices:List<ShelfTile> = emptyList(),
+    val episode: Installment? = null, val click:(()->Unit)?=null)
 internal data class ShelfBatch(val tiles:List<ShelfTile>,val more:Boolean=false)
 private val feedWorkers=Dispatchers.IO.limitedParallelism(3)
 
@@ -160,9 +161,8 @@ internal class ShelfFeed(private val definition:JSONObject,private val cinema:Ci
                 advance(null)
                 val episodes=cinema.nextUp().map { play ->
                     val next=requireNotNull(play.episode)
-                    ShelfTile(next.id,play.film.title,play.film,"S${next.season}E${next.number} · ${next.title}",art=next.image) {
-                        model.openNext(play.film,next)
-                    }
+                    ShelfTile(next.id,play.film.title,play.film,"S${next.season}E${next.number} · ${next.title}",
+                        art=next.image,episode=next)
                 }
                 episodes+home.shelves.history.filter { it.kind=="episode" && it.watched && index.linked(it.id)==null }
                     .mapNotNull { index.nextEpisode(it.id) }.mapShelf { saved(it) }

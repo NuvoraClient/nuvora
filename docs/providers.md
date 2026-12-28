@@ -247,6 +247,8 @@ Jellyfin, Emby and Plex versions use the file IDs returned with each library ite
 
 ## Android discovery
 
+The Home header and details can use a transparent logo from the active catalog, an addon or a managed provider. Managed TMDB matches with a known type use the [movie images](https://developer.themoviedb.org/reference/movie-images) or [series images](https://developer.themoviedb.org/reference/tv-series-images) endpoint. The server prefers an English PNG and falls back to an unlabelled logo. Fanart.tv can supply a higher-priority logo. If the lookup or image fails, the title stays readable as text.
+
 The default Android catalog reads [Cinemeta](https://v3-cinemeta.strem.io/manifest.json) directly. Catalog filters, typed searches and title IDs go to Cinemeta. Images load from MetaHub and TMDB. Device addresses are visible to these providers. The app accepts the expected catalog CDN redirect, an HTTPS redirect from `images.metahub.space` to the identical resource on `live.metahub.space`, and the episode image redirect to the TMDB image host. Responses are cached by library for three hours and artwork for one day, subject to size limits and eviction.
 
 Watch checks for exact provider IDs or normalized title and year, with season and episode coordinates for series. It sends the video ID to compatible enabled streaming addons and reads the linked, enabled cloud libraries. Each cloud search stops after 100 pages and marks an incomplete lookup. Provider accounts and playback links remain under their existing authorization rules. A title without a year or matching ID may need a manual correction. Use the individual source browsers for ambiguous titles.

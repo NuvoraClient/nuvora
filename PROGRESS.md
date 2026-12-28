@@ -1391,3 +1391,10 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] Updated the navigation rail, mobile tabs, Settings and shared motion timings. Explicit focus links retain the current category and last available control across Settings redraws. Added a dedicated TV navigation suite.
 - [x] Debug APK, 174 Cinema and Screens tests including all ten categories, and TV suite selection passed. A baseline SHIELD run before edits finished three 300-move traversals with p95 frame times of 11.039, 10.216 and 10.111 ms. Compare against the completed browsing changes.
 - [ ] Repeat navigation on physical hardware including locked categories, touch, large text and reduced motion.
+
+## 2026-12-28 · Android artwork and details
+
+- [x] Home shows a passive backdrop and title or provider logo. Continue watching and Next up carry episode coordinates into details. Changed artwork scaling, focus dwell, episode scrolling and Back restoration. Added repeatable sample artwork to the Android tests.
+- [x] Built debug and passed 178 Cinema, Managed Providers and Screens tests plus a focused test of cached Back and disabled logos. All 12 profile tests passed including managed TMDB logo selection. Type checking and lint passed with existing diagnostics.
+- [x] SHIELD passed navigation across all ten Settings categories, explicit Resume, manual override, late-reply cancellation, same-title artwork continuity and 900 poster moves. [Measurements](docs/performance.md#2026-12-28--android-tv-artwork-and-focus) include all three passes.
+- [ ] Verify touch input and real high-resolution, multilingual artwork with authorized providers. Finish expanded title actions, source preferences and TV launcher support.

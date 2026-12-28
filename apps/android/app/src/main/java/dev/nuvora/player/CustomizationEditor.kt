@@ -145,7 +145,7 @@ internal class CustomizationEditor(
                 pick("motion","Animation duration % · 0 disables",listOf(0,50,100,150),100)
                 pick("dim","Background dimming %",listOf(0,25,50,75,90),50)
                 if(android.os.Build.VERSION.SDK_INT>=31)pick("blur","Background blur",listOf(0,8,16,32),0)
-                flag("logos","Clear logos",false)
+                flag("logos","Clear logos",true)
                 flag("ratings","Rating badges")
                 flag("quality","Quality badges")
                 flag("watched","Watched indicators")

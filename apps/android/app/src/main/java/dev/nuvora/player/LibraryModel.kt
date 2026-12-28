@@ -2197,11 +2197,6 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
-    internal fun openNext(film:Film,episode:Installment) {
-        pendingEpisode=PendingEpisode(episode)
-        cinemaRoute=cinemaRoute.copy(film=film,season=episode.season,episodeId=episode.id)
-        redrawHome()
-    }
     internal fun openShow(cinema:Cinema,show:ProviderShow) {
         val home=state.value as? Screen.Home ?: return
         viewModelScope.launch {

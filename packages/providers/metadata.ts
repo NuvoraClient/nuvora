@@ -72,7 +72,33 @@ export async function lookupMetadata(
     const result = z
       .object({ movie_results: z.array(tmdbItem), tv_results: z.array(tmdbItem) })
       .parse(await request(service, "/3/find/" + imdb + "?external_source=imdb_id", { signal }));
-    return { movie: result.movie_results[0], series: result.tv_results[0] };
+    const matches: Matches = { movie: result.movie_results[0], series: result.tv_results[0] };
+    const item = type && matches[type];
+    if (item && !signal.aborted) {
+      // Artwork is optional. Use the ID from this lookup and never let a slow
+      // images response discard a successful match or supply arbitrary URLs.
+      const path = type === "movie" ? "movie" : "tv";
+      try {
+        const images = json.parse(
+          await request(service, `/3/${path}/${item.id}/images?include_image_language=en,null`, {
+            signal: AbortSignal.any([signal, AbortSignal.timeout(1500)]),
+          }),
+        );
+        if (images.id === item.id && Array.isArray(images.logos)) {
+          const logos = images.logos.filter(
+            (row) =>
+              typeof row?.file_path === "string" && /^\/[a-zA-Z0-9_-]+\.png$/.test(row.file_path),
+          );
+          const logo =
+            logos.find((row) => row.iso_639_1 === "en") ??
+            logos.find((row) => row.iso_639_1 === null);
+          if (logo) item.logo = "https://image.tmdb.org/t/p/w500" + logo.file_path;
+        }
+      } catch {
+        // Keep the existing poster, backdrop and text title.
+      }
+    }
+    return matches;
   }
   if (kind === "tvdb") {
     const token = await tvdbLogin(service, request, signal);

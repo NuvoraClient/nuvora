@@ -39,19 +39,39 @@ internal fun readImage(input: InputStream, maxSide: Int, checkActive: () -> Unit
     return readImage(buffer.toByteArray(), maxSide, checkActive)
 }
 
-internal fun readImage(data: ByteArray, maxSide: Int, checkActive: () -> Unit = {}): Bitmap {
-    require(data.size in 1..MAX_BYTES)
+internal fun readImage(data: ByteArray, maxSide: Int, checkActive: () -> Unit = {}): Bitmap =
+    decodeArtwork(data, maxSide, false, checkActive)
+
+// For catalog artwork a 1280px source in a 1200px slot should not round down
+// to 640px. Let the native decoder scale the last fractional step. Keep the
+// existing conservative sampling and size limits for user-provided logos.
+internal const val MAX_CATALOG_ART = 5 * 1024 * 1024
+internal fun decodeArtwork(data: ByteArray, maxSide: Int, catalog: Boolean, checkActive: () -> Unit = {}): Bitmap {
+    require(maxSide > 0 && data.isNotEmpty() && data.size <= if (catalog) MAX_CATALOG_ART else MAX_BYTES)
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
     require(bounds.outMimeType in setOf("image/png", "image/jpeg", "image/webp"))
     require(bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096)
     bounds.inJustDecodeBounds = false
     bounds.inSampleSize = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) > maxSide * bounds.inSampleSize) {
-        bounds.inSampleSize *= 2
-    }
+    val side = maxOf(bounds.outWidth, bounds.outHeight)
+    if (catalog) {
+        // Limit square images to the same pixel budget as a 16:9 backdrop.
+        val maxPixels = if (maxSide >= 1000) maxSide * maxSide * 9 / 16 else maxSide * maxSide
+        val factor = minOf(1.0, maxSide.toDouble() / side,
+            kotlin.math.sqrt(maxPixels.toDouble() / (bounds.outWidth * bounds.outHeight)))
+        val target = (side * factor).toInt().coerceAtLeast(1)
+        while (side >= target * bounds.inSampleSize * 2) bounds.inSampleSize *= 2
+        if (side > target * bounds.inSampleSize) {
+            bounds.inScaled = true
+            bounds.inDensity = side
+            bounds.inTargetDensity = target * bounds.inSampleSize
+        }
+    } else while (side > maxSide * bounds.inSampleSize) bounds.inSampleSize *= 2
     checkActive()
-    return requireNotNull(BitmapFactory.decodeByteArray(data, 0, data.size, bounds))
+    return requireNotNull(BitmapFactory.decodeByteArray(data, 0, data.size, bounds)).also {
+        if (catalog) it.density = Bitmap.DENSITY_NONE
+    }
 }
 
 internal fun readLogo(input: InputStream): Bitmap {

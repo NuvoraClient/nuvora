@@ -135,7 +135,7 @@ internal fun homeView(
     val pinned=column()
     val results=FrameLayout(context).apply { visibility=View.GONE }
     val scenery = FrameLayout(context)
-    val pane=CinemaPane(design,model,state,pages,dashboard,catalog,pinned,scroll,results,scenery)
+    val pane=CinemaPane(design,model,state,pages,dashboard,catalog,pinned,scroll,results,scenery,actions)
     val area=column().apply {
         flex(scroll)
         flex(results)
@@ -144,6 +144,7 @@ internal fun homeView(
     val settings = nav(R.string.settings,R.drawable.ic_settings,go=account).apply {
         contentDescription=context.getString(R.string.account_menu,state.member.profileName ?: state.member.name)
     }
+    var mobileHeader: View? = null
     if (side) {
         rail.stack(brand().apply { setPadding(dp(9), dp(2), 0, dp(5)) },0)
         rail.stack(search,12)
@@ -157,6 +158,7 @@ internal fun homeView(
             button.setPadding(0, 0, 0, 0)
         }
         content.stack(row().apply {
+            mobileHeader = this
             flex(brand())
             addView(search)
             addView(settings)
@@ -197,7 +199,6 @@ internal fun homeView(
             }
         }
     }
-    pane.homeId=home.id
     if (side) rail.stack(settings,12)
     settings.setOnLongClickListener { model.settings(context.getString(R.string.settings_profiles)); true }
     content.stack(pages,0)
@@ -239,7 +240,12 @@ internal fun homeView(
     shelf(R.string.history,"history",shelves.history)
     }
     content.setPadding(0,0,0,inset)
-    scroll.setOnScrollChangeListener { _,_,y,_,_ -> model.homeOffset = y }
+    scroll.setOnScrollChangeListener { _,_,y,_,_ ->
+        model.homeOffset = y
+        // Only TV browsing pins its header. On detail and touch screens it
+        // scrolls under the navigation, in step with the title.
+        if (!scenery.isActivated) scenery.translationY = -y.toFloat()
+    }
     scroll.post {
         if (!scroll.isAttachedToWindow) return@post
         scroll.scrollTo(0,offset)
@@ -254,6 +260,7 @@ internal fun homeView(
         !rail.hasFocus() && destinations[model.cinemaRoute.page]?.requestFocus()==true
     }
     pane.onDestination={ page ->
+        mobileHeader?.visibility = if (model.cinemaRoute.film == null) View.VISIBLE else View.GONE
         for((name,tab) in destinations) {
             val color = if (name == page) focusInk else if (side) textColor else secondary
             tab.isSelected = name == page
@@ -294,7 +301,7 @@ internal fun homeView(
     }.apply {
         clipToPadding = false
         setPadding(inset,inset,inset,0)
-        if (tv) addView(scenery, FrameLayout.LayoutParams(MATCH, heroHeight + inset + dp(44)).apply {
+        addView(scenery, FrameLayout.LayoutParams(MATCH, heroHeight + inset + dp(44)).apply {
             setMargins(-inset, -inset, -inset, 0)
         })
         val collapsed=tv && options.optBoolean("expand",true)
@@ -364,15 +371,12 @@ internal fun homeView(
             }
         } else addView(sidebar, FrameLayout.LayoutParams(fullWidth, MATCH, edge))
     } else column().apply {
-        setPadding(inset,dp(6),inset,dp(8))
-        clipToPadding = false
-        area.clipChildren = false
-        scroll.clipChildren = false
-        content.clipChildren = false
-        pages.clipChildren = false
-        dashboard.clipChildren = false
-        catalog.clipChildren = false
-        flex(area)
-        if(options.itemsFor("navigation").size>5)stack(carousel().apply { addView(rail,WRAP,WRAP) },4) else stack(rail,4)
+        setPadding(0, 0, 0, dp(8))
+        flex(FrameLayout(context).apply {
+            addView(scenery, MATCH, heroHeight)
+            addView(area, FrameLayout.LayoutParams(MATCH, MATCH).apply { setMargins(inset,dp(6),inset,0) })
+        })
+        val bar = if (options.itemsFor("navigation").size > 5) carousel().apply { addView(rail, WRAP, WRAP) } else rail
+        addView(bar, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(inset, dp(4), inset, 0) })
     }
 }

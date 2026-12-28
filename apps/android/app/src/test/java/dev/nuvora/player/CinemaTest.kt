@@ -475,21 +475,24 @@ class CinemaTest {
             activity.setContentView(root)
             fun card(label: String) = root.descendants.firstOrNull { it.contentDescription?.contains(label) == true }
             fun backdrop() = root.descendants.filterIsInstance<android.widget.ImageView>()
-                .firstOrNull { it.width >= root.width / 2 && it.drawable is android.graphics.drawable.BitmapDrawable }
+                .firstOrNull { it.width >= root.width / 2 &&
+                    (it.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.width == 640 }
             fun synopsis() = root.descendants.filterIsInstance<TextView>().any { it.isShown && it.text == full.description }
-            waitFor { backdrop() != null && synopsis() && card("Return · Play next") != null }
-            val primary = root.descendants.filterIsInstance<Button>().first { it.text == point.action }
+            waitFor { backdrop() != null && synopsis() && card("Return · Next up") != null }
+            assertFalse(root.descendants.filterIsInstance<Button>().any {
+                it.text.startsWith("Play") || it.text.startsWith("Resume") || it.text == "Sources"
+            })
+            assertFalse(root.descendants.filterIsInstance<IconAction>().any {
+                it.contentDescription?.toString()?.endsWith("My list") == true
+            })
             val resume = requireNotNull(card(point.play.label + " · 01:05"))
-            val next = requireNotNull(card("Return · Play next"))
+            val next = requireNotNull(card("Return · Next up"))
             val hero = requireNotNull(backdrop())
             val drawable = hero.drawable
-            val request = hero.tag
             repeat(2) {
-                assertTrue(primary.requestFocus())
                 for (target in listOf(resume, next)) {
                     assertTrue(target.requestFocus())
-                    assertEquals(if (target === resume) point.action else "Play S2E3", primary.text.toString())
-                    assertSame(request, hero.tag)
+                    assertSame(hero, backdrop())
                     assertTrue(synopsis())
                     shadowOf(Looper.getMainLooper()).idleFor(300, java.util.concurrent.TimeUnit.MILLISECONDS)
                     assertSame(drawable, hero.drawable)
@@ -544,6 +547,9 @@ class CinemaTest {
             card()!!.performClick()
             waitFor { root.descendants.filterIsInstance<TextView>().any { it.text=="Resume · 01:05" } }
             assertEquals(2,model.cinemaRoute.season)
+            assertEquals(point.play.episode?.id,model.cinemaRoute.episodeId)
+            assertNull(model.pendingEpisode)
+            assertFalse(ShadowAlertDialog.getLatestAlertDialog()?.isShowing == true)
             val episode = root.descendants.filterIsInstance<ViewGroup>().single {
                 it.contentDescription == "Episode 1 · Home again · 50% watched"
             }
@@ -576,8 +582,15 @@ class CinemaTest {
             assertTrue(root.descendants.any { it.contentDescription=="Episode 1 · Home again · Watched" })
             assertTrue(model.cinemaBack!!.invoke())
             waitFor { root.descendants.filterIsInstance<TextView>().any { it.text=="Next up" } }
-            assertTrue(root.descendants.any { it.contentDescription?.contains("Second harbour · Play next")==true })
+            assertTrue(root.descendants.any { it.contentDescription?.contains("Second harbour · Next up")==true })
             assertNull(card())
+            assertTrue(root.descendants.single {
+                it.contentDescription?.contains("Second harbour · Next up") == true
+            }.performClick())
+            waitFor { root.descendants.filterIsInstance<Button>().any { it.text == "Play S3E1" } }
+            assertEquals(3,model.cinemaRoute.season)
+            assertNull(model.pendingEpisode)
+            assertFalse(ShadowAlertDialog.getLatestAlertDialog()?.isShowing == true)
         }
         model.exitLocal()
     }
@@ -1059,6 +1072,24 @@ class CinemaTest {
         assertEquals("Sports",
             sourceDetails("xtream", "Home", "Sports", 1, 2160))
         assertEquals("", sourceDetails("", "Cinema", "Cinema", 0))
+    }
+
+    @Test fun backdropsPreferFullSizeAndScaleToThePixelBudgetWithoutRoundingToHalf() {
+        val large = Film("tt1234567", "Ridge", false, background = "https://image.tmdb.org/t/p/w780/ridge.jpg",
+            poster = "https://image.tmdb.org/t/p/w500/portrait.jpg")
+        assertEquals(listOf("https://image.tmdb.org/t/p/original/ridge.jpg",
+            "https://image.tmdb.org/t/p/w1280/ridge.jpg", large.background, large.poster),
+            large.backdropChoices(1920))
+        assertEquals("https://image.tmdb.org/t/p/w1280/ridge.jpg", large.backdropChoices(1280).first())
+        assertEquals(large.background + "?v=1", large.copy(background = large.background + "?v=1").backdropChoices(1920).first())
+        val image = Bitmap.createBitmap(1280,720,Bitmap.Config.ARGB_8888)
+        val buffer = java.io.ByteArrayOutputStream()
+        image.compress(Bitmap.CompressFormat.PNG,100,buffer)
+        val data = buffer.toByteArray()
+        assertEquals(640,readImage(data,1200).width)
+        assertEquals(1200,decodeArtwork(data,1200,true).width)
+        assertEquals(1280,decodeArtwork(data,1920,true).width)
+        assertEquals(480,decodeArtwork(data,480,true).width)
     }
 
     @Test fun exactEpisodeAndAllowlistedArtwork() {
@@ -1574,23 +1605,61 @@ class CinemaTest {
         model.exitLocal()
     }
 
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun backReusesTheSettledHomeRowAndTextCanReplaceProviderLogos() {
+        CinemaNetwork.clear()
+        val state = home()
+        val index = runBlocking { model.cinema(state) }.index
+        val row = index.sampleCatalog(app,series).first()
+        index.cacheFeed(positionDigest(Cinemeta.page(true)), """{"metas":[$row]}""".toByteArray())
+        val film = requireNotNull(Cinemeta.parse(row))
+        index.cacheFeed(positionDigest(Cinemeta.details(film)), """{"meta":$row}""".toByteArray())
+        val options = JSONObject("""{"logos":false,"motion":0,
+            "shelves":[{"id":"series","source":"series","title":"Shows"}]}""")
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val root = Screens(activity,model) {}.home(state,Design(activity,options=options)) as ViewGroup
+            activity.setContentView(root)
+            fun rail() = root.descendants.filterIsInstance<ShelfRail<*>>().firstOrNull { it.isShown }
+            waitFor { rail()?.getChildAt(0)?.hasFocus()==true &&
+                root.descendants.filterIsInstance<android.widget.ImageView>().count {
+                    it.isShown && it.drawable is android.graphics.drawable.BitmapDrawable
+                } >= 2 }
+            val tile = requireNotNull(rail()?.getChildAt(0))
+            assertTrue(root.descendants.filterIsInstance<TextView>().any {
+                it.isShown && it.text == "Westward" && it.textSize > 25f
+            })
+            assertFalse(root.descendants.filterIsInstance<android.widget.ImageView>().any {
+                it.isShown && it.contentDescription == "Westward"
+            })
+            tile.performClick()
+            waitFor { model.cinemaRoute.film?.id == film.id && rail() == null }
+            assertTrue(model.cinemaBack!!.invoke())
+            waitFor { rail()?.hasFocus() == true }
+            assertSame(tile,rail()?.findFocus())
+        }
+        model.exitLocal()
+    }
+
     @Test @Config(qualifiers="w375dp-h780dp-port") fun catalogPhone()=catalog("phone")
     @Test @Config(qualifiers="w960dp-h540dp-land-television") fun catalogTV()=catalog("tv")
     @Test @Config(qualifiers="w1024dp-h768dp-land") fun catalogTablet()=catalog("tablet")
 
     private fun catalog(layout:String) {
+        CinemaNetwork.clear()
         val year=java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         UnifiedStore(app){ key }.use {
             val index=it.library("local")
             fun put(url:String,data:String)=index.cacheFeed(positionDigest(url),data.toByteArray())
+            val samples=index.sampleCatalog(app,series)
             for(filter in listOf(year,null)) {
-                put(Cinemeta.page(true,year=filter),"""{"metas":[$series]}""")
+                put(Cinemeta.page(true,year=filter),"""{"metas":[${samples.joinToString()}]}""")
                 put(Cinemeta.page(false,year=filter),"""{"metas":[]}""")
             }
-            put(Cinemeta.details(requireNotNull(Cinemeta.parse(JSONObject(series)))), """{"meta":$series}""")
+            put(Cinemeta.details(requireNotNull(Cinemeta.parse(JSONObject(series)))), """{"meta":${samples.first()}}""")
         }
         val state=home()
-        runBlocking { assertEquals("Westward",model.cinema(state).net.titles(true).single().title) }
+        runBlocking { assertEquals("Westward",model.cinema(state).net.titles(true).first().title) }
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity=controller.get()
             val root=Screens(activity,model) {}.home(state,Design(activity)) as ViewGroup
@@ -1598,9 +1667,18 @@ class CinemaTest {
             fun find(label:String)=root.descendants.filterIsInstance<TextView>().firstOrNull { it.text==label && it.isShown }
             waitFor {
                 if(find("Couldn’t load · Retry")!=null || find("Catalog offline · Library and Live TV are still available")!=null) fail("Catalog failed")
-                find("Popular series")!=null && find("Episodes")!=null
+                find("Popular series")!=null && find("SERIES")!=null
             }
-            shadowOf(Looper.getMainLooper()).idleFor(80,java.util.concurrent.TimeUnit.MILLISECONDS)
+            assertNull(find("Episodes"))
+            assertNull(find("Sources"))
+            waitFor { root.descendants.filterIsInstance<android.widget.ImageView>().any {
+                it.contentDescription=="Westward" && it.drawable != null && it.isShown
+            } }
+            waitFor { root.descendants.filterIsInstance<ShelfRail<*>>().any { rail ->
+                rail.childCount >= 2 && rail.descendants.filterIsInstance<android.widget.ImageView>()
+                    .count { it.drawable is android.graphics.drawable.BitmapDrawable } >= 2
+            } }
+            shadowOf(Looper.getMainLooper()).idleFor(280,java.util.concurrent.TimeUnit.MILLISECONDS)
             System.getenv("NUVORA_SCREENSHOTS")?.let { dir ->
                 val bitmap=Bitmap.createBitmap(root.width,root.height,Bitmap.Config.ARGB_8888)
                 val canvas=Canvas(bitmap)

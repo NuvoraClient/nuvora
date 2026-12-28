@@ -29,7 +29,14 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val o
         }
         private val requests = Array(64) { Mutex() }
         private fun lock(key:String) = requests[key.hashCode() and 63]
-        private var configured = 16
+        @Volatile private var configured = 16
+        val canRetainHome get() = configured > 8
+        fun backdropSize(width: Int): Int = when {
+            configured <= 4 -> 960
+            configured <= 8 -> 1280
+            configured >= 24 && width > 1920 -> 2560
+            else -> 1920
+        }
         @Synchronized fun configure(context:android.content.Context, profile:String) {
             val manager=context.getSystemService(android.app.ActivityManager::class.java)
             val limit=artBudget(profile,manager.memoryClass,manager.isLowRamDevice)
@@ -160,7 +167,8 @@ internal class CinemaNetwork(private val index:UnifiedStore.Index, private val o
         beforeLoad()
         return withContext(workers) {
             lock(key).withLock {
-                bitmaps.get(key) ?: readImage(read(address,true,2*1024*1024) { it },side) {
+                val limit = if (side >= 960) MAX_CATALOG_ART else 2 * 1024 * 1024
+                bitmaps.get(key) ?: decodeArtwork(read(address,true,limit) { it },side,true) {
                     ensureActive()
                 }.also { ensureActive();bitmaps.put(key,it) }
             }

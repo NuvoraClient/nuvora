@@ -4,7 +4,7 @@
 
 ## Android navigation and motion
 
-All ten Settings categories have explicit D-pad return targets. Verify with `npm run test:tv -- navigation` on authorized hardware. Repeat with large text, reduced motion, managed controls and keyboard navigation on tablets.
+All ten Settings categories passed the D-pad return test on SHIELD. The same device verified details-first browsing, steady backdrops and explicit Resume. Repeat with large text, reduced motion, managed controls and keyboard navigation on tablets.
 
 ## Cinematic Android and web redesign
 

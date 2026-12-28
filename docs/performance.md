@@ -170,6 +170,18 @@ The backup probe supplied synthetic media rows to the collector and counted enco
 
 Run `npm run check` for the server regressions. From `apps/android`, run `./gradlew :app:testDebugUnitTest --tests '*CinemaTest' --tests '*LocalLibraryTest'` for the Android checks. Repeat long horizontal scrolling and picker dismissal under a device heap profiler before drawing conclusions about low-memory TVs.
 
+## 2026-12-28 · Android TV artwork and focus
+
+On the same Android 11 SHIELD, `npm run test:tv -- pages` moved from card 0 to 150 and back in each of three passes with synthetic, delayed artwork. Each run began with a fresh isolated install. Artwork stayed on disk between passes. Home kept focus through all 900 moves in both runs.
+
+| Pass | Before p95 / p99 (ms) | After p95 / p99 (ms) | Image requests before → after | Final PSS before → after (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Automatic | 11.039 / 15.768 | 10.221 / 13.320 | 167 → 153 | 180,969 → 161,527 |
+| Low memory | 10.216 / 14.644 | 9.460 / 13.173 | 7 → 0 | 132,078 → 102,647 |
+| Automatic | 10.111 / 14.512 | 9.714 / 12.841 | 10 → 0 | 135,540 → 133,030 |
+
+Waiting for settled focus before uncached logo and background work reduced cancelled requests from 31 to zero in this run. PSS is a sample, and these measurements depend on the device and cache. The small fixture measures navigation with network latency. Repeat with real high-resolution art on lower-memory devices before drawing conclusions about decode cost.
+
 ## 2026-12-26 browsing, restores and sync
 
 ### Android TV

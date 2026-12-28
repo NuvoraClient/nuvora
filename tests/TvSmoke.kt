@@ -1753,13 +1753,31 @@ class TvSmoke : Instrumentation() {
         exitPlayback()
         await("back to series details") { model.screen.value is Screen.Home && model.cinemaRoute.film?.id == "tt1234567" }
 
+        fun checkpoint() = root.descendants.firstOrNull {
+            it.isShown && it.contentDescription?.toString()?.contains("S2E1") == true && it.isFocusable
+        }
+        fun passive() = root.descendants.filterIsInstance<Button>().none {
+            it.isShown && (it.text.startsWith("Resume") || it.text.startsWith("Play") || it.text=="Sources")
+        }
         press("Home")
-        press("Resume S2E1")
-        await("Resume from Home opened the player") { playing("movie.mp4") }
-        exitPlayback()
-        await("quick Back returned to Continue watching") {
-            model.screen.value is Screen.Home && model.cinemaRoute.page == "Home" &&
+        await("Continue watching and a passive Home header") {
+            checkpoint()?.requestFocus() == true && passive()
+        }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Continue watching opens the right episode without playback") {
+            model.cinemaRoute.episodeId == "tt1234567:2:1" && engine == null && panel() == null &&
                 root.descendants.filterIsInstance<Button>().any { it.isShown && it.text.startsWith("Resume S2E1") }
+        }
+        SystemClock.sleep(500)
+        ui { check(engine == null && panel() == null) }
+        press("Resume S2E1")
+        await("Explicit Resume opened the player") { playing("movie.mp4") }
+        exitPlayback()
+        await("Back returned to the series page") { model.screen.value is Screen.Home && model.cinemaRoute.film != null }
+        key(KeyEvent.KEYCODE_BACK)
+        await("Back returned to Continue watching") {
+            model.screen.value is Screen.Home && model.cinemaRoute.page == "Home" &&
+                checkpoint()?.hasFocus() == true && passive()
         }
         waitForIdleSync()
         val home = ui { model.screen.value as Screen.Home }
@@ -1787,27 +1805,22 @@ class TvSmoke : Instrumentation() {
         fun backdrop() = root.descendants.filterIsInstance<android.widget.ImageView>().firstOrNull {
             it.width >= root.width / 2 && it.drawable is android.graphics.drawable.BitmapDrawable
         }
-        await("Resume banner loaded the full backdrop") {
-            model.screen.value !== home && backdrop() != null &&
-                root.descendants.filterIsInstance<Button>().firstOrNull {
-                    it.isShown && it.text.startsWith("Resume S2E1")
-                }?.requestFocus() == true
+        await("Continue watching loaded the full backdrop") {
+            model.screen.value !== home && backdrop() != null && checkpoint()?.requestFocus() == true && passive()
         }
-        waitForIdleSync()
+        SystemClock.sleep(750)
         val banner = ui { requireNotNull(backdrop()) }
-        val request = ui { requireNotNull(banner.tag) }
         val artwork = ui { banner.drawable }
         repeat(2) {
             key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Down focused the matching Continue watching card") {
-                model.cinemaRoute.focus == "resume-tt1234567" &&
-                    root.findFocus()?.contentDescription?.toString()?.contains("S2E1") == true
+            await("Down focused the matching poster") {
+                model.cinemaRoute.focus == "tt1234567" && root.findFocus()?.contentDescription == "Westward"
             }
             key(KeyEvent.KEYCODE_DPAD_UP)
-            await("Up returned to Resume") { (root.findFocus() as? Button)?.text?.startsWith("Resume S2E1") == true }
-            ui { check(backdrop() === banner && banner.tag === request && banner.drawable === artwork) }
+            await("Up returned to Continue watching") { checkpoint()?.hasFocus() == true && passive() }
+            ui { check(backdrop() === banner && banner.drawable === artwork && engine == null && panel() == null) }
         }
-        results.appendLine("Resume and its card kept the same loaded backdrop")
+        results.appendLine("Continue watching and the matching poster kept the same loaded backdrop")
     }
 
     private fun series(origin: String) {
@@ -4077,11 +4090,16 @@ class TvSmoke : Instrumentation() {
         await("home restores Continue watching") {
             (model.screen.value as? Screen.Home)?.shelves?.ongoing?.singleOrNull()?.title == "Movie"
         }
-        // A library-only Continue watching card resumes directly. Restart is
-        // offered by the title actions in the library.
+        // Library-only cards must open the same details as a library result.
         fun card() = root.descendants.filterIsInstance<TextView>()
             .firstOrNull { it.text == "Movie" && (it.parent as? View)?.isFocusable == true }?.parent as? View
         await("continue card accepts remote focus") { card()?.requestFocus() == true }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("library checkpoint opens details without starting playback") {
+            !activity.hasWindowFocus() && model.screen.value is Screen.Home && engine == null
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        await("returned to the checkpoint") { activity.hasWindowFocus() && card()?.hasFocus() == true }
         ui { model.search("", "Movie") }
         await("restored movie selected") {
             (model.screen.value as? Screen.Library)?.page?.items?.singleOrNull()?.canRestart == true &&

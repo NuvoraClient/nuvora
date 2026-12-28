@@ -146,6 +146,8 @@ Android is the first connected playback client. The web build serves the Dashboa
 
 Built-in and custom paginated poster rows use horizontal RecyclerView adapters. Each adapter retains loaded items and their page offsets for reverse navigation. Detaching a tile cancels its artwork request and drops its drawable. A shared semaphore permits up to three concurrent saved-title lookups across rows. The order follows the original list.
 
+The Home header has no focus targets or playback work. A large background layer and a title slot use cancellable requests. Memory hits display immediately. On a moving rail, uncached header images wait 75 ms and for scrolling to stop. Additional metadata waits 280 ms. A settled Home can remain attached behind one detail page within the current screen when the artwork budget exceeds 8 MiB. Changing the list or playback status, a replacement screen, or navigation away discards it. Details opened from Continue watching and Next up carry episode coordinates. Only explicit playback actions and in-player advancement request a source.
+
 ## Connected Home
 
 Migration 11 records the time of each accepted progress write. A partial index covers movies and episodes with positive progress. Existing resume points sort after timestamped entries, with descending ID breaking ties. A reset to zero removes the title from Continue watching. Reimport keeps the original ID and progress.
