@@ -1411,3 +1411,9 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] Sync v5 accepts these fields in member settings, templates and Dashboard locks. A device override changes only that device and yields to locks. The HTTPS two-installation test retained the first device’s local override while the second received its profile values.
 - [x] Debug assembly and 191 Android tests passed. The 15 focused server tests, type checking, lint, production build and browser workflow passed, with existing diagnostics. SHIELD verified default priority, 3,494 ms to the Resume fallback, Best match selection via the remote and manual fallback for two over-limit options.
 - [ ] Test real provider track labels and file-size coverage. Finish adaptive launcher artwork, opt-in TV channels and remaining browsing checks.
+
+## 2026-12-28 · Android launcher assets
+
+- [x] The gradient ribbon, adaptive foreground and background, themed silhouette, startup theme and five legacy densities share the Nuvora mark. A separate 16∶9 banner includes the full app name. [Reproduction instructions](docs/platforms.md#android-launcher-artwork).
+- [x] Debug APK and 185 launcher, Cinema and Screens tests passed. Reviewed actual rendered icons and banners. AAPT reported both banner entries. The Android 11 SHIELD navigation run resolved the wide banner and adaptive icon and passed all ten Settings categories.
+- [ ] Verify launcher-specific cropping, icon caching and user theme tints on physical phones and tablets. Continue with opt-in Android TV channels.

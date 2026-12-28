@@ -2947,6 +2947,13 @@ class TvSmoke : Instrumentation() {
     }
 
     private fun navigation() {
+        val info=targetContext.packageManager.getActivityInfo(activity.componentName,0)
+        val banner = requireNotNull(info.loadBanner(targetContext.packageManager))
+        val launcher = info.loadIcon(targetContext.packageManager)
+        check(banner.intrinsicWidth * 9 == banner.intrinsicHeight * 16)
+        check(launcher.intrinsicWidth == launcher.intrinsicHeight)
+        check(launcher is android.graphics.drawable.AdaptiveIconDrawable)
+        results.appendLine("TV launcher resolved a separate 16:9 banner and adaptive icon")
         await("Welcome") { activity.hasWindowFocus() && model.screen.value is Screen.Welcome }
         ui { model.openLocal() }
         await("Home") { model.screen.value is Screen.Home }

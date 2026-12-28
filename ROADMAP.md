@@ -2,6 +2,10 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
+## Android launcher
+
+The adaptive and monochrome layers passed safe-area tests. The SHIELD resolved a separate banner and square adaptive icon. Check actual launcher cropping on Google TV and Android phone and tablet models.
+
 ## Android navigation and motion
 
 All ten Settings categories passed the D-pad return test on SHIELD. The same device verified details-first browsing, steady backdrops and explicit Resume. Repeat with large text, reduced motion, managed controls and keyboard navigation on tablets.

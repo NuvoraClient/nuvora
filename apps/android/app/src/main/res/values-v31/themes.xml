@@ -1,0 +1,6 @@
+<resources>
+    <style name="Nuvora" parent="NuvoraBase">
+        <item name="android:windowSplashScreenBackground">@color/midnight</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+    </style>
+</resources>

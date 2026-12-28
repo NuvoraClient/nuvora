@@ -1,5 +1,7 @@
 # Nuvora Android 0.2.0-beta.4
 
+Find Nuvora on Android TV by its wide wordmark banner. Phones and tablets get a new launcher icon with a themed variant on supported devices.
+
 Browse with full-width artwork, title logos, a compact expanding TV sidebar and phone tabs. Focus or hover updates the header. Continue watching and Next up open the selected title or episode. Select Play or Resume when ready. In Settings, move Left to return to your category and Right to reach your last control.
 
 Hold a movie or series to open details, play or resume, choose a source, update My list or collections and set watched status. Hide a title from Continue watching to keep your progress. Resume it later from details.

@@ -9,6 +9,12 @@
 | Apple | SwiftUI and AVPlayer sources plus XcodeGen targets | Xcode builds, signing, iPhone, iPad and Apple TV tests |
 | Server | Linux x86_64 API tests on PGlite and PostgreSQL 18.7 | ARM64, power-loss recovery and representative NAS load |
 
+## Android launcher artwork
+
+The Android icon uses the Nuvora ribbon on a dark background. The [adaptive icon](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive) has a separate themed silhouette. The [Android TV banner](https://developer.android.com/design/ui/tv/guides/system/tv-app-icon-guidelines) uses the full Nuvora name. Android 7 devices receive density-specific square PNGs. The launcher and activity declare the same 16∶9 banner.
+
+To regenerate the PNGs from the Android ribbon vector and bundled Manrope font, set `NUVORA_SCREENSHOTS` to an empty output directory. Run `./gradlew :app:testDebugUnitTest --tests '*LauncherArtworkTest*' --rerun-tasks` from `apps/android`. Review the two icon layers and copy the five generated `mipmap-*dpi` folders into `app/src/main/res`. The navigation fixture checks the icon and banner reported by the TV package manager. Check the actual Home row on each launcher because launchers may cache previous images.
+
 ## Android playback output
 
 Run `npm run test:tv -- output` on an idle, authorized Android 10 or later TV with the [hardware setup](#android-tv-hardware-test). Expect short HDMI interruptions during mode changes. The test needs FFmpeg with libx264, libx265, libvpx-vp9, libaom-av1, AAC, AC-3, E-AC-3, DCA and TrueHD encoders. It uses synthetic patterns and silent audio. See [startup measurements](performance.md#android-playback-startup).

@@ -1,0 +1,7 @@
+<resources>
+    <style name="NuvoraBase" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/midnight</item>
+        <item name="android:colorAccent">@color/highlight</item>
+    </style>
+    <style name="Nuvora" parent="NuvoraBase" />
+</resources>
