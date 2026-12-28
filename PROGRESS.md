@@ -1541,3 +1541,8 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - Paired PostgreSQL 18 scenarios passed with 130 Rust HTTP operations and the authenticated sync WebSocket. Checked legacy receipts, version 5 JS fingerprints and restart retries, locked edits, stale records, leases, profile controls, section locks, admin templates and WebSocket revocation. The candidate batches socket authorization and tracks slow queries without forwarding SQL text.
 - Built the release binary on Linux amd64. Verified production assets with gzip, Brotli, immutable hashed bundles and HTML revalidation. Seven Rust tests, Clippy, TypeScript and the repository checks passed (145 passing, one conditional skip). No Android device or full Dashboard browser run for Rust yet.
 - Remaining HTTP coverage is concentrated in managed connections, streaming relays and backup tooling. Continue on isolated infrastructure. The compatibility suite checks selected behavior, not exhaustive parity.
+
+## 2026-12-29 · Paired import measurement
+
+- The Linux cgroup harness verified two CPUs and 1 GiB per process. At `05c5a3e`, one warm-up pair followed by five measured pairs of 100,000 channels showed 90% lower idle RSS, 82.27% lower high-water RSS, 14.17% lower median import time and 15.01% lower median search p95. See [method and results](docs/rust-migration.md).
+- This early sample cannot qualify an incomplete server. Repeat with the full suite after provider and backup integration.

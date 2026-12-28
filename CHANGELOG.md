@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Server benchmarks
+
+- Added an isolated Linux benchmark comparing the compiled beta 4 and Rust processes under verified resource limits.
+
 ## Unreleased · Rust synchronization
 
 - Added version 5 synchronization, legacy edit receipts, refresh leases, settings templates, authenticated change notifications and production Dashboard asset serving to the candidate.

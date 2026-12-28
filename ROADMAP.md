@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Paired benchmark
+
+The 100k channel pilot passed on Linux amd64. Repeat full-size paired tests on the feature-complete build and qualify sustained operation.
+
 ## Rust synchronization
 
 Exercise pending Android edits across upgrade, WebSocket reconnection and constrained load. Complete managed sources and backup interoperability, and run the Dashboard against the native server.

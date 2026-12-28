@@ -39,8 +39,24 @@ For the Rust maintenance CLI stop the server, retain the same database environme
 | 12. Sync | Version 5, earlier writers, leases, settings and authenticated WebSocket | Cross-device soak, upgrade and bulk edits |
 | 13. Backups | Pending | v1/v2 interoperability, restore, scheduling and rollback |
 | 14. Dashboard | Production HTML, Brotli and gzip assets and cache headers | Chrome and Android HTTPS contracts |
-| 15. Performance | Pending | Paired workloads and eight-hour soak |
+| 15. Performance | Paired 100k import and search at 05c5a3e | Full workloads and eight-hour soak on feature-complete builds |
 | 16. Release | Pending | Both CPU architectures, scans, rollback and cutover |
+
+## Preliminary paired benchmark
+
+On Linux with a systemd user session and cgroup v2, run `npm run bench:rust -- 100000 5`. The harness verifies the 2 CPU and 1 GiB limits for each server. It uses a separate PostgreSQL 18 container and a new database per run. It alternates process order and excludes one warm-up pair. Each server signs in, idles briefly, imports the same generated channels and answers 50 measured searches after five warm-up searches. Peak RSS is the process high-water mark through import, including setup. CPU is server time during upload. Set the first argument to 2600000 for the full mixed import. Reserve space for all runs in the disposable database container.
+
+Linux amd64 results for the partial candidate at `05c5a3e`, compared with compiled beta 4 on Node 24, were as follows. Each cell is the median over five 100,000-channel runs.
+
+| Metric | Node | Rust |
+| --- | ---: | ---: |
+| Idle RSS, KiB | 132232 | 13224 |
+| Peak RSS, KiB | 255972 | 45380 |
+| Import elapsed, ms | 5526 | 4743 |
+| Import CPU, ms | 1506 | 501 |
+| Search p95, ms | 3.73 | 3.17 |
+
+The database was outside the measured scope. The current result excludes managed providers and scheduled backups in Rust. Repeat the full comparison before cutover.
 
 ## Cutover gates
 
