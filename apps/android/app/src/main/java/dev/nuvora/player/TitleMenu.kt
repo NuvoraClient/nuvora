@@ -1,0 +1,268 @@
+package dev.nuvora.player
+
+import android.app.AlertDialog
+import android.graphics.Color
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.Toast
+import androidx.core.graphics.drawable.toDrawable
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+// Keep every dialog bound to its originating screen. A profile change, revoked
+// grant or replaced result must also close any child collection chooser.
+internal fun AlertDialog.ownedBy(anchor: View): AlertDialog {
+    dismissOnDetach(anchor)
+    if (!anchor.isAttachedToWindow) dismiss()
+    return this
+}
+
+internal class TitleMenu(
+    private val design: Design, private val model: LibraryModel,
+    private val anchor: View, title: String, caption: String = "",
+) {
+    private val owner = model.screen.value
+    private val scope = model.recordingScope()
+    private val context = design.context
+    private val body = with(design) {
+        column().apply {
+            val gap = dp(if (tv) 20 else 16)
+            setPadding(gap, gap, gap, gap)
+            if (caption.isNotBlank()) stack(text(caption,13,true).apply {
+                setTextColor(focusInk)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0,0,0,0)
+            }, 0)
+            stack(text(title,23,true).apply {
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            }, 0)
+        }
+    }
+    private val dialog = AlertDialog.Builder(context).setView(design.scroll(body).apply {
+        isFillViewport = false
+        isVerticalScrollBarEnabled = false
+        background = design.panel(design.background, 18)
+    }).create()
+    private var first: Button? = null
+
+    private fun current() = anchor.isAttachedToWindow && model.screen.value === owner &&
+        model.recordingScope() == scope
+
+    fun option(label: String, icon: Int, action: () -> Unit): Button = with(design) {
+        val button = button(label) {
+            dialog.dismiss()
+            if (current()) action()
+        }.apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setCompoundDrawablesRelative(icon(icon, focusInk, 20), null, null, null)
+            compoundDrawablePadding = dp(14)
+        }
+        if (first == null) first = button
+        body.stack(button, 5)
+        button
+    }
+
+    fun show(): Boolean = with(design) {
+        if (!current()) return@with false
+        dialog.window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
+        dialog.window?.setWindowAnimations(0)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
+        dialog.ownedBy(anchor)
+        val width = context.resources.displayMetrics.widthPixels
+        dialog.window?.apply {
+            setGravity(if (tv) Gravity.END or Gravity.CENTER_VERTICAL else Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            setLayout(minOf(width, dp(if (tv) 368 else 520)), WRAP)
+            setDimAmount(.56f)
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        }
+        if (tv) first?.requestFocus()
+        reveal(body)
+        true
+    }
+
+    fun <T> data(change: Boolean = false, read: UnifiedStore.Index.() -> T, done: (T) -> Unit) {
+        val library = scope ?: return
+        model.viewModelScope.launch {
+            try {
+                val value = model.titleData(library,read)
+                if (change) model.syncNow()
+                if (current()) done(value)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (current()) message("Couldn’t update this title")
+            }
+        }
+    }
+
+    private fun message(text: String) = Toast.makeText(context,text,Toast.LENGTH_SHORT).show()
+
+    fun lists(card: Card, changed: () -> Unit, remember: UnifiedStore.Index.() -> Unit = {}) {
+        val toggle = option("My list", R.drawable.ic_heart) {
+            data(change=true, read={
+                val enabled = WATCHLIST !in discover.membership(card)
+                if (enabled) remember()
+                discover.set(card,WATCHLIST,enabled)
+                enabled
+            }) { enabled ->
+                message(if (enabled) "Added to My list" else "Removed from My list")
+                changed()
+            }
+        }
+        data(read={ WATCHLIST in discover.membership(card) }) { saved ->
+            toggle.text = if (saved) "Remove from My list" else "Add to My list"
+            if (saved) toggle.setCompoundDrawablesRelative(
+                design.icon(R.drawable.ic_heart_filled,design.focusInk,20),null,null,null)
+        }
+        option("Collections", R.drawable.ic_library) {
+            data(read={ discover.collections() to discover.membership(card) }) { (lists, saved) ->
+                val labels = lists.map { context.getString(
+                    if (it.id in saved) R.string.discover_in_list else R.string.discover_add_list, it.name) }
+                AlertDialog.Builder(context).setTitle(R.string.discover_collections)
+                    .setItems((labels + context.getString(R.string.discover_create)).toTypedArray()) { _, i ->
+                        if (!current()) return@setItems
+                        val list = lists.getOrNull(i)
+                        if (list == null) newCollection(card, changed, remember)
+                        else data(true, { if (list.id !in saved) remember(); discover.set(card, list.id, list.id !in saved) }) {
+                            message(if (list.id in saved) "Removed from ${list.name}" else "Added to ${list.name}")
+                            changed()
+                        }
+                    }.setNegativeButton(android.R.string.cancel,null).show().ownedBy(anchor)
+            }
+        }
+    }
+
+    private fun newCollection(card: Card, changed: () -> Unit, remember: UnifiedStore.Index.() -> Unit) {
+        val field = design.input(R.string.discover_name,limit=60)
+        val window = AlertDialog.Builder(context).setTitle(R.string.discover_new).setView(field)
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(R.string.discover_create,null).show().ownedBy(anchor)
+        val submit = window.getButton(AlertDialog.BUTTON_POSITIVE)
+        submit.setOnClickListener {
+            val name = field.text.toString().trim()
+            if (name.isBlank()) {
+                field.error = context.getString(R.string.collection_invalid)
+                return@setOnClickListener
+            }
+            submit.isEnabled = false
+            data(true, {
+                try { remember(); discover.name(name,first=card); true } catch (_: IllegalArgumentException) { false }
+            }) { saved ->
+                submit.isEnabled = true
+                if (saved) {
+                    window.dismiss()
+                    message("Added to $name")
+                    changed()
+                } else field.error = context.getString(R.string.collection_invalid)
+            }
+        }
+        window.editFields(field)
+    }
+
+    fun visibility(key: () -> ResumeKey, hidden: Boolean, changed: () -> Unit) {
+        option(if (hidden) "Show in Continue watching" else "Hide from Continue watching", R.drawable.ic_history) {
+            data(true, { dismiss(key(), !hidden) }) {
+                message(if (hidden) "Restored to Continue watching" else "Hidden · Progress saved")
+                changed()
+            }
+        }
+    }
+}
+
+// Unmatched playlist entries retain their real media ID. Resolving another
+// indexed edition still checks the grant, source and current title at play time.
+internal fun View.libraryTitleMenu(design: Design, model: LibraryModel, item: Title,
+                                   details: () -> Unit): Boolean {
+    if (!item.canResume) return false
+    val menu = TitleMenu(design,model,this,item.title,item.group)
+    menu.option("View details",R.drawable.ic_discover,details)
+    val progress = item.seconds > 0 && !item.watched
+    menu.option(if (progress) "Resume · " + android.text.format.DateUtils.formatElapsedTime(item.seconds.toLong())
+        else "Play", R.drawable.ic_play) { model.play(item) }
+    val source = playlistVersion(item.id,item.title,item.playlistName ?: item.group,item.kind,
+        item.movieId.orEmpty(),null,null)
+    menu.data(read={
+        val version = try { saved(source) } catch (_: IllegalArgumentException) { source }
+        val link = linked(item.id)
+        val point = link?.let { selection -> continuing().firstOrNull { it.play.film.id == selection.film.id } }
+        val key = point?.let { ResumeKey.of(it) } ?: ResumeKey.of(item)
+        Triple(version,link?.film?.card() ?: version.card(),key to dismissed(key))
+    }) { (version,card,visibility) ->
+        menu.option("Choose source",R.drawable.ic_tracks) {
+            menu.data(read={ versions(version.group,0,settings().optBoolean("small")).filter { it.id != version.id } }) { others ->
+                val labels = listOf(item.playlistName ?: item.group.ifBlank { "Playlist" }) + others.map {
+                    listOf(it.label,it.title).filter(String::isNotBlank).joinToString(" · ")
+                }
+                AlertDialog.Builder(context).setTitle("Choose source").setItems(labels.toTypedArray()) { _, i ->
+                    if (i == 0) model.play(item) else model.playFromMenu(others[i-1])
+                }.setNegativeButton(android.R.string.cancel,null).show().ownedBy(this)
+            }
+        }
+        menu.lists(card,model::redrawHome) {
+            if (version === source && card.id == source.group) {
+                try { saved(source) } catch (_: IllegalArgumentException) { save(source) }
+            }
+        }
+        menu.option(if (item.favorite) "Remove from favorites" else "Add to favorites", R.drawable.ic_heart_filled) {
+            model.favorite(item)
+        }
+        if (item.revision != null) menu.option(if (item.watched) "Mark unwatched" else "Mark watched",R.drawable.ic_check) {
+            model.toggleWatched(item)
+        }
+        if (progress) menu.visibility({ visibility.first },visibility.second,model::redrawHome)
+        menu.show()
+    }
+    return true
+}
+
+internal fun Card.catalogFilm(): Film? = if ((match.imdb || match.startsWith("addon:")) &&
+    kind in setOf(VideoKind.MOVIE,VideoKind.SHOW)) Film(match,title,kind == VideoKind.SHOW,year) else null
+
+internal fun View.indexedTitleMenu(design: Design, model: LibraryModel, card: Card,
+                                   changed: () -> Unit, details: () -> Unit): Boolean {
+    val origin = model.screen.value
+    val menu = TitleMenu(design,model,this,card.title,context.kindName(card.kind))
+    menu.option("View details",R.drawable.ic_discover,details)
+    menu.data(read={
+        val point = continuing().firstOrNull { it.play.film.id == card.match }
+        val rows = if (card.kind == VideoKind.SHOW || card.kind == VideoKind.SEASON) emptyList()
+            else versions(card.id,0,settings().optBoolean("small"))
+        val movie = card.catalogFilm()?.takeUnless { it.series }
+        Triple(rows,point,movie?.let { movieProgress(listOf(it.id))[it.id] == 1f })
+    }) { (versions,point,watched) ->
+        val movie = card.catalogFilm()?.takeUnless { it.series }
+        val catalog = point?.play ?: movie?.let { CatalogPlay(it,null) }
+        if (versions.isNotEmpty() || catalog != null) {
+            menu.option(point?.action ?: "Play",R.drawable.ic_play) {
+                if (catalog != null) model.recoverCatalog(origin,catalog,false)
+                else model.playFromMenu(versions.first())
+            }
+            menu.option("Choose source",R.drawable.ic_tracks) {
+                if (catalog != null) model.recoverCatalog(origin,catalog,true)
+                else AlertDialog.Builder(context).setTitle("Choose source").setItems(
+                    versions.map { "${it.label} · ${it.title}" }.toTypedArray()) { _,i ->
+                        if (model.screen.value === origin) model.playFromMenu(versions[i])
+                    }.setNegativeButton(android.R.string.cancel,null).show().ownedBy(this)
+            }
+        } else if (card.kind == VideoKind.SHOW || card.kind == VideoKind.SEASON)
+            menu.option("Choose episode",R.drawable.ic_episode,details)
+        menu.lists(card,changed)
+        if (movie != null && watched != null) {
+            menu.option(if (watched) "Mark unwatched" else "Mark watched",R.drawable.ic_check) {
+                menu.data(true,{ mark(listOf(CatalogPlay(movie,null)),!watched) }) { changed() }
+            }
+        }
+        if (point != null) menu.data(read={ dismissed(ResumeKey.of(point)) }) { hidden ->
+            menu.visibility({ ResumeKey.of(point) },hidden,changed)
+        }
+        menu.show()
+    }
+    return true
+}

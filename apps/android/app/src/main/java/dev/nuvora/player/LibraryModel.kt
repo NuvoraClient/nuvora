@@ -548,7 +548,7 @@ class LibraryModel @JvmOverloads internal constructor(
                         if(visible is Screen.Home && shelves!=null) {
                             withContext(io) { store.remember(api) }
                             if(state.value===visible && (visible.settingsPage == null || visible.member != remote)) {
-                                val redraw=disconnected || changes.any { it in styleKeys || it=="metadataProvider" || it=="locks" || it=="defaults" || it=="reset" ||  it=="tabs" || it=="rows" || it.startsWith("watch:") || it.startsWith("pick:") }
+                                val redraw=disconnected || changes.any { it in styleKeys || it=="metadataProvider" || it=="locks" || it=="defaults" || it=="reset" ||  it=="tabs" || it=="rows" || it.startsWith("watch:") || it.startsWith("dismissed:") || it.startsWith("pick:") }
                                 syncHome(visible, remote, shelves, redraw)
                             }
                         }
@@ -2125,6 +2125,12 @@ class LibraryModel @JvmOverloads internal constructor(
     }
     internal var cinemaBack:(()->Boolean)? = null
 
+    internal suspend fun <T> titleData(scope: String, action: UnifiedStore.Index.() -> T): T =
+        withContext(io) {
+            check(scope == recordingScope())
+            catalog.library(scope).action()
+        }
+
     internal suspend fun cinema(home:Screen.Home):Cinema {
         val api=requireNotNull(source)
         val scope=requireNotNull(recordingScope())
@@ -2400,6 +2406,20 @@ class LibraryModel @JvmOverloads internal constructor(
         unifiedRequest(view, R.string.metadata_failed) { _, _ ->
             lookup(view.copy(discovery = view.discovery?.copy(focus = null, scroll = 0), selected = null))
         }
+    }
+
+    internal fun playFromMenu(version: Version) {
+        val current = state.value
+        val member = when (current) {
+            is Screen.Home -> current.member
+            is Screen.Library -> current.member
+            is Screen.Unified -> current.browser.member
+            else -> return
+        }
+        val scope = recordingScope() ?: return
+        val browser = (current as? Screen.Unified)?.browser ?: UnifiedBrowser(member,scope)
+        state.value = Screen.Unified(browser.copy(versions=listOf(version)))
+        playVersion(version)
     }
 
     internal fun playVersion(row: Version? = null, scroll: Int = 0) {

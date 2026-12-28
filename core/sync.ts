@@ -3,6 +3,8 @@ import { configurable, customization } from "./customization.ts";
 import { scheduleRule } from "./schedule.ts";
 import { themes } from "./settings.ts";
 
+export const syncVersion = 5;
+
 const language = z.string().regex(/^(?:[a-z]{2,3})?$/);
 const order = (ids: string[]) =>
   z
@@ -122,6 +124,7 @@ export function validRecord(name: string, value: unknown) {
   if (/^collection:[a-f0-9-]{36}$/.test(name)) rule = z.string().trim().min(1).max(60);
   if (/^pick:(watchlist|[a-f0-9-]{36}):[a-f0-9]{64}$/.test(name)) rule = card;
   if (/^(watch|episode):[a-f0-9]{64}$/.test(name)) rule = watch;
+  if (/^dismissed:[a-f0-9]{64}$/.test(name)) rule = z.string().regex(/^[a-f0-9]{64}$/);
   if (/^match:[a-f0-9]{64}$/.test(name))
     rule = z.strictObject({
       id: z.string().regex(/^[A-Za-z0-9+/]{43}=$/),

@@ -223,7 +223,7 @@ internal fun homeView(
         val strip = row()
         items.forEachIndexed { index, item ->
             val card = tile(item) { actions(item) }
-            card.enableWatchedMenu(item, model)
+            if (item.canResume) card.setOnLongClickListener { it.libraryTitleMenu(design,model,item) { actions(item) } }
             tiles.getOrPut(item.id) { mutableListOf() }.add(card)
             card.remember("$title-${item.id}")
             strip.addView(card, LinearLayout.LayoutParams(dp(if (wide) 204 else 159),

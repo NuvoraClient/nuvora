@@ -323,6 +323,10 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
         // Keep the completion marker (1f) even when the resume point is cleared.
         fun progress(item: ContinueItem, watched: Boolean = false, remote:Boolean=false) = db.transaction {
             val id=positionDigest(scope,item.play.film.id)
+            if (!remote && item.seconds > 0 && journal.hasDismissals()) {
+                val previous = ResumeKey.of(item)
+                if (journal.get(previous.name) != null) dismiss(previous, false)
+            }
             val playable = item.play.episode?.id ?: item.play.film.id.takeUnless { item.play.film.series }
             if(playable!=null) {
                 val key=positionDigest(id,playable)
@@ -456,6 +460,7 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
         }
 
         fun clearProgress() = db.transaction {
+            if (scope.offlineScope()) delete("journal","scope=? AND name GLOB 'dismissed:*'",arrayOf(scope))
             delete("play_points","scope=?",arrayOf(scope))
             delete("play_sources","scope=?",arrayOf(scope))
             delete("episode_progress", "scope=?", arrayOf(scope))

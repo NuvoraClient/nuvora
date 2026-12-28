@@ -1398,3 +1398,9 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] Built debug and passed 178 Cinema, Managed Providers and Screens tests plus a focused test of cached Back and disabled logos. All 12 profile tests passed including managed TMDB logo selection. Type checking and lint passed with existing diagnostics.
 - [x] SHIELD passed navigation across all ten Settings categories, explicit Resume, manual override, late-reply cancellation, same-title artwork continuity and 900 poster moves. [Measurements](docs/performance.md#2026-12-28--android-tv-artwork-and-focus) include all three passes.
 - [ ] Verify touch input and real high-resolution, multilingual artwork with authorized providers. Finish expanded title actions, source preferences and TV launcher support.
+
+## 2026-12-28 · Android title actions
+
+- [x] Added touch and TV menus for catalog posters, activity cards, watchlist and library entries. Existing collections and watched state use the same profile store. Dismissals preserve playback data. Server sync version 5 exchanges only checkpoint fingerprints for this choice and clients keep older-server changes local until a compatible snapshot.
+- [x] Debug assembly, 185 Cinema, Screens and Discover tests, three server sync tests and the local HTTPS Android contract passed. A third client seeded a pre-upgrade dismissal without overwriting another device’s choice. Type checking and lint passed with existing warnings. The SHIELD priority run verified poster and Continue watching holds, explicit playback and focus recovery.
+- [ ] Verify menu accessibility and touch input on physical phones and tablets. Continue with automatic selection, launch icons and opt-in TV rows.

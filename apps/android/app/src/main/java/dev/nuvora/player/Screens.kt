@@ -1205,9 +1205,7 @@ internal class Screens(
             }
             setOnItemLongClickListener { _, view, index, _ ->
                 val item=titles.getItem(index)
-                item.canResume && item.revision!=null && view.watchedMenu(item.title,item.watched) {
-                    model.toggleWatched(item)
-                }
+                view.libraryTitleMenu(design,model,item) { titleActions(item,design) }
             }
             setOnItemClickListener { _, _, index, _ ->
                 model.selection = index

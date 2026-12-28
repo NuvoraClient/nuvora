@@ -75,7 +75,7 @@ internal suspend fun Cinema.sourcesFor(type:String,model:LibraryModel):List<Shel
 }
 internal data class ShelfTile(val id:String,val title:String,val film:Film?=null,val detail:String="",
     val station:Title?=null,val art:String?=null,val choices:List<ShelfTile> = emptyList(),
-    val episode: Installment? = null, val click:(()->Unit)?=null)
+    val episode: Installment? = null, val indexed: Card? = null, val click:(()->Unit)?=null)
 internal data class ShelfBatch(val tiles:List<ShelfTile>,val more:Boolean=false)
 private val feedWorkers=Dispatchers.IO.limitedParallelism(3)
 
@@ -113,11 +113,10 @@ internal class ShelfFeed(private val definition:JSONObject,private val cinema:Ci
     private val now=System.currentTimeMillis()/1000
     private fun tile(f:Film)=ShelfTile(f.id,f.title,f)
     private suspend fun saved(card:Card):ShelfTile {
-        if(card.match.matches(Regex("tt[0-9]{7,10}")) && card.kind in listOf(VideoKind.MOVIE,VideoKind.SHOW)) {
-            val film=Film(card.match,card.title,card.kind==VideoKind.SHOW,card.year)
+        card.catalogFilm()?.let { film ->
             return tile(runCatching { cinema.details(film) }.getOrDefault(film))
         }
-        return ShelfTile(card.id,card.title,detail=card.year?.toString().orEmpty()) { model.openCard(card) }
+        return ShelfTile(card.id,card.title,detail=card.year?.toString().orEmpty(),indexed=card) { model.openCard(card) }
     }
     private fun station(item:Title,show:Programme?=null,playlist:Int?=null):ShelfTile {
         return ShelfTile("station-${item.id}",show?.title ?: item.title,detail=if(show!=null)item.title else item.group,station=item) {

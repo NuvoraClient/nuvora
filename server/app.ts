@@ -7,6 +7,7 @@ import { Ajv } from "ajv";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import type { Account } from "../core/media.ts";
 import { compatibility, serverVersion } from "../core/releases.ts";
+import { syncVersion } from "../core/sync.ts";
 import * as contract from "../packages/api/contracts.ts";
 import type { Database } from "../packages/database/index.ts";
 import { PlaylistError } from "../packages/iptv/m3u.ts";
@@ -424,7 +425,7 @@ export async function createApp(
     guideArtwork: true,
     bufferedPause: true,
     catalogVersion: 3,
-    syncVersion: 4,
+    syncVersion,
   }));
   registerAppearance(app, db, current);
   registerTemplates(app, db, current);

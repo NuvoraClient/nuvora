@@ -84,6 +84,23 @@ class TvSmoke : Instrumentation() {
         } finally { bitmap.recycle() }
     }
 
+    private fun holdSelect(vararg actions: String) {
+        check(uiAutomation.rootInActiveWindow?.packageName == targetContext.packageName)
+        val down = SystemClock.uptimeMillis()
+        fun send(action: Int) = sendKeySync(KeyEvent(down, SystemClock.uptimeMillis(),
+            action, KeyEvent.KEYCODE_DPAD_CENTER, 0).apply { source = android.view.InputDevice.SOURCE_DPAD })
+        send(KeyEvent.ACTION_DOWN)
+        SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout().toLong() + 300)
+        send(KeyEvent.ACTION_UP)
+        await("Hold Select offers ${actions.joinToString()}") {
+            android.view.inspector.WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>()
+                .any { panel -> panel.hasWindowFocus() && actions.all { label ->
+                    panel.descendants.filterIsInstance<TextView>().any { it.isShown && it.text == label }
+                } }
+        }
+        key(KeyEvent.KEYCODE_BACK)
+    }
+
     private fun key(code: Int) {
         check(targetContext.getSystemService(android.os.PowerManager::class.java).isInteractive) {
             "The TV is asleep. Stop sending D-pad events."
@@ -420,22 +437,6 @@ class TvSmoke : Instrumentation() {
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("episode row focus") {
                 activity.currentFocus?.contentDescription=="Episode 1 · Home again"
-            }
-            fun holdSelect(vararg actions: String) {
-                check(uiAutomation.rootInActiveWindow?.packageName == targetContext.packageName)
-                val down = SystemClock.uptimeMillis()
-                fun send(action: Int) = sendKeySync(KeyEvent(down, SystemClock.uptimeMillis(),
-                    action, KeyEvent.KEYCODE_DPAD_CENTER, 0).apply { source = android.view.InputDevice.SOURCE_DPAD })
-                send(KeyEvent.ACTION_DOWN)
-                SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout().toLong() + 300)
-                send(KeyEvent.ACTION_UP)
-                await("Hold Select offers ${actions.joinToString()}") {
-                    android.view.inspector.WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>()
-                        .any { panel -> panel.hasWindowFocus() && actions.all { label ->
-                            panel.descendants.filterIsInstance<TextView>().any { it.isShown && it.text == label }
-                        } }
-                }
-                key(KeyEvent.KEYCODE_BACK)
             }
             holdSelect("Mark watched")
             key(KeyEvent.KEYCODE_DPAD_UP)
@@ -1716,6 +1717,8 @@ class TvSmoke : Instrumentation() {
             val grid = root.descendants.filterIsInstance<android.widget.GridView>().singleOrNull()
             grid != null && grid.getChildAt(0)?.contentDescription == "Westward" && grid.requestFocus()
         }
+        holdSelect("View details","Play","Choose source","Add to My list","Collections",
+            "Episode watched status","Season watched status")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         press("Play S2E1")
         frames("ranked Play decoded the preferred release")
@@ -1763,6 +1766,7 @@ class TvSmoke : Instrumentation() {
         await("Continue watching and a passive Home header") {
             checkpoint()?.requestFocus() == true && passive()
         }
+        holdSelect("View details","Choose source","Collections","Hide from Continue watching")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("Continue watching opens the right episode without playback") {
             model.cinemaRoute.episodeId == "tt1234567:2:1" && engine == null && panel() == null &&

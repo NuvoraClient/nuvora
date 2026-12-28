@@ -24,7 +24,6 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     private val titleDetails: (Title) -> Unit) {
     var focusRail:()->Boolean={ false }
     private var selectedEpisode: Installment? = null
-    private var episodeActions: (() -> Unit)? = null
     private var openSearch = false
     private var keepRail=d.tv && model.homeFocus in setOf("nav-${R.string.live_tv}","nav-${R.string.settings}")
     var onDestination:(String)->Unit={}
@@ -77,9 +76,13 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     private lateinit var cinema:Cinema
     private var refreshPlayback: (() -> Unit)? = null
     private var refreshList:(()->Unit)?=null
-    private var resume=emptyList<ContinueItem>()
-    private var linked=emptySet<Int>()
+    private var activity = ActivityRows()
+    private val resume get() = activity.all
+    private suspend fun refreshActivity() {
+        activity = withContext(Dispatchers.IO) { cinema.index.activityRows(home.shelves.ongoing) }
+    }
     private val movieBars=mutableMapOf<String,Float>()
+    private val indexed = mutableMapOf<String,Card>()
 
     private suspend fun loadMovieBars(films:List<Film>) {
         val ids=films.filterNot { it.series }.map { it.id }
@@ -127,11 +130,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             lifetime.launch {
                 try {
                     cinema=model.cinema(home)
-                    val points=withContext(Dispatchers.IO) {
-                        cinema.index.continuing() to home.shelves.ongoing.filter { cinema.index.linked(it.id)!=null }.map { it.id }.toSet()
-                    }
-                    resume=points.first
-                    linked=points.second
+                    refreshActivity()
                     route.film?.let { loadMovieBars(listOf(it)) }
                     show(route)
                     model.recovery?.let { request ->
@@ -178,7 +177,6 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         refreshList=null
         refreshPlayback=null
         selectedEpisode=null
-        episodeActions=null
         val saved = landingState
         if (returning && saved != null && target.page == "Home") {
             restoreLanding(saved)
@@ -197,6 +195,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             dashboard.isVisible = true
             scenery.removeAllViews()
             catalog.removeAllViews()
+            indexed.clear()
         }
         scroll.scrollTo(0,0)
         with(d) {
@@ -256,7 +255,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         artwork.scaleType=ImageView.ScaleType.CENTER
         artwork.setImageDrawable(icon(if(film.series) R.drawable.ic_episode else R.drawable.ic_movie,secondary,28))
         val link=film.background.takeIf { options.optString("aspect")=="Landscape" && it.isNotBlank() } ?: film.poster.ifBlank { "https://images.metahub.space/poster/small/${film.id}/img" }
-        image(artwork,link,480)
+        if (!film.id.startsWith("library:")) image(artwork,link,480)
     }
 
     private fun card(width:Int,search:Boolean=false,shape:String=d.options.optString("aspect","Poster")) = with(d) {
@@ -358,7 +357,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             }
             enrichment?.cancel()
             present(film)
-            if (!detail && (film.background.isBlank() || film.description.isBlank() ||
+            if (!detail && !film.id.startsWith("library:") && (film.background.isBlank() || film.description.isBlank() ||
                     (film.logo.isBlank() && options.optBoolean("logos", true)))) {
                 val rail = pages.rootView.findFocus()?.parent as? ShelfRail<*>
                 enrichment = jobs.launch {
@@ -381,7 +380,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
 
     private fun detailActions(overlay: LinearLayout, initial: Film): (Film) -> Unit = with(d) {
         var current = initial
-        fun episode() = selectedEpisode ?: resume.firstOrNull { it.play.film.id == current.id }?.play?.episode
+        fun episode() = if (!current.series) null else selectedEpisode ?: resume.firstOrNull { it.play.film.id == current.id }?.play?.episode
             ?: current.episodes.firstOrNull { it.season > 0 }
         val primary = button("Play", true) {
             val ep = episode()
@@ -392,8 +391,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             if (!current.series || ep != null) watch(current, ep, manual = true)
         }
         val more = action("More actions", R.drawable.ic_more) {
-            if (current.series) episodeActions?.invoke()
-            else movieMenu(primary, current) { show(route) }
+            titleMenu(primary, current, episode())
         }
         val save = IconAction(d)
         save.setOnClickListener {
@@ -431,7 +429,6 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             val wasLoading = !primary.isEnabled
             primary.isEnabled = available
             sources.isEnabled = available
-            more.isVisible = !current.series || episodeActions != null
             if (wasLoading && available && tv && !keepRail && pages.findFocus()?.contentDescription == "Back")
                 primary.requestFocus()
             val glyph = if (wide || primary.text.length < 10) icon(R.drawable.ic_play, primary.currentTextColor, 18) else null
@@ -443,9 +440,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             showWatched(primary, fraction)
         }
         refreshPlayback = ::update
-        if (!initial.series) primary.setOnLongClickListener {
-            movieMenu(it, current) { update() }
-        }
+        primary.setOnLongClickListener { titleMenu(it, current, episode()) }
         save.saved(false)
         jobs.launch {
             val saved = runCatching { withContext(Dispatchers.IO) { cinema.index.discover.membership(initial.card()) } }.getOrNull()
@@ -488,10 +483,19 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val seen=mutableSetOf<String>()
         val rail=ShelfRail<Film>(heading,width+dp(18),dp(12),{ card(width) },{ tile,film,offset ->
             tile.tag=null
+            val library = indexed[film.id]
             tile.setOnClickListener {
-                if(open!=null)open(film) else show(route.copy(film=film,focus=film.id,offset=offset,shelf=title))
+                when {
+                    open != null -> open(film)
+                    library != null -> model.openCard(library)
+                    else -> show(route.copy(film=film,focus=film.id,offset=offset,shelf=title))
+                }
             }
-            if(open==null && !film.series) tile.setOnLongClickListener { movieMenu(it,film) { show(route) } }
+            if (library != null) tile.setOnLongClickListener {
+                it.indexedTitleMenu(d,model,library,model::redrawHome) { model.openCard(library) }
+            } else if (open == null) tile.setOnLongClickListener {
+                titleMenu(it, film, from = route.copy(focus=film.id,offset=offset,shelf=title))
+            }
             tile.browseFocus {
                 model.cinemaRoute=route.copy(focus=film.id,offset=offset,shelf=title)
                 select?.invoke(film)
@@ -533,23 +537,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     }
 
     private fun continueShelf(box:LinearLayout, select:(Film)->Unit)=with(d) {
-        val shows=resume.mapNotNull { item ->
-            val film=item.play.film
-            if(film.series && film.year!=null) MediaMatch.identify("${film.title} (${film.year})",false) else null
-        }.toMutableSet()
-        val unmatched=home.shelves.ongoing.filter { item ->
-            if(!item.canResume || item.id in linked || resume.any { it.media==item.id ||
-                (item.kind=="vod" && it.play.episode==null && item.movieId==it.play.film.id) }) return@filter false
-            if(item.kind=="vod") {
-                val key=MediaMatch.identify(item.title,false)
-                if(key!=null && resume.any { !it.play.film.series && key in it.play.film.matches(null) })return@filter false
-                return@filter shows.add("movie:"+(item.movieId ?: key ?: item.id))
-            }
-            val key=MediaMatch.identify(item.title,true)
-            key==null || !key.startsWith("name:") || shows.add(key.substringBeforeLast(':').substringBeforeLast(':'))
-        }
-        if(resume.isEmpty() && unmatched.isEmpty()) return@with
-        activityShelf(box,resume,unmatched,false,select)
+        if (activity.visible.isEmpty() && activity.unmatched.isEmpty()) return@with
+        activityShelf(box,activity.visible,activity.unmatched,false,select)
     }
 
     private fun activityShelf(box:LinearLayout, items:List<ContinueItem>, unmatched:List<Title>, next:Boolean,
@@ -598,7 +587,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 },if(caption===label)6 else 1)
                 if(legacy!=null) {
                     setOnClickListener { titleDetails(legacy) }
-                    enableWatchedMenu(legacy,model)
+                    setOnLongClickListener { it.libraryTitleMenu(d,model,legacy) { titleDetails(legacy) } }
                 }
             }
             row.addView(tile,LinearLayout.LayoutParams(width,WRAP).apply { marginEnd=dp(6) })
@@ -611,11 +600,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 sub.text=if(next)episode?.title else value.remaining
                 meter.showFraction(value.fraction)
                 tile.contentDescription=value.play.label+if(next) " · Next up" else " · "+value.elapsed+value.fraction.watchLabel()
-                tile.setOnLongClickListener { view ->
-                    if(episode==null) movieMenu(view,film) { show(route) }
-                    else view.watchedMenu(value.play.label,false, sources={ watch(film,episode,manual=true) }) { watched ->
-                        mark(listOf(value.play),watched) { show(route) }
-                    }
+                tile.setOnLongClickListener {
+                    titleMenu(it,film,episode,route.copy(focus=key))
                 }
                 tile.setOnClickListener {
                     show(route.copy(film=film, focus=key, season=episode?.season, episodeId=episode?.id))
@@ -644,7 +630,11 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                         row.removeView(tile)
                         return@launch
                     }
-                    resume=resume+value
+                    if (withContext(Dispatchers.IO) { cinema.index.dismissed(ResumeKey.of(value)) }) {
+                        row.removeView(tile)
+                        return@launch
+                    }
+                    activity=activity.copy(all=resume+value,visible=activity.visible+value)
                     bind(value)
                 }
             }
@@ -668,7 +658,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         }
         if(options.optBoolean("continueRow",true)) {
             continueShelf(box,::feature)
-            if(featured==null) resume.firstOrNull()?.play?.film?.let(::feature)
+            if(featured==null) activity.visible.firstOrNull()?.play?.film?.let(::feature)
         }
         if(options.optJSONArray("shelves")?.objectsList().orEmpty().none { it.optString("source")=="next" }) nextShelf(box,::feature)
         val addonBox=column()
@@ -702,7 +692,12 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                         film?.year?.toString(),item.detail.takeIf(String::isNotBlank)).joinToString(" · ")
                     tile.bindProgress(item.title,film?.let(::movieFraction) ?: station?.movieFraction)
                     val target=route.copy(focus=item.id,shelf=id,offset=page)
-                    if(film!=null && !film.series) tile.setOnLongClickListener { movieMenu(it,film) { show(route) } }
+                    if (film != null) tile.setOnLongClickListener { titleMenu(it,film,item.episode,target) }
+                    else if (item.indexed != null) tile.setOnLongClickListener {
+                        it.indexedTitleMenu(d,model,item.indexed,model::redrawHome) { tile.performClick() }
+                    }
+                    else if (station != null && station.id > 0 && station.canResume)
+                        tile.setOnLongClickListener { it.libraryTitleMenu(d,model,station) { titleDetails(station) } }
                     tile.setOnClickListener {
                         when {
                             item.choices.isNotEmpty() -> AlertDialog.Builder(context).setTitle(item.title)
@@ -829,7 +824,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val loading=skeleton(hero=true)
         box.stack(loading,0)
         var select:((Film)->Unit)?=null
-        var featured=resume.firstOrNull()?.play?.film?.takeIf { options.optBoolean("continueRow",true) }
+        var featured=activity.visible.firstOrNull()?.play?.film?.takeIf { options.optBoolean("continueRow",true) }
         fun feature(film:Film) {
             featured=film
             select?.invoke(film)
@@ -867,12 +862,13 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             listing=load(slots[0]) {
                 suspend fun saved(offset:Int):CinemaNetwork.CatalogPage {
                     val cards=withContext(Dispatchers.IO) { cinema.index.discover.picks(WATCHLIST,offset) }
-                    val list=cards.take(12).filter { (it.match.imdb || it.match.startsWith("addon:")) &&
-                        it.kind in setOf(VideoKind.MOVIE,VideoKind.SHOW) }.mapShelf {
-                        val seed=Film(it.match,it.title,it.kind==VideoKind.SHOW,it.year)
-                        runCatching { cinema.details(seed) }.getOrDefault(seed)
+                    val list=cards.take(12).mapShelf { card ->
+                        val seed=card.catalogFilm()
+                        if (seed == null) Film("library:"+card.id,card.title,card.kind!=VideoKind.MOVIE,card.year)
+                        else runCatching { cinema.details(seed) }.getOrDefault(seed)
                     }
                     currentCoroutineContext().ensureActive()
+                    list.forEachIndexed { index,film -> if (film.id.startsWith("library:")) indexed[film.id]=cards[index] }
                     return CinemaNetwork.CatalogPage(list,cards.size>12)
                 }
                 val page=saved(0)
@@ -1055,9 +1051,12 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             }
             setOnItemLongClickListener { _,tile,index,_ ->
                 val film=films[index]
-                film.id !in entries && !film.series && movieMenu(tile,film) {
-                    if(tile.tag==film) (tile as LinearLayout).bindProgress(film.title,movieFraction(film))
+                if (film.id in entries) return@setOnItemLongClickListener false
+                grids[target.page]?.apply {
+                    selected=index
+                    top=getChildAt(index-firstVisiblePosition)?.top ?: 0
                 }
+                titleMenu(tile,film,from=target.copy(focus=film.id,offset=offsets[index]))
             }
             setOnItemClickListener { _,_,index,_ ->
                 val film=films[index]
@@ -1151,21 +1150,96 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         }
     }
 
-    private fun movieMenu(anchor:View,film:Film,done:()->Unit) =
-        anchor.watchedMenu(film.title,movieFraction(film)==1f) { value ->
-            mark(listOf(CatalogPlay(film,null)),value) {
-                if(value)movieBars[film.id]=1f else movieBars.remove(film.id)
-                done()
+    private fun titleMenu(anchor: View, film: Film, episode: Installment? = null,
+                          from: CinemaRoute = route): Boolean {
+        val saved = resume.firstOrNull { it.play.film.id == film.id }
+        val selected = episode ?: saved?.play?.episode
+        val progress = saved?.takeIf { it.play.episode?.id == selected?.id }
+        val caption = selected?.let { "S${it.season} E${it.number}  ·  ${it.title}" }
+            ?: listOfNotNull(if (film.series) "Series" else "Movie",film.year).joinToString("  ·  ")
+        val menu = TitleMenu(d, model, anchor, film.title, caption)
+        fun open() {
+            if (from.film == null) show(from.copy(film=film,season=selected?.season,episodeId=selected?.id))
+        }
+        fun withEpisode(action: (Film, Installment?) -> Unit) {
+            if (!film.series) {
+                action(film, null)
+                return
+            }
+            jobs.launch {
+                val full = if (from.film != null && film.episodes.isNotEmpty()) film
+                    else runCatching { cinema.details(film) }.getOrDefault(film)
+                ensureActive()
+                if (model.screen.value !== home || !anchor.isAttachedToWindow) return@launch
+                val ep = if (selected == null) full.episodes.firstOrNull { it.season > 0 }
+                    else full.episodes.firstOrNull { it.id == selected.id } ?: selected
+                if (ep != null) action(full,ep)
+                else {
+                    open()
+                    Toast.makeText(d.context,"No episode information available",Toast.LENGTH_SHORT).show()
+                }
             }
         }
+        menu.option("View details",R.drawable.ic_discover,::open)
+        menu.option(progress?.action ?: "Play",R.drawable.ic_play) {
+            withEpisode { title, ep -> watch(title,ep) }
+        }
+        menu.option("Choose source",R.drawable.ic_tracks) {
+            withEpisode { title, ep -> watch(title,ep,manual=true) }
+        }
+        menu.lists(film.card(), changed = {
+            forgetLanding()
+            if (route.film != null) show(route)
+            else refreshList?.invoke()
+        })
+        fun refresh() {
+            val activityCard = route.focus?.let { it.startsWith("resume-") || it.startsWith("next-") } == true
+            show(if (activityCard && route.film == null) route.copy(focus=null,shelf=null,offset=0) else route)
+        }
+        if (!film.series) {
+            val watched = movieFraction(film) == 1f
+            menu.option(if (watched) "Mark unwatched" else "Mark watched",R.drawable.ic_check) {
+                mark(listOf(CatalogPlay(film,null)),!watched) {
+                    if (watched) movieBars.remove(film.id) else movieBars[film.id] = 1f
+                    refresh()
+                }
+            }
+        } else {
+            menu.option("Episode watched status", R.drawable.ic_check) {
+                withEpisode { title, ep ->
+                    val point = requireNotNull(ep)
+                    menu.data(read={ episodeProgress(title)[point.id] == 1f }) { watched ->
+                        anchor.watchedMenu("S${point.season} E${point.number} · ${point.title}",watched) {
+                            mark(listOf(CatalogPlay(title,point)),it,::refresh)
+                        }
+                    }
+                }
+            }
+            menu.option("Season watched status", R.drawable.ic_episode) {
+                withEpisode { title, ep ->
+                    val season = requireNotNull(ep).season
+                    val episodes = title.episodes.filter { it.season == season }
+                    if (episodes.isNotEmpty()) anchor.seasonMenu(season,episodes.size) { watched ->
+                        mark(episodes.map { CatalogPlay(title,it) },watched,::refresh)
+                    }
+                }
+            }
+        }
+        if (saved != null) menu.visibility({ ResumeKey.of(saved) },saved !in activity.visible) {
+            jobs.launch {
+                refreshActivity()
+                forgetLanding()
+                refresh()
+            }
+        }
+        return menu.show()
+    }
 
     private fun mark(plays:List<CatalogPlay>,watched:Boolean,done:()->Unit) {
         jobs.launch {
             try {
-                resume=withContext(Dispatchers.IO) {
-                    cinema.index.mark(plays,watched)
-                    cinema.index.continuing()
-                }
+                withContext(Dispatchers.IO) { cinema.index.mark(plays,watched) }
+                refreshActivity()
                 forgetLanding()
                 model.syncNow()
                 done()
@@ -1236,19 +1310,6 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                     selectedEpisode=ep
                     model.cinemaRoute=route.copy(episodeId=ep.id)
                     refreshPlayback?.invoke()
-                }
-                episodeActions = {
-                    val ep = selectedEpisode
-                    if (ep != null) AlertDialog.Builder(context).setTitle("Episode ${ep.number} · ${ep.title}")
-                        .setItems(arrayOf("Play", "Sources", "Watched status", "Season status")) { _, action ->
-                            val tile = cards.findViewWithTag<View>(ep.id)
-                            when(action) {
-                                0 -> watch(film, ep)
-                                1 -> watch(film, ep, manual=true)
-                                2 -> tile?.performLongClick()
-                                3 -> selected.performLongClick()
-                            }
-                        }.show()
                 }
                 fun updateCount() {
                     count.text=context.getString(R.string.season_progress,season,episodes.count { history[it.id]==1f },episodes.size)

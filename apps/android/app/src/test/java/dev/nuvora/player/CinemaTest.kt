@@ -544,6 +544,13 @@ class CinemaTest {
             assertSame(frame,backdrop.drawable)
             card()!!.requestFocus()
             captureActivity(root,"continue")
+            assertTrue(card()!!.performLongClick())
+            waitFor { menuItem("Add to My list") != null }
+            for (label in listOf("View details","Choose source","Collections","Episode watched status",
+                "Season watched status","Hide from Continue watching")) assertNotNull(label,menuItem(label))
+            captureActivity(requireNotNull(menuWindow()),"menu-tv")
+            ShadowAlertDialog.getLatestAlertDialog().dismiss()
+            shadowOf(Looper.getMainLooper()).idle()
             card()!!.performClick()
             waitFor { root.descendants.filterIsInstance<TextView>().any { it.text=="Resume · 01:05" } }
             assertEquals(2,model.cinemaRoute.season)
@@ -593,6 +600,111 @@ class CinemaTest {
             assertFalse(ShadowAlertDialog.getLatestAlertDialog()?.isShowing == true)
         }
         model.exitLocal()
+    }
+
+    private fun menuWindow() = ShadowAlertDialog.getLatestAlertDialog()?.takeIf { it.isShowing }
+        ?.window?.decorView as? ViewGroup
+
+    private fun menuItem(label: String) = menuWindow()?.descendants?.filterIsInstance<Button>()
+        ?.firstOrNull { it.text == label && it.isShown }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun holdOffersMovieActionsAndHidingKeepsTheCheckpointAcrossRestarts() {
+        CinemaNetwork.clear()
+        val state = home()
+        val index = runBlocking { model.cinema(state) }.index
+        val row = index.sampleCatalog(app,series).first().put("type","movie").put("name","Coast")
+        val film = requireNotNull(Cinemeta.parse(row))
+        val saved = ContinueItem(CatalogPlay(film,null),30,duration=120)
+        index.progress(saved)
+        index.cacheFeed(positionDigest(Cinemeta.page(false)), """{"metas":[$row]}""".toByteArray())
+        index.cacheFeed(positionDigest(Cinemeta.details(film)), """{"meta":$row}""".toByteArray())
+        val options = JSONObject("""{"motion":0,"shelves":[{"id":"movies","title":"Films","source":"movies"}]}""")
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            fun render() = (Screens(activity,model) {}.home(state,Design(activity,options=options)) as ViewGroup)
+                .also { activity.setContentView(it) }
+            var root = render()
+            fun card() = root.descendants.firstOrNull { it.isShown && it.contentDescription=="Coast · 00:30 · 25% watched" }
+            fun poster() = root.descendants.firstOrNull { it.isShown && it.contentDescription=="Coast · 25% watched" }
+            waitFor { card() != null && poster() != null }
+            assertTrue(card()!!.performLongClick())
+            waitFor { menuItem("Add to My list") != null }
+            for (label in listOf("View details","Resume · 00:30","Choose source","Collections",
+                "Mark watched","Hide from Continue watching")) assertNotNull(label,menuItem(label))
+            captureActivity(requireNotNull(menuWindow()),"menu-phone")
+            menuItem("Add to My list")!!.performClick()
+            waitFor { WATCHLIST in index.discover.membership(film.card()) }
+            assertTrue(card()!!.performLongClick())
+            waitFor { menuItem("Remove from My list") != null }
+            menuItem("Collections")!!.performClick()
+            waitFor { ShadowAlertDialog.getLatestAlertDialog().listView?.count == 1 }
+            ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null,0,0)
+            waitFor { menuWindow()?.descendants?.filterIsInstance<KeyboardInput>()?.any() == true }
+            menuWindow()!!.descendants.filterIsInstance<KeyboardInput>().single().setText("Weekend")
+            ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            waitFor { index.discover.collections().singleOrNull()?.name == "Weekend" }
+            assertEquals(2,index.discover.membership(film.card()).size)
+            card()!!.performLongClick()
+            menuItem("Hide from Continue watching")!!.performClick()
+            waitFor { card() == null && poster() != null }
+            assertEquals(30.0,index.position(saved.play)!!.seconds,0.0)
+            assertEquals(0,index.journal.count())
+            root = render()
+            waitFor { poster() != null }
+            assertNull(card())
+            poster()!!.performLongClick()
+            waitFor { menuItem("Show in Continue watching") != null }
+            menuItem("View details")!!.performClick()
+            waitFor { root.descendants.filterIsInstance<Button>().any { it.isShown && it.text=="Resume · 00:30" } }
+            assertTrue(model.cinemaBack!!.invoke())
+            waitFor { poster() != null }
+            assertNull(card())
+            poster()!!.performLongClick()
+            menuItem("Show in Continue watching")!!.performClick()
+            waitFor { card() != null }
+            card()!!.performClick()
+            waitFor { model.cinemaRoute.film?.id == film.id }
+            assertNull(menuWindow())
+            assertSame(state,model.screen.value)
+        }
+        model.exitLocal()
+    }
+
+    @Test fun dismissalsAreScopedAndNewPlaybackRestoresBothCatalogAndPlaylistCards() {
+        val film = Film("tt1234567","Westward",false)
+        val point = ContinueItem(CatalogPlay(film,null),44,media=8,duration=100)
+        val legacy = Title(9,"Other","Cinema","vod",88.0,false,revision=2)
+        val original = legacy.copy(id=8,title=film.title,movieId=film.id)
+        val rows = listOf(legacy, original)
+        UnifiedStore(app) { key }.use { store ->
+            val index = store.library("local")
+            index.progress(point)
+            index.dismiss(ResumeKey.of(point))
+            index.dismiss(ResumeKey.of(legacy))
+            assertTrue(index.activityRows(rows).visible.isEmpty())
+            assertTrue(index.activityRows(rows).unmatched.isEmpty())
+        }
+        UnifiedStore(app) { key }.use { store ->
+            val index = store.library("local")
+            assertEquals(44L,index.activityRows(rows).all.single().seconds)
+            assertTrue(index.activityRows(rows).visible.isEmpty())
+            val other = store.library("other")
+            other.progress(point)
+            assertEquals(44L,other.activityRows(rows).visible.single().seconds)
+            assertEquals(listOf(legacy),other.activityRows(rows).unmatched)
+            val changed = legacy.copy(seconds=89.0,revision=3)
+            assertEquals(listOf(changed),index.activityRows(listOf(changed)).unmatched)
+            index.progress(point.copy(seconds=45))
+            assertEquals(45L,index.activityRows(rows).visible.single().seconds)
+            assertFalse(index.dismissed(ResumeKey.of(point)))
+            // Before sync v5, a managed device saves locally and queues no
+            // unsupported records, even if its settings are read-only.
+            val before = other.journal.count()
+            other.dismiss(ResumeKey.of(point))
+            assertEquals(before,other.journal.count())
+            assertTrue(other.activityRows(rows).visible.isEmpty())
+        }
     }
 
     @Test fun parsedCatalogSurvivesNavigationButStillChecksScopeAndConnectivity() = runBlocking {

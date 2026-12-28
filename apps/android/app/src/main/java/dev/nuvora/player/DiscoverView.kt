@@ -14,7 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
 
-private fun Context.kindName(kind: VideoKind) = resources.getStringArray(R.array.discover_kinds)[kind.ordinal]
+internal fun Context.kindName(kind: VideoKind) = resources.getStringArray(R.array.discover_kinds)[kind.ordinal]
 private fun Context.chartName(chart: Chart) = resources.getStringArray(R.array.discover_charts)[chart.ordinal]
 private fun Context.seasonName(n: Int) = if (n == 0) getString(R.string.discover_specials)
     else getString(R.string.discover_season,n)
@@ -277,6 +277,7 @@ internal class DiscoverView(private val design: Design, private val body: Linear
             })
             isFocusable = true
             contentDescription = label(R.string.featured) + ", " + title
+            setOnLongClickListener { it.indexedTitleMenu(design,model,item,{ model.discoverPage(0) }) { performClick() } }
             setOnClickListener {
                 model.explore(DiscoveryPage(Section.DETAILS,title=item),item.id,panel.scrollY)
             }
@@ -295,7 +296,9 @@ internal class DiscoverView(private val design: Design, private val body: Linear
                 else -> item.title + (item.year?.takeUnless { item.title.contains(it.toString()) }?.let { " · $it" } ?: "")
             }
             link(item.id,title,if (item.kind == VideoKind.MOVIE) R.drawable.ic_movie else R.drawable.ic_episode,
-                DiscoveryPage(Section.DETAILS,title=item))
+                DiscoveryPage(Section.DETAILS,title=item)).apply {
+                setOnLongClickListener { it.indexedTitleMenu(design,model,item,{ model.discoverPage(0) }) { performClick() } }
+            }
         }.toTypedArray())
         if (cards.size > end) design.loadMore(body) {
             val next=model.moreDiscovery()

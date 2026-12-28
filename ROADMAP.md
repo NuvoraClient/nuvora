@@ -6,6 +6,10 @@
 
 All ten Settings categories passed the D-pad return test on SHIELD. The same device verified details-first browsing, steady backdrops and explicit Resume. Repeat with large text, reduced motion, managed controls and keyboard navigation on tablets.
 
+## Android title actions
+
+Catalog holds, saved positions and episode selection passed host checks. SHIELD verified long presses on the grid and Continue watching. Confirm the bottom sheet with touch and screen readers. Check that hiding a title also removes its Android TV preview once channel support is enabled.
+
 ## Cinematic Android and web redesign
 
 Keep existing destinations and layout defaults. Host checks cover artwork, grid navigation, episode actions, profile-ranked playback and manual takeover. Browser coverage includes setup, account tools and Dashboard administration. An Android 11 SHIELD verified ranked playback, the three-second fallback and manual selection with synthetic providers. Catalog focus restoration and guide navigation passed in both modes. Check decoder failure recovery, large text, reduced motion and physical remote and touch input across TV, phone and tablet hardware. See [platform checks](docs/platforms.md).

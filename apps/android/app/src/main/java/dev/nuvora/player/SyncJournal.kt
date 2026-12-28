@@ -45,6 +45,34 @@ internal class SyncJournal(private val db:SQLiteDatabase, private val scope:Stri
             execSQL("UPDATE journal SET pending=? WHERE scope=? AND name=?",arrayOf(seal(name,edit),scope,name))
         }
     }
+    // Local libraries and pre-v5 servers keep dismissals here without
+    // queuing an unsupported record or changing the playback journal.
+    fun dismiss(key: String, point: String?) = db.transaction {
+        require(key.startsWith("dismissed:"))
+        if (scope.offlineScope() || state().optInt("syncVersion") < 5) {
+            if (point == null) delete("journal","scope=? AND name=?", arrayOf(scope,key))
+            else store(key, JSONObject().put("value", point))
+        } else edit(key, point)
+    }
+
+    fun hasDismissals(): Boolean = db.rawQuery(
+        "SELECT 1 FROM journal WHERE scope=? AND name GLOB 'dismissed:*' LIMIT 1",
+        arrayOf(scope)).use { it.moveToFirst() }
+
+    // Upload only local, unversioned dismissals after the first complete v5
+    // pull. A server record (including a tombstone) has already replaced them.
+    private fun publishLocalDismissals() = db.transaction {
+        val keys = rawQuery("""SELECT name FROM journal WHERE scope=? AND name GLOB 'dismissed:*'
+            AND revision=0 AND data IS NOT NULL AND pending IS NULL""",arrayOf(scope)).use { rows ->
+            buildList { while (rows.moveToNext()) add(rows.getString(0)) }
+        }
+        for (name in keys) {
+            val point = get(name) as? String ?: continue
+            delete("journal","scope=? AND name=?", arrayOf(scope,name))
+            edit(name,point,seed=true)
+        }
+    }
+
     private fun store(name:String,data:JSONObject) {
         db.execSQL("INSERT OR IGNORE INTO journal(scope,name) VALUES(?,?)",arrayOf(scope,name))
         db.execSQL("UPDATE journal SET data=?,revision=? WHERE scope=? AND name=?",
@@ -144,6 +172,7 @@ internal class SyncJournal(private val db:SQLiteDatabase, private val scope:Stri
             }while(page.getBoolean("more"))
         }
         pull()
+        if (state().optInt("syncVersion") >= 5) publishLocalDismissals()
         var limit=20
         repeat(50) {
             val request=prepare(limit) ?: return changed
@@ -177,7 +206,7 @@ internal class SyncJournal(private val db:SQLiteDatabase, private val scope:Stri
                     val name=edit.getString("name")
                     val current=row(name,true) ?: continue
                     if(current.getString("id")!=edit.getString("id")) {
-                        if(result.getString("status")=="ok" && (name.startsWith("watch:")||name.startsWith("episode:")))
+                        if(result.getString("status")=="ok" && (name.startsWith("watch:")||name.startsWith("episode:")||name.startsWith("dismissed:")))
                             execSQL("UPDATE journal SET pending=? WHERE scope=? AND name=?",
                                 arrayOf(seal(name,current.put("base",result.getInt("revision"))),scope,name))
                         continue

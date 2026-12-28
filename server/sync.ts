@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { type WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import type { Account } from "../core/media.ts";
-import { portable, push, validRecord } from "../core/sync.ts";
+import { portable, push, syncVersion, validRecord } from "../core/sync.ts";
 import type { Database, Query } from "../packages/database/index.ts";
 import { incompatible } from "./client-versions.ts";
 import { Failure } from "./failure.ts";
@@ -142,7 +142,7 @@ export function registerSync(
         await q("UPDATE sessions SET synced=now() WHERE id=$1", [account.id]);
         return {
           ...state,
-          syncVersion: 4,
+          syncVersion,
           cursor: more ? records.at(-1)?.revision : state.cursor,
           records,
           more,
@@ -196,7 +196,7 @@ export function registerSync(
         if (
           (["providers", "vault"].includes(name) && !account.can_import) ||
           (!account.settings &&
-            !/^(watch:|episode:|pick:|collection:|favorite:|progress:|providers$|vault$|refresh:)/.test(
+            !/^(watch:|episode:|dismissed:|pick:|collection:|favorite:|progress:|providers$|vault$|refresh:)/.test(
               name,
             )) ||
           Object.hasOwn(locks, name) ||
@@ -220,6 +220,7 @@ export function registerSync(
           ((name === "vault" ||
             name.startsWith("watch:") ||
             name.startsWith("episode:") ||
+            name.startsWith("dismissed:") ||
             (value === null && name.startsWith("collection:"))) &&
             base !== revision)
         )

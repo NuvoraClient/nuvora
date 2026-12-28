@@ -148,6 +148,8 @@ Built-in and custom paginated poster rows use horizontal RecyclerView adapters. 
 
 The Home header has no focus targets or playback work. A large background layer and a title slot use cancellable requests. Memory hits display immediately. On a moving rail, uncached header images wait 75 ms and for scrolling to stop. Additional metadata waits 280 ms. A settled Home can remain attached behind one detail page within the current screen when the artwork budget exceeds 8 MiB. Changing the list or playback status, a replacement screen, or navigation away discards it. Details opened from Continue watching and Next up carry episode coordinates. Only explicit playback actions and in-player advancement request a source.
 
+Android distinguishes all resume points from the visible Continue watching row. Sync version 5 adds a profile-owned `dismissed:<digest>` journal value that identifies one position on one playable. A fresh local progress write clears it. Another position also stops matching on older clients’ writes. The hidden point still owns its playlist matches and can be resumed from details. Before the first compatible sync these records stay local. Revision-zero entries seed after the full snapshot, so existing server records and tombstones win. Offline scope never publishes these changes.
+
 ## Connected Home
 
 Migration 11 records the time of each accepted progress write. A partial index covers movies and episodes with positive progress. Existing resume points sort after timestamped entries, with descending ID breaking ties. A reset to zero removes the title from Continue watching. Reimport keeps the original ID and progress.

@@ -160,7 +160,20 @@ test("two installations reconcile offline edits, duplicates, locks and deleted r
   await api(a, "sync/push", { epoch: randomUUID(), edits: [original] }, 409);
   await api(a, "sync/devices", undefined, 403);
   await api(a, "sync/changes?after=0&epoch=" + epoch);
-  assert.equal(first.syncVersion, 4);
+  assert.equal(first.syncVersion, 5);
+  const hide = "dismissed:" + "a".repeat(64);
+  const checkpoint = "b".repeat(64);
+  assert.equal(validRecord(hide, "https://source.invalid/"), false);
+  assert.equal(validRecord("dismissed:movie", checkpoint), false);
+  const hidden = (await push(a, write(hide, checkpoint))).results[0];
+  assert.equal(hidden.status, "ok");
+  assert.equal(
+    (await api(b, "sync/snapshot")).records.find((record: { name: string }) => record.name === hide)
+      .value,
+    checkpoint,
+  );
+  assert.equal((await push(b, write(hide, null))).results[0].status, "stale");
+  assert.equal((await push(b, write(hide, null, hidden.revision))).results[0].status, "ok");
   const legacy = await db.query("SELECT COUNT(*) FROM sync_receipts");
   const writer = randomUUID();
   const batch = { epoch, writer, sequence: 1, edits: [write("audio", "en")] };

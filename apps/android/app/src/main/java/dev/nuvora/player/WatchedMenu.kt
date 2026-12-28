@@ -12,7 +12,7 @@ internal fun View.watchedMenu(title: String, watched: Boolean, sources: (() -> U
             if (index == 0) change(!watched) else sources?.invoke()
         }
         .setNegativeButton(android.R.string.cancel, null)
-        .show()
+        .show().ownedBy(this)
     return true
 }
 
@@ -38,9 +38,9 @@ internal fun View.seasonMenu(season: Int, size: Int, change: (Boolean) -> Unit):
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(if (watched) R.string.mark_watched else R.string.mark_unwatched) { _, _ ->
                     change(watched)
-                }.show()
+                }.show().ownedBy(this)
         }.setNegativeButton(android.R.string.cancel, null)
-        .show()
+        .show().ownedBy(this)
     return true
 }
 
