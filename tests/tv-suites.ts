@@ -2,6 +2,7 @@ export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
   restart        Library, guide, pairing and resume through cold starts
   upgrade        Retain local favorites and resume across a test APK update (standalone)
   performance    Repeated activity starts, paged Home, recycling and playback (both modes)
+  navigation     Settings category focus and D-pad return targets (standalone)
   pages          Paged Home with delayed artwork in two memory profiles (standalone)
   mixed          Thirty minutes of alternating live and movie playback (standalone)
   priority       Ranked catalog Play, Resume, deadline and Show sources (standalone)
@@ -99,6 +100,7 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
     case "pages":
       if (!local) throw new Error(tvHelp);
       return Array<string>(3).fill("local-pages");
+    case "navigation":
     case "mixed":
     case "priority":
     case "browsing":

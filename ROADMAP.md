@@ -2,6 +2,10 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
+## Android navigation and motion
+
+All ten Settings categories have explicit D-pad return targets. Verify with `npm run test:tv -- navigation` on authorized hardware. Repeat with large text, reduced motion, managed controls and keyboard navigation on tablets.
+
 ## Cinematic Android and web redesign
 
 Keep existing destinations and layout defaults. Host checks cover artwork, grid navigation, episode actions, profile-ranked playback and manual takeover. Browser coverage includes setup, account tools and Dashboard administration. An Android 11 SHIELD verified ranked playback, the three-second fallback and manual selection with synthetic providers. Catalog focus restoration and guide navigation passed in both modes. Check decoder failure recovery, large text, reduced motion and physical remote and touch input across TV, phone and tablet hardware. See [platform checks](docs/platforms.md).

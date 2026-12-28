@@ -1385,3 +1385,9 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] Node 24 passed formatting and `npm run check` with 142 passes and one private SMB skip. Browser tests verified device reports, a reminder and preserving an unsaved form during a deployment change. Disposable PostgreSQL 18 passed 59 server tests and the client compatibility and reminder test.
 - [x] Android built debug and release, passed 426 host tests with 17 conditional skips and passed the local HTTPS integration including paired version reporting. Lint had no errors, 26 debug warnings and nine release warnings. Unsigned APK checks passed, including a separate build with an ephemeral public key embedded.
 - [ ] No live catalog, hosted workflow, production signatures, image publication or deployment was performed. Verify the [catalog setup](docs/release.md#4-bootstrap-the-android-catalog), both native image builds and a signed upgrade on actual TV and touch hardware. Confirm the Android permission screen, installer cancellation, successful replacement and new version report on relaunch before closing release verification.
+
+## 2026-12-28 · Android navigation and motion
+
+- [x] Updated the navigation rail, mobile tabs, Settings and shared motion timings. Explicit focus links retain the current category and last available control across Settings redraws. Added a dedicated TV navigation suite.
+- [x] Debug APK, 174 Cinema and Screens tests including all ten categories, and TV suite selection passed. A baseline SHIELD run before edits finished three 300-move traversals with p95 frame times of 11.039, 10.216 and 10.111 ms. Compare against the completed browsing changes.
+- [ ] Repeat navigation on physical hardware including locked categories, touch, large text and reduced motion.

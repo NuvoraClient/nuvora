@@ -202,8 +202,11 @@ class LibraryModel @JvmOverloads internal constructor(
         }
         redrawHome()
     }
+    internal val settingsPosition = SettingsPosition()
+
     internal fun settings(page:String?,focus:String?=null) {
         val home=state.value as? Screen.Home ?: return
+        if (page == null || home.settingsPage == null) settingsPosition.clear()
         state.value=home.copy(settingsPage=page,focusTile=focus)
     }
     fun settingsBack():Boolean {
@@ -763,6 +766,7 @@ class LibraryModel @JvmOverloads internal constructor(
         guideMessage.value=null
         homeFocus = null
         homeOffset = 0
+        settingsPosition.clear()
         picker = null
         subtitlePicker = null
         logoPicker = null

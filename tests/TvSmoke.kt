@@ -2898,6 +2898,35 @@ class TvSmoke : Instrumentation() {
         results.appendLine("Passed $cycles cycles in ${SystemClock.elapsedRealtime() - start} ms")
     }
 
+    private fun navigation() {
+        await("Welcome") { activity.hasWindowFocus() && model.screen.value is Screen.Welcome }
+        ui { model.openLocal() }
+        await("Home") { model.screen.value is Screen.Home }
+        ui { model.settings("") }
+        val names = listOf("Appearance", "Home & navigation", "Playback", "Live TV", "Sources",
+            "Metadata", "Remote", "Recordings", "Profiles", "System")
+        for ((index, name) in names.withIndex()) {
+            if (index > 0) key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Category $name", 3000) { activity.currentFocus?.contentDescription == name }
+            val section = ui { activity.currentFocus }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Entered $name", 3000) { activity.currentFocus is Button }
+            val control = ui {
+                val last = root.descendants.filterIsInstance<Button>().last { it.isEnabled && it.isShown }
+                check(last.requestFocus())
+                last
+            }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Returned to $name", 3000) { activity.currentFocus === section }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Restored last control in $name", 3000) { activity.currentFocus === control }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Category retained", 3000) { activity.currentFocus === section }
+        }
+        ui { model.exitLocal() }
+        await("Exit") { model.screen.value is Screen.Welcome }
+    }
+
     private fun pages() {
         await("Welcome") { model.screen.value is Screen.Welcome && activity.hasWindowFocus() }
         ui { model.openLocal() }
@@ -4312,6 +4341,7 @@ class TvSmoke : Instrumentation() {
                     model = ui { ViewModelProvider(activity)[LibraryModel::class.java] }
                     results.appendLine("Welcome ms first=$first warm=${ready(warm)}")
                 }
+                "local-navigation" -> navigation()
                 "local-pages" -> pages()
                 "local-browsing" -> browsing()
                 "pair" -> pair()

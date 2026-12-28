@@ -93,7 +93,7 @@ internal fun homeView(
     val tiles=mutableMapOf<Int,MutableList<LinearLayout>>()
     val side = wide
     val right=options.optString("side")=="Right"
-    val inset = dp(if (tv) 24 else 16)
+    val inset = pageInset
     val intent = model.homeFocus
     val offset = model.homeOffset
 
@@ -107,16 +107,21 @@ internal fun homeView(
             val color = textColor
             background = control(Color.TRANSPARENT)
             setTextColor(color)
-            val glyph = icon(symbol, color, if (compact) 22 else 20)
+            val glyph = icon(symbol, color, if (compact || tv) 22 else 20)
             setCompoundDrawablesRelative(if (compact) null else glyph, if (compact) glyph else null, null, null)
             compoundDrawablePadding = dp(if (compact) 4 else 12)
-            textSize = if (compact) 12f else if (tv) 17f else 15f
+            textSize = fontScale * if (compact) 12f else if (tv) 16f else 15f
+            maxLines = if (compact) 2 else 1
+            ellipsize = TruncateAt.END
             val pad = dp(if (compact) 2 else 12)
             setPadding(pad,dp(7),pad,dp(7))
             gravity = if (compact) Gravity.CENTER else Gravity.CENTER_VERTICAL or Gravity.START
             remember("nav-$label")
         }
-    val rail = if (side) column() else row()
+    val rail = if (side) column() else row().apply {
+        setPadding(dp(5), dp(5), dp(5), dp(5))
+        background = panel(surface, 22)
+    }
     val destinations=mutableMapOf<String,Button>()
     fun destination(label: Int, symbol: Int, go: () -> Unit): Button {
         val tab = nav(label,symbol,!side,go)
@@ -140,11 +145,17 @@ internal fun homeView(
         contentDescription=context.getString(R.string.account_menu,state.member.profileName ?: state.member.name)
     }
     if (side) {
-        rail.stack(brand(),0)
+        rail.stack(brand().apply { setPadding(dp(9), dp(2), 0, dp(5)) },0)
         rail.stack(search,12)
     } else {
         search.text = ""
         search.contentDescription = context.getString(R.string.search)
+        settings.text = ""
+        for (button in listOf(search, settings)) {
+            button.compoundDrawablePadding = 0
+            button.gravity = Gravity.CENTER
+            button.setPadding(0, 0, 0, 0)
+        }
         content.stack(row().apply {
             flex(brand())
             addView(search)
@@ -244,9 +255,10 @@ internal fun homeView(
     }
     pane.onDestination={ page ->
         for((name,tab) in destinations) {
-            val color=if(name==page) accent else textColor
+            val color = if (name == page) focusInk else if (side) textColor else secondary
             tab.isSelected = name == page
-            tab.background=control(if(name==page) surface else Color.TRANSPARENT)
+            tab.background = control(if (name == page)
+                androidx.core.graphics.ColorUtils.blendARGB(surface, accent, .14f) else Color.TRANSPARENT)
             tab.setTextColor(if(tv && options.optBoolean("expand",true) && !rail.hasFocus())Color.TRANSPARENT else color)
             tab.compoundDrawablesRelative.forEach { it?.setTint(color) }
         }
@@ -286,7 +298,7 @@ internal fun homeView(
             setMargins(-inset, -inset, -inset, 0)
         })
         val collapsed=tv && options.optBoolean("expand",true)
-        val gutter=dp(if(collapsed)60 else 166)+inset
+        val gutter = sidebarWidth + inset
         addView(column().apply {
             stack(pinned,0)
             flex(area)
@@ -295,45 +307,71 @@ internal fun homeView(
         })
         rail.setPadding(0,0,0,inset)
         val sidebar=design.scroll(rail).apply { isVerticalScrollBarEnabled = false }
-        addView(sidebar,FrameLayout.LayoutParams(dp(166),MATCH,if(right)Gravity.END else Gravity.START))
-        if(collapsed) {
-            val shade=View(context).apply {
-                background=GradientDrawable(if(right)GradientDrawable.Orientation.RIGHT_LEFT else GradientDrawable.Orientation.LEFT_RIGHT,
-                    intArrayOf(design.background,Color.TRANSPARENT))
+        val edge = if (right) Gravity.END else Gravity.START
+        val fullWidth = dp(176)
+        if (collapsed) {
+            val fade = if (right) GradientDrawable.Orientation.RIGHT_LEFT else GradientDrawable.Orientation.LEFT_RIGHT
+            val scrim = View(context).apply {
+                background = GradientDrawable(fade, intArrayOf(design.background, design.background,
+                    design.background, Color.TRANSPARENT))
+                alpha = 0f
             }
-            addView(shade,FrameLayout.LayoutParams(dp(100),MATCH,if(right)Gravity.END else Gravity.START).apply {
-                if(right)marginEnd=dp(166) else marginStart=dp(166)
+            addView(scrim, FrameLayout.LayoutParams(fullWidth + dp(112), MATCH, edge).apply {
+                topMargin = -inset
+                if (right) marginEnd = -inset else marginStart = -inset
             })
+            var open: Boolean? = null
             fun resize() {
-                val expanded=rail.hasFocus()
-                val size=dp(if(expanded) 166 else 60)
-                if(sidebar.layoutParams.width==size) return
-                sidebar.setBackgroundColor(if(expanded)design.background else Color.TRANSPARENT)
-                shade.visibility=if(expanded)View.VISIBLE else View.GONE
-                if(expanded)design.reveal(sidebar)
-                sidebar.layoutParams=sidebar.layoutParams.apply { width=size }
-                for(i in 0 until rail.childCount) {
-                    val label=rail.getChildAt(i) as TextView
+                val expanded = rail.hasFocus()
+                if (open == expanded) return
+                val duration = if (open == null) 0L else duration(Motion.SIDEBAR)
+                open = expanded
+                val width = if (expanded) fullWidth else sidebarWidth
+                // The content gutter never changes. Only measure the rail at its
+                // two endpoints, and animate the overlay independently of layout.
+                sidebar.layoutParams = sidebar.layoutParams.apply { this.width = width }
+                val edgeOffset = dp(if (right) 12 else -12).toFloat()
+                scrim.animate().cancel()
+                sidebar.animate().cancel()
+                if (duration == 0L) {
+                    scrim.alpha = if (expanded) 1f else 0f
+                    sidebar.translationX = 0f
+                } else {
+                    scrim.animate().alpha(if (expanded) 1f else 0f).setDuration(duration).start()
+                    sidebar.translationX = if (expanded) edgeOffset else -edgeOffset * .4f
+                    sidebar.animate().translationX(0f).setDuration(duration)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+                }
+                for (i in 0 until rail.childCount) {
+                    val label = rail.getChildAt(i) as TextView
                     label.setSingleLine()
-                    label.ellipsize=TruncateAt.END
+                    label.ellipsize = TruncateAt.END
                     label.setTextColor(when {
                         !expanded -> Color.TRANSPARENT
-                        destinations[model.cinemaRoute.page]===label -> accent
+                        destinations[model.cinemaRoute.page] === label -> focusInk
                         else -> textColor
                     })
-                    if(label is Button) label.setPadding(dp(if(expanded) 12 else 18),dp(7),dp(12),dp(7))
+                    if (label is Button) label.setPadding(dp(15),dp(7),dp(12),dp(7))
                 }
             }
+            addView(sidebar, FrameLayout.LayoutParams(sidebarWidth, MATCH, edge))
             resize()
-            val focus=ViewTreeObserver.OnGlobalFocusChangeListener { _,_ -> resize() }
+            val focus = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ -> resize() }
             sidebar.doOnAttach {
                 sidebar.viewTreeObserver.addOnGlobalFocusChangeListener(focus)
                 sidebar.doOnDetach { sidebar.viewTreeObserver.removeOnGlobalFocusChangeListener(focus) }
-                sidebar.post { resize() }
+                sidebar.post { if (sidebar.isAttachedToWindow) resize() }
             }
-        }
+        } else addView(sidebar, FrameLayout.LayoutParams(fullWidth, MATCH, edge))
     } else column().apply {
-        setPadding(inset,dp(10),inset,dp(6))
+        setPadding(inset,dp(6),inset,dp(8))
+        clipToPadding = false
+        area.clipChildren = false
+        scroll.clipChildren = false
+        content.clipChildren = false
+        pages.clipChildren = false
+        dashboard.clipChildren = false
+        catalog.clipChildren = false
         flex(area)
         if(options.itemsFor("navigation").size>5)stack(carousel().apply { addView(rail,WRAP,WRAP) },4) else stack(rail,4)
     }

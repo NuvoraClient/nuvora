@@ -677,6 +677,7 @@ class MainActivity : ComponentActivity() {
     private var rendered: Screen? = null
     private fun render(state: Screen) {
         (root.findFocus() as? android.widget.EditText)?.hideKeyboard()
+        val previous = rendered
         rendered = state
         broadcastTap=null
         // Keep the guide in place until the player takes over. A channel switch
@@ -775,6 +776,15 @@ class MainActivity : ComponentActivity() {
         root.addView(content, FrameLayout.LayoutParams(MATCH, MATCH).apply {
             setMargins(gutter, gutter / 2, gutter, gutter / 2)
         })
+        // Updates to the current screen (including progress and guide refreshes)
+        // should never replay a navigation transition.
+        if (state is Screen.Home || state is Screen.Library || state is Screen.Unified ||
+            state is Screen.Playlists || state is Screen.Profiles || state is Screen.Timeline) {
+            val settingsChanged = state is Screen.Home && previous is Screen.Home &&
+                previous.settingsPage != state.settingsPage
+            if (previous != null && (previous.javaClass != state.javaClass || settingsChanged))
+                design.reveal(content, back = state is Screen.Home && state.settingsPage == null)
+        }
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)

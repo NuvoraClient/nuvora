@@ -9,9 +9,57 @@ import android.widget.GridView
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 
-internal val Design.scrollDuration: Long
-    get() = if (android.os.Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled()) 0L
-        else 185L * options.optInt("motion", 100).coerceIn(0, 150) / 100
+internal enum class Motion(val millis: Long) {
+    PRESS(90), FOCUS(130), SIDEBAR(160), PAGE(180), BACKDROP(250)
+}
+
+internal fun Design.duration(motion: Motion): Long {
+    val speed = options.optInt("motion", 100).coerceIn(0, 150)
+    if (speed == 0) return 0
+    val enabled = if (android.os.Build.VERSION.SDK_INT >= 26) ValueAnimator.areAnimatorsEnabled()
+        else android.provider.Settings.Global.getFloat(context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    return if (enabled) motion.millis * speed / 100 else 0
+}
+
+internal val Design.scrollDuration get() = duration(Motion.PAGE)
+
+// Animating the drawing properties leaves layout and hit targets stationary.
+internal fun View.scaleFeedback(time: Long, focus: Boolean = false) {
+    if (time == 0L) {
+        stateListAnimator = null
+        return
+    }
+    val target = this
+    stateListAnimator = android.animation.StateListAnimator().apply {
+        fun zoom(scale: Float) = android.animation.ObjectAnimator.ofPropertyValuesHolder(target,
+            android.animation.PropertyValuesHolder.ofFloat("scaleX", scale),
+            android.animation.PropertyValuesHolder.ofFloat("scaleY", scale)).apply {
+            duration = time
+            interpolator = DecelerateInterpolator()
+        }
+        addState(intArrayOf(android.R.attr.state_pressed), zoom(.97f))
+        if (focus) {
+            addState(intArrayOf(android.R.attr.state_focused), zoom(1.035f))
+            addState(intArrayOf(android.R.attr.state_hovered), zoom(1.025f))
+        }
+        addState(intArrayOf(), zoom(1f))
+    }
+}
+
+internal fun Design.reveal(view: View, back: Boolean = false, motion: Motion = Motion.PAGE) {
+    view.animate().cancel()
+    val time = duration(motion)
+    if (time == 0L) {
+        view.alpha = 1f
+        view.translationY = 0f
+        return
+    }
+    view.alpha = .78f
+    view.translationY = dp(if (back) -6 else 8).toFloat()
+    view.animate().alpha(1f).translationY(0f).setDuration(time)
+        .setInterpolator(DecelerateInterpolator()).start()
+}
 
 // Keep Android's focus and visibility calculations, easing only the synchronous
 // jump requested by requestChildFocus. Touch, flings and restoring offsets stay native.

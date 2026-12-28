@@ -17,6 +17,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -839,6 +840,48 @@ class ScreensTest {
             assertTrue(message.contains(if (tv) "across devices" else "this device"))
             dialog.cancel()
             assertTrue(root.button("Recent channels").isShown)
+        }
+    }
+
+    @Test @Config(qualifiers = "w960dp-h540dp-land-television")
+    fun settingsLeftReturnsToEveryActiveCategoryAndRemembersLastAction() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val model = LibraryModel(activity.application)
+            val main = shadowOf(Looper.getMainLooper())
+            val home = Screen.Home(member, Shelves(emptyList(),emptyList(),emptyList()), null, settingsPage = "")
+            val ui = Design(activity, options = org.json.JSONObject().put("motion", 0))
+            fun display(): ViewGroup {
+                val root = settingsPage(ui, home, model) {} as ViewGroup
+                activity.setContentView(root)
+                main.idle()
+                return root
+            }
+            val root = display()
+            assertEquals(0L, ui.duration(Motion.BACKDROP))
+            val cards = root.descendants.filter { it is LinearLayout && it.isFocusable && it.contentDescription != null }.toList()
+            assertEquals(10, cards.size)
+            for (card in cards) {
+                assertTrue(card.requestFocusFromTouch())
+                main.idle()
+                val current = requireNotNull(card.focusSearch(View.FOCUS_RIGHT))
+                assertTrue(current is Button)
+                assertTrue(current.requestFocus())
+                val actions = root.descendants.filterIsInstance<Button>().filter { it.isEnabled }.toList()
+                for (button in actions) {
+                    assertTrue(button.requestFocus())
+                    main.idle()
+                    assertSame(card, button.focusSearch(View.FOCUS_LEFT))
+                    assertTrue(card.requestFocus())
+                    assertSame(button, card.focusSearch(View.FOCUS_RIGHT))
+                }
+                assertTrue(actions.last().requestFocus())
+            }
+            val previous = (root.findFocus() as Button).text
+            val restored = display()
+            val focused = restored.findFocus() as Button
+            assertEquals(previous, focused.text)
+            assertEquals("System", focused.focusSearch(View.FOCUS_LEFT).contentDescription)
         }
     }
 

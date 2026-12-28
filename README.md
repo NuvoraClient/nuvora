@@ -72,6 +72,8 @@ Active development targets Android phones, tablets and TV alongside Nuvora Serve
 
 See [Android session goals](docs/goals.md) for 14 numbered goals, copyable `/goal` commands and verification steps.
 
+On TV the sidebar expands over the page and collapses to icons when you enter a shelf. In two-pane Settings, press Right to enter the selected category and Left to return to it. Right again restores its last focused setting. On phones, use the bottom tabs, or swipe across them if you added more destinations.
+
 ### Performance and support
 
 Open **Settings → System → Performance profile**. Automatic adapts the catalog cache to the device. Low memory reduces artwork memory and concurrent work. Balanced requests 16 MiB and High performance requests 32 MiB for decoded artwork. Hardware limits still apply. The selected profile syncs in connected mode.

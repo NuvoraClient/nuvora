@@ -2,6 +2,7 @@
 
 ## Unreleased · Server and Android 0.2.0-beta.4
 
+- **Android navigation** has a narrower expanding TV sidebar, refreshed mobile tabs and shorter transitions. Left in Settings returns to the selected category and Right restores the last control.
 - **Server, Dashboard and web** ship together. Migration 51 adds per-session version status and pending reminders. Administrators can remind one device or all eligible devices. Open browser tabs let you save your work before reloading after deployment. Self-hosted servers perform no release checks.
 - **Android build 5** introduces compatible update offers on phones, tablets and TV. Install this first signed updater manually over beta 3. Future updates require Android confirmation. An unsupported client can retry, switch servers or use its separate Offline library.
 - **Releases** can publish Server, Android or both. Android verifies a signed release list, filters by device and server support, then checks the APK and signer. See [family instructions](docs/family.md#client-updates) and [maintainer setup](docs/release.md).

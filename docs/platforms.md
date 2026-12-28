@@ -107,6 +107,7 @@ npm run test:tv -- guide-refresh connected
 | Suite | Coverage | Modes |
 | --- | --- | --- |
 | `performance` | Ten initial and warm activity pairs, three paged Home traversals, recycling and both output checks including HDMI mode changes | Both |
+| `navigation` | Enter each Settings category, move to its last action, return Left and re-enter with Right | Offline |
 | `pages` | 150 posters out and back with delayed images on Automatic, Low memory and Automatic | Offline |
 | `mixed` | Thirty minutes of alternating live and on-demand playback with guide navigation and PSS samples | Offline |
 | `priority` | Catalog Play, timed Resume fallback, manual selection and quick Back from Resume. Check that a late provider reply and three simulated episode cache updates leave Home focus in place. Move between Resume and its card twice and verify the same backdrop stays loaded. | Offline |

@@ -38,7 +38,7 @@ internal class IconAction(private val design: Design) : ImageButton(design.conte
         minimumHeight = size
         setPadding(design.dp(12), design.dp(12), design.dp(12), design.dp(12))
         background = design.control()
-        stateListAnimator = null
+        scaleFeedback(design.duration(Motion.PRESS))
         setOnFocusChangeListener { _, _ -> updateHint() }
         setOnHoverListener { _, event ->
             when(event.actionMasked) {

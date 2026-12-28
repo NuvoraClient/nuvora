@@ -51,6 +51,8 @@ internal class Design(val context: Context, theme: String = "dark", val options:
     val raised = androidx.core.graphics.ColorUtils.blendARGB(surface, textColor, .055f)
     val focusInk = contrast(color("focusColor", accent), background)
     val targetSize get() = maxOf(dp(48), (48 * context.resources.displayMetrics.density).toInt())
+    val pageInset get() = dp(if (tv) 22 else 16)
+    val sidebarWidth get() = dp(if (tv && options.optBoolean("expand", true)) 52 else 176)
     val heroHeight get() = if (tv) (context.resources.displayMetrics.heightPixels * .45f).toInt()
         .coerceIn(dp(206), dp(360)) else dp(if (wide) 312 else 348)
 
@@ -61,16 +63,8 @@ internal class Design(val context: Context, theme: String = "dark", val options:
 
     // Only the artwork changes scale. The focus bounds and neighbouring cards stay fixed.
     fun View.artworkMotion() {
-        if (!tv || scrollDuration == 0L) return
         isDuplicateParentStateEnabled = true
-        val target = this
-        stateListAnimator = android.animation.StateListAnimator().apply {
-            fun zoom(scale: Float) = android.animation.ObjectAnimator.ofPropertyValuesHolder(target,
-                android.animation.PropertyValuesHolder.ofFloat("scaleX", scale),
-                android.animation.PropertyValuesHolder.ofFloat("scaleY", scale)).apply { duration = scrollDuration }
-            addState(intArrayOf(android.R.attr.state_focused), zoom(1.025f))
-            addState(intArrayOf(), zoom(1f))
-        }
+        scaleFeedback(duration(Motion.FOCUS), focus = true)
     }
     val gap=options.factor("spacing")
     fun dp(value: Int) = (value * context.resources.displayMetrics.density * (options.optInt("uiScale",100).coerceIn(90,120)/100f)).toInt()
@@ -117,15 +111,6 @@ internal class Design(val context: Context, theme: String = "dark", val options:
             setBounds(0, 0, dp(size), dp(size))
         }
 
-    fun reveal(view:View) {
-        val duration=150L*options.optInt("motion",100).coerceIn(0,150)/100
-        if(duration==0L || android.os.Build.VERSION.SDK_INT>=26 &&
-            !android.animation.ValueAnimator.areAnimatorsEnabled())return
-        view.animate().cancel()
-        view.alpha=.82f
-        view.animate().alpha(1f).setDuration(duration).start()
-    }
-
     private fun shape(fill: Int, focused: Boolean) = GradientDrawable().apply {
         cornerRadius = dp(options.optInt("radius",12).coerceIn(0,20)).toFloat()
         val raised=focused && fill==surface
@@ -152,7 +137,7 @@ internal class Design(val context: Context, theme: String = "dark", val options:
         minHeight = targetSize
         minWidth = targetSize
         setPadding(dp(14), dp(7), dp(14), dp(7))
-        stateListAnimator=null
+        scaleFeedback(duration(Motion.PRESS))
         letterSpacing=0f
         setOnClickListener { click() }
     }

@@ -10,6 +10,21 @@ internal const val MANAGED_METADATA=-4
 internal const val SWITCH_PROFILE=-1
 internal const val EDIT_PROFILE=-2
 internal const val DELETE_PROFILE=-5
+// Focus belongs to a setting, not its vertical position beside the category list.
+internal class SettingsPosition {
+    var page: String? = null
+    var category: String? = null
+    var inContent = false
+    val lastAction = mutableMapOf<String, Int>()
+
+    fun clear() {
+        page = null
+        category = null
+        inContent = false
+        lastAction.clear()
+    }
+}
+
 private data class Category(val name:String,val hint:String,val icon:Int,val keys:List<Int>)
 
 internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,action:(Int)->Unit):View=with(design){
@@ -35,12 +50,33 @@ internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,acti
         R.string.metadata_settings,R.string.media_servers,R.string.debrid,R.string.addons ->
             context.getString(key)
         SERVICES->context.getString(R.string.settings_server_connections);SWITCH_PROFILE->context.getString(R.string.settings_switch_profile);EDIT_PROFILE->context.getString(R.string.settings_edit_name_or_pin);DELETE_PROFILE->context.getString(R.string.settings_delete_profile);else->context.getString(key) }
-    val root=column().apply { setBackgroundColor(design.background); val p=dp(if(wide)26 else 15);setPadding(p,dp(12),p,dp(12)) }
+    val split = (wide || context.resources.configuration.screenWidthDp >= 720) &&
+        context.resources.configuration.screenWidthDp >= 600
+    val position = model.settingsPosition
+    if (position.page != page) {
+        position.page = page
+        position.category = page.ifBlank { home.focusTile }
+        position.inContent = page.isNotBlank()
+    }
+    val root = column().apply {
+        setBackgroundColor(design.background)
+        val inset = dp(if (wide) 28 else 16)
+        setPadding(inset, dp(14), inset, dp(14))
+    }
     root.stack(row().apply {
-        addView(button("‹  "+if(page.isBlank())context.getString(R.string.settings_home) else context.getString(R.string.settings_settings)){model.settingsBack()})
-        flex(text(page.ifBlank { context.getString(R.string.settings_settings) },22,true),1f,14)
-        if(wide)addView(text(member.profileName ?: member.name,14).apply { maxWidth=dp(160);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END })
-    },0)
+        val back = if (page.isBlank()) R.string.settings_home else R.string.settings_settings
+        addView(action(context.getString(back), R.drawable.ic_back) { model.settingsBack() })
+        val title = if (split || page.isBlank()) context.getString(R.string.settings_settings) else page
+        flex(text(title, 26, true), 1f, 14)
+        if (wide) addView(text(member.profileName ?: member.name, 15, true).apply {
+            maxWidth = dp(200)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            compoundDrawablePadding = dp(8)
+            setCompoundDrawablesRelative(icon(R.drawable.ic_account, accent), null, null, null)
+            gravity = Gravity.CENTER_VERTICAL
+        })
+    }, 0)
     val list=column()
     fun entry(key:Int):View {
         val editable=if(key==R.string.performance_profile && model.custom.locks(model.uiScope).has("performance")) false else when(key) {
@@ -59,78 +95,140 @@ internal fun settingsPage(design:Design,home:Screen.Home,model:LibraryModel,acti
         }
         return button(label(key)+suffix){ if(editable)action(key) }.apply {
             gravity=Gravity.START or Gravity.CENTER_VERTICAL
-            isEnabled=editable
-            if(!editable) setCompoundDrawablesRelative(icon(android.R.drawable.ic_lock_lock,secondary),null,null,null)
+            id = View.generateViewId()
+            isEnabled = editable
+            compoundDrawablePadding = dp(12)
+            setCompoundDrawablesRelative(null, null,
+                icon(if (editable) R.drawable.ic_chevron else android.R.drawable.ic_lock_lock, secondary, 17), null)
+            if (!editable) setTextColor(secondary)
         }
     }
-    val split = (wide || context.resources.configuration.screenWidthDp >= 720) &&
-        context.resources.configuration.screenWidthDp >= 600
-    val menu=column()
-    val content=scroll(list)
-    val navigation=scroll(menu)
-    val panes=row().apply {
-        gravity=Gravity.TOP
-        if(split) flex(navigation,.39f)
-        flex(content,.61f,if(split) 18 else 0)
+
+    val menu = column()
+    val content = scroll(list).apply { isVerticalScrollBarEnabled = false }
+    val navigation = scroll(menu).apply { isVerticalScrollBarEnabled = false }
+    val panes = row().apply {
+        gravity = Gravity.TOP
+        if (split) flex(navigation, .34f)
+        flex(content, .66f, if (split) 26 else 0)
     }
-    fun displaySection(section:Category, focus:Boolean) {
+    val cards = mutableMapOf<Category, View>()
+    var active: Category? = null
+    fun displaySection(section: Category) {
+        if (active == section) return
+        val changing = active != null
+        cards[active]?.isSelected = false
+        active = section
+        val card = cards[section]
+        card?.isSelected = true
         list.removeAllViews()
-        content.scrollTo(0,0)
-        if(split) list.stack(text(section.name,21,true).apply { setTextColor(accent) },0)
-        list.stack(text(section.hint),0)
-        val actions=section.keys.map { entry(it) }
-        actions.forEach { list.stack(it,6) }
-        if(tv && focus)actions.firstOrNull { it.isEnabled }?.let { button -> button.post { button.requestFocus() } }
-        for(i in 0 until menu.childCount) {
-            val item=menu.getChildAt(i)
-            item.isSelected=item.contentDescription==section.name
-            item.background=control(if(item.isSelected)raised else android.graphics.Color.TRANSPARENT)
+        content.scrollTo(0, 0)
+        if (split) list.stack(text(section.name, 22, true), 0)
+        list.stack(text(section.hint).apply { setPadding(0, 0, 0, dp(10)) }, 0)
+        val actions = section.keys.associateWith { key ->
+            entry(key).also { button ->
+                list.stack(button, 6)
+                if (card != null) button.nextFocusLeftId = card.id
+                button.setOnFocusChangeListener { _, focused ->
+                    if (focused) {
+                        position.category = section.name
+                        position.inContent = true
+                        position.lastAction[section.name] = key
+                        card?.nextFocusRightId = button.id
+                    }
+                }
+            }
         }
+        val target = actions[position.lastAction[section.name]]?.takeIf { it.isEnabled }
+            ?: actions.values.firstOrNull { it.isEnabled }
+        // A fully managed category can have no interactive controls.
+        if (card != null) card.nextFocusRightId = target?.id ?: card.id
+        if (changing) reveal(list, motion = Motion.FOCUS)
     }
-    if(page.isBlank() || split){
-        val search=input(R.string.search).apply { hint=context.getString(R.string.settings_find_a_setting) }
+
+    if (page.isBlank() || split) {
+        val search = input(R.string.search).apply {
+            hint = context.getString(R.string.settings_find_a_setting)
+            setCompoundDrawablesRelative(icon(R.drawable.ic_search, secondary), null, null, null)
+            compoundDrawablePadding = dp(10)
+        }
         search.editorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) { search.hideKeyboard() }
         root.stack(search)
-        val selected=categories.firstOrNull { it.name==page || page.isBlank() && it.name==home.focusTile } ?: categories.first()
-        fun display(query:String){
+        fun display(query: String, initial: Boolean = false) {
+            active = null
+            cards.clear()
             menu.removeAllViews()
             list.removeAllViews()
-            content.scrollTo(0,0)
-            navigation.visibility=if(query.isEmpty())View.VISIBLE else View.GONE
-            if(query.isNotBlank()){
-                categories.forEach { category->
-                    val matches=category.keys.filter { label(it).contains(query,true)||category.name.contains(query,true)||category.hint.contains(query,true) }
-                    if(matches.isNotEmpty())list.stack(text(category.name,15,true).apply { setTextColor(accent) })
-                    matches.forEach { list.stack(entry(it),5) }
+            content.scrollTo(0, 0)
+            navigation.visibility = if (query.isEmpty()) View.VISIBLE else View.GONE
+            if (query.isNotBlank()) {
+                categories.forEach { category ->
+                    val matches = category.keys.filter {
+                        label(it).contains(query, true) || category.name.contains(query, true) || category.hint.contains(query, true)
+                    }
+                    if (matches.isNotEmpty()) list.stack(text(category.name, 15, true).apply { setTextColor(accent) })
+                    matches.forEach { list.stack(entry(it), 5) }
                 }
-                if(list.isEmpty())list.stack(text(context.getString(R.string.settings_no_matching_settings)))
+                if (list.isEmpty()) list.stack(text(context.getString(R.string.settings_no_matching_settings)))
                 return
             }
-            for(section in categories){
-                val card=column().apply {
-                    background=control()
-                    isFocusable=true
-                    contentDescription=section.name
-                    setOnClickListener { model.settings(section.name) }
-                    if(split) setOnFocusChangeListener { _,yes -> if(yes) displaySection(section,false) }
-                    setPadding(dp(14),dp(9),dp(14),dp(9))
-                    stack(text(section.name,16,true).apply {
-                        setCompoundDrawablesRelative(icon(section.icon,accent,21),null,null,null)
-                        gravity=Gravity.START or Gravity.CENTER_VERTICAL
-                        compoundDrawablePadding=dp(10)
-                    },0)
-                    if(!split)stack(text(section.hint,14),0)
-                    if(page.isBlank() && section==selected && (tv || home.focusTile!=null))post { requestFocus() }
+            val requested = position.category?.takeIf { it.isNotBlank() } ?: page.ifBlank { home.focusTile }
+            val selected = categories.firstOrNull { it.name == requested } ?: categories.first()
+            val enter = split && (if (position.category.isNullOrBlank()) page.isNotBlank() else position.inContent)
+            for (section in categories) {
+                val card = column().apply {
+                    id = View.generateViewId()
+                    background = control(if (split) android.graphics.Color.TRANSPARENT else surface)
+                    isFocusable = true
+                    contentDescription = section.name
+                    setOnClickListener {
+                        if (split) {
+                            position.category = section.name
+                            displaySection(section)
+                            if (!isInTouchMode) list.findViewById<View>(nextFocusRightId)?.requestFocus()
+                        } else model.settings(section.name)
+                    }
+                    if (split) setOnFocusChangeListener { _, yes ->
+                        if (yes) {
+                            position.category = section.name
+                            position.inContent = false
+                            displaySection(section)
+                        }
+                    }
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    minimumHeight = targetSize
+                    gravity = Gravity.CENTER_VERTICAL
+                    stack(text(section.name, 16, true).apply {
+                        setCompoundDrawablesRelative(icon(section.icon, accent, 21), null,
+                            if (split) null else icon(R.drawable.ic_chevron, secondary, 17), null)
+                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                        compoundDrawablePadding = dp(12)
+                        setPadding(0, dp(2), 0, dp(2))
+                    }, 0)
+                    if (!split) stack(text(section.hint, 14).apply { setPadding(dp(33), dp(3), 0, 0) }, 0)
                 }
-                (if(split)menu else list).stack(card,5)
+                cards[section] = card
+                (if (split) menu else list).stack(card, if (split) 2 else 6)
             }
-            if(split)displaySection(selected,page.isNotBlank())
+            if (split) displaySection(selected)
+            if (initial && (tv || requested != null)) {
+                val card = cards.getValue(selected)
+                val target = if (enter) list.findViewById<View>(card.nextFocusRightId) ?: card else card
+                target.post {
+                    if (target.isAttachedToWindow && !target.isInTouchMode) target.requestFocus()
+                }
+            }
         }
         search.doAfterTextChanged { display(it.toString().trim()) }
-        display("")
-    }else{
-        displaySection(categories.first { it.name==page },true)
+        display("", initial = true)
+    } else {
+        val category = categories.first { it.name == page }
+        displaySection(category)
+        val last = position.lastAction[page]
+        val target = list.getChildAt(category.keys.indexOf(last) + 1)?.takeIf { it.isFocusable && it.isEnabled }
+            ?: (0 until list.childCount).map(list::getChildAt).firstOrNull { it.isFocusable && it.isEnabled }
+        target?.post { if (target.isAttachedToWindow && !target.isInTouchMode) target.requestFocus() }
     }
-    root.flex(panes,1f,8)
+    root.flex(panes, 1f, 12)
     root
 }
