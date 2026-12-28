@@ -1546,3 +1546,8 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 
 - The Linux cgroup harness verified two CPUs and 1 GiB per process. At `05c5a3e`, one warm-up pair followed by five measured pairs of 100,000 channels showed 90% lower idle RSS, 82.27% lower high-water RSS, 14.17% lower median import time and 15.01% lower median search p95. See [method and results](docs/rust-migration.md).
 - This early sample cannot qualify an incomplete server. Repeat with the full suite after provider and backup integration.
+
+## 2026-12-29 · Rust provider controls
+
+- Both beta 4 and Rust HTTP runs passed with 147 Rust operations registered. Tested connection visibility, assignments, reauthentication for reveal, redacted pickers, direct limits, layout and activity revision checks, stale updates, addon filters, and revoking a running direct player. The generated provider validation fixture matches the reference. Clippy, type checks and the provider unit test passed.
+- These are synthetic configuration tests. Password exchange, live network access, scheduled indexing, metadata, managed playback and SMB remain unqualified. Continue with the provider transport and integration fixtures.

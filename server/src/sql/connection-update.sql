@@ -1,0 +1,1 @@
+UPDATE connections SET label=$1,kind=$2,secret=$3,mode=$4,expose=$5,lan=$6,capacity=$7,owner=$8,hours=$9,guide_hours=$10,all_profiles=$11,parts=$12,provider_progress=$13,refresh_schedule=$14::jsonb,guide_schedule=$15::jsonb,refresh_due=$16,guide_due=$17,revision=revision+1,refreshed=null,guided=null,lease=null,last_error=null WHERE id=$18 RETURNING id,revision

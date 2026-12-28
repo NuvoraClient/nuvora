@@ -82,7 +82,12 @@ function client(base: string) {
     const text = await response.text();
     assert.equal(response.status, status, `${method} ${path} returned ${response.status}`);
     assert.ok(response.headers.get("x-request-id"));
-    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(
+      response.headers.get("cache-control"),
+      method === "POST" && status === 200 && /\/(direct|direct-activity)$/.test(path)
+        ? "private, no-store"
+        : "no-store",
+    );
     const fields = response.headers.getSetCookie();
     return {
       body: text ? JSON.parse(text) : null,
@@ -790,6 +795,83 @@ try {
     await call(settingsPath, 200, { ...configuration, version }, cookie);
     await call(settingsPath, 409, { ...version, action: "delete" }, cookie);
     await call(settingsPath, 200, { ...version, action: "delete", revision: 2 }, cookie);
+    const services = "/api/admin/connections";
+    const personal = "/api/connections";
+    const endpoint = { url: `https://media.invalid/feed?auth=${token()}` };
+    const inputService = {
+      kind: "m3u",
+      label: "Managed",
+      mode: "direct",
+      endpoint,
+      profiles: [user.id],
+      capacity: 1,
+      hours: 0,
+    };
+    await call(services, 400, inputService, cookie);
+    await call(personal, 403, inputService, cookie);
+    const configured = { ...inputService, expose: true };
+    const service = (await call(services, 200, configured, cookie)).body;
+    const servicePath = `${personal}/${service.id}`;
+    const adminService = `${services}/${service.id}`;
+    const versionOnly = { revision: service.revision };
+    for (const response of [
+      await browse(services),
+      await browse(personal),
+      await browse("/api/admin/setting-sources"),
+    ]) {
+      assert.ok(!JSON.stringify(response).includes("media.invalid"));
+    }
+    await call(`${adminService}/reveal`, 403, { password: "wrong" }, cookie);
+    assert.deepEqual(
+      (await call(`${adminService}/reveal`, 200, { password: owner.password }, cookie)).body,
+      endpoint,
+    );
+    const layout = { hidden: ["a".repeat(64)] };
+    await call(`${servicePath}/direct-layout`, 200, { ...versionOnly, layout }, cookie, "PUT");
+    const exposed = (await call(`${servicePath}/direct`, 200, {}, cookie)).body;
+    assert.equal(exposed.url, endpoint.url);
+    assert.deepEqual(exposed.layout, layout);
+    const activityPath = `${servicePath}/direct-activity`;
+    const progressEdit = {
+      ...versionOnly,
+      ref: "a".repeat(64),
+      position: 0,
+      seconds: 12,
+      completed: false,
+    };
+    await call(activityPath, 200, progressEdit, cookie, "PUT");
+    await call(activityPath, 409, progressEdit, cookie, "PUT");
+    assert.equal((await call(activityPath, 200, versionOnly, cookie)).body.items[0].seconds, 12);
+    const directPlayer = await startSlot(`${servicePath}/direct-playback`, versionOnly);
+    await call(`${servicePath}/direct-playback`, 409, versionOnly, cookie);
+    await call(`${servicePath}/enabled`, 200, { enabled: false }, cookie, "PUT");
+    await call(`${servicePath}/direct`, 404, {}, cookie);
+    await call(slotPath(directPlayer), 404, undefined, cookie, "PUT");
+    await call(
+      adminService,
+      200,
+      { ...configured, ...versionOnly, mode: "full", expose: false },
+      cookie,
+      "PUT",
+    );
+    await call(adminService, 409, { ...configured, ...versionOnly }, cookie, "PUT");
+    await call(`${adminService}?revision=2`, 200, undefined, cookie, "DELETE");
+    const addon = {
+      kind: "addon",
+      label: "Sample",
+      endpoint: { url: "https://catalog.invalid/manifest.json" },
+    };
+    const personalAddon = (await call(personal, 200, addon, cookie)).body;
+    const personalPath = `${personal}/${personalAddon.id}`;
+    await call(
+      `${personalPath}/addon-hidden`,
+      200,
+      { revision: 1, hidden: ["movie"] },
+      cookie,
+      "PUT",
+    );
+    await call(personalPath, 200, { ...addon, label: "Renamed", revision: 1 }, cookie, "PUT");
+    await call(`${personalPath}?revision=2`, 200, undefined, cookie, "DELETE");
     previous = cookie;
   } finally {
     await first.stop();

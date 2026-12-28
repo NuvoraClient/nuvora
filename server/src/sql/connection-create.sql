@@ -1,0 +1,1 @@
+INSERT INTO connections(label,kind,secret,mode,expose,lan,capacity,owner,hours,guide_hours,all_profiles,parts,provider_progress,refresh_schedule,guide_schedule,refresh_due,guide_due) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17) RETURNING id,revision

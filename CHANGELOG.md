@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Rust provider controls
+
+- Added provider configuration, assignment, redacted pickers, password confirmation for revealing credentials and direct playback activity to the Rust candidate.
+
 ## Unreleased · Server benchmarks
 
 - Added an isolated Linux benchmark comparing the compiled beta 4 and Rust processes under verified resource limits.

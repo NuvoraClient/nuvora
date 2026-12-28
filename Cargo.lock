@@ -1350,6 +1350,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nuvora-providers"
+version = "0.2.0-beta.5"
+dependencies = [
+ "jsonschema",
+ "nuvora-core",
+ "nuvora-iptv",
+ "percent-encoding",
+ "regex",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "nuvora-server"
 version = "0.2.0-beta.5"
 dependencies = [
@@ -1359,12 +1372,14 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "chrono",
+ "chrono-tz",
  "futures-util",
  "getrandom 0.3.4",
  "hex",
  "nuvora-core",
  "nuvora-database",
  "nuvora-iptv",
+ "nuvora-providers",
  "regex",
  "reqwest",
  "rpassword",

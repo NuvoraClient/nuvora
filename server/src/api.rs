@@ -183,6 +183,7 @@ fn check(app: &Shared, req: &Request, peer: SocketAddr) -> Option<Response> {
         return Some(Error(403, "Invalid request origin").into_response());
     }
     let limit = match route {
+        "/api/admin/connections/{id}/reveal" => 5,
         "/api/setup"
         | "/api/login"
         | "/api/refresh"

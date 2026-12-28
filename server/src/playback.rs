@@ -17,6 +17,11 @@ use sqlx::{PgConnection, Postgres, Transaction};
 use std::sync::LazyLock;
 
 pub fn register(r: &mut Routes) {
+    r.add(
+        "/api/connections/{id}/direct-playback",
+        "post",
+        post(direct),
+    );
     for path in [
         "/api/media/{id}/playback",
         "/api/media/{id}/capture",
@@ -611,4 +616,38 @@ async fn release(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i32>) -
     .execute(&app.db)
     .await?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn direct(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Path(id): Path<i32>,
+    Body(v): Body<Value>,
+) -> ApiResult {
+    let mut p = Player::lock(&app, &h).await?;
+    let row = crate::direct::service(&mut p.tx, p.owner, id, true).await?;
+    if row["revision"] != v["revision"] {
+        return Err(Error(409, "Reload connection"));
+    }
+    p.capacity().await?;
+    if let Some(limit) = row["capacity"].as_i64() {
+        let used: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM playbacks WHERE connection=$1 AND NOT paused AND expires>now()",
+        )
+        .bind(id)
+        .fetch_one(&mut *p.tx)
+        .await?;
+        if used >= limit {
+            return Err(CAP);
+        }
+    }
+    let slot = p
+        .reserve(None, None, None, false, row["kind"] == "addon")
+        .await?;
+    sqlx::query("UPDATE playbacks SET connection=$1 WHERE id=$2")
+        .bind(id)
+        .bind(slot)
+        .execute(&mut *p.tx)
+        .await?;
+    p.finish(json!({"playbackId":slot})).await
 }

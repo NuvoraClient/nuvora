@@ -1,0 +1,286 @@
+{
+  "connection": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "addonDisabled": {
+        "maxItems": 520,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 550,
+          "pattern": "^[^\\p{Cc}]+$"
+        }
+      },
+      "label": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[^\\n\\r:/]+$"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "m3u",
+          "xtream",
+          "stalker",
+          "jellyfin",
+          "emby",
+          "plex",
+          "webdav",
+          "smb",
+          "addon",
+          "debrid",
+          "alldebrid",
+          "premiumize",
+          "torbox",
+          "metadata",
+          "tvdb",
+          "fanart",
+          "imdb",
+          "omdb"
+        ]
+      },
+      "endpoint": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 8192,
+            "format": "uri"
+          },
+          "guide": {
+            "type": "string",
+            "maxLength": 8192,
+            "format": "uri"
+          },
+          "playlist": {
+            "type": "string",
+            "maxLength": 8192,
+            "format": "uri"
+          },
+          "pin": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "device": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$"
+          },
+          "mac": {
+            "type": "string",
+            "maxLength": 17
+          },
+          "username": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
+        "required": ["url"],
+        "additionalProperties": false
+      },
+      "mode": {
+        "default": "full",
+        "type": "string",
+        "enum": ["direct", "api", "full"]
+      },
+      "lan": {
+        "default": false,
+        "type": "boolean"
+      },
+      "expose": {
+        "default": false,
+        "type": "boolean"
+      },
+      "capacity": {
+        "default": null,
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "profiles": {
+        "default": [],
+        "maxItems": 10000,
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "allProfiles": {
+        "default": false,
+        "type": "boolean"
+      },
+      "parts": {
+        "default": 15,
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 15
+      },
+      "providerProgress": {
+        "default": false,
+        "type": "boolean"
+      },
+      "hours": {
+        "default": 24,
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 24
+      },
+      "guideHours": {
+        "default": 24,
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 24
+      },
+      "schedule": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "cron": {
+                "type": "string",
+                "pattern": "^([0-9]|[1-5][0-9]) (\\*|[0-9]|1[0-9]|2[0-3]) \\* \\* (\\*|[0-6](?:,[0-6]){0,6})$"
+              },
+              "zone": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "required": ["cron", "zone"],
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "guideSchedule": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "cron": {
+                "type": "string",
+                "pattern": "^([0-9]|[1-5][0-9]) (\\*|[0-9]|1[0-9]|2[0-3]) \\* \\* (\\*|[0-6](?:,[0-6]){0,6})$"
+              },
+              "zone": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "required": ["cron", "zone"],
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "revision": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+      },
+      "plexSelection": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 8192
+      }
+    },
+    "required": ["label", "kind"],
+    "additionalProperties": false
+  },
+  "layout": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "selected": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string",
+          "enum": ["live", "vod", "episode", "radio"]
+        },
+        "additionalProperties": {
+          "maxItems": 10000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      },
+      "order": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string",
+          "enum": ["live", "vod", "episode", "radio"]
+        },
+        "additionalProperties": {
+          "maxItems": 10000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      },
+      "hidden": {
+        "maxItems": 10000,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "hiddenGroups": {
+        "maxItems": 10000,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "channels": {
+        "maxItems": 10000,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "filters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "maxItems": 520,
+    "type": "array",
+    "items": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 550,
+      "pattern": "^[^\\p{Cc}]+$"
+    }
+  }
+}

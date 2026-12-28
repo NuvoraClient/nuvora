@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Rust provider controls
+
+Connection configuration and direct activity pass paired tests. Verify indexed refresh, provider-specific logins, streaming relays and signed file reads with disposable fixtures.
+
 ## Paired benchmark
 
 The 100k channel pilot passed on Linux amd64. Repeat full-size paired tests on the feature-complete build and qualify sustained operation.

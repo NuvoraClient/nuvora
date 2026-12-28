@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { z } from "zod";
+import { addonFilters, connection, directLayout } from "../core/connections.ts";
 import { sections } from "../core/customization.ts";
 import { scheduleRule } from "../core/schedule.ts";
 import { portable } from "../core/sync.ts";
@@ -40,5 +41,14 @@ test("Rust portable settings match the beta 4 validation schema", async () => {
     rules: z.toJSONSchema(z.strictObject(portable)).properties,
     sections,
     schedule: z.toJSONSchema(scheduleRule),
+  });
+});
+test("Rust provider input contracts match the reference", async () => {
+  const file = new URL("../packages/providers/rust/contract.json", import.meta.url);
+  const model = connection.extend({ plexSelection: z.string().min(1).max(8192).optional() });
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")), {
+    connection: z.toJSONSchema(model, { io: "input" }),
+    layout: z.toJSONSchema(directLayout),
+    filters: z.toJSONSchema(addonFilters),
   });
 });
