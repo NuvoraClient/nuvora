@@ -8,8 +8,9 @@ internal val addonWorkers=Dispatchers.IO.limitedParallelism(4)
 internal val String.imdb get()=matches(Regex("tt[0-9]{7,10}"))
 internal val Film.resourceId get()=if(id.startsWith("addon:"))id.substringAfter(':').substringAfter(':') else id
 internal val Addon.identity get()=service?.let { "server-"+it.first } ?: positionDigest(origin,id)
+internal fun AddonItem.catalogId(source: Addon) = if (id.imdb) id else "addon:"+syncHash(source.identity)+":"+id
 internal fun AddonItem.film(source:Addon):Film {
-    val key=if(id.imdb) id else "addon:"+syncHash(source.identity)+":"+id
+    val key=catalogId(source)
     fun art(field:String)=Cinemeta.art(raw.optString(field))
     return Film(key,name,type=="series",year?.trim()?.take(4)?.let(Discovery::year),poster=art("poster"),background=art("background"),
         description=description.orEmpty(),rating=raw.optString("imdbRating"),runtime=raw.optString("runtime"),

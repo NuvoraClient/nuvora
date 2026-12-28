@@ -32,6 +32,30 @@ internal fun CloudSelection.version(scope: String): Version {
 }
 
 internal fun ServerAccount.identity() = positionDigest(system.name, origin, user, device)
+
+// Keep manually saved editions and library scans on the same identity.
+// Assigned services are transient and cannot become personal connections.
+internal fun ServerVideo.forEachVersion(account: ServerAccount, library: ServerLibrary, add: (Version) -> Unit) {
+    require(account.service == null)
+    val owner = account.identity()
+    val key = match ?: if (cuts.size > 1)
+        "provider:" + positionDigest(owner, id) else null
+    val label = "${account.system.label} · ${account.label} · ${library.name}"
+    for (cut in cuts.ifEmpty { listOf(null) }) {
+        val info = JSONObject().put("library", library.id).put("video", id)
+            .put("duration", duration / 1000)
+            .put("serverLabel", label).put("videoLine", cut?.tracks?.video)
+            .put("audioLine", cut?.tracks?.audio).put("other", cut?.other)
+            .put("show", show).put("season", season).put("number", number)
+            .put("series", series?.let { positionDigest(owner, it) })
+            .put("year", year).put("cut", cut?.id).put("size", cut?.size).put("height", cut?.height)
+        val summary = listOfNotNull(label, cut?.height?.takeIf { it > 0 }?.let { "${it}p" },
+            cut?.formats?.takeIf { it.isNotBlank() }).joinToString(" · ")
+        add(Version(Origin.SERVER, owner, positionDigest(id, cut?.id.orEmpty()),
+            name, summary, episode, key, info))
+    }
+}
+
 private fun Addon.identity() = positionDigest(origin, id)
 
 internal fun AddonBrowser.version(): Version {
@@ -127,25 +151,7 @@ internal class UnifiedSources(private val folders: FolderStore, private val serv
                     val first = rows.videos.firstOrNull()?.id
                     require(first == null || first != previous)
                     previous = first
-                    for (video in rows.videos) {
-                        val owner = account.identity()
-                        val match = video.match ?: if (video.cuts.size > 1)
-                            "provider:" + positionDigest(owner, video.id) else null
-                        val label = "${account.system.label} · ${account.label} · ${library.name}"
-                        for (cut in video.cuts.ifEmpty { listOf(null) }) {
-                            val info = JSONObject().put("library", library.id).put("video", video.id)
-                                .put("duration", video.duration / 1000)
-                                .put("serverLabel", label).put("videoLine", cut?.tracks?.video)
-                                .put("audioLine", cut?.tracks?.audio).put("other", cut?.other)
-                                .put("show", video.show).put("season", video.season).put("number", video.number)
-                                .put("series", video.series?.let { positionDigest(owner, it) })
-                                .put("year", video.year).put("cut", cut?.id).put("size", cut?.size).put("height", cut?.height)
-                            val summary = listOfNotNull(label, cut?.height?.takeIf { it > 0 }?.let { "${it}p" },
-                                cut?.formats?.takeIf { it.isNotBlank() }).joinToString(" · ")
-                            add(Version(Origin.SERVER, owner, positionDigest(video.id, cut?.id.orEmpty()),
-                                video.name, summary, video.episode, match, info))
-                        }
-                    }
+                    for (video in rows.videos) video.forEachVersion(account,library,add)
                 } while (rows.more)
             }
         })

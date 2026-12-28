@@ -678,6 +678,37 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         unmatched.forEach { add(null,it) }
     }
 
+    private fun episodes(anchor: View, series: ProviderShow) {
+        if (model.screen.value !== home) return
+        anchor.titleLookup(model,{ withContext(Dispatchers.IO) { cinema.open(series) } }) {
+            model.openEpisodes(home,series)
+        }
+    }
+
+    private fun providerActions(anchor: View, tile: ShelfTile): Boolean {
+        if (tile.choices.isNotEmpty()) {
+            AlertDialog.Builder(d.context).setTitle("Choose source")
+                .setItems(tile.choices.map { it.detail }.toTypedArray()) { _, i ->
+                    if (model.screen.value === home) providerActions(anchor,tile.choices[i])
+                }.setNegativeButton(android.R.string.cancel,null).show().ownedBy(anchor)
+            return true
+        }
+        tile.server?.let { return it.show(anchor,d,model) }
+        val series = tile.show ?: return false
+        // A raw provider show is a folder until its episodes have been
+        // requested. Holding or hovering must never import a whole series.
+        val menu = TitleMenu(d,model,anchor,series.title,series.category.ifBlank { "Series" })
+        menu.option("View details",R.drawable.ic_discover) {
+            AlertDialog.Builder(d.context).setTitle(series.title)
+                .setMessage(listOf("Series",series.category).filter(String::isNotBlank).joinToString(" · "))
+                .setPositiveButton("Choose episode") { _,_ ->
+                    episodes(anchor,series)
+                }.setNegativeButton(android.R.string.cancel,null).show().ownedBy(anchor)
+        }
+        menu.option("Choose episode",R.drawable.ic_episode) { episodes(anchor,series) }
+        return menu.show()
+    }
+
     private fun customLanding(box:LinearLayout)=with(d) {
         val rows=(options.optJSONArray("shelves") ?: model.defaultRows()).objectsList().filterNot { it.optBoolean("hidden") }
         val featured=options.optString("heroRow").takeIf { id->rows.any { it.optString("id")==id } }
@@ -731,6 +762,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                     else if (item.indexed != null) tile.setOnLongClickListener {
                         it.indexedTitleMenu(d,model,item.indexed,model::redrawHome) { tile.performClick() }
                     }
+                    else if (item.server != null || item.show != null)
+                        tile.setOnLongClickListener { providerActions(it,item) }
                     else if (station != null && station.id > 0 && station.canResume)
                         tile.setOnLongClickListener { it.libraryTitleMenu(d,model,station) { titleDetails(station) } }
                     tile.setOnClickListener {
@@ -738,8 +771,9 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                             item.choices.isNotEmpty() -> AlertDialog.Builder(context).setTitle(item.title)
                                 .setItems(item.choices.map { it.detail }.toTypedArray()) { _,i ->
                                     if(model.screen.value===home)item.choices[i].click?.invoke()
-                                }.setNegativeButton("Cancel",null).show()
+                                }.setNegativeButton("Cancel",null).show().ownedBy(tile)
                             station != null && station.id > 0 && station.kind != "live" -> titleDetails(station)
+                            item.show != null -> episodes(tile,item.show)
                             item.click!=null -> item.click.invoke()
                             film!=null -> show(target.copy(film=film,season=item.episode?.season,episodeId=item.episode?.id))
                         }
@@ -1308,19 +1342,9 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 action(film, null)
                 return
             }
-            jobs.launch {
-                val full = if (from.film != null && film.episodes.isNotEmpty()) film
-                    else runCatching { cinema.details(film) }.getOrDefault(film)
-                ensureActive()
-                if (model.screen.value !== home || !anchor.isAttachedToWindow) return@launch
-                val ep = if (selected == null) full.episodes.firstOrNull { it.season > 0 }
-                    else full.episodes.firstOrNull { it.id == selected.id } ?: selected
-                if (ep != null) action(full,ep)
-                else {
-                    open()
-                    Toast.makeText(d.context,"No episode information available",Toast.LENGTH_SHORT).show()
-                }
-            }
+            menu.resolveSeries(film,selected,action,details={
+                if (from.film != null && film.episodes.isNotEmpty()) film else cinema.details(film)
+            },missing=::open)
         }
         menu.option("View details",R.drawable.ic_discover,::open)
         menu.option(progress?.action ?: "Play",R.drawable.ic_play) {

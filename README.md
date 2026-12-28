@@ -195,6 +195,8 @@ From **Home**, open **Settings** and choose **Media servers**. Use a personal ac
 
 Choose a library, then a movie or episode. **Direct play** opens the original video. Use **Transcode on server** if your device cannot decode it and your server allows transcoding. Both use the server’s resume point. To restart, choose **Play from beginning** or **Transcode from beginning**. Back returns to the current page. Use **Refresh** to pick up changes from another device.
 
+Hold a movie or episode and select **Choose source** to see the current editions, then choose direct play or transcoding. Personal connections also support **My list** and **Collections**. The media server controls its own progress and watched flags. In a playlist series row, **Choose episode** loads episodes from the selected playlist.
+
 Select a saved connection to browse again or remove it from this device. Removing it keeps the server library and history intact. Revoke the session at the provider to invalidate its token. Connections are separate for each Nuvora account and Offline mode. Connected playback needs the updated Nuvora Server and counts against its playback limit. See [supported configurations and limits](docs/providers.md#android-media-servers).
 
 ### Manage playlists on Android

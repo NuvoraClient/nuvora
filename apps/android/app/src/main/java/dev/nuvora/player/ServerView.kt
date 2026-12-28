@@ -24,23 +24,6 @@ internal fun serverView(
     fun label(id: Int) = context.getString(id)
     fun ServerAccount.caption() = "${this.system.label} · ${this.label}\n$origin"
 
-    fun details(video: ServerVideo) {
-        val options = buildList {
-            add(R.string.media_direct)
-            add(R.string.media_transcode)
-            if (video.ms > 0) {
-                add(R.string.restart)
-                add(R.string.media_transcode_restart)
-            }
-        }
-        val resume = if (video.ms > 0) "\n" + context.getString(R.string.resume,
-            DateUtils.formatElapsedTime(video.ms / 1000)) else ""
-        AlertDialog.Builder(context).setTitle(video.name + resume)
-            .setItems(options.map(::label).toTypedArray()) { _, index ->
-                model.playServer(video, index == 1 || index == 3, index >= 2)
-            }.setNegativeButton(android.R.string.cancel, null).present()
-    }
-
     val body = column()
     var focus: View? = null
     fun action(title: String, primary: Boolean = false, callback: () -> Unit): android.widget.Button {
@@ -173,7 +156,13 @@ internal fun serverView(
                     }
                 }
                 setOnItemClickListener { _, _, index, _ ->
-                    if (library == null) actions.browse(view.libraries[index]) else details(videos[index])
+                    if (library == null) actions.browse(view.libraries[index])
+                    else videos[index].playbackOptions(context) { transcode,restart ->
+                        model.playServer(videos[index],transcode,restart)
+                    }.present()
+                }
+                if (library != null) setOnItemLongClickListener { _,anchor,index,_ ->
+                    ServerTitle(state.browser,videos[index]).show(anchor,design,model)
                 }
             }
             if (count > 0) {

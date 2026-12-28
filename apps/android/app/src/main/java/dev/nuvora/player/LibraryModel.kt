@@ -2291,14 +2291,8 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
-    internal fun openShow(cinema:Cinema,show:ProviderShow) {
-        val home=state.value as? Screen.Home ?: return
-        viewModelScope.launch {
-            val result=runCatching { withContext(Dispatchers.IO) { cinema.open(show) } }
-            if(state.value!==home)return@launch
-            if(result.isSuccess)search("episode",show.title.take(100))
-            else Toast.makeText(getApplication(),R.string.media_failed,Toast.LENGTH_SHORT).show()
-        }
+    internal fun openEpisodes(home: Screen.Home, show: ProviderShow) {
+        if (state.value === home) openResults(Filter("episode",show.title.take(100).trim(),playlist=show.playlist))
     }
     internal fun openAddonShelf(view:AddonBrowser,item:AddonItem?=null) {
         if(state.value !is Screen.Home || recordingScope()!=view.scope)return
@@ -2980,7 +2974,9 @@ class LibraryModel @JvmOverloads internal constructor(
             else (state.value as? Screen.Servers)?.browser
         val account = view?.account ?: return
         val library = view.library ?: return
-        if (view.rows?.videos?.none { it.id == video.id } != false) return
+        if (view.scope != recordingScope() || view.rows?.videos?.none {
+                it.id == video.id && it.name == video.name && it.episode == video.episode
+            } != false) return
         val back = view.copy(selected = video.id, notice = null)
         returnToServer = back
         activeStream?.let(::releasePlayback)
@@ -3548,10 +3544,12 @@ class LibraryModel @JvmOverloads internal constructor(
         screen.pageStarts[0] = 0
     }
 
-    fun search(kind: String, query: String) {
+    fun search(kind: String, query: String) = openResults(Filter(kind,query.trim(),playlist=scopedList?.id))
+
+    private fun openResults(request: Filter) {
         atHome = false
         cursors.clear()
-        filter = Filter(kind, query.trim(), playlist = scopedList?.id)
+        filter = request
         resetFocus()
         reload()
     }

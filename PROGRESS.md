@@ -1441,3 +1441,9 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] Added a [Watchlist and Collections preview](docs/images/android-watchlist.png), full catalog pages for saved titles without local copies and an updated list on Back. Indexed titles expose the same actions. An original playlist lookup verifies identity before adding progress controls.
 - [x] Debug assembly, lint (zero errors) and 214 focused Android tests passed. The SHIELD unified suite passed in standalone and connected mode, including long presses on indexed movies and saved episodes, returning to the selected row and removing saved titles.
 - [ ] Check direct provider cards and run final client and server regressions. Test touch and accessibility with physical phones and tablets when available.
+
+## 2026-12-28 · Provider title actions
+
+- [x] Added long presses inside movie and series addon catalogs, personal media server lists and custom server shelves. A direct provider choice rechecks the video and lists current editions. Personal editions reuse scanned identities. Xtream series expand on request with results limited to the selected playlist. Leaving a lookup cancels it.
+- [x] Debug assembly, lint and 236 focused host tests passed. SHIELD `servers` passed standalone and connected with Jellyfin, Plex and Emby fixtures, including title actions, moving to the alternative 1080p cut, resuming HLS and revoking access. Both `addons` runs passed with focus, captions and resume.
+- [ ] Confirm provider-specific fields and interactive controls against authorized household sources. Run full Android and repository gates and final SHIELD regression tests.

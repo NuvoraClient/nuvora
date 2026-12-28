@@ -167,8 +167,13 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
             fun append(items:List<AddonItem>,start:Int) {
                 val end=minOf(items.size,20)
                 items.take(end).forEachIndexed { i,row ->
-                    action(listOfNotNull(row.name,row.year).joinToString(" · ")) { actions.details(row) }
-                    if (i+start==view.focus) focus=body.getChildAt(body.childCount-1)
+                    val tile = action(listOfNotNull(row.name,row.year).joinToString(" · ")) { actions.details(row) }
+                    if (catalog?.standard == true && source != null) tile.setOnLongClickListener { anchor ->
+                        val card = Card(if (row.type == "series") VideoKind.SHOW else VideoKind.MOVIE,
+                            row.catalogId(source),row.name,row.year?.trim()?.take(4)?.let(Discovery::year))
+                        anchor.indexedTitleMenu(design,model,card) { actions.details(row) }
+                    }
+                    if (i+start==view.focus) focus=tile
                 }
                 if (end<items.size) {
                     if (view.focus>=start+end) append(items.drop(end),start+end)

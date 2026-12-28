@@ -75,7 +75,8 @@ internal suspend fun Cinema.sourcesFor(type:String,model:LibraryModel):List<Shel
 }
 internal data class ShelfTile(val id:String,val title:String,val film:Film?=null,val detail:String="",
     val station:Title?=null,val art:String?=null,val choices:List<ShelfTile> = emptyList(),
-    val episode: Installment? = null, val indexed: Card? = null, val click:(()->Unit)?=null)
+    val episode: Installment? = null, val indexed: Card? = null,
+    val server: ServerTitle? = null, val show: ProviderShow? = null, val click:(()->Unit)?=null)
 internal data class ShelfBatch(val tiles:List<ShelfTile>,val more:Boolean=false)
 private val feedWorkers=Dispatchers.IO.limitedParallelism(3)
 
@@ -188,10 +189,11 @@ internal class ShelfFeed(private val definition:JSONObject,private val cinema:Ci
                 val view=requireNotNull(source.server)
                 val page=requireNotNull(view.account).api.page(requireNotNull(view.library),offset)
                 advance((offset+1).takeIf { page.more })
+                val browser = view.copy(page=offset,rows=page)
                 page.videos.map { video ->
                     val quality=video.cuts.maxOfOrNull { it.height }?.takeIf { it>0 && showQuality }
                     ShelfTile(video.match ?: "$id:${video.id}",video.name,detail=listOfNotNull(source.name,quality?.let { "${it}p" }).joinToString(" · "),
-                        station=video.title()) { model.openServerShelf(view.copy(page=offset,rows=page,selected=video.id)) }
+                        station=video.title(),server=ServerTitle(browser,video)) { model.openServerShelf(browser.copy(selected=video.id)) }
                 }
             }
             "now","upcoming","liveFavorites" -> {
@@ -233,9 +235,7 @@ internal class ShelfFeed(private val definition:JSONObject,private val cinema:Ci
         }
     }
     private val seriesFeeds=mutableSetOf<String>()
-    private fun showTile(show:ProviderShow)=ShelfTile("${show.playlist}:${show.ref}",show.title,detail=show.category,art=show.poster) {
-        model.openShow(cinema,show)
-    }
+    private fun showTile(show:ProviderShow)=ShelfTile("${show.playlist}:${show.ref}",show.title,detail=show.category,art=show.poster,show=show)
     suspend fun next():ShelfBatch=withContext(feedWorkers) {
         val refs=definition.references()
         val inputs=sources ?: (if(refs.isNotEmpty() || type in setOf("addon","collection","server","shows"))

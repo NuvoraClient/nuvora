@@ -646,6 +646,101 @@ class CinemaTest {
     private fun menuItem(label: String) = menuWindow()?.descendants?.filterIsInstance<Button>()
         ?.firstOrNull { it.text == label && it.isShown }
 
+    @Test fun cancelledAndDetachedTitleLookupsNeverOpenTheResult() {
+        val state = home()
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val anchor = Button(activity)
+            activity.setContentView(anchor)
+            val main = shadowOf(Looper.getMainLooper())
+            var results = 0
+            val first = kotlinx.coroutines.CompletableDeferred<Unit>()
+            anchor.titleLookup(model,{ first.await() }) { results++ }
+            waitFor { menuWindow() != null }
+            ShadowAlertDialog.getLatestAlertDialog().cancel()
+            main.idle()
+            first.complete(Unit)
+            main.idle()
+            assertEquals(0,results)
+            val second = kotlinx.coroutines.CompletableDeferred<Unit>()
+            anchor.titleLookup(model,{ second.await() }) { results++ }
+            main.idle()
+            activity.setContentView(View(activity))
+            activity.setContentView(anchor)
+            second.complete(Unit)
+            main.idle()
+            assertEquals(0,results)
+            anchor.titleLookup(model,{ true }) { results++ }
+            main.idle()
+            assertEquals(1,results)
+            assertSame(state,model.screen.value)
+            assertNull(menuWindow())
+        }
+        model.exitLocal()
+    }
+
+    @Test fun openingAProviderSeriesKeepsSameNamedEpisodesInOtherPlaylistsOut() {
+        LocalLibrary(app) { key }.use { library ->
+            for (provider in listOf("First","Second")) {
+                val row = """#EXTINF:90 series-id="series" season="2" episode="1",Westward S2E1 $provider
+                    |https://example.invalid/$provider.mp4""".trimMargin()
+                library.publish(PlaylistTarget(provider),row.byteInputStream(),{}, {})
+            }
+            val wanted = library.playlists().single { it.name == "Second" }
+            val state = home()
+            model.openEpisodes(state,ProviderShow(wanted.id,"12","Westward","i:3","Series"))
+            waitFor { model.screen.value is Screen.Library }
+            val view = model.screen.value as Screen.Library
+            assertEquals(wanted.id,view.filter.playlist)
+            assertEquals("Westward S2E1 Second",view.page.items.single().title)
+            model.libraryBack()
+            waitFor { model.screen.value is Screen.Home }
+        }
+        model.exitLocal()
+    }
+
+    @Test fun directServerHoldsRespectTheProfileAndSaveScannableEditionsWithoutPlaying() {
+        val state = home()
+        val index = runBlocking { model.cinema(state) }.index
+        val account = ServerAccount(MediaSystem.PLEX,"https://films.invalid","Local viewer","id","private-token")
+        val library = ServerLibrary("7","Films")
+        val video = ServerVideo("32","At sea",false,30000,420000,false,cuts=listOf(
+            ServerCut("hd",500,720,"AVC"),ServerCut("full",900,1080,"HEVC")))
+        val browser = ServerBrowser(state.member,index.scope,account=account,library=library,rows=ServerPage(listOf(video),false))
+        val editions = buildList { video.forEachVersion(account,library,::add) }
+        assertEquals(1,editions.map { it.group }.distinct().size)
+        assertTrue(editions.none { it.encode().decodeToString().contains(account.token) })
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val design = Design(activity)
+            val anchor = Button(activity)
+            activity.setContentView(anchor)
+            fun open(view: ServerBrowser, title: ServerVideo = video) = ServerTitle(view,title).show(anchor,design,model)
+            assertFalse(open(browser.copy(scope="other")))
+            assertFalse(open(browser,video.copy(id="another")))
+            assertTrue(open(browser))
+            waitFor { menuItem("Add to My list") != null }
+            assertNotNull(menuItem("Resume · 00:30"))
+            assertNotNull(menuItem("Choose source"))
+            assertNotNull(menuItem("Collections"))
+            assertNull(menuItem("Mark watched"))
+            menuItem("Add to My list")!!.performClick()
+            waitFor { WATCHLIST in index.discover.membership(editions.first().card()) }
+            assertEquals(setOf("hd","full"),index.versions(editions.first().group,0,false)
+                .map { it.extra.getString("cut") }.toSet())
+            assertTrue(model.screen.value is Screen.Home)
+            val assigned = ServerAccount(MediaSystem.PLEX,account.origin,"Assigned","id","other",service=5 to 2)
+            assertThrows(IllegalArgumentException::class.java) { video.forEachVersion(assigned,library) {} }
+            assertTrue(open(browser.copy(account=assigned)))
+            waitFor { menuItem("View details") != null }
+            assertNull(menuItem("My list"))
+            assertNull(menuItem("Collections"))
+            activity.setContentView(View(activity))
+            waitFor { menuWindow() == null }
+        }
+        model.exitLocal()
+    }
+
     @Test @Config(qualifiers="w375dp-h780dp-port")
     fun holdOffersMovieActionsAndHidingKeepsTheCheckpointAcrossRestarts() {
         CinemaNetwork.clear()

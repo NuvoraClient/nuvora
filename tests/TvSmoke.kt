@@ -84,7 +84,7 @@ class TvSmoke : Instrumentation() {
         } finally { bitmap.recycle() }
     }
 
-    private fun holdSelect(vararg actions: String) {
+    private fun holdSelect(vararg actions: String, dismiss: Boolean = true) {
         check(uiAutomation.rootInActiveWindow?.packageName == targetContext.packageName)
         val down = SystemClock.uptimeMillis()
         fun send(action: Int) = sendKeySync(KeyEvent(down, SystemClock.uptimeMillis(),
@@ -98,7 +98,7 @@ class TvSmoke : Instrumentation() {
                     panel.descendants.filterIsInstance<TextView>().any { it.isShown && it.text == label }
                 } }
         }
-        key(KeyEvent.KEYCODE_BACK)
+        if (dismiss) key(KeyEvent.KEYCODE_BACK)
     }
 
     private fun key(code: Int) {
@@ -749,6 +749,8 @@ class TvSmoke : Instrumentation() {
         await("catalog focus") { focused("Short films") }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("catalog title") { focused("Aurora") }
+        holdSelect("View details","Play","Choose source","Add to My list","Collections","Mark watched")
+        await("held addon title retains focus") { focused("Aurora") && view()?.item == null }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("metadata fallback") { view()?.item?.description == "A winter night." && focused("Find sources") }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -827,6 +829,8 @@ class TvSmoke : Instrumentation() {
             await("$type movie focus") {
                 view()?.rows?.videos?.singleOrNull()?.name == "Test film" && activity.currentFocus is ListView
             }
+            holdSelect("View details","Play","Choose source","Add to My list","Collections")
+            await("$type title actions keep movie focus") { activity.currentFocus is ListView && activity.hasWindowFocus() }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("$type playback menu") { !activity.hasWindowFocus() }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -844,13 +848,22 @@ class TvSmoke : Instrumentation() {
             await("$type progress and focus") {
                 (view()?.rows?.videos?.singleOrNull()?.ms ?: 0) >= 12000 && activity.currentFocus is ListView
             }
+            holdSelect("View details","Choose source","Collections",dismiss=false)
+            repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("$type resume menu") { !activity.hasWindowFocus() }
+            fun hasOption(label: String) = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                .filterIsInstance<ViewGroup>().any { panel -> panel.hasWindowFocus() &&
+                    panel.descendants.filterIsInstance<TextView>().any { it.isShown && it.text.startsWith(label) } }
+            await("$type current editions") { hasOption("#1 · 720p") && hasOption("#2 · 1080p") }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("$type resume menu") { hasOption("Transcode on server") }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             frames("$type HLS")
-            check(ui { (model.screen.value as Screen.Playing).stream.external?.transcode == true &&
-                engine!!.currentPosition >= 12000 })
+            check(ui { (model.screen.value as Screen.Playing).stream.external?.let {
+                it.transcode && it.video.selectedCut == "alternative"
+            } == true && engine!!.currentPosition >= 12000 })
             control("revoke-media/$type")
             ui { model.verifySession() }
             await("$type denied, player closed") { view()?.notice == R.string.media_denied && engine == null }

@@ -6,7 +6,7 @@ Browse with full-width artwork, title logos, a compact expanding TV sidebar and 
 
 Search shows matches as soon as they arrive. Browse Movies and Series with a live title preview on wide screens. In Media, use Media options (•••) for account and library tools.
 
-Hold a movie or series to open details, play or resume, choose a source, update My list or collections and set watched status. Hide a title from Continue watching to keep your progress. Resume it later from details. Open a saved movie or series directly from Watchlist or Collections and press Back to return to the updated list.
+Hold a movie or series to open details, play or resume, choose a source, update My list or collections and set watched status. Hide a title from Continue watching to keep your progress. Resume it later from details. For Jellyfin, Plex and Emby, use Choose source to pick an edition before direct play or transcoding. Open a saved movie or series directly from Watchlist or Collections and press Back to return to the updated list.
 
 In Settings → Playback → Automatic source selection, choose Provider first, Best match or Always ask. Adjust video quality, dynamic range, language, codec, size limits, provider priority and wait time for your profile or this device.
 

@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
@@ -22,6 +23,47 @@ internal fun AlertDialog.ownedBy(anchor: View): AlertDialog {
     dismissOnDetach(anchor)
     if (!anchor.isAttachedToWindow) dismiss()
     return this
+}
+
+// Quick, cached responses need no loading window. A dismissed window
+// must never start playback, open another dialog or change a profile.
+internal fun <T> View.titleLookup(model: LibraryModel, read: suspend () -> T, action: (T) -> Unit) {
+    val owner = model.screen.value
+    val scope = model.recordingScope() ?: return
+    fun current() = isAttachedToWindow && isShown && model.screen.value === owner && model.recordingScope() == scope
+    if (!current()) return
+    model.viewModelScope.launch {
+        var dialog: AlertDialog? = null
+        val work = coroutineContext.job
+        val listener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) { work.cancel() }
+        }
+        addOnAttachStateChangeListener(listener)
+        val pending = launch loading@{
+            delay(180)
+            if (!current()) return@loading
+            dialog = AlertDialog.Builder(context).setMessage(R.string.working)
+                .setNegativeButton(android.R.string.cancel,null).show()
+            dialog?.setOnDismissListener { work.cancel() }
+        }
+        try {
+            val value = try { read() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                ensureActive()
+                if (current()) Toast.makeText(context,R.string.media_failed,Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            ensureActive()
+            if (current() && dialog?.isShowing != false) action(value)
+        } finally {
+            pending.cancel()
+            removeOnAttachStateChangeListener(listener)
+            dialog?.setOnDismissListener(null)
+            dialog?.dismiss()
+        }
+    }
 }
 
 internal class TitleMenu(
@@ -197,36 +239,24 @@ internal class TitleMenu(
 
     // An unplayed saved series has no checkpoint. Resolve only after the
     // viewer explicitly asks to play, pick a source or change watched status.
-    fun resolveSeries(seed: Film, saved: Installment?, action: (Film,Installment) -> Unit) {
+    fun resolveSeries(seed: Film, saved: Installment?, action: (Film,Installment) -> Unit,
+                      details: (suspend () -> Film)? = null, missing: () -> Unit = {}) {
         val member = when (owner) {
             is Screen.Home -> owner.member
             is Screen.Unified -> owner.browser.member
+            is Screen.Addons -> owner.browser.member
             else -> return
         }
-        if (!current()) return
-        model.viewModelScope.launch {
-            var dialog: AlertDialog? = null
-            val work = coroutineContext.job
-            val pending = launch loading@{
-                delay(180)
-                if (!current()) return@loading
-                dialog = AlertDialog.Builder(context).setMessage(R.string.working)
-                    .setNegativeButton(android.R.string.cancel,null).show().ownedBy(anchor)
-                dialog?.setOnDismissListener { work.cancel() }
-            }
-            try {
-                val full = try { model.cinema(member).details(seed) }
-                    catch (_: Exception) { ensureActive(); seed }
-                ensureActive()
-                if (!current() || dialog?.isShowing == false) return@launch
-                val episode = if (saved != null) full.episodes.find { it.id == saved.id } ?: saved
-                    else full.episodes.firstOrNull { it.season > 0 }
-                if (episode == null) message("No episode information available") else action(full,episode)
-            } finally {
-                pending.cancel()
-                dialog?.setOnDismissListener(null)
-                dialog?.dismiss()
-            }
+        anchor.titleLookup(model,{
+            try { details?.invoke() ?: model.cinema(member).details(seed) }
+            catch (_: Exception) { currentCoroutineContext().ensureActive(); seed }
+        }) { full ->
+            val episode = if (saved != null) full.episodes.find { it.id == saved.id } ?: saved
+                else full.episodes.firstOrNull { it.season > 0 }
+            if (episode == null) {
+                missing()
+                message("No episode information available")
+            } else action(full,episode)
         }
     }
 
