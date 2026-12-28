@@ -3,4 +3,5 @@
     <foreground>
         <inset android:inset="24%" android:drawable="@drawable/nuvora" />
     </foreground>
+    <monochrome android:drawable="@drawable/launcher_monochrome" />
 </adaptive-icon>

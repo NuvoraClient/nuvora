@@ -3190,6 +3190,18 @@ class TvSmoke : Instrumentation() {
             stable >= 5
         }
         val rail = ui { requireNotNull(movies()) }
+        if (args.getString("phase") == "local-pages-hd") {
+            val side = minOf(1920, CinemaNetwork.backdropSize(targetContext.resources.displayMetrics.widthPixels))
+            fun images() = root.descendants.filterIsInstance<android.widget.ImageView>()
+                .filter { it.isShown && it.alpha >= .99f }
+                .mapNotNull { (it.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap }
+                .map { it.width to it.height }.toSet()
+            await("Decoded ${side}×${side*9/16} backdrop, 800×200 title and 320×480 poster") {
+                val sizes = images()
+                (side to side*9/16) in sizes && (800 to 200) in sizes && (320 to 480) in sizes
+            }
+            results.appendLine(ui { "Visible bitmaps ${images()}" })
+        }
         val frameTimes = mutableListOf<Long>()
         val keys = mutableListOf<Long>()
         val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
@@ -4591,7 +4603,7 @@ class TvSmoke : Instrumentation() {
                     results.appendLine("Welcome ms first=$first warm=${ready(warm)}")
                 }
                 "local-navigation" -> navigation()
-                "local-pages" -> pages()
+                "local-pages", "local-pages-hd" -> pages()
                 "local-browsing" -> browsing()
                 "pair" -> pair()
                 "local-mixed", "local-soak", "local-guide", "local-xtream", "local-live", "local-live-focus", "connected-live",

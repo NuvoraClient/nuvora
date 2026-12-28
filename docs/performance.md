@@ -182,9 +182,21 @@ On the same Android 11 SHIELD, `npm run test:tv -- pages` moved from card 0 to 1
 
 Waiting for settled focus before uncached logo and background work reduced cancelled requests from 31 to zero in this run. PSS is a sample, and these measurements depend on the device and cache. The small fixture measures navigation with network latency. Repeat with real high-resolution art on lower-memory devices before drawing conclusions about decode cost.
 
+### Full-HD artwork on SHIELD
+
+`npm run test:tv -- pages-hd` uses the same 120 ms server delay and 40 ms between directional moves. The fixture serves synthetic JPEGs at 1920×1080 for backdrops, 600×900 for posters and 1024×256 for title graphics. Each pass first checks the dimensions on the visible Android image views. The title was 800×200 and the poster 320×480 on all passes. All 900 moves kept focus.
+
+| Pass | Backdrop decoded | p95 / p99 frame time (ms) | Requests / cancelled | Final PSS (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Automatic, fresh install | 1920×1080 | 10.159 / 13.223 | 153 / 0 | 197,222 |
+| Low memory, cached | 1280×720 | 9.416 / 11.296 | 0 / 0 | 160,602 |
+| Automatic, cached | 1920×1080 | 9.433 / 12.619 | 0 / 0 | 135,171 |
+
+The test checks the settled header before rapid movement. During movement, the app defers uncached backdrops and title graphics. These frame samples reflect poster browsing on one SHIELD. Slow providers, high-entropy images and lower-memory hardware still need separate checks.
+
 ### Search with a slow catalog
 
-In two isolated SHIELD runs of `npm run test:tv -- priority`, the fixture delayed the movie response by 2,200 ms. The first series appeared 251 ms and 229 ms after submitting Search. The movie joined the grid at 2,352 ms and 2,380 ms. The focused series stayed selected. Network conditions and providers affect these timings. Each catalog advances its own cursor. A completed page is reusable when returning from details.
+In three isolated SHIELD runs of `npm run test:tv -- priority`, the fixture delayed the movie response by 2,200 ms. The first series appeared 251, 229 and 378 ms after submitting Search. The movie joined the grid at 2,352, 2,380 and 2,417 ms. The focused series stayed selected. Network conditions and providers affect these timings. Each catalog advances its own cursor. A completed page is reusable when returning from details.
 
 ## 2026-12-26 browsing, restores and sync
 

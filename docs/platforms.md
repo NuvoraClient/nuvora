@@ -13,7 +13,7 @@
 
 The Android icon uses the Nuvora ribbon on a dark background. The [adaptive icon](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive) has a separate themed silhouette. The [Android TV banner](https://developer.android.com/design/ui/tv/guides/system/tv-app-icon-guidelines) uses the full Nuvora name. Android 7 devices receive density-specific square PNGs. The launcher and activity declare the same 16∶9 banner.
 
-To regenerate the PNGs from the Android ribbon vector and bundled Manrope font, set `NUVORA_SCREENSHOTS` to an empty output directory. Run `./gradlew :app:testDebugUnitTest --tests '*LauncherArtworkTest*' --rerun-tasks` from `apps/android`. Review the two icon layers and copy the five generated `mipmap-*dpi` folders into `app/src/main/res`. The navigation fixture checks the icon and banner reported by the TV package manager. Check the actual Home row on each launcher because launchers may cache previous images.
+To regenerate the PNGs from the Android ribbon vector and bundled Manrope font, set `NUVORA_SCREENSHOTS` to an empty output directory. Run `./gradlew :app:testDebugUnitTest --tests '*LauncherArtworkTest*' --rerun-tasks` from `apps/android`. Review the two icon layers and copy the five generated `mipmap-*dpi` folders into `app/src/main/res`. The APK check requires a launcher icon, both launcher entry points and a banner on the application and TV activity. The navigation fixture checks the icon and banner reported by the TV package manager. Check the actual Home row on each launcher because launchers may cache previous images.
 
 ## Android TV preview channels
 
@@ -123,6 +123,7 @@ npm run test:tv -- guide-refresh connected
 | `performance` | Ten initial and warm activity pairs, three paged Home traversals, recycling and both output checks including HDMI mode changes | Both |
 | `navigation` | Enter each Settings category, move to its last action, return Left and re-enter with Right | Offline |
 | `pages` | 150 posters out and back with delayed images on Automatic, Low memory and Automatic | Offline |
+| `pages-hd` | [Full-HD artwork](performance.md#full-hd-artwork-on-shield), decoded image sizes, focus and frame times over the same three passes | Offline |
 | `mixed` | Thirty minutes of alternating live and on-demand playback with guide navigation and PSS samples | Offline |
 | `priority` | Catalog Play, timed Resume fallback, manual selection and quick Back from Resume. Check that a late provider reply and three simulated episode cache updates leave Home focus in place. Check that Continue watching opens the saved episode without starting playback. After explicit Resume and Back, move between the card and matching poster twice and verify the same backdrop stays loaded. | Offline |
 | `browsing` | Repeated and rapid directional navigation across recycled Home cards with frame and memory samples | Offline |

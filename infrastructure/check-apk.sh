@@ -10,7 +10,9 @@ code=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)$/\1/p' apps/android/app/bu
 [[ "$code" =~ ^[1-9][0-9]*$ ]]
 grep -F "package: name='io.github.nuvoraclient.nuvora'" "$metadata" | grep -F "versionName='$version'" | grep -F "versionCode='$code'"
 grep -F "sdkVersion:'24'" "$metadata"
-grep -F "leanback-launchable-activity:" "$metadata"
+grep -E "^application: .*icon='res/[^']+'" "$metadata" | grep -E "banner='res/[^']+'"
+grep -E "^launchable-activity: name='[^']+'" "$metadata"
+grep -E "^leanback-launchable-activity: .*banner='res/[^']+'" "$metadata"
 grep -F "android.permission.REQUEST_INSTALL_PACKAGES" "$metadata"
 if [[ -n "${NUVORA_CATALOG_PUBLIC_KEY:-}" ]]; then
   # Check the APK itself, including after signing and workflow artifact transfer.

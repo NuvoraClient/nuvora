@@ -5,6 +5,7 @@ export const tvHelp = `Usage: npm run test:tv -- <suite> [standalone|connected]
   channels       Private Android TV rows, PIN checks and profile cleanup
   navigation     Settings category focus and D-pad return targets (standalone)
   pages          Paged Home with delayed artwork in two memory profiles (standalone)
+  pages-hd       Focus, frames and actual decode sizes with full-HD backdrops (standalone)
   mixed          Thirty minutes of alternating live and movie playback (standalone)
   priority       Ranked catalog Play, Resume, deadline and Show sources (standalone)
   browsing       Repeated Home rail scrolling, focus, memory and frame times (standalone)
@@ -99,8 +100,9 @@ export function tvPhases(args: string[], legacyMode?: string): string[] {
         "connected-output",
       ];
     case "pages":
+    case "pages-hd":
       if (!local) throw new Error(tvHelp);
-      return Array<string>(3).fill("local-pages");
+      return Array<string>(3).fill(`local-${suite}`);
     case "navigation":
     case "mixed":
     case "priority":

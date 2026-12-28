@@ -1453,3 +1453,9 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] The file picker and history test now opens the phone’s account settings icon by its accessibility label. Back navigation runs on explicit regular and low-memory TV configurations. It verifies view reuse in one and a fresh row with the same title focused in the other.
 - [x] The full host suite passed twice with 458 tests and 17 environment-dependent skips. All seven HTTPS contract tests then passed with their fixture. Debug and release assembly, both lint tasks and `bash infrastructure/check-apk.sh` passed. The local release APK is unsigned. The browser end-to-end test passed. The SHIELD repeated priority and server edition selection successfully.
 - [ ] The private service, WebDAV, Samba, AllDebrid demo and scale benchmarks need their own fixtures. Continue with full-size TV artwork and the final gate summary.
+
+## 2026-12-28 · Full-HD TV browsing and launcher verification
+
+- [x] Added `npm run test:tv -- pages-hd` and verified all 900 SHIELD moves. Visible backdrops decoded at 1920×1080, 1280×720 in Low memory and 1920×1080 again. [Frame times, requests and memory](docs/performance.md#full-hd-artwork-on-shield). Added [phone](docs/images/android-home-phone.png) and [tablet](docs/images/android-grid-tablet.png) renders.
+- [x] The adaptive icon now declares all layers together. APK validation verifies the app icon, launch entries and banners. Full host tests, assembly, both lint tasks, the release APK check, SHIELD navigation and all ten categories passed. Both SHIELD channels runs passed, including connected grant revocation. Repository checks passed with the optional SMB fixture skipped.
+- [ ] Check physical launcher cropping and permission UI with a consenting profile. Address the Home header waiting for a public response when it already has a saved title.

@@ -4,7 +4,7 @@
 
 ## Android browsing
 
-TV and tablet grids share a passive title preview. Search streams results from independent catalogs. The SHIELD kept focus as a late result arrived and restored season and watchlist navigation in both modes. Check split-screen resizing and touch navigation on physical tablets.
+TV and tablet grids share a passive title preview. The [SHIELD benchmark](docs/performance.md#full-hd-artwork-on-shield) verified full-HD backdrops in Automatic, 720p in Low memory and focus on all 900 moves. Search streams results from independent catalogs. The SHIELD kept focus as a late result arrived and restored season and watchlist navigation in both modes. Check split-screen resizing and touch navigation on physical tablets.
 
 ## Android TV channels
 

@@ -172,7 +172,7 @@ async function test(port: number, issueCode: () => Promise<string>) {
         cancelledArt = 0;
         replays = 0;
         radioRequests = 0;
-        pageRun = phase === "local-pages" ? pageRun + 1 : 0;
+        pageRun = phase === "local-pages" || phase === "local-pages-hd" ? pageRun + 1 : 0;
         testingCatalog = phase.endsWith("-catalog");
         previewChannels = phase.endsWith("-channels");
         streamingHome =
@@ -645,6 +645,33 @@ try {
     "image2pipe",
     "pipe:1",
   ]);
+  // Keep the original 640×360 run comparable. The HD suite varies only image
+  // dimensions and format, leaving request timing and D-pad movement unchanged.
+  const hdArt = new Map<string, Buffer>();
+  if (phases.includes("local-pages-hd")) {
+    for (const [suffix, size] of Object.entries({ b: "1920x1080", p: "600x900", l: "1024x256" })) {
+      const image = execFileSync("ffmpeg", [
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        `testsrc2=size=${size}:rate=1:duration=1`,
+        "-vf",
+        "eq=saturation=0.36:brightness=-0.16",
+        "-frames:v",
+        "1",
+        "-c:v",
+        "mjpeg",
+        "-q:v",
+        "2",
+        "-f",
+        "image2pipe",
+        "pipe:1",
+      ]);
+      hdArt.set(suffix, image);
+    }
+  }
   const testXtream = phases.some((phase) => phase === "local" || phase.endsWith("-xtream"));
   if (testXtream) {
     execFileSync("ffmpeg", [
@@ -1070,8 +1097,12 @@ try {
         artworkRequests.push(leaked ? "unexpected credentials" : path);
         if (leaked) res.writeHead(403).end();
         else if (pageRun && path.startsWith("tt")) {
+          const hd = hdArt.get(path.slice(-1));
           const timer = setTimeout(
-            () => res.writeHead(200, { "content-type": "image/png" }).end(logo),
+            () =>
+              res
+                .writeHead(200, { "content-type": hd ? "image/jpeg" : "image/png" })
+                .end(hd ?? logo),
             120,
           );
           res.once("close", () => {
