@@ -132,7 +132,8 @@ internal class TitlePreview(
 
 // Keep one outgoing image only during the transition, including when focus
 // reverses mid-fade. A canceled request can never clear a newer selection.
-internal class TitleArtwork(private val design: Design) {
+internal class TitleArtwork(private val design: Design, val words: TitleCaption) {
+    private var animation: android.animation.ValueAnimator? = null
     private val fade = design.duration(Motion.BACKDROP)
     private var displayed: Bitmap? = null
     private var initialized = false
@@ -166,32 +167,46 @@ internal class TitleArtwork(private val design: Design) {
         }
     }
 
-    fun bind(image: Bitmap?) {
-        if (initialized && displayed === image) return
-        val animate = initialized && fade > 0 && current.isLaidOut
+    // One timeline drives both view hierarchies. In particular, an incoming
+    // logo never waits a fraction of the fade after its landscape has started.
+    fun bind(frame: PreviewFrame) {
+        animation?.takeIf { it.isStarted }?.end()
+        val image = frame.landscape
+        val animate = initialized && fade > 0 && current.isLaidOut && words.view.isLaidOut
         val old = displayed
+        val change = old !== image
         initialized = true
         displayed = image
-        current.animate().cancel()
-        previous.animate().cancel()
-        if (animate) {
-            previous.alpha = 1f
-            // ImageView may reuse its BitmapDrawable on the next setImageBitmap.
-            // Give the outgoing layer its own drawable pointing at the old bitmap.
-            previous.setImageBitmap(old)
-            if (!design.wide) previous.framePhone()
-        } else previous.setImageDrawable(null)
-        if (image == null || image.hasAlpha()) panorama.visibility = View.VISIBLE
-        current.setImageBitmap(image)
-        if (!design.wide) current.framePhone()
-        current.alpha = if (animate && image != null) 0f else 1f
-        fun complete() {
-            previous.setImageDrawable(null)
-            if (image != null && !image.hasAlpha()) panorama.visibility = View.INVISIBLE
+        words.bind(frame,animate)
+        if (change) {
+            if (animate) {
+                previous.setImageBitmap(old)
+                if (!design.wide) previous.framePhone()
+            }
+            if (image == null || image.hasAlpha()) panorama.visibility = View.VISIBLE
+            current.setImageBitmap(image)
+            if (!design.wide) current.framePhone()
         }
-        if (!animate) complete()
-        else if (image == null) previous.animate().alpha(0f).setDuration(fade).withEndAction(::complete).start()
-        else current.animate().alpha(1f).setDuration(fade).withEndAction(::complete).start()
+        fun progress(fraction: Float) {
+            words.progress(fraction)
+            // With two opaque bitmaps the incoming alpha already fades out
+            // the old picture. Only fade that layer separately for a blank.
+            if (change) {
+                previous.alpha = if (image == null) 1f - fraction else 1f
+                current.alpha = if (image != null) fraction else 1f
+            }
+            if (fraction == 1f) {
+                previous.setImageDrawable(null)
+                panorama.isVisible = image == null || image.hasAlpha()
+            }
+        }
+        if (!animate) return progress(1f)
+        progress(0f)
+        animation = android.animation.ValueAnimator.ofFloat(0f,1f).apply {
+            duration = fade
+            addUpdateListener { progress(it.animatedFraction) }
+            start()
+        }
     }
 
     // Phone layouts use a portrait window into a wide backdrop. Keep more of
@@ -291,26 +306,23 @@ internal class TitleCaption(private val design: Design, private val detail: Bool
     private var current = layer()
     private var outgoing: Layer? = null
     val compactHeight = current.compactHeight
-    private var shown = false
-    private val fade = design.duration(Motion.BACKDROP)
-
-    fun bind(frame: PreviewFrame) {
-        if (!shown || fade == 0L || !view.isLaidOut) {
-            current.bind(frame)
-            shown = true
-            return
-        }
+    fun bind(frame: PreviewFrame, animate: Boolean) {
+        if (!animate) return current.bind(frame)
         val previous = current
         current = outgoing ?: layer()
         outgoing = previous
-        previous.view.animate().cancel()
-        current.view.animate().cancel()
         previous.view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         current.view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         current.bind(frame)
         current.view.alpha = 0f
         current.view.visibility = View.VISIBLE
-        previous.view.animate().alpha(0f).setStartDelay(0).setDuration(fade/2).withEndAction(previous::hide).start()
-        current.view.animate().alpha(1f).setStartDelay(fade/4).setDuration(fade*3/4).start()
+    }
+
+    fun progress(fraction: Float) {
+        current.view.alpha = fraction
+        outgoing?.let {
+            it.view.alpha = 1f - fraction
+            if (fraction == 1f) it.hide()
+        }
     }
 }

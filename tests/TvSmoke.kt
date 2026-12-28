@@ -1762,9 +1762,14 @@ class TvSmoke : Instrumentation() {
         fun resultsGrid() = root.descendants.filterIsInstance<PosterGrid>().singleOrNull()
         await("Series visible before delayed movie results") {
             val grid = resultsGrid() ?: return@await false
-            grid.count==1 && grid.getChildAt(0)?.contentDescription=="Westward" && grid.requestFocus()
+            grid.count==1 && grid.getChildAt(0)?.contentDescription=="Westward" && activity.currentFocus is EditText
         }
         results.appendLine("Search first result ms ${SystemClock.elapsedRealtime()-searching}")
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("Down from Search enters results") { resultsGrid()?.hasFocus()==true }
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        await("Up returns to the query") { activity.currentFocus is EditText }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
         await("Late movie appends without moving grid selection") {
             val grid = resultsGrid() ?: return@await false
             grid.hasFocus() && grid.count==2 && grid.selectedItemPosition==0 &&
@@ -1777,6 +1782,15 @@ class TvSmoke : Instrumentation() {
             val grid = root.descendants.filterIsInstance<android.widget.GridView>().singleOrNull()
             grid != null && grid.getChildAt(0)?.contentDescription == "Westward" && grid.requestFocus()
         }
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        await("Up from Series opens the filter control") { activity.currentFocus?.contentDescription=="Filters" }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Catalog filters in one menu") {
+            panel()?.descendants?.filterIsInstance<TextView>()?.any { it.text=="Genre · Any" }==true
+        }
+        key(KeyEvent.KEYCODE_BACK)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("Down from Filters returns to Series") { resultsGrid()?.hasFocus()==true }
         holdSelect("View details","Play","Choose source","Add to My list","Collections",
             "Episode watched status","Season watched status")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -1873,11 +1887,11 @@ class TvSmoke : Instrumentation() {
         }
         results.appendLine("Quick Back kept Home focus through three episode cache updates and a late provider response")
 
-        // The saved card has only a poster. The full metadata supplies the backdrop.
+        // An older checkpoint retains its series background but lacks episode artwork.
         val index = kotlinx.coroutines.runBlocking { model.cinema(home).index }
         val point = index.continuing().single { it.play.film.id == "tt1234567" }
-        val summary = point.play.film.copy(background = "", poster = "$origin/art/checkpoint")
-        index.progress(point.copy(play = point.play.copy(film = summary)))
+        val summary = point.play.film.copy(background = "$origin/logo.png", episodes=emptyList())
+        index.progress(point.copy(play = point.play.copy(film = summary,episode=point.play.episode!!.copy(image=""))))
         ui { model.redrawHome() }
         fun backdrop() = root.descendants.filterIsInstance<android.widget.ImageView>().firstOrNull {
             it.width >= root.width / 2 && it.drawable is android.graphics.drawable.BitmapDrawable
@@ -1886,6 +1900,13 @@ class TvSmoke : Instrumentation() {
             model.screen.value !== home && backdrop() != null && checkpoint()?.requestFocus() == true && passive()
         }
         SystemClock.sleep(750)
+        await("Checkpoint uses the matching green episode still") {
+            val tile = checkpoint() as? ViewGroup ?: return@await false
+            val still = tile.descendants.filterIsInstance<android.widget.ImageView>().firstOrNull()
+            val bitmap = (still?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@await false
+            val color = bitmap.getPixel(bitmap.width/2,bitmap.height/2)
+            bitmap.width > bitmap.height && android.graphics.Color.green(color)>180 && android.graphics.Color.red(color)<55
+        }
         val banner = ui { requireNotNull(backdrop()) }
         val artwork = ui { banner.drawable }
         repeat(2) {
@@ -3099,12 +3120,14 @@ class TvSmoke : Instrumentation() {
             }
         }
         for (row in TvRow.entries) check(change(row,true)!=null)
-        data class Published(val title: String, val link: String, val image: String, val ratio: Int, val position: Int)
+        data class Published(val title: String, val link: String, val image: String, val ratio: Int, val position: Int,
+                             val thumbnail: String?, val thumbnailRatio: Int)
         fun rows(row: TvRow): List<Published> {
             val channel=provider.channels()[row] ?: return emptyList()
             val uri = android.media.tv.TvContract.buildPreviewProgramsUriForChannel(channel.id)
-            return requireNotNull(targetContext.contentResolver.query(uri,arrayOf("title","intent_uri","poster_art_uri","poster_art_aspect_ratio","last_playback_position_millis"),null,null,null)).use { cursor ->
-                buildList { while(cursor.moveToNext()) add(Published(cursor.getString(0),cursor.getString(1),cursor.getString(2),cursor.getInt(3),cursor.getInt(4))) }
+            return requireNotNull(targetContext.contentResolver.query(uri,arrayOf("title","intent_uri","poster_art_uri","poster_art_aspect_ratio","last_playback_position_millis","thumbnail_uri","thumbnail_aspect_ratio"),null,null,null)).use { cursor ->
+                buildList { while(cursor.moveToNext()) add(Published(cursor.getString(0),cursor.getString(1),cursor.getString(2),cursor.getInt(3),cursor.getInt(4),
+                    cursor.getString(5),cursor.getInt(6))) }
             }
         }
         await("All four unlisted preview rows have the right cards",30000) {
@@ -3112,8 +3135,29 @@ class TvSmoke : Instrumentation() {
                 rows(TvRow.NEXT).singleOrNull()?.let { it.title.contains("S2E2") && it.image.startsWith("content://") }==true &&
                 rows(TvRow.WATCHLIST).singleOrNull()?.let { it.title=="Relay" && it.image.startsWith("content://") }==true
         }
+        fun matchingStill(row: TvRow, code: String, matches: (Int) -> Boolean): Boolean {
+            val listing = rows(row).firstOrNull { code in it.title } ?: return false
+            if (listing.thumbnail != listing.image || listing.thumbnailRatio != listing.ratio ||
+                listing.ratio != android.media.tv.TvContract.PreviewPrograms.ASPECT_RATIO_16_9) return false
+            return runCatching {
+                targetContext.contentResolver.openInputStream(android.net.Uri.parse(listing.image)).use {
+                    val card = requireNotNull(android.graphics.BitmapFactory.decodeStream(it))
+                    try { card.width == 640 && card.height == 360 && matches(card.getPixel(320,180)) }
+                    finally { card.recycle() }
+                }
+            }.getOrDefault(false)
+        }
+        await("Next up shows the orange second episode still on both rows",15000) {
+            listOf(TvRow.NEXT,TvRow.COMBINED).all { row ->
+                matchingStill(row,"S2E2") { pixel ->
+                    android.graphics.Color.red(pixel)>210 && android.graphics.Color.green(pixel) in 70..120 &&
+                        android.graphics.Color.blue(pixel)<65
+                }
+            }
+        }
         for (row in listOf(TvRow.CONTINUE,TvRow.NEXT,TvRow.COMBINED)) {
             for (listing in rows(row)) {
+                check(listing.thumbnail==listing.image && listing.thumbnailRatio==listing.ratio)
                 check(listing.ratio == android.media.tv.TvContract.PreviewPrograms.ASPECT_RATIO_16_9)
                 if (listing.title == "Ridge") check(listing.position == 27000)
                 requireNotNull(targetContext.contentResolver.openInputStream(android.net.Uri.parse(listing.image))).use {
@@ -3146,6 +3190,23 @@ class TvSmoke : Instrumentation() {
         await("Hiding a checkpoint removes both cards and keeps progress") {
             rows(TvRow.CONTINUE).isEmpty() && rows(TvRow.COMBINED).size==1 &&
                 manager.request(stale)==null && index.position(point.play)?.seconds==27.0
+        }
+        // A local or synced resume may have just the series artwork and episode coordinates.
+        val other = Film("tt1234568","Quayside",true,2019,background="$origin/logo.png")
+        val resumed = ContinueItem(CatalogPlay(other,episode.copy(id="tt1234568:2:1")),32,0,180)
+        index.progress(resumed)
+        manager.changed()
+        await("Continue watching resolves the green first episode still on both rows",15000) {
+            listOf(TvRow.CONTINUE,TvRow.COMBINED).all { row ->
+                matchingStill(row,"S2E1") { pixel ->
+                    android.graphics.Color.green(pixel)>180 && android.graphics.Color.red(pixel)<55
+                }
+            }
+        }
+        index.dismiss(ResumeKey.of(resumed))
+        manager.changed()
+        await("Episode hidden without disturbing Next up") {
+            rows(TvRow.CONTINUE).isEmpty() && rows(TvRow.COMBINED).size==1 && manager.request(link)!=null
         }
         ui { activity.startActivity(link) }
         await("A launcher tap relocks an already open profile") {

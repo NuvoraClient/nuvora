@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.isVisible
@@ -287,11 +288,11 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         film.background.takeIf { shape == "Landscape" && it.isNotBlank() } ?:
             film.poster.ifBlank { if (film.id.imdb) "https://images.metahub.space/poster/small/${film.id}/img" else "" }
 
-    private fun prefetch(owner: BrowseJobs, url: String): Job? {
-        if (url.isBlank() || cinema.net.cachedImage(url,480) != null) return null
+    private fun prefetch(owner: BrowseJobs, url: String, size: Int = 480): Job? {
+        if (url.isBlank() || cinema.net.cachedImage(url,size) != null) return null
         return owner.previews.launch {
             owner.awaitVisible()
-            runCatching { cinema.net.image(url,480,ArtPriority.NEARBY) }
+            runCatching { cinema.net.image(url,size,ArtPriority.NEARBY) }
         }
     }
 
@@ -331,8 +332,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     // list membership, which are needed only after the viewer opens a title.
     private fun banner(box: LinearLayout, initial: Film, detail: Boolean, compact: Boolean = false,
                        resolved: Deferred<Result<Film>>? = null): (Film) -> Unit = with(d) {
-        val art = TitleArtwork(d)
         val words = TitleCaption(d,detail,compact)
+        val art = TitleArtwork(d,words)
         val overlay = column().apply {
             val inset = if (wide) dp(9) else 0
             setPadding(inset, dp(if (wide) 8 else if (detail) 145 else 158), inset, dp(if (wide) 12 else 14))
@@ -364,8 +365,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val controls = if (detail && !initial.series) movieActions(overlay, initial) else null
         startup?.expectHeader()
         val preview = TitlePreview(d,jobs.previews,cinema,scroll) { frame ->
-            words.bind(frame)
-            art.bind(frame.landscape)
+            art.bind(frame)
             startup?.headerReady()
         }
         fun select(film: Film) {
@@ -597,10 +597,19 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 initialFocus(tile)
                 if(tv && !keepRail && route.focus==key) tile.post { tile.requestFocus() }
                 if(tile.hasFocus()) select(film)
-                val source = episode?.image?.takeIf(String::isNotBlank) ?: film.background
-                tile.whenInViewport({ prefetch(owner,source) },art::releaseArtwork) {
+                val source = if (episode != null) value.play.stillUrl() else film.background
+                tile.whenInViewport({ prefetch(owner,source,if (episode == null) 480 else 640) },art::releaseArtwork) {
                     val landscape = source.ifBlank { cinema.net.preview(film)?.background.orEmpty() }
-                    if (landscape.isNotBlank()) {
+                    if (episode != null) {
+                        val request = owner.previews.launch {
+                            val still = cinema.episodeArtwork(value.play,640,ArtPriority.VISIBLE) ?: return@launch
+                            owner.awaitVisible()
+                            owner.frames.next()
+                            art.bind(still.bitmap,ImageView.ScaleType.CENTER_CROP)
+                        }
+                        art.tag = request
+                        startup?.card(art,request)
+                    } else if (landscape.isNotBlank()) {
                         val alternate = film.background.takeUnless { it.isBlank() || it == landscape } ?: film.poster
                         image(art,landscape,480,alternate,wide=true)
                     } else {
@@ -608,9 +617,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                         val request = owner.previews.launch {
                             val detail = runCatching { cinema.details(film) }.getOrDefault(film)
                             owner.awaitVisible()
-                            val still = detail.episodes.find { it.id==episode?.id }?.image.orEmpty()
                             art.tag = null
-                            image(art,still.ifBlank { detail.background },480,
+                            image(art,detail.background,480,
                                 detail.poster.ifBlank { film.poster },wide=true)
                         }
                         art.tag = request
@@ -1012,12 +1020,91 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             .apply { marginStart=dp(24) })
     }
 
+    private fun filterMenu(target: CinemaRoute) {
+        val builtIn = target.feed == null
+        val options = buildList {
+            add(if (builtIn) "Catalog · Popular" else "Catalog · Addon")
+            if (builtIn) {
+                add("Genre · " + target.genre.ifBlank { "Any" })
+                add("Year · " + (target.year ?: "Any"))
+            }
+            add("Sort · " + target.sort)
+            if (target.activeFilters > 0) add("Reset filters")
+        }
+        choices("Filters",options) { option ->
+            val first = target.copy(offset=0,focus=null)
+            when (option.substringBefore(" · ")) {
+                "Catalog" -> jobs.launch {
+                    val type = if (target.page=="Movies") "movie" else "series"
+                    val feeds = cinema.catalogs().filter { it.catalog.type==type }
+                    val labels = feeds.map { it.label }
+                    choices("Catalog",listOf("Popular")+labels) { name ->
+                        val feed = feeds.getOrNull(labels.indexOf(name))
+                        if (feed == null) show(CinemaRoute(target.page))
+                        else addonFilters(feed) { show(CinemaRoute(target.page,feed=feed.key,filters=it)) }
+                    }
+                }
+                // Cinemeta exposes separate genre and year catalogs.
+                "Genre" -> choices("Genre",listOf("Any","Action","Adventure","Animation","Comedy","Crime","Documentary",
+                    "Drama","Family","Fantasy","History","Horror","Mystery","Romance","Sci-Fi","Thriller","War","Western")) {
+                    show(first.copy(genre=if (it=="Any") "" else it,year=null))
+                }
+                "Year" -> choices("Year",listOf("Any")+(year downTo 1900).map(Int::toString)) {
+                    show(first.copy(year=it.toIntOrNull(),genre=""))
+                }
+                "Sort" -> choices("Sort results",listOf("Popular","Rating","Newest","A–Z")) { show(first.copy(sort=it)) }
+                "Reset filters" -> show(CinemaRoute(target.page))
+            }
+        }
+    }
+
+    private val CinemaRoute.activeFilters get() =
+        listOf(feed != null,genre.isNotEmpty(),year != null,sort != "Popular").count { it }
+
+    private fun filterButton(target: CinemaRoute, inline: Boolean): View = with(d) {
+        val count = target.activeFilters
+        val label = if (count == 0) "Filters" else "Filters · $count"
+        val tint = if (count == 0) textColor else focusInk
+        val open = { filterMenu(target) }
+        val filter = if (inline) button(label,click=open).apply {
+            textSize = 14f * fontScale
+            setTextColor(tint)
+            setCompoundDrawablesRelative(icon(R.drawable.ic_filters,tint,18),null,null,null)
+            compoundDrawablePadding = dp(8)
+        } else action(label,R.drawable.ic_filters,open)
+        filter.contentDescription = label
+        filter.background = control(if (count==0) surface else androidx.core.graphics.ColorUtils.blendARGB(surface,accent,.22f))
+        filter
+    }
+
     private fun browse(target:CinemaRoute, bar:LinearLayout) = with(d) {
         val config = context.resources.configuration
         val contentWidth = context.resources.displayMetrics.widthPixels - sidebarWidth - 3 * pageInset
         val inline = wide && config.screenWidthDp >= 800 && config.fontScale * fontScale <= 1.25f &&
             contentWidth >= dp(622)
         val search=target.page=="Search"
+        var enterResults: View? = null
+        fun connect(control: View, beforeDown: () -> Unit = {}) {
+            if (!wide) return
+            control.setOnKeyListener { _,code,event ->
+                if (code != KeyEvent.KEYCODE_DPAD_DOWN) return@setOnKeyListener false
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    beforeDown()
+                    val grid = gridBox.getChildAt(0) as? PosterGrid
+                    val target = grid ?: pages.findViewWithTag<View>("catalog-retry")
+                    enterResults = if (target == null) control else null
+                    target?.requestFocus()
+                }
+                true
+            }
+        }
+        fun displayResults(current: CinemaRoute, control: View) {
+            results(current,control) {
+                val pending = enterResults
+                enterResults = null
+                pending?.hasFocus() == true
+            }
+        }
         if(search) {
             val field=input(R.string.search_movies_series,limit=120).apply {
                 setCompoundDrawablesRelative(icon(R.drawable.ic_search,secondary,19),null,null,null)
@@ -1031,7 +1118,10 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 field.requestFocus()
             }
             clear.isVisible = !field.text.isNullOrEmpty()
-            field.doAfterTextChanged { clear.isVisible = !it.isNullOrEmpty() }
+            field.doAfterTextChanged {
+                enterResults = null
+                clear.isVisible = !it.isNullOrEmpty()
+            }
             val searchBar = row().apply {
                 flex(field)
                 addView(clear,LinearLayout.LayoutParams(WRAP,WRAP).apply { marginStart=dp(6) })
@@ -1049,7 +1139,11 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 scenery.removeAllViews()
                 while(pages.childCount>controls) pages.removeViewAt(controls)
                 model.cinemaRoute=CinemaRoute("Search",query)
-                if(query.isNotBlank()) results(route)
+                if(query.isNotBlank()) displayResults(route,field)
+            }
+            for (control in listOf(field,clear)) connect(control) {
+                field.hideKeyboard()
+                submit(field.text.toString().trim())
             }
             field.searchOnPause(::submit)
             field.editorAction(EditorInfo.IME_ACTION_SEARCH) {
@@ -1059,78 +1153,14 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             if (openSearch) field.beginEditing()
             else if (!keepRail && target.focus == null) field.post { field.requestFocus() }
             openSearch = false
-            if(target.query.isBlank()) return@with
+            if (target.query.isNotBlank()) displayResults(target,field)
         } else {
-            val filters = ActionRow(d.context).apply {
-                val selector=button(if (target.feed == null) "Catalog" else "Addon") {
-                    jobs.launch {
-                        val feeds=cinema.catalogs().filter { it.catalog.type==if(target.page=="Movies")"movie" else "series" }
-                        val labels=feeds.map { it.label }
-                        choices("Catalog",listOf("Popular")+labels) { name->
-                            val feed=feeds.getOrNull(labels.indexOf(name))
-                            if(feed==null)show(CinemaRoute(target.page))
-                            else addonFilters(feed) { show(CinemaRoute(target.page,feed=feed.key,filters=it)) }
-                        }
-                    }
-                }
-                flex(selector)
-                if(target.feed==null)flex(button(target.genre.ifBlank { "Genre" }) {
-                    choices("Genre",listOf("Any","Action","Adventure","Animation","Comedy","Crime","Documentary",
-                        "Drama","Family","Fantasy","History","Horror","Mystery","Romance","Sci-Fi","Thriller","War","Western")) {
-                        show(target.copy(genre=if(it=="Any") "" else it,offset=0,focus=null))
-                    }
-                },gap=6)
-                if (target.feed == null) flex(button(target.year?.toString() ?: "Year") {
-                    choices("Year",listOf("Any")+(year downTo 1900).map(Int::toString)) {
-                        show(target.copy(year=it.toIntOrNull(),offset=0,focus=null))
-                    }
-                },gap=6)
-                flex(button(target.sort) {
-                    choices("Sort results",listOf("Popular","Rating","Newest","A–Z")) {
-                        show(target.copy(sort=it,offset=0,focus=null))
-                    }
-                },gap=6)
-            }
-            val narrow = !inline && (config.screenWidthDp < 375 || fontScale * config.fontScale > 1.12f ||
-                target.genre.isNotEmpty() && config.screenWidthDp < 520)
-            for (index in 0 until filters.childCount) with(filters.getChildAt(index) as Button) {
-                val active = when (index) {
-                    0 -> target.feed != null
-                    filters.childCount - 1 -> target.sort != "Popular"
-                    1 -> target.genre.isNotEmpty()
-                    else -> target.year != null
-                }
-                textSize = fontScale * if (tv) 14f else 13f
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                val pad = dp(if (inline) 11 else 6)
-                setPadding(pad,dp(5),pad,dp(5))
-                background=control(if (active) androidx.core.graphics.ColorUtils.blendARGB(surface,accent,.17f) else surface)
-                if (active) setTextColor(focusInk)
-                if (inline || narrow) {
-                    setCompoundDrawablesRelative(null,null,icon(R.drawable.ic_expand,if(active) focusInk else secondary,16),null)
-                    compoundDrawablePadding=dp(5)
-                }
-                if (inline && index == 1 && target.genre.isNotEmpty()) {
-                    layoutParams = (layoutParams as LinearLayout.LayoutParams).apply { weight = 1.4f }
-                }
-                if (narrow) layoutParams = (layoutParams as LinearLayout.LayoutParams).apply {
-                    weight = 0f
-                    width = WRAP
-                    minimumWidth = dp(80)
-                }
-            }
-            when {
-                inline -> bar.inlineTools(filters, when {
-                    target.feed != null -> 210
-                    target.genre.isNotEmpty() -> 454
-                    else -> 414
-                })
-                narrow -> pages.stack(carousel().apply { addView(filters,WRAP,WRAP) })
-                else -> pages.stack(filters)
-            }
+            val filter = filterButton(target,inline)
+            if (inline) bar.inlineTools(filter,if (target.activeFilters == 0) 104 else 128)
+            else bar.addView(filter,2)
+            connect(filter)
+            displayResults(target,filter)
         }
-        results(target)
     }
 
     // Keep only the most recent grid per destination. No views, bitmaps or profile data
@@ -1139,7 +1169,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val offset:Int,val cursors:Map<String,Int>,val entries:MutableMap<String,Pair<AddonBrowser,AddonItem>>,var selected:Int=0,var top:Int=0)
     private val grids=mutableMapOf<String,GridPage>()
 
-    private fun results(target:CinemaRoute) = with(d) {
+    private fun results(target:CinemaRoute, toolbar: View, awaitingDown: () -> Boolean) = with(d) {
         val search=target.page=="Search"
         val results=column()
         pages.stack(results,0)
@@ -1172,6 +1202,10 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             verticalSpacing=dp(12)
             stretchMode=GridView.STRETCH_COLUMN_WIDTH
             isVerticalScrollBarEnabled=false
+            if (wide) setOnKeyListener { _,code,event ->
+                code == KeyEvent.KEYCODE_DPAD_UP && event.action == KeyEvent.ACTION_DOWN &&
+                    selectedItemPosition in 0 until numColumns.coerceAtLeast(1) && toolbar.requestFocus()
+            }
             selector=control(Color.TRANSPARENT)
             setDrawSelectorOnTop(true)
             setRecyclerListener { view ->
@@ -1249,6 +1283,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             scroll.layoutParams=LinearLayout.LayoutParams(MATCH,WRAP)
             gridBox.isVisible=true
             gridBox.addView(grid,MATCH,MATCH)
+            grid.post { if (grid.isAttachedToWindow && awaitingDown()) grid.requestFocus() }
             (grid.adapter as BaseAdapter).notifyDataSetChanged()
             if (index < 0 && tv && !keepRail && !search) grid.post {
                 if (grid.isAttachedToWindow && pages.findFocus() is IconAction) grid.requestFocus()
@@ -1300,7 +1335,11 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 }
             }
             if(wait!=null) results.removeView(wait)
-            if (!succeeded && films.isEmpty()) results.stack(button("Catalog unavailable · Retry") { show(target) })
+            if (!succeeded && films.isEmpty()) {
+                val retry = button("Catalog unavailable · Retry") { show(target) }.apply { tag="catalog-retry" }
+                results.stack(retry)
+                retry.post { if (retry.isAttachedToWindow && awaitingDown()) retry.requestFocus() }
+            }
             // Pagination and Back see only complete batches. Never commit the
             // next cursor before its matching cards and addon entries.
             entries.putAll(additions)

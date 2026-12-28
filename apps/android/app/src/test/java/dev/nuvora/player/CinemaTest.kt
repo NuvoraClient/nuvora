@@ -152,6 +152,79 @@ class CinemaTest {
         }
     }
 
+    @Test fun artworkAndTextShareTheSameFractionIncludingFastReversals() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val design = Design(activity)
+            val words = TitleCaption(design,false,true)
+            val art = TitleArtwork(design,words)
+            val root = android.widget.FrameLayout(activity)
+            root.addView(art.view,MATCH,300)
+            root.addView(words.view,MATCH,300)
+            activity.setContentView(root)
+            val first = PreviewFrame(Film("one","First",false),Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888),null)
+            val next = PreviewFrame(Film("two","Second",false),Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888),null)
+            art.bind(first)
+            waitFor { words.view.isLaidOut && art.view.isLaidOut }
+            val main = shadowOf(Looper.getMainLooper())
+            // Step vsync manually. Robolectric normally runs the whole animation on idle.
+            org.robolectric.shadows.ShadowChoreographer.setPaused(true)
+            org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16))
+            val image = art.view.getChildAt(2)
+            for ((index,frame) in listOf(next,first,next).withIndex()) {
+                art.bind(frame)
+                val label = words.view.getChildAt(1 - index%2)
+                val samples = mutableListOf(image.alpha)
+                repeat(4) {
+                    main.idleFor(25,java.util.concurrent.TimeUnit.MILLISECONDS)
+                    samples.add(image.alpha)
+                    assertEquals(image.alpha,label.alpha,.001f)
+                }
+                assertTrue("Frame $index alpha $samples, fade ${design.duration(Motion.BACKDROP)}",image.alpha in .01f..0.99f)
+            }
+            main.idleFor(300,java.util.concurrent.TimeUnit.MILLISECONDS)
+            assertEquals(1f,image.alpha,0f)
+            assertNull((art.view.getChildAt(1) as android.widget.ImageView).drawable)
+        }
+    }
+
+    @Test fun episodeCardsRecoverTheExactStillAndRejectPortraitSeasonArt() {
+        CinemaNetwork.clear()
+        val cinema = runBlocking { model.cinema(home()) }
+        val catalog = cinema.index.sampleCatalog(app,series)
+        val row = catalog.first()
+        val film = requireNotNull(Cinemeta.parse(row))
+        val ep = film.episodes.single()
+        val actual = "https://image.tmdb.org/t/p/original/test-still.png"
+        val data = java.io.ByteArrayOutputStream()
+        Bitmap.createBitmap(640,360,Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.GREEN)
+            compress(Bitmap.CompressFormat.PNG,100,data)
+            recycle()
+        }
+        cinema.index.cacheFeed(positionDigest(actual),data.toByteArray())
+        row.getJSONArray("videos").getJSONObject(1).put("thumbnail",actual)
+        cinema.index.cacheFeed(positionDigest(Cinemeta.details(film)),JSONObject().put("meta",row).toString().toByteArray())
+        val seed = film.copy(episodes=emptyList())
+        for (image in listOf("",film.background,catalog[1].getString("poster"))) {
+            val play = CatalogPlay(seed,ep.copy(image=image))
+            val result = runBlocking { cinema.episodeArtwork(play,640,ArtPriority.VISIBLE) }!!
+            assertTrue(result.still)
+            assertEquals(android.graphics.Color.GREEN,result.bitmap.getPixel(0,0))
+            val card = TvArtwork(app).wideCard(result.bitmap,play.episode)
+            assertEquals(640,card.width)
+            assertEquals(360,card.height)
+            assertEquals(android.graphics.Color.GREEN,card.getPixel(24,30))
+            card.recycle()
+        }
+        val other = ep.copy(number=3,id="tt1234567:2:3")
+        val fallback = runBlocking { cinema.episodeArtwork(CatalogPlay(seed,other),640,ArtPriority.VISIBLE) }
+        assertTrue(fallback?.still == false)
+        val unavailable = film.copy(background="",episodes=listOf(ep.copy(image=film.poster)))
+        assertNull(runBlocking { cinema.episodeArtwork(CatalogPlay(unavailable,ep),640,ArtPriority.VISIBLE) })
+        model.exitLocal()
+    }
+
     @Test fun fixedArtworkKeepsItsParentLaidOutWhenSwitchingFromIconToPoster() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
@@ -368,6 +441,11 @@ class CinemaTest {
             assertTrue(field.hasFocus() && ime.isSoftInputVisible)
             field.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)
             assertFalse(ime.isSoftInputVisible)
+            val results = root.descendants.filterIsInstance<PosterGrid>().single()
+            field.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_DOWN))
+            assertTrue(results.hasFocus())
+            results.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_UP))
+            assertTrue(field.hasFocus())
             field.setText("")
             waitFor { root.descendants.none { it.contentDescription=="Westward" } }
             // Reuse a completed query without stealing the keyboard to focus
@@ -376,6 +454,59 @@ class CinemaTest {
             waitFor { root.descendants.any { it.contentDescription=="Westward" } }
             shadowOf(Looper.getMainLooper()).idle()
             assertTrue(field.hasFocus())
+            val clear = root.descendants.first { it.contentDescription=="Clear search" }
+            assertTrue(clear.requestFocus())
+            clear.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_DOWN))
+            assertTrue(root.findFocus() is PosterGrid)
+            assertTrue(field.requestFocus())
+            field.setText("")
+            waitFor { root.descendants.none { it is PosterGrid } }
+            // A Down press before debounce submits the current text and waits
+            // for this query's result grid instead of landing on the TV rail.
+            field.setText("West")
+            field.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_DOWN))
+            waitFor { root.findFocus() is PosterGrid }
+            assertEquals("West",model.cinemaRoute.query)
+        }
+        model.exitLocal()
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun catalogFiltersStayInOneButtonAndResetTheSelectedSort() {
+        val state = home()
+        val index = runBlocking { model.cinema(state).index }
+        val sample = index.sampleCatalog(app,series).first()
+        for (genre in listOf("","Drama")) index.cacheFeed(positionDigest(Cinemeta.page(true,genre=genre)),
+            """{"metas":[$sample]}""".toByteArray())
+        index.cacheFeed(positionDigest(Cinemeta.details(requireNotNull(Cinemeta.parse(sample)))),
+            """{"meta":$sample}""".toByteArray())
+        model.cinemaRoute = CinemaRoute("Series")
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val root = Screens(activity,model) {}.home(state,Design(activity)) as ViewGroup
+            activity.setContentView(root)
+            fun filters() = root.descendants.filterIsInstance<Button>().single { it.text.startsWith("Filters") }
+            fun choose(label: String) {
+                val list = requireNotNull(ShadowAlertDialog.getLatestAlertDialog().listView)
+                val index = (0 until list.count).single { list.getItemAtPosition(it) == label }
+                list.performItemClick(null,index,index.toLong())
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            waitFor { root.descendants.any { it.contentDescription=="Westward" } }
+            assertTrue(filters().performClick())
+            choose("Genre · Any")
+            choose("Drama")
+            waitFor { filters().text == "Filters · 1" }
+            assertEquals("Drama",model.cinemaRoute.genre)
+            filters().performClick()
+            choose("Sort · Popular")
+            choose("Rating")
+            waitFor { filters().text == "Filters · 2" }
+            assertEquals("Rating",model.cinemaRoute.sort)
+            filters().performClick()
+            choose("Reset filters")
+            waitFor { filters().text == "Filters" }
+            assertEquals(CinemaRoute("Series"),model.cinemaRoute)
         }
         model.exitLocal()
     }
@@ -2417,6 +2548,16 @@ class CinemaTest {
                     assertTrue(target.requestFocusFromTouch())
                     main.idleFor(delay, java.util.concurrent.TimeUnit.MILLISECONDS)
                     assertEquals(design.sidebarWidth,button.width)
+                    if (target === button) {
+                        val label = root.descendants.filterIsInstance<TextView>().single {
+                            it !is Button && it.text == button.text && it.isShown
+                        }
+                        assertNull(button.background)
+                        assertNotNull(label.background)
+                        assertEquals(design.dp(176),label.width)
+                        assertTrue(x(button) >= x(label) && x(button)+button.width <= x(label)+label.width)
+                        if (delay == 240L) captureActivity(root,"sidebar-$edge")
+                    }
                     assertEquals(icon,x(button))
                     assertEquals(content,x(card.parent as View))
                 }
@@ -2473,7 +2614,7 @@ class CinemaTest {
                 File(dir,"catalog-$layout.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
             }
             (find("Series") as Button).performClick()
-            waitFor { find("Popular")!=null && find("Westward")!=null }
+            waitFor { root.descendants.any { it.contentDescription=="Filters" } && find("Westward")!=null }
             val grid=root.descendants.filterIsInstance<android.widget.GridView>().single()
             waitFor {
                 grid.childCount > 0 && (0 until grid.childCount).all { i ->

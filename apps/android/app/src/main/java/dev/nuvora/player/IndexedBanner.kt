@@ -109,7 +109,6 @@ internal class IndexedBanner(private val design: Design, private val compact: Bo
             val jobs = MainScope()
             var request: Job? = null
             var picture: TitleArtwork? = null
-            var logo: TitleIdentity? = null
             var preview: TitlePreview? = null
             val cinema = jobs.async(start=CoroutineStart.LAZY) { model.cinema(member) }
             fun active() = view.isAttachedToWindow && model.screen.value === owner && model.recordingScope() == scope
@@ -125,7 +124,7 @@ internal class IndexedBanner(private val design: Design, private val compact: Bo
                         ensureActive()
                         if (active()) {
                             picture?.view?.isVisible = false
-                            logo?.view?.isVisible = false
+                            picture?.words?.view?.isVisible = false
                             label(item,details)
                         }
                         return@launch
@@ -139,25 +138,18 @@ internal class IndexedBanner(private val design: Design, private val compact: Bo
                     }
                     val controller = preview ?: TitlePreview(design,jobs,source) { frame ->
                         if (active()) {
-                            val background = picture ?: TitleArtwork(design).also {
+                            val background = picture ?: TitleArtwork(design,TitleCaption(design,false,true)).also {
                                 picture = it
                                 view.addView(it.view,0,FrameLayout.LayoutParams(MATCH,MATCH))
-                            }
-                            val mark = logo ?: TitleIdentity(design,false,compact=true).also {
-                                logo = it
-                                identity.addView(it.view,MATCH,WRAP)
+                                identity.addView(it.words.view,MATCH,WRAP)
                             }
                             art.isVisible = false
                             name.isVisible = false
                             eyebrow.isVisible = false
+                            facts.isVisible = false
                             background.view.isVisible = true
-                            mark.view.isVisible = true
-                            background.bind(frame.landscape)
-                            mark.bind(frame)
-                            val title = frame.film
-                            facts.text = listOfNotNull(title.year?.toString(),
-                                title.rating.takeIf { it.isNotBlank() && design.options.optBoolean("ratings",true) }?.let { "★ $it" },
-                                title.genres.takeIf(String::isNotBlank)).joinToString("   ·   ")
+                            background.words.view.isVisible = true
+                            background.bind(frame.copy(film=frame.film.copy(description="",runtime="")))
                         }
                     }.also { preview = it }
                     controller.select(seed)
@@ -168,7 +160,7 @@ internal class IndexedBanner(private val design: Design, private val compact: Bo
             view.doOnDetach {
                 jobs.cancel()
                 picture?.let { view.removeView(it.view) }
-                logo?.let { identity.removeView(it.view) }
+                picture?.let { identity.removeView(it.words.view) }
                 load = null
             }
         }

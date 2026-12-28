@@ -261,16 +261,18 @@ internal fun homeView(
     pane.focusRail={
         !rail.hasFocus() && destinations[model.cinemaRoute.page]?.requestFocus()==true
     }
+    var refreshSidebar: (() -> Unit)? = null
     pane.onDestination={ page ->
         mobileHeader?.visibility = if (page == "Home" && model.cinemaRoute.film == null) View.VISIBLE else View.GONE
         for((name,tab) in destinations) {
             val color = if (name == page) focusInk else if (side) textColor else secondary
             tab.isSelected = name == page
-            tab.background = control(if (name == page)
+            if (refreshSidebar == null) tab.background = control(if (name == page)
                 androidx.core.graphics.ColorUtils.blendARGB(surface, accent, .14f) else Color.TRANSPARENT)
             tab.setTextColor(if(tv && options.optBoolean("expand",true))Color.TRANSPARENT else color)
             tab.compoundDrawablesRelative.forEach { it?.setTint(color) }
         }
+        refreshSidebar?.invoke()
     }
     pane.onDestination(model.cinemaRoute.page)
     scroll.doOnAttach {
@@ -354,11 +356,13 @@ internal fun homeView(
                     setSingleLine()
                     ellipsize = TruncateAt.END
                     gravity = Gravity.CENTER_VERTICAL or if (right) Gravity.END else Gravity.START
+                    setPaddingRelative(if (right) dp(12) else sidebarWidth,0,
+                        if (right) sidebarWidth else dp(12),0)
                     if (tab is Button) setOnClickListener { tab.performClick() }
                     isFocusable = false
                 }
-                scrim.addView(label, FrameLayout.LayoutParams(fullWidth - sidebarWidth, WRAP, edge).apply {
-                    if (right) marginEnd = inset + sidebarWidth else marginStart = inset + sidebarWidth
+                scrim.addView(label, FrameLayout.LayoutParams(fullWidth, WRAP, edge).apply {
+                    if (right) marginEnd = inset else marginStart = inset
                 })
                 fun align() {
                     label.translationY = (inset + tab.top - sidebar.scrollY).toFloat()
@@ -374,8 +378,21 @@ internal fun homeView(
             var open: Boolean? = null
             fun update() {
                 val expanded = rail.hasFocus()
-                for ((tab,label) in labels)
+                for ((tab,label) in labels) {
                     label.setTextColor(if (tab.isSelected || tab.isFocused) focusInk else textColor)
+                    if (tab !is Button) continue
+                    // The icon stays in its fixed hit target. Draw the selected fill
+                    // and focus ring once, behind both the icon and its label.
+                    label.isClickable = expanded
+                    val state = (if (tab.isSelected) 1 else 0) + (if (tab.isFocused) 2 else 0)
+                    if (label.tag != state) {
+                        label.tag = state
+                        label.background = sidebarItem(tab.isSelected,tab.isFocused)
+                    }
+                    val collapsedFill = !expanded && tab.isSelected
+                    if (collapsedFill != (tab.background != null) || open == null)
+                        tab.background = if (collapsedFill) sidebarItem(true,false) else null
+                }
                 if (open == expanded) return
                 val time = if (open == null) 0L else duration(Motion.SIDEBAR)
                 open = expanded
@@ -388,6 +405,7 @@ internal fun homeView(
                     finish()
                 } else scrim.animate().alpha(opacity).setDuration(time).withEndAction(::finish).start()
             }
+            refreshSidebar = ::update
             update()
             val focus = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ -> update() }
             sidebar.doOnAttach {

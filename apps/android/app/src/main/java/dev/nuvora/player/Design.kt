@@ -118,6 +118,9 @@ internal class Design(val context: Context, theme: String = "dark", val options:
         setColor(if(raised)androidx.core.graphics.ColorUtils.blendARGB(fill,accent,.085f) else fill)
         if (focused) setStroke(dp(3), contrast(color("focusColor",accent),if(fill==0) background else fill))
     }
+    fun sidebarItem(selected: Boolean, focused: Boolean) =
+        shape(if (selected) androidx.core.graphics.ColorUtils.blendARGB(surface,accent,.14f) else android.graphics.Color.TRANSPARENT, focused)
+
     fun control(fill: Int = surface) = StateListDrawable().apply {
         fun tint(amount: Float) = androidx.core.graphics.ColorUtils.blendARGB(fill, accent, amount)
         addState(intArrayOf(android.R.attr.state_pressed), shape(tint(.24f), true))

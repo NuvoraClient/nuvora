@@ -642,6 +642,27 @@ try {
       ]);
     }
   }
+  const still = (color: string) =>
+    execFileSync("ffmpeg", [
+      "-loglevel",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      `color=${color}:size=640x360`,
+      "-frames:v",
+      "1",
+      "-c:v",
+      "png",
+      "-f",
+      "image2pipe",
+      "pipe:1",
+    ]);
+  const episodeImages = new Map<string, Buffer>();
+  if (phases.some((phase) => phase.endsWith("-channels") || phase.endsWith("-priority"))) {
+    episodeImages.set("still-one", still("0x10D090"));
+    episodeImages.set("still-two", still("0xEF6020"));
+  }
   const logo = execFileSync("ffmpeg", [
     "-loglevel",
     "error",
@@ -875,14 +896,33 @@ try {
           poster: image,
           background: image,
           videos: [
-            { season: 2, episode: 1, title: "Home again" },
+            {
+              season: 2,
+              episode: 1,
+              title: "Home again",
+              thumbnail: episodeImages.size
+                ? `https://${req.headers.host}/art/still-one`
+                : undefined,
+            },
             ...(previewChannels
-              ? [{ season: 2, episode: 2, title: "Open water", thumbnail: image }]
+              ? [
+                  {
+                    season: 2,
+                    episode: 2,
+                    title: "Open water",
+                    thumbnail: `https://${req.headers.host}/art/still-two`,
+                  },
+                ]
               : []),
           ],
         };
         const response = req.url.startsWith("/meta/")
-          ? { meta: series }
+          ? {
+              meta:
+                previewChannels && req.url.startsWith("/meta/series/tt1234568.")
+                  ? { ...series, name: "Quayside", id: "tt1234568" }
+                  : series,
+            }
           : { metas: streamingHome && req.url.startsWith("/catalog/series/top") ? [series] : [] };
         res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(response));
         return;
@@ -1144,7 +1184,8 @@ try {
             if (!res.writableEnded) cancelledArt++;
           });
         } else if (path === "redirect") res.writeHead(302, { location: "/art/unexpected" }).end();
-        else res.writeHead(200, { "content-type": "image/png" }).end(logo);
+        else
+          res.writeHead(200, { "content-type": "image/png" }).end(episodeImages.get(path) ?? logo);
         return;
       }
       if (req.url === "/logo.png") {
