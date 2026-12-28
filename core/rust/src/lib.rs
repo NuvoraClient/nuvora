@@ -1,3 +1,4 @@
+pub mod sync;
 use serde_json::{Value, json};
 
 pub fn compatibility() -> Value {

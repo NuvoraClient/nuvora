@@ -5,6 +5,7 @@ mod auth;
 mod channels;
 mod devices;
 mod diagnostics;
+mod events;
 mod guide;
 mod ingest;
 mod library;
@@ -13,6 +14,8 @@ mod playback;
 mod playlists;
 mod profiles;
 mod security;
+mod settings;
+mod sync;
 
 use anyhow::{Context, Result, ensure};
 use api::{ApiResult, Budgets};
@@ -34,13 +37,15 @@ struct App {
     budgets: Budgets,
     vault: security::Vault,
     metrics: diagnostics::Metrics,
+    signals: Arc<events::Events>,
+    slow_ms: f64,
     spec: Value,
 }
 type Shared = Arc<App>;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt().json().with_target(false).init();
+    diagnostics::init();
     let args: Vec<_> = env::args().skip(1).collect();
     let port: u16 = env::var("NUVORA_PORT")
         .unwrap_or_else(|_| "8787".into())
@@ -82,6 +87,20 @@ async fn main() -> Result<()> {
         host == "127.0.0.1" || (origin.is_some() && code.as_ref().is_some_and(|s| s.len() >= 24)),
         "Set NUVORA_ORIGIN and a strong NUVORA_SETUP_CODE before binding externally"
     );
+    let slow_ms = env::var("NUVORA_SLOW_QUERY_MS")
+        .unwrap_or_else(|_| "250".into())
+        .parse::<f64>()?;
+    ensure!(
+        slow_ms.is_finite() && slow_ms >= 0.,
+        "Set NUVORA_SLOW_QUERY_MS to a non-negative number"
+    );
+    let home = env::var_os("NUVORA_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| ".nuvora".into());
+    let mut dirs = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut dirs, 0o700);
+    dirs.recursive(true).create(&home)?;
     let vault =
         security::Vault::new(&env::var("NUVORA_MEDIA_KEY").context("Set NUVORA_MEDIA_KEY")?)?;
     let db = connect(&url, Mode::Upgrade).await.map_err(|e| {
@@ -99,6 +118,8 @@ async fn main() -> Result<()> {
     routes.add("/health", "get", get(health));
     routes.add("/api/status", "get", get(status));
     auth::register(&mut routes);
+    settings::register(&mut routes);
+    sync::register(&mut routes);
     playback::register(&mut routes);
     guide::register(&mut routes);
     channels::register(&mut routes);
@@ -110,23 +131,27 @@ async fn main() -> Result<()> {
     devices::register(&mut routes);
     accounts::register(&mut routes);
     profiles::register(&mut routes);
+    let signals = Arc::new(events::Events::default());
     let state = Arc::new(App {
+        slow_ms,
         db: db.clone(),
         origin,
         code,
         budgets: Budgets::default(),
         vault,
-        metrics: diagnostics::Metrics::new(
-            env::var_os("NUVORA_HOME")
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(|| ".nuvora".into()),
-        ),
+        metrics: diagnostics::Metrics::new(home),
+        signals: signals.clone(),
         spec: routes.spec,
     });
     let router: Router = routes
         .router
+        .route("/api/sync/events", get(events::upgrade))
         .route("/api/openapi.json", get(spec))
-        .fallback(|| async { api::Error(404, "Not found") })
+        .fallback_service(
+            tower_http::services::ServeDir::new("dist/web")
+                .precompressed_br()
+                .precompressed_gzip(),
+        )
         .layer(axum::extract::DefaultBodyLimit::max(8192))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -142,7 +167,10 @@ async fn main() -> Result<()> {
         listener,
         router.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown())
+    .with_graceful_shutdown(async move {
+        shutdown().await;
+        signals.stop();
+    })
     .await?;
     db.close().await;
     Ok(())

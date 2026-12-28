@@ -4,8 +4,9 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import pg from "pg";
+import { WebSocket } from "ws";
 import { migrations } from "../packages/database/schema.ts";
-import { matches, token, vault } from "../server/security.ts";
+import { digest, matches, token, vault } from "../server/security.ts";
 
 const url = process.env.NUVORA_TEST_DATABASE_URL;
 if (
@@ -94,6 +95,18 @@ try {
   const tables = await db.query("SELECT tablename FROM pg_tables WHERE schemaname='public'");
   assert.equal(tables.rowCount, 0, "Refusing populated database");
   const first = await start();
+  let retry: unknown, receipt: unknown;
+  const socket = async (cookie: string) => {
+    const ws = new WebSocket(`${first.base.replace("http:", "ws:")}/api/sync/events`, {
+      headers: { cookie },
+      origin: first.base,
+    });
+    assert.equal(
+      String((await once(ws, "message", { signal: AbortSignal.timeout(5000) }))[0]),
+      "sync",
+    );
+    return ws;
+  };
   let previous = "";
   try {
     assert.deepEqual(
@@ -104,6 +117,20 @@ try {
     );
     const call = client(first.base);
     assert.deepEqual((await call("/health")).body, { status: "ok" });
+    const html = await fetch(first.base);
+    assert.equal(html.status, 200);
+    assert.equal(html.headers.get("cache-control"), "public, max-age=0");
+    assert.ok(html.headers.get("content-security-policy")?.includes("frame-ancestors 'none'"));
+    const bundle = (await html.text()).match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
+    assert.ok(bundle);
+    for (const encoding of ["gzip", "br"]) {
+      const response: Response = await fetch(first.base + bundle, {
+        headers: { "accept-encoding": encoding },
+      });
+      assert.equal(response.headers.get("cache-control"), "public, max-age=31536000, immutable");
+      assert.equal(response.headers.get("content-encoding"), encoding);
+      assert.ok((await response.text()).length > 1000);
+    }
     const api = (await call("/api/openapi.json")).body;
     console.log(
       "Registered HTTP operations",
@@ -274,12 +301,12 @@ try {
     const style = { name: "Evening", mode: "lock", theme: "dark" };
     const template = (await call(templates, 201, style, cookie)).body;
     assert.equal((await call(templates, 200, undefined, cookie)).body[0].id, template.id);
-    const edit = `${templates}/${template.id}`;
-    await call(edit, 200, { ...style, revision: 1, theme: "light" }, cookie, "PUT");
-    await call(`${edit}/apply`, 409, { members: [viewer.id], revision: 1 }, cookie);
-    await call(`${edit}/apply`, 200, { members: [viewer.id], revision: 2 }, cookie);
+    const templatePath = `${templates}/${template.id}`;
+    await call(templatePath, 200, { ...style, revision: 1, theme: "light" }, cookie, "PUT");
+    await call(`${templatePath}/apply`, 409, { members: [viewer.id], revision: 1 }, cookie);
+    await call(`${templatePath}/apply`, 200, { members: [viewer.id], revision: 2 }, cookie);
     assert.equal((await call("/api/me", 200, undefined, viewerCookie)).body.lockedTheme, "light");
-    await call(`${edit}?revision=2`, 204, undefined, cookie, "DELETE");
+    await call(`${templatePath}?revision=2`, 204, undefined, cookie, "DELETE");
     await call(
       `${account}/appearance/copy`,
       400,
@@ -306,8 +333,24 @@ try {
       "content-type": "text/plain",
     });
     await call("/api/channel-groups", 403, { name: "Forbidden" }, viewerCookie);
+    const viewerWs = await socket(viewerCookie);
+    const viewerClosed = once(viewerWs, "close", { signal: AbortSignal.timeout(5000) });
+    const viewerSnapshot = (await call("/api/sync/snapshot", 200, undefined, viewerCookie)).body;
+    const lockedEdit = { id: crypto.randomUUID(), name: "language", base: 0, value: "fr" };
+    assert.equal(
+      (
+        await call(
+          "/api/sync/push",
+          200,
+          { epoch: viewerSnapshot.epoch, edits: [lockedEdit] },
+          viewerCookie,
+        )
+      ).body.results[0].status,
+      "locked",
+    );
     await call(`${path}/access`, 200, { ...grant, watch: false, revision: 2 }, cookie, "PUT");
     assert.equal((await call("/api/me", 200, undefined, viewerCookie)).body.profileId, null);
+    await viewerClosed;
     await call(sharedUnlock, 403, {}, viewerCookie);
     await call(path, 200, { name: "Shared", revision: 3, pin: "9876" }, cookie, "PUT");
     await call(`${path}?revision=3`, 409, undefined, cookie, "DELETE");
@@ -644,6 +687,109 @@ try {
     await stopSlot(competingSlot);
     await call(`${slotPath(winner)}/resume`, 204, {}, cookie);
     await stopSlot(winner);
+    const snap = await browse("/api/sync/snapshot");
+    assert.equal(snap.syncVersion, 5);
+    await call("/api/sync/changes", 409, undefined, cookie);
+    const ws = await socket(cookie);
+    const signal = once(ws, "message", { signal: AbortSignal.timeout(5000) });
+    const edit = (name: string, value: unknown, base = 0) => ({
+      id: crypto.randomUUID(),
+      name,
+      base,
+      value,
+    });
+    const epoch = snap.epoch;
+    const legacy = { epoch, edits: [edit("language", "en"), edit(`favorite:${film.id}`, false)] };
+    const pushed = (await call("/api/sync/push", 200, legacy, cookie)).body;
+    assert.equal(String((await signal)[0]), "sync");
+    ws.close();
+    assert.equal(pushed.results[0].status, "ok");
+    assert.deepEqual((await call("/api/sync/push", 200, legacy, cookie)).body, pushed);
+    const delta = await browse(`/api/sync/changes?epoch=${epoch}&after=${snap.cursor}`);
+    assert.equal(delta.records[0].value, "en");
+    const writer = crypto.randomUUID();
+    const batchV5 = {
+      epoch,
+      writer,
+      sequence: 1,
+      edits: [
+        edit("sourceMaxGB", 1.25),
+        edit("channelFormats", { "3": "HLS", "1": "DASH" }),
+        edit("vault", "A".repeat(64)),
+      ],
+    };
+    const saved = (await call("/api/sync/push", 200, batchV5, cookie)).body;
+    assert.ok(saved.results.every((r: { status: string }) => r.status === "ok"));
+    assert.equal(
+      (await db.query("SELECT fingerprint FROM sync_writers WHERE writer=$1", [writer])).rows[0]
+        .fingerprint,
+      digest(JSON.stringify(batchV5.edits)),
+    );
+    retry = batchV5;
+    receipt = saved;
+    await call("/api/sync/push", 409, { ...batchV5, sequence: 3 }, cookie);
+    await call("/api/sync/push", 409, { ...batchV5, edits: legacy.edits }, cookie);
+    await call(
+      "/api/sync/push",
+      422,
+      { ...batchV5, sequence: 2, edits: [edit("sourceOrder", ["SERVER:", "SERVER:"])] },
+      cookie,
+    );
+    await call(
+      "/api/sync/push",
+      400,
+      { epoch, edits: [edit("providers", [{ password: "unsafe" }])] },
+      cookie,
+    );
+    assert.equal(
+      (await call("/api/sync/push", 200, { epoch, edits: [edit("vault", null)] }, cookie)).body
+        .results[0].status,
+      "stale",
+    );
+    const claim = { playlist, kind: "guide", action: "claim", hours: 6 };
+    const lease = async (action = "claim") =>
+      (await call("/api/sync/lease", 200, { ...claim, action }, cookie)).body;
+    assert.equal((await lease()).granted, true);
+    assert.equal((await lease()).granted, false);
+    await lease("done");
+    assert.equal((await lease()).granted, false);
+    assert.ok((await browse("/api/sync/devices")).some((s: { synced: string }) => s.synced));
+    const adminSync = `${account}/sync`;
+    await call(adminSync, 400, { name: "theme", value: "dark" }, cookie, "PUT");
+    await call(adminSync, 200, { name: "small", value: true }, cookie, "PUT");
+    assert.equal((await browse(adminSync)).locks.small, true);
+    const profileAdmin = `/api/admin/profiles/${user.id}`;
+    const options = await browse(`${profileAdmin}/options?q=Limited`);
+    assert.equal(options.channels[0].id, limitedId);
+    assert.equal(options.playlists[0].ref.length, 64);
+    const preference = { mode: "value", profile: user.id, name: "audio", value: "fr" };
+    await call("/api/admin/settings", 200, preference, cookie, "PUT");
+    await call("/api/admin/settings", 400, { ...preference, name: "vault" }, cookie, "PUT");
+    assert.equal((await browse(`${profileAdmin}/settings`)).values.audio, "fr");
+    const settingsPath = "/api/settings-templates";
+    const configuration = {
+      action: "save",
+      name: "Living room",
+      settings: { audio: "en", small: true },
+    };
+    const savedTemplate = (await call(settingsPath, 200, configuration, cookie)).body;
+    const version = { id: savedTemplate.id, revision: savedTemplate.revision };
+    assert.equal((await browse(settingsPath))[0].name, configuration.name);
+    const selectedProfiles = { ...version, members: [user.id], whole: true };
+    await call(settingsPath, 200, { ...selectedProfiles, action: "lock" }, cookie);
+    const preferences = (await browse("/api/sync/snapshot")).locks;
+    assert.equal(preferences.audio, "en");
+    assert.equal(preferences.subtitles, null);
+    await call(settingsPath, 200, { ...selectedProfiles, action: "release" }, cookie);
+    await call(settingsPath, 200, { ...selectedProfiles, action: "preference" }, cookie);
+    assert.equal((await browse(`${settingsPath}/member/${user.id}`)).audio, "en");
+    await call(settingsPath, 200, { ...selectedProfiles, action: "reset" }, cookie);
+    await call(settingsPath, 200, { ...version, action: "default", group: null }, cookie);
+    assert.equal((await browse("/api/sync/snapshot")).defaults.small, true);
+    await call(settingsPath, 200, { ...version, action: "inherit", group: null }, cookie);
+    await call(settingsPath, 200, { ...configuration, version }, cookie);
+    await call(settingsPath, 409, { ...version, action: "delete" }, cookie);
+    await call(settingsPath, 200, { ...version, action: "delete", revision: 2 }, cookie);
     previous = cookie;
   } finally {
     await first.stop();
@@ -652,6 +798,7 @@ try {
   try {
     const call = client(second.base);
     await call("/api/me", 200, undefined, previous);
+    assert.deepEqual((await call("/api/sync/push", 200, retry, previous)).body, receipt);
     await call("/api/logout", 204, {}, previous);
     await call("/api/me", 401, undefined, previous);
   } finally {

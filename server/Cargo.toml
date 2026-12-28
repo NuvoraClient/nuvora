@@ -31,3 +31,5 @@ chrono = "0.4"
 rustix = { version = "1", features = ["fs", "time"] }
 futures-util = "0.3"
 nuvora-iptv = { path = "../packages/iptv/rust" }
+ryu-js = "1"
+tower-http = { version = "0.6", features = ["fs"] }

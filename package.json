@@ -57,9 +57,9 @@
     "addon": "node packages/addons/inspect.ts",
     "test:tv": "node tests/android-tv.ts",
     "test:android": "node tests/android.ts",
-    "dev:rust": "bash infrastructure/rust-postgres.sh cargo run --locked -p nuvora-server",
+    "dev:rust": "npm run build && bash infrastructure/rust-postgres.sh cargo run --locked -p nuvora-server",
     "test:parity": "npm run test:rust && bash infrastructure/rust-postgres.sh node tests/rust-contract.ts --node --quiet",
-    "test:rust": "cargo test --locked --workspace && cargo build --locked -p nuvora-server && bash infrastructure/rust-postgres.sh node tests/rust-contract.ts && bash infrastructure/rust-postgres.sh node tests/rust-transfer.ts",
+    "test:rust": "npm run build && cargo test --locked --workspace && cargo build --locked -p nuvora-server && bash infrastructure/rust-postgres.sh node tests/rust-contract.ts && bash infrastructure/rust-postgres.sh node tests/rust-transfer.ts",
     "transfer:pglite": "node packages/database/transfer-pglite.ts"
   },
   "bin": {

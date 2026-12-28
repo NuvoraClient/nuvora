@@ -1,0 +1,1 @@
+SELECT s.id,a.username,s.device,s.name,to_char(s.synced AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS synced,s.client,to_char(s.reported AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS reported,s.reminder FROM sessions s JOIN accounts a ON a.id=s.account WHERE expires>now() ORDER BY synced DESC NULLS LAST LIMIT 200

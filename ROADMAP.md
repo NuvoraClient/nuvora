@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Rust synchronization
+
+Exercise pending Android edits across upgrade, WebSocket reconnection and constrained load. Complete managed sources and backup interoperability, and run the Dashboard against the native server.
+
 ## Rust playback
 
 Direct playback reservations and history have paired coverage. Verify successful replay, managed capacity and relay streaming with the provider milestones.

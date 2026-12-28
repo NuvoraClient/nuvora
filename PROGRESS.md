@@ -1535,3 +1535,9 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 
 - Both PostgreSQL contract runs passed with 117 Rust operations registered. A simultaneous pair of starts on a capped source yielded one reservation and one conflict. Resume rechecked capacity, expired slots remained expired, repeated start reports respected history clears, and episodes, local recordings, addon and folder reservations were exercised. Replay has rejection coverage. TypeScript and Clippy passed.
 - Rust serializes competing provider checks per profile. Managed addresses are blocked pending the provider and relay work. Continue with synchronization, settings and provider integrations.
+
+## 2026-12-29 · Rust sync, templates and Dashboard serving
+
+- Paired PostgreSQL 18 scenarios passed with 130 Rust HTTP operations and the authenticated sync WebSocket. Checked legacy receipts, version 5 JS fingerprints and restart retries, locked edits, stale records, leases, profile controls, section locks, admin templates and WebSocket revocation. The candidate batches socket authorization and tracks slow queries without forwarding SQL text.
+- Built the release binary on Linux amd64. Verified production assets with gzip, Brotli, immutable hashed bundles and HTML revalidation. Seven Rust tests, Clippy, TypeScript and the repository checks passed (145 passing, one conditional skip). No Android device or full Dashboard browser run for Rust yet.
+- Remaining HTTP coverage is concentrated in managed connections, streaming relays and backup tooling. Continue on isolated infrastructure. The compatibility suite checks selected behavior, not exhaustive parity.

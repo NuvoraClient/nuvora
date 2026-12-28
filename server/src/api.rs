@@ -119,7 +119,10 @@ pub fn cookie<'a>(headers: &'a HeaderMap, key: &str) -> Option<&'a str> {
 }
 fn check(app: &Shared, req: &Request, peer: SocketAddr) -> Option<Response> {
     let h = req.headers();
-    let route = req.extensions().get::<MatchedPath>()?.as_str();
+    let route = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map_or("", |p| p.as_str());
     if route.starts_with("/api/")
         && !matches!(
             route,
@@ -166,6 +169,13 @@ fn check(app: &Shared, req: &Request, peer: SocketAddr) -> Option<Response> {
     if app.origin.is_none() && expected.is_none() {
         return Some(Error(403, "Unexpected host").into_response());
     }
+    if route == "/api/sync/events"
+        && (req.uri().query().is_some()
+            || expected.is_none()
+            || header(h, "origin").is_some_and(|v| Some(v) != expected.as_deref()))
+    {
+        return Some(Error(403, "Invalid request origin").into_response());
+    }
     if !matches!(req.method().as_str(), "GET" | "HEAD")
         && (header(h, "x-nuvora") != Some("1")
             || header(h, "origin").is_some_and(|v| Some(v) != expected.as_deref()))
@@ -200,17 +210,33 @@ pub async fn guard(
         .get::<MatchedPath>()
         .map(|p| p.as_str().to_owned())
         .unwrap_or_default();
+    static HASHED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^/assets/[a-zA-Z0-9_-]+-[a-zA-Z0-9_-]{8}\.(js|css)(\.(br|gz))?$")
+            .unwrap()
+    });
+    let immutable = HASHED.is_match(req.uri().path());
     let renew = cookie(req.headers(), "nuvora_refresh").is_some()
         && !matches!(
             route.as_str(),
             "/api/refresh" | "/api/login" | "/api/pairing/preview" | "/api/pairing/redeem"
         );
+    let notify = crate::events::notification(&app, req.headers(), req.method().as_str(), &route);
     let start = Instant::now();
     let mut res = match check(&app, &req, peer) {
         Some(r) => r,
-        None => next.run(req).await,
+        None => crate::diagnostics::measure(app.slow_ms, &route, &id, next.run(req)).await,
     };
     let status = res.status().as_u16();
+    if status == 400
+        && header(res.headers(), "content-type").is_some_and(|s| s.starts_with("text/plain"))
+    {
+        res = INVALID.into_response()
+    }
+    if status < 300
+        && let Some(digest) = notify
+    {
+        crate::events::notify(&app, &digest, &route).await;
+    }
     tracing::info!(
         event = "request",
         request_id = id,
@@ -223,7 +249,19 @@ pub async fn guard(
         h.insert("x-nuvora-renew", HeaderValue::from_static("1"));
     }
     h.insert("x-request-id", id.parse().unwrap());
-    h.insert("cache-control", HeaderValue::from_static("no-store"));
+    if immutable && matches!(status, 200 | 206 | 304) {
+        h.insert(
+            "cache-control",
+            HeaderValue::from_static("public, max-age=31536000, immutable"),
+        );
+    } else if route.is_empty() && matches!(status, 200 | 206 | 304) {
+        h.insert(
+            "cache-control",
+            HeaderValue::from_static("public, max-age=0"),
+        );
+    } else if !h.contains_key("cache-control") {
+        h.insert("cache-control", HeaderValue::from_static("no-store"));
+    }
     h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
     h.insert(
         "x-content-type-options",

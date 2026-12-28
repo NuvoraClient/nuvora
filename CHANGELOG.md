@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Rust synchronization
+
+- Added version 5 synchronization, legacy edit receipts, refresh leases, settings templates, authenticated change notifications and production Dashboard asset serving to the candidate.
+
 ## Unreleased · Rust direct playback
 
 - Added direct stream, folder and recording reservations with provider limits, episode navigation, pause, resume and live history.

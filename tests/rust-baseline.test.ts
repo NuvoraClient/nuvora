@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { z } from "zod";
+import { sections } from "../core/customization.ts";
+import { scheduleRule } from "../core/schedule.ts";
+import { portable } from "../core/sync.ts";
 import { connect } from "../packages/database/index.ts";
 import { migrations } from "../packages/database/schema.ts";
 import { createApp } from "../server/app.ts";
@@ -29,4 +33,12 @@ test("each Rust migration preserves the corresponding beta 4 SQL", async () => {
     const file = new URL(`../packages/database/migrations/${name}.sql`, import.meta.url);
     assert.equal((await readFile(file, "utf8")).trimEnd(), sql.trimEnd(), name);
   }
+});
+test("Rust portable settings match the beta 4 validation schema", async () => {
+  const file = new URL("../core/rust/portable.json", import.meta.url);
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")), {
+    rules: z.toJSONSchema(z.strictObject(portable)).properties,
+    sections,
+    schedule: z.toJSONSchema(scheduleRule),
+  });
 });

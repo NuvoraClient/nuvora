@@ -26,19 +26,19 @@ For the Rust maintenance CLI stop the server, retain the same database environme
 | Milestone | Current evidence | Remaining gate |
 | --- | --- | --- |
 | 1. Baseline | Captured OpenAPI and SQL fixtures | Paired behavior and constrained reference measurements |
-| 2. Foundation | Rust workspace, Axum, health, startup and shutdown | Full diagnostics and load testing |
+| 2. Foundation | Rust workspace, Axum, health, startup and shutdown | Qualify slow-query aggregation and load |
 | 3. Database | All 51 scripts, advisory lock and offline transfer | Populated upgrade matrix and full library transfer rehearsal |
 | 4. Accounts | Setup, sign-in, refresh replay, pairing, restart, owner recovery | Owner transfer verified. Concurrent limits and full upgrade checks pending |
-| 5. Administration | Profiles, grants, devices, appearance templates, audit and overview | Profile options, sync settings and policy templates |
+| 5. Administration | Profiles, grants, devices, appearance templates, audit and overview | Profile options, sync settings and policy templates tested. Provider assignment remains |
 | 6. Library | Home shelves, search, versions, paging, episodes, favorites and progress | Provider progress reports |
 | 7. IPTV | Quick and staged encrypted streams, manual publication, refresh, sections and playlist order | Managed refresh and credentialed artwork |
 | 8. Guide | Streamed programme records, schedules, overrides, artwork, channels, groups, search and paging | Provider XMLTV parsing, replay qualification and scale |
 | 9. Integrations | Pending | All assigned providers and addon resources |
 | 10. SMB | Pending | Signed read-only native client with private Samba fixture |
 | 11. Playback | Direct reservations, account and provider capacity, pause, history, capture, episodes and replay checks | Managed sources, proxy, ranges, playback revocation under load |
-| 12. Sync | Pending | Version 5, earlier writers, leases and authenticated WebSocket |
+| 12. Sync | Version 5, earlier writers, leases, settings and authenticated WebSocket | Cross-device soak, upgrade and bulk edits |
 | 13. Backups | Pending | v1/v2 interoperability, restore, scheduling and rollback |
-| 14. Dashboard | Pending | Production assets, Chrome and Android HTTPS contracts |
+| 14. Dashboard | Production HTML, Brotli and gzip assets and cache headers | Chrome and Android HTTPS contracts |
 | 15. Performance | Pending | Paired workloads and eight-hour soak |
 | 16. Release | Pending | Both CPU architectures, scans, rollback and cutover |
 
