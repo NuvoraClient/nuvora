@@ -140,7 +140,7 @@ internal class TitleArtwork(private val design: Design, private val scope: Corou
     private fun ImageView.fit(inset: Boolean) {
         if (!design.wide) return
         val mode = if (inset) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
-        if (scaleType == mode) return
+        if (scaleType == mode && inset == (layoutParams.width != MATCH)) return
         scaleType = mode
         if (inset) layoutParams = FrameLayout.LayoutParams(
             design.dp(240), MATCH, Gravity.END or Gravity.CENTER_VERTICAL).apply {
@@ -153,10 +153,10 @@ internal class TitleArtwork(private val design: Design, private val scope: Corou
 // A fixed title slot prevents the rows below the header from shifting as the
 // clear logo arrives. Always expose the original title to accessibility tools.
 internal class TitleIdentity(private val design: Design, private val scope: CoroutineScope,
-                             private val net: CinemaNetwork, detail: Boolean) {
-    private val title = design.text("", if (design.wide) 39 else 31, true).apply {
+                             private val net: CinemaNetwork, detail: Boolean, compact: Boolean = false) {
+    private val title = design.text("", if (compact) 32 else if (design.wide) 39 else 31, true).apply {
         setTextColor(design.textColor)
-        maxLines = if (design.tv && !detail) 1 else 2
+        maxLines = if (compact || design.tv && !detail) 1 else 2
         ellipsize = android.text.TextUtils.TruncateAt.END
         setPadding(0, 0, 0, 0)
     }
@@ -164,11 +164,11 @@ internal class TitleIdentity(private val design: Design, private val scope: Coro
         scaleType = ImageView.ScaleType.FIT_START
         isVisible = false
     }
+    val slotHeight = maxOf(design.dp(if (compact) 52 else if (design.wide) 66 else 64), title.lineHeight)
     val view = FrameLayout(design.context).apply {
-        val height = design.dp(if (design.wide) 66 else 64)
-        minimumHeight = height
+        minimumHeight = slotHeight
         addView(title, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER_VERTICAL))
-        addView(logo, FrameLayout.LayoutParams(design.dp(if (design.wide) 322 else 260), height))
+        addView(logo, FrameLayout.LayoutParams(design.dp(if (compact) 246 else if (design.wide) 322 else 260), slotHeight))
     }
     private var last: String? = null
     private var job: Job? = null

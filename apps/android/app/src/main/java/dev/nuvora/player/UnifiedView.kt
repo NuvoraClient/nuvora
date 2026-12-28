@@ -23,13 +23,9 @@ internal fun unifiedView(design: Design, state: Screen.Unified, model: LibraryMo
         else -> label(R.string.unified)
     }
     val screen = column().apply {
-        stack(row().apply {
-            addView(button(label(if (state.loading) android.R.string.cancel else R.string.back)) { model.unifiedBack() })
-            flex(text(heading, 21, true).apply {
-                maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }, gap = 14)
-        }, 0)
+        stack(browseHeader(heading,{ model.unifiedBack() },
+            if (state.loading) android.R.string.cancel else R.string.back,
+            if (state.loading) R.drawable.ic_close else R.drawable.ic_back),0)
     }
     if (state.loading) {
         val message = text(label(R.string.working)).apply { gravity = Gravity.CENTER }

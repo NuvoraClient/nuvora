@@ -21,6 +21,7 @@ internal const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 internal class Design(val context: Context, theme: String = "dark", val options:org.json.JSONObject=org.json.JSONObject()) {
     private val config = context.resources.configuration
     val tv = config.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
+    val mediaCategoryLabels by lazy { context.resources.getStringArray(R.array.categories) }
     val wide = tv || (config.screenWidthDp >= 560 && config.screenWidthDp > config.screenHeightDp)
     val light = theme == "light"
     fun color(key:String,fallback:Int):Int = options.optString(key).takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }
@@ -162,6 +163,15 @@ internal class Design(val context: Context, theme: String = "dark", val options:
         val mark = requireNotNull(context.getDrawable(R.drawable.nuvora))
         mark.setBounds(0, 0, dp(34), dp(34))
         setCompoundDrawables(mark, null, null, null)
+    }
+
+    fun browseHeader(title: String, navigate: () -> Unit, label: Int = R.string.back,
+                     symbol: Int = R.drawable.ic_back) = row().apply {
+        addView(action(context.getString(label),symbol,navigate))
+        flex(text(title,if (wide) 26 else 23,true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        },gap=14)
     }
 
     fun titleRow() = column().apply {

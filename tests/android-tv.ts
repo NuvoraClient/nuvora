@@ -771,6 +771,24 @@ try {
       if (req.url?.startsWith("/catalog/") || req.url?.startsWith("/meta/")) {
         assert.ok(!req.headers.cookie && !req.headers["x-nuvora"] && !req.headers.authorization);
         const image = `https://${req.headers.host}/logo.png`;
+        if (req.url === "/catalog/movie/top/search=Harbour.json") {
+          const metas = [
+            {
+              id: "tt1000350",
+              name: "Harbour lights",
+              type: "movie",
+              poster: image,
+              background: image,
+            },
+          ];
+          setTimeout(() => {
+            if (!res.destroyed)
+              res
+                .writeHead(200, { "content-type": "application/json" })
+                .end(JSON.stringify({ metas }));
+          }, 2200);
+          return;
+        }
         if (pageRun && req.url.startsWith("/catalog/movie/top")) {
           const offset = Number(/skip=(\d+)/.exec(req.url)?.[1] ?? 0);
           const metas = Array.from({ length: offset < 200 ? 50 : 0 }, (_, i) => {

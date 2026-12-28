@@ -1727,6 +1727,27 @@ class TvSmoke : Instrumentation() {
         }
         fun playing(file: String) = (model.screen.value as? Screen.Playing)?.stream?.url == "$origin/$file"
 
+        press("Search")
+        await("Catalog keyboard") { activity.currentFocus is EditText }
+        val searching = SystemClock.elapsedRealtime()
+        ui {
+            val field = activity.currentFocus as EditText
+            field.setText("Harbour")
+            field.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)
+        }
+        fun resultsGrid() = root.descendants.filterIsInstance<PosterGrid>().singleOrNull()
+        await("Series visible before delayed movie results") {
+            val grid = resultsGrid() ?: return@await false
+            grid.count==1 && grid.getChildAt(0)?.contentDescription=="Westward" && grid.requestFocus()
+        }
+        results.appendLine("Search first result ms ${SystemClock.elapsedRealtime()-searching}")
+        await("Late movie appends without moving grid selection") {
+            val grid = resultsGrid() ?: return@await false
+            grid.hasFocus() && grid.count==2 && grid.selectedItemPosition==0 &&
+                grid.getChildAt(0)?.contentDescription=="Westward" && grid.getChildAt(1)?.contentDescription=="Harbour lights"
+        }
+        results.appendLine("Search complete ms ${SystemClock.elapsedRealtime()-searching}")
+
         press("Series")
         await("Westward poster") {
             val grid = root.descendants.filterIsInstance<android.widget.GridView>().singleOrNull()

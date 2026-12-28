@@ -671,6 +671,13 @@ class ScreensTest {
         }
     }
 
+    private fun ViewGroup.mediaOptions(): ViewGroup {
+        val more = descendants.filterIsInstance<IconAction>().single { it.contentDescription=="Media options" }
+        assertTrue(more.performClick())
+        shadowOf(Looper.getMainLooper()).idle()
+        return ShadowAlertDialog.getLatestAlertDialog().window!!.decorView as ViewGroup
+    }
+
     @Test @Config(qualifiers="w360dp-h720dp-port")
     fun phoneLibraryShowsResumeActionsAndLockedAppearance() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
@@ -695,19 +702,19 @@ class ScreensTest {
             assertTrue(panel.button("Resume at 00:18").isEnabled)
             assertTrue(panel.descendants.filterIsInstance<IconAction>().single { it.contentDescription=="Remove favorite" }.isEnabled)
             actions.dismiss()
-            root.button("viewer  ·  Dark").performClick()
+            root.mediaOptions().button("viewer  ·  Dark").performClick()
             val dialog = ShadowAlertDialog.getLatestAlertDialog()
             assertNull(dialog.listView)
             assertTrue(dialog.isShowing)
             screens.dismissDialog()
             assertFalse(dialog.isShowing)
-            root.button("Import M3U").performClick()
+            root.mediaOptions().button("Import M3U").performClick()
             assertEquals(0, picks)
             ShadowAlertDialog.getLatestAlertDialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(1, picks)
             val restricted = screens.library(state.copy(member = member.copy(canImport = false)), Design(activity)) as ViewGroup
-            restricted.button("Import M3U").performClick()
+            restricted.mediaOptions().button("Import M3U").performClick()
             ShadowAlertDialog.getLatestAlertDialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(1, picks)
@@ -722,7 +729,7 @@ class ScreensTest {
             val state = Screen.Library(user, page, Filter(), 1, "https://server.invalid")
             val root = screens.library(state, Design(activity)) as ViewGroup
             activity.setContentView(root)
-            root.button("viewer  ·  Dark").performClick()
+            root.mediaOptions().button("viewer  ·  Dark").performClick()
             val list = ShadowAlertDialog.getLatestAlertDialog().listView
             assertEquals("Server default · Dark", list.adapter.getItem(3))
             assertEquals(3, list.checkedItemPosition)
@@ -739,11 +746,12 @@ class ScreensTest {
             val state = Screen.Library(user, page, Filter(), 1, "https://server.invalid")
             val root = screens.library(state, Design(activity)) as ViewGroup
             activity.setContentView(root)
-            root.button("viewer  ·  Dark").performClick()
-            val limit = root.descendants.filterIsInstance<TextView>().single { it.text == "Device limit set by administrator · 3" }
+            val options = root.mediaOptions()
+            val limit = options.descendants.filterIsInstance<TextView>().single { it.text == "Device limit set by administrator · 3" }
             assertNotNull(limit.compoundDrawables[0])
-            val playback = root.descendants.filterIsInstance<TextView>().single { it.text == "Playback limit set by administrator · 2" }
+            val playback = options.descendants.filterIsInstance<TextView>().single { it.text == "Playback limit set by administrator · 2" }
             assertNotNull(playback.compoundDrawables[0])
+            options.button("viewer  ·  Dark").performClick()
             val dialog = ShadowAlertDialog.getLatestAlertDialog()
             assertEquals("Group default · Light", dialog.listView.adapter.getItem(3))
             dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).performClick()
@@ -752,6 +760,63 @@ class ScreensTest {
             assertEquals("Use account theme · Light", device.adapter.getItem(3))
             assertEquals(3, device.checkedItemPosition)
             screens.dismissDialog()
+        }
+    }
+
+    @Test @Config(qualifiers="w1024dp-h768dp-land")
+    fun tabletLibraryOnlyLoadsSettledVisibleArtworkAndIgnoresLateResponses() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val design = Design(activity)
+            val list = ListView(activity)
+            val main = shadowOf(Looper.getMainLooper())
+            val requested = mutableListOf<List<Int>>()
+            val pending = kotlinx.coroutines.CompletableDeferred<Unit>()
+            var cancelled = 0
+            val old = Bitmap.createBitmap(64,96,Bitmap.Config.ARGB_8888)
+            val fresh = Bitmap.createBitmap(64,96,Bitmap.Config.ARGB_8888)
+            val items = (1..50).map { Title(it,"Film $it","Library","vod",0.0,false) }
+            val adapter = TitleAdapter(design,items,null) { id,_ ->
+                if (id.toInt()<20) {
+                    try { pending.await() } catch (e: kotlinx.coroutines.CancellationException) {
+                        cancelled++
+                        throw e
+                    }
+                    old
+                } else fresh
+            }
+            var rebuilds = 0
+            adapter.registerDataSetObserver(object: android.database.DataSetObserver() {
+                override fun onChanged() { rebuilds++ }
+            })
+            list.adapter = adapter
+            activity.setContentView(list)
+            val visible = adapter.attach(list) { titles ->
+                requested.add(titles.map { it.id })
+                titles.associate { it.id to it.id.toString() }
+            }
+            list.loadOnScroll({ false },viewport=visible) { fail("No extra page") }
+            fun settle() = main.idleFor(120,java.util.concurrent.TimeUnit.MILLISECONDS)
+            settle()
+            assertEquals((list.firstVisiblePosition..list.lastVisiblePosition).map { items[it].id },requested.single())
+            list.setSelectionFromTop(20,0)
+            main.idle()
+            list.setSelectionFromTop(30,0)
+            main.idle()
+            settle()
+            assertEquals(2,requested.size)
+            assertEquals(31,requested.last().first())
+            assertEquals(requested.first().size,cancelled)
+            pending.complete(Unit)
+            settle()
+            val covers = list.descendants.filterIsInstance<ImageView>().mapNotNull { (it.drawable as? BitmapDrawable)?.bitmap }.toList()
+            assertEquals(list.childCount,covers.size)
+            assertTrue(covers.all { it === fresh })
+            assertEquals(0,rebuilds)
+            activity.setContentView(Screens(activity,LibraryModel(activity.application)) {}.library(
+                Screen.Library(member,page,Filter(),1,"https://server.invalid"), design))
+            settle()
+            capture(activity.findViewById(android.R.id.content),"media-tablet")
         }
     }
 

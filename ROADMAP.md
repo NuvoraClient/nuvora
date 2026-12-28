@@ -2,6 +2,10 @@
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 
+## Android browsing
+
+TV and tablet grids share a passive title preview. Search streams results from independent catalogs. The SHIELD kept focus as a late result arrived and restored season and watchlist navigation in both modes. Check split-screen resizing and touch navigation on physical tablets.
+
 ## Android TV channels
 
 All four optional rows passed Android 11 SHIELD checks with synthetic media. The standalone and connected runs checked privacy consent, isolated previews, a fresh PIN prompt on warm and cold entry, preserved progress and cleanup. Check the launcher’s own approval and dismissal UI, artwork after reboot and availability across TV brands.

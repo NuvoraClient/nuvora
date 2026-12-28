@@ -33,7 +33,7 @@ internal fun Design.category(title: Title): String {
         "radio" -> 4
         else -> 0
     }
-    val category = context.resources.getStringArray(R.array.categories)[index]
+    val category = mediaCategoryLabels[index]
     return if (title.canResume && title.watched && options.optBoolean("watched",true)) context.getString(R.string.watched_category, category) else category
 }
 
@@ -260,7 +260,7 @@ internal fun homeView(
         !rail.hasFocus() && destinations[model.cinemaRoute.page]?.requestFocus()==true
     }
     pane.onDestination={ page ->
-        mobileHeader?.visibility = if (model.cinemaRoute.film == null) View.VISIBLE else View.GONE
+        mobileHeader?.visibility = if (page == "Home" && model.cinemaRoute.film == null) View.VISIBLE else View.GONE
         for((name,tab) in destinations) {
             val color = if (name == page) focusInk else if (side) textColor else secondary
             tab.isSelected = name == page
@@ -274,12 +274,20 @@ internal fun homeView(
     scroll.doOnAttach {
         val scope=MainScope()
         scroll.doOnDetach { scope.cancel() }
-        val items=(shelves.liveHistory+shelves.favorites+shelves.history).distinctBy { it.id }
-        scope.launch {
-            for ((id,url) in model.artwork(state,items,null)) launch {
+        // Legacy shelves can be hidden by the viewer's Home layout. Defer the
+        // lookup until a card is visible and share one fetch across duplicates.
+        val items = (shelves.liveHistory+shelves.favorites+shelves.history)
+            .filter { it.id in tiles && it.logo == null }.distinctBy { it.id }
+        val addresses = scope.async(start=CoroutineStart.LAZY) { model.artwork(state,items,null) }
+        val requested = mutableSetOf<Int>()
+        for (item in items) for (tile in tiles[item.id].orEmpty()) tile.whenVisible {
+            val id = item.id
+            if (!requested.add(id)) return@whenVisible
+            scope.launch {
+                val url = addresses.await()[id] ?: return@launch
                 val bitmap=runCatching { downloadArtwork(url,320) }.getOrNull() ?: return@launch
                 ensureActive()
-                val isChannel=items.firstOrNull { it.id==id }?.kind=="live"
+                val isChannel=item.kind=="live"
                 for(card in tiles[id].orEmpty()) {
                     val icon=card.getChildAt(0) as TextView
                     val height=dp(if(isChannel) 32 else 40)

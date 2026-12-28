@@ -14,6 +14,8 @@ import androidx.core.view.descendants
 import androidx.core.view.ancestors
 import java.io.File
 import javax.crypto.KeyGenerator
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -69,6 +71,35 @@ class CinemaTest {
         model.openLocal()
         waitFor { model.screen.value is Screen.Home }
         return model.screen.value as Screen.Home
+    }
+
+    @Test fun retainedHomeDefersLateRowsAndCancelsThemWhenThePageIsDiscarded() {
+        val page = BrowseJobs()
+        val main = shadowOf(Looper.getMainLooper())
+        var rows = 0
+        fun row() = page.previews.launch {
+            page.awaitVisible()
+            rows++
+        }
+        val first = row()
+        assertTrue(page.hide())
+        main.idle()
+        assertEquals(0,rows)
+        assertTrue(first.isActive)
+        page.show()
+        main.idle()
+        assertEquals(1,rows)
+        val action = page.launch { kotlinx.coroutines.awaitCancellation() }
+        assertFalse(page.hide())
+        action.cancel()
+        main.idle()
+        assertTrue(page.hide())
+        val second = row()
+        main.idle()
+        page.cancel()
+        main.idle()
+        assertTrue(second.isCancelled)
+        assertEquals(1,rows)
     }
 
     @Test fun homeSyncWaitsForTheLastPickerAndKeepsTheLatestShelves() {
@@ -171,12 +202,19 @@ class CinemaTest {
             assertEquals(6,root.descendants.filterIsInstance<PosterGrid>().single().numColumns)
             assertEquals(android.widget.LinearLayout.VERTICAL,(field.rootView as ViewGroup).descendants.filterIsInstance<PosterGrid>()
                 .single().let { (it.parent.parent as android.widget.LinearLayout).orientation })
+            captureActivity(root,"catalog-search-tv")
             assertSame(field,input())
             assertTrue(field.hasFocus() && ime.isSoftInputVisible)
             field.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)
             assertFalse(ime.isSoftInputVisible)
             field.setText("")
             waitFor { root.descendants.none { it.contentDescription=="Westward" } }
+            // Reuse a completed query without stealing the keyboard to focus
+            // the first card. Only returning from a title should restore it.
+            field.setText("West")
+            waitFor { root.descendants.any { it.contentDescription=="Westward" } }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(field.hasFocus())
         }
         model.exitLocal()
     }
@@ -1893,6 +1931,22 @@ class CinemaTest {
             (find("Series") as Button).performClick()
             waitFor { find("Popular")!=null && find("Westward")!=null }
             val grid=root.descendants.filterIsInstance<android.widget.GridView>().single()
+            waitFor { grid.childCount > 0 }
+            captureActivity(root,"grid-$layout")
+            if (layout != "phone") {
+                val gridTop = grid.top
+                assertTrue(grid.requestFocusFromTouch())
+                grid.setSelection(1)
+                waitFor {
+                    root.descendants.filterIsInstance<TextView>().any {
+                        it.text=="Afterglow" && it.isShown && it.textSize > 24f
+                    }
+                }
+                assertEquals(gridTop,grid.top)
+                for (label in listOf("Play","Sources","Episodes","View details","My list")) assertNull(find(label))
+                grid.setSelection(0)
+                waitFor { root.descendants.any { it.contentDescription=="Westward" && it is android.widget.ImageView && it.isShown } }
+            }
             grid.performItemClick(grid.getChildAt(0),0,0L)
             waitFor { find("1   Home again")!=null }
             assertNull(find("Season 0"))

@@ -25,9 +25,13 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
     val search = state.query != null
     val pos = state.guide.position
     val resultCount = if (search) state.channels.items.size + state.hits.items.size else state.groups.items.size
-    val back = button(context.getString(R.string.back), click = model::leaveLookup)
+    val header = browseHeader(context.getString(if (search) R.string.find_programme else R.string.guide_groups),
+        model::leaveLookup)
+    val back = header.getChildAt(0)
     val field = input(R.string.programme_hint, limit = 120).apply {
         if(!search) hint="Filter groups"
+        setCompoundDrawablesRelative(icon(R.drawable.ic_search,secondary,19),null,null,null)
+        compoundDrawablePadding=dp(9)
         setText(state.query ?: state.groupFilter)
         setSelection(text.length)
         imeOptions = EditorInfo.IME_ACTION_SEARCH
@@ -83,13 +87,7 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
     }
 
     column().apply {
-        stack(row().apply {
-            addView(back)
-            val title = if (search) R.string.find_programme else R.string.guide_groups
-            flex(text(context.getString(title), 20, true).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }, gap = 12)
+        stack(header.apply {
             if (!search && wide) addView(all)
             if (!search) addView(button(context.getString(R.string.hidden), click = model::openHidden).apply {
                 isEnabled = !state.loading

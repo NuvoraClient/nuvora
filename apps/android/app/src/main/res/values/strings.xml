@@ -332,6 +332,8 @@
     <string name="more_titles">See all</string>
     <string name="open_section">See all %1$s</string>
     <string name="library">Media</string>
+    <string name="library_options">Media options</string>
+    <string name="library_no_results">No titles match this search.</string>
     <string name="search_hint">Search titles and groups</string>
     <string name="search">Search</string>
     <string name="empty">No titles here. Try a different filter or import a playlist.</string>

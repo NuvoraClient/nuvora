@@ -182,6 +182,10 @@ On the same Android 11 SHIELD, `npm run test:tv -- pages` moved from card 0 to 1
 
 Waiting for settled focus before uncached logo and background work reduced cancelled requests from 31 to zero in this run. PSS is a sample, and these measurements depend on the device and cache. The small fixture measures navigation with network latency. Repeat with real high-resolution art on lower-memory devices before drawing conclusions about decode cost.
 
+### Search with a slow catalog
+
+In two isolated SHIELD runs of `npm run test:tv -- priority`, the fixture delayed the movie response by 2,200 ms. The first series appeared 251 ms and 229 ms after submitting Search. The movie joined the grid at 2,352 ms and 2,380 ms. The focused series stayed selected. Network conditions and providers affect these timings. Each catalog advances its own cursor. A completed page is reusable when returning from details.
+
 ## 2026-12-26 browsing, restores and sync
 
 ### Android TV

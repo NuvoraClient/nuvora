@@ -101,7 +101,7 @@ internal fun LinearLayout.loadAtEnd(load: () -> Unit) {
 // Keep the existing adapter and selection through network requests. A detached screen
 // cannot publish a late result. Failed loads can be retried by scrolling back to the end.
 internal fun AbsListView.loadOnScroll(more: () -> Boolean, earlier: (() -> Boolean)? = null,
-    read: suspend (forward: Boolean) -> Unit) = doOnAttach {
+    viewport: ((first: Int, visible: Int) -> Unit)? = null, read: suspend (forward: Boolean) -> Unit) = doOnAttach {
     val scope = MainScope()
     var loading = false
     var lastEdge = 0
@@ -109,7 +109,9 @@ internal fun AbsListView.loadOnScroll(more: () -> Boolean, earlier: (() -> Boole
     val listener = object : AbsListView.OnScrollListener {
         override fun onScrollStateChanged(view: AbsListView, state: Int) = Unit
         override fun onScroll(view: AbsListView, first: Int, visible: Int, total: Int) {
-            if (loading || total == 0 || visible == 0 || !isAttachedToWindow) return
+            if (!isAttachedToWindow) return
+            viewport?.invoke(first,visible)
+            if (loading || total == 0 || visible == 0) return
             val edge = when {
                 first + visible >= total - 2 && more() -> 1
                 first == 0 && armed && earlier?.invoke() == true -> -1

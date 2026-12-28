@@ -12,12 +12,10 @@ import kotlinx.coroutines.cancel
 import androidx.core.view.doOnAttach
 import androidx.core.view.doOnDetach
 import android.text.InputType
-import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.widget.BaseAdapter
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -1097,13 +1095,53 @@ internal class Screens(
         val filter = state.filter
         val page = state.page
         val local = state.origin == null
-        val base = context.resources.getStringArray(R.array.categories)
+        val base = mediaCategoryLabels
         val labels = if (local) base + string(R.string.history) else base
         val kinds = if (local) categories + "history" else categories
-        val heading = text(state.playlistName ?: string(R.string.library), 18, true).apply {
-            gravity = Gravity.CENTER
-            maxLines = 2
-            ellipsize = android.text.TextUtils.TruncateAt.END
+        val preview = if (wide) LibraryPreview(design) else null
+        fun optionsDialog() {
+            val fields = column().apply { setPadding(dp(18),dp(12),dp(18),dp(18)) }
+            val content = scroll(fields).apply { isFillViewport = false }
+            val dialog = AlertDialog.Builder(context).setView(content).present()
+            dialog.window?.apply {
+                setBackgroundDrawable(panel(background,18))
+                setLayout(minOf(dp(460),context.resources.displayMetrics.widthPixels-dp(24)),WRAP)
+                if (!wide) setGravity(Gravity.BOTTOM)
+            }
+            fields.stack(row().apply {
+                flex(text(string(R.string.library_options),22,true))
+                addView(action(string(android.R.string.cancel),R.drawable.ic_close) { dialog.dismiss() })
+            },0)
+            fun option(name: String, symbol: Int, click: () -> Unit) = button(name) {
+                dialog.dismiss()
+                click()
+            }.apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setCompoundDrawablesRelative(icon(symbol,focusInk),null,null,null)
+                compoundDrawablePadding = dp(12)
+                fields.stack(this,8)
+            }
+            val appearance = context.resources.getStringArray(R.array.themes)[themes.indexOf(state.member.theme).coerceAtLeast(0)]
+            val account = option("${state.member.name}  ·  $appearance",
+                if (state.member.managed) android.R.drawable.ic_lock_lock else R.drawable.ic_account) {
+                chooseTheme(state.member,state.member.deviceTheme != null)
+            }
+            if (state.member.managed) account.contentDescription = "${account.text} · ${string(R.string.locked)}"
+            fun limit(label: Int, value: Int) {
+                fields.stack(text(context.getString(label,value),14).apply {
+                    setCompoundDrawablesRelative(icon(android.R.drawable.ic_lock_lock,accent,17),null,null,null)
+                    compoundDrawablePadding = dp(8)
+                },4)
+            }
+            state.member.deviceLimit?.let { limit(R.string.managed_limit,it) }
+            state.member.playbackLimit?.let { limit(R.string.managed_playback_limit,it) }
+            if (local) option(string(R.string.history),R.drawable.ic_history) { model.search("history","") }
+            else option(string(R.string.devices),R.drawable.ic_devices) { model.devices() }
+            option(string(R.string.import_m3u),R.drawable.ic_playlists) { importPlaylist(state.member,state.origin) }
+            if (local) option(string(R.string.exit_local),R.drawable.ic_exit,model::exitLocal)
+            else option(string(R.string.logout),R.drawable.ic_exit,::confirmLogout)
+            if (tv) account.post { account.requestFocus() }
+            reveal(content)
         }
         val searchBox = input(R.string.search_hint, limit = 120).apply {
             setText(filter.query)
@@ -1113,49 +1151,26 @@ internal class Screens(
             }
         }
         val controls = column().apply {
-            stack(row().apply {
-                if (state.playlistName != null) addView(button(string(R.string.back)) { model.libraryBack() })
-                else addView(button(string(R.string.home)) { model.home() })
-                flex(heading)
-                if (local) addView(button(string(R.string.exit_local), click = model::exitLocal))
-                else addView(button(string(R.string.logout)) { confirmLogout() })
-            }, 0)
-            val appearance = context.resources.getStringArray(R.array.themes)[themes.indexOf(state.member.theme).coerceAtLeast(0)]
-            val account = button("${state.member.name}  ·  $appearance") { chooseTheme(state.member, state.member.deviceTheme != null) }.apply {
-                if (state.member.managed) {
-                    val lock = context.getDrawable(android.R.drawable.ic_lock_lock)?.mutate()
-                    lock?.setTint(accent)
-                    setCompoundDrawablesWithIntrinsicBounds(lock, null, null, null)
-                    contentDescription = "$text · ${string(R.string.locked)}"
-                }
-            }
-            stack(row().apply {
-                flex(account)
-                addView(if (local) button(string(R.string.history)) { model.search("history", "") }
-                    else button(string(R.string.devices)) { model.devices() },
-                    LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
-            }, 4)
-            fun showLimit(label: Int, limit: Int) {
-                stack(text(context.getString(label, limit), 14).apply {
-                    val lock = context.getDrawable(android.R.drawable.ic_lock_lock)?.mutate()
-                    lock?.setTint(accent)
-                    setCompoundDrawablesWithIntrinsicBounds(lock, null, null, null)
-                }, 4)
-            }
-            state.member.deviceLimit?.let { showLimit(R.string.managed_limit, it) }
-            state.member.playbackLimit?.let { showLimit(R.string.managed_playback_limit, it) }
+            val header = if (state.playlistName != null) browseHeader(state.playlistName,{ model.libraryBack() })
+                else browseHeader(string(R.string.library),model::home,R.string.home,R.drawable.ic_home)
+            header.addView(action(string(R.string.library_options),R.drawable.ic_more,::optionsDialog))
+            stack(header,0)
             stack(row().apply {
                 flex(searchBox)
-                flex(button(string(R.string.search), true) {
-                    model.search(filter.kind, searchBox.text.toString())
-                }, 0.45f, 6)
-            })
+                addView(action(string(R.string.search),R.drawable.ic_search) {
+                    model.search(filter.kind,searchBox.text.toString())
+                },LinearLayout.LayoutParams(WRAP,WRAP).apply { marginStart=dp(8) })
+            },14)
             val category = button(labels[kinds.indexOf(filter.kind)]) {
                 AlertDialog.Builder(context).setTitle(R.string.library)
                     .setSingleChoiceItems(labels, kinds.indexOf(filter.kind)) { dialog, index ->
                         dialog.dismiss()
                         model.search(kinds[index], searchBox.text.toString())
                     }.present()
+            }.apply {
+                setCompoundDrawablesRelative(icon(R.drawable.ic_library,focusInk),null,icon(R.drawable.ic_chevron,secondary,17),null)
+                compoundDrawablePadding = dp(10)
+                gravity = Gravity.CENTER_VERTICAL
             }
             stack(row().apply {
                 flex(category)
@@ -1166,15 +1181,21 @@ internal class Screens(
                             .setPositiveButton(R.string.clear_live_history) { _, _ -> model.clearLiveHistory(state) }
                             .setNegativeButton(android.R.string.cancel, null).present()
                     }, gap = 6)
-                } else flex(button(string(R.string.import_m3u)) {
-                    importPlaylist(state.member, state.origin)
-                }, gap = 6)
+                }
             })
+            if (preview != null) {
+                val height = (context.resources.displayMetrics.heightPixels * .48f).toInt().coerceIn(dp(190),dp(340))
+                addView(preview,LinearLayout.LayoutParams(MATCH,height).apply { topMargin=dp(18) })
+            }
         }
         val empty = text("").apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         fun emptyMessage() {
             val history = filter.kind == "liveHistory" && state.filter.query.isEmpty() && state.pageNumber == 1
-            empty.setText(if (history) R.string.live_history_empty else R.string.empty)
+            empty.setText(when {
+                history -> R.string.live_history_empty
+                state.filter.query.isNotBlank() -> R.string.library_no_results
+                else -> R.string.empty
+            })
         }
         emptyMessage()
         val list = ListView(context).apply {
@@ -1183,20 +1204,13 @@ internal class Screens(
             selector = control(Color.TRANSPARENT)
             setDrawSelectorOnTop(true)
             cacheColorHint = Color.TRANSPARENT
-            val titles = TitleAdapter(design, page.items, labels)
+            isVerticalScrollBarEnabled = false
+            val titles = TitleAdapter(design, page.items, preview)
             adapter = titles
             doOnAttach {
                 val scope=MainScope()
                 doOnDetach { scope.cancel() }
-                fun artwork(items:List<Title>) = scope.launch {
-                    for ((id,url) in model.artwork(state,items,filter.playlist)) launch {
-                        runCatching { downloadArtwork(url,160) }.getOrNull()?.let { image ->
-                            titles.images[id]=image
-                            titles.notifyDataSetChanged()
-                        }
-                    }
-                }
-                artwork(page.items)
+                val visibleRows = titles.attach(this) { items -> model.artwork(state,items,filter.playlist) }
                 var filtering: kotlinx.coroutines.Job? = null
                 searchBox.searchOnPause { query ->
                     filtering?.cancel()
@@ -1205,22 +1219,22 @@ internal class Screens(
                         visibility = if (titles.items.isEmpty()) View.GONE else View.VISIBLE
                         empty.visibility = if (titles.items.isEmpty()) View.VISIBLE else View.GONE
                     } else filtering = scope.launch {
+                        preview?.bind(null,null)
                         visibility = View.GONE
                         empty.visibility = View.VISIBLE
                         empty.setText(R.string.working)
                         try {
                             model.filterLibrary(state, query)
                             titles.items = state.page.items
-                            titles.images.clear()
+                            titles.clearArtwork()
                             emptyMessage()
                             titles.notifyDataSetChanged()
                             setSelection(0)
-                            artwork(titles.items)
                         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                         catch (_: Exception) { empty.setText(R.string.search_unavailable) }
                     }
                 }
-                loadOnScroll({ state.page.next != null }) {
+                loadOnScroll({ state.page.next != null },viewport=visibleRows) {
                     val current = state.filter
                     val cursor = requireNotNull(state.page.next)
                     val next = model.readMore(state) { it.library(current.copy(after=cursor)) }
@@ -1228,7 +1242,6 @@ internal class Screens(
                     state.pageStarts[titles.items.size] = cursor
                     titles.items = titles.items + next.items
                     state.page = next.copy(items=titles.items)
-                    artwork(next.items)
                 }
             }
             setOnItemLongClickListener { _, view, index, _ ->
@@ -1290,59 +1303,5 @@ internal suspend fun followGuide(root: ViewGroup, model: LibraryModel, state: Sc
         }
         state.page = state.page.copy(items = adapter.items)
         adapter.notifyDataSetChanged()
-    }
-}
-
-private class TitleAdapter(
-    private val design: Design,
-    var items: List<Title>,
-    private val categoriesText: Array<String>
-) : BaseAdapter() {
-    val images=mutableMapOf<Int,android.graphics.Bitmap>()
-    override fun getCount() = items.size
-    override fun getItem(position: Int) = items[position]
-    override fun getItemId(position: Int) = items[position].id.toLong()
-    override fun hasStableIds() = true
-    override fun getView(position: Int, recycled: View?, parent: ViewGroup): View {
-        val row = recycled as? LinearLayout ?: design.titleRow().apply {
-            repeat(2) {
-                addView(design.text("", 14).apply {
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                    setPadding(0, design.dp(2), 0, design.dp(2))
-                })
-            }
-        }
-        val item = items[position]
-        (row.getChildAt(0) as TextView).apply {
-            text = if (item.favorite) "★  ${item.title}" else item.title
-            compoundDrawablePadding = design.dp(8)
-            val image=item.logo ?: images[item.id]
-            val drawable=image?.toDrawable(context.resources)?.apply {
-                val width=design.dp(if(item.canResume) 34 else 42)
-                val height=(width.toFloat()*image.height/image.width).toInt().coerceIn(1,design.dp(56))
-                setBounds(0,0,width,height)
-            }
-            setCompoundDrawablesRelative(drawable,null,null,null)
-        }
-        (row.getChildAt(1) as TextView).text = listOfNotNull(
-            categoriesText.getOrNull(categories.indexOf(item.kind)),
-            if (item.canResume && item.watched) design.context.getString(R.string.watched) else null,
-            item.group.takeIf { it.isNotBlank() },
-            if (item.canResume && item.seconds > 0) DateUtils.formatElapsedTime(item.seconds.toLong()) else null
-        ).joinToString("  ·  ")
-        val now = System.currentTimeMillis() / 1000
-        val current = item.guide.lastOrNull { it.start <= now && now < it.stop }
-        val next = item.guide.firstOrNull { it.start > now }
-        for (i in 0..1) {
-            val field = row.getChildAt(i + 2) as TextView
-            val show = if (i == 0) current else next
-            field.visibility = if (show != null || (item.kind == "live" && i == 0 && next == null))
-                View.VISIBLE else View.GONE
-            field.setTextColor(if (show != null && i == 0) design.accent else design.secondary)
-            field.text = if (show == null) design.context.getString(R.string.guide_missing)
-                else design.guideTime(show, now) + "   " + show.title
-        }
-        return row
     }
 }
