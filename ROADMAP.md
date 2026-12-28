@@ -20,7 +20,7 @@ All ten Settings categories passed the D-pad return test on SHIELD. The same dev
 
 ## Automatic source selection
 
-Provider first, Best match, Always ask, individual device overrides and automatic limits have host coverage. The SHIELD played the selected priority and quality variants, then fell back to a manual list when neither passed the resolution ceiling. Verify incomplete track and file information with authorized household providers.
+Provider first, Best match, Always ask, individual device overrides and automatic limits have host coverage. The SHIELD played the selected priority and quality variants, then fell back to a manual list when neither passed the resolution ceiling. Host tests cover corrections, pending height checks and manual fallback after a late reply. Verify incomplete track and file information with authorized household providers.
 
 ## Android title actions
 

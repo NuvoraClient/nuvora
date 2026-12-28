@@ -51,6 +51,40 @@ class SourceSelectionTest {
         assertFalse(SourceRules().needsTracks(SourceFacts()))
     }
 
+    @Test fun automaticLimitWaitsForTheProviderAndDropsAContradictedReleaseTag() {
+        val rules = SourceRules(maxHeight=1080)
+        val ranks = SourceRanking<String>(rules)
+        val release = SourceFacts.read("Westward.720p",0,0,"","",false)
+        assertTrue(rules.needsTracks(release))
+        ranks.update("a",0,release,pending=true)
+        assertNull(ranks.best())
+        ranks.update("b",1,SourceFacts(1080))
+        assertEquals("b",ranks.best()?.first)
+        val provider = SourceFacts.read("Westward.720p",0,0,"3840×2160 · HEVC","",false)
+        ranks.update("a",0,provider)
+        assertEquals("b",ranks.best()?.first)
+        val only = SourceRanking<String>(rules)
+        only.update("a",0,release,pending=true)
+        only.update("a",0,provider)
+        assertNull(only.best())
+    }
+
+    @Test fun correctedTracksCanLowerTheWinningScoreAndTiesKeepTheOriginalOrder() {
+        val rules = SourceRules(mode=SourceRules.BEST_MATCH,quality=1080,audio="de")
+        val ranks = SourceRanking<String>(rules)
+        val english = SourceFacts(1080,languages=setOf("en"))
+        val german = SourceFacts(1080,languages=setOf("de"))
+        ranks.update("early",0,english,pending=true)
+        ranks.update("other",1,german,pending=true)
+        assertEquals("other",ranks.best()?.first)
+        ranks.update("other",1,english.copy(height=720))
+        assertEquals("early",ranks.best()?.first)
+        ranks.update("later",0,german)
+        assertEquals("later",ranks.best()?.first)
+        ranks.update("early",0,german)
+        assertEquals("early",ranks.best()?.first)
+    }
+
     @Test fun parsesOnlyDeclaredFactsAndPrefersProviderTrackData() {
         fun parse(release:String, video:String="", audio:String="") =
             SourceFacts.read(release,0,0,video,audio,true)

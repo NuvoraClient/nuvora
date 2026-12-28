@@ -498,6 +498,11 @@ internal class SourcePicker(
         // cards or requesting track metadata that autoplay will never display.
         if (layout.parent == null) {
             deferredRows = choices
+            // A timed search may have expired before the first reply. Once
+            // there are alternatives, offer them without waiting for every
+            // slow provider. First match still waits for an eligible result.
+            if (automatic && !committed && graceElapsed && rules.limited && rules.waitSeconds > 0)
+                chooseAvailable()
             return@with
         }
         val before=shown

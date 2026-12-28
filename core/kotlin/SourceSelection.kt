@@ -85,7 +85,8 @@ internal data class SourceRules(
         hdr != "Auto" || codec != "Auto" || audio.isNotEmpty()
 
     fun needsTracks(facts: SourceFacts) = (maxBytes == 0L || facts.bytes in 1..maxBytes) &&
-        (facts.height == 0 && (maxHeight > 0 || quality > 0 || mode == BEST_MATCH) ||
+        (maxHeight > 0 && facts.height <= maxHeight ||
+            facts.height == 0 && (quality > 0 || mode == BEST_MATCH) ||
             hdr != "Auto" && facts.range.isEmpty() || codec != "Auto" && facts.codec.isEmpty() ||
             audio.isNotEmpty() && facts.languages.isEmpty())
 
@@ -114,4 +115,35 @@ internal data class SourceRank(
 ) : Comparable<SourceRank> {
     override fun compareTo(other: SourceRank) = compareValuesBy(this, other, SourceRank::priority,
         SourceRank::resolution, SourceRank::rangeMiss, SourceRank::audioMiss, SourceRank::codecMiss, SourceRank::provider)
+}
+
+// Retain only the best completed match and the bounded set of pending checks.
+// A provider can contradict its own release label. Keep the original position
+// for ties even when track replies arrive out of order.
+internal class SourceRanking<T>(private val rules: SourceRules) {
+    private data class Choice<T>(val item: T, val order: Long, val rank: SourceRank?)
+    private var sequence = 0L
+    private var confirmed: Choice<T>? = null
+    private val checking = mutableMapOf<T,Choice<T>>()
+
+    private fun Choice<T>.beats(other: Choice<T>?): Boolean {
+        val score = rank ?: return false
+        val current = other?.rank ?: return true
+        return score < current || score == current && order < other.order
+    }
+
+    fun update(item: T, provider: Int, facts: SourceFacts, pending: Boolean = false) {
+        val order = checking.remove(item)?.order ?: sequence++
+        // Never race an outstanding height check against a hard limit.
+        val score = if (pending && rules.maxHeight > 0) null else rules.rank(provider,facts)
+        val choice = Choice(item,order,score)
+        if (pending) checking[item] = choice
+        else if (choice.beats(confirmed)) confirmed = choice
+    }
+
+    fun best(): Pair<T,SourceRank>? {
+        var winner = confirmed
+        for (option in checking.values) if (option.beats(winner)) winner = option
+        return winner?.let { it.item to requireNotNull(it.rank) }
+    }
 }

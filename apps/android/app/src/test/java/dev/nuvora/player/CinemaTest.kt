@@ -1563,6 +1563,30 @@ class CinemaTest {
         model.exitLocal()
     }
 
+    @Test fun lateIneligibleReplyOffersManualSelectionAndFirstMatchStillWaits() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val design = Design(controller.get())
+            val main = shadowOf(Looper.getMainLooper())
+            val played = mutableListOf<String>()
+            fun option(height: Int) = WatchOption("Title ${height}p",Origin.SERVER,height=height) { played.add("$height") }
+            fun picker(seconds: Int) = SourcePicker(design,"Test",automatic=true,
+                rules=SourceRules(maxHeight=1080,waitSeconds=seconds)) {}
+            val timed = picker(1)
+            val instant = picker(0)
+            main.idleFor(1100,java.util.concurrent.TimeUnit.MILLISECONDS)
+            listOf(timed,instant).forEach { it.show(listOf(option(2160))) }
+            fun SourcePicker.manual() = (dialog.window!!.decorView as ViewGroup).descendants
+                .filterIsInstance<TextView>().any { it.isShown && it.text.startsWith("No verified match") }
+            assertTrue(timed.manual())
+            assertFalse(instant.manual())
+            timed.candidate(option(1080),true)
+            assertTrue(played.isEmpty())
+            instant.candidate(option(720),true)
+            assertEquals(listOf("720"),played)
+            timed.dialog.dismiss()
+        }
+    }
+
     @Test fun customWaitAndManualFallbackPreventLateAutomaticPlayback() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val ui = Design(controller.get())

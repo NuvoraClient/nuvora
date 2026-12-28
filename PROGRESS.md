@@ -1429,3 +1429,9 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 - [x] Added passive title previews to wide grids, adaptive [phone](docs/images/android-grid-phone.png) and [TV](docs/images/android-grid-tv.png) controls, independent paging for Search providers, and Media artwork limited to visible rows. Back can retain Home while optional rows and images finish. A discarded Home cancels pending work.
 - [x] Debug assembly, 188 Android tests, lint (zero errors), TypeScript, repository lint and TV suite selection passed. SHIELD ran the standalone and connected unified-library checks. Both priority runs kept the original selection when the delayed result arrived and preserved focus after a quick Back. [Timings](docs/performance.md#search-with-a-slow-catalog).
 - [ ] Check source ranking when late track data contradicts a release label, the remaining provider-specific title actions and final Android and server regressions. Check physical phone and tablet layouts when available.
+
+## 2026-12-28 · Source corrections and deadlines
+
+- [x] The picker compares late track corrections against the remaining choices. A pending resolution check with a ceiling cannot trigger early playback. After a timed search, a first late result outside the limits offers manual selection. First match continues to wait for an eligible result.
+- [x] Debug assembly, lint and 192 Android host tests passed, including out-of-order corrections, ties, the 720p label with a 2160p track, manual takeover and the late-reply paths.
+- [ ] Exercise personal provider metadata when available. Continue with secondary title cards and final integration checks.

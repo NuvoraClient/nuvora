@@ -203,14 +203,14 @@ internal class Cinema(
         }
     }
 
-    private fun playlistTracks(row: Version, library: LibrarySource, kind: String): SourceTracks? {
+    private fun playlistTracks(row: Version, library: LibrarySource, kind: String, localXtream: Boolean = false): SourceTracks? {
         val id = row.ref.toInt()
         val lookup: (() -> TrackLines)? = when {
             library is Connect && kind in setOf("xtream", "jellyfin", "emby", "plex") ->
                 ({ library.sourceTracks(id) })
             library is DirectLibrary && library.xtream != null ->
                 ({ library.xtream.tracks(library.local, row) })
-            library is LocalLibrary -> ({
+            library is LocalLibrary && localXtream -> ({
                 val playlist = library.pickerPlaylists().firstOrNull { it.id == row.extra.optInt("playlist") }
                 playlist?.let { links.xtream(it.handle)?.tracks(library, row) } ?: TrackLines()
             })
@@ -302,31 +302,33 @@ internal class Cinema(
         val changed=kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
         // The source picker also includes saved matches. Automatic playback must
         // use a fresh result, even if a cached entry won the race to the list.
-        var best: Pair<WatchOption, SourceRank>? = null
+        val ranking = SourceRanking<WatchOption>(rules)
         var providerOrder = emptyMap<String, Int>()
         val probes = mutableListOf<Job>()
         val metadata = Dispatchers.IO.limitedParallelism(3)
-        // Called under serial. Never probe stream URLs to fill in missing facts.
-        fun rank(option: WatchOption, facts: SourceFacts) {
-            val score = rules.rank(providerOrder[option.tab.key] ?: Int.MAX_VALUE, facts) ?: return
-            if (best?.let { score >= it.second } == true) return
-            best = option to score
-            changed.trySend(Unit)
-        }
+        // Called under serial. Only fetch authorized metadata, never a stream.
         fun consider(option: WatchOption) {
+            val provider = providerOrder[option.tab.key] ?: Int.MAX_VALUE
             val facts = option.facts(rules)
-            rank(option, facts)
-            val lookup = option.tracks?.lookup ?: return
-            if (rules.waitSeconds == 0 || !rules.needsTracks(facts) || probes.size >= 12) return
+            val lookup = option.tracks?.lookup?.takeIf { rules.waitSeconds > 0 && rules.needsTracks(facts) }
+            if (lookup != null && probes.size >= 12 && rules.maxHeight > 0) return
+            val check = lookup != null && probes.size < 12
+            ranking.update(option,provider,facts,pending=check)
+            changed.trySend(Unit)
+            if (lookup == null || !check) return
             probes += launch(metadata) {
-                val found = try { runInterruptible { lookup() } } catch (_: Exception) { ensureActive(); return@launch }
-                val enriched = option.facts(rules, found)
-                serial.withLock { rank(option, enriched) }
+                val found = try { runInterruptible { lookup() } }
+                    catch (_: Exception) { ensureActive(); null }
+                val resolved = if (found == null) facts else option.facts(rules,found)
+                serial.withLock {
+                    ranking.update(option,provider,resolved)
+                    changed.trySend(Unit)
+                }
             }
         }
         val publisher=launch {
             for(signal in changed) {
-                val (rows, candidate) = serial.withLock { options.values.toList() to best }
+                val (rows, candidate) = serial.withLock { options.values.toList() to ranking.best() }
                 if (automatic != null && candidate != null) automatic(candidate.first, candidate.second.immediate)
                 ready(rows)
             }
@@ -389,7 +391,7 @@ internal class Cinema(
                     }
                 }
                 row.source == Origin.PLAYLIST && origin in setOf(Origin.PLAYLIST, Origin.SERVER) ->
-                    playlistTracks(row, api, kind)
+                    playlistTracks(row, api, kind, byId[row.extra.optInt("playlist")]?.xtream == true)
                 else -> null
             }
             val source=tab.versionSource(episode,row)
