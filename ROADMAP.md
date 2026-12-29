@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Local PostgreSQL
+
+- [x] Start a persistent local Rust installation in one command and verify fresh and transferred logins across restarts.
+
 ## Failure recovery
 
 - [x] Interrupt a restore inside a transaction, confirm rollback, retry after restart, and check signed IPv4 and IPv6 reads across the 4 GiB boundary.

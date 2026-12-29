@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Local PostgreSQL
+
+- Added `npm run local:rust` to keep local candidate data across restarts. The first start can import an offline PGlite copy.
+
 ## Unreleased · Restore and share checks
 
 - Verified recovery after a database disconnect and active stream revocation on large, signed IPv4 and IPv6 shares.

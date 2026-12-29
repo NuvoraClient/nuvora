@@ -1599,3 +1599,7 @@ At c163f79 the five-run medians on 100,000 channels improved idle RSS from 13169
 ## 2026-12-29 · Large SMB reads and interrupted restore
 
 The local signed Samba fixture passed on private IPv4 and IPv6 using a sparse file over 4 GiB. Verified the tail marker, a multi-block suffix, active transfer interruption and rejection of new reads after revocation. Against temporary PostgreSQL, interrupted a Rust restore after a media update using a trigger and a scoped connection termination. The entire change rolled back. The server continued to respond, restarted and successfully retried the original preview. Correlated failure and slow query logs excluded the test credentials, session, search and review token. Physical NAS and sustained load remain unverified.
+
+## 2026-12-29 · Persistent local startup
+
+Added npm run local:rust with an isolated PostgreSQL 18 volume, owner-only keys, loopback binding, separate backups and optional transfer from a stopped PGlite copy. Fresh and transferred synthetic installations both survived a full stop and restart on Podman. The disposable development command remains available. No existing home or Compose default changed.

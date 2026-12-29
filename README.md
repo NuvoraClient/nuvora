@@ -62,7 +62,7 @@ Maintainers can choose **server**, **android** or **combined** in **Actions → 
 
 ## Local development
 
-For the [Rust server candidate](docs/rust-migration.md), run `npm run dev:rust` with the documented prerequisites. It starts a disposable PostgreSQL 18 database. Production continues to use beta 4 during qualification.
+For the [Rust server candidate](docs/rust-migration.md), run `npm run local:rust` on Linux after installing the documented prerequisites. It keeps a separate PostgreSQL 18 volume, key and backups. Use `npm run dev:rust` for a disposable installation. Production continues to use beta 4 during qualification.
 
 
 Source is available under the [MIT license](LICENSE). See [third-party notices](docs/third-party.md), [contributing](CONTRIBUTING.md) and [security](SECURITY.md). Project references include the [specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [current status](PROGRESS.md).
