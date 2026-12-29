@@ -229,6 +229,7 @@ async fn save(
     {
         endpoint(kind, mode, &data).map_err(|m| Error(400, m))?;
         let service = nuvora_providers::transport::Provider {
+            media: None,
             kind: kind.into(),
             lan,
             endpoint: data,

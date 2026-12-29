@@ -269,6 +269,7 @@ pub async fn resolve(p: &Provider, address: &str) -> Result<String> {
                 .append_pair("token", p.field("key"))
                 .finish();
             let anonymous = Provider {
+                media: None,
                 kind: p.kind.clone(),
                 endpoint: json!({"url":p.field("url")}),
                 lan: false,

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Rust addon and metadata services
+
+- Added managed addon catalogs, metadata, captions, playback selections, header controls and provider metadata merging.
+
 ## Unreleased · Rust media integrations
 
 - Added session-bound Plex linking, track information and optional progress reporting for personal media servers.

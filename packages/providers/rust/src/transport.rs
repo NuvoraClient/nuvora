@@ -15,6 +15,7 @@ impl std::fmt::Display for Status {
 impl std::error::Error for Status {}
 #[derive(Clone)]
 pub struct Provider {
+    pub media: Option<Value>,
     pub kind: String,
     pub endpoint: Value,
     pub lan: bool,
@@ -119,6 +120,15 @@ impl Provider {
         self.send(link, Method::from_bytes(b"PROPFIND")?, None, None, None)
             .await
     }
+    pub async fn caption(&self, link: &str) -> Result<Vec<u8>> {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let response = self
+                .send(link, Method::GET, None, Some(HeaderMap::new()), None)
+                .await?;
+            bounded(response, 1 << 20).await
+        })
+        .await?
+    }
     pub async fn api(&self, path: &str, headers: HeaderMap, body: Option<String>) -> Result<Value> {
         let url = self.root()?.join(path)?;
         ensure!(url.origin() == self.root()?.origin());
@@ -127,15 +137,22 @@ impl Provider {
         } else {
             Method::GET
         };
-        tokio::time::timeout(Duration::from_secs(12), async {
-            let res = self
-                .send(url.as_str(), method, None, Some(headers), body)
-                .await?;
-            if res.status().as_u16() == 204 {
-                return Ok(Value::Null);
-            }
-            Ok(serde_json::from_slice(&bounded(res, 8 << 20).await?)?)
-        })
+        tokio::time::timeout(
+            Duration::from_secs(if self.kind == "addon" && path.starts_with("stream/") {
+                20
+            } else {
+                12
+            }),
+            async {
+                let res = self
+                    .send(url.as_str(), method, None, Some(headers), body)
+                    .await?;
+                if res.status().as_u16() == 204 {
+                    return Ok(Value::Null);
+                }
+                Ok(serde_json::from_slice(&bounded(res, 8 << 20).await?)?)
+            },
+        )
         .await?
     }
     pub async fn login(&self, device: &str) -> Result<Value> {
@@ -251,6 +268,21 @@ impl Provider {
                 .header("user-agent", "Nuvora/1");
             if !anonymous {
                 req = self.authorize(req, &target)?;
+                if let Some(h) = &self.media
+                    && h["origin"] == target.origin().ascii_serialization()
+                    && let Some(values) = h["request"].as_object()
+                {
+                    let mut extra = HeaderMap::new();
+                    for (key, value) in values {
+                        let name = reqwest::header::HeaderName::from_bytes(key.as_bytes())?;
+                        ensure!(matches!(
+                            name.as_str(),
+                            "accept-language" | "user-agent" | "origin" | "referer"
+                        ));
+                        extra.insert(name, value.as_str().context("Invalid header")?.parse()?);
+                    }
+                    req = req.headers(extra);
+                }
             }
             if let Some(extra) = &headers {
                 req = req
@@ -346,6 +378,7 @@ mod tests {
             assert!(permitted(ip.parse().unwrap(), true));
         }
         let p = Provider {
+            media: None,
             kind: "m3u".into(),
             endpoint: json!({"url":"http://source.test/list"}),
             lan: true,

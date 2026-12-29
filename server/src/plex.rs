@@ -71,6 +71,7 @@ pub fn selection(
 }
 fn client() -> Provider {
     Provider {
+        media: None,
         kind: "plex".into(),
         lan: false,
         endpoint: json!({"url":"https://plex.tv"}),

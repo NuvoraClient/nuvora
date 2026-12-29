@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Managed addons
+
+Private fixture checks pass for addon browsing, playback restrictions and metadata. Nine backup HTTP operations and release qualification remain.
+
 ## Media server integration
 
 Plex selection interoperation and technical track filtering pass synthetic tests. Verify external sign-in and opt-in progress delivery with authorized accounts.

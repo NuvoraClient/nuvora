@@ -1,5 +1,7 @@
+pub mod addon;
 mod catalog;
 pub mod cloud;
+pub mod details;
 pub mod feeds;
 pub mod manifests;
 pub mod portal;

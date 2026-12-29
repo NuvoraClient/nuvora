@@ -1571,3 +1571,7 @@ The candidate registers 154 operations. Added streamed Xtream and Stalker catalo
 ## 2026-12-29 · Media server integration
 
 Rust registers 159 operations. Added scoped Plex PIN and server selection, bounded track metadata and opt-in progress reporting. The beta 4 ticket test exposed a missing device check in Rust. Both services now accept a valid synthetic selection and reject expired, wrong-scope and malformed device tickets. The Jellyfin fixture returned only technical track fields. Fourteen Rust tests, paired HTTP checks, strict Clippy and type checking passed. Live PIN authorization and reporting to provider accounts remain unverified. Next implement addon and metadata contracts, followed by archive and restore.
+
+## 2026-12-29 · Managed addon resources and metadata
+
+The Rust candidate registers 165 of 174 operations. Added manifest, resource and filter checks, stream selections and header restrictions, subtitle and playlist support and metadata merging. Both HTTP suites, strict Clippy, TypeScript and the isolated provider fixture passed. The fixture checked TMDB-shaped results, manifest and catalog sanitization, relay headers, policy revocation, and legacy selections. External services, caption URLs and all metadata providers still need wider coverage. Next port archive creation, validation, scheduling and restore.

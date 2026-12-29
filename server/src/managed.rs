@@ -31,6 +31,7 @@ const CHECK: Error = Error(
     "Provider check failed. Check the address, credentials and server network access.",
 );
 pub fn register(r: &mut Routes) {
+    r.add("/api/metadata/{imdb}", "get", axum::routing::get(metadata));
     r.add(
         "/api/playlists/{id}/shows/{ref}/episodes",
         "post",
@@ -183,6 +184,7 @@ async fn execute(app: Shared, id: i32, test: bool, force: bool) -> ApiResult {
 impl Service {
     pub fn provider(&self) -> Provider {
         Provider {
+            media: None,
             kind: self.kind.clone(),
             endpoint: self.endpoint.clone(),
             lan: self.lan,
@@ -377,4 +379,45 @@ async fn episodes(
         result?;
     }
     Ok(Json(json!({"episodes":count})).into_response())
+}
+
+async fn metadata(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> ApiResult {
+    use nuvora_providers::details::{KINDS, enrich};
+    let owner = scoped(&app, &h).await?.0;
+    let kind = q.get("type").map(String::as_str);
+    if !id
+        .strip_prefix("tt")
+        .is_some_and(|s| (7..=10).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()))
+        || !matches!(kind, None | Some("movie" | "series"))
+    {
+        return Err(crate::direct::MISSING);
+    }
+    let provider = q
+        .get("provider")
+        .map(|s| {
+            s.parse::<i32>()
+                .ok()
+                .filter(|n| *n > 0 && s == &n.to_string())
+                .ok_or(crate::direct::MISSING)
+        })
+        .transpose()?;
+    let rows=sqlx::query_as::<_,(String,bool,String)>("SELECT DISTINCT ON (c.kind) c.kind,c.lan,c.secret FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.enabled AND x.profile=$1 AND c.kind=ANY($2::text[]) AND ($3::int IS NULL OR c.id=$3) ORDER BY c.kind,c.id").bind(owner).bind(&KINDS[..]).bind(provider).fetch_all(&app.db).await?;
+    let mut services = rows
+        .into_iter()
+        .map(|(kind, lan, cipher)| {
+            Ok(Provider {
+                kind,
+                lan,
+                endpoint: decrypt(&app, &cipher)?,
+                media: None,
+            })
+        })
+        .collect::<ApiResult<Vec<_>>>()?;
+    services.sort_by_key(|p| KINDS.iter().position(|k| *k == p.kind));
+    Ok(Json(enrich(&services, &id, kind).await).into_response())
 }

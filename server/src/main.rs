@@ -1,4 +1,5 @@
 mod accounts;
+mod addons;
 mod api;
 mod appearance;
 mod art;
@@ -41,6 +42,7 @@ struct App {
     db: sqlx::PgPool,
     code: Option<String>,
     origin: Option<url::Url>,
+    manifests: addons::Cache,
     art: art::Tickets,
     grants: relay::Grants,
     budgets: Budgets,
@@ -127,6 +129,7 @@ async fn main() -> Result<()> {
     routes.add("/health", "get", get(health));
     routes.add("/api/status", "get", get(status));
     auth::register(&mut routes);
+    addons::register(&mut routes);
     tracks::register(&mut routes);
     plex::register(&mut routes);
     art::register(&mut routes);
@@ -153,6 +156,7 @@ async fn main() -> Result<()> {
         db: db.clone(),
         origin,
         code,
+        manifests: addons::Cache::default(),
         art: art::Tickets::default(),
         grants: relay::Grants::default(),
         budgets: Budgets::default(),

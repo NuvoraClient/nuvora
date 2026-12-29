@@ -237,6 +237,76 @@ const server = createServer((req, res) => {
     case "/library/parts/1/film.mp4":
       if (req.headers["x-plex-token"] !== "privateToken") break;
       return send("plex");
+    case "/addon/manifest.json":
+      return send(
+        JSON.stringify({
+          id: "example.test",
+          name: "Demo",
+          version: "1.0.0",
+          types: ["movie"],
+          resources: ["catalog", "meta", "stream"],
+          idPrefixes: ["tt"],
+          catalogs: [
+            { type: "movie", id: "films", extra: [{ name: "genre", options: ["Action"] }] },
+          ],
+          secret: "privateToken",
+        }),
+      );
+    case "/addon/catalog/movie/films/genre=Action.json":
+      return send(
+        JSON.stringify({
+          metas: [
+            {
+              type: "movie",
+              name: "Film",
+              id: "tt1234567",
+              description: "privateToken",
+              poster: `${fixture}/private/poster`,
+            },
+            { type: "series", name: "Skip this" },
+          ],
+        }),
+      );
+    case "/addon/stream/movie/tt1234567.json":
+      return send(
+        JSON.stringify({
+          streams: [
+            {
+              name: "Watch",
+              description: "token=privateToken",
+              url: `${fixture}/addon/watch`,
+              behaviorHints: {
+                proxyHeaders: {
+                  request: { "User-Agent": "FixturePlayer" },
+                  response: { "Content-Type": "video/mp4" },
+                },
+              },
+            },
+            {
+              url: `${fixture}/addon/unsafe`,
+              behaviorHints: { proxyHeaders: { request: { Authorization: "secret" } } },
+            },
+            { name: "IP blocked", url: `${fixture}/addon/refused` },
+          ],
+        }),
+      );
+    case "/addon/watch":
+      if (req.headers["user-agent"] !== "FixturePlayer") break;
+      return send("approved");
+    case "/3/configuration":
+      return send("{}");
+    case "/3/find/tt1234567":
+      if (req.headers.authorization !== "Bearer privateToken") break;
+      return send(
+        JSON.stringify({
+          movie_results: [
+            { id: 23, overview: "A test", poster_path: "/test.jpg", unsafe: "privateToken" },
+          ],
+          tv_results: [],
+        }),
+      );
+    case "/3/movie/23/images":
+      return send(JSON.stringify({ id: 23, logos: [{ file_path: "/logo.png", iso_639_1: "en" }] }));
     case "/redirect":
       res.writeHead(302, { location: "http://127.0.0.1:8787/health" });
       return send("");
@@ -388,6 +458,63 @@ try {
   assert.ok(!JSON.stringify(stream).includes(mac));
   assert.equal(await (await fetch(stream.url)).text(), "portal stream");
   await stop(stream.playbackId);
+  const metadata = await call(base, {
+    ...service,
+    kind: "metadata",
+    endpoint: { url: fixture, key: "privateToken" },
+  });
+  await call(`${base}/${metadata.id}/test`, {});
+  assert.deepEqual(await call("metadata/tt1234567?type=movie"), {
+    available: true,
+    movie: {
+      id: 23,
+      overview: "A test",
+      poster_path: "/test.jpg",
+      logo: "https://image.tmdb.org/t/p/w500/logo.png",
+    },
+  });
+  await call("metadata/invalid", undefined, 404);
+  assert.deepEqual(await call("metadata/tt1234567?type=series"), { available: false });
+  const addonEndpoint = { url: `${fixture}/addon/manifest.json`, key: "privateToken" };
+  const preview = await call(`${base}/inspect-addon`, { endpoint: addonEndpoint, lan: true });
+  assert.equal(preview.name, "Demo");
+  assert.ok(!JSON.stringify(preview).includes("privateToken"));
+  const addon = await call(base, { ...service, kind: "addon", endpoint: addonEndpoint });
+  const root = `connections/${addon.id}`;
+  const target = `${root}/addon`;
+  assert.deepEqual(await call(`admin/setting-sources/${addon.id}`), {
+    meta: true,
+    movie: true,
+    series: false,
+  });
+  assert.equal((await call(target, { resource: "manifest" })).catalogs.length, 1);
+  const catalog = { resource: "catalog", type: "movie", id: "films" };
+  await call(target, { ...catalog, extra: { genre: "Other" } }, 404);
+  const result = await call(target, { ...catalog, extra: { genre: "Action" } });
+  assert.equal(result.metas.length, 1);
+  assert.ok(!JSON.stringify(result).includes("privateToken"));
+  const query = { resource: "stream", type: "movie", id: "tt1234567" };
+  await call(target, { ...query, id: "wrong" }, 404);
+  const streams = await call(target, query);
+  assert.ok(!JSON.stringify(streams).includes("privateToken"));
+  assert.equal(streams.streams[1].unsupported, "Unsupported stream or headers");
+  assert.equal(streams.streams[2].unsupported, "Provider blocked this IP address");
+  const selection = { selection: streams.streams[0].selection };
+  const chosen = await call("connections/playback", selection, 201);
+  const video = await fetch(chosen.url);
+  assert.equal(video.headers.get("content-type"), "video/mp4");
+  assert.equal(await video.text(), "approved");
+  await stop(chosen.playbackId);
+  assert.equal(
+    (await call(`${root}/streams`, { type: "movie", video: query.id })).items[0].label,
+    "Watch",
+  );
+  await call(`${root}/addon-hidden`, { revision: 1, hidden: ["movie"] }, 200, "PUT");
+  await call("connections/playback", selection, 404);
+  await call(target, query, 404);
+  console.log(
+    "Addon manifest, catalogs, protected labels, relay headers, playback and hidden capability checks passed.",
+  );
   console.log(
     "Portal registration, channel restrictions, late count checks and anonymous relay passed.",
   );

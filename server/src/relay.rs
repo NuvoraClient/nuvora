@@ -167,10 +167,18 @@ async fn read(
         link.push_str(&grant.link[pos..]);
         let res = grant.provider.get(&link, range).await.map_err(|_| FAILED)?;
         let base = res.url().clone();
-        let mime = res
-            .headers()
-            .get("content-type")
-            .and_then(|v| v.to_str().ok())
+        let hint = grant
+            .provider
+            .media
+            .as_ref()
+            .filter(|v| v["origin"] == base.origin().ascii_serialization())
+            .and_then(|v| v["contentType"].as_str());
+        let mime = hint
+            .or_else(|| {
+                res.headers()
+                    .get("content-type")
+                    .and_then(|v| v.to_str().ok())
+            })
             .unwrap_or("")
             .split(';')
             .next()
@@ -182,11 +190,25 @@ async fn read(
             let input = String::from_utf8(bounded(res, 4 << 20).await.map_err(|_| FAILED)?)
                 .map_err(|_| FAILED)?;
             live(&app, slot).await?;
+            let child = if grant
+                .provider
+                .media
+                .as_ref()
+                .is_some_and(|h| h.get("contentType").is_some())
+            {
+                let mut child = (*grant.provider).clone();
+                if let Some(h) = child.media.as_mut().and_then(|v| v.as_object_mut()) {
+                    h.remove("contentType");
+                }
+                Arc::new(child)
+            } else {
+                grant.provider.clone()
+            };
             let mut count = 0;
             let mut rewrite = |url: &url::Url| {
                 count += 1;
                 anyhow::ensure!(count <= 32768);
-                issue(&app, slot, grant.provider.clone(), url.as_str())
+                issue(&app, slot, child.clone(), url.as_str())
                     .map_err(|_| anyhow::anyhow!("Invalid manifest URL"))
             };
             let output = if hls {

@@ -32,6 +32,11 @@ pub fn register(r: &mut Routes) {
     r.add("/api/media/{id}/replay", "post", post(replay));
     r.add("/api/media/{id}/episode-playback", "post", post(episode));
     r.add("/api/media/{id}/capture", "get", get(capture));
+    r.add(
+        "/api/connections/playback",
+        "post",
+        post(selection).layer(axum::extract::DefaultBodyLimit::max(70000)),
+    );
     r.add("/api/addons", "get", get(addons));
     r.add("/api/folders/playback", "post", post(folder));
     r.add("/api/media-server/playback", "post", post(remote));
@@ -486,6 +491,7 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
                     .simple()
                     .to_string();
             let provider = crate::relay::Provider {
+                media: None,
                 kind,
                 lan,
                 endpoint: crate::connections::decrypt(app, &cipher)?,
@@ -520,6 +526,7 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
                     .map_err(|_| Error(409, "Playback authorization expired"))?;
                 let url = if mode == "full" {
                     let anonymous = crate::relay::Provider {
+                        media: None,
                         kind: provider.kind.clone(),
                         lan,
                         endpoint: json!({"url":provider.endpoint["url"]}),
@@ -554,6 +561,7 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
             }
             let endpoint = crate::connections::decrypt(app, &cipher)?;
             let provider = std::sync::Arc::new(crate::relay::Provider {
+                media: None,
                 kind,
                 endpoint,
                 lan,
@@ -837,4 +845,42 @@ async fn direct(
         .execute(&mut *p.tx)
         .await?;
     p.finish(json!({"playbackId":slot})).await
+}
+async fn selection(State(app): State<Shared>, h: HeaderMap, Body(input): Body<Value>) -> ApiResult {
+    let mut p = Player::lock(&app, &h).await?;
+    let (s, url) = crate::addons::selected(&app, &mut p.tx, p.owner, input).await?;
+    p.capacity().await?;
+    let used: i32 = sqlx::query_scalar(
+        "SELECT count(*)::int FROM playbacks WHERE connection=$1 AND NOT paused AND expires>now()",
+    )
+    .bind(s.id)
+    .fetch_one(&mut *p.tx)
+    .await?;
+    if s.capacity.is_some_and(|n| used >= n) {
+        return Err(CAP);
+    }
+    let slot = p.reserve(None, None, None, false, true).await?;
+    sqlx::query("UPDATE playbacks SET connection=$1 WHERE id=$2")
+        .bind(s.id)
+        .bind(slot)
+        .execute(&mut *p.tx)
+        .await?;
+    let mut reply = json!({"playbackId":slot});
+    if s.mode == "full" {
+        reply["url"] = json!(crate::relay::issue(
+            &app,
+            slot,
+            std::sync::Arc::new(s.provider),
+            &url
+        )?);
+    } else {
+        if url.starts_with("http://") {
+            reply["directHttp"] = json!(true)
+        }
+        if let Some(hints) = s.provider.media {
+            reply["addonMedia"] = hints
+        }
+        reply["url"] = json!(url);
+    }
+    p.finish(reply).await
 }

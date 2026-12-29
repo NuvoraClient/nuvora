@@ -65,6 +65,7 @@ async fn read(State(app): State<Shared>, Path(key): Path<String>) -> ApiResult {
         JOIN accounts u ON u.id=s.account WHERE s.digest=$1 AND s.expires>now() AND p.id=$2
         AND p.enabled AND pc.enabled AND NOT u.disabled AND c.mode<>'direct'").bind(ticket.device).bind(ticket.list).fetch_optional(&app.db).await?.ok_or(MISSING)?;
     let provider = Provider {
+        media: None,
         kind,
         lan,
         endpoint: decrypt(&app, &secret)?,

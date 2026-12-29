@@ -15,6 +15,7 @@ pub fn register(r: &mut Routes) {
 }
 fn provider(app: &Shared, row: &sqlx::postgres::PgRow) -> ApiResult<Provider> {
     Ok(Provider {
+        media: None,
         kind: row.try_get("kind")?,
         lan: row.try_get("lan")?,
         endpoint: decrypt(app, row.try_get("secret")?)?,

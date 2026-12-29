@@ -94,6 +94,7 @@ pub async fn verify(p: &Provider) -> Result<()> {
         "debrid" => downloads(p)?,
         "jellyfin" | "emby" => page(p, 0, 1, "Movie,Episode")?,
         "plex" => p.root()?.join("/library/sections")?,
+        kind if crate::metadata(kind) => return crate::details::verify(p).await,
         kind if crate::cloud::kind(kind) => return crate::cloud::verify(p).await,
         "stalker" => {
             crate::portal::Session::login(p).await?;
@@ -123,9 +124,18 @@ pub async fn verify(p: &Provider) -> Result<()> {
     p.get(url.as_str(), None).await?;
     Ok(())
 }
+pub fn playlist(p: &Provider) -> impl Stream<Item = Result<Value>> + '_ {
+    parse_feed(p, p.field("playlist").parse::<Url>().map_err(Into::into))
+}
 pub(crate) fn m3u(p: &Provider) -> impl Stream<Item = Result<Value>> + '_ {
+    parse_feed(
+        p,
+        feed_url(p, false).and_then(|u| u.context("Missing feed")),
+    )
+}
+fn parse_feed(p: &Provider, url: Result<Url>) -> impl Stream<Item = Result<Value>> + '_ {
     async_stream::try_stream! {
-        let mut input=feed(p,&feed_url(p,false)?.context("Missing feed")?).await?;
+        let mut input=feed(p,&url?).await?;
         let mut parser=Playlist::new(false,true);
         let mut size=0;
         let mut line=vec![];
