@@ -46,7 +46,7 @@ For the Rust maintenance CLI stop the server, retain the same database environme
 | 12. Sync | Version 5, older writers, leases, settings, authenticated WebSocket and 100,000 edits |
 | 13. Backups | Four original tests, v1/v2 interoperability, recovery, interrupted restore, restart and retry |
 | 14. Dashboard | Compressed static assets, Chrome playback and seven Android HTTPS contracts |
-| 15. Performance | Two five-pair workload gates passed. Sustained playback qualification is separate |
+| 15. Performance | Both five-pair workload gates and the eight-hour synthetic playback soak passed on Linux amd64 |
 | 16. Release | Native amd64 Alpine image and scans, emulated arm64 contracts, beta 4 rollback |
 
 These checks use synthetic providers and files. They do not certify physical NAS models, playback on physical Android hardware or external accounts.
@@ -96,6 +96,19 @@ The beta 4 single-upload attempt returned HTTP 408. Rust completed a separate si
 | Heartbeat p95 at 16 viewers, ms | 4.37 | 2.26 | −48.28% |
 
 A smaller test exposed high first-use memory and latency while the validator compiled the frozen schemas. Updating jsonschema from 0.33 to 0.68 retained the same schema checks. Five measured 10,000-row pairs then showed 187 ms median preview time in Rust and 271 ms in Node.
+
+### Eight-hour soak
+
+The updated GNU release build at `6359a99` completed 1,910 rounds in the eight-hour test on a 100,000-channel library. The fixture reserved and started 13,838 synthetic playbacks and issued five searches and heartbeats per playback. It verified an empty playback table after every round. This exercises authorization and session handling without transferring media bytes.
+
+| Sample | RSS, KiB |
+| --- | ---: |
+| First round end | 22616 |
+| Highest round end | 22984 |
+| Last round end | 13864 |
+| Process high-water mark through initial import | 52656 |
+
+The earlier build at `df8cc7d` also completed its eight-hour run, with 1,911 clean rounds. The two runs overlapped. Neither constitutes continuous playback from an external provider or physical NAS.
 
 ### Platform evidence
 

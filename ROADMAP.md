@@ -9,7 +9,7 @@ Use the [Rust migration guide](docs/rust-migration.md) for verification and roll
 - [x] Verify persistent local PostgreSQL, all 51 populated upgrade boundaries, PGlite transfer, interrupted restore and beta 4 rollback.
 - [x] Exercise Chrome, Android HTTPS contracts, private provider fixtures and the non-root Linux amd64 image. Scan the image and Rust inventory.
 - [x] Pass five measured pairs for 2.6 million batched entries, 2,016,000 programmes, concurrent viewers, 100,000 restored rows and 100,000 sync edits.
-- [ ] Verify eight hours of sustained playback activity on the updated candidate.
+- [x] Verify eight hours of synthetic playback activity on the updated candidate. All 1,910 rounds released every reservation.
 - [ ] Pass native Linux arm64 qualification and repeat release image scans on the final commit.
 - [ ] Switch deployment, CI and release tooling to Rust together, retire the Node service and Java helper, and keep the last beta 4 release for rollback.
 

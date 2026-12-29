@@ -266,5 +266,16 @@
     "cpuMs": 18768,
     "searchP95Ms": 1364.8
   },
-  "singleNodeStatus": 408
+  "singleNodeStatus": 408,
+  "soak": {
+    "soakSeconds": 28800,
+    "rounds": 1910,
+    "firstKiB": 22616,
+    "lastKiB": 13864,
+    "maxKiB": 22984,
+    "playbacks": 13838,
+    "viewers": [1, 4, 8, 16],
+    "initialImportPeakKiB": 52656,
+    "libraryRows": 100000
+  }
 }
