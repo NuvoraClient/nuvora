@@ -176,6 +176,7 @@ async fn main() -> Result<()> {
         .router
         .route("/api/sync/events", get(events::upgrade))
         .route("/api/openapi.json", get(spec))
+        .method_not_allowed_fallback(|| async { api::Error(404, "Not found") })
         .fallback_service(
             tower_http::services::ServeDir::new("dist/rust-web")
                 .precompressed_br()

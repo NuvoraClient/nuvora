@@ -14,8 +14,14 @@ test("failed account attempts share a bounded budget across simultaneous request
 });
 
 test("only opted-in native member sessions last 30 days, including paired devices", async (t) => {
-  const db = await connect();
-  const app = await createApp(db, { key: token() });
+  const rust = process.env.NUVORA_TEST_RUST === "1";
+  const db = await connect(
+    undefined,
+    rust ? (await import("./rust-process.ts")).disposable() : undefined,
+  );
+  const app = rust
+    ? await (await import("./rust-http.ts")).rustHTTP(db, {})
+    : await createApp(db, { key: token() });
   t.after(() => app.close());
   const owner = { username: "admin", password: token() };
   const member = { username: "viewer", password: token() };

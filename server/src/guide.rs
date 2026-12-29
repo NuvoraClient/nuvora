@@ -564,7 +564,7 @@ pub async fn managed(
             stage.count+=1;
             if stage.batch.len()>=500{stage.flush().await?;}
         }
-        if stage.count==0{return Err(malformed())}
+        if stage.count==0{return Err(BAD_GUIDE)}
         stage.flush().await?;
         let mut tx=app.db.begin().await?;
         for (profile,list,revision) in lists{

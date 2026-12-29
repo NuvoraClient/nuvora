@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Server upgrade qualification
+
+- [x] Verify populated migrations 1 through 51, PGlite transfer with a real beta 4 library and 69 original workflow checks against Rust on Linux amd64.
+
 ## Candidate qualification
 
 Chrome, Android HTTPS, amd64 image checks, private providers and a local beta 4 rollback passed. Complete paired large workloads, soak, native arm64 tests and release scans before replacing the default.

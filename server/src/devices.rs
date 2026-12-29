@@ -109,6 +109,9 @@ async fn member_revoke(
     Path((uid, device)): Path<(i32, i32)>,
 ) -> ApiResult {
     let actor = admin(&app, &h).await?;
+    if uid < 1 || device < 1 {
+        return Err(INVALID);
+    }
     let mut tx = app.db.begin().await?;
     if sqlx::query("DELETE FROM sessions s USING accounts a WHERE s.account=a.id AND NOT a.admin AND s.account=$1 AND s.id=$2 AND s.expires>now()").bind(uid).bind(device).execute(&mut *tx).await?.rows_affected()==0{return Err(GONE)}
     audit(
@@ -238,7 +241,7 @@ async fn stop_for(
     data: Players,
     actor: Option<i32>,
 ) -> ApiResult {
-    if data.active_playbacks < 1 || data.last_playback_id < 1 {
+    if uid < 1 || device < 1 || data.active_playbacks < 1 || data.last_playback_id < 1 {
         return Err(INVALID);
     }
     let mut tx = app.db.begin().await?;

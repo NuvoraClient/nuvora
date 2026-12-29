@@ -16,7 +16,7 @@ import { fakePlex } from "./managed-fixture.ts";
 import { mediaServerFixture } from "./media-server-fixture.ts";
 import { metadataFixture } from "./metadata-fixture.ts";
 import { portalFixture } from "./portal-fixture.ts";
-import { androidServer } from "./rust-android.ts";
+import { androidServer } from "./rust-http.ts";
 import { disposable } from "./rust-process.ts";
 import { catalogFixture } from "./xtream-benchmark.ts";
 import { xtreamFixture } from "./xtream-fixture.ts";

@@ -6,8 +6,14 @@ import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
 
 test("server declares local compatibility and only admins can queue session-bound reminders", async (t) => {
-  const db = await connect(undefined, process.env.NUVORA_TEST_DATABASE_URL);
-  const app = await createApp(db, { key: token() });
+  const rust = process.env.NUVORA_TEST_RUST === "1";
+  const db = await connect(
+    undefined,
+    rust ? (await import("./rust-process.ts")).disposable() : process.env.NUVORA_TEST_DATABASE_URL,
+  );
+  const app = rust
+    ? await (await import("./rust-http.ts")).rustHTTP(db, {})
+    : await createApp(db, { key: token() });
   t.after(() => app.close());
   async function request(
     path: string,

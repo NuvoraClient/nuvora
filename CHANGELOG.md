@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Rust upgrade compatibility
+
+- Verified populated PostgreSQL upgrades and an embedded library transfer. Aligned retired routes, device revocation and provider refresh errors with beta 4.
+
 ## Unreleased · Rust client compatibility and packaging
 
 - Added a version-matched Dashboard build, Linux candidate image without Java or Node, native architecture checks and a rollback rehearsal for existing beta 4 installations.

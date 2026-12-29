@@ -168,7 +168,11 @@ async fn execute(app: Shared, id: i32, test: bool, force: bool) -> ApiResult {
         other => other,
     };
     let failure = result.as_ref().err().map(|e| {
-        if catalog_ok && matches!(e.0, 422 | 502) {
+        if catalog_ok && e.1 == "Incomplete or invalid guide" {
+            "The XMLTV guide is empty or malformed."
+        } else if catalog_ok && e.1 == "No matching guide entries" {
+            "No guide entries matched the imported channels."
+        } else if (catalog_ok || service.kind == "xtream") && matches!(e.0, 422 | 502) {
             e.1
         } else {
             "Refresh failed"
@@ -270,6 +274,23 @@ async fn refresh(
 fn upstream_error(service: &Service, err: &anyhow::Error, other: Error) -> Error {
     if service.kind != "xtream" {
         return other;
+    }
+    if let Some(nuvora_providers::transport::Status(code)) = err.downcast_ref() {
+        // Construct messages only from the bounded HTTP code, never provider text or URLs.
+        use std::sync::OnceLock;
+        static STATUS: [OnceLock<String>; 1000] = [const { OnceLock::new() }; 1000];
+        let Some(entry) = STATUS.get(usize::from(*code)) else {
+            return other;
+        };
+        let message = entry.get_or_init(|| {
+            let help = if matches!(code, 401 | 403) {
+                "Check the account and provider access rules."
+            } else {
+                "Check the server address and API availability."
+            };
+            format!("Xtream returned HTTP {code}. {help}")
+        });
+        return Error(502, message);
     }
     for message in [
         "The Xtream account has expired.",

@@ -33,8 +33,14 @@ test("every Android sync preference is offered exactly once in templates", () =>
 });
 
 test("two installations reconcile offline edits, duplicates, locks and deleted records", async (t) => {
-  const db = await connect();
-  const app = await createApp(db, { key: token() });
+  const rust = process.env.NUVORA_TEST_RUST === "1";
+  const db = await connect(
+    undefined,
+    rust ? (await import("./rust-process.ts")).disposable() : undefined,
+  );
+  const app = rust
+    ? await (await import("./rust-http.ts")).rustHTTP(db, {})
+    : await createApp(db, { key: token() });
   t.after(() => app.close());
   async function api(
     cookie: string,

@@ -93,9 +93,20 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   const dir = await mkdtemp(join(tmpdir(), "nuvora-db-"));
   const key = token();
   const code = token();
-  const url = process.env.NUVORA_TEST_DATABASE_URL;
+  const rust = process.env.NUVORA_TEST_RUST === "1";
+  const url = rust
+    ? (await import("./rust-process.ts")).disposable()
+    : process.env.NUVORA_TEST_DATABASE_URL;
   const db = await connect(join(dir, "database"), url);
-  let app = await createApp(db, { key, code, home: dir });
+  const server = async (database: typeof db, home?: string) =>
+    rust
+      ? (await import("./rust-http.ts")).rustHTTP(database, {
+          NUVORA_SETUP_CODE: code,
+          NUVORA_MEDIA_KEY: key,
+          NUVORA_HOME: dir,
+        })
+      : createApp(database, { key, code, home });
+  let app = await server(db, dir);
   t.after(async () => {
     await app.close();
     await rm(dir, { recursive: true, force: true });
@@ -2405,7 +2416,7 @@ https://media.invalid/manifest
   await api("POST", "logout", 204, beforeRestart);
   await app.close();
   const reopened = await connect(join(dir, "database"), url);
-  app = await createApp(reopened, { key, code });
+  app = await server(reopened);
   const again = await auth(credentials);
   await t.test(
     "members without import rights can revisit and clear channels after restart",
@@ -2968,16 +2979,44 @@ https://media.invalid/manifest
       await api("PUT", `users/${adminId}/password`, 404, owner, reset);
       await api("GET", "me", 200, again);
       // Finish a real reset after login verifies the old password, before session issuance.
-      const transaction = reopened.transaction;
-      let resetCompleted = false;
-      reopened.transaction = async (fn) => {
-        reopened.transaction = transaction;
-        await api("PUT", endpoint, 204, owner, reset);
-        resetCompleted = true;
-        return transaction(fn);
-      };
-      await api("POST", "login", 401, "", credentials);
-      assert.ok(resetCompleted);
+      if (rust) {
+        // Queue the reset, then the verified login, behind the same locked account.
+        // PostgreSQL rechecks the password predicate when each waiter wakes.
+        const pendingRequests: Promise<unknown>[] = [];
+        try {
+          await reopened.transaction(async (q) => {
+            await q("SELECT id FROM accounts WHERE id=$1 FOR UPDATE", [user.id]);
+            const waitForLock = async (prefix: string) => {
+              for (let i = 0; i < 500; i++) {
+                const waiting = await reopened.query(
+                  "SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE $1",
+                  [prefix + "%"],
+                );
+                if (waiting.length) return;
+                await new Promise((resolve) => setTimeout(resolve, 20));
+              }
+              assert.fail("Account operation did not wait for the fixture lock");
+            };
+            pendingRequests.push(api("PUT", endpoint, 204, owner, reset));
+            await waitForLock("UPDATE accounts SET password=");
+            pendingRequests.push(api("POST", "login", 401, "", credentials));
+            await waitForLock("SELECT device_limit,admin FROM accounts");
+          });
+        } finally {
+          await Promise.all(pendingRequests);
+        }
+      } else {
+        const transaction = reopened.transaction;
+        let resetCompleted = false;
+        reopened.transaction = async (fn) => {
+          reopened.transaction = transaction;
+          await api("PUT", endpoint, 204, owner, reset);
+          resetCompleted = true;
+          return transaction(fn);
+        };
+        await api("POST", "login", 401, "", credentials);
+        assert.ok(resetCompleted);
+      }
       await api("GET", "me", 401, again);
       await api("GET", "me", 401, paired);
       await api("POST", "pairing/redeem", 401, "", pending);
@@ -3020,7 +3059,7 @@ https://media.invalid/manifest
       assert.match(recover(admin.username, token(), 1), /matching passwords/);
       assert.match(recover(member.username, account.password, 1), /No matching active owner/);
       recover(admin.username, account.password, 0);
-      app = await createApp(await connect(join(dir, "database"), url), { key, code });
+      app = await server(await connect(join(dir, "database"), url));
       await api("GET", "me", 401, owner);
       await api("GET", "me", 200, memberSession);
       await api("POST", "pairing/redeem", 401, "", pending);
@@ -3110,7 +3149,7 @@ https://media.invalid/manifest
         await check.close();
       }
       transfer(incoming.username, recovered.password, nextPassword, 0);
-      app = await createApp(await connect(path, url), { key, code });
+      app = await server(await connect(path, url));
       await api("GET", "me", 401, recipient);
       await api("GET", "me", 401, owner);
       await api("POST", "pairing/redeem", 401, "", pending);

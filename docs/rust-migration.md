@@ -7,7 +7,7 @@ The production server remains beta 4 (reference commit `d10573c`). Rust is an in
 Install Rust 1.101.0 with rustfmt and Clippy, Node 24, npm, pkg-config, OpenSSL development headers and Docker. Run `npm ci`. For Podman set `CONTAINER_ENGINE=podman`. From the repository root use these commands.
 
 - `npm run dev:rust` starts a local server on loopback with a disposable PostgreSQL 18 container. Stop with Ctrl+C. Its key, files and database are temporary.
-- `npm run test:rust` runs workspace tests and separate disposable HTTP and transfer checks. Use `npm run test:parity` to repeat the HTTP scenarios on beta 4 as well.
+- `npm run test:rust` runs workspace tests and separate disposable HTTP and transfer checks. Use `npm run test:parity` for the paired reference, rollback on PostgreSQL and after PGlite transfer, all 51 historical upgrade boundaries and the original connected, profile, session, sync and client version tests over HTTP. The profile fixture uses a private LAN interface when available. Inspect the skip count.
 - `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked` check Rust. Use `bash infrastructure/rust-postgres.sh node tests/rust-contract.ts --node` for the matching beta 4 HTTP run. Run `npm run check` for the reference, clients and baseline fixtures.
 - On Linux with Podman, build the signed test share once with `podman build -t localhost/nuvora-test-samba:latest -f infrastructure/Dockerfile.samba-test - </dev/null`. Run `npm run test:providers`. The test uses an internal network, an empty temporary share, throwaway keys and PostgreSQL 18. A synthetic HTTP service checks gzip feeds, WebDAV, Plex, Jellyfin tracks, HLS, DASH, artwork revocation, Xtream episode caching, Stalker registration, addon restrictions and metadata. Add `-- --schedule` to verify the server retries a failed guide independently after a timer tick. It needs the local `docker.io/library/postgres:18` and `docker.io/library/node:24-bookworm-slim` images. Node drives HTTP requests from a separate container.
 - `npm run e2e:rust` runs the Dashboard and playback suite in headless Chrome with FFmpeg. It builds the beta 5 Dashboard under dist/rust-web and leaves the reference bundle alone. Plex authorization is simulated in the browser.
@@ -31,10 +31,10 @@ For the Rust maintenance CLI stop the server, retain the same database environme
 | --- | --- | --- |
 | 1. Baseline | Captured OpenAPI and SQL fixtures | Paired behavior and constrained reference measurements |
 | 2. Foundation | Rust workspace, Axum, health, startup and shutdown | Qualify slow-query aggregation and load |
-| 3. Database | All 51 scripts, advisory lock and offline transfer | Populated upgrade matrix and full library transfer rehearsal |
-| 4. Accounts | Setup, sign-in, refresh replay, pairing, restart, owner recovery | Owner transfer verified. Concurrent limits and full upgrade checks pending |
+| 3. Database | All 51 scripts, advisory lock and offline transfer | Populated versions 1–51 and embedded rollback passed. Verify large installations |
+| 4. Accounts | Setup, sign-in, refresh replay, pairing, restart, owner recovery | Owner transfer, concurrent reset and upgrade checks passed. Repeat in candidate images |
 | 5. Administration | Profiles, grants, devices, appearance templates, audit and overview | Profile options, sync settings, policy templates and provider assignments tested. Exercise concurrent edits |
-| 6. Library | Home shelves, search, versions, paging, episodes, favorites and progress | Provider progress reports |
+| 6. Library | Home shelves, search, versions, paging, episodes, favorites and progress | Opt-in provider progress verified. Repeat at scale |
 | 7. IPTV | Quick and staged encrypted streams, manual publication, refresh, sections and playlist order | Managed refresh and credentialed artwork tested privately. Repeat at scale |
 | 8. Guide | Streamed programme records, schedules, overrides, artwork, channels, groups, search and paging | XMLTV tested privately. Qualify replay and scale |
 | 9. Integrations | Connection administration, assigned HTTP catalogs, scheduled XMLTV, visibility and direct client activity | External account, caption and metadata coverage |
@@ -43,7 +43,7 @@ For the Rust maintenance CLI stop the server, retain the same database environme
 | 12. Sync | Version 5, earlier writers, leases, settings and authenticated WebSocket | Cross-device soak, upgrade and bulk edits |
 | 13. Backups | Four original scenarios against Rust with PostgreSQL 18, v1/v2 files, family mapping, rollback and retention | Large restore, restart and outage rehearsal |
 | 14. Dashboard | Production HTML, compressed assets, Chrome suite and all seven Android HTTPS contracts | Physical client and external provider checks |
-| 15. Performance | Paired 100k import and search at 05c5a3e | Full workloads and eight-hour soak on feature-complete builds |
+| 15. Performance | Paired 100k import and search at c163f79 | Full workloads and eight-hour soak on feature-complete builds |
 | 16. Release | Local amd64 image, runtime and dependency scans, disposable beta 4 → Rust → beta 4 rollback | Native arm64, release rebuild, full gates and cutover |
 
 ## Preliminary paired benchmark

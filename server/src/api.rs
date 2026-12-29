@@ -182,6 +182,9 @@ fn check(app: &Shared, req: &Request, peer: SocketAddr) -> Option<Response> {
     {
         return Some(Error(403, "Invalid request origin").into_response());
     }
+    if route.is_empty() && req.uri().path().starts_with("/api/") {
+        return Some(Error(404, "Not found").into_response());
+    }
     let limit = match route {
         "/api/admin/connections/{id}/reveal" => 5,
         "/api/media/{id}/tracks" => 90,

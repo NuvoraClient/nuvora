@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import pg from "pg";
+import { transfer } from "../packages/database/transfer-pglite.ts";
 import { token } from "../server/security.ts";
 import { disposable, rustProcess } from "./rust-process.ts";
 
+const embedded = process.argv.includes("--pglite");
+const home = process.env.NUVORA_HOME;
+const key = process.env.NUVORA_MEDIA_KEY;
+assert.ok(home && key);
 const db = new pg.Client({ connectionString: disposable() });
 await db.connect();
 assert.equal(
@@ -10,6 +17,7 @@ assert.equal(
   0,
 );
 await db.end();
+if (embedded) await writeFile(join(home, "media.key"), key, { flag: "wx", mode: 0o600 });
 const account = { username: "rollback", password: token() };
 const setup = token(),
   password = token();
@@ -23,7 +31,15 @@ let cookie = "",
   service = 0,
   media = 0;
 for (const phase of ["beta4", "rust", "rollback"]) {
-  const server = await rustProcess(process.cwd(), { NUVORA_SETUP_CODE: setup }, phase !== "rust");
+  if (embedded && phase === "rust") await transfer(home, disposable());
+  const server = await rustProcess(
+    process.cwd(),
+    {
+      NUVORA_SETUP_CODE: setup,
+      ...(embedded && phase === "beta4" ? { NUVORA_DATABASE_URL: "" } : {}),
+    },
+    phase !== "rust",
+  );
   async function call(
     path: string,
     payload?: unknown,
@@ -106,5 +122,6 @@ for (const phase of ["beta4", "rust", "rollback"]) {
   }
 }
 console.log(
-  "Beta 4 to Rust to beta 4 preserved sessions, grants, private playback, providers, schedules, reviews and activity.",
+  (embedded ? "PGlite transfer. " : "PostgreSQL. ") +
+    "Beta 4 to Rust to beta 4 preserved sessions, grants, private playback, providers, schedules, reviews and activity.",
 );
