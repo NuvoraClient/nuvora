@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Scheduled guides
+
+Synthetic XMLTV and guide-only retries pass. Extend catalog and schedule support to IPTV APIs and cloud providers.
+
 ## Managed HTTP
 
 The private provider fixture covers HTTP imports, relay manifests and artwork. Complete provider-specific integrations and scheduled guide publication before the parity run.

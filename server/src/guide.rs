@@ -522,3 +522,65 @@ async fn search(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Search>
     }
     Err(INTERNAL)
 }
+
+// A provider guide is parsed once and committed for all assigned playlists together.
+pub async fn managed(
+    app: &Shared,
+    connection: i32,
+    owners: &[i32],
+    provider: &nuvora_providers::transport::Provider,
+    url: &url::Url,
+) -> ApiResult<()> {
+    let lists=sqlx::query_as::<_,(i32,i32,i32)>("SELECT owner,id,revision FROM playlists WHERE connection=$1 AND owner=ANY($2::int[]) ORDER BY owner")
+        .bind(connection).bind(owners).fetch_all(&app.db).await?;
+    let Some(&(owner, id, _)) = lists.first() else {
+        return Ok(());
+    };
+    sqlx::query("DELETE FROM guide_stage WHERE expires<=now()")
+        .execute(&app.db)
+        .await?;
+    let mut stage = Stage {
+        app,
+        owner,
+        id,
+        upload: token(),
+        batch: Vec::with_capacity(500),
+        count: 0,
+        done: false,
+    };
+    let result=tokio::time::timeout(std::time::Duration::from_secs(600),async{
+        let input=nuvora_providers::feeds::feed(provider,url).await.map_err(|_|Error(502,"Refresh failed. Check credentials, endpoint and network access."))?;
+        let mut rows=std::pin::pin!(nuvora_iptv::xmltv::parse(input));
+        let malformed=||Error(502,"The XMLTV guide is empty or malformed.");
+        while let Some(row)=rows.next().await{
+            let row=row.map_err(|err|match err.to_string().as_str(){
+                "DTD disabled"=>Error(502,"The guide contains an unsupported document type."),
+                "Guide too large"=>Error(502,"The XMLTV guide exceeded 512 MiB."),
+                _=>malformed()
+            })?;
+            if row.stop>LAST{return Err(malformed())}
+            let artwork=row.artwork.as_deref().and_then(nuvora_iptv::direct).map(|url|app.vault.seal(&format!("managed-art:{url}"))).transpose()?;
+            stage.batch.push(Programme{channel:row.channel,title:row.title,description:row.description,start:row.start,stop:row.stop,artwork});
+            stage.count+=1;
+            if stage.batch.len()>=500{stage.flush().await?;}
+        }
+        if stage.count==0{return Err(malformed())}
+        stage.flush().await?;
+        let mut tx=app.db.begin().await?;
+        for (profile,list,revision) in lists{
+            sqlx::query("SELECT id FROM profiles WHERE id=$1 FOR UPDATE").bind(profile).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
+            sqlx::query("UPDATE playlists SET revision=revision+1 WHERE id=$1 AND owner=$2 AND revision=$3 AND connection=$4 RETURNING id")
+                .bind(list).bind(profile).bind(revision).bind(connection).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
+            sqlx::query("DELETE FROM programmes WHERE playlist=$1").bind(list).execute(&mut *tx).await?;
+            let count:i32=sqlx::query_scalar(include_str!("sql/guide-publish.sql")).bind(list).bind(&stage.upload).bind(false).fetch_one(&mut *tx).await?;
+            if count==0{return Err(Error(422,"No matching guide entries"))}
+        }
+        tx.commit().await?;
+        Ok(())
+    }).await.unwrap_or(Err(Error(502,"Refresh failed. Check credentials, endpoint and network access.")));
+    sqlx::query("DELETE FROM guide_stage WHERE upload=$1")
+        .bind(&stage.upload)
+        .execute(&app.db)
+        .await?;
+    result
+}

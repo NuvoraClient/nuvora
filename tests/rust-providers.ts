@@ -79,16 +79,26 @@ const host = Object.values(networkInterfaces())
 assert.ok(host);
 const fixture = `http://${host}:8100`;
 let valid = true;
+let guideOk = true;
+let guideTitle = "Morning &amp; Evening";
+let requests = 0;
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? "/", fixture);
   const send = (data: string) => res.end(data);
   switch (url.pathname) {
+    case "/guide.xml":
+      return send(
+        guideOk
+          ? `<!DOCTYPE tv SYSTEM "xmltv.dtd"><tv><programme channel="test.channel" start="202612280100 +0100" stop="202612280200 +0100"><title>${guideTitle}</title><desc>Programme</desc><icon src="${fixture}/private/poster"/></programme></tv>`
+          : "<tv><programme>",
+      );
     case "/list.gz":
+      requests++;
       res.setHeader("content-encoding", "gzip");
       return res.end(
         gzipSync(
           valid
-            ? `#EXTM3U\n#EXTINF:3 tvg-logo="${fixture}/private/poster",Managed HLS\n${fixture}/private/secret.m3u8\n#EXTINF:3,Managed DASH\n${fixture}/private/secret.mpd\n`
+            ? `#EXTM3U\n#EXTINF:3 tvg-logo="${fixture}/private/poster",Managed HLS\n${fixture}/private/secret.m3u8\n#EXTINF:3,Managed DASH\n${fixture}/private/secret.mpd\n#EXTINF:-1 tvg-id="test.channel",Test Channel\n${fixture}/live/test.ts\n`
             : "empty\n",
         ),
       );
@@ -186,7 +196,28 @@ try {
     });
     await call(`${base}/${id}/test`, {}, 502);
   }
-  const feed = await connect("m3u", { url: `${fixture}/list.gz` });
+  const feed = await connect("m3u", { url: `${fixture}/list.gz`, guide: `${fixture}/guide.xml` });
+  const search = async () => (await call("guide/search?q=Morning")).items;
+  const programme = (await search())[0];
+  assert.equal(programme.title, "Morning & Evening");
+  assert.equal(programme.start, Date.UTC(2026, 11, 28) / 1000);
+  const guideArt = await call(`guide/artwork?media=${programme.id}&start=${programme.start}`);
+  assert.equal(await (await fetch(guideArt.url)).text(), "poster");
+  guideOk = false;
+  await call(`${feed}/refresh`, {}, 502);
+  assert.equal((await search())[0].title, programme.title);
+  if (process.argv.includes("--schedule")) {
+    const before = requests;
+    guideTitle = "Morning Retry";
+    guideOk = true;
+    for (let i = 0; i < 80; i++) {
+      if ((await search())[0]?.title === "Morning Retry") break;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    assert.equal((await search())[0]?.title, "Morning Retry");
+    assert.equal(requests, before);
+    console.log("Scheduled XMLTV retry published without refetching the catalog.");
+  }
   valid = false;
   await call(`${feed}/refresh`, {}, 422);
   const found = (await library()).find((item: { title: string }) => item.title === "Managed HLS");

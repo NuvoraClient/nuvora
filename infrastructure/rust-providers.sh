@@ -40,8 +40,22 @@ for _ in {1..60}; do
   if podman exec "$name-server" /srv/server healthcheck &>/dev/null; then break; fi
   sleep .25
 done
+if [[ ${1:-} = --schedule ]]; then
+  # Advance only the synthetic failed guide's retry time. The service still runs its normal timer.
+  (
+    for _ in {1..60}; do
+      updated=$(podman exec "$name-db" psql -U postgres -d nuvora_test -Atq -c \
+        "UPDATE connections SET lease=now()-interval '1 minute',guide_due=now()-interval '1 minute' WHERE kind='m3u' AND last_error IS NOT NULL AND guide_hours>0 AND refreshed IS NOT NULL RETURNING id;")
+      if [[ -n "$updated" ]]; then exit 0; fi
+      sleep .5
+    done
+    exit 1
+  ) &
+  retry=$!
+fi
 podman run --rm --network "container:$name-server" -e NUVORA_SETUP_CODE -e NUVORA_SMB_TEST_HOST \
-  -v "$PWD/tests/rust-providers.ts:/test.ts:ro" "$node" node /test.ts || {
+  -v "$PWD/tests/rust-providers.ts:/test.ts:ro" "$node" node /test.ts "$@" || {
   podman logs "$name-server" 2>&1 | tail -10
   exit 1
 }
+if [[ -n ${retry:-} ]]; then wait "$retry"; fi

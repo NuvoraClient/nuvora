@@ -158,6 +158,7 @@ async fn main() -> Result<()> {
         spec: routes.spec,
     });
     let sweeper = tokio::spawn(relay::sweep(state.clone()));
+    let refresh = tokio::spawn(managed::schedule(state.clone()));
     let router: Router = routes
         .router
         .route("/api/sync/events", get(events::upgrade))
@@ -186,6 +187,7 @@ async fn main() -> Result<()> {
         shutdown().await;
         signals.stop();
         sweeper.abort();
+        refresh.abort();
     })
     .await?;
     db.close().await;

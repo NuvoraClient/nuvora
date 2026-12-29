@@ -1,5 +1,6 @@
 //! Incremental M3U reader. HTTP addresses here are suitable for direct playback only.
 //! Server fetches require separate provider and network authorization.
+pub mod xmltv;
 use regex::Regex;
 use serde_json::{Value, json};
 use std::{collections::HashMap, sync::LazyLock};

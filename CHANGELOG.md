@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Rust provider schedules
+
+- Added streaming XMLTV import, schedule polling and separate guide retries to the Rust candidate.
+
 ## Unreleased · Rust HTTP providers
 
 - Added private-network controls, managed M3U, WebDAV, media server and debrid feed imports, HLS and DASH relay, byte ranges and temporary artwork links.

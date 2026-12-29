@@ -2060,9 +2060,16 @@ dependencies = [
 name = "nuvora-iptv"
 version = "0.2.0-beta.5"
 dependencies = [
+ "anyhow",
+ "async-stream",
+ "chrono",
  "chrono-tz",
+ "futures-util",
+ "quick-xml",
  "regex",
+ "serde",
  "serde_json",
+ "tokio",
  "url",
 ]
 
@@ -2568,6 +2575,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00f528c9ee4b908f08eb962dc889d0131b4f10de6eecd9e83c18fbaee1bef229"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "quick-xml"
+version = "0.39.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cdcc8dd4e2f670d309a5f0e83fe36dfdc05af317008fea29144da1a2ac858e5e"
+dependencies = [
+ "memchr",
+ "tokio",
 ]
 
 [[package]]

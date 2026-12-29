@@ -1559,3 +1559,7 @@ The Rust candidate now tests and indexes read-only private shares, stages one ca
 ## 2026-12-29 · Managed HTTP and relay
 
 Rust now pins provider DNS results, confines credentials to the configured origin, reads compressed M3U and several media catalogs, rewrites HLS and DASH and guards temporary artwork links. The private fixture passed denied LAN access, blocked redirects, failed-refresh preservation, range forwarding, Jellyfin sign-in, Plex, WebDAV, relay template checks, and artwork revocation. Eleven Rust tests, strict Clippy, type checking and both HTTP suites passed. Rust registers 153 operations. Real provider accounts, DASH variants, remote TLS redirects and replay devices remain unverified. Next cover scheduled catalog and guide refresh, provider-specific APIs and backups.
+
+## 2026-12-29 · Scheduled guides
+
+Implemented bounded streaming XMLTV, one-stage publication to assigned playlists, independent refresh clocks, retries and startup polling for ported provider kinds. Twelve Rust tests, strict Clippy, TypeScript and isolated provider tests passed. The one-minute scheduler published corrected guide data after a malformed feed without another catalog fetch. The fixture advanced the failed guide's retry time in its disposable database. Real-world feed variants, multi-hour runs and high-volume guide benchmarks remain open. Next port Xtream and Stalker.
