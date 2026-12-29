@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Candidate performance checks
+
+- Added reproducible, resource-limited import, guide, backup, sync and concurrent viewer comparisons with beta 4.
+
 ## Unreleased · Rust upgrade compatibility
 
 - Verified populated PostgreSQL upgrades and an embedded library transfer. Aligned retired routes, device revocation and provider refresh errors with beta 4.

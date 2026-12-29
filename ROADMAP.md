@@ -1,5 +1,10 @@
 # Nuvora roadmap
 
+## Performance qualification
+
+- [x] Add constrained long-running workloads and memory and regression gates.
+- [ ] Record complete comparisons, investigate archive preview latency and verify eight hours of operation before the release decision.
+
 ## Server upgrade qualification
 
 - [x] Verify populated migrations 1 through 51, PGlite transfer with a real beta 4 library and 69 original workflow checks against Rust on Linux amd64.

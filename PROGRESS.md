@@ -1591,3 +1591,7 @@ The Grype image scan and separate CycloneDX Cargo scan passed the High and Criti
 ## 2026-12-29 · Original workflows and populated upgrades
 
 Ran 69 checks from the original connected workflow, profile and LAN provider, session duration, account sync and client version tests against Rust on PostgreSQL 18. Fixed retired route responses, device ID validation, Xtream errors and the distinction between empty and malformed XMLTV. The cross-process password-reset race uses PostgreSQL locks. All 51 populated upgrade boundaries preserved the session, progress, favorite, private URL and profile access. A beta 4 PGlite transfer to PostgreSQL survived Rust use followed by beta 4 rollback including scheduled backups, reviews and provider credentials. Added Android HTTPS to candidate CI. Remaining qualification includes sustained tests, large workloads and native arm64.
+
+## 2026-12-29 · Extended performance harness
+
+At c163f79 the five-run medians on 100,000 channels improved idle RSS from 131696 to 19732 KiB, peak RSS from 263588 to 51832 KiB and import time from 5511 to 4671 ms. One Rust run overlapped image building. This is preliminary amd64 GNU evidence. Added measured viewer, guide, activity restore and sync workloads, an eight-hour soak command and automated regression thresholds. The 10,000-row smoke run passed its data checks and flagged preview latency. The regression threshold test and a short soak passed. Full workloads remain open.

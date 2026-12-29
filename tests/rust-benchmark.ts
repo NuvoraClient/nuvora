@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { token } from "../server/security.ts";
+import { performanceFailures } from "./rust-performance.ts";
+import { workloads } from "./rust-workloads.ts";
 
 const url = process.env.NUVORA_TEST_DATABASE_URL;
 assert.ok(
@@ -25,12 +28,28 @@ assert.ok(
     repetitions >= 1 &&
     repetitions <= 5,
 );
+const suite = process.argv.includes("--suite");
+const gate = process.argv.includes("--gate");
+const single = process.argv.includes("--rust-only");
+const soak = Number(process.env.NUVORA_SOAK_SECONDS ?? 0);
+assert.ok(Number.isSafeInteger(soak) && soak >= 0 && soak <= 28800);
+if (suite || soak) assert.ok(count <= 100000);
+if (gate)
+  assert.ok(
+    !soak && !single && repetitions === 5 && count >= 100000,
+    "A paired gate requires five repetitions and full-size data",
+  );
+if (single) assert.ok(repetitions === 1 && !soak);
+if (soak) assert.ok(!suite);
+const home = process.env.NUVORA_HOME;
+assert.ok(home);
 const password = token(),
   code = token();
 const quantile = (values: number[], q: number) =>
   values.toSorted((a, b) => a - b)[Math.ceil(q * values.length) - 1] as number;
-async function* entries() {
-  for (let n = 0; n < count; n += 100) {
+const batch = process.argv.includes("--batch") ? Math.min(count, 100000) : count;
+async function* entries(offset: number) {
+  for (let n = offset; n < offset + batch; n += 100) {
     let text = "";
     for (let i = n; i < n + 100; i++) {
       const kind = i < 100000 ? "live" : i < 600000 ? "movie" : "series";
@@ -52,7 +71,7 @@ async function run(runtime: Runtime, round: number) {
   const executable =
     runtime === "node"
       ? [process.execPath, "dist/server/main.js"]
-      : ["target/release/nuvora-server"];
+      : [process.env.NUVORA_RUST_BINARY ?? "target/release/nuvora-server"];
   const child = spawn(
     "systemd-run",
     [
@@ -67,6 +86,7 @@ async function run(runtime: Runtime, round: number) {
       env: {
         ...process.env,
         NUVORA_DATABASE_URL: target.href,
+        NUVORA_HOME: join(home as string, name),
         NUVORA_PORT: "0",
         NUVORA_SETUP_CODE: code,
         NUVORA_SLOW_QUERY_MS: "0",
@@ -77,7 +97,7 @@ async function run(runtime: Runtime, round: number) {
   );
   const exit = once(child, "exit");
   const lines = createInterface({ input: child.stdout });
-  const timer = setTimeout(() => child.kill("SIGKILL"), 30 * 60 * 1000);
+  const timer = setTimeout(() => child.kill("SIGKILL"), (soak + 30 * 60) * 1000);
   try {
     let base = "";
     for await (const line of lines) {
@@ -128,14 +148,16 @@ async function run(runtime: Runtime, round: number) {
     }
     const cpuStart = await cpu();
     const before = performance.now();
-    const stream = await fetch(`${base}/api/playlist`, {
-      method: "POST",
-      headers: { ...headers, "content-type": "text/plain" },
-      body: entries(),
-      duplex: "half",
-    } as unknown as RequestInit);
-    assert.equal(stream.status, 200);
-    assert.deepEqual(await stream.json(), { processed: count, skipped: 0 });
+    for (let offset = 0; offset < count; offset += batch) {
+      const stream = await fetch(`${base}/api/playlist`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "text/plain" },
+        body: entries(offset),
+        duplex: "half",
+      } as unknown as RequestInit);
+      assert.equal(stream.status, 200);
+      assert.deepEqual(await stream.json(), { processed: batch, skipped: 0 });
+    }
     const importMs = Math.round(performance.now() - before);
     const cpuMs = Math.round((await cpu()) - cpuStart);
     const peakKiB = await memory("VmHWM");
@@ -148,7 +170,45 @@ async function run(runtime: Runtime, round: number) {
       assert.equal((await response.json()).items[0].title, `Channel ${key}`);
       if (i >= 5) samples.push(performance.now() - start);
     }
+    if (count === 2600000) {
+      const check = new pg.Client({ connectionString: target.href });
+      await check.connect();
+      try {
+        const counts = await check.query(
+          "SELECT kind,count(*)::int AS n FROM media GROUP BY kind ORDER BY kind",
+        );
+        assert.deepEqual(counts.rows, [
+          { kind: "episode", n: 2000000 },
+          { kind: "live", n: 100000 },
+          { kind: "vod", n: 500000 },
+        ]);
+        assert.equal(
+          (
+            await check.query(
+              "SELECT count(DISTINCT series)::int AS n FROM playlist_items WHERE series IS NOT NULL",
+            )
+          ).rows[0].n,
+          100000,
+        );
+      } finally {
+        await check.end();
+      }
+    }
+
+    let extra: Record<string, number> = {};
+    if (suite || soak) {
+      const fixture = new pg.Client({ connectionString: target.href });
+      await fixture.connect();
+      try {
+        extra = await workloads(base, fixture, cookie, count, { cpu, memory }, soak);
+      } finally {
+        await fixture.end();
+      }
+    }
+    const storage = await db.query("SELECT pg_database_size($1::name)::float8 AS bytes", [name]);
     const stats = {
+      ...extra,
+      databaseBytes: storage.rows[0].bytes,
       idleKiB: quantile(idle, 0.5),
       peakKiB,
       importMs,
@@ -168,6 +228,8 @@ async function run(runtime: Runtime, round: number) {
     } finally {
       clearTimeout(force);
     }
+    // Only databases created by this run on the disposable local instance.
+    await db.query(`DROP DATABASE ${name}`);
   }
 }
 type Sample = Awaited<ReturnType<typeof run>>;
@@ -178,26 +240,32 @@ try {
     (await db.query("SELECT 1 FROM pg_tables WHERE schemaname='public' LIMIT 1")).rowCount,
     0,
   );
-  for (let round = 0; round <= repetitions; round++) {
-    const order: Runtime[] = round % 2 ? ["rust", "node"] : ["node", "rust"];
-    for (const runtime of order) {
-      const stats = await run(runtime, round);
-      if (round) results[runtime].push(stats);
+  if (soak || single) {
+    await run("rust", 0);
+  } else {
+    for (let round = 0; round <= repetitions; round++) {
+      const order: Runtime[] = round % 2 ? ["rust", "node"] : ["node", "rust"];
+      for (const runtime of order) {
+        const stats = await run(runtime, round);
+        if (round) results[runtime].push(stats);
+      }
     }
-  }
-  const median = (runtime: Runtime, key: keyof Sample) =>
-    quantile(
-      results[runtime].map((row) => row[key]),
-      0.5,
+    const median = (runtime: Runtime, key: keyof Sample) =>
+      quantile(
+        results[runtime].map((row) => row[key]),
+        0.5,
+      );
+    const report = Object.fromEntries(
+      (Object.keys(results.node[0] as Sample) as (keyof Sample)[]).map((key) => {
+        const node = median("node", key),
+          rust = median("rust", key);
+        return [key, { node, rust, deltaPercent: Number(((rust / node - 1) * 100).toFixed(2)) }];
+      }),
     );
-  const report = Object.fromEntries(
-    (Object.keys(results.node[0] as Sample) as (keyof Sample)[]).map((key) => {
-      const node = median("node", key),
-        rust = median("rust", key);
-      return [key, { node, rust, deltaPercent: Number(((rust / node - 1) * 100).toFixed(2)) }];
-    }),
-  );
-  console.log(JSON.stringify({ count, repetitions, medians: report }));
+    const failures = performanceFailures(report);
+    console.log(JSON.stringify({ count, batch, repetitions, suite, medians: report, failures }));
+    if (gate) assert.deepEqual(failures, []);
+  }
 } finally {
   await db.end();
 }

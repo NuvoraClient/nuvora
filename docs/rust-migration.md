@@ -46,21 +46,33 @@ For the Rust maintenance CLI stop the server, retain the same database environme
 | 15. Performance | Paired 100k import and search at c163f79 | Full workloads and eight-hour soak on feature-complete builds |
 | 16. Release | Local amd64 image, runtime and dependency scans, disposable beta 4 → Rust → beta 4 rollback | Native arm64, release rebuild, full gates and cutover |
 
-## Preliminary paired benchmark
+## Reproduce the measurements
 
-On Linux with a systemd user session and cgroup v2, run `npm run bench:rust -- 100000 5`. The harness verifies the 2 CPU and 1 GiB limits for each server. It uses a separate PostgreSQL 18 container and a new database per run. It alternates process order and excludes one warm-up pair. Each server signs in, idles briefly, imports the same generated channels and answers 50 measured searches after five warm-up searches. Peak RSS is the process high-water mark through import, including setup. CPU is server time during upload. Set the first argument to 2600000 for the full mixed import. Reserve space for all runs in the disposable database container.
+Use Linux with a systemd user session and cgroup v2. The harness verifies 2 CPUs and 1 GiB per server. PostgreSQL 18 runs outside that scope. Each run uses a fresh database and private server directory. Process order alternates and the first pair warms up both servers. A gate run requires five measured repetitions. Check the JSON failures array for each run. The gate evaluates the median for each metric and allows 2 ms for short requests.
 
-Linux amd64 results for the partial candidate at `05c5a3e`, compared with compiled beta 4 on Node 24, were as follows. Each cell is the median over five 100,000-channel runs.
+| Command | Workload |
+| --- | --- |
+| `npm run bench:rust -- 100000 5 --gate` | Sign in, idle, import 100,000 channels and measure 50 searches after five warm-up searches |
+| `npm run bench:rust -- 2600000 5 --batch --gate` | Import 26 successive batches. Verify 100,000 channels, 500,000 movies and 2 million episodes in 100,000 series |
+| `npm run bench:rust -- 2600000 1 --rust-only` | Exercise a single Rust upload without producing paired results |
+| `npm run bench:rust -- 100000 5 --suite --gate` | Add 1, 4, 8 and 16 viewers, 2,016,000 programmes, 100,000 restored activity rows and 100,000 sync edits |
+| `npm run soak:rust` | Run for eight hours. Rotate 1, 4, 8 and 16 synthetic sessions through direct playback, searches, heartbeats and release. Verify no leftover reservations after each round |
 
-| Metric | Node | Rust |
-| --- | ---: | ---: |
-| Idle RSS, KiB | 132232 | 13224 |
-| Peak RSS, KiB | 255972 | 45380 |
-| Import elapsed, ms | 5526 | 4743 |
-| Import CPU, ms | 1506 | 501 |
-| Search p95, ms | 3.73 | 3.17 |
+Soak sessions have a ten-hour lifetime in the disposable database. No media is downloaded. Record storage separately. Each peak RSS is the lifetime high-water mark at that point, including setup. CPU time comes from the server cgroup. The guide test uses 4,000 channels and 504 programmes per channel. Run the paired workloads sequentially on an otherwise idle host for release qualification.
 
-The database was outside the measured scope. The current result excludes managed providers and scheduled backups in Rust. Repeat the full comparison before cutover.
+### Preliminary amd64 results
+
+For the candidate at `c163f79`, the medians of five measured 100,000-channel runs against compiled beta 4 on Node 24 were as follows. The Rust build used Linux GNU libraries. One slower Rust sample overlapped image building. Repeat on the release build before cutover.
+
+| Metric | Node | Rust | Change |
+| --- | ---: | ---: | ---: |
+| Idle RSS, KiB | 131696 | 19732 | −85.02% |
+| Peak through import, KiB | 263588 | 51832 | −80.34% |
+| Import elapsed, ms | 5511 | 4671 | −15.24% |
+| Import CPU, ms | 1482 | 503 | −66.06% |
+| Search p95, ms | 3.81 | 3.09 | −18.90% |
+
+A single 2.6 million entry upload to beta 4 returned HTTP 408. The batched comparison is a separate workload. A 10,000-row smoke run flagged slower archive preview in Rust. Assess that result at full size.
 
 ## Cutover gates
 
