@@ -1575,3 +1575,9 @@ Rust registers 159 operations. Added scoped Plex PIN and server selection, bound
 ## 2026-12-29 · Managed addon resources and metadata
 
 The Rust candidate registers 165 of 174 operations. Added manifest, resource and filter checks, stream selections and header restrictions, subtitle and playlist support and metadata merging. Both HTTP suites, strict Clippy, TypeScript and the isolated provider fixture passed. The fixture checked TMDB-shaped results, manifest and catalog sanitization, relay headers, policy revocation, and legacy selections. External services, caption URLs and all metadata providers still need wider coverage. Next port archive creation, validation, scheduling and restore.
+
+## 2026-12-29 · Rust archive interoperability
+
+All 174 beta 4 operations on 145 paths are registered. Added encrypted manual, automatic and recovery files, session-bound streaming uploads, preview, grants and PIN mapping, transactional restore and sync epoch invalidation. Rust uses anonymous encrypted files and in-memory numeric mappings. Beta 4 remains the default.
+
+The four original backup scenarios passed against Rust and disposable PostgreSQL 18 databases. They decode Rust exports in Node and submit Node-encrypted v1 and v2 archives to Rust. A Rust unit test replaces the JavaScript-only clock mock. The workspace passed 16 unit tests and strict Clippy. npm run check passed 147 tests with one conditional skip. The Rust contract matched the entire captured paths object and the PGlite copy test passed. Full scale, multi-architecture packaging, client validation, rollout and soak remain open.

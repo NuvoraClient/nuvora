@@ -236,6 +236,27 @@ pub fn files(p: &Provider) -> impl Stream<Item = Result<Value>> + '_ {
         }
     }
 }
+pub fn validate_address(address: &str) -> Result<()> {
+    valid(address.len() <= 16384)?;
+    let file: Value = serde_json::from_slice(
+        &B64.decode(address.strip_prefix("nuvora-cloud:").context("Not cloud")?)?,
+    )?;
+    valid(file.as_object().is_some_and(|m| {
+        m.keys()
+            .all(|s| matches!(s.as_str(), "id" | "name" | "size" | "parent" | "type"))
+    }))?;
+    id(&file["id"])?;
+    size(&file["size"])?;
+    name(&file["name"])?;
+    if let Some(v) = file.get("parent") {
+        id(v)?;
+    }
+    if let Some(v) = file.get("type") {
+        routes(v.as_str().context("Expected type")?)?;
+    }
+    Ok(())
+}
+
 pub async fn resolve(p: &Provider, address: &str) -> Result<String> {
     valid(address.len() <= 16384)?;
     let file: Value = serde_json::from_slice(

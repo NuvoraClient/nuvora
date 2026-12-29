@@ -119,7 +119,7 @@ impl Profile {
         }
     }
 }
-async fn release(db: &mut PgConnection, profile: i32, uid: Option<i32>) -> ApiResult<()> {
+pub async fn release(db: &mut PgConnection, profile: i32, uid: Option<i32>) -> ApiResult<()> {
     sqlx::query("DELETE FROM playbacks WHERE device IN (SELECT id FROM sessions WHERE profile=$1 AND ($2::integer IS NULL OR account=$2) FOR UPDATE)").bind(profile).bind(uid).execute(&mut *db).await?;
     sqlx::query(
         "UPDATE sessions SET profile=null WHERE profile=$1 AND ($2::integer IS NULL OR account=$2)",

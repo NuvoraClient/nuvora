@@ -528,6 +528,9 @@ Android stores the outgoing journal inside the account-scoped catalog database. 
 
 Android hosts title details and source dialogs inside Home. Sync continues to write the journal while a catalog or picker is open. The model defers replacing that Home view, retaining the latest shelves and any outstanding redraw for the same screen instance. Returning to Home consumes the update. A new member or changed permissions bypass the delay, and a dismissed picker cannot resume updates on behalf of a newer one.
 
+The Rust candidate reads the same v1 and v2 archives as beta 4. It snapshots the ciphertext into an anonymous file, verifies the complete tag before parsing and authenticates again while parsing. A private encrypted batch file replaces SQLite staging. An index of offsets, profile headers and ID mappings stay in process memory. The archive job limit is one per process. The server rechecks the administrator session and family review under PostgreSQL locks before applying the selected sections.
+
+
 Portable archives share the [versioned envelope](docs/backups.md#format-version-1). The provider vault uses a separate authenticated header, NVault01. Android decrypts credentials only on explicit unlock and saves them through the respective local adapters. The Dashboard passes either a saved filename or a session-bound upload ID to preview and restore. Both verify the complete authentication tag, then decrypt the same file again while parsing. Large arrays go to temporary SQLite storage in encrypted batches under a request-local key. The review binds the encoded file digest, session and family state. Numeric mappings live in the temporary database while the server restores the selected sections in one transaction. Offline restore uses separate SQLite transactions and Android preferences with a recovery file. Those stores cannot provide a single crash-atomic commit.
 
 ## Goal 13 · Customization

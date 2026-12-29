@@ -61,7 +61,7 @@
     "bench:rust": "npm run build && cargo build --release --locked -p nuvora-server && bash infrastructure/rust-postgres.sh node tests/rust-benchmark.ts",
     "test:providers": "cargo build --locked -p nuvora-server && bash infrastructure/rust-providers.sh",
     "test:parity": "npm run test:rust && bash infrastructure/rust-postgres.sh node tests/rust-contract.ts --node --quiet",
-    "test:rust": "npm run build && cargo test --locked --workspace && cargo build --locked -p nuvora-server && bash infrastructure/rust-postgres.sh node tests/rust-contract.ts && bash infrastructure/rust-postgres.sh node tests/rust-transfer.ts",
+    "test:rust": "npm run build && cargo test --locked --workspace && cargo build --locked -p nuvora-server && bash infrastructure/rust-postgres.sh node tests/rust-contract.ts && bash infrastructure/rust-postgres.sh node tests/rust-transfer.ts && bash infrastructure/rust-postgres.sh env NUVORA_TEST_RUST=1 node --test tests/backups.test.ts",
     "transfer:pglite": "node packages/database/transfer-pglite.ts"
   },
   "bin": {

@@ -16,6 +16,9 @@ Use a disposable installation to rehearse restore. Review profile matches by sta
 
 Nuvora Server reads library and activity rows in batches of 128, encrypts the export as it goes and publishes the file only after the transaction succeeds. The server stops an export that would exceed 128 MiB encoded. The Dashboard uploads a local archive once. Saved copies stay on the server for preview and restore. An upload belongs to the current administrator session and expires after 15 minutes. Closing the editor discards it. If the session or upload expires, select the file and preview it again.
 
+The [Rust candidate](rust-migration.md) keeps the same file format. It stages the decoded ciphertext and encrypted batches under the private backups directory. Reserve scratch space on that volume. It serializes archive processing and keeps the numeric ID maps in memory. Keep the beta 4 installation and its matching media key for rollback.
+
+
 Allow space for the encrypted upload and recovery copy in the backup directory and for encrypted staging in the system temporary directory. The server verifies the archive before reading its records and processes large library and activity arrays in batches. Profile summaries, settings, connections and individual large values still need memory. Older integrations can submit the full JSON file field, which buffers the request. Split large installations by profile and section. Use a database backup for larger configurations. Configure the reverse proxy body limit and timeout for archive uploads. Treat exported files as private even after encryption.
 
 ## Archive formats

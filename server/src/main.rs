@@ -4,6 +4,7 @@ mod api;
 mod appearance;
 mod art;
 mod auth;
+mod backups;
 mod channels;
 mod connections;
 mod devices;
@@ -47,6 +48,7 @@ struct App {
     grants: relay::Grants,
     budgets: Budgets,
     vault: security::Vault,
+    backups: backups::Storage,
     metrics: diagnostics::Metrics,
     signals: Arc<events::Events>,
     slow_ms: f64,
@@ -129,6 +131,7 @@ async fn main() -> Result<()> {
     routes.add("/health", "get", get(health));
     routes.add("/api/status", "get", get(status));
     auth::register(&mut routes);
+    backups::register(&mut routes);
     addons::register(&mut routes);
     tracks::register(&mut routes);
     plex::register(&mut routes);
@@ -161,10 +164,12 @@ async fn main() -> Result<()> {
         grants: relay::Grants::default(),
         budgets: Budgets::default(),
         vault,
+        backups: backups::Storage::new(home.join("backups"))?,
         metrics: diagnostics::Metrics::new(home),
         signals: signals.clone(),
         spec: routes.spec,
     });
+    let backup = tokio::spawn(backups::schedule(state.clone()));
     let sweeper = tokio::spawn(relay::sweep(state.clone()));
     let refresh = tokio::spawn(managed::schedule(state.clone()));
     let router: Router = routes
@@ -196,6 +201,7 @@ async fn main() -> Result<()> {
         signals.stop();
         sweeper.abort();
         refresh.abort();
+        backup.abort();
     })
     .await?;
     db.close().await;

@@ -138,7 +138,7 @@ const account = z.strictObject({
     z.array(z.record(z.string(), z.union([z.string(), z.boolean(), z.number(), z.null()]))),
   ),
 });
-const archive = options.extend({
+export const archive = options.extend({
   version: z.literal([1, 2]),
   kind: z.literal("server"),
   created: z.string(),

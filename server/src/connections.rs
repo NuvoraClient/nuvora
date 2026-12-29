@@ -151,6 +151,9 @@ async fn update(
     .await
 }
 pub fn due(plan: Option<&Value>) -> ApiResult<Option<DateTime<Utc>>> {
+    after(plan, Utc::now())
+}
+pub fn after(plan: Option<&Value>, now: DateTime<Utc>) -> ApiResult<Option<DateTime<Utc>>> {
     let Some(plan) = plan else { return Ok(None) };
     let zone = plan["zone"]
         .as_str()
@@ -165,7 +168,6 @@ pub fn due(plan: Option<&Value>) -> ApiResult<Option<DateTime<Utc>>> {
         return Err(CHECK);
     }
     let minute = fields[0].parse::<u32>().map_err(|_| CHECK)?;
-    let now = Utc::now();
     let mut time = DateTime::from_timestamp(now.timestamp() / 60 * 60 + 60, 0).ok_or(CHECK)?;
     for _ in 0..384 {
         let t = time.with_timezone(&zone);

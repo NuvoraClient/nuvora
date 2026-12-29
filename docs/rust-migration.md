@@ -12,7 +12,7 @@ Install Rust 1.101.0 with rustfmt and Clippy, Node 24, npm, OpenSSL and Docker. 
 - On Linux with Podman, build the signed test share once with `podman build -t localhost/nuvora-test-samba:latest -f infrastructure/Dockerfile.samba-test - </dev/null`. Run `npm run test:providers`. The test uses an internal network, an empty temporary share, throwaway keys and PostgreSQL 18. A synthetic HTTP service checks gzip feeds, WebDAV, Plex, Jellyfin tracks, HLS, DASH, artwork revocation, Xtream episode caching, Stalker registration, addon restrictions and metadata. Add `-- --schedule` to verify the server retries a failed guide independently after a timer tick. It needs the local `docker.io/library/postgres:18` and `docker.io/library/node:24-bookworm-slim` images. Node drives HTTP requests from a separate container.
 - For persistent experiments use a dedicated empty database and a private random 32-byte hexadecimal media key. Set NUVORA_DATABASE_URL, NUVORA_MEDIA_KEY and NUVORA_HOME and run `cargo run --locked -p nuvora-server`. Protect the environment. A non-loopback bind also requires NUVORA_ORIGIN and a private setup code at least 24 characters long.
 
-Inspect the candidate's /api/openapi.json for currently registered HTTP operations. Each registration uses the matching request schema from the captured contract. The reference has 174 operations on 145 paths. Registration alone does not certify parity. Cover the sync WebSocket, static assets and the schema endpoint separately.
+Inspect the candidate's /api/openapi.json for currently registered HTTP operations. The paired suite compares the registered paths and schemas against all 174 reference operations on 145 paths. Registration alone does not certify parity. Cover the sync WebSocket, static assets and the schema endpoint separately.
 
 ## Rehearsing PGlite transfer
 
@@ -30,15 +30,15 @@ For the Rust maintenance CLI stop the server, retain the same database environme
 | 2. Foundation | Rust workspace, Axum, health, startup and shutdown | Qualify slow-query aggregation and load |
 | 3. Database | All 51 scripts, advisory lock and offline transfer | Populated upgrade matrix and full library transfer rehearsal |
 | 4. Accounts | Setup, sign-in, refresh replay, pairing, restart, owner recovery | Owner transfer verified. Concurrent limits and full upgrade checks pending |
-| 5. Administration | Profiles, grants, devices, appearance templates, audit and overview | Profile options, sync settings and policy templates tested. Provider assignment remains |
+| 5. Administration | Profiles, grants, devices, appearance templates, audit and overview | Profile options, sync settings, policy templates and provider assignments tested. Exercise concurrent edits |
 | 6. Library | Home shelves, search, versions, paging, episodes, favorites and progress | Provider progress reports |
-| 7. IPTV | Quick and staged encrypted streams, manual publication, refresh, sections and playlist order | Managed refresh and credentialed artwork |
-| 8. Guide | Streamed programme records, schedules, overrides, artwork, channels, groups, search and paging | Provider XMLTV parsing, replay qualification and scale |
+| 7. IPTV | Quick and staged encrypted streams, manual publication, refresh, sections and playlist order | Managed refresh and credentialed artwork tested privately. Repeat at scale |
+| 8. Guide | Streamed programme records, schedules, overrides, artwork, channels, groups, search and paging | XMLTV tested privately. Qualify replay and scale |
 | 9. Integrations | Connection administration, assigned HTTP catalogs, scheduled XMLTV, visibility and direct client activity | External account, caption and metadata coverage |
 | 10. SMB | Native private signed Samba scan, refresh, opaque relay, byte ranges and revocation | Large-file soak, IPv6 and NAS hardware |
 | 11. Playback | Direct reservations, account and provider capacity, pause, history, capture, episodes and replay checks | HTTP, HLS, DASH and SMB tested privately. Verify replay and revocation under load |
 | 12. Sync | Version 5, earlier writers, leases, settings and authenticated WebSocket | Cross-device soak, upgrade and bulk edits |
-| 13. Backups | Pending | v1/v2 interoperability, restore, scheduling and rollback |
+| 13. Backups | Four original scenarios against Rust with PostgreSQL 18, v1/v2 files, family mapping, rollback and retention | Large restore, restart and outage rehearsal |
 | 14. Dashboard | Production HTML, Brotli and gzip assets and cache headers | Chrome and Android HTTPS contracts |
 | 15. Performance | Paired 100k import and search at 05c5a3e | Full workloads and eight-hour soak on feature-complete builds |
 | 16. Release | Pending | Both CPU architectures, scans, rollback and cutover |

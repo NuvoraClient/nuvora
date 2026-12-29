@@ -9,6 +9,7 @@ import { portable } from "../core/sync.ts";
 import { connect } from "../packages/database/index.ts";
 import { migrations } from "../packages/database/schema.ts";
 import { createApp } from "../server/app.ts";
+import { archive } from "../server/archive.ts";
 import { token } from "../server/security.ts";
 
 test("beta 4 HTTP surface remains reproducible for the Rust port", async (t) => {
@@ -51,4 +52,12 @@ test("Rust provider input contracts match the reference", async () => {
     layout: z.toJSONSchema(directLayout),
     filters: z.toJSONSchema(addonFilters),
   });
+});
+
+test("Rust archives match the beta 4 validation schema", async () => {
+  const file = new URL("../server/src/backups/schema.json", import.meta.url);
+  assert.deepEqual(
+    JSON.parse(await readFile(file, "utf8")),
+    z.toJSONSchema(archive, { io: "input" }),
+  );
 });

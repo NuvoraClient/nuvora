@@ -1,8 +1,12 @@
 # Nuvora roadmap
 
+## Server backups
+
+- [x] Rust candidate · Exercise encrypted backup creation, scheduling and transactional family restore against beta 4 fixtures. All HTTP operations registered. Keep release gates open.
+
 ## Managed addons
 
-Private fixture checks pass for addon browsing, playback restrictions and metadata. Nine backup HTTP operations and release qualification remain.
+Private fixture checks pass for addon browsing, playback restrictions and metadata. Release qualification remains.
 
 ## Media server integration
 

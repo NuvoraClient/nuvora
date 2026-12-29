@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import pg from "pg";
 import { WebSocket } from "ws";
@@ -137,6 +138,10 @@ try {
       assert.ok((await response.text()).length > 1000);
     }
     const api = (await call("/api/openapi.json")).body;
+    const baseline = JSON.parse(
+      await readFile(new URL("fixtures/beta4/openapi.json", import.meta.url), "utf8"),
+    );
+    assert.deepEqual(api.paths, baseline.paths);
     console.log(
       "Registered HTTP operations",
       Object.values(api.paths as Record<string, object>).flatMap(Object.keys).length,

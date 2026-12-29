@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Rust backup interoperability
+
+- The Rust server candidate can create, schedule, preview and restore encrypted server backups with beta 4 family permissions, activity and playlist mappings.
+
 ## Unreleased · Rust addon and metadata services
 
 - Added managed addon catalogs, metadata, captions, playback selections, header controls and provider metadata merging.
