@@ -82,10 +82,71 @@ let valid = true;
 let guideOk = true;
 let guideTitle = "Morning &amp; Evening";
 let requests = 0;
+let episodes = 0;
+let exportsRequested = 0;
+let truncated = false;
+let incomplete = false;
+let created = 0;
+const mac = "00:1A:79:01:02:03";
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? "/", fixture);
   const send = (data: string) => res.end(data);
   switch (url.pathname) {
+    case "/portal.php": {
+      const action = url.searchParams.get("action");
+      if (req.headers.cookie !== `mac=${mac}`) break;
+      if (action === "handshake") return send('{"js":{"token":"fixture-token"}}');
+      if (req.headers.authorization !== "Bearer fixture-token") break;
+      if (action === "get_profile")
+        return send(JSON.stringify({ js: { status: 0, id: 123, mac } }));
+      if (action === "get_genres") return send('{"js":[{"id":"1","title":"World"}]}');
+      if (action === "get_all_channels") {
+        const data = [
+          { id: "57", tv_genre_id: "1", name: "Channel 57", cmd: "opaque command" },
+          { id: "58", tv_genre_id: "1", name: "Blocked channel", cmd: "no", locked: true },
+        ];
+        return send(JSON.stringify({ js: { data, total_items: incomplete ? 3 : 2 } }));
+      }
+      if (action === "create_link" && url.searchParams.get("cmd") === "opaque command") {
+        created++;
+        return send(JSON.stringify({ js: { cmd: `ffmpeg ${fixture}/portal-media` } }));
+      }
+      break;
+    }
+    case "/portal-media":
+      if (req.headers.cookie || req.headers.authorization) break;
+      return send("portal stream");
+    case "/get.php":
+      exportsRequested++;
+      return send("denied");
+    case "/player_api.php": {
+      const action = url.searchParams.get("action");
+      if (url.searchParams.get("password") !== "demo") return send('{"user_info":{"auth":0}}');
+      if (!action)
+        return send(
+          '{"user_info":{"auth":1,"status":"Active","allowed_output_formats":["ts","m3u8"]}}',
+        );
+      if (action.endsWith("_categories"))
+        return send('[{"category_id":"2","category_name":"World"}]');
+      if (action === "get_series_info" && url.searchParams.get("series_id") === "3") {
+        episodes++;
+        return send('{"episodes":{"1":[{"id":44,"episode_num":1,"title":"Pilot"}]}}');
+      }
+      if (action === "get_series")
+        return send('[{"name":"Show","series_id":3,"category_id":2,"tmdb_id":123}]');
+      if (action === "get_vod_streams")
+        return send('[{"name":"Sample Movie","stream_id":9,"year":"2025","category_id":"2"}]');
+      if (action === "get_live_streams") {
+        res.write(
+          '[{"name":"News","stream_id":1,"category_id":2,"epg_channel_id":"test.channel","meta":["foo,bar",{"a":"b"}]}',
+        );
+        return send(truncated ? "" : "]");
+      }
+      break;
+    }
+    case "/movie/viewer/demo/9.mp4":
+      return send("movie");
+    case "/xmltv.php":
     case "/guide.xml":
       return send(
         guideOk
@@ -260,6 +321,54 @@ try {
   const plex = await open("Plex movie");
   assert.equal(await (await fetch(plex.url)).text(), "plex");
   await stop(plex.playbackId);
+  guideOk = true;
+  const xtream = { url: fixture, username: "viewer", password: "demo" };
+  const deny = await call(base, {
+    ...service,
+    kind: "xtream",
+    endpoint: { ...xtream, password: "wrong" },
+  });
+  await call(`${base}/${deny.id}/test`, {}, 502);
+  await call(`${base}/${deny.id}/refresh`, {}, 502);
+  assert.equal(exportsRequested, 0);
+  const xtreamPath = await connect("xtream", xtream);
+  const list = (await call("playlists")).find(
+    (list: { connectionKind: string }) => list.connectionKind === "xtream",
+  );
+  const showPath = `playlists/${list.id}/shows`;
+  assert.equal((await call(`${showPath}?kind=episode`)).items[0].ref, "3");
+  const expand = () => call(`${showPath}/3/episodes`, {});
+  assert.deepEqual(await Promise.all([expand(), expand()]), [{ episodes: 1 }, { episodes: 1 }]);
+  assert.equal(episodes, 1);
+  assert.equal((await call("library?kind=episode")).items[0].title, "Show S01E01 Pilot");
+  truncated = true;
+  await call(`${xtreamPath}/refresh`, {}, 502);
+  const movie = await open("Sample Movie (2025)");
+  assert.equal(await (await fetch(movie.url)).text(), "movie");
+  await stop(movie.playbackId);
+  await connect("stalker", { url: `${fixture}/portal.php`, mac });
+  const live = (await call("library?kind=live")).items;
+  assert.ok(!live.some((i: { title: string }) => i.title === "Blocked channel"));
+  const station = live.find((i: { title: string }) => i.title === "Channel 57");
+  assert.ok(station);
+  const start = `media/${station.id}/playback`;
+  incomplete = true;
+  await call(start, {}, 502);
+  assert.equal(created, 0);
+  incomplete = false;
+  const stream = await call(start, {}, 201);
+  assert.equal(stream.recordable, true);
+  assert.equal(stream.connections, 1);
+  assert.equal(created, 1);
+  assert.ok(!JSON.stringify(stream).includes(mac));
+  assert.equal(await (await fetch(stream.url)).text(), "portal stream");
+  await stop(stream.playbackId);
+  console.log(
+    "Portal registration, channel restrictions, late count checks and anonymous relay passed.",
+  );
+  console.log(
+    "Xtream account rejection, streamed catalogs, truncation and concurrent episode requests passed.",
+  );
   console.log(
     "Managed gzip import, failed replacement, HLS, DASH, WebDAV, Jellyfin and Plex passed.",
   );

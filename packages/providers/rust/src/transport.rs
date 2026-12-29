@@ -5,6 +5,14 @@ use serde_json::{Value, json};
 use std::{net::IpAddr, sync::LazyLock, time::Duration};
 use url::Url;
 
+#[derive(Debug)]
+pub struct Status(pub u16);
+impl std::fmt::Display for Status {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Provider rejected request")
+    }
+}
+impl std::error::Error for Status {}
 #[derive(Clone)]
 pub struct Provider {
     pub kind: String,
@@ -173,6 +181,36 @@ impl Provider {
         );
         Ok(json!({"url":self.field("url"),"username":user,"key":key,"device":device}))
     }
+    pub(crate) async fn portal(
+        &self,
+        action: &str,
+        cmd: Option<&str>,
+        token: Option<&str>,
+    ) -> Result<Response> {
+        ensure!(
+            self.kind == "stalker" && super::endpoint("stalker", "full", &self.endpoint).is_ok()
+        );
+        let mut url = self.root()?;
+        let kind = if matches!(action, "handshake" | "get_profile") {
+            "stb"
+        } else {
+            "itv"
+        };
+        url.query_pairs_mut()
+            .append_pair("type", kind)
+            .append_pair("action", action);
+        if let Some(cmd) = cmd {
+            url.query_pairs_mut().append_pair("cmd", cmd);
+        }
+        url.query_pairs_mut().append_pair("JsHttpRequest", "1-xml");
+        let mut headers = HeaderMap::new();
+        headers.insert("cookie", format!("mac={}", self.field("mac")).parse()?);
+        if let Some(token) = token {
+            headers.insert("authorization", format!("Bearer {token}").parse()?);
+        }
+        self.send(url.as_str(), Method::GET, None, Some(headers), None)
+            .await
+    }
     async fn send(
         &self,
         link: &str,
@@ -265,7 +303,7 @@ impl Provider {
                     "POST" => matches!(status, 200 | 201 | 204),
                     _ => matches!(status, 200 | 206),
                 },
-                "Provider rejected request"
+                Status(status)
             );
             return Ok(response);
         }

@@ -439,7 +439,17 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
     static PORTAL: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"^nuvora-portal:[a-f0-9]{32}:[0-9]{1,18}$").unwrap());
     let portal = PORTAL.is_match(address);
-    let origin = if portal {
+    let cloud = address.starts_with("nuvora-cloud:");
+    if cloud
+        != managed
+            .as_ref()
+            .is_some_and(|m| nuvora_providers::cloud::kind(&m.1))
+    {
+        return Err(Error(422, "Unsupported cloud source"));
+    }
+    let origin = if cloud {
+        "null".into()
+    } else if portal {
         connections = Some(1);
         "portal".into()
     } else {
@@ -464,6 +474,77 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
             .bind(slot)
             .execute(&mut *p.tx)
             .await?;
+        if kind == "stalker" || cloud {
+            if !cloud && (!portal || mode != "full") {
+                return Err(Error(422, "Unsupported portal source"));
+            }
+            let identity =
+                sqlx::query_scalar::<_, uuid::Uuid>("SELECT identity FROM connections WHERE id=$1")
+                    .bind(connection)
+                    .fetch_one(&mut *p.tx)
+                    .await?
+                    .simple()
+                    .to_string();
+            let provider = crate::relay::Provider {
+                kind,
+                lan,
+                endpoint: crate::connections::decrypt(app, &cipher)?,
+            };
+            p.tx.commit().await?;
+            let response = async {
+                let failure = || {
+                    Error(
+                        502,
+                        if cloud {
+                            "Cloud file unavailable. Refresh the connection and try again."
+                        } else {
+                            "The portal could not open this channel"
+                        },
+                    )
+                };
+                let target = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                    if cloud {
+                        nuvora_providers::cloud::resolve(&provider, address).await
+                    } else {
+                        nuvora_providers::portal::Session::login(&provider)
+                            .await?
+                            .resolve(address, &identity)
+                            .await
+                    }
+                })
+                .await
+                .map_err(|_| failure())?
+                .map_err(|_| failure())?;
+                crate::relay::live(app, slot)
+                    .await
+                    .map_err(|_| Error(409, "Playback authorization expired"))?;
+                let url = if mode == "full" {
+                    let anonymous = crate::relay::Provider {
+                        kind: provider.kind.clone(),
+                        lan,
+                        endpoint: json!({"url":provider.endpoint["url"]}),
+                    };
+                    crate::relay::issue(app, slot, std::sync::Arc::new(anonymous), &target)?
+                } else {
+                    target
+                };
+                result["url"] = json!(url);
+                result["playbackId"] = json!(slot);
+                if !cloud {
+                    result["recordable"] = json!(true);
+                    result["connections"] = json!(1);
+                }
+                Ok((StatusCode::CREATED, Json(result)).into_response())
+            }
+            .await;
+            if response.is_err() {
+                sqlx::query("DELETE FROM playbacks WHERE id=$1")
+                    .bind(slot)
+                    .execute(&app.db)
+                    .await?;
+            }
+            return response;
+        }
         if mode == "full" {
             if portal {
                 return Err(Error(

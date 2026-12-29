@@ -118,7 +118,7 @@ pub fn issue(app: &Shared, slot: i32, provider: Arc<Provider>, link: &str) -> Ap
     cache.keys.insert(identity, key.clone());
     Ok(format!("{origin}api/relay/{key}/stream.{ext}{query}"))
 }
-async fn live(app: &Shared, slot: i32) -> ApiResult<()> {
+pub async fn live(app: &Shared, slot: i32) -> ApiResult<()> {
     sqlx::query("SELECT 1 FROM playbacks p JOIN sessions s ON p.device=s.id
         JOIN accounts a ON a.id=s.account JOIN profile_access x ON x.account=a.id AND x.profile=s.profile
         JOIN profile_connections pc ON pc.profile=x.profile AND pc.connection=p.connection

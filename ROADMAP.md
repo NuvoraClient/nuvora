@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Indexed providers
+
+Synthetic Xtream and Stalker catalog and playback workflows pass. Cloud adapters still need provider response fixtures and account interoperability checks.
+
 ## Scheduled guides
 
 Synthetic XMLTV and guide-only retries pass. Extend catalog and schedule support to IPTV APIs and cloud providers.

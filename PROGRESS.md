@@ -1563,3 +1563,7 @@ Rust now pins provider DNS results, confines credentials to the configured origi
 ## 2026-12-29 · Scheduled guides
 
 Implemented bounded streaming XMLTV, one-stage publication to assigned playlists, independent refresh clocks, retries and startup polling for ported provider kinds. Twelve Rust tests, strict Clippy, TypeScript and isolated provider tests passed. The one-minute scheduler published corrected guide data after a malformed feed without another catalog fetch. The fixture advanced the failed guide's retry time in its disposable database. Real-world feed variants, multi-hour runs and high-volume guide benchmarks remain open. Next port Xtream and Stalker.
+
+## 2026-12-29 · Indexed provider catalogs
+
+The candidate registers 154 operations. Added streamed Xtream and Stalker catalogs, lazy episode caching, registration checks, temporary playback resolution and existing-file browsing for AllDebrid, Premiumize and TorBox. Both HTTP suites, strict Clippy, type checking and 13 Rust tests passed. The isolated provider fixture rejected invalid logins and truncated catalogs, verified a single fetch across concurrent episode requests and blocked portal credentials on media requests. Cloud identity encoding was tested locally. Live accounts, signed download responses and hardware remain unverified. Next cover Plex linking, track and progress APIs, addons, metadata and backup interoperation.

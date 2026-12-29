@@ -1,7 +1,11 @@
+mod catalog;
+pub mod cloud;
 pub mod feeds;
 pub mod manifests;
+pub mod portal;
 pub mod share;
 pub mod transport;
+pub mod xtream;
 use jsonschema::Validator;
 use regex::Regex;
 use serde_json::Value;

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Rust provider catalogs
+
+- Added Xtream catalogs and episodes, Stalker channel registration and playback, and existing-file indexing for AllDebrid, Premiumize and TorBox.
+
 ## Unreleased · Rust provider schedules
 
 - Added streaming XMLTV import, schedule polling and separate guide retries to the Rust candidate.

@@ -650,6 +650,7 @@ pub async fn managed(
     app: &Shared,
     service: &crate::managed::Service,
     target: &Target,
+    append: bool,
 ) -> ApiResult<()> {
     let mut tx = app.db.begin().await?;
     let owner = target.owner;
@@ -662,18 +663,26 @@ pub async fn managed(
         .bind(owner).bind(service.id).bind(service.revision).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
     sqlx::query(AFFECTED).execute(&mut *tx).await?;
     let id = if let Some(id) = target.id {
-        sqlx::query("UPDATE playlists SET revision=revision+1,handle=gen_random_uuid(),enabled=$5,parts=$6 WHERE id=$1 AND owner=$2 AND connection=$3 AND revision=$4 RETURNING id")
+        if append {
+            if !enabled {
+                return Err(STALE);
+            }
+            sqlx::query("SELECT 1 FROM playlists WHERE id=$1 AND owner=$2 AND connection=$3 AND revision=$4 AND enabled FOR UPDATE")
+             .bind(id).bind(owner).bind(service.id).bind(target.revision).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
+        } else {
+            sqlx::query("UPDATE playlists SET revision=revision+1,handle=gen_random_uuid(),enabled=$5,parts=$6 WHERE id=$1 AND owner=$2 AND connection=$3 AND revision=$4 RETURNING id")
             .bind(id).bind(owner).bind(service.id).bind(target.revision).bind(enabled).bind(service.parts).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
-        sqlx::query("INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+            sqlx::query("INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
         id
     } else {
         sqlx::query_scalar("INSERT INTO playlists(owner,name,connection,enabled,parts) VALUES($1,$2,$3,$4,$5) RETURNING id")
             .bind(owner).bind(&service.label).bind(service.id).bind(enabled).bind(service.parts).fetch_one(&mut *tx).await?
     };
-    publish(&mut tx, owner, id, &target.upload, false).await?;
+    publish(&mut tx, owner, id, &target.upload, append).await?;
     let lost=sqlx::query_scalar::<_,i32>("SELECT m.id FROM affected a JOIN media m ON m.id=a.media WHERE m.owner=$1 AND m.content_ref IS NOT NULL AND (m.favorite OR m.progress_updated IS NOT NULL OR m.seconds>0 OR m.completed OR m.live_watched IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM playlist_items i WHERE i.media=m.id)").bind(owner).fetch_all(&mut *tx).await?;
     if !lost.is_empty() {
         sqlx::query(include_str!("sql/connection-retain.sql"))

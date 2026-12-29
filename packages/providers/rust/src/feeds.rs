@@ -94,13 +94,36 @@ pub async fn verify(p: &Provider) -> Result<()> {
         "debrid" => downloads(p)?,
         "jellyfin" | "emby" => page(p, 0, 1, "Movie,Episode")?,
         "plex" => p.root()?.join("/library/sections")?,
+        kind if crate::cloud::kind(kind) => return crate::cloud::verify(p).await,
+        "stalker" => {
+            crate::portal::Session::login(p).await?;
+            return Ok(());
+        }
+        "xtream" => {
+            if crate::xtream::account(p).await?.is_some() {
+                return Ok(());
+            }
+            let mut source = feed(p, &feed_url(p, false)?.context("Missing feed")?)
+                .await?
+                .take(512);
+            let mut prefix = Vec::new();
+            source.read_to_end(&mut prefix).await?;
+            let text = std::str::from_utf8(&prefix)
+                .unwrap_or("")
+                .trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+            ensure!(
+                text.starts_with("#EXTM3U") || text.starts_with("#EXTINF:"),
+                "Invalid Xtream playlist"
+            );
+            return Ok(());
+        }
         "m3u" | "addon" => p.root()?,
         _ => anyhow::bail!("No probe"),
     };
     p.get(url.as_str(), None).await?;
     Ok(())
 }
-fn m3u(p: &Provider) -> impl Stream<Item = Result<Value>> + '_ {
+pub(crate) fn m3u(p: &Provider) -> impl Stream<Item = Result<Value>> + '_ {
     async_stream::try_stream! {
         let mut input=feed(p,&feed_url(p,false)?.context("Missing feed")?).await?;
         let mut parser=Playlist::new(false,true);
@@ -311,9 +334,12 @@ fn debrid(p: &Provider) -> impl Stream<Item = Result<Value>> + '_ {
     }
 }
 pub type Catalog<'a> = Pin<Box<dyn Stream<Item = Result<Value>> + Send + 'a>>;
-pub async fn files(p: &Provider) -> Result<Catalog<'_>> {
+pub async fn files<'a>(p: &'a Provider, parts: u8, identity: &'a str) -> Result<Catalog<'a>> {
     Ok(match p.kind.as_str() {
         "smb" => Box::pin(Share::connect(&p.endpoint, p.lan).await?.files(false)),
+        kind if crate::cloud::kind(kind) => Box::pin(crate::cloud::files(p)),
+        "stalker" => Box::pin(crate::portal::files(p, identity)),
+        "xtream" => Box::pin(crate::xtream::files(p, parts)),
         "m3u" => Box::pin(m3u(p)),
         "webdav" => Box::pin(webdav(p)),
         "plex" => Box::pin(plex(p)),

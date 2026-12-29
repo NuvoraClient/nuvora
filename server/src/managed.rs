@@ -31,6 +31,11 @@ const CHECK: Error = Error(
     "Provider check failed. Check the address, credentials and server network access.",
 );
 pub fn register(r: &mut Routes) {
+    r.add(
+        "/api/playlists/{id}/shows/{ref}/episodes",
+        "post",
+        post(episodes),
+    );
     for base in ["/api/connections", "/api/admin/connections"] {
         for action in ["test", "refresh"] {
             r.add(&format!("{base}/{{id}}/{action}"), "post", post(run));
@@ -38,6 +43,7 @@ pub fn register(r: &mut Routes) {
     }
 }
 pub struct Service {
+    pub identity: String,
     pub id: i32,
     pub revision: i32,
     pub label: String,
@@ -111,6 +117,10 @@ async fn execute(app: Shared, id: i32, test: bool, force: bool) -> ApiResult {
             .bind(id).bind(force).fetch_optional(&app.db).await?.ok_or(Error(409,"This connection is busy or uses device browsing"))?
     };
     let service = Service {
+        identity: row
+            .try_get::<uuid::Uuid, _>("identity")?
+            .simple()
+            .to_string(),
         id,
         revision: row.try_get("revision")?,
         label: row.try_get("label")?,
@@ -180,7 +190,9 @@ impl Service {
     }
 }
 async fn verify(service: &Service) -> ApiResult<()> {
-    feeds::verify(&service.provider()).await.map_err(|_| CHECK)
+    feeds::verify(&service.provider())
+        .await
+        .map_err(|err| upstream_error(service, &err, CHECK))
 }
 async fn refresh(
     app: &Shared,
@@ -234,20 +246,135 @@ async fn refresh(
         })
         .collect::<Vec<_>>();
     let provider = service.provider();
-    let mut stream = feeds::files(&provider).await.map_err(|_| FAILED)?;
+    let mut stream = feeds::files(&provider, service.parts as u8, &service.identity)
+        .await
+        .map_err(|_| FAILED)?;
     while let Some(row) = stream.next().await {
-        let row = row.map_err(|_| FAILED)?;
+        let row = row.map_err(|err| upstream_error(service, &err, FAILED))?;
         for batch in &mut batches {
             batch.push(row.clone()).await?;
         }
     }
     for batch in batches {
-        if batch.finish().await? == 0 {
+        if batch.finish().await? == 0 && !nuvora_providers::cloud::kind(&service.kind) {
             return Err(Error(422, "No titles found for the selected content types"));
         }
     }
     for target in targets.iter() {
-        playlists::managed(app, service, target).await?;
+        playlists::managed(app, service, target, false).await?;
     }
     Ok(())
+}
+fn upstream_error(service: &Service, err: &anyhow::Error, other: Error) -> Error {
+    if service.kind != "xtream" {
+        return other;
+    }
+    for message in [
+        "The Xtream account has expired.",
+        "Xtream rejected the login. Check the username and password.",
+        "The Xtream account is not active. Check its status with the provider.",
+    ] {
+        if err.to_string() == message {
+            return Error(502, message);
+        }
+    }
+    match err.to_string().as_str() {
+        "Invalid Xtream catalog" => Error(
+            502,
+            "Xtream returned an invalid catalog. Check the selected content types.",
+        ),
+        "Invalid Xtream playlist" => Error(
+            502,
+            "This address returned neither an Xtream account nor an M3U playlist. Check the Xtream server address.",
+        ),
+        "Address unavailable" => Error(
+            502,
+            "The address is blocked. Check the connection’s server LAN permission and DNS.",
+        ),
+        _ => other,
+    }
+}
+async fn episodes(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Path((list, key)): Path<(i32, String)>,
+) -> ApiResult {
+    let owner = scoped(&app, &h).await?.0;
+    if list <= 0 || !(1..=15).contains(&key.len()) || !key.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(UNAVAILABLE);
+    }
+    // Serialize concurrent cache misses without holding a database connection during the fetch.
+    static LOCKS: [tokio::sync::Mutex<()>; 128] =
+        [const { tokio::sync::Mutex::const_new(()) }; 128];
+    let index =
+        (list as usize ^ key.parse::<u64>().map_err(|_| UNAVAILABLE)? as usize) % LOCKS.len();
+    let _lock = LOCKS[index].lock().await;
+    let row=sqlx::query("SELECT p.revision AS version,c.*,json_build_object('ref',t.ref,'title',t.title,'code',t.code,'category',t.category,'provider',t.provider) AS show FROM playlist_shows t JOIN playlists p ON t.playlist=p.id JOIN connections c ON c.id=p.connection JOIN profile_connections x ON x.profile=p.owner AND x.connection=c.id
+        WHERE p.id=$1 AND p.owner=$2 AND p.enabled AND x.enabled AND c.kind='xtream' AND c.mode<>'direct' AND t.ref=$3
+        AND (NOT EXISTS(SELECT 1 FROM lineup_selection WHERE playlist=p.id AND kind='episode' AND code='')
+        OR EXISTS(SELECT 1 FROM lineup_selection WHERE playlist=p.id AND kind='episode' AND code=t.code))")
+        .bind(list).bind(owner).bind(&key).fetch_optional(&app.db).await?.ok_or(UNAVAILABLE)?;
+    let service = Service {
+        identity: row
+            .try_get::<uuid::Uuid, _>("identity")?
+            .simple()
+            .to_string(),
+        id: row.try_get("id")?,
+        kind: "xtream".into(),
+        revision: row.try_get("revision")?,
+        label: row.try_get("label")?,
+        parts: row.try_get("parts")?,
+        lan: row.try_get("lan")?,
+        endpoint: decrypt(&app, row.try_get("secret")?)?,
+    };
+    let series = format!("xtream/{}/{key}", service.id);
+    let count: i32 = sqlx::query_scalar(
+        "SELECT count(*)::int FROM playlist_items WHERE playlist=$1 AND series=$2",
+    )
+    .bind(list)
+    .bind(crate::security::digest(&format!("{owner}|{series}")))
+    .fetch_one(&app.db)
+    .await?;
+    if count > 0 {
+        return Ok(Json(json!({"episodes":count})).into_response());
+    }
+    let bad = || Error(502, "Could not load episodes");
+    let show: Value = row.try_get("show")?;
+    let rows = timeout(
+        Duration::from_secs(90),
+        nuvora_providers::xtream::episodes(&service.provider(), &show, &series),
+    )
+    .await
+    .map_err(|_| bad())?
+    .map_err(|_| bad())?;
+    let count = rows.len();
+    if count > 0 {
+        let target = Target {
+            owner,
+            id: Some(list),
+            revision: Some(row.try_get("version")?),
+            upload: token(),
+        };
+        sqlx::query("INSERT INTO playlist_uploads(owner,token) VALUES($1,$2)")
+            .bind(owner)
+            .bind(&target.upload)
+            .execute(&app.db)
+            .await?;
+        let result = async {
+            let mut batch =
+                Batch::managed(&app, &h, owner, &target.upload, 4, service.id, "xtream");
+            for row in rows {
+                batch.push(row).await?;
+            }
+            batch.finish().await?;
+            playlists::managed(&app, &service, &target, true).await
+        }
+        .await;
+        sqlx::query("DELETE FROM playlist_uploads WHERE token=$1")
+            .bind(target.upload)
+            .execute(&app.db)
+            .await?;
+        result?;
+    }
+    Ok(Json(json!({"episodes":count})).into_response())
 }

@@ -1,4 +1,4 @@
-SELECT id FROM connections WHERE mode<>'direct' AND kind IN ('m3u','jellyfin','emby','plex','webdav','smb','debrid')
+SELECT id FROM connections WHERE mode<>'direct' AND kind IN ('m3u','xtream','stalker','jellyfin','emby','plex','webdav','smb','debrid','alldebrid','premiumize','torbox')
  AND EXISTS(SELECT 1 FROM profile_connections WHERE connection=connections.id)
  AND (lease IS NULL OR lease<now()) AND ((hours>0 AND COALESCE(refresh_due,refreshed+hours*interval '1 hour','-infinity')<=now())
  OR (guide_hours>0 AND COALESCE(guide_due,guided+guide_hours*interval '1 hour','-infinity')<=now())

@@ -1,0 +1,243 @@
+use crate::transport::{Provider, Status, bounded};
+use anyhow::{Context, Result, anyhow, ensure};
+use futures_util::{Stream, StreamExt};
+use reqwest::Response;
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+fn text(v: &Value, n: usize) -> String {
+    match v {
+        Value::String(s) => s
+            .replace(char::is_control, " ")
+            .trim()
+            .chars()
+            .take(n)
+            .collect(),
+        Value::Number(num) => num.to_string(),
+        _ => String::new(),
+    }
+}
+fn id(v: &Value) -> String {
+    let s = text(v, 250);
+    if (1..=15).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()) {
+        s
+    } else {
+        String::new()
+    }
+}
+fn fallback(primary: &Value, other: &Value, n: usize) -> String {
+    let s = text(primary, n);
+    if s.is_empty() { text(other, n) } else { s }
+}
+fn valid(ok: bool) -> Result<()> {
+    ensure!(ok, "Invalid Xtream catalog");
+    Ok(())
+}
+async fn request(p: &Provider, action: &str, series: Option<&str>) -> Result<Response> {
+    let mut target = p.root()?.join("/player_api.php")?;
+    target
+        .query_pairs_mut()
+        .append_pair("username", p.field("username"))
+        .append_pair("password", p.field("password"));
+    if !action.is_empty() {
+        target.query_pairs_mut().append_pair("action", action);
+    }
+    if let Some(series) = series {
+        target.query_pairs_mut().append_pair("series_id", series);
+    }
+    p.get(target.as_str(), None).await
+}
+fn link(p: &Provider, section: &str, key: &str, ext: &str) -> Result<String> {
+    let ext = if (2..=6).contains(&ext.len()) && ext.bytes().all(|c| c.is_ascii_alphanumeric()) {
+        ext
+    } else {
+        "mp4"
+    };
+    const ESCAPE: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'_')
+        .remove(b'.')
+        .remove(b'~')
+        .remove(b'!')
+        .remove(b'\'')
+        .remove(b'(')
+        .remove(b')')
+        .remove(b'*');
+    let enc =
+        |field: &str| percent_encoding::utf8_percent_encode(p.field(field), ESCAPE).to_string();
+    Ok(p.root()?
+        .join(&format!(
+            "/{section}/{}/{}/{key}.{ext}",
+            enc("username"),
+            enc("password")
+        ))?
+        .into())
+}
+pub async fn account(p: &Provider) -> Result<Option<Value>> {
+    let response = match request(p, "", None).await {
+        Err(e) if matches!(e.downcast_ref::<Status>(), Some(Status(404 | 405 | 501))) => {
+            return Ok(None);
+        }
+        other => other?,
+    };
+    let bytes = bounded(response, 1 << 20).await?;
+    let Ok(profile) = serde_json::from_slice::<Value>(&bytes) else {
+        return Ok(None);
+    };
+    let info = &profile["user_info"];
+    if info["auth"].is_null() {
+        return Ok(None);
+    }
+    let status = text(&info["status"], 250).to_lowercase();
+    let expiry = text(&info["exp_date"], 250).parse::<u64>().unwrap_or(0);
+    ensure!(
+        status != "expired"
+            && (expiry == 0 || expiry > SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()),
+        "The Xtream account has expired."
+    );
+    ensure!(
+        info["auth"] == true || info["auth"] == 1 || info["auth"] == "1",
+        "Xtream rejected the login. Check the username and password."
+    );
+    ensure!(
+        status.is_empty() || status == "active",
+        "The Xtream account is not active. Check its status with the provider."
+    );
+    Ok(Some(info.clone()))
+}
+fn catalog<'a>(
+    p: &'a Provider,
+    parts: u8,
+    profile: Value,
+) -> impl Stream<Item = Result<Value>> + 'a {
+    async_stream::try_stream! {
+        let formats=["m3u8","ts","mpd"].into_iter().filter(|f|profile["allowed_output_formats"].as_array().is_some_and(|list|list.iter().any(|v|v==f))).collect::<Vec<_>>();
+        for (section,mask) in [("live",9),("vod",2),("series",4)]{
+            if parts&mask==0{continue}
+            let live=section=="live";
+            let series=section=="series";
+            let mut groups=HashMap::new();
+            let response=request(p,&format!("get_{section}_categories"),None).await?;
+            let mut rows=std::pin::pin!(crate::catalog::rows(response,false));
+            while let Some(row)=rows.next().await{
+                let row=row?;
+                let code=id(&row["category_id"]);
+                if !code.is_empty(){groups.insert(code,(text(&row["category_name"],250),groups.len()));}
+            }
+            let action=if series{"get_series".to_owned()}else{format!("get_{section}_streams")};
+            let response=request(p,&action,None).await?;
+            let mut rows=std::pin::pin!(crate::catalog::rows(response,false));
+            while let Some(row)=rows.next().await{
+                let row=row?;
+                let mut code=id(&row["category_id"]);
+                if code.is_empty(){code="0".into()}
+                let group=groups.get(&code);
+                let mut name=text(&row["name"],470);
+                let key=id(&row[if series{"series_id"}else{"stream_id"}]);
+                if name.is_empty()||key.is_empty(){continue}
+                let radio=live&&(row["stream_type"]=="radio"||matches!(text(&row["is_radio"],250).as_str(),"1"|"true"));
+                if live&&parts&(if radio{8}else{1})==0{continue}
+                let year=fallback(&row["year"],&row["releaseDate"],4);
+                if !live&&year.len()==4&&year.bytes().all(|b|b.is_ascii_digit())&&!name.contains(&year){name.push_str(&format!(" ({year})"));}
+                let tmdb=fallback(&row["tmdb_id"],&row["tmdb"],250);
+                let provider=if !live&&(1..=9).contains(&tmdb.len())&&!tmdb.starts_with('0')&&tmdb.bytes().all(|b|b.is_ascii_digit()){format!("tmdb:{tmdb}")}else{text(&row["epg_channel_id"],250)};
+                let mut item=json!({"title":name,"categoryId":code,"group":group.map(|g|g.0.as_str()).filter(|s|!s.is_empty()).unwrap_or("Other"),"groupOrder":group.map_or(groups.len(),|g|g.1),"providerId":provider});
+                let icon=fallback(&row["cover"],&row["stream_icon"],2048);
+                if !icon.is_empty(){item["logo"]=json!(icon)}
+                if series{
+                    item["kind"]=json!("episode");item["showRef"]=json!(key);item["url"]=json!(format!("nuvora-show:{key}"));
+                }else if live{
+                    item["kind"]=json!(if radio{"radio"}else{"live"});
+                    item["url"]=Value::String(link(p,"live",&key,formats.first().copied().unwrap_or("ts"))?);
+                    let mut variants=json!({"dash":formats.first()==Some(&"mpd")});
+                    for &format in &formats{variants[format]=Value::String(link(p,"live",&key,format)?);}
+                    item["formats"]=variants;
+                }else{
+                    item["kind"]=json!("vod");
+                    item["url"]=Value::String(link(p,"movie",&key,&text(&row["container_extension"],250))?);
+                }
+                yield item
+            }
+        }
+    }
+}
+pub fn files(p: &Provider, parts: u8) -> impl Stream<Item = Result<Value>> + '_ {
+    async_stream::try_stream! {
+        let mut started=false;
+        let mut fallback=true;
+        if let Some(info)=account(p).await?{
+            fallback=false;
+            let mut stream=std::pin::pin!(catalog(p,parts,info));
+            while let Some(row)=stream.next().await{
+                if let Err(e)=&row && !started&&e.downcast_ref::<Status>().is_some_and(|s|!matches!(s.0,401|403|429)){
+                    fallback=true;break
+                }
+                started=true;
+                yield row?
+            }
+        }
+        if fallback{
+            let mut stream=std::pin::pin!(crate::feeds::m3u(p));
+            while let Some(row)=stream.next().await{started=true;yield row?}
+            if !started{Err(anyhow!("Invalid Xtream playlist"))?;}
+        }
+    }
+}
+pub async fn episodes(p: &Provider, show: &Value, series: &str) -> Result<Vec<Value>> {
+    let response = request(
+        p,
+        "get_series_info",
+        Some(show["ref"].as_str().context("Missing reference")?),
+    )
+    .await?;
+    let data: Value = serde_json::from_slice(&bounded(response, 64 << 20).await?)?;
+    let seasons = data["episodes"].as_object().context("Missing seasons")?;
+    let mut entries = vec![];
+    for (key, rows) in seasons {
+        if !(1..=4).contains(&key.len()) || !key.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Some(rows) = rows.as_array() else {
+            continue;
+        };
+        valid(rows.len() <= 500000)?;
+        for row in rows {
+            let season = if row["season"].is_null() {
+                key.parse::<i32>()
+            } else {
+                text(&row["season"], 16).parse()
+            };
+            let Ok(season @ 1..=9999) = season else {
+                continue;
+            };
+            let Ok(episode @ 1..=99999) = text(&row["episode_num"], 16).parse::<i32>() else {
+                continue;
+            };
+            let key = id(&row["id"]);
+            if key.is_empty() {
+                continue;
+            }
+            let label = format!("S{season:02}E{episode:02}");
+            let mut title = format!(
+                "{} {label}",
+                show["title"].as_str().context("Missing title")?
+            );
+            let detail = text(&row["title"], 250);
+            if !detail.is_empty() && !detail.contains(&label) {
+                title.push(' ');
+                title.push_str(&detail);
+            }
+            let provider = show["provider"]
+                .as_str()
+                .filter(|s| s.starts_with("tmdb:"))
+                .map(|s| format!("{s}:{season}:{episode}"))
+                .unwrap_or_default();
+            entries.push(json!({"title":title.chars().take(512).collect::<String>(),"providerId":provider,"group":show["category"],"categoryId":show["code"].as_str().and_then(|s|s.get(2..)).unwrap_or(""),"series":series,"season":season,"episode":episode,"kind":"episode","url":link(p,"series",&key,&text(&row["container_extension"],250))?}));
+            valid(entries.len() <= 25000)?;
+        }
+    }
+    Ok(entries)
+}
