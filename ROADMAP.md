@@ -14,6 +14,7 @@ This checkout targets a server-only beta 5. Keep [server beta 4](https://github.
 - [x] Verify pairing after a cold Android build and exercise signed SMB and scheduled recovery in native amd64 and arm64 images.
 - [x] Switch the implementation, local development and production Dockerfile to Rust. Retire the Node service and Java helper.
 - [x] Require native image checks, inventory scans and rollback in the main verification workflow and the manual release workflow.
+- [x] Exercise repeated rare and common searches, late cursors, renamed channels and profile isolation in global library results.
 - [ ] Confirm the combined checks on the default Rust build and repeat the two performance gates after final server changes.
 - [ ] Review a verified main commit and publish Server beta 5 separately when authorized.
 

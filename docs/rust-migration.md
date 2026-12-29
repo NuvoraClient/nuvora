@@ -57,11 +57,13 @@ Use Linux with a systemd user session and cgroup v2. The harness verifies 2 CPUs
 
 | Command | Workload |
 | --- | --- |
-| `npm run bench:rust -- 100000 5 --gate` | Sign in, idle, import 100,000 channels and measure 50 searches after five warm-up searches |
+| `npm run bench:rust -- 100000 5 --gate` | Sign in, sample idle RSS, import 100,000 channels and time both unique and common title searches |
 | `npm run bench:rust -- 2600000 5 --batch --gate` | Import 26 successive batches. Verify 100,000 channels, 500,000 movies and 2 million episodes in 100,000 series |
 | `npm run bench:rust -- 2600000 1 --rust-only` | Exercise a single Rust upload without producing paired results |
 | `npm run bench:rust -- 100000 5 --suite --gate` | Add 1, 4, 8 and 16 viewers, 2,016,000 programmes, 100,000 restored activity rows and 100,000 sync edits |
 | `npm run soak:rust` | Run for eight hours. Rotate 1, 4, 8 and 16 synthetic sessions through direct playback, searches, heartbeats and release. Verify no leftover reservations after each round |
+
+Each search metric uses 50 requests after five warm-ups. Unique terms match a single title. The common term matches the entire library and alternates between the first page and a cursor near the end. Each run checks the next cursor and an empty result too. Repetition matters because PostgreSQL can reuse a single plan across terms with very different match counts.
 
 Soak sessions have a ten-hour lifetime in the disposable database. No media is downloaded. Record storage separately. Each peak RSS is the lifetime high-water mark at that point, including setup. CPU time comes from the server cgroup. The guide test uses 4,000 channels and 504 programmes per channel. Run the paired workloads sequentially on an otherwise idle host for release qualification.
 
@@ -78,7 +80,7 @@ The [complete median report](rust-benchmarks.json) compares release-mode GNU Rus
 | Search p95, ms | 1357.01 | 1350.96 | −0.45% |
 | PostgreSQL size, bytes | 2399819455 | 2402588351 | +0.12% |
 
-The beta 4 single-upload attempt returned HTTP 408. Rust completed a separate single upload of all 2.6 million entries in 165.964 seconds with 51,720 KiB peak RSS. That diagnostic run overlapped a cross-build. Only the batched results support a paired comparison. SQL checks verified all media counts and the number of distinct series. Mixed-library search still takes about 1.35 seconds at p95 on both servers.
+The beta 4 single-upload attempt returned HTTP 408. Rust completed a separate single upload of all 2.6 million entries in 165.964 seconds with 51,720 KiB peak RSS. That diagnostic run overlapped a cross-build. Only the batched results support a paired comparison. SQL checks verified all media counts and the number of distinct series. These results predate the change to plan global searches per term and the new common-term metric.
 
 | Extended workload, 100,000 channels | Node | Rust | Change |
 | --- | ---: | ---: | ---: |

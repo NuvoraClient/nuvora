@@ -1,7 +1,14 @@
 type Comparison = { node: number; rust: number };
 export function performanceFailures(metrics: Record<string, Comparison>) {
   const failures: string[] = [];
-  for (const required of ["idleKiB", "peakKiB", "importMs", "cpuMs", "searchP95Ms"]) {
+  for (const required of [
+    "idleKiB",
+    "peakKiB",
+    "importMs",
+    "cpuMs",
+    "searchP95Ms",
+    "broadSearchP95Ms",
+  ]) {
     if (!Object.hasOwn(metrics, required)) failures.push("Missing " + required);
   }
   const improves = (m: Comparison | undefined) => m && m.rust <= 0.75 * m.node;

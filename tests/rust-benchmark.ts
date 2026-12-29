@@ -170,6 +170,23 @@ async function run(runtime: Runtime, round: number) {
       assert.equal((await response.json()).items[0].title, `Channel ${key}`);
       if (i >= 5) samples.push(performance.now() - start);
     }
+    // Repeat a high-frequency term long enough to catch a switch to a generic
+    // PostgreSQL plan. Alternate the first page with a cursor near the end.
+    const broadSamples: number[] = [];
+    for (let i = 0; i < 55; i++) {
+      const after = i % 2 === 0 ? 0 : count - 60;
+      const start = performance.now();
+      const response = await fetch(`${base}/api/library?q=Channel&after=${after}`, { headers });
+      assert.equal(response.status, 200);
+      const page = await response.json();
+      if (i >= 5) broadSamples.push(performance.now() - start);
+      assert.equal(page.items.length, 50);
+      assert.equal(page.items[0].id, after + 1);
+      assert.equal(page.next, after + 50);
+    }
+    const missing = await fetch(base + "/api/library?q=absent", { headers });
+    assert.equal(missing.status, 200);
+    assert.deepEqual(await missing.json(), { items: [], next: null });
     if (count === 2600000) {
       const check = new pg.Client({ connectionString: target.href });
       await check.connect();
@@ -214,6 +231,7 @@ async function run(runtime: Runtime, round: number) {
       importMs,
       cpuMs,
       searchP95Ms: Number(quantile(samples, 0.95).toFixed(2)),
+      broadSearchP95Ms: Number(quantile(broadSamples, 0.95).toFixed(2)),
     };
     assert.ok(Object.values(stats).every((v) => Number.isFinite(v) && v > 0));
     console.log(JSON.stringify({ runtime, round, count, ...stats }));

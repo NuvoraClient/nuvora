@@ -484,11 +484,31 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
         ""
     };
     let count = limit + 1;
-    let sql = format!(
-        r#"SELECT /* library.page */ row_to_json(r) FROM (SELECT id,{TITLE} AS title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration,completed AS watched{extra}
-        FROM {source} WHERE {filter} AND {seek} ORDER BY {order} {sort} LIMIT {count}) r"#
+    let select = format!(
+        r#"SELECT id,{TITLE} AS title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration,completed AS watched{extra}
+        FROM {source} WHERE {filter}"#
     );
+    let global_search = query.is_some() && f.playlist.is_none() && f.kind.is_none();
+    let sql = if global_search {
+        // With a literal LIMIT, PostgreSQL can walk millions of IDs looking for
+        // 51 rare matches. A lateral page lets it cost the text index for rare
+        // terms and still stop early on the ID index for common ones.
+        format!(
+            "WITH page AS MATERIALIZED (SELECT $2::int AS after_id, {count} AS fetch_count)
+             SELECT /* library.page */ row_to_json(r) FROM page CROSS JOIN LATERAL (
+                 {select} AND id>page.after_id ORDER BY id LIMIT page.fetch_count
+             ) r ORDER BY r.id"
+        )
+    } else {
+        format!(
+            "SELECT /* library.page */ row_to_json(r) FROM (
+                 {select} AND {seek} ORDER BY {order} {sort} LIMIT {count}
+             ) r"
+        )
+    };
     let mut rows = sqlx::query_scalar_with::<_, Value, _>(&sql, args.clone())
+        // A generic plan loses the term frequency that decides between those indexes.
+        .persistent(!global_search)
         .fetch_all(&app.db)
         .await?;
     let more = rows.len() > limit;
