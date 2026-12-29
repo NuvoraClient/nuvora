@@ -9,7 +9,7 @@
 - Existing accounts, profile access, provider connections, playlist and guide imports, playback limits, sync and encrypted v1/v2 backups are covered by compatibility tests. Server errors and slow database statements include redacted request IDs, error classifications and timings.
 - The same native amd64 and arm64 image checks run before release and in branch verification. They exercise the published beta 4 image, PostgreSQL recovery, signed Samba, provider workflows and both dependency inventories.
 - Android contract tests now issue pairing codes when the test client is ready, so a long build cannot expire the code.
-- Global library searches now use the existing PostgreSQL text index for rare terms and can stop after one page for common terms. Page order, custom channel names and profile visibility are preserved.
+- Global library searches now use the PostgreSQL text index for rare terms and can stop after one page for common terms. Bulk imports, encrypted library restores and PGlite transfer refresh the index when permitted. Page order, custom channel names and profile visibility are preserved.
 - The updated candidate passed eight hours of synthetic playback reservations, searches, heartbeats and releases with up to 16 simultaneous viewers.
 - Five measured Linux amd64 runs used 85.5% less peak server memory for a 2.6-million-entry import in 26 batches. See the [workloads and limitations](docs/rust-migration.md#reproduce-the-measurements).
 

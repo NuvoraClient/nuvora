@@ -493,6 +493,7 @@ pub async fn restore(
     if has(v, "settings") {
         globals(db, &a.data).await?;
     }
+    let mut library_rows = 0;
     for (i, owner) in owners.into_iter().enumerate() {
         let member = &a.data["accounts"][i];
         let mut lib = Library {
@@ -513,8 +514,16 @@ pub async fn restore(
         }
         if has(v, "library") || lib.activity {
             lib.import(db, &mut a.store, i).await?;
+            if lib.maps.rebuild {
+                library_rows += lib.maps.media.len();
+            }
         }
         lib.sync(db, &mut a.store, i, member, &selection).await?;
+    }
+    if library_rows >= crate::ingest::BULK_ROWS {
+        sqlx::query(crate::ingest::ANALYZE_MEDIA)
+            .execute(db)
+            .await?;
     }
     Ok(())
 }

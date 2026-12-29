@@ -78,6 +78,14 @@ export async function transfer(home: string, url: string) {
           if (JSON.stringify(expected.rows) !== JSON.stringify((await client.query(check)).rows))
             throw Error("Transfer validation failed");
         }
+        // This transaction created the index. Make searches usable immediately
+        // after the first startup, even before PostgreSQL runs autovacuum.
+        const canClean = await client.query<{ allowed: boolean }>(
+          "SELECT has_function_privilege('pg_catalog.gin_clean_pending_list(regclass)', 'EXECUTE') AS allowed",
+        );
+        if (canClean.rows[0]?.allowed)
+          await client.query("SELECT pg_catalog.gin_clean_pending_list('library_text')");
+        await client.query("ANALYZE media");
         await client.query("COMMIT");
         return relations.length;
       } finally {

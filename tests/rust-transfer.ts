@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { connect } from "../packages/database/index.ts";
+import { connect, type Database } from "../packages/database/index.ts";
 import { transfer } from "../packages/database/transfer-pglite.ts";
 import { hash, matches, token, vault } from "./fixture-crypto.ts";
 
@@ -34,11 +34,17 @@ await original.query(
 await original.close();
 assert.ok((await transfer(dir, url)) > 20);
 await assert.rejects(transfer(dir, url), /empty/);
-for (const db of [
-  await connect(undefined, url, "existing"),
-  await connect(path, undefined, "existing"),
-]) {
+for (const destination of [true, false]) {
+  const db: Database = destination
+    ? await connect(undefined, url, "existing")
+    : await connect(path, undefined, "existing");
   try {
+    if (destination) {
+      assert.deepEqual(
+        await db.query("SELECT gin_clean_pending_list('library_text')::int AS pages"),
+        [{ pages: 0 }],
+      );
+    }
     const [row] = await db.query<{ address: string; password: string }>(
       "SELECT address,password FROM media CROSS JOIN accounts",
     );

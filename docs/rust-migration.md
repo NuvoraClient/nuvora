@@ -63,7 +63,7 @@ Use Linux with a systemd user session and cgroup v2. The harness verifies 2 CPUs
 | `npm run bench:rust -- 100000 5 --suite --gate` | Add 1, 4, 8 and 16 viewers, 2,016,000 programmes, 100,000 restored activity rows and 100,000 sync edits |
 | `npm run soak:rust` | Run for eight hours. Rotate 1, 4, 8 and 16 synthetic sessions through direct playback, searches, heartbeats and release. Verify no leftover reservations after each round |
 
-Each search metric uses 50 requests after five warm-ups. Unique terms match a single title. The common term matches the entire library and alternates between the first page and a cursor near the end. Each run checks the next cursor and an empty result too. Repetition matters because PostgreSQL can reuse a single plan across terms with very different match counts.
+Each search metric uses 50 requests after five warm-ups. Unique terms match a single title. The common term matches the entire library and alternates between the first page and a cursor near the end. Each run checks the next cursor and an empty result too. Repetition matters because PostgreSQL can reuse a single plan across terms with very different match counts. [Search after an import](performance.md#global-search-after-an-import) covers pending index writes and maintenance permissions.
 
 Soak sessions have a ten-hour lifetime in the disposable database. No media is downloaded. Record storage separately. Each peak RSS is the lifetime high-water mark at that point, including setup. CPU time comes from the server cgroup. The guide test uses 4,000 channels and 504 programmes per channel. Run the paired workloads sequentially on an otherwise idle host for release qualification.
 
@@ -114,7 +114,7 @@ The earlier build at `df8cc7d` also completed its eight-hour run, with 1,911 cle
 
 ### Platform evidence
 
-The [native candidate workflow](https://github.com/NuvoraClient/nuvora/actions/runs/52531264207) passed on Linux amd64 and arm64, including signed SMB, provider fixtures, scheduled guide recovery, runtime checks, image and Cargo inventory scans, and Android HTTPS tests on a cold runner. The [main verification workflow](../.github/workflows/check.yml) now includes native Rust checks. Both it and the manual release workflow use the same production Dockerfile and image checks.
+The [native candidate workflow](https://github.com/NuvoraClient/nuvora/actions/runs/52531264207) passed on Linux amd64 and arm64. The [combined verification at ea55793](https://github.com/NuvoraClient/nuvora/actions/runs/52539864500) passed all six jobs, including the Dashboard, cold Android HTTPS tests, native PostgreSQL comparisons, signed SMB, scheduled provider recovery, rollback and both scans. The [main verification workflow](../.github/workflows/check.yml) and manual release use the same production Dockerfile and image checks.
 
 A local amd64 build passed an upgrade and rollback using the published beta 4 multi-platform image `ghcr.io/nuvoraclient/nuvora-server@sha256:e1fe8e15a0081ada779f49a232675bf10b670fb12bd19237d5cec16805c4f0a3`. The checks preserve an active login, provider credentials, media and a favorite written under Rust. They also restore a PostgreSQL dump into a separate database and decode generated media with FFmpeg. The local image scan reported no matches. The separate locked Cargo inventory reported two Medium records for rsa and no High or Critical findings. Keep the inventory and scan reports with the release review.
 

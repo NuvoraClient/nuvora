@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { token } from "./fixture-crypto.ts";
 import { rustInstallation } from "./rust-installation.ts";
+
+// Count pages still waiting to be merged. This also clears the list, so only
+// inspect it after exercising the actual import and search endpoints.
+const pending = "SELECT gin_clean_pending_list('library_text')::int AS pages";
 
 test("bulk publication applies saved groups with existing planner statistics", async (t) => {
   const { db, api } = await rustInstallation(t);
@@ -26,6 +31,7 @@ test("bulk publication applies saved groups with existing planner statistics", a
   const result = await api(cookie, "playlists", { name: "Second", upload: await stage(10) });
   assert.ok(typeof result === "object" && "id" in result && typeof result.id === "number");
   const id = result.id;
+  await db.query("ALTER TABLE media SET (autovacuum_enabled=false)");
   await db.query(
     "INSERT INTO lineup_selection(playlist,kind,code) VALUES ($1,'live',''),($1,'live','i:3')",
     [id],
@@ -36,6 +42,53 @@ test("bulk publication applies saved groups with existing planner statistics", a
     [id],
   );
   assert.deepEqual(counts, { total: 10000, visible: 1000 });
+  assert.deepEqual(await db.query(pending), [{ pages: 0 }]);
+});
+
+test("bulk import and restore merge pending search entries before autovacuum", async (t) => {
+  const { db, api } = await rustInstallation(t);
+  const account = { username: "admin", password: token() };
+  await api("", "setup", account, 201);
+  const cookie = await api("", "login", account);
+  await db.query("ALTER TABLE media SET (autovacuum_enabled=false)");
+  const playlist = Array.from(
+    { length: 5000 },
+    (_, i) => `#EXTINF:-1,News ${i}\nhttps://media.invalid/live/${i}\n`,
+  ).join("");
+  assert.deepEqual(await api(cookie, "playlist", playlist), { processed: 5000, skipped: 0 });
+  const rare = await api(cookie, "library?q=4999");
+  assert.equal(rare.items.length, 1);
+  assert.equal(rare.items[0].title, "News 4999");
+  assert.equal((await api(cookie, "library?q=News")).next, 50);
+  assert.deepEqual(await db.query(pending), [{ pages: 0 }]);
+
+  const password = token();
+  const sections = ["library"];
+  const { name } = await api(cookie, "backups", { password, sections, secrets: true });
+  const { review } = await api(cookie, "backups/preview", { name, password });
+  await api(cookie, "backups/restore", { name, password, review, sections, replace: true });
+  assert.equal((await api(cookie, "library?q=4999")).items[0].title, "News 4999");
+  assert.deepEqual(await db.query(pending), [{ pages: 0 }]);
+});
+
+test("delegated PostgreSQL maintenance can analyze media without owning the index", async (t) => {
+  const { db } = await rustInstallation(t);
+  // A role with MAINTAIN can refresh estimates without owning the GIN index.
+  const sql = await readFile(
+    new URL("../server/src/sql/analyze-media.sql", import.meta.url),
+    "utf8",
+  );
+  await db.transaction(async (query) => {
+    await query("INSERT INTO profiles(id,name) VALUES(1,'Library')");
+    await query(`INSERT INTO media(owner,fingerprint,address,title,kind,category,provider)
+        SELECT 1, n::text, 'synthetic', 'News '||n, 'live', 'Demo', n::text
+        FROM generate_series(1,500) n`);
+    await query("SET LOCAL ROLE pg_maintain");
+    await query(sql);
+    await query("RESET ROLE");
+    const [result] = await query<{ pages: number }>(pending);
+    assert.ok(result && result.pages > 0);
+  });
 });
 
 test("global search pages original and edited titles once, respecting profile and channel visibility", async (t) => {

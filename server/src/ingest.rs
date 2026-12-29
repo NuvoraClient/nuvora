@@ -23,6 +23,8 @@ pub fn register(r: &mut Routes) {
     r.add("/api/portal-uploads", "post", post(stage));
 }
 pub const RESTRICTED: Error = Error(403, "Playlist imports are restricted");
+pub const BULK_ROWS: usize = 5_000;
+pub const ANALYZE_MEDIA: &str = include_str!("sql/analyze-media.sql");
 pub async fn owner(app: &Shared, h: &HeaderMap) -> ApiResult<i32> {
     let (owner, user) = scoped(app, h).await?;
     if user["canImport"] != true {
@@ -175,8 +177,8 @@ impl<'a> Batch<'a> {
         if self.processed == 0 {
             return Err(invalid_playlist("No supported HTTP or HTTPS entries found"));
         }
-        if self.upload.is_none() && self.processed >= 5000 {
-            sqlx::query("ANALYZE media").execute(&self.app.db).await?;
+        if self.upload.is_none() && self.processed >= BULK_ROWS {
+            sqlx::query(ANALYZE_MEDIA).execute(&self.app.db).await?;
         }
         Ok(json!({"skipped":skipped,"processed":self.processed}))
     }

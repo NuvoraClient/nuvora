@@ -3,7 +3,7 @@ use crate::{
     api::*,
     auth::scoped,
     devices::display_name,
-    ingest::{lock, owner},
+    ingest::{ANALYZE_MEDIA, BULK_ROWS, lock, owner},
     library::pattern,
 };
 use axum::{
@@ -191,8 +191,9 @@ async fn publish(
             .await?;
     }
     if !append
-        && sqlx::query("SELECT 1 FROM playlist_items WHERE playlist=$1 LIMIT 1 OFFSET 4999")
+        && sqlx::query("SELECT 1 FROM playlist_items WHERE playlist=$1 LIMIT 1 OFFSET $2")
             .bind(id)
+            .bind((BULK_ROWS - 1) as i64)
             .fetch_optional(&mut *conn)
             .await?
             .is_some()
@@ -364,19 +365,25 @@ async fn remove(
         .await?;
     finish(tx, id, false).await
 }
+async fn analyze_affected(db: &mut PgConnection) -> ApiResult<()> {
+    if sqlx::query("SELECT 1 FROM affected LIMIT 1 OFFSET $1")
+        .bind((BULK_ROWS - 1) as i64)
+        .fetch_optional(&mut *db)
+        .await?
+        .is_some()
+    {
+        sqlx::query(ANALYZE_MEDIA).execute(db).await?;
+    }
+    Ok(())
+}
 async fn finish(
     mut tx: sqlx::Transaction<'static, sqlx::Postgres>,
     id: i32,
     upload: bool,
 ) -> ApiResult {
     reconcile(&mut tx).await?;
-    if upload
-        && sqlx::query("SELECT 1 FROM affected LIMIT 1 OFFSET 4999")
-            .fetch_optional(&mut *tx)
-            .await?
-            .is_some()
-    {
-        sqlx::query("ANALYZE media").execute(&mut *tx).await?;
+    if upload {
+        analyze_affected(&mut tx).await?;
     }
     let result = sqlx::query_scalar::<_, Value>(
         "SELECT json_build_object('id',id,'handle',handle) FROM playlists WHERE id=$1",
@@ -695,13 +702,7 @@ pub async fn managed(
         .bind(owner)
         .execute(&mut *tx)
         .await?;
-    if sqlx::query("SELECT 1 FROM affected LIMIT 1 OFFSET 4999")
-        .fetch_optional(&mut *tx)
-        .await?
-        .is_some()
-    {
-        sqlx::query("ANALYZE media").execute(&mut *tx).await?;
-    }
+    analyze_affected(&mut tx).await?;
     tx.commit().await?;
     Ok(())
 }

@@ -4,6 +4,16 @@ See the [application-wide performance review](performance-audit.md) for paired S
 
 For Rust server timings and the memory acceptance threshold, use the [paired PostgreSQL measurements](rust-migration.md#reproduce-the-measurements). For individual probes, run `npm run build` and set `export NUVORA_RUST_BINARY=target/release/nuvora-server`. Each command through `infrastructure/rust-postgres.sh` starts a new private PostgreSQL 18 container and cleans it up on exit. Use `CONTAINER_ENGINE=podman` for Podman.
 
+## Global search after an import
+
+Run both paired workloads immediately after loading each library. The server asks PostgreSQL to plan a global search for the supplied term. A rare title can use the text index, while a common term can stop after the first 51 matches in ID order. The 51st match tells the client whether to request another page.
+
+PostgreSQL can defer text index updates in a [GIN pending list](https://www.postgresql.org/docs/18/gin.html#GIN-FAST-UPDATE). A large list made the planner choose an ordered scan on a fresh 100,000-channel library. After processing at least 5,000 entries in a quick import, changing at least 5,000 rows during playlist publication, or rebuilding at least 5,000 media mappings during restore, Nuvora merges pending entries for `library_text` and refreshes the table statistics. PGlite transfer does this on the new database before commit.
+
+Explicit cleanup requires the [index owner's privileges](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/access/gin/ginfast.c#L967-L1002) and permission to run [`gin_clean_pending_list`](https://www.postgresql.org/docs/18/functions-admin.html#FUNCTIONS-ADMIN-INDEX). Other roles leave that work to PostgreSQL. Keep autovacuum enabled in normal operation. The isolated tests in `tests/large-playlist.test.ts` pause it to verify the initial search, cursor and cleanup independently.
+
+## Library and guide benchmarks
+
 Earlier measurements below are from Node.js 24.22.1 on a Linux x86_64 development host unless otherwise specified. Current server probes include loopback HTTP and report the Rust process high-water mark. Representative NAS measurements remain open.
 
 - `npm run bench` streams 100,000 live channels, 500,000 movie entries and two million episode records without writing them to storage. One run took 3.893 seconds and peaked at 245,364 KiB process RSS.
