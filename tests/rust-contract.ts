@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 import pg from "pg";
 import { WebSocket } from "ws";
 import { migrations } from "../packages/database/schema.ts";
-import { digest, matches, token, vault } from "../server/security.ts";
+import { digest, matches, token, vault } from "./fixture-crypto.ts";
 
 const url = process.env.NUVORA_TEST_DATABASE_URL;
 if (
@@ -26,7 +26,7 @@ const owner = { username: "operator", password: token() };
 const reference = process.argv.includes("--node");
 function launch(...args: string[]) {
   const command = reference ? process.execPath : binary;
-  const argv = reference ? [`server/${args[0] ?? "main"}.ts`, ...args.slice(1)] : args;
+  const argv = reference ? [`dist/beta4/server/${args[0] ?? "main"}.ts`, ...args.slice(1)] : args;
   const child = spawn(command, argv, {
     env: { ...process.env, NUVORA_SETUP_CODE: code, NUVORA_PORT: "0" },
   });
@@ -139,8 +139,20 @@ try {
     }
     const api = (await call("/api/openapi.json")).body;
     const baseline = JSON.parse(
-      await readFile(new URL("fixtures/beta4/openapi.json", import.meta.url), "utf8"),
+      await readFile(new URL("../server/src/openapi.json", import.meta.url), "utf8"),
     );
+    if (reference) {
+      assert.deepEqual(api, baseline);
+      const archived = new URL("../dist/beta4/", import.meta.url);
+      const { archive } = await import(new URL("server/fixture-schema.ts", archived).href);
+      const { z } = await import(new URL("node_modules/zod/index.js", archived).href);
+      assert.deepEqual(
+        JSON.parse(
+          await readFile(new URL("../server/src/backups/schema.json", import.meta.url), "utf8"),
+        ),
+        z.toJSONSchema(archive, { io: "input" }),
+      );
+    }
     assert.deepEqual(api.paths, baseline.paths);
     console.log(
       "Registered HTTP operations",

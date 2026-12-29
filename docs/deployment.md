@@ -1,6 +1,6 @@
 # Self-hosting Nuvora Server
 
-For the downloadable package, start with the [beta installation guide](beta-4.md). The following build commands apply to a source checkout. The Compose file keeps PostgreSQL private and publishes the application on loopback by default. Run commands at the repository root with Docker Compose v2 or newer. The standalone Compose executable accepts `docker-compose` in place of `docker compose`.
+For the downloadable package, start with the [beta installation guide](beta-4.md). This checkout builds the Rust server and static web assets. For an earlier embedded installation, [transfer a stopped copy to PostgreSQL](rust-migration.md#rehearsing-pglite-transfer) first. The following build commands apply to a source checkout. The Compose file keeps PostgreSQL private and publishes the application on loopback by default. Run commands at the repository root with Docker Compose v2 or newer. The standalone Compose executable accepts `docker-compose` in place of `docker compose`.
 
 1. Copy `.env.example` to a new private `.env` file and restrict its permissions to the server operator. For each blank generate a different value with `openssl rand -hex 32`. The database password must be URL-safe. Preserve the media key across deployments.
 2. Run `docker compose config --quiet`, then `docker compose up -d --build`. Check `docker compose ps` and `curl -fsS http://localhost:8787/health`. Allow time for the initial migrations.
@@ -54,10 +54,10 @@ Nuvora does not configure remote access. Arrange routing and access rules indepe
 
 ## Debugging requests in Docker
 
-Run `docker compose logs --since=15m -f server` and reproduce the problem once. Match the response header `X-Request-Id` to `requestId` in the JSON logs. For example, a cancelled PostgreSQL query on the guide could produce this entry.
+Run `docker compose logs --since=15m -f server` and reproduce the problem once. Match the response header `X-Request-Id` to `requestId` in `server_error` and `slow_database` events or `fields.request_id` in a request summary. For example, a cancelled PostgreSQL query on the guide could produce this entry.
 
 ```json
-{"event":"server_error","requestId":"4e66a72f-9866-4c79-8f25-70cb3815e6db","method":"GET","route":"/api/guide","status":500,"durationMs":3012,"type":"error","code":"57014","message":"Query cancelled or timed out","frames":["server/app.js:610:19"],"query":{"operation":"SELECT","queryId":"23f8dad639ad","label":"guide.totals"}}
+{"event":"server_error","requestId":"4e66a72f-9866-4c79-8f25-70cb3815e6db","method":"GET","route":"/api/guide","status":500,"durationMs":3012,"type":"DatabaseError","code":"57014","message":"Query cancelled or timed out"}
 ```
 
 - `server_error` records HTTP 5xx failures. Look for an error code, table, column, constraint, SQL character position, upstream status, application frames and nested causes when available. `backup_failed` and `refresh_failed` cover background jobs.
@@ -69,18 +69,19 @@ Run `docker compose logs --since=15m -f server` and reproduce the problem once. 
 
 Use a private terminal on the server host. Confirm the deployment and backup first. Replace `OWNER_USERNAME` with the existing administrator username. The command needs direct access to the current database schema. It cannot create an owner, change a member’s role or recover a missing media key.
 
-- **Local installation** — Stop Nuvora Server. From the matching built release, use the same `NUVORA_HOME` or `NUVORA_DATABASE_URL` as the service. Run `node dist/server/recover-owner.js OWNER_USERNAME`. Never open the embedded database in two processes.
-- **Compose** — Leave PostgreSQL running. Run `docker compose stop server`, then `docker compose run --rm --no-deps server node dist/server/recover-owner.js OWNER_USERNAME`.
+- **Local development** — Stop the launcher and run `npm run dev -- recover-owner OWNER_USERNAME` from the same user account with the original `NUVORA_RUST_HOME` and container engine. The launcher starts only the database for maintenance.
+- **Separate PostgreSQL installation** — Stop the service, keep its `NUVORA_DATABASE_URL` and run `target/release/nuvora-server recover-owner OWNER_USERNAME` from the matching built checkout.
+- **Compose** — Leave PostgreSQL running. Run `docker compose stop server`, then `docker compose run --rm --no-deps server /srv/server recover-owner OWNER_USERNAME`.
 
 Enter the new password twice at the hidden prompts. Use 12–256 characters. Never put passwords in command arguments. Recovery invalidates all owner sessions and pairing codes and records an `owner_recovery` audit event. Member sessions remain active.
 
-Restart the service with `npm start` or `docker compose start server`. Sign in with the new password and verify Dashboard access. If recovery fails, check the username, database path and release version before retrying.
+Restart with `npm run dev`, `npm start` or `docker compose start server` as appropriate. Sign in with the new password and verify Dashboard access. If recovery fails, check the username, database and release version before retrying.
 
 ## Transfer ownership
 
 Use this procedure when an existing active member will take over the server. Verify both identities, arrange a private console session and make a backup first. Stop the application and use the same release and database as for owner recovery.
 
-1. Run `node dist/server/transfer-owner.js OWNER_USERNAME MEMBER_USERNAME`. With Compose use `docker compose run --rm --no-deps server node dist/server/transfer-owner.js OWNER_USERNAME MEMBER_USERNAME`.
+1. Run `npm run dev -- transfer-owner OWNER_USERNAME MEMBER_USERNAME` for local development or `target/release/nuvora-server transfer-owner OWNER_USERNAME MEMBER_USERNAME` for a separate PostgreSQL installation. With Compose use `docker compose run --rm --no-deps server /srv/server transfer-owner OWNER_USERNAME MEMBER_USERNAME`.
 2. Check both names in the prompt. The current owner enters their password. The incoming owner enters a new password twice. It must differ from both current passwords.
 3. Restart the application. Check the incoming owner can access Dashboard and the former owner can sign in as a regular member. Each retains their own library.
 
@@ -94,13 +95,13 @@ Rehearse restores in an isolated project with an empty database. Start only the 
 
 Keep the previous image, Compose file, environment and verified database backup. The server image includes Dashboard and web. No component checks for server upgrades. Download the chosen `server-v<version>` release, verify the files against its `SHA256SUMS` and review the Compose diff. Preserve the project name, private environment, media key, volumes and network bindings. The packaged Compose file pins its image directly. For a source checkout check any `NUVORA_IMAGE` override. With the packaged Compose file run `docker compose config --quiet`, `docker compose pull server` and `docker compose up -d --no-deps server`. For a source checkout rebuild the server instead.
 
-Startup migrates the database. Migration 51 adds optional fields to signed-in sessions. Verify `/health`, the deployed version and Android rules at `/api/status`, then reload the browser and test sign-in and playback. Keep the old deployment available until these checks pass. Roll back with the previous image and its matching pre-upgrade dump restored into an empty database. Preserve the original volume.
+Startup migrates the database. Server beta 5 uses the same migration 51 as beta 4. Keep the previous deployment available, run only one server at a time and follow the [rollback procedure](rust-migration.md#rollout-and-rollback) if necessary. Verify `/health`, the deployed version and Android rules at `/api/status`, then reload the browser and check sign-in and playback.
 
 Use [Dashboard backups](backups.md) for portable configuration archives. Preserve the separate backups volume during upgrades. Forward WebSocket upgrades for /api/sync/events.
 
 ### Upgrading large libraries
 
-Migrations 48 and 49 build Live TV and source-picker indexes. Leave disk space and allow time for indexing on the first server start. Schedule a quiet period because writes may wait. Preserve the existing PostgreSQL volume and encryption key. The server attempts to install `pg_trgm` when available. The included PostgreSQL 18 image supports it. Embedded installations and restricted roles can still search without the optional title indexes.
+Migrations 48 and 49 build Live TV and source-picker indexes. Leave disk space and allow time for indexing on the first server start. Schedule a quiet period because writes may wait. Preserve the existing PostgreSQL volume and encryption key. The server attempts to install `pg_trgm` when available. The included PostgreSQL 18 image supports it. Restricted roles can still search without the optional title indexes.
 
 On external PostgreSQL, check `SELECT to_regclass('picker_titles'), to_regclass('picker_show_titles');` in the Nuvora database. If either is missing after upgrade and the provider supports `pg_trgm`, a database administrator can enable the extension and build the missing indexes. Run each statement separately outside a transaction in the application schema.
 

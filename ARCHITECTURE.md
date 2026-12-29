@@ -1,10 +1,10 @@
 # Nuvora architecture
 
-## Rust server transition
+## Nuvora Server
 
-The [beta 5 candidate](docs/rust-migration.md) uses Rust 2024, Tokio, Axum and SQLx with PostgreSQL 18. It runs independently of the beta 4 service. The Rust database crate embeds the 51 versioned scripts and keeps the existing transaction lock and migration table. The Node test suite compares both sets of scripts. The reference HTTP contract supplies schemas only for registered Rust handlers. Cross-language fixtures check password and media key compatibility. Keep managed accounts, encrypted data and relay authority inside the server boundary.
+[Nuvora Server](docs/rust-migration.md) uses Rust 2024, Tokio, Axum and SQLx with PostgreSQL 18. The database crate embeds the versioned SQL scripts and keeps the same transaction lock and migration table as beta 4. Tests compare all 51 scripts, exercise populated upgrades and check password, session, archive and media key compatibility. Keep managed accounts, encrypted data and relay authority inside the server boundary.
 
-The TypeScript runtime decisions below continue to govern the shipping beta until the documented cutover gates pass.
+The final Alpine image contains the native server, static Dashboard, web assets and notices. The server performs signed SMB reads with smb-rs, using private addresses and a read-only account. Node builds the browser bundle and drives tests and the one-time PGlite transfer. A comparison script extracts the pinned beta 4 sources into the ignored build directory for isolated compatibility tests. Production runs one backend at a time.
 
 The permanent requirements live in [PROJECT_SPEC.md](PROJECT_SPEC.md). The first acceptance path is section 31. These decisions separate the working foundation from planned adapters.
 
@@ -48,13 +48,13 @@ Migration 41 separates Direct browsing from Server-managed. Direct catalog datab
 
 ## Runtime and boundaries
 
-Use strict TypeScript for Nuvora Core, Nuvora Server and the React browser surfaces. A shared type system keeps parsing, validation and API changes testable together. The server handles metadata and control traffic. It never needs to decode video. This makes [Node 24 LTS](https://nodejs.org/en/about/previous-releases) and [Fastify](https://fastify.dev/docs/latest/Reference/LTS/) practical on the available toolchain. Benchmark parsing and database throughput before introducing Rust or a native bridge. Keep unbounded work off the UI thread.
+Use strict TypeScript in the browser, desktop, tooling and shared client libraries. Rust server business rules live in `core/rust`, reusable integrations in `packages/*/rust` and HTTP and process adapters in `server/src`. The server handles metadata, control traffic and authorized media relays. Decoding stays on clients. Use bounded workers and streaming I/O for large or CPU-intensive operations.
 
-The browser client and Nuvora Dashboard share [React 19](https://react.dev/versions) and a [Vite](https://vite.dev/guide/) build. Serve both from the API origin. The dashboard is an administrator view. Verify every privileged request independently. Zod schemas describe the HTTP boundary and feed OpenAPI. Use REST for authoritative reads and writes. Add WebSocket invalidations for Nuvora Connect after versioned writes are reliable.
+The browser client and Nuvora Dashboard share [React 19](https://react.dev/versions) and a [Vite](https://vite.dev/guide/) build. Serve both from the API origin. Verify every privileged request independently. The router publishes OpenAPI only for registered handlers. Compare it with the complete beta 4 contract and check shared validation fixtures against TypeScript schemas. REST is authoritative. Authenticated WebSocket invalidations tell clients when to fetch changes.
 
 ## Persistence and trust
 
-Use [PostgreSQL 18](https://www.postgresql.org/support/versioning/) for deployed servers and [PGlite](https://pglite.dev/docs/) for single-process development and tests. Share parameterized SQL and migrations. Isolate standalone SQLite files from managed accounts, including during network outages. Never downgrade a managed session to standalone. Store individual provider records separately from future canonical metadata.
+Use [PostgreSQL 18](https://www.postgresql.org/support/versioning/) in every server environment. Local development uses a persistent container volume. Tests run on disposable databases. PGlite is limited to transfer utilities and compatibility fixtures. Isolate standalone SQLite files from managed accounts, including during network outages. Never downgrade a managed session to standalone. Store individual provider records separately from future canonical metadata.
 
 Stream M3U input into bounded batches. Deduplicate within an owner, retain existing entries on partial failure, and page results by stable key. Never fetch playlist URLs on the server. Reveal the selected stream only to its owner at playback. Encrypt source addresses at rest and keep secrets out of logs. Reject stale progress writes by revision. Settings precedence from lowest to highest is application, server, group, user, device, enforced policy.
 
@@ -528,10 +528,10 @@ Android stores the outgoing journal inside the account-scoped catalog database. 
 
 Android hosts title details and source dialogs inside Home. Sync continues to write the journal while a catalog or picker is open. The model defers replacing that Home view, retaining the latest shelves and any outstanding redraw for the same screen instance. Returning to Home consumes the update. A new member or changed permissions bypass the delay, and a dismissed picker cannot resume updates on behalf of a newer one.
 
-The Rust candidate reads the same v1 and v2 archives as beta 4. It snapshots the ciphertext into an anonymous file, verifies the complete tag before parsing and authenticates again while parsing. A private encrypted batch file replaces SQLite staging. An index of offsets, profile headers and ID mappings stay in process memory. The archive job limit is one per process. The server rechecks the administrator session and family review under PostgreSQL locks before applying the selected sections.
+The server reads the same v1 and v2 archives as beta 4. It snapshots the ciphertext into an anonymous file, verifies the complete tag before parsing and authenticates again while parsing. A private encrypted batch file replaces SQLite staging. An index of offsets, profile headers and ID mappings stay in process memory. The archive job limit is one per process. The server rechecks the administrator session and family review under PostgreSQL locks before applying the selected sections.
 
 
-Portable archives share the [versioned envelope](docs/backups.md#format-version-1). The provider vault uses a separate authenticated header, NVault01. Android decrypts credentials only on explicit unlock and saves them through the respective local adapters. The Dashboard passes either a saved filename or a session-bound upload ID to preview and restore. Both verify the complete authentication tag, then decrypt the same file again while parsing. Large arrays go to temporary SQLite storage in encrypted batches under a request-local key. The review binds the encoded file digest, session and family state. Numeric mappings live in the temporary database while the server restores the selected sections in one transaction. Offline restore uses separate SQLite transactions and Android preferences with a recovery file. Those stores cannot provide a single crash-atomic commit.
+Portable archives share the [versioned envelope](docs/backups.md#archive-formats). The provider vault uses a separate authenticated header, NVault01. Android decrypts credentials only on explicit unlock and saves them through the respective local adapters. The Dashboard passes a saved filename or a session-bound upload ID to preview and restore. The review binds the encoded file digest, session and family state. The server restores the selected sections in one transaction. Offline restore uses separate SQLite transactions and Android preferences with a recovery file. Those stores cannot provide a single crash-atomic commit.
 
 ## Goal 13 · Customization
 

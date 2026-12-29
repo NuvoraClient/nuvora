@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import pg from "pg";
 import { migrations } from "../packages/database/schema.ts";
-import { digest, token, vault } from "../server/security.ts";
+import { digest, token, vault } from "./fixture-crypto.ts";
 import { disposable, rustProcess } from "./rust-process.ts";
 
 // Advance the reference schema one step at a time. Upgrade a separate copy

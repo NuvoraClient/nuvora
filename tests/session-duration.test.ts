@@ -1,28 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connect } from "../packages/database/index.ts";
-import { createApp } from "../server/app.ts";
-import { attemptBudget, token } from "../server/security.ts";
+import { token } from "./fixture-crypto.ts";
+import { testApp } from "./rust-installation.ts";
 
-test("failed account attempts share a bounded budget across simultaneous requests", async () => {
-  const budget = attemptBudget();
-  const outcomes = await Promise.allSettled(
-    Array.from({ length: 11 }, () => budget("member", async () => false)),
-  );
-  assert.equal(outcomes.filter((r) => r.status === "rejected").length, 1);
-  assert.equal(await budget("other", async () => true), true);
+test("failed account attempts share a bounded budget across simultaneous peers", async (t) => {
+  const { app } = await testApp(t);
+  const login = (username: string, id: number) =>
+    app.inject({
+      method: "POST",
+      url: "/api/login",
+      remoteAddress: "192.0.2." + id,
+      headers: { "x-nuvora": "1" },
+      payload: { username, password: token() },
+    });
+  const outcomes = await Promise.all(Array.from({ length: 11 }, (_, i) => login("member", i)));
+  assert.equal(outcomes.filter((r) => r.statusCode === 429).length, 1);
+  assert.equal(outcomes.filter((r) => r.statusCode === 401).length, 10);
+  assert.equal((await login("other", 12)).statusCode, 401);
 });
 
 test("only opted-in native member sessions last 30 days, including paired devices", async (t) => {
-  const rust = process.env.NUVORA_TEST_RUST === "1";
-  const db = await connect(
-    undefined,
-    rust ? (await import("./rust-process.ts")).disposable() : undefined,
-  );
-  const app = rust
-    ? await (await import("./rust-http.ts")).rustHTTP(db, {})
-    : await createApp(db, { key: token() });
-  t.after(() => app.close());
+  const { db, app } = await testApp(t);
   const owner = { username: "admin", password: token() };
   const member = { username: "viewer", password: token() };
   const native = {

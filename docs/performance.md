@@ -2,10 +2,12 @@
 
 See the [application-wide performance review](performance-audit.md) for paired SHIELD, Chrome, cloud listing and database results. Run `node tests/cloud-benchmark.ts` from the repository root to measure first result, full enumeration and peak process RSS for ten synthetic folders of 10,000 files each.
 
-Measurements on the Linux x86_64 development host with Node.js 24.22.1 are single runs. Representative NAS measurements remain open.
+For Rust server timings and the memory acceptance threshold, use the [paired PostgreSQL measurements](rust-migration.md#reproduce-the-measurements). For individual probes, run `npm run build` and set `export NUVORA_RUST_BINARY=target/release/nuvora-server`. Each command through `infrastructure/rust-postgres.sh` starts a new private PostgreSQL 18 container and cleans it up on exit. Use `CONTAINER_ENGINE=podman` for Podman.
+
+Earlier measurements below are from Node.js 24.22.1 on a Linux x86_64 development host unless otherwise specified. Current server probes include loopback HTTP and report the Rust process high-water mark. Representative NAS measurements remain open.
 
 - `npm run bench` streams 100,000 live channels, 500,000 movie entries and two million episode records without writing them to storage. One run took 3.893 seconds and peaked at 245,364 KiB process RSS.
-- `node tests/library-benchmark.ts` streams 100,000 channels through address encryption and batched SQL writes. It then verifies 50 individual full-text lookups through the authenticated in-process HTTP handler. This excludes network latency and rendering. The 95th percentile uses nearest rank.
+- `bash infrastructure/rust-postgres.sh node tests/library-benchmark.ts` streams 100,000 channels through address encryption and batched SQL writes. It verifies 50 individual full-text lookups through the authenticated HTTP endpoint. The 95th percentile uses nearest rank.
 
 | Store | Import | Search p95 | Peak Node process RSS |
 | --- | ---: | ---: | ---: |
@@ -29,7 +31,7 @@ Section 24 targets local search below 100 ms. Measure concurrent refresh, genera
 
 ## Android Xtream catalogs
 
-With the [Android toolchain](platforms.md), run `npm run bench:xtream -- --small` for a tenth-scale check with embedded PGlite. For the full run, set `NUVORA_TEST_DATABASE_URL` to a fresh, empty, disposable PostgreSQL database and run `npm run bench:xtream`. The runner migrates the database, creates accounts and leaves the data in place. Discard the database afterward.
+With the [Android toolchain](platforms.md), run `npm run bench:xtream -- --small` for a tenth-scale check. For the full run use `npm run bench:xtream`. Both use an automatically managed disposable PostgreSQL 18 database and a debug-only test provider.
 
 A loopback HTTPS provider streams 100,000 series and a stress case with 2,000 seasons of 1,000 episodes each. Browsing scans all two million records. Import scans again and saves only the selected final season. Two other active playlists hold 100,000 channels and 500,000 movies. See the [separate XMLTV benchmark](#multi-day-guide) for two million listings.
 
@@ -61,7 +63,7 @@ From `apps/android`, run `NUVORA_LOCAL_BENCH=1 ./gradlew :app:testDebugUnitTest 
 
 ## Multi-day guide
 
-Run `node tests/guide-benchmark.ts` with `NUVORA_TEST_DATABASE_URL` pointing to an empty disposable PostgreSQL database. The test imports 4,000 channels and generates 2,016,000 half-hour programmes covering 10½ days. It makes 50 authenticated in-process requests at different channel and time offsets and verifies 12 channels and six programmes per channel on each page.
+Run `bash infrastructure/rust-postgres.sh node tests/guide-benchmark.ts`. The test imports 4,000 channels and generates 2,016,000 half-hour programmes covering 10½ days. It makes 50 authenticated requests at different channel and time offsets and verifies 12 channels and six programmes per channel on each page.
 
 With three days of archive retention on every channel, 50 replay reservations on PostgreSQL 18.7 measured 1.90 ms median and 2.40 ms p95. This includes session, programme and playback limit checks and decryption. Each reservation was released outside the timed interval. The 50 guide pages measured 5.47 ms median and 6.60 ms p95, with a maximum response of 9,121 bytes. The benchmark excludes network latency and provider playback.
 
@@ -148,7 +150,7 @@ The longer window allowed a 16-second starting reserve. The shorter window kept 
 
 On Linux x86_64 with Node 24.22.1, the 2.6-million-entry parser fixture took 5.358 seconds and peaked at 253,380 KiB RSS. The embedded 100,000-channel library took 5.946 seconds, with search p95 of 5.45 ms and peak RSS of 1,157,368 KiB. These are isolated single runs.
 
-Run `node tests/guide-benchmark.ts` with `NUVORA_TEST_DATABASE_URL` pointing **only to an empty disposable database**. On PostgreSQL 18.7 with 4,000 channels and 2,016,000 programmes, guide paging measured 9.18 ms p95. Ten specific searches measured 23.87 ms median and 31.20 ms maximum. One broad prefix measured 78.87 ms for the first page and 3.46 ms for the second. Before the cursor optimization the latter took 895 ms. The quick path requires a full page plus one extra match at the same corrected start time. Other distributions use the general query and can take longer. These times exclude device rendering and network latency.
+Run `bash infrastructure/rust-postgres.sh node tests/guide-benchmark.ts`. In the beta 4 baseline on PostgreSQL 18.7 with 4,000 channels and 2,016,000 programmes, guide paging measured 9.18 ms p95. Ten specific searches measured 23.87 ms median and 31.20 ms maximum. One broad prefix measured 78.87 ms for the first page and 3.46 ms for the second. Before the cursor optimization the latter took 895 ms. The quick path requires a full page plus one extra match at the same corrected start time. Other distributions use the general query and can take longer. These times exclude device rendering and network latency.
 
 On Android, Low memory, Balanced and High performance request 8, 16 and 32 MiB of decoded catalog art respectively. Automatic starts at 16 MiB. Low-RAM devices cap the request at 8 MiB. A further cap uses one eighth of the Android memory class. Effective budgets select two to four workers. Memory pressure releases cached artwork and metadata. This does not resize Media3 playback buffers.
 
@@ -241,7 +243,7 @@ On the SHIELD, a rapid move during smooth scrolling previously lost focus near p
 
 ### PostgreSQL benchmarks
 
-Use a fresh disposable PostgreSQL database for **each** run. The database name must start with `nuvora_bench_`. Set `NUVORA_TEST_DATABASE_URL` to that database. The harness migrates the database, inserts synthetic data and leaves the database available for inspection. Run `node tests/performance-benchmark.ts restore 100000`. Substitute `buffered` for the older in-memory decoder with per-row updates, `export` for streaming export, or `sync` for version 4 edits. The final argument is the row or operation count.
+Run `bash infrastructure/rust-postgres.sh node tests/performance-benchmark.ts restore 100000`. Substitute `export` for streaming export or `sync` for writer edits. The final argument is the row or operation count. The Rust restore measurement covers the HTTP restore after preview, including the recovery copy. The historical buffered decoder is available only in the pinned beta 4 reference.
 
 Local Linux x86_64, Node 24.22.1 and separate PostgreSQL 18 processes produced these single-run results. Peak RSS covers the whole Node process including app initialization and fixture export. Restore time covers archive reading, authentication, validation, the database transaction and a count check. It excludes Dashboard transfer, preview and recovery backup creation. Export timing excludes key derivation.
 
@@ -260,7 +262,7 @@ One writer sent 100,000 preference edits in 2,000 batches through the authentica
 
 ## PostgreSQL source picker and Live TV
 
-Point `NUVORA_TEST_DATABASE_URL` at a fresh disposable PostgreSQL database whose name begins with `nuvora_bench_`. Run `NUVORA_EXPLAIN=1 node tests/browse-benchmark.ts`. It migrates the database, creates a synthetic authenticated profile, loads 200,000 movies followed by 50,000 channels in 100 groups and 50,000 show references, then runs `VACUUM ANALYZE`. Discard this database afterward. Use a separate empty database for `node tests/guide-benchmark.ts`.
+Run `NUVORA_EXPLAIN=1 bash infrastructure/rust-postgres.sh node tests/browse-benchmark.ts`. It creates a synthetic authenticated profile, loads 200,000 movies followed by 50,000 channels in 100 groups and 50,000 show references, then runs `VACUUM ANALYZE`. The optional PostgreSQL auto_explain output shows scan and buffer counters. Omit `NUVORA_EXPLAIN` for timing measurements.
 
 A local PostgreSQL 18 comparison on 2026-12-26 used the same fixture against commit `547c6d1` and the revised queries with `pg_trgm`. Timings are rounded medians of three authenticated in-process requests after one warm-up per route. They exclude network and device work.
 

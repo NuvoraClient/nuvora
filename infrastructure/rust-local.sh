@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
-# Persistent local candidate only. Never source .env or adopt the beta 4 home.
+# Persistent local development only. Never source .env or adopt the beta 4 home.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 engine=${CONTAINER_ENGINE:-docker}
 home=${NUVORA_RUST_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/nuvora-rust}
 source_dir=
-if (( $# )); then
-  if [[ $# != 2 || $1 != --from-pglite ]]; then
-    echo 'Usage: npm run local:rust [-- --from-pglite /path/to/offline-copy]' >&2
-    exit 2
-  fi
+maintenance=()
+if [[ $# == 2 && $1 == --from-pglite ]]; then
   source_dir=$(realpath -e "$2")
   test -f "$source_dir/database/PG_VERSION"
   test -f "$source_dir/media.key"
+elif [[ ($# == 2 && $1 == recover-owner) || ($# == 3 && $1 == transfer-owner) ]]; then
+  if [[ ! -f "$home/instance" || ! -f "$home/volume" ]]; then
+    echo "An existing local installation is required." >&2
+    exit 1
+  fi
+  maintenance=("$@")
+elif (( $# )); then
+  echo 'Usage: npm run dev [-- --from-pglite PATH | recover-owner OWNER | transfer-owner OWNER MEMBER]' >&2
+  exit 2
 fi
 mkdir -p "$home"
 if [[ -L "$home" || ! -O "$home" || $(stat -c %a "$home") != 700 ]]; then
@@ -21,12 +27,12 @@ if [[ -L "$home" || ! -O "$home" || $(stat -c %a "$home") != 700 ]]; then
   exit 1
 fi
 exec 9<"$home"
-flock -n 9 || { echo "Candidate is already running." >&2; exit 1; }
+flock -n 9 || { echo "Local server is already running." >&2; exit 1; }
 export NUVORA_HOME="$home" NUVORA_HOST=127.0.0.1
-unset NUVORA_SETUP_CODE NUVORA_ORIGIN NUVORA_TEST_DATABASE_URL
+unset NUVORA_ORIGIN NUVORA_TEST_DATABASE_URL
 if [[ ! -e "$home/instance" ]]; then
   if [[ -n $(find "$home" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
-    echo "Use an empty candidate home. Existing files were left untouched." >&2
+    echo "Use an empty server home. Existing files were left untouched." >&2
     exit 1
   fi
   if [[ -n $source_dir ]]; then
@@ -98,7 +104,12 @@ if [[ -n $source_dir ]]; then
   node packages/database/transfer-pglite.ts "$source_dir"
   mv "$home/transfer.pending" "$home/transfer.complete"
 fi
-echo "Local candidate data in $home and PostgreSQL volume $name" >&2
+echo "Local server data in $home and PostgreSQL volume $name" >&2
+if (( ${#maintenance[@]} )); then
+  # Run in the foreground to preserve the terminal for hidden password prompts.
+  target/debug/nuvora-server "${maintenance[@]}"
+  exit
+fi
 target/debug/nuvora-server &
 server=$!
 wait "$server"

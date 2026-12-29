@@ -5,24 +5,15 @@ import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
-import { connect } from "../packages/database/index.ts";
 import { migrations } from "../packages/database/schema.ts";
 import { dash, hls } from "../packages/providers/manifests.ts";
 import { permittedAddress } from "../packages/providers/transport.ts";
-import { createApp } from "../server/app.ts";
-import { token } from "../server/security.ts";
+import { token } from "./fixture-crypto.ts";
 import { portalFixture } from "./portal-fixture.ts";
+import { testApp } from "./rust-installation.ts";
 
 test("profiles separate authentication, shared libraries, permissions and administrator policies", async (t) => {
-  const rust = process.env.NUVORA_TEST_RUST === "1";
-  const db = await connect(
-    undefined,
-    rust ? (await import("./rust-process.ts")).disposable() : undefined,
-  );
-  const app = rust
-    ? await (await import("./rust-http.ts")).rustHTTP(db, { NUVORA_ORIGIN: "https://nuvora.test" })
-    : await createApp(db, { key: token(), origin: "https://nuvora.test" });
-  t.after(() => app.close());
+  const { db, app } = await testApp(t, { origin: "https://nuvora.test" });
   async function call(
     cookie: string,
     path: string,

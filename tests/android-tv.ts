@@ -9,13 +9,14 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { gzipSync } from "node:zlib";
 import { connect } from "../packages/database/index.ts";
-import { createApp } from "../server/app.ts";
-import { token } from "../server/security.ts";
 import { addonFixture } from "./addon-fixture.ts";
 import { androidTLS } from "./android-tls.ts";
 import { debridFixture } from "./debrid-fixture.ts";
+import { token } from "./fixture-crypto.ts";
 import { mediaServerFixture } from "./media-server-fixture.ts";
 import { portalFixture } from "./portal-fixture.ts";
+import { rustHTTP } from "./rust-http.ts";
+import { disposable } from "./rust-process.ts";
 import { tvHelp, tvPhases } from "./tv-suites.ts";
 import { catalogFixture } from "./xtream-benchmark.ts";
 import { xtreamFixture } from "./xtream-fixture.ts";
@@ -53,8 +54,8 @@ assert.equal(await adb("get-state"), "device");
 assert.match(await adb("shell", "pm", "list", "features"), /android.software.leanback/);
 const pkg = `dev.nuvora.tvtest.t${randomBytes(8).toString("hex")}`;
 const dir = await mkdtemp(join(tmpdir(), "nuvora-tv-"));
-const web = join(dir, "media");
-const db = await connect();
+const web = join(dir, "dist/web");
+const db = await connect(undefined, disposable());
 
 // Keep the instrumentation and fixture trust anchor out of all normal APKs.
 async function build(cert: string, dir: string, sourceTree = ".") {
@@ -337,7 +338,7 @@ try {
   const { cert, key } = androidTLS(dir);
   if (upgrade) await build(cert, join(dir, "baseline"), baseline);
   await build(cert, dir);
-  await mkdir(web);
+  await mkdir(web, { recursive: true });
   execFileSync("ffmpeg", [
     "-loglevel",
     "error",
@@ -781,8 +782,7 @@ try {
       "/$&",
     );
   }
-  const app = await createApp(db, { key: token(), secure: true, web });
-  await app.ready();
+  const app = await rustHTTP(db, { NUVORA_ORIGIN: "https://127.0.0.1" }, dir);
   const started = new Map<string, number>();
   const personal = mediaServerFixture();
   let otherDevice: () => Promise<void>;
@@ -1222,7 +1222,7 @@ try {
       else app.routing(req, res);
     },
   );
-  server.on("upgrade", (req, socket, head) => app.server.emit("upgrade", req, socket, head));
+  server.on("upgrade", app.upgrade);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   try {

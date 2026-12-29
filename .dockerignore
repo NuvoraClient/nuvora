@@ -13,3 +13,8 @@
 !infrastructure/assets.mjs
 !apps/android/app/src/main/assets/licenses/**
 !apps/android/app/src/main/res/font/manrope.ttf
+!Cargo.lock
+!Cargo.toml
+!rust-toolchain.toml
+!infrastructure/rust-notices.mjs
+!infrastructure/licenses/**

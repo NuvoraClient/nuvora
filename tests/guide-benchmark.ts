@@ -1,18 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { connect } from "../packages/database/index.ts";
-import { createApp } from "../server/app.ts";
-import { publishGuide } from "../server/guide.ts";
-import { ingest } from "../server/library.ts";
-import { digest, token, vault } from "../server/security.ts";
+import { benchmarkServer } from "./benchmark-server.ts";
 
-const dir = await mkdtemp(join(tmpdir(), "nuvora-bench-"));
-const db = await connect(join(dir, "database"), process.env.NUVORA_TEST_DATABASE_URL);
-const key = token();
-const app = await createApp(db, { key });
-const session = token();
+const { app, db, session, upload } = await benchmarkServer();
 const count = 4000;
 async function* channels() {
   for (let n = 0; n < count; n += 100) {
@@ -24,18 +13,7 @@ async function* channels() {
   }
 }
 try {
-  await db.query(
-    "INSERT INTO accounts(username,password,admin) VALUES('benchmark','unusable',true)",
-  );
-  await db.query("INSERT INTO profiles(id,name) VALUES(1,'Benchmark')");
-  await db.query(
-    "INSERT INTO profile_access(account,profile,settings,sources) VALUES(1,1,true,true)",
-  );
-  await db.query(
-    "INSERT INTO sessions(account,profile,digest,expires,access_expires) VALUES(1,1,$1,now()+interval '1 hour',now()+interval '15 minutes')",
-    [digest(session)],
-  );
-  const stats = await ingest(db, 1, channels(), vault(key).seal);
+  const stats = await upload(channels());
   assert.equal(stats.processed, count);
   const start = Math.floor(Date.now() / 1000) - 3600;
   const artwork = "https://images.invalid/programme.png?token=fixture";
@@ -57,13 +35,9 @@ try {
     "SELECT id,revision FROM playlists WHERE quick",
   );
   assert.ok(source);
-  const saved = await publishGuide(
-    db,
-    1,
-    source.id,
-    source.revision,
+  const saved = await upload(
     illustrated(),
-    vault(key).seal,
+    `playlists/${source.id}/guide?revision=${source.revision}`,
   );
   assert.equal(saved.processed, count);
   await db.query(`INSERT INTO programmes(playlist,channel,starts,ends,title,description)
@@ -308,5 +282,4 @@ try {
   });
 } finally {
   await app.close();
-  await rm(dir, { recursive: true, force: true });
 }

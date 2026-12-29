@@ -165,7 +165,10 @@ async fn read(
             pos = field.end();
         }
         link.push_str(&grant.link[pos..]);
-        let res = grant.provider.get(&link, range).await.map_err(|_| FAILED)?;
+        let res = grant.provider.get(&link, range).await.map_err(|e| {
+            crate::diagnostics::provider_error(&e);
+            FAILED
+        })?;
         let base = res.url().clone();
         let hint = grant
             .provider

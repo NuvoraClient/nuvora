@@ -8,6 +8,8 @@ case "$component" in
     version=$(node -p "require('./package.json').version")
     test "$version" = "$(node -p "require('./package-lock.json').version")"
     test "$version" = "$(node -p "require('./package-lock.json').packages[''].version")"
+    grep -Fxq "version = \"$version\"" Cargo.toml
+    test "$version" = "$(awk -F'"' '/^name = "nuvora-server"$/ {getline; print $2}' Cargo.lock)"
     grep -Fxq "export const serverVersion = \"$version\";" core/releases.ts
     grep -Fxq "# NUVORA_IMAGE=ghcr.io/nuvoraclient/nuvora-server:$version" .env.example
     ;;

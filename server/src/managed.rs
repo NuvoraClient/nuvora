@@ -272,6 +272,7 @@ async fn refresh(
     Ok(())
 }
 fn upstream_error(service: &Service, err: &anyhow::Error, other: Error) -> Error {
+    crate::diagnostics::provider_error(err);
     if service.kind != "xtream" {
         return other;
     }

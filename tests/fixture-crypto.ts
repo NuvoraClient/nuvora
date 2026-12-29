@@ -3,13 +3,13 @@ import {
   createCipheriv,
   createDecipheriv,
   createHash,
+  pbkdf2,
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { Failure } from "./failure.ts";
+import { promisify } from "node:util";
 
+// Independent beta 4 file and credential encoders for synthetic compatibility fixtures.
 export const token = () => randomBytes(32).toString("hex");
 export const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 export function hash(password: string, salt = randomBytes(16).toString("hex")) {
@@ -35,11 +35,6 @@ export async function matches(password: string, encoded?: string) {
   const computed = await hash(password, encoded?.split(":")[1]);
   return !!encoded && timingSafeEqual(Buffer.from(computed), Buffer.from(encoded));
 }
-export function localKey(dir: string) {
-  const path = join(dir, "media.key");
-  if (!existsSync(path)) writeFileSync(path, token(), { mode: 0o600, flag: "wx" });
-  return readFileSync(path, "utf8").trim();
-}
 export function vault(secret: string) {
   if (!/^[a-f0-9]{64}$/i.test(secret))
     throw Error("NUVORA_MEDIA_KEY requires 32 hex-encoded bytes");
@@ -60,23 +55,42 @@ export function vault(secret: string) {
   };
 }
 
-// A second, process-local budget across peer addresses. Reserve before the
-// expensive check so concurrent failures cannot exceed the same window.
-export function attemptBudget() {
-  const windows = new Map<string, { until: number; count: number }>();
-  return async (key: string, verify: () => Promise<boolean>) => {
-    const now = Date.now();
-    let bucket = windows.get(key);
-    if (!bucket || bucket.until <= now) {
-      windows.delete(key);
-      if (windows.size >= 4096) windows.delete(windows.keys().next().value as string);
-      bucket = { count: 0, until: now + 60_000 };
-      windows.set(key, bucket);
-    }
-    if (bucket.count >= 10) throw new Failure(429, "Too many attempts. Try again in a minute.");
-    bucket.count++;
-    const ok = await verify();
-    if (ok && windows.get(key) === bucket) windows.delete(key);
-    return ok;
-  };
+const derive = promisify(pbkdf2);
+export async function archiveKey(password: string, salt: Buffer = randomBytes(16)) {
+  return { salt, key: await derive(password, salt, 600000, 32, "sha256") };
+}
+type Key = Awaited<ReturnType<typeof archiveKey>>;
+const header = Buffer.from("Nuvora01");
+export function encodeArchive(raw: string, { salt, key }: Key) {
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, nonce);
+  cipher.setAAD(header);
+  return Buffer.concat([
+    header,
+    salt,
+    nonce,
+    cipher.update(raw, "utf8"),
+    cipher.final(),
+    cipher.getAuthTag(),
+  ]).toString("base64");
+}
+
+interface FixtureArchive {
+  accounts: {
+    username: string;
+    tables: Record<string, Record<string, unknown>[]>;
+    grants?: Record<string, unknown>[];
+    connections?: Record<string, unknown>[];
+  }[];
+}
+export async function decodeArchive(encoded: string, password: string): Promise<FixtureArchive> {
+  const raw = Buffer.from(encoded, "base64");
+  if (raw.length < 53 || !raw.subarray(0, 8).equals(header)) throw Error("Invalid fixture archive");
+  const { key } = await archiveKey(password, raw.subarray(8, 24));
+  const decipher = createDecipheriv("aes-256-gcm", key, raw.subarray(24, 36));
+  decipher.setAAD(header);
+  decipher.setAuthTag(raw.subarray(-16));
+  return JSON.parse(
+    Buffer.concat([decipher.update(raw.subarray(36, -16)), decipher.final()]).toString(),
+  );
 }

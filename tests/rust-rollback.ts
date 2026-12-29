@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import pg from "pg";
 import { transfer } from "../packages/database/transfer-pglite.ts";
-import { token } from "../server/security.ts";
+import { token } from "./fixture-crypto.ts";
 import { disposable, rustProcess } from "./rust-process.ts";
 
 const embedded = process.argv.includes("--pglite");

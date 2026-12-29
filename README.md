@@ -54,7 +54,7 @@ On connected Android devices, **Settings → Metadata → Server metadata** cont
 
 ## Release builds
 
-Nuvora Server, Dashboard and web ship in one image. Android has its own signed APK for phones, tablets and TV. The beta 4 builds are [Server 0.2.0-beta.4](docs/releases/server.md) and [Android 0.2.0-beta.4](docs/releases/android.md) (build 5). The [beta 3 installation guide](docs/beta.md) covers the earlier combined package.
+Nuvora Server, Dashboard and web ship in one image. This checkout builds [Nuvora Server 0.2.0-beta.5](docs/releases/server.md) in Rust. The published [server beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) remains available for rollback. [Android 0.2.0-beta.4](docs/releases/android.md) (build 5) remains compatible. Phones, tablets and TV use the same signed APK.
 
 Install the first updater APK manually over beta 3. Then use **Settings → System → Updates** for compatible releases. Administrators can [review device versions and send reminders](docs/family.md#client-updates). Self-hosted servers never check for releases. Operators [deploy the image manually](docs/deployment.md#backups-and-upgrades).
 
@@ -62,12 +62,18 @@ Maintainers can choose **server**, **android** or **combined** in **Actions → 
 
 ## Local development
 
-For the [Rust server candidate](docs/rust-migration.md), run `npm run local:rust` on Linux after installing the documented prerequisites. It keeps a separate PostgreSQL 18 volume, key and backups. Use `npm run dev:rust` for a disposable installation. Production continues to use beta 4 during qualification.
+For local development on Linux, install Rust 1.101.0 with rustfmt and Clippy, a C toolchain, pkg-config, OpenSSL development headers, Node.js 24.12 or newer within 24.x, npm and Docker or Podman. The server uses PostgreSQL 18. Node builds the Dashboard and runs development tools. The deployed server needs neither Node nor Java.
+
+```sh
+npm run dev
+```
+
+Open http://127.0.0.1:8787. A fresh checkout runs `npm ci` automatically. Set a private `NUVORA_SETUP_CODE` before first start on a shared machine. The launcher starts a private PostgreSQL container, builds the Dashboard and server and keeps the database volume, encryption key and backups across restarts. Stop with Ctrl+C. For a previous embedded installation, [transfer a stopped copy](docs/rust-migration.md#rehearsing-pglite-transfer) into a new local home before the first start. Use `npm run dev:rust` for a disposable instance.
 
 
 Source is available under the [MIT license](LICENSE). See [third-party notices](docs/third-party.md), [contributing](CONTRIBUTING.md) and [security](SECURITY.md). Project references include the [specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [current status](PROGRESS.md).
 
-Use Node.js 24.12 or newer within 24.x and npm. Run `npm ci`, then `npm run check` for Biome, strict type checking, builds and tests. Run `npm run bench` to stream 2.6 million synthetic M3U entries through the parser. Use `npm run bench:xtream -- --small` with the [Android toolchain](docs/platforms.md) to exercise both Android modes. See the [full catalog benchmark](docs/performance.md#android-xtream-catalogs) for PostgreSQL setup and dataset sizes.
+Run `npm run check` for Biome, type checking, Rust formatting and Clippy, release builds and tests. Set `CONTAINER_ENGINE=podman` for test commands on Podman. The [Rust migration guide](docs/rust-migration.md) covers the paired beta 4 comparison, signed SMB and performance checks. Run `npm run bench` for the standalone TypeScript M3U parser. Use `npm run bench:xtream -- --small` with the [Android toolchain](docs/platforms.md) to exercise both Android modes. See the [full catalog benchmark](docs/performance.md#android-xtream-catalogs) for dataset sizes.
 
 For playback checks on an authorized TV, see the [Android TV hardware test](docs/platforms.md#android-tv-hardware-test). Run `npm run test:tv -- family` to [rehearse profile switching, revocation and Direct playback](docs/family.md#rehearse-family-setup) using a disposable app.
 
@@ -575,9 +581,9 @@ Install mpv on PATH. Use `npm run desktop -- /path/to/movie.mp4` to play a file.
 
 ## Nuvora Server
 
-Run `npm run build` then `npm start` from the repository root. The default local service uses `http://127.0.0.1:8787` with a persistent embedded database and media key under `.nuvora/`. Check `/health`. See [API instructions](docs/api.md). Run `npm run dev` for server source reloads.
+For local use, follow [Local development](#local-development). For a separate PostgreSQL deployment, run `npm run build` and set `NUVORA_DATABASE_URL`, `NUVORA_MEDIA_KEY` and `NUVORA_HOME`. Start `target/release/nuvora-server` from the repository root or use `npm start`. Keep the same 32-byte hexadecimal key across upgrades. Check `/health` and `/api/status`. See [deployment](docs/deployment.md) and the [API guide](docs/api.md).
 
-For the deployment database integration test, set `NUVORA_TEST_DATABASE_URL` to an **empty disposable PostgreSQL database** and run `node tests/server.test.ts` once. The suite creates a schema and test accounts.
+Run `npm run test:parity` from a checkout with beta 4 history to compare the published API, rehearse upgrades and rollback, and test interrupted restores. The test script provisions its own disposable PostgreSQL databases.
 
 Open the local address and create the administrator. The Dashboard opens on **Connections** after setup. Assign your first source to the profile created for the administrator. To give someone else access, open **Users → Add user** and choose an existing profile or **Create a new profile**. A login with no profiles cannot watch. Family members sharing a profile also share progress and favorites.
 
@@ -621,7 +627,7 @@ Only the local server operator can [transfer ownership](docs/deployment.md#trans
 
 ## Diagnostics
 
-Use [offline addon inspection](docs/providers.md) for manifest and catalog fixtures. Run `node tests/library-benchmark.ts` to benchmark imports, indexed searches, live history, Home and the administrator overview in a temporary embedded database. To compare external PostgreSQL, supply a new, empty, disposable `NUVORA_TEST_DATABASE_URL` for each run. See [measurements](docs/performance.md).
+Use [offline addon inspection](docs/providers.md) for manifest and catalog fixtures. After a release build, run `NUVORA_RUST_BINARY=target/release/nuvora-server bash infrastructure/rust-postgres.sh node tests/library-benchmark.ts` to benchmark imports, indexed searches, live history, Home and the administrator overview. See [measurements](docs/performance.md).
 
 ## Appearance
 

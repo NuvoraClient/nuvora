@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { endpointProblem } from "../core/connections.ts";
 import { connect } from "../packages/database/index.ts";
 import { permittedAddress, providerAddress } from "../packages/providers/transport.ts";
-import { createApp } from "../server/app.ts";
-import { overviewReader } from "../server/overview.ts";
-import { digest, token, vault } from "../server/security.ts";
+import { digest, token, vault } from "./fixture-crypto.ts";
+import { rustHTTP } from "./rust-http.ts";
+import { privateDatabase, testApp } from "./rust-installation.ts";
+import { serverBinary } from "./rust-process.ts";
 
 test("HTTP is available on configured connections without granting LAN access or allowing downgrades", () => {
   const endpoint = { url: "http://media.example:8096", username: "viewer", password: "fixture" };
@@ -56,11 +57,7 @@ test("encrypted stream URLs reject modification and wrong keys", () => {
 });
 
 test("LAN deployments keep loopback Dashboard writes same-origin", async (t) => {
-  const app = await createApp(await connect(), {
-    key: token(),
-    origin: "http://10.0.0.4:8787",
-  });
-  t.after(() => app.close());
+  const { app } = await testApp(t, { origin: "http://10.0.0.4:8787" });
   for (const host of [
     "localhost:8787",
     "127.0.0.1:8787",
@@ -93,20 +90,16 @@ test("connected workflow enforces roles, ownership, permissions and revisions ac
   const dir = await mkdtemp(join(tmpdir(), "nuvora-db-"));
   const key = token();
   const code = token();
-  const rust = process.env.NUVORA_TEST_RUST === "1";
-  const url = rust
-    ? (await import("./rust-process.ts")).disposable()
-    : process.env.NUVORA_TEST_DATABASE_URL;
-  const db = await connect(join(dir, "database"), url);
-  const server = async (database: typeof db, home?: string) =>
-    rust
-      ? (await import("./rust-http.ts")).rustHTTP(database, {
-          NUVORA_SETUP_CODE: code,
-          NUVORA_MEDIA_KEY: key,
-          NUVORA_HOME: dir,
-        })
-      : createApp(database, { key, code, home });
-  let app = await server(db, dir);
+  const url = await privateDatabase();
+  const db = await connect(undefined, url);
+  const server = (database: typeof db) =>
+    rustHTTP(database, {
+      NUVORA_DATABASE_URL: url,
+      NUVORA_SETUP_CODE: code,
+      NUVORA_MEDIA_KEY: key,
+      NUVORA_HOME: dir,
+    });
+  let app = await server(db);
   t.after(async () => {
     await app.close();
     await rm(dir, { recursive: true, force: true });
@@ -292,13 +285,22 @@ https://media.invalid/manifest
   await t.test(
     "concurrent overview reads share work and tolerate missing storage statistics",
     async () => {
-      const read = overviewReader(db, join(dir, "unavailable"));
-      const first = read();
-      assert.equal(read(), first);
-      assert.equal((await first).storage, null);
-      const next = read();
-      assert.notEqual(next, first);
-      assert.equal((await next).accounts.total, 2);
+      const missing = dir + "-temporarily-unavailable";
+      // Move the disposable home while the process is running so statvfs fails.
+      await rename(dir, missing);
+      try {
+        const [first, parallel] = await Promise.all([
+          api("GET", "overview", 200, owner),
+          api("GET", "overview", 200, owner),
+        ]);
+        assert.deepEqual(first.json(), parallel.json());
+        assert.equal(first.json().storage, null);
+        const next = (await api("GET", "overview", 200, owner)).json();
+        assert.notEqual(next.sampledAt, first.json().sampledAt);
+        assert.equal(next.accounts.total, 2);
+      } finally {
+        await rename(missing, dir);
+      }
     },
   );
   const policy = `users/${user.id}`;
@@ -2979,7 +2981,7 @@ https://media.invalid/manifest
       await api("PUT", `users/${adminId}/password`, 404, owner, reset);
       await api("GET", "me", 200, again);
       // Finish a real reset after login verifies the old password, before session issuance.
-      if (rust) {
+      {
         // Queue the reset, then the verified login, behind the same locked account.
         // PostgreSQL rechecks the password predicate when each waiter wakes.
         const pendingRequests: Promise<unknown>[] = [];
@@ -3005,17 +3007,6 @@ https://media.invalid/manifest
         } finally {
           await Promise.all(pendingRequests);
         }
-      } else {
-        const transaction = reopened.transaction;
-        let resetCompleted = false;
-        reopened.transaction = async (fn) => {
-          reopened.transaction = transaction;
-          await api("PUT", endpoint, 204, owner, reset);
-          resetCompleted = true;
-          return transaction(fn);
-        };
-        await api("POST", "login", 401, "", credentials);
-        assert.ok(resetCompleted);
       }
       await api("GET", "me", 401, again);
       await api("GET", "me", 401, paired);
@@ -3045,8 +3036,8 @@ https://media.invalid/manifest
       const account = recovered;
       await app.close();
       function recover(username: string, confirmation: string, status: number) {
-        const result = spawnSync(process.execPath, ["server/recover-owner.ts", username], {
-          env: { ...process.env, NUVORA_HOME: dir, NUVORA_DATABASE_URL: url ?? "" },
+        const result = spawnSync(serverBinary(), ["recover-owner", username], {
+          env: { ...process.env, NUVORA_HOME: dir, NUVORA_DATABASE_URL: url },
           input: `${account.password}\n${confirmation}\n`,
           encoding: "utf8",
           timeout: 20000,
@@ -3096,16 +3087,12 @@ https://media.invalid/manifest
       await app.close();
       const nextPassword = token();
       const transfer = (name: string, confirm: string, password: string, expected: number) => {
-        const result = spawnSync(
-          process.execPath,
-          ["server/transfer-owner.ts", admin.username, name],
-          {
-            env: { ...process.env, NUVORA_HOME: dir, NUVORA_DATABASE_URL: url ?? "" },
-            input: [confirm, password, password, ""].join("\n"),
-            encoding: "utf8",
-            timeout: 20000,
-          },
-        );
+        const result = spawnSync(serverBinary(), ["transfer-owner", admin.username, name], {
+          env: { ...process.env, NUVORA_HOME: dir, NUVORA_DATABASE_URL: url },
+          input: [confirm, password, password, ""].join("\n"),
+          encoding: "utf8",
+          timeout: 20000,
+        });
         assert.ifError(result.error);
         for (const value of [password, confirm]) assert.ok(!result.output.join("").includes(value));
         assert.equal(result.status, expected, result.stderr);

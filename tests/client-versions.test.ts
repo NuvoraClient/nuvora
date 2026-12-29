@@ -1,20 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compatibility } from "../core/releases.ts";
-import { connect } from "../packages/database/index.ts";
-import { createApp } from "../server/app.ts";
-import { token } from "../server/security.ts";
+import { token } from "./fixture-crypto.ts";
+import { testApp } from "./rust-installation.ts";
 
 test("server declares local compatibility and only admins can queue session-bound reminders", async (t) => {
-  const rust = process.env.NUVORA_TEST_RUST === "1";
-  const db = await connect(
-    undefined,
-    rust ? (await import("./rust-process.ts")).disposable() : process.env.NUVORA_TEST_DATABASE_URL,
-  );
-  const app = rust
-    ? await (await import("./rust-http.ts")).rustHTTP(db, {})
-    : await createApp(db, { key: token() });
-  t.after(() => app.close());
+  const { db, app } = await testApp(t);
   async function request(
     path: string,
     cookie = "",

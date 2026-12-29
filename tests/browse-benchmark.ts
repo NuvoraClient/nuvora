@@ -1,28 +1,8 @@
 import assert from "node:assert/strict";
-import { connect } from "../packages/database/index.ts";
-import { createApp } from "../server/app.ts";
-import { digest, token } from "../server/security.ts";
+import { benchmarkServer } from "./benchmark-server.ts";
 
-const url = process.env.NUVORA_TEST_DATABASE_URL;
-assert.ok(
-  url && new URL(url).pathname.startsWith("/nuvora_bench_"),
-  "Use a disposable nuvora_bench_ database",
-);
-const db = await connect(undefined, url);
-const session = token();
-const headers = { cookie: "nuvora=" + session };
-const app = await createApp(db, { key: token() });
+const { app, db, headers } = await benchmarkServer();
 try {
-  assert.deepEqual(await db.query("SELECT 1 FROM accounts LIMIT 1"), []);
-  await db.query("INSERT INTO accounts(username,password,admin) VALUES('benchmark','unused',true)");
-  await db.query("INSERT INTO profiles(id,name) VALUES(1,'Benchmark')");
-  await db.query(
-    "INSERT INTO profile_access(account,profile,settings,sources) VALUES(1,1,true,true)",
-  );
-  await db.query(
-    "INSERT INTO sessions(account,profile,digest,expires,access_expires) VALUES(1,1,$1,now()+interval '1 hour',now()+interval '15 minutes')",
-    [digest(session)],
-  );
   await db.query("INSERT INTO playlists(owner,name) VALUES(1,'Library')");
   await db.query(`INSERT INTO media(owner,fingerprint,address,title,kind,category,provider)
     SELECT 1,n::text,'private',CASE WHEN n=199999 THEN 'Special: Aurora' ELSE 'Title '||n END,
@@ -37,12 +17,6 @@ try {
   );
   for (const table of ["media", "playlist_items", "playlist_shows", "playlists"])
     await db.query("VACUUM ANALYZE " + table);
-  const query = db.query;
-  let statements: [string, unknown[] | undefined][] = [];
-  db.query = (sql, params) => {
-    if (/^\s*(SELECT|WITH)/.test(sql)) statements.push([sql, params]);
-    return query(sql, params);
-  };
   for (const [path, size] of [
     ["library/versions?after=0&kind=vod&word=aurora&providers=tt1234567,imdb:tt1234567", 2],
     ["playlists/1/shows?kind=episode&q=aurora&provider=tmdb:123", 0],
@@ -57,7 +31,6 @@ try {
   ] as const) {
     const times = [];
     for (let i = 0; i < 4; i++) {
-      statements = [];
       const start = performance.now();
       const response = await app.inject({ url: "/api/" + path, headers });
       times.push(performance.now() - start);
@@ -73,20 +46,6 @@ try {
         assert.equal(body.total, path.includes("group=") ? 500 : 50000);
     }
     console.log(path, Math.round(times.slice(1).sort((a, b) => a - b)[1]!), "ms");
-    if (process.env.NUVORA_EXPLAIN === "1")
-      for (const [sql, params] of statements.slice(2)) {
-        const rows = await query<{ "QUERY PLAN": string }>(
-          "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) " + sql,
-          params,
-        );
-        for (const row of rows)
-          if (
-            /Scan on |Index.*Scan|Execution Time|Buffers: shared|Rows Removed|temp read|Workers Launched/.test(
-              row["QUERY PLAN"],
-            )
-          )
-            console.log(row["QUERY PLAN"].trim().slice(0, 140));
-      }
   }
 } finally {
   await app.close();

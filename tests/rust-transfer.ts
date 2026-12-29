@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { connect } from "../packages/database/index.ts";
 import { transfer } from "../packages/database/transfer-pglite.ts";
-import { hash, matches, token, vault } from "../server/security.ts";
+import { hash, matches, token, vault } from "./fixture-crypto.ts";
 
 const dir = process.env.NUVORA_HOME;
 const url = process.env.NUVORA_TEST_DATABASE_URL;

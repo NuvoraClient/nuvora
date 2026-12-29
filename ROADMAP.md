@@ -2,7 +2,7 @@
 
 ## Nuvora Server beta 5
 
-Use the [Rust migration guide](docs/rust-migration.md) for verification and rollback. Keep beta 4 as the shipping default while release gates remain open. This is a server-only candidate.
+This checkout targets a server-only beta 5. Keep [server beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) available for rollback and use the [Rust migration guide](docs/rust-migration.md) for acceptance checks.
 
 - [x] Preserve the beta 4 contract, including all 174 HTTP operations, synchronization events, the Dashboard and owner maintenance commands.
 - [x] Port accounts, permissions, provider services, signed SMB, imports, guides, playback, activity, settings, sync, backups and scheduled work to Rust.
@@ -11,8 +11,10 @@ Use the [Rust migration guide](docs/rust-migration.md) for verification and roll
 - [x] Pass five measured pairs for 2.6 million batched entries, 2,016,000 programmes, concurrent viewers, 100,000 restored rows and 100,000 sync edits.
 - [x] Verify eight hours of synthetic playback activity on the updated candidate. All 1,910 rounds released every reservation.
 - [x] Run the PostgreSQL parity suite on native Linux amd64 and arm64.
-- [ ] Verify pairing after a cold Android build, finish native image checks and repeat release image scans on the final commit.
-- [ ] Switch deployment, CI and release tooling to Rust together, retire the Node service and Java helper, and keep the last beta 4 release for rollback.
+- [x] Verify pairing after a cold Android build and exercise signed SMB and scheduled recovery in native amd64 and arm64 images.
+- [x] Switch the implementation, local development and production Dockerfile to Rust. Retire the Node service and Java helper.
+- [ ] Require both native image checks, inventory scans and rollback in the main verification workflow and the manual release workflow.
+- [ ] Review a verified main commit and publish Server beta 5 separately when authorized.
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 

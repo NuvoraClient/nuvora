@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type pg from "pg";
-import { digest, token } from "../server/security.ts";
+import { digest, token } from "./fixture-crypto.ts";
 
 type Metrics = Record<string, number>;
 type Probe = { cpu: () => Promise<number>; memory: (field: string) => Promise<number> };

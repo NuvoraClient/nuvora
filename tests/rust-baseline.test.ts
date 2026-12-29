@@ -4,28 +4,24 @@ import test from "node:test";
 import { z } from "zod";
 import { addonFilters, connection, directLayout } from "../core/connections.ts";
 import { sections } from "../core/customization.ts";
+import { serverVersion } from "../core/releases.ts";
 import { scheduleRule } from "../core/schedule.ts";
 import { portable } from "../core/sync.ts";
-import { connect } from "../packages/database/index.ts";
 import { migrations } from "../packages/database/schema.ts";
-import { createApp } from "../server/app.ts";
-import { archive } from "../server/archive.ts";
-import { token } from "../server/security.ts";
+import { testApp } from "./rust-installation.ts";
 
 test("beta 4 HTTP surface remains reproducible for the Rust port", async (t) => {
-  const db = await connect();
-  const app = await createApp(db, { key: token() });
-  t.after(() => app.close());
-  await app.ready();
+  const { app } = await testApp(t);
   const reference = JSON.parse(
-    await readFile(new URL("fixtures/beta4/openapi.json", import.meta.url), "utf8"),
+    await readFile(new URL("../server/src/openapi.json", import.meta.url), "utf8"),
   );
   assert.equal(Object.keys(reference.paths).length, 145);
   assert.equal(
     Object.values(reference.paths as Record<string, object>).flatMap(Object.keys).length,
     174,
   );
-  assert.deepEqual((await app.inject("/api/openapi.json")).json(), reference);
+  reference.info.version = serverVersion;
+  assert.deepEqual((await app.inject({ url: "/api/openapi.json" })).json(), reference);
 });
 
 test("each Rust migration preserves the corresponding beta 4 SQL", async () => {
@@ -52,12 +48,4 @@ test("Rust provider input contracts match the reference", async () => {
     layout: z.toJSONSchema(directLayout),
     filters: z.toJSONSchema(addonFilters),
   });
-});
-
-test("Rust archives match the beta 4 validation schema", async () => {
-  const file = new URL("../server/src/backups/schema.json", import.meta.url);
-  assert.deepEqual(
-    JSON.parse(await readFile(file, "utf8")),
-    z.toJSONSchema(archive, { io: "input" }),
-  );
 });

@@ -7,26 +7,14 @@ import jsQR from "jsqr";
 import { chromium, type Page } from "playwright";
 import { build } from "vite";
 import { connect } from "../packages/database/index.ts";
-import { createApp } from "../server/app.ts";
-import { token } from "../server/security.ts";
-import { fakePlex } from "./managed-fixture.ts";
+import { token } from "./fixture-crypto.ts";
 import { disposable, rustProcess } from "./rust-process.ts";
 
-const rust = process.argv.includes("--rust");
 const root = await mkdtemp(join(tmpdir(), "nuvora-web-"));
-const web = rust ? join(root, "dist/rust-web") : root;
-const db = await connect(undefined, rust ? disposable() : undefined);
+const web = join(root, "dist/web");
+const db = await connect(undefined, disposable());
 let candidate: Awaited<ReturnType<typeof rustProcess>> | undefined;
 const setupCode = token();
-const app = rust
-  ? undefined
-  : await createApp(db, {
-      key: token(),
-      code: setupCode,
-      web,
-      home: web,
-      providerRequest: fakePlex,
-    });
 const browser = await chromium.launch({
   channel: process.env.NUVORA_BROWSER || "chrome",
   headless: true,
@@ -56,7 +44,7 @@ async function account(page: Page, username: string, action: string) {
   await page.getByRole("button", { name: action }).click();
 }
 try {
-  await cp(rust ? "dist/rust-web" : "dist/web", web, { recursive: true });
+  await cp("dist/web", web, { recursive: true });
   await build({
     root: "tests/browser-player",
     base: "/player-test/",
@@ -97,8 +85,8 @@ try {
     "0",
     join(web, "station.m3u8"),
   ]);
-  if (rust) candidate = await rustProcess(root, { NUVORA_SETUP_CODE: setupCode });
-  const url = candidate?.base ?? (await app!.listen({ host: "127.0.0.1", port: 0 }));
+  candidate = await rustProcess(root, { NUVORA_SETUP_CODE: setupCode });
+  const url = candidate.base;
   async function open(width = 1280) {
     const profile = await browser.newContext({ viewport: { width, height: 800 } });
     const page = await profile.newPage();
@@ -119,21 +107,16 @@ try {
     assert.equal(await page.locator("video, .library, [aria-label='Search library']").count(), 0);
   }
   const admin = await open();
-  // The reference injects fakePlex into its server. Keep the candidate isolated
-  // from real accounts by providing the same synthetic responses in Chrome.
-  if (rust) {
-    await admin.route("**/plex/link", (r) =>
-      r.fulfill({ json: { code: "C7VF", ticket: token() } }),
-    );
-    await admin.route("**/plex/servers", (r) =>
-      r.fulfill({
-        json: {
-          pending: false,
-          servers: [{ name: "Demo", host: "plex.invalid", local: false, selection: token() }],
-        },
-      }),
-    );
-  }
+  // The provider integration suite tests Plex separately. Keep Chrome offline.
+  await admin.route("**/plex/link", (r) => r.fulfill({ json: { code: "C7VF", ticket: token() } }));
+  await admin.route("**/plex/servers", (r) =>
+    r.fulfill({
+      json: {
+        pending: false,
+        servers: [{ name: "Demo", host: "plex.invalid", local: false, selection: token() }],
+      },
+    }),
+  );
   await admin.getByText("Set up Nuvora").waitFor();
   await admin.getByText(/NUVORA_SETUP_CODE/).waitFor();
   await admin.evaluate(() => document.fonts.ready);
@@ -1258,7 +1241,6 @@ try {
 } finally {
   await browser.close();
   await candidate?.close();
-  if (app) await app.close();
-  else await db.close();
+  await db.close();
   await rm(root, { recursive: true, force: true });
 }

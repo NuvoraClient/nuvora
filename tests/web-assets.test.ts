@@ -4,14 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { brotliCompressSync, gzipSync } from "node:zlib";
-import { connect } from "../packages/database/index.ts";
-import { createApp } from "../server/app.ts";
-import { token } from "../server/security.ts";
+import { testApp } from "./rust-installation.ts";
 
 test("static content negotiates encodings and caches only hashed assets", async (t) => {
-  const web = await mkdtemp(join(tmpdir(), "nuvora-assets-"));
-  t.after(() => rm(web, { recursive: true, force: true }));
-  await mkdir(join(web, "assets"));
+  const cwd = await mkdtemp(join(tmpdir(), "nuvora-assets-"));
+  const web = join(cwd, "dist/web");
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await mkdir(join(web, "assets"), { recursive: true });
   const file = "assets/index-xyz_12-A.js";
   const data = Buffer.from("let fixture = 1;");
   const br = brotliCompressSync(data);
@@ -25,8 +24,7 @@ test("static content negotiates encodings and caches only hashed assets", async 
   ] as const) {
     await writeFile(join(web, name), bytes);
   }
-  const app = await createApp(await connect(), { key: token(), web });
-  t.after(() => app.close());
+  const { app } = await testApp(t, { cwd });
   for (const [accept, encoding, bytes] of [
     ["br, gzip", "br", br],
     ["br;q=0, gzip", "gzip", gz],

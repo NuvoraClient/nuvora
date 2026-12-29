@@ -7,7 +7,7 @@
 | Android | Debug APK, lint, Robolectric phone, tablet and TV layouts, HTTPS server test | Phone, tablet, Google TV, other Android TV and Fire TV devices |
 | NVIDIA SHIELD Android TV | Android 11, ADB D-pad, pairing, Keystore, H.264 HLS and MP4 video, silent AAC HLS decoding, MP4 audio switching and timed text, language defaults, styled SRT and WebVTT files, forced Matroska subtitles, MP4 chapter seeking, intro and credit skips, episode navigation, autoplay and watched status, picture settings, timed frame and caption offsets, playback statistics, pause, resume and activity transitions | Physical remote, system file picker, audible output, panel geometry and live-edge streams |
 | Apple | SwiftUI and AVPlayer sources plus XcodeGen targets | Xcode builds, signing, iPhone, iPad and Apple TV tests |
-| Server | Linux x86_64 API tests on PGlite and PostgreSQL 18.7 | ARM64, power-loss recovery and representative NAS load |
+| Server | Native Linux amd64 and arm64 Rust and PostgreSQL 18 checks, beta 4 rollback, signed Samba fixtures | Power-loss recovery and representative NAS load |
 
 ## Android launcher artwork
 

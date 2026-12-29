@@ -3,7 +3,7 @@ import type { ProviderJson } from "../packages/providers/transport.ts";
 export const fakePlex: ProviderJson = async (provider, path, options) => {
   if (
     provider.endpoint.url !== "https://plex.tv" ||
-    !options?.headers?.["X-Plex-Client-Identifier"]
+    !options?.headers?.["x-plex-client-identifier"]
   )
     throw Error("Unexpected Plex request");
   if (path === "/api/v2/pins?strong=false" && options.body === "")
@@ -11,7 +11,7 @@ export const fakePlex: ProviderJson = async (provider, path, options) => {
   if (path === "/api/v2/pins/42") return { authToken: "fixture-account-token" };
   if (
     path.startsWith("/api/v2/resources?") &&
-    options.headers["X-Plex-Token"] === "fixture-account-token"
+    options.headers["x-plex-token"] === "fixture-account-token"
   )
     return [
       {

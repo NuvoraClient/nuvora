@@ -1,7 +1,7 @@
-#[cfg(all(feature = "android-fixture", not(debug_assertions)))]
-compile_error!("Android fixture responses require a debug build");
-#[cfg(feature = "android-fixture")]
-mod android_fixture;
+#[cfg(all(feature = "test-fixture", not(debug_assertions)))]
+compile_error!("Test fixture responses require a debug build");
+#[cfg(feature = "test-fixture")]
+mod test_fixture;
 
 pub mod addon;
 mod catalog;

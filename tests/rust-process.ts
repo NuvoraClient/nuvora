@@ -14,6 +14,9 @@ export function disposable() {
     throw Error("Use rust-postgres.sh");
   return url;
 }
+export function serverBinary(override?: string) {
+  return resolve(override ?? process.env.NUVORA_RUST_BINARY ?? "target/debug/nuvora-server");
+}
 export async function rustProcess(
   cwd: string,
   env: Record<string, string>,
@@ -22,10 +25,8 @@ export async function rustProcess(
 ) {
   disposable();
   const server = spawn(
-    reference
-      ? process.execPath
-      : resolve(process.env.NUVORA_RUST_BINARY ?? "target/debug/nuvora-server"),
-    reference ? ["dist/server/main.js"] : [],
+    reference ? process.execPath : serverBinary(env.NUVORA_RUST_BINARY),
+    reference ? [resolve("dist/beta4/dist/server/main.js")] : [],
     { cwd, env: { ...process.env, NUVORA_PORT: "0", ...env } },
   );
   if (onLog) {
@@ -33,13 +34,14 @@ export async function rustProcess(
     server.stderr.on("data", onLog);
   }
   const exit = once(server, "exit");
-  server.stderr.pipe(process.stderr);
+  if (!onLog) server.stderr.pipe(process.stderr);
   try {
     for await (const line of createInterface({ input: server.stdout })) {
       const message = JSON.parse(line);
       if (message.service === "nuvora-server") {
         server.stdout.resume();
         return {
+          pid: server.pid,
           base: message.address as string,
           async close() {
             server.kill("SIGTERM");

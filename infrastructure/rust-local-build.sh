@@ -7,6 +7,11 @@ fi
 if [[ -z ${CONTAINER_ENGINE:-} ]] && ! command -v docker >/dev/null; then
   export CONTAINER_ENGINE=podman
 fi
+if [[ ${1:-} != recover-owner && ${1:-} != transfer-owner ]]; then
+  # A new checkout can start with one command. Leave existing installs alone.
+  if [[ ! -d node_modules ]]; then npm ci; fi
+  npm run build:web
+fi
 features=()
 if [[ -z ${OPENSSL_DIR:-}${OPENSSL_INCLUDE_DIR:-} ]] && ! pkg-config --exists openssl 2>/dev/null; then
   # Only this local build uses the locked source fallback. Alpine links its distribution libraries.

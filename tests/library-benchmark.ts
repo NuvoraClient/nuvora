@@ -1,17 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { connect } from "../packages/database/index.ts";
-import { createApp } from "../server/app.ts";
-import { ingest } from "../server/library.ts";
-import { digest, token, vault } from "../server/security.ts";
+import { benchmarkServer } from "./benchmark-server.ts";
 
-const dir = await mkdtemp(join(tmpdir(), "nuvora-bench-"));
-const db = await connect(join(dir, "database"), process.env.NUVORA_TEST_DATABASE_URL);
-const key = token();
-const app = await createApp(db, { key });
-const session = token();
+const { app, session, upload, peakKiB } = await benchmarkServer();
 const count = 100000;
 async function* channels() {
   for (let n = 0; n < count; n += 100) {
@@ -23,19 +13,8 @@ async function* channels() {
   }
 }
 try {
-  await db.query(
-    "INSERT INTO accounts(username,password,admin) VALUES('benchmark','unusable',true)",
-  );
-  await db.query("INSERT INTO profiles(id,name) VALUES(1,'Benchmark')");
-  await db.query(
-    "INSERT INTO profile_access(account,profile,settings,sources) VALUES(1,1,true,true)",
-  );
-  await db.query(
-    "INSERT INTO sessions(account,profile,digest,expires,access_expires) VALUES(1,1,$1,now()+interval '1 hour',now()+interval '15 minutes')",
-    [digest(session)],
-  );
   const start = performance.now();
-  const stats = await ingest(db, 1, channels(), vault(key).seal);
+  const stats = await upload(channels());
   assert.equal(stats.processed, count);
   const elapsedMs = Math.round(performance.now() - start);
   const samples: number[] = [];
@@ -90,9 +69,8 @@ try {
     count,
     elapsedMs,
     searchP95Ms: samples[47],
-    peakRssKiB: process.resourceUsage().maxRSS,
+    peakRssKiB: await peakKiB(),
   });
 } finally {
   await app.close();
-  await rm(dir, { recursive: true, force: true });
 }

@@ -27,8 +27,9 @@ impl IntoResponse for Error {
     }
 }
 impl From<sqlx::Error> for Error {
+    #[track_caller]
     fn from(e: sqlx::Error) -> Self {
-        tracing::error!(event="database_error",code=?e.as_database_error().and_then(|e|e.code()));
+        crate::diagnostics::database_error(&e);
         INTERNAL
     }
 }
@@ -52,9 +53,7 @@ pub struct Routes {
 }
 impl Routes {
     pub fn new() -> Self {
-        let mut spec: Value =
-            serde_json::from_str(include_str!("../../tests/fixtures/beta4/openapi.json"))
-                .expect("OpenAPI");
+        let mut spec: Value = serde_json::from_str(include_str!("openapi.json")).expect("OpenAPI");
         let reference = spec["paths"].take();
         spec["paths"] = json!({});
         spec["info"]["version"] = json!(env!("CARGO_PKG_VERSION"));
@@ -229,9 +228,10 @@ pub async fn guard(
         );
     let notify = crate::events::notification(&app, req.headers(), req.method().as_str(), &route);
     let start = Instant::now();
+    let method = req.method().clone();
     let mut res = match check(&app, &req, peer) {
         Some(r) => r,
-        None => crate::diagnostics::measure(app.slow_ms, &route, &id, next.run(req)).await,
+        None => crate::diagnostics::measure(app.slow_ms, &method, &route, &id, next.run(req)).await,
     };
     let status = res.status().as_u16();
     if status == 400
@@ -256,6 +256,10 @@ pub async fn guard(
         h.insert("x-nuvora-renew", HeaderValue::from_static("1"));
     }
     h.insert("x-request-id", id.parse().unwrap());
+    // ServeDir can return the original, gzip or Brotli representation of one URL.
+    if route.is_empty() && matches!(status, 200 | 206 | 304) {
+        h.append("vary", HeaderValue::from_static("Accept-Encoding"));
+    }
     if immutable && matches!(status, 200 | 206 | 304) {
         h.insert(
             "cache-control",

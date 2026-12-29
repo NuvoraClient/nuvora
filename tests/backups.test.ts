@@ -1,46 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import test, { type TestContext } from "node:test";
-import { connect } from "../packages/database/index.ts";
-import { createApp } from "../server/app.ts";
-import { archiveKey, decodeArchive, encodeArchive } from "../server/archive.ts";
-import { token, vault } from "../server/security.ts";
-
-const rust = process.env.NUVORA_TEST_RUST === "1";
-async function installation(t: TestContext) {
-  if (rust) return (await import("./rust-installation.ts")).rustInstallation(t);
-  const db = await connect();
-  const home = await mkdtemp(join(tmpdir(), "nv-archives-"));
-  const key = token();
-  const app = await createApp(db, { key, home });
-  t.after(async () => {
-    await app.close();
-    await rm(home, { recursive: true, force: true });
-  });
-  async function api(
-    cookie: string,
-    path: string,
-    body?: object | string,
-    status = 200,
-    method: "POST" | "PUT" | "GET" | "DELETE" = body ? "POST" : "GET",
-  ) {
-    const res = await app.inject({
-      method,
-      url: "/api/" + path,
-      headers: {
-        cookie,
-        "x-nuvora": "1",
-        ...(typeof body === "string" ? { "content-type": "text/plain" } : {}),
-      },
-      payload: body,
-    });
-    assert.equal(res.statusCode, status, path + " " + res.body.slice(0, 100));
-    return path === "login" ? "nuvora=" + res.cookies[0]?.value : res.body ? res.json() : null;
-  }
-  return { api, db, key };
-}
+import test from "node:test";
+import { archiveKey, decodeArchive, encodeArchive, token, vault } from "./fixture-crypto.ts";
+import { rustInstallation as installation } from "./rust-installation.ts";
 
 test("owner backups exclude secrets by default, restore encrypted sources and roll back failed imports", async (t) => {
   const { api, db, key } = await installation(t);
@@ -474,18 +435,7 @@ test("uploaded archives are private, authenticated and released on cancel or suc
   await preview(bad, 400);
   await api(owner, "backups/uploads/" + bad.uploadId, undefined, 204, "DELETE");
   await preview(bad, 404);
-  // Date.now mocks only affect the in-process server. The Rust expiry boundary has a unit test.
-  if (!rust) {
-    const expired = await api(owner, "backups/uploads", file);
-    await db.query("UPDATE sessions SET access_expires=now()+interval '1 hour'");
-    const later = Date.now() + 16 * 60 * 1000;
-    const clock = t.mock.method(Date, "now", () => later);
-    try {
-      await preview(expired, 404);
-    } finally {
-      clock.mock.restore();
-    }
-  }
+  // Expiry is also covered at the file lifetime boundary by the Rust unit suite.
   const ticket = await api(owner, "backups/uploads", file);
   await preview(ticket, 404, other);
   const view = await preview(ticket);

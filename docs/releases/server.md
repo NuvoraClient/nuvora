@@ -1,39 +1,19 @@
-# Nuvora Server 0.2.0-beta.4
+# Nuvora Server 0.2.0-beta.5
 
-**See which family devices need an update, send a reminder and choose how each profile picks a stream.** Server, Dashboard and web still deploy together. Android now has its own signed release, so a compatible Android fix can reach the family without a server upgrade.
+Nuvora Server now runs as a single Rust executable. It serves the Dashboard and web bundle, manages playback and reads signed SMB shares. The Linux amd64 and arm64 runtime images no longer include Node.js or Java.
 
-## What changed in the Dashboard
+This is a server-only beta. Keep your Android installation. Connect protocol 4, sync version 5 and database migration 51 are unchanged.
 
-| Beta 3 | Beta 4 |
-| --- | --- |
-| Devices showed sign-ins and active playback. | See the reported Android version, build, last check, available update and installation outcome. Web sessions show whether a reload is available. |
-| You had to contact each person about a new APK. | Send **Remind to update** to one eligible device or **Remind all** across the household. |
-| Profiles could prioritize providers. | Keep provider priority, choose **Best match** or **Always ask**. Set quality, HDR, audio language, codec, size limits and wait time. |
+## Upgrade from server beta 4
 
-### Help someone update
+1. Stop writes and save a verified PostgreSQL dump, the private environment including the original media key, backups and the previous deployment files. Keep the same Compose project and volumes.
+2. Check the downloaded files against `SHA256SUMS`. Use the new `compose.yaml` with your existing private configuration. Check for an old `NUVORA_IMAGE` override if you use the repository Compose file.
+3. Start one server against the existing database. Check `/health` and `/api/status`, reload the Dashboard and verify an existing session, playback, a saved favorite and a backup preview.
 
-Open **Users → Synchronization** for the household or **Devices** for one account. A reminder appears on the next foreground Home check. Check the reported build after relaunch to confirm the installation.
+If you ran beta 4 locally with embedded PGlite, first [transfer an offline copy to PostgreSQL](https://github.com/NuvoraClient/nuvora/blob/server-v0.2.0-beta.5/docs/rust-migration.md#rehearsing-pglite-transfer). Keep the original home and key.
 
-![Living room TV reporting Android build 5 with an available update and a Remind to update button](https://raw.githubusercontent.com/NuvoraClient/nuvora/server-v0.2.0-beta.4/docs/images/dashboard-update.png)
+## Rollback
 
-*Example from a test household. The beta 5 offer is simulated.*
+Stop beta 5 before starting [server beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) with the same PostgreSQL database and media key. Both use schema 51. If recovery from a dump is necessary, restore into a separate empty database and verify it before switching. Changes since the dump are absent from that copy.
 
-Android checks the signed list against its device and the server’s compatibility rules. The person using the device confirms installation. Self-hosted servers make no release checks and show no upgrade prompts. [See update and recovery options](https://github.com/NuvoraClient/nuvora/blob/server-v0.2.0-beta.4/docs/family.md#client-updates).
-
-### Choose defaults for the household
-
-In **Profiles → Settings → Sources**, select **Automatic source selection**. For example, choose **Best match** for one profile and leave another on **Provider first**. Use templates to apply settings across profiles. Lock individual settings when they should take precedence over device overrides.
-
-![Applying Best match to the Kids profile in the Dashboard](https://raw.githubusercontent.com/NuvoraClient/nuvora/server-v0.2.0-beta.4/docs/images/dashboard-source-policy.png)
-
-### Keep progress across devices
-
-With sync version 5, hiding a title from Continue watching clears it from the profile’s row on other updated devices. The saved time and watched status stay intact. Older clients can still save playback progress.
-
-## Upgrade from beta 3
-
-1. Follow the [installation and backup instructions](https://github.com/NuvoraClient/nuvora/blob/server-v0.2.0-beta.4/docs/beta-4.md#upgrade-from-beta-3). Keep a verified PostgreSQL dump, the original media key, private environment and previous deployment files.
-2. Verify the Server downloads against this release’s `SHA256SUMS`. The packaged `compose.yaml` pins `ghcr.io/nuvoraclient/nuvora-server:0.2.0-beta.4` for Linux amd64 and arm64. Preserve the existing Compose project, network settings and volumes.
-3. Startup applies migration 51. Verify `/health` and `/api/status`, save open forms, reload the Dashboard and test sign-in and playback.
-
-Android runs on a separate release schedule. Existing beta 3 clients can keep connecting. Install the signed APK from **android-v0.2.0-beta.4** manually over beta 3 to enable future update offers.
+The [migration guide](https://github.com/NuvoraClient/nuvora/blob/server-v0.2.0-beta.5/docs/rust-migration.md) covers verification, maintenance commands and measured memory use on synthetic workloads.

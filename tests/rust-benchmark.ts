@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
-import { token } from "../server/security.ts";
+import { token } from "./fixture-crypto.ts";
 import { performanceFailures } from "./rust-performance.ts";
 import { workloads } from "./rust-workloads.ts";
 
@@ -70,7 +70,7 @@ async function run(runtime: Runtime, round: number) {
   target.pathname = `/${name}`;
   const executable =
     runtime === "node"
-      ? [process.execPath, "dist/server/main.js"]
+      ? [process.execPath, "dist/beta4/dist/server/main.js"]
       : [process.env.NUVORA_RUST_BINARY ?? "target/release/nuvora-server"];
   const child = spawn(
     "systemd-run",

@@ -10,14 +10,6 @@ for (const [dir, entry] of Object.entries(packages)) {
   if (version !== entry.version) throw Error("Run npm ci before packaging");
   const files = readdirSync(dir).filter((file) => /^(licen[cs]e|copying|notice)\b/i.test(file));
   let text = files.map((file) => read(`${dir}/${file}`)).join("\n\n");
-  if (!text && (name === "pg-types" || name === "pgpass")) {
-    text = read(`${dir}/README.md`)
-      .split(/^## license\s*$/im)[1]
-      ?.trim();
-  }
-  if (!text && name === "abstract-logging" && entry.license === "MIT") {
-    text = read("LICENSE").replace("2026 NuvoraClient", "James Sumners");
-  }
   if (!text && name === "saxes" && entry.license === "ISC") {
     text = `Copyright (c) Louis-Dominique Dubeau
 

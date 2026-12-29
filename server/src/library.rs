@@ -485,7 +485,7 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
     };
     let count = limit + 1;
     let sql = format!(
-        r#"SELECT row_to_json(r) FROM (SELECT id,{TITLE} AS title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration,completed AS watched{extra}
+        r#"SELECT /* library.page */ row_to_json(r) FROM (SELECT id,{TITLE} AS title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration,completed AS watched{extra}
         FROM {source} WHERE {filter} AND {seek} ORDER BY {order} {sort} LIMIT {count}) r"#
     );
     let mut rows = sqlx::query_scalar_with::<_, Value, _>(&sql, args.clone())
@@ -522,12 +522,24 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
         } else {
             &source
         };
-        let (total,preceding):(i32,i32)=sqlx::query_as_with(&format!("SELECT count(*)::int,count(*) FILTER (WHERE {order}<=$2)::int FROM {from} WHERE {filter}"),args.clone()).fetch_one(&app.db).await?;
+        let totals = format!(
+            "SELECT /* guide.totals */ count(*)::int, count(*) FILTER (WHERE {order}<=$2)::int
+             FROM {from} WHERE {filter}"
+        );
+        let (total, preceding): (i32, i32) = sqlx::query_as_with(&totals, args.clone())
+            .fetch_one(&app.db)
+            .await?;
         result["total"] = json!(total);
         result["preceding"] = json!(preceding);
     }
     if guide && after > 0 {
-        let earlier=sqlx::query_scalar_with::<_,i32,_>(&format!("SELECT {order} FROM {source} WHERE {filter} AND {order}<=$2 ORDER BY {order} DESC LIMIT {count}"),args).fetch_all(&app.db).await?;
+        let previous = format!(
+            "SELECT /* guide.previous */ {order} FROM {source} WHERE {filter}
+             AND {order}<=$2 ORDER BY {order} DESC LIMIT {count}"
+        );
+        let earlier = sqlx::query_scalar_with::<_, i32, _>(&previous, args)
+            .fetch_all(&app.db)
+            .await?;
         result["previous"] = if earlier.is_empty() {
             Value::Null
         } else {

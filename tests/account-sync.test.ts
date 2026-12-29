@@ -5,9 +5,8 @@ import test from "node:test";
 import { WebSocket } from "ws";
 import { configurable } from "../core/customization.ts";
 import { portable, validRecord } from "../core/sync.ts";
-import { connect } from "../packages/database/index.ts";
-import { createApp } from "../server/app.ts";
-import { digest, token } from "../server/security.ts";
+import { digest, token } from "./fixture-crypto.ts";
+import { testApp } from "./rust-installation.ts";
 
 test("every Android sync preference is offered exactly once in templates", () => {
   assert.deepEqual([...configurable].sort(), Object.keys(portable).sort());
@@ -33,15 +32,7 @@ test("every Android sync preference is offered exactly once in templates", () =>
 });
 
 test("two installations reconcile offline edits, duplicates, locks and deleted records", async (t) => {
-  const rust = process.env.NUVORA_TEST_RUST === "1";
-  const db = await connect(
-    undefined,
-    rust ? (await import("./rust-process.ts")).disposable() : undefined,
-  );
-  const app = rust
-    ? await (await import("./rust-http.ts")).rustHTTP(db, {})
-    : await createApp(db, { key: token() });
-  t.after(() => app.close());
+  const { db, app } = await testApp(t);
   async function api(
     cookie: string,
     path: string,
@@ -226,13 +217,12 @@ test("two installations reconcile offline edits, duplicates, locks and deleted r
   assert.equal((await api(b, "sync/snapshot")).cursor, revision + 1);
 });
 
-test("one session query validates all sync sockets and drops expired clients", {
+test("sync invalidations authorize all sockets in one query and drop expired clients", {
   timeout: 15000,
 }, async (t) => {
-  const db = await connect();
-  const app = await createApp(db, { key: token() });
-  t.after(() => app.close());
-  const address = await app.listen({ host: "127.0.0.1", port: 0 });
+  const { db, app } = await testApp(t);
+  await db.query("CREATE EXTENSION pg_stat_statements");
+  const address = app.base;
   const account = { username: "Owner", password: token() };
   const login = async (route: string) =>
     app.inject({
@@ -258,12 +248,6 @@ test("one session query validates all sync sockets and drops expired clients", {
   await db.query("UPDATE sessions SET access_expires=now() WHERE digest=$1", [
     digest(expired.access),
   ]);
-  let checks = 0;
-  const query = db.query;
-  db.query = (sql, args) => {
-    if (sql.includes("digest=ANY")) checks++;
-    return query(sql, args);
-  };
   const notices = Promise.all([
     once(first.socket, "message"),
     once(second.socket, "message"),
@@ -281,5 +265,10 @@ test("one session query validates all sync sockets and drops expired clients", {
   const [a, b] = await notices;
   assert.equal(String(a[0]), "sync");
   assert.equal(String(b[0]), "sync");
-  assert.equal(checks, 1);
+  first.socket.close();
+  second.socket.close();
+  const queries = await db.query(`SELECT sum(calls)::int AS calls FROM pg_stat_statements
+    WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database())
+    AND query LIKE 'SELECT s.digest,s.profile FROM sessions%ANY%'`);
+  assert.deepEqual(queries, [{ calls: 1 }]);
 });

@@ -152,13 +152,7 @@ Select the content types for M3U and Xtream in Connections. Refresh now after ch
 
 ## Server SMB shares
 
-In Dashboard → Connections choose SMB share, enter smb://host/share or a subfolder, enable server LAN access, and use a read-only account. Use DOMAIN\\user when required. Only private destinations on TCP 445 are supported. DFS, guest mode and reparse points are disabled. The container includes Java. For a source install run the commands below from the repository root with Java 17 and Maven. Keep the environment variable set when starting Nuvora.
-
-```sh
-export NUVORA_SMB_CLASSPATH="$PWD/dist/share:$PWD/dist/share/*"
-mvn -f packages/providers/smb/pom.xml org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies -DoutputDirectory="$PWD/dist/share"
-javac -cp 'dist/share/*' -d dist/share packages/providers/smb/NuvoraShare.java
-```
+In Dashboard → Connections choose **SMB share**, enter `smb://host/share` or a subfolder, enable server LAN access and use a read-only account. Use `DOMAIN\user` when required. The built-in Rust reader requires SMB signing and a private address on TCP 445. DFS, guest mode and reparse points are disabled. Test the connection, refresh it and check a seek before sharing it with other profiles.
 
 ## Family connections on Android
 

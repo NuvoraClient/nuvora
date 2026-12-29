@@ -25,7 +25,7 @@
 
 *The Dashboard screenshots use a test household and a simulated beta 5 offer.*
 
-See the illustrated [Android changes](releases/android.md), [Dashboard changes](releases/server.md) and [SHIELD measurements](performance.md#vertical-browsing-and-artwork-reuse).
+See the illustrated [Android changes](releases/android.md), [Dashboard changes](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) and [SHIELD measurements](performance.md#vertical-browsing-and-artwork-reuse).
 
 ## Downloads
 
@@ -34,7 +34,7 @@ See the illustrated [Android changes](releases/android.md), [Dashboard changes](
 | What you use | Release tag | Files to download |
 | --- | --- | --- |
 | [Android](releases/android.md) on TV, phone or tablet | `android-v0.2.0-beta.4` | `Nuvora-0.2.0-beta.4.apk`, `certificate.txt`, `SHA256SUMS` |
-| [Server](releases/server.md) with Dashboard and web | `server-v0.2.0-beta.4` | `compose.yaml`, `env.example`, `SHA256SUMS` |
+| [Server](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) with Dashboard and web | `server-v0.2.0-beta.4` | `compose.yaml`, `env.example`, `SHA256SUMS` |
 
 Keep the downloads in separate folders. Each release has its own `SHA256SUMS`. On Linux, run `sha256sum --check --ignore-missing SHA256SUMS` in each folder. Check that **every** file you downloaded appears with `OK`. Use `apksigner verify --print-certs Nuvora-0.2.0-beta.4.apk` to compare the SHA-256 signing fingerprint with your trusted beta 3 APK or a fingerprint obtained separately from the maintainer. Stop on a mismatch.
 

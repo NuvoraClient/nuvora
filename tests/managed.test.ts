@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fixedOrigins } from "../core/connections.ts";
-import { connect } from "../packages/database/index.ts";
 import type { ProviderJson } from "../packages/providers/transport.ts";
-import { createApp } from "../server/app.ts";
-import { archiveKey, collect, decodeArchive, encodeArchive, restore } from "../server/archive.ts";
-import { token } from "../server/security.ts";
+import { decodeArchive, token } from "./fixture-crypto.ts";
 import { fakePlex } from "./managed-fixture.ts";
+import { testApp } from "./rust-installation.ts";
 
 test("managed connections use scoped sign-in, cloud file identities and independent metadata services", async (t) => {
   const key = token();
@@ -99,7 +97,7 @@ test("managed connections use scoped sign-in, cloud file identities and independ
       return { data: { token: "fixture-tvdb-token" } };
     if (
       target.startsWith("/v4/search/remoteid/") &&
-      options?.headers?.Authorization === "Bearer fixture-tvdb-token"
+      options?.headers?.authorization === "Bearer fixture-tvdb-token"
     )
       return {
         data: [
@@ -134,14 +132,10 @@ test("managed connections use scoped sign-in, cloud file identities and independ
     if (kind === "metadata") throw Error("Provider unavailable " + key);
     throw Error("Unexpected request");
   };
-  const db = await connect();
-  const mediaKey = token();
-  const app = await createApp(db, {
-    key: mediaKey,
+  const { db, app } = await testApp(t, {
     origin: "https://nuvora.test",
-    providerRequest,
+    provider: providerRequest,
   });
-  t.after(() => app.close());
   let cookie = "";
   async function call(
     path: string,
@@ -285,20 +279,21 @@ test("managed connections use scoped sign-in, cloud file identities and independ
   await t.test(
     "backup excludes provider secrets by default and restores encrypted cloud references",
     async () => {
-      const snapshot = (secrets: boolean) =>
-        db.transaction((q) =>
-          collect(q, { secrets, sections: ["library", "providers"] }, mediaKey),
-        );
-      const baseline = JSON.stringify(await snapshot(false));
+      const password = token();
+      const sections = ["library", "providers"];
+      const snapshot = async (secrets: boolean) => {
+        const { name } = await call("backups", { password, sections, secrets });
+        const { file } = await call("backups/" + name);
+        return { name, data: JSON.stringify(await decodeArchive(file, password)) };
+      };
+      const baseline = (await snapshot(false)).data;
       for (const secret of [key, "fixture-server-token", "nuvora-cloud:"])
         assert.ok(!baseline.includes(secret));
-      const full = JSON.stringify(await snapshot(true));
+      const { data: full, name } = await snapshot(true);
       assert.ok(full.includes("nuvora-cloud:"));
       assert.ok(!full.includes("ticket=temporary"));
-      const passphrase = token();
-      const file = encodeArchive(full, await archiveKey(passphrase));
-      const data = await decodeArchive(file, passphrase);
-      await db.transaction((q) => restore(q, data, ["library", "providers"], true, mediaKey));
+      const { review } = await call("backups/preview", { name, password });
+      await call("backups/restore", { name, password, review, sections, replace: true });
       const service = (await call("connections")).items.find(
         (s: { kind: string }) => s.kind === "alldebrid",
       );

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
-import { token } from "../server/security.ts";
+import { token } from "./fixture-crypto.ts";
 import { disposable, rustProcess } from "./rust-process.ts";
 
 const client = new pg.Client({ connectionString: disposable() });
@@ -98,18 +98,26 @@ try {
   const records = logs
     .split("\n")
     .filter(Boolean)
-    .map((line) => JSON.parse(line).fields)
+    .map((line) => {
+      const record = JSON.parse(line);
+      return record.fields ?? record;
+    })
     .filter(Boolean);
   const failure = records.find((r) => r.event === "request" && r.request_id === failed.id);
   assert.equal(failure?.status, 500);
   assert.equal(failure?.route, "/api/backups/restore");
   assert.ok(
     records.some(
+      (r) => r.event === "server_error" && r.requestId === failed.id && r.status === 500,
+    ),
+  );
+  assert.ok(
+    records.some(
       (r) =>
         r.event === "slow_database" &&
-        r.request_id === failed.id &&
+        r.requestId === failed.id &&
         r.queryCount > 1 &&
-        /^[A-Z]+$/.test(r.query),
+        /^[A-Z]+$/.test(r.query.operation),
     ),
   );
   console.log(

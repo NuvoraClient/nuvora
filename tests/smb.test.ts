@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { endpointProblem } from "../core/connections.ts";
-import { connect } from "../packages/database/index.ts";
-import { relativePath, shareFiles } from "../packages/providers/smb.ts";
-import { createApp } from "../server/app.ts";
-import { token } from "../server/security.ts";
+import { token } from "./fixture-crypto.ts";
+import { testApp } from "./rust-installation.ts";
 
 test("SMB rejects traversal, external endpoints and direct routing", async () => {
   const endpoint = { url: "smb://nas/Movies", username: "reader", password: token() };
@@ -12,24 +10,13 @@ test("SMB rejects traversal, external endpoints and direct routing", async () =>
   assert.ok(endpointProblem("smb", endpoint, "api"));
   for (const path of ["../private", "%2e%2e/private", "folder%2fother", "file:stream", "a\\b"])
     assert.ok(endpointProblem("smb", { ...endpoint, url: endpoint.url + "/" + path }, "full"));
-  assert.throws(() => relativePath(Buffer.from("../other").toString("base64url")));
-  for (const host of ["127.0.0.1", "1.1.1.1", "169.254.1.1"]) {
-    const files = shareFiles({
-      endpoint: { ...endpoint, url: "smb://" + host + "/Movies" },
-      lan: true,
-      kind: "smb",
-    });
-    await assert.rejects(files.next(), /Private address/);
-  }
 });
 
 const fixture = process.env.NUVORA_SMB_TEST_HOST;
 test("signed SMB scans a private fixture, seeks and revokes an opaque URL", {
   skip: !fixture,
 }, async (t) => {
-  const db = await connect();
-  const app = await createApp(db, { key: token(), origin: "https://nuvora.test" });
-  t.after(() => app.close());
+  const { app } = await testApp(t, { origin: "https://nuvora.test" });
   let cookie = "";
   async function call(
     path: string,

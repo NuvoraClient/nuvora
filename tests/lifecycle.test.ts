@@ -1,31 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connect } from "../packages/database/index.ts";
-import { createApp } from "../server/app.ts";
-import { collect, restore } from "../server/archive.ts";
-import { refreshConnection } from "../server/connections.ts";
-import { token, vault } from "../server/security.ts";
+import { setTimeout as delay } from "node:timers/promises";
+import { decodeArchive, token } from "./fixture-crypto.ts";
+import { testApp } from "./rust-installation.ts";
 
 test("account, profile and shared provider lifetimes are independent", async (t) => {
-  const db = await connect();
-  const key = token();
+  let requests = 0;
+  let pause: (() => Promise<void>) | undefined;
   const fixture: import("../packages/providers/transport.ts").ProviderJson = async (
     _provider,
     path,
   ) => {
-    if (path === "/api/folder/list")
+    if (path === "/api/folder/list") {
+      requests++;
+      await pause?.();
       return {
         status: "success",
         content: [{ type: "file", name: "North.mp4", size: 20, id: 14 }],
       };
+    }
     throw Error("Unexpected request");
   };
-  const app = await createApp(db, {
-    key,
-    origin: "https://nuvora.test",
-    providerRequest: fixture,
-  });
-  t.after(() => app.close());
+  const { db, app } = await testApp(t, { origin: "https://nuvora.test", provider: fixture });
   async function call(
     cookie: string,
     path: string,
@@ -171,16 +167,24 @@ test("account, profile and shared provider lifetimes are independent", async (t)
   const history = await call(admin, "audit");
   assert.ok(history.some((row: { target: string }) => row.target === "Deleted user #" + a.id));
   assert.ok(history.some((row: { target: string }) => row.target === "Deleted profile #" + a.id));
-  const backup = await db.transaction((q) =>
-    collect(q, { secrets: true, sections: ["providers"] }, key),
-  );
-  const scoped = await db.transaction((q) =>
-    collect(q, { secrets: true, sections: ["providers"], username: "other" }, key),
+  const options = { password: token(), secrets: true, sections: ["providers"] };
+  const backup = await call(admin, "backups", options);
+  const one = await call(admin, "backups", { ...options, username: "other" });
+  const scoped = await decodeArchive(
+    (await call(admin, "backups/" + one.name)).file,
+    options.password,
   );
   assert.equal(scoped.accounts[0]?.connections?.[0]?.allProfiles, false);
   await drop(admin, "admin/connections/" + service.id + "?revision=2");
   const after = await add("future");
-  await db.transaction((q) => restore(q, backup, ["providers"], true, key));
+  const sourceFile = { name: backup.name, password: options.password };
+  const { review } = await call(admin, "backups/preview", sourceFile);
+  await call(admin, "backups/restore", {
+    ...sourceFile,
+    review,
+    sections: options.sections,
+    replace: true,
+  });
   const restored = (await call(after.cookie, "connections")).items[0];
   assert.equal(restored.allProfiles, true);
   await call(
@@ -219,13 +223,12 @@ test("account, profile and shared provider lifetimes are independent", async (t)
     async () => {
       const reading = Promise.withResolvers<void>();
       const resume = Promise.withResolvers<void>();
-      let requests = 0;
-      const first = refreshConnection(db, vault(key), feed.id, true, async (...args) => {
-        requests++;
+      requests = 0;
+      pause = async () => {
         reading.resolve();
         await resume.promise;
-        return fixture(...args);
-      });
+      };
+      const first = call(admin, "admin/connections/" + feed.id + "/refresh", {});
       try {
         await Promise.race([reading.promise, first]);
         assert.equal(requests, 1);
@@ -233,6 +236,7 @@ test("account, profile and shared provider lifetimes are independent", async (t)
         assert.equal((await call(b.cookie, "library")).items.length, 0);
         assert.equal((await call(later.cookie, "library")).items.length, 0);
       } finally {
+        pause = undefined;
         resume.resolve();
         await first;
       }
@@ -246,20 +250,18 @@ test("account, profile and shared provider lifetimes are independent", async (t)
   await t.test(
     "scheduled refresh waits for the selected time and advances after publication",
     async () => {
-      let requests = 0;
-      const run = () =>
-        refreshConnection(db, vault(key), feed.id, false, async (...args) => {
-          requests++;
-          return fixture(...args);
-        });
-      await run();
+      requests = 0;
+      await app.restart();
+      await delay(200);
       assert.equal(requests, 0);
       await db.query("UPDATE connections SET refresh_due=now()-interval '1 minute' WHERE id=$1", [
         feed.id,
       ]);
-      await run();
+      await app.restart();
+      await waitForPublication();
       assert.equal(requests, 1);
-      await run();
+      await app.restart();
+      await delay(200);
       assert.equal(requests, 1);
       assert.equal(
         (await db.query("SELECT id FROM connections WHERE refresh_due>now() AND id=$1", [feed.id]))
@@ -273,7 +275,19 @@ test("account, profile and shared provider lifetimes are independent", async (t)
     [feed.id],
   );
   const newest = await add("newest");
-  await refreshConnection(db, vault(key), feed.id, false, fixture);
+  await app.restart();
+  await waitForPublication();
+  async function waitForPublication() {
+    for (let i = 0; i < 200; i++) {
+      const rows = await db.query(
+        "SELECT 1 FROM connections c WHERE id=$1 AND lease IS NULL AND refresh_due>now() AND NOT EXISTS(SELECT 1 FROM profile_connections x WHERE x.connection=c.id AND NOT EXISTS (SELECT 1 FROM playlists p WHERE p.connection=c.id AND p.owner=x.profile))",
+        [feed.id],
+      );
+      if (rows.length) return;
+      await delay(50);
+    }
+    assert.fail("Scheduled refresh did not complete");
+  }
   assert.equal((await call(newest.cookie, "library")).items[0].title, "North.mp4");
   assert.deepEqual(
     await db.query(
