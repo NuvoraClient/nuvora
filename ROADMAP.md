@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Candidate memory
+
+- [x] Verify full-size synthetic workloads on Linux amd64 and resolve the small archive preview regression. Repeat the measurements on the updated release binary.
+
 ## Local PostgreSQL
 
 - [x] Start a persistent local Rust installation in one command and verify fresh and transferred logins across restarts.

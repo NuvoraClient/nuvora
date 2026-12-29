@@ -12,7 +12,7 @@ android-fixture = []
 nuvora-core = { path = "../../../core/rust" }
 nuvora-iptv = { path = "../../iptv/rust" }
 serde_json.workspace = true
-jsonschema = { version = "0.33", default-features = false }
+jsonschema.workspace = true
 regex = "1"
 url = "2"
 percent-encoding = "2"

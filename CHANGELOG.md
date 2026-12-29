@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Rust memory and latency
+
+- Reduced memory used to validate backups, sync edits and connection settings. Verified a single synthetic 2.6 million entry import on Rust.
+
 ## Unreleased · Local PostgreSQL
 
 - Added `npm run local:rust` to keep local candidate data across restarts. The first start can import an offline PGlite copy.

@@ -25,6 +25,10 @@ for (const pkg of packages) {
   if (pkg.name === "crc-catalog")
     files = readdirSync(join(dir, "LICENSES")).map((name) => join(dir, "LICENSES", name));
   if (!files.length) {
+    if (pkg.name === "diesel_attribute_parser" && pkg.license === "MIT OR Apache-2.0")
+      files = ["LICENSE-MIT", "LICENSE-APACHE"].map((name) => join(folder("diesel"), name));
+    if (/^jsonschema-(graph|regex|value)$/.test(pkg.name) && pkg.license === "MIT")
+      files = [join(folder("jsonschema"), "LICENSE")];
     if (/^smb(-|$)/.test(pkg.name)) files = ["infrastructure/licenses/smb.txt"];
     if (/^binrw(_derive)?$/.test(pkg.name)) files = ["infrastructure/licenses/binrw.txt"];
     if (["uuid-simd", "vsimd"].includes(pkg.name)) files = ["infrastructure/licenses/simd.txt"];

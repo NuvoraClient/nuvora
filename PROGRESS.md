@@ -1605,3 +1605,9 @@ The local signed Samba fixture passed on private IPv4 and IPv6 using a sparse fi
 Added npm run local:rust with an isolated PostgreSQL 18 volume, owner-only keys, loopback binding, separate backups and optional transfer from a stopped PGlite copy. Fresh and transferred synthetic installations both survived a full stop and restart on Podman. The disposable development command remains available. No existing home or Compose default changed.
 
 The full npm run local:rust command passed both startup paths and restarts without manually setting Cargo, OpenSSL or container variables on this Linux host. Added a local-only OpenSSL build fallback and waited for Podman to release the database volume before restart. The packaged runtime continues using system OpenSSL.
+
+## 2026-12-29 · Extended workloads and validator memory
+
+The df8cc7d GNU executable passed the five-pair batched 2.6M entry workload with 85.28% lower import peak RSS, 52.16% lower import CPU and 8.96% lower import time. Search p95 increased by 2.28%. Rust also imported all 2.6M entries at once in a separate run, although the beta 4 single request timed out. All rows and series were verified. The 100k extended suite passed including 2,016,000 programmes, 100k restored rows, 100k sync edits and 16 viewers.
+
+A slow small preview triggered a memory investigation. The validator update retained the frozen schemas, reduced archive and sync initialization RSS, and passed the 10k comparison with 31% lower median preview time than Node. The complete parity command, Chrome, Android, strict Clippy and npm run check passed (148 checks, one conditional skip). Rebuilt amd64 image 70adf827793c passed signed IPv6 and scheduled retry. Grype found no runtime matches and two Medium rsa inventory matches. Repeat full measurements and soak with this change. Native arm64 and release cutover remain open.

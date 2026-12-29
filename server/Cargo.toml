@@ -44,4 +44,4 @@ lru = "0.16"
 openssl = "0.10"
 tempfile = "3"
 zeroize = "1"
-jsonschema = { version = "0.33", default-features = false }
+jsonschema.workspace = true

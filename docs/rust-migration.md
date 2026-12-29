@@ -75,7 +75,35 @@ For the candidate at `c163f79`, the medians of five measured 100,000-channel run
 | Import CPU, ms | 1482 | 503 | −66.06% |
 | Search p95, ms | 3.81 | 3.09 | −18.90% |
 
-A single 2.6 million entry upload to beta 4 returned HTTP 408. The batched comparison is a separate workload. A 10,000-row smoke run flagged slower archive preview in Rust. Assess that result at full size.
+### Mixed import on amd64
+
+A single 2.6 million entry upload to beta 4 returned HTTP 408. The paired comparison below used 26 consecutive 100,000-entry uploads per fresh database. SQL checks verified 100,000 channels, 500,000 movies and 2 million episodes in 100,000 series for every run. The GNU candidate at `df8cc7d` met the memory and regression thresholds in this workload. The playback soak ran concurrently in a separate cgroup. Some early repetitions overlapped correctness tests. This comparison excludes the single-upload case.
+
+| Median of five measured runs after warm-up | Node | Rust | Change |
+| --- | ---: | ---: | ---: |
+| Idle RSS, KiB | 132044 | 19724 | −85.06% |
+| Peak through import, KiB | 350336 | 51576 | −85.28% |
+| Import elapsed, ms | 178651 | 162635 | −8.96% |
+| Import CPU, ms | 35977 | 17210 | −52.16% |
+| Search p95, ms | 1352.31 | 1383.11 | +2.28% |
+| PostgreSQL size, bytes | 2399835839 | 2402563775 | +0.11% |
+
+A separate single Rust upload at the same revision completed in 156.095 s, with 51,516 KiB peak RSS. This was one diagnostic run. SQL checks confirmed all rows and series. Search p95 was 1,819.64 ms while other builds ran. Do not compare that sample with the paired medians.
+
+### Guide, archives and sync
+
+The five-run `--suite` comparison at `df8cc7d` passed every threshold. A separate small smoke run flagged slow preview. Investigation traced substantial one-time memory use to compiling the frozen JSON Schemas. Updating the validator from 0.33 to 0.68 with the same schemas reduced isolated archive and sync initialization from about 191 MiB to 14 MiB total RSS in a temporary debug probe. In a repeat of the small suite with five measured pairs, median preview time for 10,000 rows was 271 ms on Node and 187 ms on Rust, with high-water RSS through preview of 197112 and 51668 KiB respectively.
+
+| Median elapsed time, ms | Node | Rust | Change |
+| --- | ---: | ---: | ---: |
+| 2,016,000 programmes | 33271 | 31706 | −4.70% |
+| Guide page p95 | 2.89 | 2.27 | −21.45% |
+| Preview of 100,000 activity records | 1790 | 1129 | −36.93% |
+| Restore and recovery archive | 6097 | 5344 | −12.35% |
+| 100,000 sync edits | 24503 | 13927 | −43.16% |
+| 50-edit sync batch p95 | 14.42 | 7.91 | −45.15% |
+| Search p95 at 16 viewers | 9.07 | 6.69 | −26.24% |
+| Heartbeat p95 at 16 viewers | 5.67 | 2.29 | −59.61% |
 
 ## Cutover gates
 
