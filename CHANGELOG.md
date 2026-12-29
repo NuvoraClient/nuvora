@@ -1,89 +1,13 @@
 # Changelog
 
-## Unreleased · Rust memory and latency
+## Unreleased · Nuvora Server 0.2.0-beta.5 candidate
 
-- Reduced memory used to validate backups, sync edits and connection settings. Verified a single synthetic 2.6 million entry import on Rust.
+The [Rust server candidate](docs/rust-migration.md) runs the existing Dashboard and serves the beta 4 Android API. Production stays on beta 4 while release checks continue.
 
-## Unreleased · Local PostgreSQL
-
-- Added `npm run local:rust` to keep local candidate data across restarts. The first start can import an offline PGlite copy.
-
-## Unreleased · Restore and share checks
-
-- Verified recovery after a database disconnect and active stream revocation on large, signed IPv4 and IPv6 shares.
-
-## Unreleased · Candidate performance checks
-
-- Added reproducible, resource-limited import, guide, backup, sync and concurrent viewer comparisons with beta 4.
-
-## Unreleased · Rust upgrade compatibility
-
-- Verified populated PostgreSQL upgrades and an embedded library transfer. Aligned retired routes, device revocation and provider refresh errors with beta 4.
-
-## Unreleased · Rust client compatibility and packaging
-
-- Added a version-matched Dashboard build, Linux candidate image without Java or Node, native architecture checks and a rollback rehearsal for existing beta 4 installations.
-
-## Unreleased · Rust backup interoperability
-
-- The Rust server candidate can create, schedule, preview and restore encrypted server backups with beta 4 family permissions, activity and playlist mappings.
-
-## Unreleased · Rust addon and metadata services
-
-- Added managed addon catalogs, metadata, captions, playback selections, header controls and provider metadata merging.
-
-## Unreleased · Rust media integrations
-
-- Added session-bound Plex linking, track information and optional progress reporting for personal media servers.
-
-## Unreleased · Rust provider catalogs
-
-- Added Xtream catalogs and episodes, Stalker channel registration and playback, and existing-file indexing for AllDebrid, Premiumize and TorBox.
-
-## Unreleased · Rust provider schedules
-
-- Added streaming XMLTV import, schedule polling and separate guide retries to the Rust candidate.
-
-## Unreleased · Rust HTTP providers
-
-- Added private-network controls, managed M3U, WebDAV, media server and debrid feed imports, HLS and DASH relay, byte ranges and temporary artwork links.
-
-## Unreleased · Rust network shares
-
-- Added native signed SMB scans and read-only playback with byte ranges, profile assignments and revocable links. The Rust implementation runs without the Java share helper.
-
-## Unreleased · Rust provider controls
-
-- Added provider configuration, assignment, redacted pickers, password confirmation for revealing credentials and direct playback activity to the Rust candidate.
-
-## Unreleased · Server benchmarks
-
-- Added an isolated Linux benchmark comparing the compiled beta 4 and Rust processes under verified resource limits.
-
-## Unreleased · Rust synchronization
-
-- Added version 5 synchronization, legacy edit receipts, refresh leases, settings templates, authenticated change notifications and production Dashboard asset serving to the candidate.
-
-## Unreleased · Rust direct playback
-
-- Added direct stream, folder and recording reservations with provider limits, episode navigation, pause, resume and live history.
-
-## Unreleased · Rust guide candidate
-
-- Added channel organization, logo overrides, programme search, atomic guide replacement, guide offsets and artwork to the Rust candidate.
-
-## Unreleased · Rust library candidate
-
-- Added streaming M3U imports, two-step named playlist refresh, group selection, guide paging, home shelves, search and playback progress to the experimental server. Production remains on beta 4.
-
-## Unreleased · Rust family controls
-
-- Added profile permissions, account administration, device management, appearance groups and templates, resource readings and a filtered audit history to the Rust candidate.
-
-## Unreleased · Rust server candidate
-
-- Added a separate Rust service with PostgreSQL schema 51, setup, sign-in, pairing, renewal and owner maintenance tools. The existing server remains the default.
-- Added [local development and offline PGlite transfer checks](docs/rust-migration.md).
+- Run `npm run local:rust` for persistent local PostgreSQL 18. A new installation can import a stopped PGlite copy, including the media key and encrypted backups.
+- The Alpine runtime contains the Rust server and Dashboard assets. Signed, read-only SMB playback runs without Java. Node remains a development and migration tool.
+- Existing accounts, profile access, provider connections, playlist and guide imports, playback limits, sync and encrypted v1/v2 backup workflows are covered by compatibility tests.
+- Five measured Linux amd64 runs used 85.5% less peak server memory for a 2.6-million-entry import in 26 batches. See the [workloads and limitations](docs/rust-migration.md#reproduce-the-measurements).
 
 ## [Server and Android 0.2.0-beta.4](docs/beta-4.md)
 

@@ -1,89 +1,17 @@
 # Nuvora roadmap
 
-## Candidate memory
-
-- [x] Verify full-size synthetic workloads on Linux amd64 and resolve the small archive preview regression. Repeat the measurements on the updated release binary.
-
-## Local PostgreSQL
-
-- [x] Start a persistent local Rust installation in one command and verify fresh and transferred logins across restarts.
-
-## Failure recovery
-
-- [x] Interrupt a restore inside a transaction, confirm rollback, retry after restart, and check signed IPv4 and IPv6 reads across the 4 GiB boundary.
-
-## Performance qualification
-
-- [x] Add constrained long-running workloads and memory and regression gates.
-- [ ] Record complete comparisons, investigate archive preview latency and verify eight hours of operation before the release decision.
-
-## Server upgrade qualification
-
-- [x] Verify populated migrations 1 through 51, PGlite transfer with a real beta 4 library and 69 original workflow checks against Rust on Linux amd64.
-
-## Candidate qualification
-
-Chrome, Android HTTPS, amd64 image checks, private providers and a local beta 4 rollback passed. Complete paired large workloads, soak, native arm64 tests and release scans before replacing the default.
-
-## Server backups
-
-- [x] Rust candidate · Exercise encrypted backup creation, scheduling and transactional family restore against beta 4 fixtures. All HTTP operations registered. Keep release gates open.
-
-## Managed addons
-
-Private fixture checks pass for addon browsing, playback restrictions and metadata. Release qualification remains.
-
-## Media server integration
-
-Plex selection interoperation and technical track filtering pass synthetic tests. Verify external sign-in and opt-in progress delivery with authorized accounts.
-
-## Indexed providers
-
-Synthetic Xtream and Stalker catalog and playback workflows pass. Cloud adapters still need provider response fixtures and account interoperability checks.
-
-## Scheduled guides
-
-Synthetic XMLTV and guide-only retries pass. Extend catalog and schedule support to IPTV APIs and cloud providers.
-
-## Managed HTTP
-
-The private provider fixture covers HTTP imports, relay manifests and artwork. Complete provider-specific integrations and scheduled guide publication before the parity run.
-
-## Native SMB
-
-Signed private share browsing and playback pass the synthetic fixture. Verify long reads and NAS interoperability, then cover managed HTTP providers and proxy manifests.
-
-## Rust provider controls
-
-Connection configuration and direct activity pass paired tests. Verify indexed refresh, provider-specific logins, streaming relays and signed file reads with disposable fixtures.
-
-## Paired benchmark
-
-The 100k channel pilot passed on Linux amd64. Repeat full-size paired tests on the feature-complete build and qualify sustained operation.
-
-## Rust synchronization
-
-Exercise pending Android edits across upgrade, WebSocket reconnection and constrained load. Complete managed sources and backup interoperability, and run the Dashboard against the native server.
-
-## Rust playback
-
-Direct playback reservations and history have paired coverage. Verify successful replay, managed capacity and relay streaming with the provider milestones.
-
-## Rust guide
-
-The manual guide and channel controls pass the paired smoke suite. Connect replay and managed XMLTV, then verify broad prefix searches and seek latency on the full fixture.
-
-## Rust library
-
-Exercise the [candidate](docs/rust-migration.md) with `npm run test:parity`. Quick and named playlist paths, search, episode pages, guide windows and local progress are available. Add channel editing, XMLTV, playback and managed sources before claiming library parity.
-
-## Rust family controls
-
-The paired HTTP suite covers the initial 55 operations. Finish profile settings and source options with their respective sync and provider dependencies. Exercise playback and administration together after streaming is connected.
-
 ## Nuvora Server beta 5
 
-Follow the [Rust migration matrix](docs/rust-migration.md). The reference contract, PostgreSQL initialization, embedded transfer rehearsal and first session tests are in place. Finish all feature groups, compare both runtimes, rehearse rollback and qualify both CPU architectures before switching defaults.
+Use the [Rust migration guide](docs/rust-migration.md) for verification and rollback. Keep beta 4 as the shipping default while release gates remain open. This is a server-only candidate.
+
+- [x] Preserve the beta 4 contract, including all 174 HTTP operations, synchronization events, the Dashboard and owner maintenance commands.
+- [x] Port accounts, permissions, provider services, signed SMB, imports, guides, playback, activity, settings, sync, backups and scheduled work to Rust.
+- [x] Verify persistent local PostgreSQL, all 51 populated upgrade boundaries, PGlite transfer, interrupted restore and beta 4 rollback.
+- [x] Exercise Chrome, Android HTTPS contracts, private provider fixtures and the non-root Linux amd64 image. Scan the image and Rust inventory.
+- [x] Pass five measured pairs for 2.6 million batched entries, 2,016,000 programmes, concurrent viewers, 100,000 restored rows and 100,000 sync edits.
+- [ ] Verify eight hours of sustained playback activity on the updated candidate.
+- [ ] Pass native Linux arm64 qualification and repeat release image scans on the final commit.
+- [ ] Switch deployment, CI and release tooling to Rust together, retire the Node service and Java helper, and keep the last beta 4 release for rollback.
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.
 

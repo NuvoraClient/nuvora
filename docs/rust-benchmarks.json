@@ -1,0 +1,270 @@
+{
+  "date": "2026-12-29",
+  "candidate": "6359a99edbbe567a77d824df86897ca0a1700910",
+  "baseline": "d10573c91050700dc68e54d297a0f299f5eea07f",
+  "platform": "x86_64-unknown-linux-gnu",
+  "referenceRuntime": "v24.22.1",
+  "postgres": 18,
+  "cpuLimit": 2,
+  "memoryLimitBytes": 1073741824,
+  "extended": {
+    "count": 100000,
+    "batch": 100000,
+    "repetitions": 5,
+    "suite": true,
+    "medians": {
+      "search1P95Ms": {
+        "node": 3.31,
+        "rust": 2.4,
+        "deltaPercent": -27.49
+      },
+      "heartbeat1P95Ms": {
+        "node": 2.05,
+        "rust": 1.21,
+        "deltaPercent": -40.98
+      },
+      "viewers1Ms": {
+        "node": 119,
+        "rust": 82,
+        "deltaPercent": -31.09
+      },
+      "viewers1CpuMs": {
+        "node": 30,
+        "rust": 8,
+        "deltaPercent": -73.33
+      },
+      "viewers1PeakKiB": {
+        "node": 275128,
+        "rust": 51904,
+        "deltaPercent": -81.13
+      },
+      "search4P95Ms": {
+        "node": 4.03,
+        "rust": 4.04,
+        "deltaPercent": 0.25
+      },
+      "heartbeat4P95Ms": {
+        "node": 2.45,
+        "rust": 1.85,
+        "deltaPercent": -24.49
+      },
+      "viewers4Ms": {
+        "node": 153,
+        "rust": 137,
+        "deltaPercent": -10.46
+      },
+      "viewers4CpuMs": {
+        "node": 84,
+        "rust": 34,
+        "deltaPercent": -59.52
+      },
+      "viewers4PeakKiB": {
+        "node": 275468,
+        "rust": 51904,
+        "deltaPercent": -81.16
+      },
+      "search8P95Ms": {
+        "node": 5.17,
+        "rust": 3.47,
+        "deltaPercent": -32.88
+      },
+      "heartbeat8P95Ms": {
+        "node": 2.81,
+        "rust": 1.57,
+        "deltaPercent": -44.13
+      },
+      "viewers8Ms": {
+        "node": 198,
+        "rust": 126,
+        "deltaPercent": -36.36
+      },
+      "viewers8CpuMs": {
+        "node": 146,
+        "rust": 54,
+        "deltaPercent": -63.01
+      },
+      "viewers8PeakKiB": {
+        "node": 276452,
+        "rust": 51904,
+        "deltaPercent": -81.22
+      },
+      "search16P95Ms": {
+        "node": 8.76,
+        "rust": 6.57,
+        "deltaPercent": -25
+      },
+      "heartbeat16P95Ms": {
+        "node": 4.37,
+        "rust": 2.26,
+        "deltaPercent": -48.28
+      },
+      "viewers16Ms": {
+        "node": 330,
+        "rust": 218,
+        "deltaPercent": -33.94
+      },
+      "viewers16CpuMs": {
+        "node": 201,
+        "rust": 108,
+        "deltaPercent": -46.27
+      },
+      "viewers16PeakKiB": {
+        "node": 279672,
+        "rust": 51904,
+        "deltaPercent": -81.44
+      },
+      "guideMs": {
+        "node": 32471,
+        "rust": 31321,
+        "deltaPercent": -3.54
+      },
+      "guideCpuMs": {
+        "node": 4048,
+        "rust": 1354,
+        "deltaPercent": -66.55
+      },
+      "guidePeakKiB": {
+        "node": 282860,
+        "rust": 51904,
+        "deltaPercent": -81.65
+      },
+      "guideP95Ms": {
+        "node": 2.45,
+        "rust": 2.22,
+        "deltaPercent": -9.39
+      },
+      "previewMs": {
+        "node": 1713,
+        "rust": 976,
+        "deltaPercent": -43.02
+      },
+      "previewCpuMs": {
+        "node": 1936,
+        "rust": 972,
+        "deltaPercent": -49.79
+      },
+      "previewPeakKiB": {
+        "node": 368372,
+        "rust": 51904,
+        "deltaPercent": -85.91
+      },
+      "restoreMs": {
+        "node": 6168,
+        "rust": 5298,
+        "deltaPercent": -14.11
+      },
+      "restoreCpuMs": {
+        "node": 3150,
+        "rust": 1915,
+        "deltaPercent": -39.21
+      },
+      "restorePeakKiB": {
+        "node": 367984,
+        "rust": 51904,
+        "deltaPercent": -85.9
+      },
+      "syncMs": {
+        "node": 24327,
+        "rust": 13720,
+        "deltaPercent": -43.6
+      },
+      "syncCpuMs": {
+        "node": 6414,
+        "rust": 3587,
+        "deltaPercent": -44.08
+      },
+      "syncPeakKiB": {
+        "node": 367984,
+        "rust": 51904,
+        "deltaPercent": -85.9
+      },
+      "syncP95Ms": {
+        "node": 14.18,
+        "rust": 7.86,
+        "deltaPercent": -44.57
+      },
+      "databaseBytes": {
+        "node": 1241790143,
+        "rust": 1240733375,
+        "deltaPercent": -0.09
+      },
+      "idleKiB": {
+        "node": 132428,
+        "rust": 19628,
+        "deltaPercent": -85.18
+      },
+      "peakKiB": {
+        "node": 270292,
+        "rust": 51904,
+        "deltaPercent": -80.8
+      },
+      "importMs": {
+        "node": 5173,
+        "rust": 4302,
+        "deltaPercent": -16.84
+      },
+      "cpuMs": {
+        "node": 1485,
+        "rust": 480,
+        "deltaPercent": -67.68
+      },
+      "searchP95Ms": {
+        "node": 3.56,
+        "rust": 3.18,
+        "deltaPercent": -10.67
+      }
+    },
+    "failures": []
+  },
+  "mixed": {
+    "count": 2600000,
+    "batch": 100000,
+    "repetitions": 5,
+    "suite": false,
+    "medians": {
+      "databaseBytes": {
+        "node": 2399819455,
+        "rust": 2402588351,
+        "deltaPercent": 0.12
+      },
+      "idleKiB": {
+        "node": 131876,
+        "rust": 19732,
+        "deltaPercent": -85.04
+      },
+      "peakKiB": {
+        "node": 357872,
+        "rust": 51892,
+        "deltaPercent": -85.5
+      },
+      "importMs": {
+        "node": 178988,
+        "rust": 161472,
+        "deltaPercent": -9.79
+      },
+      "cpuMs": {
+        "node": 35940,
+        "rust": 17216,
+        "deltaPercent": -52.1
+      },
+      "searchP95Ms": {
+        "node": 1357.01,
+        "rust": 1350.96,
+        "deltaPercent": -0.45
+      }
+    },
+    "failures": []
+  },
+  "singleRust": {
+    "runtime": "rust",
+    "round": 0,
+    "count": 2600000,
+    "databaseBytes": 2402531007,
+    "idleKiB": 19712,
+    "peakKiB": 51720,
+    "importMs": 165964,
+    "cpuMs": 18768,
+    "searchP95Ms": 1364.8
+  },
+  "singleNodeStatus": 408
+}
