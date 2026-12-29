@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Managed HTTP
+
+The private provider fixture covers HTTP imports, relay manifests and artwork. Complete provider-specific integrations and scheduled guide publication before the parity run.
+
 ## Native SMB
 
 Signed private share browsing and playback pass the synthetic fixture. Verify long reads and NAS interoperability, then cover managed HTTP providers and proxy manifests.

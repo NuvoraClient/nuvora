@@ -443,11 +443,10 @@ async fn shows(
     .fetch_all(&app.db)
     .await?;
     for row in &mut rows {
-        if let Some(Value::String(cipher)) = row.as_object_mut().unwrap().remove("poster") {
-            let value = app.vault.open(&cipher)?;
-            if let Some(link) = value.strip_prefix("logo:") {
-                row["poster"] = json!(link)
-            }
+        if let Some(Value::String(cipher)) = row.as_object_mut().unwrap().remove("poster")
+            && let Some(link) = crate::art::issue(&app, &h, id, &cipher)?
+        {
+            row["poster"] = json!(link)
         }
     }
     Ok(Json(json!({"items":rows})).into_response())

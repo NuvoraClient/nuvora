@@ -164,20 +164,13 @@ async fn read_logo(
     owner: i32,
     id: i32,
     playlist: Option<i32>,
-) -> ApiResult<(i32, Option<String>, Option<String>)> {
+) -> ApiResult<(i32, Option<String>, Option<String>, i32)> {
     check(id, playlist)?;
-    sqlx::query_as("SELECT coalesce(l.revision,0),l.pixels,i.logo
+    sqlx::query_as("SELECT coalesce(l.revision,0),l.pixels,i.logo,p.id
         FROM media m JOIN active_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
         LEFT JOIN channel_logos l ON l.media=m.id WHERE m.owner=$1 AND p.owner=m.owner AND m.visible AND p.enabled AND m.id=$2
         AND i.kind='live' AND CASE WHEN $3::int IS NULL THEN m.kind='live' ELSE p.id=$3 END
         ORDER BY p.quick DESC,p.id LIMIT 1").bind(owner).bind(id).bind(playlist).fetch_optional(conn).await?.ok_or(NO_CHANNEL)
-}
-pub fn direct_art(app: &Shared, cipher: &str) -> ApiResult<Option<String>> {
-    Ok(app
-        .vault
-        .open(cipher)?
-        .strip_prefix("logo:")
-        .map(str::to_owned))
 }
 async fn logo(
     State(app): State<Shared>,
@@ -186,10 +179,10 @@ async fn logo(
     Query(q): Query<Scope>,
 ) -> ApiResult {
     let owner = scoped(&app, &h).await?.0;
-    let (revision, pixels, cipher) =
+    let (revision, pixels, cipher, list) =
         read_logo(&mut *app.db.acquire().await?, owner, id, q.playlist).await?;
     let provider = match cipher {
-        Some(c) => direct_art(&app, &c)?,
+        Some(c) => crate::art::issue(&app, &h, list, &c)?,
         None => None,
     };
     Ok(Json(json!({"revision":revision,"pixels":pixels,"provider":provider})).into_response())
@@ -220,7 +213,7 @@ async fn save_logo(
         return Err(INVALID);
     }
     let (owner, mut tx) = edit(&app, &h).await?;
-    let (revision, pixels, _) = read_logo(&mut tx, owner, id, q.playlist).await?;
+    let (revision, pixels, _, _) = read_logo(&mut tx, owner, id, q.playlist).await?;
     if revision != q.revision {
         return Err(Error(409, "Channel logo changed. Review it again."));
     }
@@ -267,8 +260,8 @@ async fn logos(State(app): State<Shared>, h: HeaderMap, Body(q): Body<Page>) -> 
 async fn artwork(State(app): State<Shared>, h: HeaderMap, Body(q): Body<Page>) -> ApiResult {
     q.check()?;
     let owner = scoped(&app, &h).await?.0;
-    let rows = sqlx::query_as::<_, (i32, String)>(
-        "SELECT DISTINCT ON (m.id) m.id,i.logo
+    let rows = sqlx::query_as::<_, (i32, String, i32)>(
+        "SELECT DISTINCT ON (m.id) m.id,i.logo,p.id
         FROM media m JOIN active_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
         WHERE m.owner=$1 AND p.owner=m.owner AND m.visible AND p.enabled AND m.id=ANY($2::int[])
         AND i.logo IS NOT NULL AND CASE WHEN $3::int IS NULL THEN m.kind=i.kind ELSE p.id=$3 END
@@ -280,8 +273,8 @@ async fn artwork(State(app): State<Shared>, h: HeaderMap, Body(q): Body<Page>) -
     .fetch_all(&app.db)
     .await?;
     let mut items = vec![];
-    for (id, cipher) in rows {
-        if let Some(url) = direct_art(&app, &cipher)? {
+    for (id, cipher, list) in rows {
+        if let Some(url) = crate::art::issue(&app, &h, list, &cipher)? {
             items.push(json!({"id":id,"url":url}))
         }
     }

@@ -1,6 +1,7 @@
 mod accounts;
 mod api;
 mod appearance;
+mod art;
 mod auth;
 mod channels;
 mod connections;
@@ -38,6 +39,7 @@ struct App {
     db: sqlx::PgPool,
     code: Option<String>,
     origin: Option<url::Url>,
+    art: art::Tickets,
     grants: relay::Grants,
     budgets: Budgets,
     vault: security::Vault,
@@ -123,6 +125,7 @@ async fn main() -> Result<()> {
     routes.add("/health", "get", get(health));
     routes.add("/api/status", "get", get(status));
     auth::register(&mut routes);
+    art::register(&mut routes);
     relay::register(&mut routes);
     managed::register(&mut routes);
     direct::register(&mut routes);
@@ -146,6 +149,7 @@ async fn main() -> Result<()> {
         db: db.clone(),
         origin,
         code,
+        art: art::Tickets::default(),
         grants: relay::Grants::default(),
         budgets: Budgets::default(),
         vault,
@@ -153,6 +157,7 @@ async fn main() -> Result<()> {
         signals: signals.clone(),
         spec: routes.spec,
     });
+    let sweeper = tokio::spawn(relay::sweep(state.clone()));
     let router: Router = routes
         .router
         .route("/api/sync/events", get(events::upgrade))
@@ -180,6 +185,7 @@ async fn main() -> Result<()> {
     .with_graceful_shutdown(async move {
         shutdown().await;
         signals.stop();
+        sweeper.abort();
     })
     .await?;
     db.close().await;

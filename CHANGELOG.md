@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Rust HTTP providers
+
+- Added private-network controls, managed M3U, WebDAV, media server and debrid feed imports, HLS and DASH relay, byte ranges and temporary artwork links.
+
 ## Unreleased · Rust network shares
 
 - Added native signed SMB scans and read-only playback with byte ranges, profile assignments and revocable links. The Rust implementation runs without the Java share helper.

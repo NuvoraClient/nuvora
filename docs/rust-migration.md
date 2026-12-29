@@ -9,7 +9,7 @@ Install Rust 1.101.0 with rustfmt and Clippy, Node 24, npm, OpenSSL and Docker. 
 - `npm run dev:rust` starts a local server on loopback with a disposable PostgreSQL 18 container. Stop with Ctrl+C. Its key, files and database are temporary.
 - `npm run test:rust` runs workspace tests and separate disposable HTTP and transfer checks. Use `npm run test:parity` to repeat the HTTP scenarios on beta 4 as well.
 - `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked` check Rust. Use `bash infrastructure/rust-postgres.sh node tests/rust-contract.ts --node` for the matching beta 4 HTTP run. Run `npm run check` for the reference, clients and baseline fixtures.
-- On Linux with Podman, build the signed test share once with `podman build -t localhost/nuvora-test-samba:latest -f infrastructure/Dockerfile.samba-test - </dev/null`. Run `npm run test:providers`. The test uses an internal network, an empty temporary share, throwaway keys and PostgreSQL 18. It needs the local `docker.io/library/postgres:18` and `docker.io/library/node:24-bookworm-slim` images. Node drives HTTP requests from a separate container.
+- On Linux with Podman, build the signed test share once with `podman build -t localhost/nuvora-test-samba:latest -f infrastructure/Dockerfile.samba-test - </dev/null`. Run `npm run test:providers`. The test uses an internal network, an empty temporary share, throwaway keys and PostgreSQL 18. A synthetic HTTP service checks gzip feeds, WebDAV, Plex, Jellyfin, HLS, DASH and artwork revocation. It needs the local `docker.io/library/postgres:18` and `docker.io/library/node:24-bookworm-slim` images. Node drives HTTP requests from a separate container.
 - For persistent experiments use a dedicated empty database and a private random 32-byte hexadecimal media key. Set NUVORA_DATABASE_URL, NUVORA_MEDIA_KEY and NUVORA_HOME and run `cargo run --locked -p nuvora-server`. Protect the environment. A non-loopback bind also requires NUVORA_ORIGIN and a private setup code at least 24 characters long.
 
 Inspect the candidate's /api/openapi.json for currently registered HTTP operations. Each registration uses the matching request schema from the captured contract. The reference has 174 operations on 145 paths. Registration alone does not certify parity. Cover the sync WebSocket, static assets and the schema endpoint separately.
@@ -34,9 +34,9 @@ For the Rust maintenance CLI stop the server, retain the same database environme
 | 6. Library | Home shelves, search, versions, paging, episodes, favorites and progress | Provider progress reports |
 | 7. IPTV | Quick and staged encrypted streams, manual publication, refresh, sections and playlist order | Managed refresh and credentialed artwork |
 | 8. Guide | Streamed programme records, schedules, overrides, artwork, channels, groups, search and paging | Provider XMLTV parsing, replay qualification and scale |
-| 9. Integrations | Connection administration, assignment, visibility and direct client activity | Credential exchange, managed imports, metadata and addon resources |
+| 9. Integrations | Connection administration, assignment, visibility and direct client activity | XMLTV schedules, Xtream, Stalker, cloud, metadata, tracks and addon resources |
 | 10. SMB | Native private signed Samba scan, refresh, opaque relay, byte ranges and revocation | Large-file soak, IPv6 and NAS hardware |
-| 11. Playback | Direct reservations, account and provider capacity, pause, history, capture, episodes and replay checks | Managed sources, proxy, ranges, playback revocation under load |
+| 11. Playback | Direct reservations, account and provider capacity, pause, history, capture, episodes and replay checks | HTTP, HLS, DASH and SMB tested privately. Verify replay and revocation under load |
 | 12. Sync | Version 5, earlier writers, leases, settings and authenticated WebSocket | Cross-device soak, upgrade and bulk edits |
 | 13. Backups | Pending | v1/v2 interoperability, restore, scheduling and rollback |
 | 14. Dashboard | Production HTML, Brotli and gzip assets and cache headers | Chrome and Android HTTPS contracts |

@@ -1,4 +1,7 @@
+pub mod feeds;
+pub mod manifests;
 pub mod share;
+pub mod transport;
 use jsonschema::Validator;
 use regex::Regex;
 use serde_json::Value;

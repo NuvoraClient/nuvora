@@ -2,7 +2,6 @@ use crate::{
     Shared,
     api::*,
     auth::scoped,
-    channels::direct_art,
     ingest::{lock, owner, require_text},
     security::token,
 };
@@ -349,18 +348,23 @@ async fn artwork(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Art>) 
             .fetch_all(&app.db)
             .await?;
         if matches.len() == 1 {
-            direct_art(&app, &matches[0].1)?
+            crate::art::issue(&app, &h, matches[0].0, &matches[0].1)?
         } else {
             None
         }
     } else {
-        let value = app.vault.open(&cipher.ok_or_else(unavailable)?)?;
-        Some(
-            value
-                .strip_prefix(&tag(owner, list, starts, &channel))
-                .ok_or_else(unavailable)?
-                .to_owned(),
-        )
+        let cipher = cipher.ok_or_else(unavailable)?;
+        let value = app.vault.open(&cipher)?;
+        if value.starts_with("managed-art:") {
+            crate::art::issue(&app, &h, list, &cipher)?
+        } else {
+            Some(
+                value
+                    .strip_prefix(&tag(owner, list, starts, &channel))
+                    .ok_or_else(unavailable)?
+                    .to_owned(),
+            )
+        }
     };
     Ok(Json(json!({"title":title,"stop":stop,"url":url})).into_response())
 }

@@ -15,7 +15,7 @@ use axum::{
     routing::post,
 };
 use futures_util::StreamExt;
-use nuvora_providers::share::Share;
+use nuvora_providers::{feeds, transport::Provider};
 use serde_json::{Value, json};
 use sqlx::Row;
 use std::time::Duration;
@@ -127,18 +127,17 @@ async fn run(
     sqlx::query("UPDATE connections SET lease=NULL,last_error=NULL,refreshed=now(),guided=now(),refresh_due=$3,guide_due=$4 WHERE id=$1 AND revision=$2").bind(id).bind(service.revision).bind(next).bind(guide).execute(&app.db).await?;
     Ok(Json(json!({"ok":true})).into_response())
 }
-async fn verify(service: &Service) -> ApiResult<()> {
-    if service.kind == "smb" {
-        let share = Share::connect(&service.endpoint, service.lan)
-            .await
-            .map_err(|_| CHECK)?;
-        let mut stream = std::pin::pin!(share.files(true));
-        while let Some(row) = stream.next().await {
-            row.map_err(|_| CHECK)?;
+impl Service {
+    pub fn provider(&self) -> Provider {
+        Provider {
+            kind: self.kind.clone(),
+            endpoint: self.endpoint.clone(),
+            lan: self.lan,
         }
-        return Ok(());
     }
-    Err(CHECK)
+}
+async fn verify(service: &Service) -> ApiResult<()> {
+    feeds::verify(&service.provider()).await.map_err(|_| CHECK)
 }
 async fn refresh(
     app: &Shared,
@@ -179,13 +178,8 @@ async fn refresh(
             )
         })
         .collect::<Vec<_>>();
-    if service.kind != "smb" {
-        return Err(FAILED);
-    }
-    let share = Share::connect(&service.endpoint, service.lan)
-        .await
-        .map_err(|_| FAILED)?;
-    let mut stream = std::pin::pin!(share.files(false));
+    let provider = service.provider();
+    let mut stream = feeds::files(&provider).await.map_err(|_| FAILED)?;
     while let Some(row) = stream.next().await {
         let row = row.map_err(|_| FAILED)?;
         for batch in &mut batches {

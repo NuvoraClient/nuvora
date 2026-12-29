@@ -222,6 +222,22 @@ async fn save(
     if mode != "full" && !expose {
         return Err(Error(400, "Approve direct credential exposure first"));
     }
+    let mut data = v["endpoint"].clone();
+    if matches!(kind, "emby" | "jellyfin")
+        && data["password"].as_str().is_some_and(|s| !s.is_empty())
+        && data["key"].as_str().is_none_or(str::is_empty)
+    {
+        endpoint(kind, mode, &data).map_err(|m| Error(400, m))?;
+        let service = nuvora_providers::transport::Provider {
+            kind: kind.into(),
+            lan,
+            endpoint: data,
+        };
+        data=service.login(&uuid::Uuid::new_v4().simple().to_string()).await.map_err(|_|Error(400,"Could not sign in. Check the server address, username, password and network access."))?;
+        if self::actor(app, h, global).await? != (actor, personal) {
+            return Err(UNAVAILABLE);
+        }
+    }
     if v.get("plexSelection").is_some() {
         return Err(Error(400, "Choose one Plex sign-in method"));
     }
@@ -229,7 +245,7 @@ async fn save(
     sqlx::query("SELECT singleton FROM server_settings WHERE singleton FOR UPDATE")
         .execute(&mut *tx)
         .await?;
-    let mut data = v["endpoint"].clone();
+
     let mut owner = personal;
     let mut old_parts = None;
     if let Some(id) = id {
@@ -261,7 +277,9 @@ async fn save(
                 "Could not sign in. Check the server address, username, password and network access.",
             ));
         }
-        data = json!({"url":data["url"],"username":data["username"],"key":data["key"]});
+        if let Some(obj) = data.as_object_mut() {
+            obj.remove("password");
+        }
     }
     if all && owner.is_some() {
         return Err(Error(400, "Profile-only connections cannot be shared"));

@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import { networkInterfaces } from "node:os";
+import { gzipSync } from "node:zlib";
 
 const origin = "http://127.0.0.1:8787";
 let cookie = "";
@@ -16,7 +19,7 @@ async function call(
   });
   assert.equal(response.status, status, `${path} returned ${response.status}`);
   if (path === "login") cookie = response.headers.getSetCookie()[0]?.split(";")[0] ?? "";
-  return response.json();
+  return status === 204 ? null : response.json();
 }
 const user = { username: "viewer", password: randomBytes(32).toString("hex") };
 await call("setup", { ...user, code: process.env.NUVORA_SETUP_CODE }, 201);
@@ -69,3 +72,166 @@ for (const url of [
 console.log(
   "Signed private SMB, reimport, relay, byte ranges, revocation and denied addresses passed.",
 );
+
+const host = Object.values(networkInterfaces())
+  .flat()
+  .find((n) => n && !n.internal && n.family === "IPv4")?.address;
+assert.ok(host);
+const fixture = `http://${host}:8100`;
+let valid = true;
+const server = createServer((req, res) => {
+  const url = new URL(req.url ?? "/", fixture);
+  const send = (data: string) => res.end(data);
+  switch (url.pathname) {
+    case "/list.gz":
+      res.setHeader("content-encoding", "gzip");
+      return res.end(
+        gzipSync(
+          valid
+            ? `#EXTM3U\n#EXTINF:3 tvg-logo="${fixture}/private/poster",Managed HLS\n${fixture}/private/secret.m3u8\n#EXTINF:3,Managed DASH\n${fixture}/private/secret.mpd\n`
+            : "empty\n",
+        ),
+      );
+    case "/private/secret.m3u8":
+      return send('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="secret.key"\n#EXTINF:1,\nsecret.ts\n');
+    case "/private/secret.mpd":
+      return send(
+        '<MPD><BaseURL>data/</BaseURL><Period><AdaptationSet><Representation><SegmentTemplate media="secret-$Number$.m4s"/></Representation></AdaptationSet></Period></MPD>',
+      );
+    case "/private/poster":
+      res.setHeader("content-type", "image/png");
+      return send("poster");
+    case "/private/secret.ts":
+    case "/private/data/secret-42.m4s":
+    case "/private/secret.key":
+      return send("segment");
+    case "/dav/":
+      if (
+        req.method !== "PROPFIND" ||
+        req.headers.depth !== "1" ||
+        req.headers.authorization !== `Basic ${Buffer.from("reader:demo").toString("base64")}`
+      )
+        break;
+      res.statusCode = 207;
+      return send(
+        '<D:multistatus xmlns:D="DAV:"><D:response><D:href>/dav/Film%20One.mp4</D:href></D:response><D:response><D:href>/outside/secret.mp4</D:href></D:response></D:multistatus>',
+      );
+    case "/dav/Film%20One.mp4":
+      if (req.headers.range !== "bytes=0-3" || !req.headers.authorization?.startsWith("Basic "))
+        break;
+      res.statusCode = 206;
+      res.setHeader("content-type", "video/mp4");
+      res.setHeader("content-range", "bytes 0-3/8");
+      return send("film");
+    case "/Users/AuthenticateByName":
+      if (req.method !== "POST" || !req.headers.authorization?.startsWith("MediaBrowser ")) break;
+      return send(JSON.stringify({ User: { Id: "media1" }, AccessToken: "privateToken" }));
+    case "/Items":
+      if (
+        !req.headers.authorization?.includes('Token="privateToken"') ||
+        url.searchParams.get("UserId") !== "media1"
+      )
+        break;
+      return send(JSON.stringify({ Items: [{ Name: "Jellyfin movie", Id: "id1" }] }));
+    case "/Videos/id1/stream":
+      if (!req.headers.authorization?.includes('Token="privateToken"')) break;
+      return send("jelly");
+    case "/library/sections":
+      if (req.headers["x-plex-token"] !== "privateToken") break;
+      return send('<MediaContainer><Directory key="1" title="Films"/></MediaContainer>');
+    case "/library/sections/1/all":
+      return send(
+        '<MediaContainer><Video title="Plex movie" ratingKey="42"><Media><Part key="/library/parts/1/film.mp4"/></Media></Video></MediaContainer>',
+      );
+    case "/library/parts/1/film.mp4":
+      if (req.headers["x-plex-token"] !== "privateToken") break;
+      return send("plex");
+    case "/redirect":
+      res.writeHead(302, { location: "http://127.0.0.1:8787/health" });
+      return send("");
+  }
+  res.statusCode = 403;
+  return send("");
+});
+await new Promise<void>((ok) => server.listen(8100, host, ok));
+async function connect(kind: string, endpoint: object) {
+  const record = await call(base, { ...service, kind, endpoint, label: kind });
+  const path = `${base}/${record.id}`;
+  await call(`${path}/test`, {});
+  await call(`${path}/refresh`, {});
+  return path;
+}
+async function open(title: string) {
+  const item = (await library()).find((item: { title: string }) => item.title === title);
+  assert.ok(item, title);
+  const result = await call(`media/${item.id}/playback`, {}, 201);
+  assert.ok(
+    !JSON.stringify(result).includes(host ?? "") &&
+      !JSON.stringify(result).includes("privateToken"),
+  );
+  return result;
+}
+const stop = (id: number) => call(`playback/${id}`, undefined, 204, "DELETE");
+try {
+  for (const [lan, url] of [
+    [false, `${fixture}/list.gz`],
+    [true, `${fixture}/redirect`],
+  ] as const) {
+    const { id } = await call(base, {
+      ...service,
+      kind: "m3u",
+      label: "Denied feed",
+      lan,
+      endpoint: { url },
+    });
+    await call(`${base}/${id}/test`, {}, 502);
+  }
+  const feed = await connect("m3u", { url: `${fixture}/list.gz` });
+  valid = false;
+  await call(`${feed}/refresh`, {}, 422);
+  const found = (await library()).find((item: { title: string }) => item.title === "Managed HLS");
+  const image = (await call("media-artwork", { ids: [found.id] })).items[0].url;
+  assert.equal(new URL(image).origin, origin);
+  const artwork = await fetch(image);
+  assert.equal(artwork.headers.get("cache-control"), "private, max-age=300");
+  assert.equal(await artwork.text(), "poster");
+  const hls = await open("Managed HLS");
+  const playlist = await (await fetch(hls.url)).text();
+  assert.ok(!playlist.includes("secret") && !playlist.includes(host));
+  const links = playlist.match(/http:\/\/[^"\n]+/g) ?? [];
+  assert.equal(links.length, 2);
+  for (const link of links) assert.equal(await (await fetch(link)).text(), "segment");
+  await stop(hls.playbackId);
+  assert.equal((await fetch(links[0] ?? "")).status, 404);
+  const dash = await open("Managed DASH");
+  const manifest = await (await fetch(dash.url)).text();
+  assert.ok(!manifest.includes("secret") && !manifest.includes(host));
+  const template = /media="([^"]+)"/.exec(manifest)?.[1];
+  assert.ok(template);
+  assert.ok(template?.includes("$Number$"));
+  assert.equal(await (await fetch(template.replace("$Number$", "42"))).text(), "segment");
+  assert.equal((await fetch(template.replace("$Number$", "abc"))).status, 404);
+  await stop(dash.playbackId);
+  await call(`${feed.replace("admin/", "")}/enabled`, { enabled: false }, 200, "PUT");
+  assert.equal((await fetch(image)).status, 404);
+  await connect("webdav", { url: `${fixture}/dav/`, username: "reader", password: "demo" });
+  const film = await open("Film One.mp4");
+  const partial = await fetch(film.url, { headers: { range: "bytes=0-3" } });
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get("content-range"), "bytes 0-3/8");
+  assert.equal(await partial.text(), "film");
+  await stop(film.playbackId);
+  await connect("jellyfin", { url: fixture, username: "viewer", password: "demo" });
+  const jelly = await open("Jellyfin movie");
+  assert.equal(await (await fetch(jelly.url)).text(), "jelly");
+  await stop(jelly.playbackId);
+  await connect("plex", { url: fixture, key: "privateToken" });
+  const plex = await open("Plex movie");
+  assert.equal(await (await fetch(plex.url)).text(), "plex");
+  await stop(plex.playbackId);
+  console.log(
+    "Managed gzip import, failed replacement, HLS, DASH, WebDAV, Jellyfin and Plex passed.",
+  );
+} finally {
+  server.close();
+}

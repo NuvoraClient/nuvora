@@ -1555,3 +1555,7 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 ## 2026-12-29 · Native signed SMB
 
 The Rust candidate now tests and indexes read-only private shares, stages one catalog for assigned profiles and issues opaque playback links. Bounded ranges recheck the slot and assignment while streaming. Both HTTP suites passed with 152 operations registered by Rust. Nine workspace tests, strict Clippy and TypeScript passed. An isolated signing-required Samba fixture passed nested scanning, stable IDs, full reads, range and suffix seeks, 416, disabled-link revocation, wrong password and prohibited hosts. NAS hardware, IPv6 and long streams remain untested. Next implement pinned provider HTTP, managed feeds and manifest relaying.
+
+## 2026-12-29 · Managed HTTP and relay
+
+Rust now pins provider DNS results, confines credentials to the configured origin, reads compressed M3U and several media catalogs, rewrites HLS and DASH and guards temporary artwork links. The private fixture passed denied LAN access, blocked redirects, failed-refresh preservation, range forwarding, Jellyfin sign-in, Plex, WebDAV, relay template checks, and artwork revocation. Eleven Rust tests, strict Clippy, type checking and both HTTP suites passed. Rust registers 153 operations. Real provider accounts, DASH variants, remote TLS redirects and replay devices remain unverified. Next cover scheduled catalog and guide refresh, provider-specific APIs and backups.

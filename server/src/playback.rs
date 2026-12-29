@@ -465,7 +465,7 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
             .execute(&mut *p.tx)
             .await?;
         if mode == "full" {
-            if portal || zone.is_some() {
+            if portal {
                 return Err(Error(
                     422,
                     "This playback type is unavailable through this connection",
@@ -478,6 +478,31 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
                 lan,
             });
             let wrap = |link: &str| crate::relay::issue(app, slot, provider.clone(), link);
+            if let (Some(zone), Purpose::Replay(q)) = (&zone, &purpose) {
+                let bad = || Error(422, "Unsupported replay address");
+                let mut url = url::Url::parse(address).map_err(|_| bad())?;
+                static ROUTE: LazyLock<regex::Regex> = LazyLock::new(|| {
+                    regex::Regex::new(r"^/live/([^/]+/[^/]+)/([0-9]+\.(?:ts|m3u8))$").unwrap()
+                });
+                let parts = ROUTE
+                    .captures(url.path())
+                    .filter(|_| url.query().is_none())
+                    .ok_or_else(bad)?;
+                let time = chrono::DateTime::from_timestamp(q.start, 0)
+                    .ok_or_else(bad)?
+                    .with_timezone(&zone.parse::<chrono_tz::Tz>().map_err(|_| bad())?);
+                let path = format!(
+                    "/timeshift/{}/{}/{}/{}",
+                    &parts[1],
+                    (q.stop + 59) / 60 - q.start / 60,
+                    time.format("%Y-%m-%d:%H-%M"),
+                    &parts[2]
+                );
+                url.set_path(&path);
+                return p
+                    .finish(json!({"playbackId":slot,"url":wrap(url.as_str())?}))
+                    .await;
+            }
             let input = if capture {
                 decoded["formats"]["m3u8"].as_str().unwrap_or(address)
             } else {
@@ -497,6 +522,33 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
                 }
                 result["formats"] = Value::Object(values);
             }
+            return p.finish(result).await;
+        }
+        if address.starts_with("http://") {
+            result["directHttp"] = json!(true);
+        }
+        if matches!(kind.as_str(), "jellyfin" | "emby" | "plex") {
+            let endpoint = crate::connections::decrypt(app, &cipher)?;
+            let mut target = nuvora_iptv::direct(address).ok_or(BLOCKED)?;
+            if target.origin()
+                != url::Url::parse(endpoint["url"].as_str().ok_or(BLOCKED)?)
+                    .map_err(|_| BLOCKED)?
+                    .origin()
+            {
+                return Err(Error(422, "Use Full proxy for this endpoint"));
+            }
+            if let Some(key) = endpoint["key"].as_str() {
+                target.query_pairs_mut().append_pair(
+                    if kind == "plex" {
+                        "X-Plex-Token"
+                    } else {
+                        "api_key"
+                    },
+                    key,
+                );
+            }
+            result["url"] = json!(target.as_str());
+            result["playbackId"] = json!(slot);
             return p.finish(result).await;
         }
     }
