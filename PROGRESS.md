@@ -1623,3 +1623,7 @@ The cross-built ARM64 executable ran with Alpine musl and OpenSSL under QEMU. It
 Both capped Linux amd64 playback soaks passed. The updated 6359a99 binary ran for 28,800 seconds with 100,000 synthetic channels. All 1,910 rounds released their slots after a total of 13,838 playback starts and 69,190 search and heartbeat pairs. End-of-round RSS was 22,616 KiB initially, 22,984 KiB maximum and 13,864 KiB at the end. The earlier df8cc7d run passed 1,911 rounds. No media traffic or external credentials were involved.
 
 The next release step is native arm64 verification through the candidate workflow, then release checks on both architectures. This machine is x86-64. Emulation passed but cannot establish native image behavior. No CI run, publication or deployment was triggered. Keep beta 4 as the default and retain it for rollback until the remaining release checks pass.
+
+## 2026-12-29 · Native CI and pairing fixture
+
+Pushed the rewrite branch for verification. [Verify Nuvora](https://github.com/NuvoraClient/nuvora/actions/runs/52529526061) passed at e3dc9bf. Both native Rust jobs passed the parity suite. The cold Android build took longer than the two-minute pairing code lifetime. The fixture now requests a fresh code immediately before review. All seven Android HTTPS scenarios passed locally against each server with the new fixture. The normal two-minute expiry is unchanged. npm run check passed with 148 tests and one conditional SMB skip. Run the fixed fixture on a cold runner and finish both sets of image checks.

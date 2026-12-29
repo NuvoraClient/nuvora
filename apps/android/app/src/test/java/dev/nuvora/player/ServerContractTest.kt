@@ -1560,7 +1560,6 @@ class ServerContractTest {
         assumeTrue("Run npm run test:android for a live fixture", env.containsKey("NUVORA_FIXTURE_CERT"))
         val origin = env.getValue("NUVORA_FIXTURE_ORIGIN")
         withFixtureCertificate {
-            val code = env.getValue("NUVORA_FIXTURE_CODE")
             val app = RuntimeEnvironment.getApplication()
             val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
             val store = SessionStore(app, key)
@@ -1603,6 +1602,7 @@ class ServerContractTest {
             val id = installation(app, origin)
             assertEquals(id, installation(app, origin))
             assertTrue(id != installation(app, "https://another.invalid"))
+            val code = URL("$origin/fixture/pair-code").readText()
             model.previewPair(origin, code)
             val abandonedReview = await<Screen.ConfirmPair>(model)
             assertEquals("viewer", abandonedReview.username)

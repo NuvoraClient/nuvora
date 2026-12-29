@@ -115,14 +115,6 @@ try {
     await post("appearance-templates", { name: "Release", mode: "lock", theme: null }, admin)
   ).json();
   const other = await cookie(member);
-  const code = (
-    await app.inject({
-      url: "/api/pairing",
-      method: "POST",
-      headers: { cookie: other, "x-nuvora": "1" },
-    })
-  ).json().code;
-  assert.ok(code);
   let revocations = 0;
   let offline = false;
   let offlineActivity = false;
@@ -236,6 +228,15 @@ try {
           admin,
         )
           .then(() => res.writeHead(204).end())
+          .catch(() => res.writeHead(500).end());
+      } else if (req.url === "/fixture/pair-code") {
+        // A cold Gradle build can take longer than a pairing code is valid.
+        void post("pairing", {}, other)
+          .then((response) => {
+            const { code } = response.json();
+            assert.match(code, /^[A-F0-9]{12}$/);
+            res.writeHead(200, { "cache-control": "no-store" }).end(code);
+          })
           .catch(() => res.writeHead(500).end());
       } else if (req.url === "/fixture/pair-expire") {
         void db
@@ -358,7 +359,6 @@ try {
           NUVORA_ADDON_SDK: sdk ? "1" : "",
           NUVORA_FIXTURE_ORIGIN: `https://127.0.0.1:${address.port}`,
           NUVORA_FIXTURE_CERT: cert,
-          NUVORA_FIXTURE_CODE: code,
           NUVORA_FIXTURE_PASSWORD: member.password,
           NUVORA_DIRECT_A: await directSession(),
           NUVORA_DIRECT_B: await directSession(),

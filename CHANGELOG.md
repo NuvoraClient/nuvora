@@ -7,6 +7,7 @@ The [Rust server candidate](docs/rust-migration.md) runs the existing Dashboard 
 - Run `npm run local:rust` for persistent local PostgreSQL 18. A new installation can import a stopped PGlite copy, including the media key and encrypted backups.
 - The Alpine runtime contains the Rust server and Dashboard assets. Signed, read-only SMB playback runs without Java. Node remains a development and migration tool.
 - Existing accounts, profile access, provider connections, playlist and guide imports, playback limits, sync and encrypted v1/v2 backup workflows are covered by compatibility tests.
+- Android contract tests now issue pairing codes when the test client is ready, so a long build cannot expire the code.
 - The updated candidate passed eight hours of synthetic playback reservations, searches, heartbeats and releases with up to 16 simultaneous viewers.
 - Five measured Linux amd64 runs used 85.5% less peak server memory for a 2.6-million-entry import in 26 batches. See the [workloads and limitations](docs/rust-migration.md#reproduce-the-measurements).
 
