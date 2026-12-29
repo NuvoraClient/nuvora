@@ -1551,3 +1551,7 @@ The [performance checklist and measurements](docs/performance-audit.md) cover An
 
 - Both beta 4 and Rust HTTP runs passed with 147 Rust operations registered. Tested connection visibility, assignments, reauthentication for reveal, redacted pickers, direct limits, layout and activity revision checks, stale updates, addon filters, and revoking a running direct player. The generated provider validation fixture matches the reference. Clippy, type checks and the provider unit test passed.
 - These are synthetic configuration tests. Password exchange, live network access, scheduled indexing, metadata, managed playback and SMB remain unqualified. Continue with the provider transport and integration fixtures.
+
+## 2026-12-29 · Native signed SMB
+
+The Rust candidate now tests and indexes read-only private shares, stages one catalog for assigned profiles and issues opaque playback links. Bounded ranges recheck the slot and assignment while streaming. Both HTTP suites passed with 152 operations registered by Rust. Nine workspace tests, strict Clippy and TypeScript passed. An isolated signing-required Samba fixture passed nested scanning, stable IDs, full reads, range and suffix seeks, 416, disabled-link revocation, wrong password and prohibited hosts. NAS hardware, IPv6 and long streams remain untested. Next implement pinned provider HTTP, managed feeds and manifest relaying.

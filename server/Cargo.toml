@@ -35,3 +35,6 @@ ryu-js = "1"
 tower-http = { version = "0.6", features = ["fs"] }
 nuvora-providers = { path = "../packages/providers/rust" }
 chrono-tz = "0.10"
+async-stream = "0.3"
+unicode-normalization = "0.1"
+lru = "0.16"

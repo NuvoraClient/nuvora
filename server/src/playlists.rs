@@ -640,3 +640,60 @@ async fn group_order(
     tx.commit().await?;
     Ok(Json(json!({"revision":revision})).into_response())
 }
+
+pub struct Target {
+    pub owner: i32,
+    pub id: Option<i32>,
+    pub revision: Option<i32>,
+    pub upload: String,
+}
+pub async fn managed(
+    app: &Shared,
+    service: &crate::managed::Service,
+    target: &Target,
+) -> ApiResult<()> {
+    let mut tx = app.db.begin().await?;
+    let owner = target.owner;
+    sqlx::query("SELECT id FROM profiles WHERE id=$1 FOR UPDATE")
+        .bind(owner)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(STALE)?;
+    let enabled:bool=sqlx::query_scalar("SELECT x.enabled FROM profile_connections x JOIN connections c ON c.id=x.connection WHERE x.profile=$1 AND c.id=$2 AND c.revision=$3 FOR SHARE")
+        .bind(owner).bind(service.id).bind(service.revision).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
+    sqlx::query(AFFECTED).execute(&mut *tx).await?;
+    let id = if let Some(id) = target.id {
+        sqlx::query("UPDATE playlists SET revision=revision+1,handle=gen_random_uuid(),enabled=$5,parts=$6 WHERE id=$1 AND owner=$2 AND connection=$3 AND revision=$4 RETURNING id")
+            .bind(id).bind(owner).bind(service.id).bind(target.revision).bind(enabled).bind(service.parts).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
+        sqlx::query("INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        id
+    } else {
+        sqlx::query_scalar("INSERT INTO playlists(owner,name,connection,enabled,parts) VALUES($1,$2,$3,$4,$5) RETURNING id")
+            .bind(owner).bind(&service.label).bind(service.id).bind(enabled).bind(service.parts).fetch_one(&mut *tx).await?
+    };
+    publish(&mut tx, owner, id, &target.upload, false).await?;
+    let lost=sqlx::query_scalar::<_,i32>("SELECT m.id FROM affected a JOIN media m ON m.id=a.media WHERE m.owner=$1 AND m.content_ref IS NOT NULL AND (m.favorite OR m.progress_updated IS NOT NULL OR m.seconds>0 OR m.completed OR m.live_watched IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM playlist_items i WHERE i.media=m.id)").bind(owner).fetch_all(&mut *tx).await?;
+    if !lost.is_empty() {
+        sqlx::query(include_str!("sql/connection-retain.sql"))
+            .bind(lost)
+            .execute(&mut *tx)
+            .await?;
+    }
+    reconcile(&mut tx).await?;
+    sqlx::query(include_str!("sql/connection-reconnect.sql"))
+        .bind(owner)
+        .execute(&mut *tx)
+        .await?;
+    if sqlx::query("SELECT 1 FROM affected LIMIT 1 OFFSET 4999")
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_some()
+    {
+        sqlx::query("ANALYZE media").execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}

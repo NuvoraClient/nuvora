@@ -109,7 +109,8 @@ pub fn require_text(h: &HeaderMap) -> ApiResult<()> {
     }
     Ok(())
 }
-struct Batch<'a> {
+pub struct Batch<'a> {
+    service: Option<(i32, &'a str)>,
     app: &'a Shared,
     h: &'a HeaderMap,
     owner: i32,
@@ -129,6 +130,7 @@ impl<'a> Batch<'a> {
     ) -> Self {
         Self {
             app,
+            service: None,
             h,
             owner,
             upload,
@@ -178,7 +180,24 @@ impl<'a> Batch<'a> {
         }
         Ok(json!({"skipped":skipped,"processed":self.processed}))
     }
-    async fn push(&mut self, mut item: Value) -> ApiResult<()> {
+    pub fn managed(
+        app: &'a Shared,
+        h: &'a HeaderMap,
+        owner: i32,
+        upload: &'a str,
+        parts: u8,
+        id: i32,
+        kind: &'a str,
+    ) -> Self {
+        let mut batch = Self::new(app, h, owner, Some(upload), parts);
+        batch.service = Some((id, kind));
+        batch
+    }
+    pub async fn finish(mut self) -> ApiResult<usize> {
+        self.flush().await?;
+        Ok(self.processed)
+    }
+    pub async fn push(&mut self, mut item: Value) -> ApiResult<()> {
         if !item["showRef"].is_null() && self.upload.is_none() {
             return Err(invalid_playlist("Use a named playlist"));
         }
@@ -198,12 +217,22 @@ impl<'a> Batch<'a> {
             Some(formats) => json!({"url":url,"formats":formats}).to_string(),
             None => url.as_str().ok_or(INTERNAL)?.to_owned(),
         };
-        let fp = digest(&format!("{}|{address}", self.owner));
+        let fp = if let Some((id, kind)) = self.service {
+            item["contentRef"] = json!(source_key(kind, url.as_str().ok_or(INTERNAL)?, &item));
+            digest(&format!("{}|{id}|{address}", self.owner))
+        } else {
+            digest(&format!("{}|{address}", self.owner))
+        };
         if let Some(series) = item["series"].as_str() {
             item["series"] = json!(digest(&format!("{}|{series}", self.owner)))
         }
         if let Some(logo) = item["logo"].as_str() {
-            item["logo"] = json!(self.app.vault.seal(&format!("logo:{logo}"))?)
+            let prefix = if self.service.is_some() {
+                "managed-art"
+            } else {
+                "logo"
+            };
+            item["logo"] = json!(self.app.vault.seal(&format!("{prefix}:{logo}"))?)
         }
         item["address"] = json!(self.app.vault.seal(&address)?);
         item["fingerprint"] = json!(fp);
@@ -258,4 +287,42 @@ impl<'a> Batch<'a> {
         self.entries.clear();
         Ok(())
     }
+}
+
+fn source_key(provider: &str, link: &str, item: &Value) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    static CREDENTIALS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^/(live|movie|series)/[^/]+/[^/]+/").unwrap()
+    });
+    let resource = match url::Url::parse(link) {
+        Ok(url) if url.host().is_some() => json!([
+            url.origin().ascii_serialization(),
+            CREDENTIALS.replace(url.path(), "/$1/")
+        ]),
+        _ => json!(link),
+    };
+    let title = item["title"]
+        .as_str()
+        .unwrap_or_default()
+        .nfc()
+        .collect::<String>()
+        .trim()
+        .to_lowercase();
+    let provider_id = if matches!(provider, "jellyfin" | "emby") {
+        json!("")
+    } else {
+        item["providerId"].clone()
+    };
+    digest(
+        &json!([
+            provider,
+            resource,
+            item["kind"],
+            provider_id,
+            title,
+            item["season"],
+            item["episode"]
+        ])
+        .to_string(),
+    )
 }

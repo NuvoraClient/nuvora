@@ -11,10 +11,12 @@ mod events;
 mod guide;
 mod ingest;
 mod library;
+mod managed;
 mod owner;
 mod playback;
 mod playlists;
 mod profiles;
+mod relay;
 mod security;
 mod settings;
 mod sync;
@@ -36,6 +38,7 @@ struct App {
     db: sqlx::PgPool,
     code: Option<String>,
     origin: Option<url::Url>,
+    grants: relay::Grants,
     budgets: Budgets,
     vault: security::Vault,
     metrics: diagnostics::Metrics,
@@ -120,6 +123,8 @@ async fn main() -> Result<()> {
     routes.add("/health", "get", get(health));
     routes.add("/api/status", "get", get(status));
     auth::register(&mut routes);
+    relay::register(&mut routes);
+    managed::register(&mut routes);
     direct::register(&mut routes);
     connections::register(&mut routes);
     settings::register(&mut routes);
@@ -141,6 +146,7 @@ async fn main() -> Result<()> {
         db: db.clone(),
         origin,
         code,
+        grants: relay::Grants::default(),
         budgets: Budgets::default(),
         vault,
         metrics: diagnostics::Metrics::new(home),

@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Native SMB
+
+Signed private share browsing and playback pass the synthetic fixture. Verify long reads and NAS interoperability, then cover managed HTTP providers and proxy manifests.
+
 ## Rust provider controls
 
 Connection configuration and direct activity pass paired tests. Verify indexed refresh, provider-specific logins, streaming relays and signed file reads with disposable fixtures.

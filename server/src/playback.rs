@@ -414,9 +414,21 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
         let slot = p.reserve(Some(id), None, None, true, false).await?;
         return p.finish(json!({"playbackId":slot})).await;
     }
-    // Do not disclose a managed address to a direct player.
-    if sqlx::query("SELECT 1 FROM playlist_items i JOIN playlists l ON l.id=i.playlist WHERE i.media=$1 AND l.owner=$2 AND l.connection IS NOT NULL")
-        .bind(id).bind(p.owner).fetch_optional(&mut *p.tx).await?.is_some(){return Err(BLOCKED)}
+    let managed=sqlx::query_as::<_,(i32,String,String,bool,String,bool,Option<i32>)>("SELECT c.id,c.kind,c.secret,c.lan,c.mode,coalesce(x.enabled,false) AND (c.mode='full' OR c.expose),c.capacity FROM playlist_items i JOIN playlists l ON l.id=i.playlist JOIN connections c ON c.id=l.connection LEFT JOIN profile_connections x ON x.profile=l.owner AND x.connection=c.id WHERE i.media=$1 AND l.owner=$2 ORDER BY l.id LIMIT 1 FOR UPDATE OF c")
+        .bind(id).bind(p.owner).fetch_optional(&mut *p.tx).await?;
+    if let Some((connection, _, _, _, _, enabled, capacity)) = &managed {
+        if !enabled {
+            return Err(BLOCKED);
+        }
+        let used:i32=sqlx::query_scalar("SELECT count(*)::int FROM playbacks WHERE connection=$1 AND NOT paused AND expires>now()").bind(connection).fetch_one(&mut *p.tx).await?;
+        if [*capacity, connections]
+            .into_iter()
+            .flatten()
+            .any(|n| used >= n)
+        {
+            return Err(CAP);
+        }
+    }
     let raw = app.vault.open(&cipher)?;
     let decoded: Value = if raw.starts_with('{') {
         serde_json::from_str(&raw).map_err(|_| INTERNAL)?
@@ -446,6 +458,48 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
             false,
         )
         .await?;
+    if let Some((connection, kind, cipher, lan, mode, _, _)) = managed {
+        sqlx::query("UPDATE playbacks SET connection=$1 WHERE id=$2")
+            .bind(connection)
+            .bind(slot)
+            .execute(&mut *p.tx)
+            .await?;
+        if mode == "full" {
+            if portal || zone.is_some() {
+                return Err(Error(
+                    422,
+                    "This playback type is unavailable through this connection",
+                ));
+            }
+            let endpoint = crate::connections::decrypt(app, &cipher)?;
+            let provider = std::sync::Arc::new(crate::relay::Provider {
+                kind,
+                endpoint,
+                lan,
+            });
+            let wrap = |link: &str| crate::relay::issue(app, slot, provider.clone(), link);
+            let input = if capture {
+                decoded["formats"]["m3u8"].as_str().unwrap_or(address)
+            } else {
+                address
+            };
+            result["url"] = json!(wrap(input)?);
+            result["playbackId"] = json!(slot);
+            if allowed {
+                result["recordable"] = json!(true)
+            }
+            if let Some(formats) = decoded["formats"].as_object() {
+                let mut values = formats.clone();
+                for value in values.values_mut() {
+                    if let Some(v) = value.as_str() {
+                        *value = json!(wrap(v)?);
+                    }
+                }
+                result["formats"] = Value::Object(values);
+            }
+            return p.finish(result).await;
+        }
+    }
     if let Some(zone) = zone {
         return p
             .finish(json!({"playbackId":slot,"liveUrl":address,"zone":zone}))

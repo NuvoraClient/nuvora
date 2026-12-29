@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Rust network shares
+
+- Added native signed SMB scans and read-only playback with byte ranges, profile assignments and revocable links. The Rust implementation runs without the Java share helper.
+
 ## Unreleased · Rust provider controls
 
 - Added provider configuration, assignment, redacted pickers, password confirmation for revealing credentials and direct playback activity to the Rust candidate.

@@ -1,3 +1,4 @@
+pub mod share;
 use jsonschema::Validator;
 use regex::Regex;
 use serde_json::Value;

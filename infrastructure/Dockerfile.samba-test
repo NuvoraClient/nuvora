@@ -1,0 +1,7 @@
+FROM docker.io/library/alpine:3.24
+RUN apk add --no-cache samba samba-common-tools && \
+    adduser -D -H viewer && mkdir -p /run/samba && \
+    printf '%s\n' '[global]' 'server signing = mandatory' 'server min protocol = SMB2' \
+      'map to guest = Never' 'smb ports = 445' '[Films]' 'path = /media' \
+      'valid users = viewer' 'read only = yes' 'follow symlinks = no' >/etc/samba/smb.conf
+CMD ["smbd", "-F", "--no-process-group"]
