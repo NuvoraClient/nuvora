@@ -77,7 +77,10 @@ test("publication rejects missing inventories and images from the wrong CPU or c
     join(dir, "docker"),
     `#!/bin/bash
 case "$*" in
-  load*) exit 0 ;;
+  load*|rm*) exit 0 ;;
+  create*) echo fixture ;;
+  cp*THIRD_PARTY*) printf 'notices' > "$3" ;;
+  cp*rust-sbom*) printf '{}' > "$3" ;;
   *Architecture*) echo "linux/\${ARCH_OVERRIDE:-\${3#*:}}" ;;
   *revision*) echo "revision" ;;
   *) exit 1 ;;
@@ -96,7 +99,15 @@ esac
     writeFileSync(join(dir, `notices-${arch}.txt`), "notices");
     writeFileSync(join(dir, `server-${arch}.spdx.json`), "{}");
   }
+  assert.notEqual(verify(), 0);
+  for (const arch of ["amd64", "arm64"]) writeFileSync(join(dir, `server-${arch}.cdx.json`), "{}");
   assert.equal(verify(), 0);
+  writeFileSync(join(dir, "server-arm64.cdx.json"), "wrong");
+  assert.notEqual(verify(), 0);
+  writeFileSync(join(dir, "server-arm64.cdx.json"), "{}");
+  writeFileSync(join(dir, "notices-amd64.txt"), "wrong");
+  assert.notEqual(verify(), 0);
+  writeFileSync(join(dir, "notices-amd64.txt"), "notices");
   assert.notEqual(verify("wrong"), 0);
   assert.notEqual(verify("revision", "amd64"), 0);
 });
@@ -116,6 +127,7 @@ test("publication creates the exact tag once and promotes only verified public d
     "certificate.txt",
     "LICENSE",
     "server-amd64.spdx.json",
+    "server-amd64.cdx.json",
     "notices-amd64.txt",
     `Nuvora-${version}.apk`,
   ])
@@ -251,6 +263,7 @@ ${src}
   );
   assert.ok(calls.includes(`gh release create server-v${version} --verify-tag --prerelease`));
   assert.ok(calls.includes(`/download/server-v${version}/compose.yaml`));
+  assert.ok(calls.includes(`/download/server-v${version}/server-amd64.cdx.json`));
   assert.doesNotMatch(calls, /Nuvora-.*apk/);
   const android = run("success", "android");
   assert.ok(android.includes(`/download/android-v${version}/Nuvora-${version}.apk`));

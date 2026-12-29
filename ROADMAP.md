@@ -13,7 +13,8 @@ This checkout targets a server-only beta 5. Keep [server beta 4](https://github.
 - [x] Run the PostgreSQL parity suite on native Linux amd64 and arm64.
 - [x] Verify pairing after a cold Android build and exercise signed SMB and scheduled recovery in native amd64 and arm64 images.
 - [x] Switch the implementation, local development and production Dockerfile to Rust. Retire the Node service and Java helper.
-- [ ] Require both native image checks, inventory scans and rollback in the main verification workflow and the manual release workflow.
+- [x] Require native image checks, inventory scans and rollback in the main verification workflow and the manual release workflow.
+- [ ] Confirm the combined checks on the default Rust build and repeat the two performance gates after final server changes.
 - [ ] Review a verified main commit and publish Server beta 5 separately when authorized.
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.

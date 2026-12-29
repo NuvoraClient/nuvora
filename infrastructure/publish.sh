@@ -74,7 +74,7 @@ if [[ "$component" == server ]]; then
   for arch in amd64 arm64; do
     docker pull --platform "linux/$arch" "$IMAGE:$VERSION"
   done
-  cp *.spdx.json notices-*.txt images.txt assets/
+  cp server-*.spdx.json server-*.cdx.json notices-*.txt images.txt assets/
 else
   mkdir android-assets
   cp "Nuvora-$VERSION.apk" certificate.txt android-assets/

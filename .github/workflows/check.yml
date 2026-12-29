@@ -5,48 +5,68 @@ on:
   pull_request:
 permissions:
   contents: read
+env:
+  CARGO_INCREMENTAL: "0"
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg mpv
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg mpv libssl-dev pkg-config
       - run: npm ci
       - run: npm audit --audit-level=high
       - run: npm run check
       - run: npm run e2e
   postgres:
-    runs-on: ubuntu-latest
-    services:
-      db:
-        image: postgres:18
-        env:
-          POSTGRES_PASSWORD: local-ci-only
-          POSTGRES_DB: nuvora
-        ports:
-          - 5432:5432
-        options: --health-cmd="pg_isready -U postgres" --health-interval=5s --health-timeout=5s --health-retries=10
+    name: ${{ matrix.arch == 'amd64' && 'postgres' || 'postgres-arm64' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg mpv libssl-dev pkg-config
       - run: npm ci
-      - run: |
-          node tests/server.test.ts
-          docker exec ${{ job.services.db.id }} createdb -U postgres nuvora_versions
-          NUVORA_TEST_DATABASE_URL="${NUVORA_TEST_DATABASE_URL}_versions" node tests/client-versions.test.ts
-        env:
-          NUVORA_TEST_DATABASE_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/nuvora
+      - if: matrix.arch == 'arm64'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: npm run test:parity
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/server-image
+        with:
+          arch: ${{ matrix.arch }}
   android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
@@ -59,6 +79,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config
       - run: npm ci
       - run: ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
         working-directory: apps/android

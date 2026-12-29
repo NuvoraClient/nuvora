@@ -6,7 +6,7 @@ on:
         type: choice
         description: Components to release
         required: true
-        default: combined
+        default: server
         options: [combined, android, server]
 permissions:
   contents: read
@@ -106,35 +106,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - run: |
-          sudo apt-get update && sudo apt-get install -y ffmpeg
-          docker build --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" --label org.opencontainers.image.revision="$GITHUB_SHA" -t nuvora-server:$ARCH -f infrastructure/Dockerfile .
-          test "$(docker image inspect nuvora-server:$ARCH --format '{{.Architecture}}')" = "$ARCH"
-          bash infrastructure/check-image.sh nuvora-server:$ARCH
-          docker run --rm nuvora-server:$ARCH cat dist/web/THIRD_PARTY.txt > "notices-$ARCH.txt"
-      - name: Scan server image
-        id: scan
-        uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6
+      - uses: ./.github/actions/server-image
         with:
-          image: nuvora-server:${{ matrix.arch }}
-          output-format: table
-          output-file: grype-${{ matrix.arch }}.txt
-          severity-cutoff: high
-          fail-build: true
-      - name: Retain scan report even when findings block the build
-        if: ${{ !cancelled() && (steps.scan.outcome == 'success' || steps.scan.outcome == 'failure') }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: grype-${{ matrix.arch }}
-          path: grype-${{ matrix.arch }}.txt
-          if-no-files-found: error
-      - uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
-        with:
-          image: nuvora-server:${{ matrix.arch }}
-          format: spdx-json
-          output-file: server-${{ matrix.arch }}.spdx.json
-          upload-artifact: false
-          upload-release-assets: false
+          arch: ${{ matrix.arch }}
       - run: docker save nuvora-server:$ARCH -o "$ARCH.tar"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -142,6 +116,7 @@ jobs:
           path: |
             *.tar
             *.spdx.json
+            *.cdx.json
             notices-*.txt
           if-no-files-found: error
   sign:

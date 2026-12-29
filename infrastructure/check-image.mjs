@@ -1,4 +1,4 @@
-// Runs inside a disposable image on a dedicated network. No external media.
+// Runs beside the server in a disposable container. No external media.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -35,9 +35,17 @@ for (let n = 0; n < 60; n++) {
   await wait(1000);
 }
 assert.equal((await fetch(`${base}/health`)).status, 200);
-if (process.env.RESTORED) {
-  await api("login", credentials);
-  assert.equal((await api("library?kind=live")).items.length, 1);
+const phase = process.env.PHASE;
+assert.equal((await fetch(base)).status, 200);
+if (phase !== "setup") {
+  cookie = readFileSync("/fixture/session", "utf8");
+  assert.equal((await api("me")).username, credentials.username);
+  const { items } = await api("library?kind=live");
+  assert.equal(items.length, 1);
+  const favorites = (await api("library?kind=favorites")).items;
+  if (phase === "rollback") assert.equal(favorites[0]?.id, items[0].id);
+  else assert.equal(favorites.length, 0);
+  if (phase === "upgrade") await api(`media/${items[0].id}/favorite`, { favorite: true }, "PUT");
   const connections = await api("admin/connections");
   assert.equal(connections.length, 1);
   const endpoint = await api(`admin/connections/${connections[0].id}/reveal`, {
@@ -45,13 +53,14 @@ if (process.env.RESTORED) {
   });
   assert.equal(new URL(endpoint.url).pathname, "/list");
   assert.equal((await api("devices")).length, 1);
-  console.log("Restored server verified");
+  if (phase === "restore") await api("login", credentials);
+  console.log(`Server ${phase} verified`);
 } else {
   const address = Object.values(networkInterfaces())
     .flat()
     .find((i) => !i.internal && i.family === "IPv4").address;
   const fixture = `http://${address}:18787`;
-  const clip = readFileSync("/tmp/fixture.ts");
+  const clip = readFileSync("/fixture/fixture.ts");
   const provider = createServer((req, res) => {
     if (req.url === "/list") return res.end(`#EXTM3U\n#EXTINF:-1,Demo\n${fixture}/clip.ts\n`);
     assert.equal(req.url, "/clip.ts");
@@ -63,6 +72,7 @@ if (process.env.RESTORED) {
   try {
     const owner = await api("setup", { ...credentials, code });
     await api("login", credentials);
+    writeFileSync("/fixture/session", cookie, { mode: 0o600 });
     const service = await api("admin/connections", {
       label: "Generated",
       kind: "m3u",
@@ -78,7 +88,7 @@ if (process.env.RESTORED) {
     assert.equal(data.status, 200);
     const received = Buffer.from(await data.arrayBuffer());
     assert.ok(clip.equals(received));
-    writeFileSync("/tmp/received.ts", received);
+    writeFileSync("/fixture/received.ts", received);
     await api(`playback/${play.playbackId}`, undefined, "DELETE");
     assert.equal((await fetch(play.url)).status, 404);
     console.log(`Image proxy and revocation verified on ${process.arch}`);

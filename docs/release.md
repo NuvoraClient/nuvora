@@ -1,6 +1,6 @@
 # Release Nuvora
 
-The [beta 3 package](beta.md) uses the original combined tag. Preserve existing downloads and the APK signing identity. For [beta 4](beta-4.md), select **combined** to release Server 0.2.0-beta.4 with migration 51 and Android 0.2.0-beta.4 with build 5. Their versions may diverge later. Preserve the existing `updates` branch and catalog key pair. Catalog setup is a one-time operation.
+For Nuvora Server 0.2.0-beta.5, select **server**. Keep [beta 4](beta-4.md) available for rollback and leave Android at 0.2.0-beta.4, build 5. Preserve existing downloads, the APK signing identity, the `updates` branch and the catalog key pair. See [server notes](releases/server.md) for upgrade instructions.
 
 ## Publish a beta
 
@@ -13,7 +13,7 @@ Complete [maintainer setup](#maintainer-setup), including the [Android catalog](
 | `combined` | Both components from the same commit, each with its own version and tag | Publish the server first, then Android. Each promotion stands independently. |
 
 1. **Verify Nuvora** must have a successful push run for the exact dispatched commit. Release waits up to 30 minutes for pending verification. Preflight rejects existing component tags. Android additionally verifies the existing catalog, build number and protocol.
-2. Review the versions and commit. Server jobs test startup, proxy playback, revocation, restart and restore on both architectures. Grype blocks High and Critical findings. Review both scan reports. Android runs release lint and packaging. The checkout-free `beta-signing` job receives the unsigned APK and produces `beta-apk`. Anyone with access to workflow artifacts may be able to download the signed build.
+2. Review the versions and commit. Both native server jobs exercise setup, beta 4 upgrade and rollback, proxy playback, revocation, dump restore, private providers, scheduled retry and signed SMB. Grype checks the image and Cargo inventory separately, blocking High and Critical findings. Review both reports on each architecture. Android runs release lint and packaging when selected. The checkout-free `beta-signing` job receives the unsigned APK and produces `beta-apk`. Anyone with access to workflow artifacts may be able to download the signed build.
 3. [Check the signed upgrade](#check-the-signed-upgrade) when publishing Android. Approve **beta-publication** once to publish the selected artifacts or reject to stop before publication. Publication rechecks the selected artifacts and commit.
 4. Verify the run, tags, checksums, public downloads and applicable promotions. Check the signed list from an earlier updater installation. Follow [recovery](#recovery) for partial failures.
 
@@ -23,17 +23,17 @@ For the first updater, install over a test device running beta 3 with a sample l
 
 ## During development
 
-- For Server, update `package.json`, both lockfile versions, `core/releases.ts`, `.env.example` and [server notes](releases/server.md). Run `bash infrastructure/check-version.sh check server`. Server, Dashboard and web always ship together.
+- For Server, update the workspace version in `Cargo.toml` and regenerate `Cargo.lock`. Also update `package.json`, both version entries in `package-lock.json`, `core/releases.ts`, `.env.example` and [server notes](releases/server.md). Run `bash infrastructure/check-version.sh check server`. Server, Dashboard and web always ship together.
 - For Android, update Gradle `versionName`, increment `versionCode` beyond every distributed build, and edit [Android notes](releases/android.md). The first paragraph after the heading appears on devices (maximum 2,048 characters). Run `bash infrastructure/check-version.sh check android`. Keep the application ID and signing identity stable. Use a plain semantic version for stable releases or append `-beta.N` for betas.
 - Keep the Connect protocol unchanged for compatible fixes. For a breaking change assign a distinct protocol, test supported pairs and update the server rules before offering the client. The device filters the signed catalog by protocol, build floor, minimum Android API and channel. Keep older compatible releases in the catalog.
 - Review credentials, MIT license, dependency notices, [security](../SECURITY.md), setup and backups. Run the [development checks](../README.md#local-development), [performance checks](performance.md) and [SHIELD suites](platforms.md#android-tv-hardware-test) relevant to the change. Record results and limitations. Use generated fixtures for screenshots.
 - For deployment changes, check a clean Compose install and playback over the intended LAN origin. Use `bash infrastructure/check-image.sh IMAGE` with FFmpeg, OpenSSL and Docker or set `CONTAINER_ENGINE=podman`. Set `PREVIOUS_IMAGE` to a trusted image for a populated upgrade and rollback rehearsal. Use disposable storage.
 
-### Server SQLite package
+### Verify the Rust image
 
-Alpine 3.24 links Node.js 24 to SQLite, even when Nuvora Server uses PostgreSQL. The release image temporarily builds `sqlite-libs` from a [pinned 3.55 maintenance snapshot](https://github.com/sqlite/sqlite/commit/aed5a1e0714c5042478f2a52674362bc219bb75f) with FTS5 disabled. The two High findings affect FTS5 ([CVE-2026-154739](https://access.redhat.com/security/cve/cve-2026-154739), [CVE-2026-154740](https://access.redhat.com/security/cve/cve-2026-154740)). The build verifies the source archive checksum. Only the local package install accepts an unsigned package, with networking disabled. Repository downloads retain signature verification.
+The shared `.github/actions/server-image` action builds the production Dockerfile on native Linux amd64 and arm64. It rejects Node, Java, SQLite and an unexpected runtime user. The upgrade fixture uses the exact published beta 4 manifest digest. The test client runs in its own disposable container. Compare both the SPDX runtime inventory and the CycloneDX target package inventory. The latter can include Rust build dependencies. Publication compares the Cargo inventory and license file with the copies inside each approved image.
 
-Before each release, check Alpine’s [SQLite package](https://pkgs.alpinelinux.org/package/v3.24/main/aarch64/sqlite-libs) and [security database](https://secdb.alpinelinux.org/v3.24/main.json) for updates. The pinned library needs separate maintenance. When both architectures have a patched distribution package, remove the custom stage and local install, replace the FTS5 absence test with a check for the patched version and verify both native images. Keep the High cutoff and review the SPDX inventories.
+For a local rehearsal, follow the [migration guide](rust-migration.md). Review changes to the release base image, locked crates, Dashboard assets and required notices. Keep the previous release accessible and preserve the same PostgreSQL database, private media key and backup volume for rollback.
 
 ## Maintainer setup
 

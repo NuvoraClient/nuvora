@@ -1,0 +1,69 @@
+name: Build and verify the server image
+description: Check upgrade, rollback, providers, licenses and both inventories on a native runner.
+inputs:
+  arch:
+    description: Native Linux architecture
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Build the production image and verify the runtime
+      shell: bash
+      env:
+        ARCH: ${{ inputs.arch }}
+      run: |
+        [[ "$ARCH" == amd64 || "$ARCH" == arm64 ]]
+        sudo apt-get update && sudo apt-get install -y ffmpeg podman
+        NUVORA_RUST_IMAGE="nuvora-server:$ARCH" bash infrastructure/rust-image.sh
+        test "$(docker image inspect nuvora-server:$ARCH --format '{{.Architecture}}')" = "$ARCH"
+        docker run --rm --network none nuvora-server:$ARCH cat dist/web/THIRD_PARTY.txt > "notices-$ARCH.txt"
+        cp dist/rust-sbom.cdx.json "server-$ARCH.cdx.json"
+    - name: Verify fresh install, beta 4 upgrade, rollback and dump recovery
+      shell: bash
+      env:
+        ARCH: ${{ inputs.arch }}
+        PREVIOUS_IMAGE: ghcr.io/nuvoraclient/nuvora-server@sha256:e1fe8e15a0081ada779f49a232675bf10b670fb12bd19237d5cec16805c4f0a3
+      run: bash infrastructure/check-image.sh "nuvora-server:$ARCH"
+    - name: Verify signed SMB, private providers and scheduled recovery
+      shell: bash
+      env:
+        ARCH: ${{ inputs.arch }}
+      run: |
+        docker tag "nuvora-server:$ARCH" "localhost/nuvora-server:$ARCH"
+        docker save "localhost/nuvora-server:$ARCH" | podman load
+        podman pull docker.io/library/node:24-bookworm-slim
+        podman pull docker.io/library/postgres:18
+        podman build -t localhost/nuvora-test-samba:latest -f infrastructure/Dockerfile.samba-test - </dev/null
+        NUVORA_TEST_IMAGE="localhost/nuvora-server:$ARCH" bash infrastructure/rust-providers.sh --schedule
+    - name: Scan server image
+      id: scan
+      uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6
+      with:
+        image: nuvora-server:${{ inputs.arch }}
+        output-format: table
+        output-file: grype-image-${{ inputs.arch }}.txt
+        severity-cutoff: high
+        fail-build: true
+    - name: Scan Cargo package inventory
+      if: ${{ !cancelled() && (steps.scan.outcome == 'success' || steps.scan.outcome == 'failure') }}
+      uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6
+      with:
+        sbom: server-${{ inputs.arch }}.cdx.json
+        output-format: table
+        output-file: grype-cargo-${{ inputs.arch }}.txt
+        severity-cutoff: high
+        fail-build: true
+    - name: Retain scan reports even if findings block the build
+      if: ${{ !cancelled() && (steps.scan.outcome == 'success' || steps.scan.outcome == 'failure') }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: grype-${{ inputs.arch }}
+        path: grype-*-${{ inputs.arch }}.txt
+        if-no-files-found: error
+    - uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+      with:
+        image: nuvora-server:${{ inputs.arch }}
+        format: spdx-json
+        output-file: server-${{ inputs.arch }}.spdx.json
+        upload-artifact: false
+        upload-release-assets: false
