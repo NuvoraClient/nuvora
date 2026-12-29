@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,7 +10,12 @@ import { connect } from "../packages/database/index.ts";
 import { hash, token } from "../server/security.ts";
 
 const root = await mkdtemp(join(tmpdir(), "nuvora-local-test-"));
-const engine = process.env.CONTAINER_ENGINE ?? "docker";
+const npm = process.argv.includes("--npm");
+const engine =
+  process.env.CONTAINER_ENGINE ??
+  (npm && !process.env.PATH?.split(":").some((p) => existsSync(join(p, "docker")))
+    ? "podman"
+    : "docker");
 const owner = { username: "admin", password: token() };
 const source = join(root, "copy");
 await mkdir(source);
@@ -25,13 +31,18 @@ await db.query("INSERT INTO profile_access VALUES(1,1,true,true)");
 await db.close();
 async function launch(home: string, fromCopy: boolean) {
   const child = spawn(
-    "bash",
-    ["infrastructure/rust-local.sh", ...(fromCopy ? ["--from-pglite", source] : [])],
-    { env: { ...process.env, NUVORA_RUST_HOME: home, NUVORA_PORT: "0" } },
+    npm ? "npm" : "bash",
+    [
+      ...(npm ? ["run", "local:rust", "--"] : ["infrastructure/rust-local.sh"]),
+      ...(fromCopy ? ["--from-pglite", source] : []),
+    ],
+    { detached: npm, env: { ...process.env, NUVORA_RUST_HOME: home, NUVORA_PORT: "0" } },
   );
-  const exit = once(child, "exit");
+  const exit = once(child, "close");
+  const stop = () =>
+    npm && child.pid ? process.kill(-child.pid, "SIGTERM") : child.kill("SIGTERM");
   child.stderr.pipe(process.stderr);
-  const timer = setTimeout(() => child.kill("SIGTERM"), 120000);
+  const timer = setTimeout(stop, npm ? 600000 : 120000);
   try {
     for await (const line of createInterface({ input: child.stdout })) {
       if (!line.startsWith("{")) continue;
@@ -41,8 +52,9 @@ async function launch(home: string, fromCopy: boolean) {
         return {
           base: row.address as string,
           close: async () => {
-            child.kill("SIGTERM");
-            assert.equal((await exit)[0], 0);
+            stop();
+            const [code, signal] = await exit;
+            assert.ok(code === 0 || (npm && signal === "SIGTERM"));
           },
         };
       }

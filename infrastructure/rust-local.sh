@@ -73,6 +73,11 @@ cleanup() {
     wait "$server" || true
   fi
   "$engine" stop --time 30 "$db" >/dev/null || true
+  # Podman may return before --rm has released the volume and container name.
+  for _ in {1..100}; do
+    if ! "$engine" container inspect "$db" &>/dev/null; then break; fi
+    sleep .1
+  done
 }
 trap cleanup EXIT
 trap 'exit 0' INT TERM

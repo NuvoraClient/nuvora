@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+local-openssl = ["openssl/vendored"]
+
 [dependencies]
 nuvora-core = { path = "../core/rust" }
 nuvora-database = { path = "../packages/database/rust" }

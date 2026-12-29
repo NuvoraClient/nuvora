@@ -1603,3 +1603,5 @@ The local signed Samba fixture passed on private IPv4 and IPv6 using a sparse fi
 ## 2026-12-29 · Persistent local startup
 
 Added npm run local:rust with an isolated PostgreSQL 18 volume, owner-only keys, loopback binding, separate backups and optional transfer from a stopped PGlite copy. Fresh and transferred synthetic installations both survived a full stop and restart on Podman. The disposable development command remains available. No existing home or Compose default changed.
+
+The full npm run local:rust command passed both startup paths and restarts without manually setting Cargo, OpenSSL or container variables on this Linux host. Added a local-only OpenSSL build fallback and waited for Podman to release the database volume before restart. The packaged runtime continues using system OpenSSL.
