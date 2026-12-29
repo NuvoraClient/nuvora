@@ -71,6 +71,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          cache: gradle
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           # The pinned action defaults to the obsolete "tools" package.
@@ -81,6 +82,16 @@ jobs:
           cache: npm
       - run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config
       - run: npm ci
-      - run: ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - name: Build, test and lint Android
         working-directory: apps/android
+        shell: bash
+        run: |
+          tasks=(:app:assembleDebug :app:testDebugUnitTest :app:lintDebug)
+          log="$RUNNER_TEMP/android-build.log"
+          if ! ./gradlew "${tasks[@]}" 2>&1 | tee "$log"; then
+            grep -Eq "Could not GET 'https://repo\.maven\.apache\.org/.*Received status code 429" "$log" || exit 1
+            echo "Maven Central rate-limited a dependency download. Retrying once in 60 seconds."
+            sleep 60
+            ./gradlew "${tasks[@]}"
+          fi
       - run: npm run test:android
