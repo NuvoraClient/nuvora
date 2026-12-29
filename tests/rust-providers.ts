@@ -38,11 +38,16 @@ assert.deepEqual(await call(`${path}/test`, {}), { reachable: true });
 assert.deepEqual(await call(`${path}/refresh`, {}), { ok: true });
 const library = async () => (await call("library?kind=vod")).items;
 const items = await library();
-assert.equal(items.length, 1);
-const entry = items[0];
+assert.equal(items.length, 2);
+const entry = items.find((row: { title: string }) => row.title === "clip.mp4");
+const large = items.find((row: { title: string }) => row.title === "large.mkv");
+assert.ok(large);
 assert.equal(entry.title, "clip.mp4");
 await call(`${path}/refresh`, {});
-assert.equal((await library())[0].id, entry.id);
+assert.deepEqual(
+  (await library()).map((row: { id: number }) => row.id),
+  items.map((row: { id: number }) => row.id),
+);
 const play = await call(`media/${entry.id}/playback`, {}, 201);
 assert.ok(!JSON.stringify(play).includes("smb"));
 assert.equal(new URL(play.url).origin, origin);
@@ -54,7 +59,35 @@ assert.equal((await portion.arrayBuffer()).byteLength, 10);
 assert.equal((await (await read("bytes=-12")).arrayBuffer()).byteLength, 12);
 assert.equal((await read("bytes=9000-")).status, 416);
 assert.equal((await (await fetch(play.url)).arrayBuffer()).byteLength, 8192);
+const movie = await call(`media/${large.id}/playback`, {}, 201);
+const end = await fetch(movie.url, { headers: { range: "bytes=4294967296-" } });
+assert.equal(end.status, 206);
+assert.equal(end.headers.get("content-range"), "bytes 4294967296-4294967301/4294967302");
+assert.equal(await end.text(), "nuvora");
+const wide = await fetch(movie.url, { headers: { range: "bytes=-1048582" } });
+assert.equal(wide.status, 206);
+const bytes = Buffer.from(await wide.arrayBuffer());
+assert.equal(bytes.length, 1048582);
+assert.equal(bytes.subarray(-6).toString(), "nuvora");
+assert.ok(bytes.subarray(0, -6).equals(Buffer.alloc(1048576)));
+const openMovie = await fetch(movie.url, { signal: AbortSignal.timeout(20000) });
+assert.equal(openMovie.status, 200);
+assert.equal(openMovie.headers.get("content-length"), "4294967302");
+const reader = openMovie.body!.getReader();
+assert.ok((await reader.read()).value?.length);
 await call(`connections/${saved.id}/enabled`, { enabled: false }, 200, "PUT");
+// Let the server's live-grant timer run while the TCP consumer is paused.
+await new Promise((resolve) => setTimeout(resolve, 4500));
+await assert.rejects(async () => {
+  let pending = 0;
+  while (true) {
+    const next = await reader.read();
+    if (next.done) return;
+    pending += next.value.length;
+    assert.ok(pending < 64 * 1024 * 1024);
+  }
+}, /terminated|socket|network/i);
+assert.equal((await fetch(movie.url)).status, 404);
 assert.equal((await read("bytes=0-")).status, 404);
 for (const url of [
   "smb://127.0.0.1/Films",

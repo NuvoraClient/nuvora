@@ -1595,3 +1595,7 @@ Ran 69 checks from the original connected workflow, profile and LAN provider, se
 ## 2026-12-29 · Extended performance harness
 
 At c163f79 the five-run medians on 100,000 channels improved idle RSS from 131696 to 19732 KiB, peak RSS from 263588 to 51832 KiB and import time from 5511 to 4671 ms. One Rust run overlapped image building. This is preliminary amd64 GNU evidence. Added measured viewer, guide, activity restore and sync workloads, an eight-hour soak command and automated regression thresholds. The 10,000-row smoke run passed its data checks and flagged preview latency. The regression threshold test and a short soak passed. Full workloads remain open.
+
+## 2026-12-29 · Large SMB reads and interrupted restore
+
+The local signed Samba fixture passed on private IPv4 and IPv6 using a sparse file over 4 GiB. Verified the tail marker, a multi-block suffix, active transfer interruption and rejection of new reads after revocation. Against temporary PostgreSQL, interrupted a Rust restore after a media update using a trigger and a scoped connection termination. The entire change rolled back. The server continued to respond, restarted and successfully retried the original preview. Correlated failure and slow query logs excluded the test credentials, session, search and review token. Physical NAS and sustained load remain unverified.

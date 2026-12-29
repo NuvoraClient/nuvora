@@ -65,7 +65,7 @@
     "e2e:rust": "npm run build:rust-web && cargo build --locked -p nuvora-server && bash infrastructure/rust-postgres.sh node tests/browser.ts --rust",
     "image:rust": "bash infrastructure/rust-image.sh",
     "test:providers": "cargo build --locked -p nuvora-server && bash infrastructure/rust-providers.sh",
-    "test:parity": "npm run test:rust && bash infrastructure/rust-postgres.sh node tests/rust-contract.ts --node --quiet && bash infrastructure/rust-postgres.sh node tests/rust-rollback.ts && bash infrastructure/rust-postgres.sh node tests/rust-rollback.ts --pglite && bash infrastructure/rust-postgres.sh node tests/rust-upgrades.ts && bash infrastructure/rust-workflows.sh",
+    "test:parity": "npm run test:rust && bash infrastructure/rust-postgres.sh node tests/rust-contract.ts --node --quiet && bash infrastructure/rust-postgres.sh node tests/rust-rollback.ts && bash infrastructure/rust-postgres.sh node tests/rust-rollback.ts --pglite && bash infrastructure/rust-postgres.sh node tests/rust-upgrades.ts && bash infrastructure/rust-postgres.sh node tests/rust-outage.ts && bash infrastructure/rust-workflows.sh",
     "test:rust": "npm run build && npm run build:rust-web && cargo test --locked --workspace && cargo build --locked -p nuvora-server && bash infrastructure/rust-postgres.sh node tests/rust-contract.ts && bash infrastructure/rust-postgres.sh node tests/rust-transfer.ts && bash infrastructure/rust-postgres.sh env NUVORA_TEST_RUST=1 node --test tests/backups.test.ts",
     "transfer:pglite": "node packages/database/transfer-pglite.ts"
   },

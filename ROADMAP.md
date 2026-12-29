@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Failure recovery
+
+- [x] Interrupt a restore inside a transaction, confirm rollback, retry after restart, and check signed IPv4 and IPv6 reads across the 4 GiB boundary.
+
 ## Performance qualification
 
 - [x] Add constrained long-running workloads and memory and regression gates.

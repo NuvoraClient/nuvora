@@ -14,7 +14,12 @@ export function disposable() {
     throw Error("Use rust-postgres.sh");
   return url;
 }
-export async function rustProcess(cwd: string, env: Record<string, string>, reference = false) {
+export async function rustProcess(
+  cwd: string,
+  env: Record<string, string>,
+  reference = false,
+  onLog?: (chunk: Buffer) => void,
+) {
   disposable();
   const server = spawn(
     reference
@@ -23,6 +28,10 @@ export async function rustProcess(cwd: string, env: Record<string, string>, refe
     reference ? ["dist/server/main.js"] : [],
     { cwd, env: { ...process.env, NUVORA_PORT: "0", ...env } },
   );
+  if (onLog) {
+    server.stdout.on("data", onLog);
+    server.stderr.on("data", onLog);
+  }
   const exit = once(server, "exit");
   server.stderr.pipe(process.stderr);
   try {

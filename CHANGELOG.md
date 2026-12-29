@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Restore and share checks
+
+- Verified recovery after a database disconnect and active stream revocation on large, signed IPv4 and IPv6 shares.
+
 ## Unreleased · Candidate performance checks
 
 - Added reproducible, resource-limited import, guide, backup, sync and concurrent viewer comparisons with beta 4.

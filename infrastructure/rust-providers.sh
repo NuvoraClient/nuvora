@@ -13,7 +13,9 @@ if [[ -z ${NUVORA_TEST_IMAGE:-} ]]; then
   test -x "$binary"
   mount=(-v "$binary:/srv/server:ro")
 fi
-podman network create --internal "$name" >/dev/null
+network=()
+if [[ " $* " == *" --ipv6 "* ]]; then network=(--ipv6); fi
+podman network create --internal "${network[@]}" "$name" >/dev/null
 cleanup(){
   podman rm --ignore -fv "$name-db" "$name-share" "$name-server" 2>/dev/null >/dev/null || true
   podman network rm "$name" >/dev/null
@@ -26,6 +28,8 @@ podman run -d --name "$name-db" --network "$name" -e POSTGRES_PASSWORD -e POSTGR
 podman run -d --name "$name-share" --network "$name" --tmpfs /media:rw,notmpcopyup --entrypoint sh "$samba" -ec '
   mkdir -p /media/series
   dd if=/dev/zero of=/media/series/clip.mp4 bs=8192 count=1 2>/dev/null
+  truncate -s 4294967296 /media/series/large.mkv
+  printf nuvora >>/media/series/large.mkv
   echo skipped >/media/series/note.txt
   test "$(testparm -s --parameter-name="server signing" 2>/dev/null)" = required
   printf "fixture9\nfixture9\n" | smbpasswd -as viewer
@@ -33,6 +37,11 @@ podman run -d --name "$name-share" --network "$name" --tmpfs /media:rw,notmpcopy
 ip(){ podman inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"; }
 export NUVORA_DATABASE_URL="postgresql://postgres:$POSTGRES_PASSWORD@$(ip "$name-db")/nuvora_test"
 export NUVORA_SMB_TEST_HOST=$(ip "$name-share")
+if [[ " $* " == *" --ipv6 "* ]]; then
+  address=$(podman inspect -f '{{range .NetworkSettings.Networks}}{{.GlobalIPv6Address}}{{end}}' "$name-share")
+  test -n "$address"
+  export NUVORA_SMB_TEST_HOST="[$address]"
+fi
 test -n "$NUVORA_SMB_TEST_HOST" || { podman logs "$name-share"; exit 1; }
 for _ in {1..60}; do
   if podman exec "$name-db" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
@@ -45,7 +54,7 @@ for _ in {1..60}; do
   if podman exec "$name-server" /srv/server healthcheck &>/dev/null; then break; fi
   sleep .25
 done
-if [[ ${1:-} = --schedule ]]; then
+if [[ " $* " == *" --schedule "* ]]; then
   # Advance only the synthetic failed guide's retry time. The service still runs its normal timer.
   (
     for _ in {1..60}; do
