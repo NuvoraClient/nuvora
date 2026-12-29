@@ -16,11 +16,13 @@ mod managed;
 mod owner;
 mod playback;
 mod playlists;
+mod plex;
 mod profiles;
 mod relay;
 mod security;
 mod settings;
 mod sync;
+mod tracks;
 
 use anyhow::{Context, Result, ensure};
 use api::{ApiResult, Budgets};
@@ -125,6 +127,8 @@ async fn main() -> Result<()> {
     routes.add("/health", "get", get(health));
     routes.add("/api/status", "get", get(status));
     auth::register(&mut routes);
+    tracks::register(&mut routes);
+    plex::register(&mut routes);
     art::register(&mut routes);
     relay::register(&mut routes);
     managed::register(&mut routes);

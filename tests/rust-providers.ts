@@ -203,7 +203,27 @@ const server = createServer((req, res) => {
         url.searchParams.get("UserId") !== "media1"
       )
         break;
-      return send(JSON.stringify({ Items: [{ Name: "Jellyfin movie", Id: "id1" }] }));
+      return send(
+        JSON.stringify({
+          Items: [
+            {
+              Name: "Jellyfin movie",
+              Id: "id1",
+              Path: "privateToken",
+              MediaStreams: [
+                {
+                  Type: "Video",
+                  Width: 1920,
+                  Height: 1080,
+                  Codec: "HEVC",
+                  RealFrameRate: "24000/1001",
+                },
+                { Type: "Audio", Channels: 6, Language: "ENG", Codec: "AAC", Url: "privateToken" },
+              ],
+            },
+          ],
+        }),
+      );
     case "/Videos/id1/stream":
       if (!req.headers.authorization?.includes('Token="privateToken"')) break;
       return send("jelly");
@@ -314,6 +334,11 @@ try {
   assert.equal(await partial.text(), "film");
   await stop(film.playbackId);
   await connect("jellyfin", { url: fixture, username: "viewer", password: "demo" });
+  const jellyItem = (await library()).find((v: { title: string }) => v.title === "Jellyfin movie");
+  assert.deepEqual(await call(`media/${jellyItem.id}/tracks`), {
+    video: { width: 1920, height: 1080, codec: "hevc", fps: 23.976 },
+    audio: [{ channels: 6, language: "eng", codec: "aac" }],
+  });
   const jelly = await open("Jellyfin movie");
   assert.equal(await (await fetch(jelly.url)).text(), "jelly");
   await stop(jelly.playbackId);

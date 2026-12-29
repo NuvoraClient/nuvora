@@ -96,6 +96,7 @@ async fn progress(
           WHERE i.media=$2 AND p.owner=$3 AND p.enabled AND i.kind IN ('vod','episode'))
         RETURNING revision").bind(input.seconds).bind(id).bind(owner).bind(input.revision).bind(input.watched)
         .fetch_optional(&app.db).await?.ok_or(Error(409,"Playback changed. Reopen this title to sync."))?;
+    crate::tracks::report(app, owner, id, input.seconds, input.watched, revision);
     Ok(
         Json(json!({"seconds":input.seconds,"revision":revision,"watched":input.watched}))
             .into_response(),

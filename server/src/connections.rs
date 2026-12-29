@@ -238,8 +238,11 @@ async fn save(
             return Err(UNAVAILABLE);
         }
     }
-    if v.get("plexSelection").is_some() {
-        return Err(Error(400, "Choose one Plex sign-in method"));
+    if let Some(ticket) = v["plexSelection"].as_str() {
+        if kind != "plex" || !data.is_null() {
+            return Err(Error(400, "Choose one Plex sign-in method"));
+        }
+        data = crate::plex::selection(app, h, global, personal.unwrap_or(actor), ticket)?;
     }
     let mut tx = app.db.begin().await?;
     sqlx::query("SELECT singleton FROM server_settings WHERE singleton FOR UPDATE")

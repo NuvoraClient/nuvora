@@ -184,6 +184,9 @@ fn check(app: &Shared, req: &Request, peer: SocketAddr) -> Option<Response> {
     }
     let limit = match route {
         "/api/admin/connections/{id}/reveal" => 5,
+        "/api/media/{id}/tracks" => 90,
+        "/api/admin/connections/plex/link" | "/api/connections/plex/link" => 10,
+        "/api/admin/connections/plex/servers" | "/api/connections/plex/servers" => 30,
         "/api/setup"
         | "/api/login"
         | "/api/refresh"

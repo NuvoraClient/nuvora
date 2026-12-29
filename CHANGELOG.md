@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Rust media integrations
+
+- Added session-bound Plex linking, track information and optional progress reporting for personal media servers.
+
 ## Unreleased · Rust provider catalogs
 
 - Added Xtream catalogs and episodes, Stalker channel registration and playback, and existing-file indexing for AllDebrid, Premiumize and TorBox.

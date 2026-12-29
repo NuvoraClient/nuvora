@@ -797,6 +797,35 @@ try {
     await call(settingsPath, 200, { ...version, action: "delete", revision: 2 }, cookie);
     const services = "/api/admin/connections";
     const personal = "/api/connections";
+    const makeSelection = (scope: string, until: number, device = token().slice(0, 32)) =>
+      vault(process.env.NUVORA_MEDIA_KEY ?? "").seal(
+        JSON.stringify({
+          purpose: "plex-server",
+          scope,
+          until,
+          endpoint: { url: "https://plex.invalid", key: token(), device },
+        }),
+      );
+    const scope = `${digest(/(?:^|; )nuvora=([^;]+)/.exec(cookie)?.[1] ?? "")}/true/${user.id}`;
+    const plexConfig = {
+      kind: "plex",
+      label: "Plex",
+      hours: 0,
+      profiles: [],
+      plexSelection: makeSelection(scope, Date.now() + 60000),
+    };
+    await call(`${services}/plex/servers`, 409, { ticket: plexConfig.plexSelection }, cookie);
+    await call(`${personal}/plex/servers`, 409, { ticket: "wrong" }, cookie);
+    await call(services, 409, { ...plexConfig, plexSelection: makeSelection(scope, 1) }, cookie);
+    await call(
+      services,
+      409,
+      { ...plexConfig, plexSelection: makeSelection(scope, Date.now() + 60000, "bad") },
+      cookie,
+    );
+    await call(personal, 409, plexConfig, cookie);
+    const linked = (await call(services, 200, plexConfig, cookie)).body;
+    await call(`${services}/${linked.id}?revision=1`, 200, undefined, cookie, "DELETE");
     const endpoint = { url: `https://media.invalid/feed?auth=${token()}` };
     const inputService = {
       kind: "m3u",

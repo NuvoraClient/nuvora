@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Media server integration
+
+Plex selection interoperation and technical track filtering pass synthetic tests. Verify external sign-in and opt-in progress delivery with authorized accounts.
+
 ## Indexed providers
 
 Synthetic Xtream and Stalker catalog and playback workflows pass. Cloud adapters still need provider response fixtures and account interoperability checks.

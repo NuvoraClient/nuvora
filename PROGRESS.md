@@ -1567,3 +1567,7 @@ Implemented bounded streaming XMLTV, one-stage publication to assigned playlists
 ## 2026-12-29 · Indexed provider catalogs
 
 The candidate registers 154 operations. Added streamed Xtream and Stalker catalogs, lazy episode caching, registration checks, temporary playback resolution and existing-file browsing for AllDebrid, Premiumize and TorBox. Both HTTP suites, strict Clippy, type checking and 13 Rust tests passed. The isolated provider fixture rejected invalid logins and truncated catalogs, verified a single fetch across concurrent episode requests and blocked portal credentials on media requests. Cloud identity encoding was tested locally. Live accounts, signed download responses and hardware remain unverified. Next cover Plex linking, track and progress APIs, addons, metadata and backup interoperation.
+
+## 2026-12-29 · Media server integration
+
+Rust registers 159 operations. Added scoped Plex PIN and server selection, bounded track metadata and opt-in progress reporting. The beta 4 ticket test exposed a missing device check in Rust. Both services now accept a valid synthetic selection and reject expired, wrong-scope and malformed device tickets. The Jellyfin fixture returned only technical track fields. Fourteen Rust tests, paired HTTP checks, strict Clippy and type checking passed. Live PIN authorization and reporting to provider accounts remain unverified. Next implement addon and metadata contracts, followed by archive and restore.

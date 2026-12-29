@@ -4,6 +4,7 @@ pub mod feeds;
 pub mod manifests;
 pub mod portal;
 pub mod share;
+pub mod tracks;
 pub mod transport;
 pub mod xtream;
 use jsonschema::Validator;
@@ -16,6 +17,12 @@ static CONTRACT: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("../contract.json")).unwrap());
 fn validator(name: &str) -> Validator {
     jsonschema::validator_for(&CONTRACT[name]).unwrap()
+}
+pub fn valid_endpoint(v: &Value) -> bool {
+    static RULE: LazyLock<Validator> = LazyLock::new(|| {
+        jsonschema::validator_for(&CONTRACT["connection"]["properties"]["endpoint"]).unwrap()
+    });
+    RULE.is_valid(v)
 }
 pub fn valid_layout(v: &Value) -> bool {
     static RULE: LazyLock<Validator> = LazyLock::new(|| validator("layout"));
