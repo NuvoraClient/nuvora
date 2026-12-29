@@ -38,7 +38,7 @@ chrono-tz = "0.10"
 async-stream = "0.3"
 unicode-normalization = "0.1"
 lru = "0.16"
-openssl = { version = "0.10", features = ["vendored"] }
+openssl = "0.10"
 tempfile = "3"
 zeroize = "1"
 jsonschema = { version = "0.33", default-features = false }

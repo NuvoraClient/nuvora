@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Rust client compatibility and packaging
+
+- Added a version-matched Dashboard build, Linux candidate image without Java or Node, native architecture checks and a rollback rehearsal for existing beta 4 installations.
+
 ## Unreleased · Rust backup interoperability
 
 - The Rust server candidate can create, schedule, preview and restore encrypted server backups with beta 4 family permissions, activity and playlist mappings.

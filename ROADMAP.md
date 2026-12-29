@@ -1,5 +1,9 @@
 # Nuvora roadmap
 
+## Candidate qualification
+
+Chrome, Android HTTPS, amd64 image checks, private providers and a local beta 4 rollback passed. Complete paired large workloads, soak, native arm64 tests and release scans before replacing the default.
+
 ## Server backups
 
 - [x] Rust candidate · Exercise encrypted backup creation, scheduling and transactional family restore against beta 4 fixtures. All HTTP operations registered. Keep release gates open.

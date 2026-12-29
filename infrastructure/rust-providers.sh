@@ -7,7 +7,12 @@ pg=docker.io/library/postgres:18
 node=docker.io/library/node:24-bookworm-slim
 samba=${NUVORA_TEST_SAMBA_IMAGE:-localhost/nuvora-test-samba:latest}
 binary=${NUVORA_TEST_BINARY:-$PWD/target/debug/nuvora-server}
-test -x "$binary"
+server=${NUVORA_TEST_IMAGE:-$pg}
+mount=()
+if [[ -z ${NUVORA_TEST_IMAGE:-} ]]; then
+  test -x "$binary"
+  mount=(-v "$binary:/srv/server:ro")
+fi
 podman network create --internal "$name" >/dev/null
 cleanup(){
   podman rm --ignore -fv "$name-db" "$name-share" "$name-server" 2>/dev/null >/dev/null || true
@@ -33,9 +38,9 @@ for _ in {1..60}; do
   if podman exec "$name-db" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
   sleep .25
 done
-podman run -d --name "$name-server" --network "$name" --user 65534:65534 \
-  -v "$binary:/srv/server:ro" -e NUVORA_SETUP_CODE -e NUVORA_MEDIA_KEY -e NUVORA_DATABASE_URL \
-  -e NUVORA_ORIGIN=http://127.0.0.1:8787 -e NUVORA_HOME=/tmp/nuvora --entrypoint /srv/server "$pg" >/dev/null
+podman run -d --name "$name-server" --network "$name" --user 1000:1000 \
+  "${mount[@]}" -e NUVORA_SETUP_CODE -e NUVORA_MEDIA_KEY -e NUVORA_DATABASE_URL \
+  -e NUVORA_ORIGIN=http://127.0.0.1:8787 -e NUVORA_HOME=/tmp/nuvora --entrypoint /srv/server "$server" >/dev/null
 for _ in {1..60}; do
   if podman exec "$name-server" /srv/server healthcheck &>/dev/null; then break; fi
   sleep .25

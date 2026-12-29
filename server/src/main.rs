@@ -177,7 +177,7 @@ async fn main() -> Result<()> {
         .route("/api/sync/events", get(events::upgrade))
         .route("/api/openapi.json", get(spec))
         .fallback_service(
-            tower_http::services::ServeDir::new("dist/web")
+            tower_http::services::ServeDir::new("dist/rust-web")
                 .precompressed_br()
                 .precompressed_gzip(),
         )

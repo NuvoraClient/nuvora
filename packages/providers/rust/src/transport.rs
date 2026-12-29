@@ -129,6 +129,11 @@ impl Provider {
         })
         .await?
     }
+    #[cfg(feature = "android-fixture")]
+    pub async fn api(&self, path: &str, headers: HeaderMap, body: Option<String>) -> Result<Value> {
+        crate::android_fixture::reply(self, path, &headers, body.as_deref())
+    }
+    #[cfg(not(feature = "android-fixture"))]
     pub async fn api(&self, path: &str, headers: HeaderMap, body: Option<String>) -> Result<Value> {
         let url = self.root()?.join(path)?;
         ensure!(url.origin() == self.root()?.origin());

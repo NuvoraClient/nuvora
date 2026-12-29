@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import pg from "pg";
+import { token } from "../server/security.ts";
+import { disposable, rustProcess } from "./rust-process.ts";
+
+const db = new pg.Client({ connectionString: disposable() });
+await db.connect();
+assert.equal(
+  (await db.query("select 1 from pg_tables where schemaname='public' limit 1")).rowCount,
+  0,
+);
+await db.end();
+const account = { username: "rollback", password: token() };
+const setup = token(),
+  password = token();
+const sections = ["library", "settings", "lists", "activity", "providers"];
+const config = { sections, password, secrets: true };
+const source = "https://media.invalid/private/movie.mp4";
+const endpoint = { url: "https://catalog.invalid/manifest.json", key: token() };
+let cookie = "",
+  previous = "",
+  review = "",
+  service = 0,
+  media = 0;
+for (const phase of ["beta4", "rust", "rollback"]) {
+  const server = await rustProcess(process.cwd(), { NUVORA_SETUP_CODE: setup }, phase !== "rust");
+  async function call(
+    path: string,
+    payload?: unknown,
+    method = payload === undefined ? "GET" : "POST",
+    status = 200,
+  ) {
+    const res = await fetch(`${server.base}/api/${path}`, {
+      method,
+      headers: {
+        cookie,
+        "x-nuvora": "1",
+        ...(payload === undefined
+          ? {}
+          : { "content-type": typeof payload === "string" ? "text/plain" : "application/json" }),
+      },
+      body: typeof payload === "string" ? payload : JSON.stringify(payload),
+    });
+    assert.equal(res.status, status, `${phase} ${path}`);
+    if (path === "login")
+      cookie = res.headers
+        .getSetCookie()
+        .map((s) => s.split(";")[0])
+        .join("; ");
+    return res.status === 204 ? null : res.json();
+  }
+  try {
+    if (phase === "beta4") {
+      await call("setup", { ...account, code: setup }, "POST", 201);
+      await call("login", account);
+      const owner = await call("me");
+      await call("playlist", `#EXTM3U\n#EXTINF:123,Rollback fixture\n${source}`);
+      media = (await call("library")).items[0].id;
+      service = (
+        await call("admin/connections", {
+          kind: "addon",
+          label: "Backup",
+          profiles: [owner.profileId],
+          hours: 0,
+          endpoint,
+        })
+      ).id;
+      await call("backups/schedule", { ...config, days: 1, keep: 1 }, "PUT");
+    }
+    const user = await call("me");
+    assert.equal(user.username, account.username);
+    assert.equal(user.admin, true);
+    assert.deepEqual(
+      await call(`admin/connections/${service}/reveal`, { password: account.password }),
+      endpoint,
+    );
+    const slot = await call(`media/${media}/playback`, {}, "POST", 201);
+    assert.equal(slot.url, source);
+    await call(`playback/${slot.playbackId}`, undefined, "DELETE", 204);
+    if (previous) {
+      const preview = await call("backups/preview", { password, name: previous });
+      assert.equal(
+        preview.review,
+        review,
+        "Session, archive fingerprint and family serialization must agree",
+      );
+      assert.equal(preview.accounts[0].media, 1);
+    }
+    if (phase === "rust") {
+      await call(`media/${media}/favorite`, { favorite: true }, "PUT");
+      await call("backups/schedule", { ...config, days: 2, keep: 1 }, "PUT");
+    }
+    const { files, schedule } = await call("backups");
+    assert.equal(schedule.failed, false);
+    assert.equal(schedule.days, phase === "beta4" ? 1 : 2);
+    assert.equal(files.filter((s: string) => s.startsWith("auto-")).length, 1);
+    if (phase === "rollback") {
+      assert.equal((await call("library?kind=favorites")).items[0]?.id, media);
+      await call("login", account);
+    } else {
+      previous = (await call("backups", config)).name;
+      review = (await call("backups/preview", { password, name: previous })).review;
+    }
+  } finally {
+    await server.close();
+  }
+}
+console.log(
+  "Beta 4 to Rust to beta 4 preserved sessions, grants, private playback, providers, schedules, reviews and activity.",
+);

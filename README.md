@@ -62,6 +62,9 @@ Maintainers can choose **server**, **android** or **combined** in **Actions → 
 
 ## Local development
 
+For the [Rust server candidate](docs/rust-migration.md), run `npm run dev:rust` with the documented prerequisites. It starts a disposable PostgreSQL 18 database. Production continues to use beta 4 during qualification.
+
+
 Source is available under the [MIT license](LICENSE). See [third-party notices](docs/third-party.md), [contributing](CONTRIBUTING.md) and [security](SECURITY.md). Project references include the [specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [current status](PROGRESS.md).
 
 Use Node.js 24.12 or newer within 24.x and npm. Run `npm ci`, then `npm run check` for Biome, strict type checking, builds and tests. Run `npm run bench` to stream 2.6 million synthetic M3U entries through the parser. Use `npm run bench:xtream -- --small` with the [Android toolchain](docs/platforms.md) to exercise both Android modes. See the [full catalog benchmark](docs/performance.md#android-xtream-catalogs) for PostgreSQL setup and dataset sizes.

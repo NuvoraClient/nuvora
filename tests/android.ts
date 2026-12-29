@@ -16,66 +16,71 @@ import { fakePlex } from "./managed-fixture.ts";
 import { mediaServerFixture } from "./media-server-fixture.ts";
 import { metadataFixture } from "./metadata-fixture.ts";
 import { portalFixture } from "./portal-fixture.ts";
+import { androidServer } from "./rust-android.ts";
+import { disposable } from "./rust-process.ts";
 import { catalogFixture } from "./xtream-benchmark.ts";
 import { xtreamFixture } from "./xtream-fixture.ts";
 
+const rust = process.argv.includes("--rust");
 const benchmark = process.argv.includes("--catalog");
 const channels = process.argv.includes("--small") ? 10000 : 100000;
-const database = benchmark ? process.env.NUVORA_TEST_DATABASE_URL : undefined;
+const database = rust ? disposable() : benchmark ? process.env.NUVORA_TEST_DATABASE_URL : undefined;
 if (benchmark && !database && channels > 10000)
   throw Error(
     "Set NUVORA_TEST_DATABASE_URL to an empty disposable PostgreSQL database or pass --small",
   );
 const dir = await mkdtemp(join(tmpdir(), "nuvora-android-"));
 const db = await connect(undefined, database);
-const app = await createApp(db, {
-  key: token(),
-  secure: true,
-  providerRequest: async (provider, path, options) => {
-    if (provider.kind === "addon") {
-      const name = new URL(provider.endpoint.url).hostname.split(".")[0];
-      if (path.endsWith("manifest.json")) {
-        return {
-          id: "fixture." + name,
-          name,
-          version: "1.0.0",
-          types: ["movie", "series"],
-          resources:
-            name === "captions"
-              ? ["subtitles"]
-              : [{ name: "stream", types: ["series"], idPrefixes: ["tt"] }],
-          catalogs: [],
-        };
-      }
-      if (path.startsWith("subtitles/"))
-        return { subtitles: [{ id: "en", lang: "eng", url: "https://cdn.example/en.srt" }] };
-      if (name === "episodes" && path.startsWith("stream/series/"))
-        return { streams: [{ name: "HD", url: "https://cdn.example/episode.mp4" }] };
-      throw Error("Unexpected addon resource");
-    }
-    if (
-      provider.kind === "jellyfin" &&
-      path === "/Users/AuthenticateByName" &&
-      JSON.parse(options?.body ?? "{}").Pw === "fixture-password"
-    )
-      return { User: { Id: "media-user" }, AccessToken: "fixture-session-token" };
-    if (
-      provider.kind === "omdb" &&
-      path.includes("i=tt1234567") &&
-      provider.endpoint.key === "fixture-key"
-    )
-      return {
-        Response: "True",
-        Type: "movie",
-        imdbID: "tt1234567",
-        Title: "Mountain",
-        Year: "2025",
-        Plot: "A walk",
-        imdbRating: "7.2",
-      };
-    return fakePlex(provider, path, options);
-  },
-});
+const app = rust
+  ? await androidServer(db)
+  : await createApp(db, {
+      key: token(),
+      secure: true,
+      providerRequest: async (provider, path, options) => {
+        if (provider.kind === "addon") {
+          const name = new URL(provider.endpoint.url).hostname.split(".")[0];
+          if (path.endsWith("manifest.json")) {
+            return {
+              id: "fixture." + name,
+              name,
+              version: "1.0.0",
+              types: ["movie", "series"],
+              resources:
+                name === "captions"
+                  ? ["subtitles"]
+                  : [{ name: "stream", types: ["series"], idPrefixes: ["tt"] }],
+              catalogs: [],
+            };
+          }
+          if (path.startsWith("subtitles/"))
+            return { subtitles: [{ id: "en", lang: "eng", url: "https://cdn.example/en.srt" }] };
+          if (name === "episodes" && path.startsWith("stream/series/"))
+            return { streams: [{ name: "HD", url: "https://cdn.example/episode.mp4" }] };
+          throw Error("Unexpected addon resource");
+        }
+        if (
+          provider.kind === "jellyfin" &&
+          path === "/Users/AuthenticateByName" &&
+          JSON.parse(options?.body ?? "{}").Pw === "fixture-password"
+        )
+          return { User: { Id: "media-user" }, AccessToken: "fixture-session-token" };
+        if (
+          provider.kind === "omdb" &&
+          path.includes("i=tt1234567") &&
+          provider.endpoint.key === "fixture-key"
+        )
+          return {
+            Response: "True",
+            Type: "movie",
+            imdbID: "tt1234567",
+            Title: "Mountain",
+            Year: "2025",
+            Plot: "A walk",
+            imdbRating: "7.2",
+          };
+        return fakePlex(provider, path, options);
+      },
+    });
 try {
   const { cert, key } = androidTLS(dir);
   const owner = { username: "owner", password: token() };
@@ -336,6 +341,7 @@ try {
     const child = spawn(
       "./gradlew",
       [
+        ...(process.env.NUVORA_GRADLE_OFFLINE === "1" ? ["--offline"] : []),
         "--no-daemon",
         "--max-workers=4",
         ":app:testDebugUnitTest",

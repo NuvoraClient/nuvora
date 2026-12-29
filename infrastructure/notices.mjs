@@ -36,4 +36,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.`;
   if (!text) throw Error(`Missing license for ${name}`);
   notices.push(`${name} ${version} · ${entry.license}\n\n${text}`);
 }
-writeFileSync("dist/web/THIRD_PARTY.txt", `${notices.join("\n\n-------------------\n\n")}\n`);
+writeFileSync(
+  (process.argv[2] ?? "dist/web") + "/THIRD_PARTY.txt",
+  `${notices.join("\n\n-------------------\n\n")}\n`,
+);

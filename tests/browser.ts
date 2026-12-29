@@ -10,17 +10,23 @@ import { connect } from "../packages/database/index.ts";
 import { createApp } from "../server/app.ts";
 import { token } from "../server/security.ts";
 import { fakePlex } from "./managed-fixture.ts";
+import { disposable, rustProcess } from "./rust-process.ts";
 
-const web = await mkdtemp(join(tmpdir(), "nuvora-web-"));
-const db = await connect();
+const rust = process.argv.includes("--rust");
+const root = await mkdtemp(join(tmpdir(), "nuvora-web-"));
+const web = rust ? join(root, "dist/rust-web") : root;
+const db = await connect(undefined, rust ? disposable() : undefined);
+let candidate: Awaited<ReturnType<typeof rustProcess>> | undefined;
 const setupCode = token();
-const app = await createApp(db, {
-  key: token(),
-  code: setupCode,
-  web,
-  home: web,
-  providerRequest: fakePlex,
-});
+const app = rust
+  ? undefined
+  : await createApp(db, {
+      key: token(),
+      code: setupCode,
+      web,
+      home: web,
+      providerRequest: fakePlex,
+    });
 const browser = await chromium.launch({
   channel: process.env.NUVORA_BROWSER || "chrome",
   headless: true,
@@ -50,7 +56,7 @@ async function account(page: Page, username: string, action: string) {
   await page.getByRole("button", { name: action }).click();
 }
 try {
-  await cp("dist/web", web, { recursive: true });
+  await cp(rust ? "dist/rust-web" : "dist/web", web, { recursive: true });
   await build({
     root: "tests/browser-player",
     base: "/player-test/",
@@ -91,7 +97,8 @@ try {
     "0",
     join(web, "station.m3u8"),
   ]);
-  const url = await app.listen({ host: "127.0.0.1", port: 0 });
+  if (rust) candidate = await rustProcess(root, { NUVORA_SETUP_CODE: setupCode });
+  const url = candidate?.base ?? (await app!.listen({ host: "127.0.0.1", port: 0 }));
   async function open(width = 1280) {
     const profile = await browser.newContext({ viewport: { width, height: 800 } });
     const page = await profile.newPage();
@@ -112,6 +119,21 @@ try {
     assert.equal(await page.locator("video, .library, [aria-label='Search library']").count(), 0);
   }
   const admin = await open();
+  // The reference injects fakePlex into its server. Keep the candidate isolated
+  // from real accounts by providing the same synthetic responses in Chrome.
+  if (rust) {
+    await admin.route("**/plex/link", (r) =>
+      r.fulfill({ json: { code: "C7VF", ticket: token() } }),
+    );
+    await admin.route("**/plex/servers", (r) =>
+      r.fulfill({
+        json: {
+          pending: false,
+          servers: [{ name: "Demo", host: "plex.invalid", local: false, selection: token() }],
+        },
+      }),
+    );
+  }
   await admin.getByText("Set up Nuvora").waitFor();
   await admin.getByText(/NUVORA_SETUP_CODE/).waitFor();
   await admin.evaluate(() => document.fonts.ready);
@@ -601,7 +623,8 @@ try {
   const unlocked = admin.waitForResponse((r) => r.url().endsWith("/admin/settings") && r.ok());
   await family.getByRole("button", { name: "Confirm removal" }).click();
   await unlocked;
-  await family.getByLabel("Remove this lock").waitFor();
+  await family.getByText("Setting updated").waitFor();
+  assert.equal(await family.getByLabel("Remove this lock").isChecked(), false);
   await admin.keyboard.press("Escape");
   await usersPage.click();
   await first.reload();
@@ -716,13 +739,12 @@ try {
   await first.getByRole("button", { name: "Cancel code" }).click();
   await first.getByText("Code cancelled.").waitFor();
   assert.equal(await first.locator(".pair-code canvas").count(), 0);
-  const denied = await app.inject({
+  const denied = await fetch(url + "/api/pairing/preview", {
     method: "POST",
-    url: "/api/pairing/preview",
-    headers: { "x-nuvora": "1" },
-    payload: { code: withdrawn },
+    headers: { "x-nuvora": "1", "content-type": "application/json" },
+    body: JSON.stringify({ code: withdrawn }),
   });
-  assert.equal(denied.statusCode, 401);
+  assert.equal(denied.status, 401);
   await first.getByText("Pair a device", { exact: true }).click();
   const canvas = first.locator(".pair-code canvas");
   await canvas.waitFor();
@@ -1235,6 +1257,8 @@ try {
   );
 } finally {
   await browser.close();
-  await app.close();
-  await rm(web, { recursive: true, force: true });
+  await candidate?.close();
+  if (app) await app.close();
+  else await db.close();
+  await rm(root, { recursive: true, force: true });
 }

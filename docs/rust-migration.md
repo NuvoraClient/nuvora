@@ -4,12 +4,15 @@ The production server remains beta 4 (reference commit `d10573c`). Rust is an in
 
 ## Development
 
-Install Rust 1.101.0 with rustfmt and Clippy, Node 24, npm, OpenSSL and Docker. Run `npm ci`. For Podman set `CONTAINER_ENGINE=podman`. From the repository root use these commands.
+Install Rust 1.101.0 with rustfmt and Clippy, Node 24, npm, pkg-config, OpenSSL development headers and Docker. Run `npm ci`. For Podman set `CONTAINER_ENGINE=podman`. From the repository root use these commands.
 
 - `npm run dev:rust` starts a local server on loopback with a disposable PostgreSQL 18 container. Stop with Ctrl+C. Its key, files and database are temporary.
 - `npm run test:rust` runs workspace tests and separate disposable HTTP and transfer checks. Use `npm run test:parity` to repeat the HTTP scenarios on beta 4 as well.
 - `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked` check Rust. Use `bash infrastructure/rust-postgres.sh node tests/rust-contract.ts --node` for the matching beta 4 HTTP run. Run `npm run check` for the reference, clients and baseline fixtures.
 - On Linux with Podman, build the signed test share once with `podman build -t localhost/nuvora-test-samba:latest -f infrastructure/Dockerfile.samba-test - </dev/null`. Run `npm run test:providers`. The test uses an internal network, an empty temporary share, throwaway keys and PostgreSQL 18. A synthetic HTTP service checks gzip feeds, WebDAV, Plex, Jellyfin tracks, HLS, DASH, artwork revocation, Xtream episode caching, Stalker registration, addon restrictions and metadata. Add `-- --schedule` to verify the server retries a failed guide independently after a timer tick. It needs the local `docker.io/library/postgres:18` and `docker.io/library/node:24-bookworm-slim` images. Node drives HTTP requests from a separate container.
+- `npm run e2e:rust` runs the Dashboard and playback suite in headless Chrome with FFmpeg. It builds the beta 5 Dashboard under dist/rust-web and leaves the reference bundle alone. Plex authorization is simulated in the browser.
+- `npm run test:android:rust` runs Android ServerContractTest against Rust over local HTTPS using the Android development toolchain. Its separate debug build uses synthetic provider replies and disallows that feature in release builds. Use NUVORA_GRADLE_OFFLINE=1 with a populated Gradle cache.
+- `npm run image:rust` builds a local Alpine image from the locked workspace on native Linux amd64 or arm64. The runtime uses distribution OpenSSL and musl, the Rust executable and static Dashboard. The image check verifies the non-root user and excludes Java, Node and SQLite. Scan both the image and dist/rust-sbom.cdx.json. The latter includes Cargo packages for the target, including transitive dependencies that may only be used by build tools. To run the private integration suite against the image on Podman use `NUVORA_TEST_IMAGE=localhost/nuvora-server:rust-candidate bash infrastructure/rust-providers.sh --schedule`.
 - For persistent experiments use a dedicated empty database and a private random 32-byte hexadecimal media key. Set NUVORA_DATABASE_URL, NUVORA_MEDIA_KEY and NUVORA_HOME and run `cargo run --locked -p nuvora-server`. Protect the environment. A non-loopback bind also requires NUVORA_ORIGIN and a private setup code at least 24 characters long.
 
 Inspect the candidate's /api/openapi.json for currently registered HTTP operations. The paired suite compares the registered paths and schemas against all 174 reference operations on 145 paths. Registration alone does not certify parity. Cover the sync WebSocket, static assets and the schema endpoint separately.
@@ -39,9 +42,9 @@ For the Rust maintenance CLI stop the server, retain the same database environme
 | 11. Playback | Direct reservations, account and provider capacity, pause, history, capture, episodes and replay checks | HTTP, HLS, DASH and SMB tested privately. Verify replay and revocation under load |
 | 12. Sync | Version 5, earlier writers, leases, settings and authenticated WebSocket | Cross-device soak, upgrade and bulk edits |
 | 13. Backups | Four original scenarios against Rust with PostgreSQL 18, v1/v2 files, family mapping, rollback and retention | Large restore, restart and outage rehearsal |
-| 14. Dashboard | Production HTML, Brotli and gzip assets and cache headers | Chrome and Android HTTPS contracts |
+| 14. Dashboard | Production HTML, compressed assets, Chrome suite and all seven Android HTTPS contracts | Physical client and external provider checks |
 | 15. Performance | Paired 100k import and search at 05c5a3e | Full workloads and eight-hour soak on feature-complete builds |
-| 16. Release | Pending | Both CPU architectures, scans, rollback and cutover |
+| 16. Release | Local amd64 image, runtime and dependency scans, disposable beta 4 → Rust → beta 4 rollback | Native arm64, release rebuild, full gates and cutover |
 
 ## Preliminary paired benchmark
 
