@@ -39,7 +39,7 @@
     "lint": "biome check . && cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings",
     "typecheck": "tsc --noEmit",
     "test": "cargo test --locked --workspace && cargo build --locked -p nuvora-server && bash infrastructure/rust-fixtures.sh node --test --test-concurrency=4 tests/*.test.ts",
-    "build": "tsc --project tsconfig.build.json && npm run build:web && cargo build --locked --release -p nuvora-server",
+    "build": "tsc --project tsconfig.build.json && node infrastructure/copy-migrations.mjs && npm run build:web && cargo build --locked --release -p nuvora-server",
     "check": "npm run lint && npm run typecheck && npm run build && npm test",
     "desktop": "node apps/desktop/main.ts",
     "bench": "node tests/benchmark.ts",

@@ -33,7 +33,8 @@ pub async fn owner(app: &Shared, h: &HeaderMap) -> ApiResult<i32> {
     Ok(owner)
 }
 pub async fn lock(conn: &mut sqlx::PgConnection, owner: i32, h: &HeaderMap) -> ApiResult<()> {
-    sqlx::query("SELECT id FROM profiles WHERE id=$1 FOR UPDATE")
+    // Serialize publishers while allowing independent foreign-key checks.
+    sqlx::query("SELECT id FROM profiles WHERE id=$1 FOR NO KEY UPDATE")
         .bind(owner)
         .fetch_optional(&mut *conn)
         .await?
@@ -113,6 +114,7 @@ pub fn require_text(h: &HeaderMap) -> ApiResult<()> {
 }
 pub struct Batch<'a> {
     service: Option<(i32, &'a str)>,
+    transaction: Option<&'a mut sqlx::PgConnection>,
     app: &'a Shared,
     h: &'a HeaderMap,
     owner: i32,
@@ -133,6 +135,7 @@ impl<'a> Batch<'a> {
         Self {
             app,
             service: None,
+            transaction: None,
             h,
             owner,
             upload,
@@ -195,6 +198,10 @@ impl<'a> Batch<'a> {
         batch.service = Some((id, kind));
         batch
     }
+    pub fn stage_on(mut self, conn: &'a mut sqlx::PgConnection) -> Self {
+        self.transaction = Some(conn);
+        self
+    }
     pub async fn finish(mut self) -> ApiResult<usize> {
         self.flush().await?;
         Ok(self.processed)
@@ -234,7 +241,12 @@ impl<'a> Batch<'a> {
             } else {
                 "logo"
             };
-            item["logo"] = json!(self.app.vault.seal(&format!("{prefix}:{logo}"))?)
+            // Ciphertexts use random nonces. Compare a stable digest on refresh.
+            let encrypted = self.app.vault.seal(&format!("{prefix}:{logo}"))?;
+            if self.upload.is_some() {
+                item["artKey"] = json!(digest(&format!("{}|{prefix}:{logo}", self.owner)));
+            }
+            item["logo"] = json!(encrypted)
         }
         item["address"] = json!(self.app.vault.seal(&address)?);
         item["fingerprint"] = json!(fp);
@@ -265,11 +277,14 @@ impl<'a> Batch<'a> {
         }
         let data = sqlx::types::Json(&self.entries);
         if let Some(upload) = self.upload {
-            sqlx::query(include_str!("sql/stage.sql"))
+            let query = sqlx::query(include_str!("sql/stage.sql"))
                 .bind(upload)
-                .bind(data)
-                .execute(&self.app.db)
-                .await?;
+                .bind(data);
+            if let Some(conn) = self.transaction.as_deref_mut() {
+                query.execute(conn).await?;
+            } else {
+                query.execute(&self.app.db).await?;
+            }
         } else {
             let mut tx = self.app.db.begin().await?;
             lock(&mut tx, self.owner, self.h).await?;

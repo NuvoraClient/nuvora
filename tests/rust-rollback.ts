@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import pg from "pg";
 import { transfer } from "../packages/database/transfer-pglite.ts";
 import { token } from "./fixture-crypto.ts";
-import { disposable, rustProcess } from "./rust-process.ts";
+import { disposable, rustProcess, serverBinary } from "./rust-process.ts";
 
 const embedded = process.argv.includes("--pglite");
 const home = process.env.NUVORA_HOME;
@@ -32,6 +33,7 @@ let cookie = "",
   media = 0;
 for (const phase of ["beta4", "rust", "rollback"]) {
   if (embedded && phase === "rust") await transfer(home, disposable());
+  if (phase === "rollback") execFileSync(serverBinary(), ["rollback-catalog"]);
   const server = await rustProcess(
     process.cwd(),
     {

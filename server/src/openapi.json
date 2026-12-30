@@ -3486,6 +3486,107 @@
         }
       }
     },
+    "/api/library/matches": {
+      "post": {
+        "summary": "Find authorized movie versions, series or episodes by provider and title",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["kind", "title"],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["series", "vod", "episode"]
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "year": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 9999
+                  },
+                  "season": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9999
+                  },
+                  "episode": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999
+                  },
+                  "playlist": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "afterRef": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "providers": {
+                    "type": "array",
+                    "maxItems": 12,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "pattern": "^[a-z0-9:]+$"
+                    }
+                  },
+                  "exclude": {
+                    "type": "array",
+                    "maxItems": 256,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    }
+                  },
+                  "corrected": {
+                    "type": "array",
+                    "maxItems": 200,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Up to 200 candidates ordered by media ID or series reference. Continue using after or afterRef."
+          },
+          "400": {
+            "description": "Invalid matching criteria"
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "503": {
+            "description": "Source checks busy"
+          },
+          "504": {
+            "description": "Source check timed out"
+          }
+        }
+      }
+    },
     "/api/library/versions": {
       "get": {
         "parameters": [

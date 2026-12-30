@@ -54,6 +54,8 @@ Nuvora does not configure remote access. Arrange routing and access rules indepe
 
 ## Debugging requests in Docker
 
+For a large Xtream library, compare [source check counters and PostgreSQL measurements](catalog-performance.md#monitoring) before and after a lookup. The Dashboard’s server memory reading excludes the PostgreSQL container.
+
 Run `docker compose logs --since=15m -f server` and reproduce the problem once. Match the response header `X-Request-Id` to `requestId` in `server_error` and `slow_database` events or `fields.request_id` in a request summary. For example, a cancelled PostgreSQL query on the guide could produce this entry.
 
 ```json
@@ -95,7 +97,7 @@ Rehearse restores in an isolated project with an empty database. Start only the 
 
 Keep the previous image, Compose file, environment and verified database backup. The server image includes Dashboard and web. No component checks for server upgrades. Download the chosen `server-v<version>` release, verify the files against its `SHA256SUMS` and review the Compose diff. Preserve the project name, private environment, media key, volumes and network bindings. The packaged Compose file pins its image directly. For a source checkout check any `NUVORA_IMAGE` override. With the packaged Compose file run `docker compose config --quiet`, `docker compose pull server` and `docker compose up -d --no-deps server`. For a source checkout rebuild the server instead.
 
-Startup migrates the database. Server beta 5 uses the same migration 51 as beta 4. Keep the previous deployment available, run only one server at a time and follow the [rollback procedure](rust-migration.md#rollout-and-rollback) if necessary. Verify `/health`, the deployed version and Android rules at `/api/status`, then reload the browser and check sign-in and playback.
+Startup migrates PostgreSQL from beta 4 schema 51 to schema 52. Allow time and disk headroom for [catalog index creation](catalog-performance.md#deployment). Before reverting, stop the server and run the new image’s offline `rollback-catalog` command. Keep the previous deployment available, run only one server at a time and follow the [rollback procedure](rust-migration.md#rollout-and-rollback) if necessary. Verify `/health`, the deployed version and Android rules at `/api/status`, then reload the browser and check sign-in and playback.
 
 Use [Dashboard backups](backups.md) for portable configuration archives. Preserve the separate backups volume during upgrades. Forward WebSocket upgrades for /api/sync/events.
 

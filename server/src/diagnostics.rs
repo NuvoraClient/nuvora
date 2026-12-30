@@ -59,17 +59,18 @@ async fn overview(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
           'devices', (SELECT sessions FROM devices)
         ) AS accounts,
         json_build_object(
-          'live', count(*) FILTER (WHERE kind='live'),
-          'vod', count(*) FILTER (WHERE kind='vod'),
-          'episode', count(*) FILTER (WHERE kind='episode'),
-          'radio', count(*) FILTER (WHERE kind='radio')
-        ) AS library FROM media) counts"#,
+          'live', coalesce(sum(entries) FILTER (WHERE kind='live'),0),
+          'vod', coalesce(sum(entries) FILTER (WHERE kind='vod'),0),
+          'episode', coalesce(sum(entries) FILTER (WHERE kind='episode'),0),
+          'radio', coalesce(sum(entries) FILTER (WHERE kind='radio'),0)
+        ) AS library FROM media_stats) counts"#,
     );
     let (row, _) = tokio::join!(
         query.fetch_one(&app.db),
         tokio::time::sleep(Duration::from_millis(250))
     );
     let mut stats = row?;
+    stats["sourceChecks"] = app.lookups.counters();
     stats["cpuPercent"] =
         json!(((cpu() - begin) * 1000.0 / start.elapsed().as_secs_f64()).round() / 10.0);
     stats["sampledAt"] =
@@ -334,4 +335,4 @@ mod tests {
 }
 
 mod requests;
-pub use requests::{database_error, init, measure, provider_error};
+pub use requests::{cancelled, database_error, init, measure, pool_wait, provider_error};

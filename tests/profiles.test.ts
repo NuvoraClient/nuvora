@@ -247,6 +247,9 @@ test("profiles separate authentication, shared libraries, permissions and admini
         guides = 0;
       let reports = 0;
       let episodeRequests = 0;
+      let modified: number | undefined;
+      let movieName = "Harbor";
+      let seriesAvailable = true;
       let exports = 0;
       const leases: string[] = [];
       const server = createServer((req, res) => {
@@ -275,11 +278,39 @@ test("profiles separate authentication, shared libraries, permissions and admini
           switch (params.get("action")) {
             case null:
               return res.end(JSON.stringify({ user_info: { auth: 1 } }));
+            case "get_vod_categories":
+              if (params.get("username") !== "combined") return res.writeHead(500).end();
+              return res.end(JSON.stringify([{ category_id: 4, category_name: "Movies" }]));
+            case "get_vod_streams":
+              return res.end(
+                JSON.stringify(
+                  movieName
+                    ? [
+                        {
+                          stream_id: 29,
+                          name: movieName,
+                          category_id: 4,
+                          year: 2020,
+                          container_extension: "mp4",
+                        },
+                      ]
+                    : [],
+                ),
+              );
             case "get_series_categories":
               return res.end(JSON.stringify([{ category_id: "10", category_name: "Drama" }]));
             case "get_series":
+              if (!seriesAvailable) return res.end("[]");
               return res.end(
-                JSON.stringify([{ series_id: 12, category_id: 10, name: "Garden", tmdb_id: 459 }]),
+                JSON.stringify([
+                  {
+                    series_id: 12,
+                    category_id: 10,
+                    name: "Garden",
+                    tmdb_id: 459,
+                    last_modified: modified,
+                  },
+                ]),
               );
             case "get_series_info":
               episodeRequests++;
@@ -1113,6 +1144,133 @@ test("profiles separate authentication, shared libraries, permissions and admini
           assert.equal((await call(alice.cookie, shows + "/12/episodes", {})).episodes, 1);
           assert.equal((await call(alice.cookie, match)).items.length, 1);
           assert.equal(episodeRequests, beforeReload + 1);
+          modified = 1700000000;
+          await call(admin, path + "/refresh", {});
+          assert.deepEqual((await call(alice.cookie, match)).items, []);
+          await call(alice.cookie, shows + "/12/episodes", {});
+          const cached = episodeRequests;
+          const rows = () =>
+            db.query<{ media: number; item: string; show: string }>(
+              "SELECT media,i.xmin::text AS item,s.xmin::text AS show FROM playlist_items i JOIN playlist_shows s USING(playlist,series) WHERE i.playlist=$1",
+              [row.id],
+            );
+          const before = await rows();
+          assert.equal(before.length, 1);
+          const seq = () => db.query("SELECT last_value FROM playlist_stage_seq_seq");
+          const previousSeq = await seq();
+          await call(admin, path + "/refresh", {});
+          assert.deepEqual(await seq(), previousSeq);
+          assert.deepEqual(await rows(), before);
+          assert.equal((await call(alice.cookie, shows + "/12/episodes", {})).episodes, 1);
+          assert.equal(episodeRequests, cached);
+          const request = {
+            kind: "episode",
+            playlist: row.id,
+            title: "Translated",
+            providers: ["tmdb:459:1:1"],
+            season: 1,
+            episode: 1,
+          };
+          const exact = (await call(alice.cookie, "library/matches", request)).items;
+          assert.equal(exact[0].id, before[0]?.media);
+          assert.deepEqual((await call(admin, "library/matches", request)).items, []);
+          modified++;
+          await call(admin, path + "/refresh", {});
+          assert.deepEqual((await call(alice.cookie, "library/matches", request)).items, []);
+          // A concurrent publication can hold this lock for much longer than
+          // the picker budget. Return promptly and roll back the staged batch.
+          const uploads = () =>
+            db.query("SELECT token FROM playlist_uploads WHERE owner=$1 ORDER BY token", [id]);
+          const priorUploads = await uploads();
+          await db.transaction(async (q) => {
+            await q("SELECT id FROM profiles WHERE id=$1 FOR NO KEY UPDATE", [id]);
+            const reply = await call(alice.cookie, shows + "/12/episodes", {}, 504);
+            assert.equal(reply.error, "Source check timed out");
+            assert.deepEqual(await rows(), []);
+            assert.deepEqual(await uploads(), priorUploads);
+          });
+          assert.equal(episodeRequests, cached + 1);
+          await call(alice.cookie, shows + "/12/episodes", {});
+          assert.equal(episodeRequests, cached + 2);
+          assert.equal((await rows()).length, 1);
+          modified = undefined;
+          await call(admin, path + "?revision=1", undefined, 200, "DELETE");
+        },
+      );
+      await t.test(
+        "a changed Xtream section preserves other sources and an empty feed cannot erase the catalog",
+        async () => {
+          modified = 1700000000;
+          const service = await call(admin, "admin/connections", {
+            label: "Combined",
+            kind: "xtream",
+            lan: true,
+            parts: 6,
+            profiles: [id],
+            endpoint: { url: root, username: "combined", password: secret },
+          });
+          const path = "admin/connections/" + service.id;
+          const refresh = (status = 200) => call(admin, path + "/refresh", {}, status);
+          await refresh();
+          const playlist = (await call(alice.cookie, "profile-playlists")).find(
+            (r: { connection: number }) => r.connection === service.id,
+          ).id;
+          const expand = () =>
+            call(alice.cookie, "playlists/" + playlist + "/shows/12/episodes", {});
+          const contents = async () =>
+            db.query<{ media: number; kind: string; title: string; version: string }>(
+              "SELECT media,kind,title,xmin::text AS version FROM playlist_items WHERE playlist=$1 ORDER BY kind",
+              [playlist],
+            );
+          const entryCount = async () =>
+            (await call(alice.cookie, "profile-playlists")).find(
+              (r: { id: number }) => r.id === playlist,
+            ).entries;
+          await expand();
+          const [pilot, film] = await contents();
+          assert.equal(pilot?.kind, "episode");
+          assert.equal(film?.title, "Harbor (2020)");
+          const priorRequests = episodeRequests;
+          movieName = "Lake";
+          await refresh();
+          const [same, renamed] = await contents();
+          assert.deepEqual(same, pilot);
+          assert.equal(renamed?.title, "Lake (2020)");
+          assert.equal(renamed?.media, film?.media);
+          await expand();
+          assert.equal(episodeRequests, priorRequests);
+          assert.equal(await entryCount(), 3);
+          // An empty movie section removes only its old memberships.
+          movieName = "";
+          await refresh();
+          assert.deepEqual(await contents(), [pilot]);
+          assert.equal(await entryCount(), 2);
+          seriesAvailable = false;
+          await refresh(422);
+          assert.deepEqual(await contents(), [pilot]);
+          assert.equal(await entryCount(), 2);
+          movieName = "Pier";
+          seriesAvailable = true;
+          await refresh();
+          const [, replacement] = await contents();
+          seriesAvailable = false;
+          await refresh();
+          assert.deepEqual(await contents(), [replacement]);
+          assert.equal(await entryCount(), 1);
+          await call(alice.cookie, "playlists/" + playlist + "/shows/12/episodes", {}, 404);
+          assert.deepEqual(
+            (
+              await call(alice.cookie, "library/matches", {
+                playlist,
+                kind: "vod",
+                title: "Pier",
+                year: 2020,
+              })
+            ).items.map((row: { id: number }) => row.id),
+            [replacement?.media],
+          );
+          seriesAvailable = true;
+          modified = undefined;
           await call(admin, path + "?revision=1", undefined, 200, "DELETE");
         },
       );

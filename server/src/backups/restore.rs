@@ -372,6 +372,11 @@ impl Library<'_> {
                 }
             }
         }
+        if self.maps.rebuild {
+            sqlx::query("UPDATE playlist_shows s SET series=encode(sha256(convert_to(p.owner || '|xtream/' || p.connection || '/' || s.ref,'UTF8')),'hex')
+                FROM playlists p JOIN connections c ON c.id=p.connection WHERE s.playlist=p.id AND p.owner=$1 AND c.kind='xtream' AND s.series IS NULL")
+                .bind(self.owner).execute(&mut *db).await?;
+        }
         Ok(())
     }
 }

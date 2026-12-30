@@ -445,21 +445,33 @@ async fn channels(
         return Err(INVALID);
     }
     let owner = scoped(&app, &h).await?.0;
+    let source = |seek| {
+        if q.playlist.is_some() {
+            crate::library::source(true, seek)
+        } else {
+            "(SELECT * FROM media WHERE $3::int IS NULL) all_media".into()
+        }
+    };
+    let filter = format!("owner=$1 AND visible AND kind='live' AND id>$7 AND {}
+        AND (NOT $4::boolean OR favorite) AND ($5::text IS NULL OR category=$5)
+        AND ($6::int IS NULL OR id IN (SELECT cm.media FROM channel_group_members cm JOIN channel_groups cg ON cg.id=cm.group_id WHERE cg.owner=$1 AND cg.id=$6))",crate::library::SHOWN);
+    let sql = include_str!("sql/guide-channels.sql")
+        .replace("{source}", &source(true))
+        .replace("{edited}", &source(false))
+        .replace("{title}", crate::library::TITLE)
+        .replace("{filter}", &filter);
     results(
-        sqlx::query_scalar::<_, Value>(concat!(
-            "SELECT row_to_json(t) FROM (",
-            include_str!("sql/guide-channels.sql"),
-            ") t"
-        ))
-        .bind(owner)
-        .bind(q.q)
-        .bind(q.playlist)
-        .bind(q.favorites)
-        .bind(q.group)
-        .bind(q.custom_group)
-        .bind(q.after.unwrap_or_default())
-        .fetch_all(&app.db)
-        .await?,
+        sqlx::query_scalar::<_, Value>(&sql)
+            .persistent(false)
+            .bind(owner)
+            .bind(crate::library::pattern(&q.q))
+            .bind(q.playlist)
+            .bind(q.favorites)
+            .bind(q.group)
+            .bind(q.custom_group)
+            .bind(q.after.unwrap_or_default())
+            .fetch_all(&app.db)
+            .await?,
     )
 }
 async fn search(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Search>) -> ApiResult {
@@ -482,13 +494,11 @@ async fn search(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Search>
     }
     let query = words.join(" & ");
     let mut tx = app.db.begin().await?;
+    // JIT compilation can dominate these short, parameterized page probes.
+    sqlx::query("SET LOCAL jit=off").execute(&mut *tx).await?;
     // Probe bounded prefixes before the full-text join for frequent titles.
     for (enabled, sql, full) in [
-        (
-            q.after_start.is_some(),
-            include_str!("sql/guide-ties.sql"),
-            false,
-        ),
+        (true, include_str!("sql/guide-ties.sql"), false),
         (words.len() == 1, include_str!("sql/guide-heads.sql"), false),
         (true, include_str!("sql/guide-search.sql"), true),
     ] {
@@ -513,6 +523,7 @@ async fn search(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Search>
             .bind(q.custom_group)
             .bind(q.after_start)
             .bind(q.after_channel)
+            .persistent(false)
             .fetch_all(&mut *tx)
             .await?;
         if full || rows.len() == 51 {

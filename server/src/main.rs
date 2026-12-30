@@ -5,6 +5,7 @@ mod appearance;
 mod art;
 mod auth;
 mod backups;
+mod catalog;
 mod channels;
 mod connections;
 mod devices;
@@ -49,6 +50,8 @@ struct App {
     budgets: Budgets,
     vault: security::Vault,
     backups: backups::Storage,
+    lookups: catalog::Lookups,
+    home: std::path::PathBuf,
     metrics: diagnostics::Metrics,
     signals: Arc<events::Events>,
     slow_ms: f64,
@@ -76,6 +79,13 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     let url = env::var("NUVORA_DATABASE_URL").context("Set NUVORA_DATABASE_URL for PostgreSQL")?;
+    if args == ["rollback-catalog"] {
+        nuvora_database::rollback_catalog(&url).await.map_err(|_| {
+            anyhow::anyhow!("Catalog rollback failed. Check database permissions and schema 52.")
+        })?;
+        println!("Catalog indexes removed. Database schema 51 is ready for the previous server.");
+        return Ok(());
+    }
     if !args.is_empty() {
         return owner::run(&url, &args).await;
     }
@@ -146,6 +156,7 @@ async fn main() -> Result<()> {
     guide::register(&mut routes);
     channels::register(&mut routes);
     playlists::register(&mut routes);
+    catalog::register(&mut routes);
     library::register(&mut routes);
     ingest::register(&mut routes);
     diagnostics::register(&mut routes);
@@ -165,6 +176,8 @@ async fn main() -> Result<()> {
         budgets: Budgets::default(),
         vault,
         backups: backups::Storage::new(home.join("backups"))?,
+        lookups: catalog::Lookups::default(),
+        home: home.clone(),
         metrics: diagnostics::Metrics::new(home),
         signals: signals.clone(),
         spec: routes.spec,

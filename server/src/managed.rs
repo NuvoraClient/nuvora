@@ -1,10 +1,11 @@
+mod snapshot;
 use crate::{
     Shared,
     api::*,
     auth::{admin, scoped},
     connections::{decrypt, due},
     ingest::Batch,
-    playlists::{self, Target},
+    playlists::{self, Publication, Target},
     security::token,
 };
 use axum::{
@@ -208,12 +209,12 @@ async fn refresh(
     playlist: bool,
     guide: bool,
 ) -> ApiResult<()> {
-    let rows=sqlx::query_as::<_,(i32,Option<i32>,Option<i32>)>("SELECT x.profile,p.id,p.revision FROM profile_connections x LEFT JOIN playlists p ON x.connection=p.connection AND p.owner=x.profile WHERE x.connection=$1 ORDER BY x.profile")
+    let rows=sqlx::query_as::<_,(i32,Option<i32>,Option<i32>,Option<Vec<String>>)>("SELECT x.profile,p.id,p.revision,p.catalog_digest FROM profile_connections x LEFT JOIN playlists p ON x.connection=p.connection AND p.owner=x.profile WHERE x.connection=$1 ORDER BY x.profile")
         .bind(service.id).fetch_all(&app.db).await?;
     if rows.is_empty() {
         return Err(Error(409, "Assign a profile first"));
     }
-    for (owner, id, revision) in rows {
+    for (owner, id, revision, catalog) in rows {
         if guide || id.is_none() {
             guides.push(owner);
         }
@@ -231,12 +232,22 @@ async fn refresh(
             id,
             revision,
             upload,
+            catalog,
         });
     }
     if targets.is_empty() {
         return Ok(());
     }
     let h = HeaderMap::new();
+    let mut snapshot = if service.kind == "xtream" {
+        Some(snapshot::Snapshot::new(
+            app,
+            service.revision,
+            targets.iter().any(|t| t.catalog.is_some()),
+        )?)
+    } else {
+        None
+    };
     let mut batches = targets
         .iter()
         .map(|target| {
@@ -255,19 +266,47 @@ async fn refresh(
     let mut stream = feeds::files(&provider, service.parts as u8, &service.identity)
         .await
         .map_err(|_| FAILED)?;
+    let mut received = false;
     while let Some(row) = stream.next().await {
-        let row = row.map_err(|err| upstream_error(service, &err, FAILED))?;
+        let mut row = row.map_err(|err| upstream_error(service, &err, FAILED))?;
+        received = true;
+        if let Some(feed) = &mut snapshot
+            && feed.record(app, &mut row).await?
+        {
+            continue;
+        }
         for batch in &mut batches {
             batch.push(row.clone()).await?;
         }
     }
-    for batch in batches {
-        if batch.finish().await? == 0 && !nuvora_providers::cloud::kind(&service.kind) {
+    let stamp = snapshot.as_ref().map(snapshot::Snapshot::digest);
+    let changes = targets
+        .iter()
+        .map(|target| snapshot::changed(target.catalog.as_deref(), stamp.as_deref()))
+        .collect::<Vec<_>>();
+    if let Some(feed) = snapshot {
+        feed.replay(app, &mut batches, &changes).await?;
+    }
+    for (batch, changed) in batches.into_iter().zip(&changes) {
+        // A deleted section can legitimately leave an empty staged batch.
+        // A completely empty provider response must never clear the catalog.
+        if batch.finish().await? == 0
+            && (!received || *changed == snapshot::ALL)
+            && !nuvora_providers::cloud::kind(&service.kind)
+        {
             return Err(Error(422, "No titles found for the selected content types"));
         }
     }
-    for target in targets.iter() {
-        playlists::managed(app, service, target, false).await?;
+    for (target, changed) in targets.iter().zip(changes) {
+        let mut tx = app.db.begin().await?;
+        playlists::managed(
+            &mut tx,
+            service,
+            target,
+            Publication::Refresh(stamp.as_deref(), &snapshot::kinds(changed)),
+        )
+        .await?;
+        tx.commit().await?;
     }
     Ok(())
 }
@@ -303,6 +342,10 @@ fn upstream_error(service: &Service, err: &anyhow::Error, other: Error) -> Error
         }
     }
     match err.to_string().as_str() {
+        "Provider catalog exceeds size limit" => Error(
+            502,
+            "An Xtream catalog exceeded the size limit. Reduce the selected content with your provider.",
+        ),
         "Invalid Xtream catalog" => Error(
             502,
             "Xtream returned an invalid catalog. Check the selected content types.",
@@ -327,17 +370,37 @@ async fn episodes(
     if list <= 0 || !(1..=15).contains(&key.len()) || !key.bytes().all(|b| b.is_ascii_digit()) {
         return Err(UNAVAILABLE);
     }
+    // A cached episode never waits behind another show's provider request.
+    let cached = sqlx::query_scalar(include_str!("sql/cached-episodes.sql"))
+        .bind(list)
+        .bind(owner)
+        .bind(&key);
+    if let Some(value) = crate::catalog::rows(&app, cached).await?.pop() {
+        return Ok(Json(value).into_response());
+    }
+    timeout(Duration::from_secs(35), expand(&app, &h, owner, list, key))
+        .await
+        .map_err(|_| Error(504, "Source check timed out"))?
+}
+
+async fn expand(app: &Shared, h: &HeaderMap, owner: i32, list: i32, key: String) -> ApiResult {
     // Serialize concurrent cache misses without holding a database connection during the fetch.
     static LOCKS: [tokio::sync::Mutex<()>; 128] =
         [const { tokio::sync::Mutex::const_new(()) }; 128];
     let index =
         (list as usize ^ key.parse::<u64>().map_err(|_| UNAVAILABLE)? as usize) % LOCKS.len();
     let _lock = LOCKS[index].lock().await;
-    let row=sqlx::query("SELECT p.revision AS version,c.*,json_build_object('ref',t.ref,'title',t.title,'code',t.code,'category',t.category,'provider',t.provider) AS show FROM playlist_shows t JOIN playlists p ON t.playlist=p.id JOIN connections c ON c.id=p.connection JOIN profile_connections x ON x.profile=p.owner AND x.connection=c.id
+    let row=crate::catalog::interactive(app,async |conn| {
+        sqlx::query("SELECT p.revision AS version,c.*,(SELECT count(*)::int FROM playlist_items WHERE playlist=p.id AND series=t.series) AS cached,json_build_object('ref',t.ref,'title',t.title,'code',t.code,'category',t.category,'provider',t.provider) AS show FROM playlist_shows t JOIN playlists p ON t.playlist=p.id JOIN connections c ON c.id=p.connection JOIN profile_connections x ON x.profile=p.owner AND x.connection=c.id
         WHERE p.id=$1 AND p.owner=$2 AND p.enabled AND x.enabled AND c.kind='xtream' AND c.mode<>'direct' AND t.ref=$3
         AND (NOT EXISTS(SELECT 1 FROM lineup_selection WHERE playlist=p.id AND kind='episode' AND code='')
         OR EXISTS(SELECT 1 FROM lineup_selection WHERE playlist=p.id AND kind='episode' AND code=t.code))")
-        .bind(list).bind(owner).bind(&key).fetch_optional(&app.db).await?.ok_or(UNAVAILABLE)?;
+        .bind(list).bind(owner).bind(&key).fetch_optional(conn).await?.ok_or(UNAVAILABLE)
+    }).await?;
+    let count: i32 = row.try_get("cached")?;
+    if count > 0 {
+        return Ok(Json(json!({"episodes":count})).into_response());
+    }
     let service = Service {
         identity: row
             .try_get::<uuid::Uuid, _>("identity")?
@@ -349,56 +412,40 @@ async fn episodes(
         label: row.try_get("label")?,
         parts: row.try_get("parts")?,
         lan: row.try_get("lan")?,
-        endpoint: decrypt(&app, row.try_get("secret")?)?,
+        endpoint: decrypt(app, row.try_get("secret")?)?,
     };
     let series = format!("xtream/{}/{key}", service.id);
-    let count: i32 = sqlx::query_scalar(
-        "SELECT count(*)::int FROM playlist_items WHERE playlist=$1 AND series=$2",
-    )
-    .bind(list)
-    .bind(crate::security::digest(&format!("{owner}|{series}")))
-    .fetch_one(&app.db)
-    .await?;
-    if count > 0 {
-        return Ok(Json(json!({"episodes":count})).into_response());
-    }
     let bad = || Error(502, "Could not load episodes");
     let show: Value = row.try_get("show")?;
-    let rows = timeout(
-        Duration::from_secs(90),
-        nuvora_providers::xtream::episodes(&service.provider(), &show, &series),
-    )
-    .await
-    .map_err(|_| bad())?
-    .map_err(|_| bad())?;
+    let rows = nuvora_providers::xtream::episodes(&service.provider(), &show, &series)
+        .await
+        .map_err(|_| bad())?;
     let count = rows.len();
     if count > 0 {
         let target = Target {
             owner,
             id: Some(list),
+            catalog: None,
             revision: Some(row.try_get("version")?),
             upload: token(),
         };
-        sqlx::query("INSERT INTO playlist_uploads(owner,token) VALUES($1,$2)")
-            .bind(owner)
-            .bind(&target.upload)
-            .execute(&app.db)
-            .await?;
-        let result = async {
-            let mut batch =
-                Batch::managed(&app, &h, owner, &target.upload, 4, service.id, "xtream");
+        // Stage and publish together. Interrupted or stale requests leave no
+        // upload, memberships or partial episode set behind.
+        crate::catalog::append(app, async |conn| {
+            sqlx::query("INSERT INTO playlist_uploads(owner,token) VALUES($1,$2)")
+                .bind(owner)
+                .bind(&target.upload)
+                .execute(&mut *conn)
+                .await?;
+            let mut batch = Batch::managed(app, h, owner, &target.upload, 4, service.id, "xtream")
+                .stage_on(conn);
             for row in rows {
                 batch.push(row).await?;
             }
             batch.finish().await?;
-            playlists::managed(&app, &service, &target, true).await
-        }
-        .await;
-        sqlx::query("DELETE FROM playlist_uploads WHERE token=$1")
-            .bind(target.upload)
-            .execute(&app.db)
-            .await?;
-        result?;
+            playlists::managed(conn, &service, &target, Publication::Expand(&key)).await
+        })
+        .await?;
     }
     Ok(Json(json!({"episodes":count})).into_response())
 }

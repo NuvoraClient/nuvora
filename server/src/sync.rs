@@ -42,18 +42,28 @@ struct Session {
     settings: bool,
 }
 impl Session {
-    async fn begin(app: &Shared, h: &HeaderMap) -> ApiResult<Self> {
+    async fn begin(app: &Shared, h: &HeaderMap, reading: bool) -> ApiResult<Self> {
         let owner = scoped(app, h).await?.0;
         let mut tx = app.db.begin().await?;
-        let (theme, sources, settings, device) = sqlx::query_as::<
-            _,
-            (Option<String>, bool, bool, i32),
-        >(include_str!("sql/sync-authorize.sql"))
-        .bind(owner)
-        .bind(access(h))
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(SIGN_IN)?;
+        let (theme, sources, settings, device) =
+            sqlx::query_as::<_, (Option<String>, bool, bool, i32)>(if reading {
+                // Reads change only this device's timestamp. Keep its grant
+                // stable and allow unrelated imports to lock the profile.
+                concat!(
+                    include_str!("sql/sync-authorize.sql"),
+                    " FOR UPDATE OF s FOR SHARE OF x"
+                )
+            } else {
+                concat!(
+                    include_str!("sql/sync-authorize.sql"),
+                    " FOR UPDATE OF p,s,x"
+                )
+            })
+            .bind(owner)
+            .bind(access(h))
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(SIGN_IN)?;
         Ok(Self {
             tx,
             owner,
@@ -102,8 +112,18 @@ async fn read(
     if q.after < 0 || q.epoch.as_deref().is_some_and(|v| !uuid(v)) {
         return Err(Error(400, "Invalid synchronization cursor"));
     }
-    let mut s = Session::begin(&app, &h).await?;
-    let (epoch, mut cursor) = s.head().await?;
+    let mut s = Session::begin(&app, &h, true).await?;
+    // Concurrent snapshots can share an epoch lock. Only the initial
+    // request for a new profile needs to create its sync state.
+    let (epoch, mut cursor) =
+        match sqlx::query_as("SELECT epoch,cursor FROM sync_state WHERE owner=$1 FOR SHARE")
+            .bind(s.owner)
+            .fetch_optional(&mut *s.tx)
+            .await?
+        {
+            Some(head) => head,
+            None => s.head().await?,
+        };
     if q.after > i64::from(cursor)
         || (path.as_str().ends_with("/changes") && q.epoch != Some(epoch.to_string()))
     {
@@ -206,7 +226,7 @@ async fn push(State(app): State<Shared>, h: HeaderMap, Body(body): Body<Value>) 
     {
         return Err(INVALID_EDIT);
     }
-    let mut s = Session::begin(&app, &h).await?;
+    let mut s = Session::begin(&app, &h, false).await?;
     let (epoch, mut cursor) = s.head().await?;
     if epoch.to_string() != input.epoch {
         return Err(RELOAD);
@@ -418,7 +438,7 @@ async fn lease(State(app): State<Shared>, h: HeaderMap, Body(v): Body<Value>) ->
     {
         return Err(bad());
     }
-    let mut s = Session::begin(&app, &h).await?;
+    let mut s = Session::begin(&app, &h, false).await?;
     if !s.sources
         || sqlx::query("SELECT 1 FROM playlists WHERE id=$1 AND owner=$2 AND enabled")
             .bind(q.playlist)

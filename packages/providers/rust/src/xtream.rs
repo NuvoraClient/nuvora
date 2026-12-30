@@ -1,4 +1,7 @@
-use crate::transport::{Provider, Status, bounded};
+use crate::{
+    catalog::{self, Catalog},
+    transport::{Provider, Status, bounded},
+};
 use anyhow::{Context, Result, anyhow, ensure};
 use futures_util::{Stream, StreamExt};
 use reqwest::Response;
@@ -121,7 +124,7 @@ fn catalog<'a>(
             let series=section=="series";
             let mut groups=HashMap::new();
             let response=request(p,&format!("get_{section}_categories"),None).await?;
-            let mut rows=std::pin::pin!(crate::catalog::rows(response,false));
+            let mut rows=std::pin::pin!(catalog::rows(response,Catalog::Categories));
             while let Some(row)=rows.next().await{
                 let row=row?;
                 let code=id(&row["category_id"]);
@@ -129,7 +132,7 @@ fn catalog<'a>(
             }
             let action=if series{"get_series".to_owned()}else{format!("get_{section}_streams")};
             let response=request(p,&action,None).await?;
-            let mut rows=std::pin::pin!(crate::catalog::rows(response,false));
+            let mut rows=std::pin::pin!(catalog::rows(response,Catalog::Titles));
             while let Some(row)=rows.next().await{
                 let row=row?;
                 let mut code=id(&row["category_id"]);
@@ -144,10 +147,15 @@ fn catalog<'a>(
                 if !live&&year.len()==4&&year.bytes().all(|b|b.is_ascii_digit())&&!name.contains(&year){name.push_str(&format!(" ({year})"));}
                 let tmdb=fallback(&row["tmdb_id"],&row["tmdb"],250);
                 let provider=if !live&&(1..=9).contains(&tmdb.len())&&!tmdb.starts_with('0')&&tmdb.bytes().all(|b|b.is_ascii_digit()){format!("tmdb:{tmdb}")}else{text(&row["epg_channel_id"],250)};
-                let mut item=json!({"title":name,"categoryId":code,"group":group.map(|g|g.0.as_str()).filter(|s|!s.is_empty()).unwrap_or("Other"),"groupOrder":group.map_or(groups.len(),|g|g.1),"providerId":provider});
+                let mut item=json!({"xtreamSection":section,"title":name,"categoryId":code,"group":group.map(|g|g.0.as_str()).filter(|s|!s.is_empty()).unwrap_or("Other"),"groupOrder":group.map_or(groups.len(),|g|g.1),"providerId":provider});
                 let icon=fallback(&row["cover"],&row["stream_icon"],2048);
                 if !icon.is_empty(){item["logo"]=json!(icon)}
                 if series{
+                    // Only a stable provider timestamp can attest that the episode list is unchanged.
+                    let modified=text(&row["last_modified"],64);
+                    if let Ok(stamp)=modified.parse::<u64>() && stamp>0 {
+                        item["modified"]=json!(stamp.to_string());
+                    }
                     item["kind"]=json!("episode");item["showRef"]=json!(key);item["url"]=json!(format!("nuvora-show:{key}"));
                 }else if live{
                     item["kind"]=json!(if radio{"radio"}else{"live"});

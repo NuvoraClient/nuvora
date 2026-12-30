@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
-import { migrations } from "./schema.ts";
+import { migrations as legacy, postgresMigrations } from "./schema.ts";
 
 export type Query = <T>(sql: string, params?: unknown[]) => Promise<T[]>;
 export interface Database {
@@ -48,6 +48,7 @@ export async function connect(
   url?: string,
   mode: "migrate" | "existing" = "migrate",
 ) {
+  const migrations = url ? postgresMigrations : legacy;
   const db = url ? postgres(url) : embedded(path);
   try {
     await db.transaction(async (q) => {
@@ -64,7 +65,7 @@ export async function connect(
       for (const [index, sql] of migrations.entries()) {
         if (index < applied.length) continue;
         // Anonymous blocks contain internal semicolons and run as a single statement.
-        const statements = sql.startsWith("DO ") ? [sql] : sql.split(";");
+        const statements = url || sql.startsWith("DO ") ? [sql] : sql.split(";");
         for (const statement of statements) if (statement.trim()) await q(statement);
         await q("INSERT INTO migrations VALUES ($1)", [index + 1]);
       }

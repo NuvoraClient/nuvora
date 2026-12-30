@@ -10,6 +10,8 @@ struct Report {
     timing: bool,
     count: u64,
     total: f64,
+    pool_ms: f64,
+    cancellations: u32,
     slowest: Query,
     failure: Value,
 }
@@ -57,8 +59,18 @@ impl Query {
             "guide.groups",
             "guide.ties",
             "guide.totals",
+            "guide.summary",
+            "guide.channels",
             "guide.previous",
             "library.versions",
+            "catalog.matches",
+            "catalog.shows",
+            "catalog.episodes",
+            "playlist.append",
+            "playlist.episodes",
+            "playlist.reconcile",
+            "playlist.selection",
+            "playlist.publish",
             "library.page",
             "playlist.shows",
         ] {
@@ -185,6 +197,12 @@ pub fn provider_error(error: &anyhow::Error) {
     }
 }
 
+pub fn pool_wait(elapsed: std::time::Duration) {
+    let _ = REPORT.try_with(|r| r.borrow_mut().pool_ms += elapsed.as_secs_f64() * 1000.);
+}
+pub fn cancelled() {
+    let _ = REPORT.try_with(|r| r.borrow_mut().cancellations += 1);
+}
 pub async fn measure(
     threshold: f64,
     method: &Method,
@@ -220,7 +238,7 @@ impl Report {
         response: &Response,
         start: Instant,
     ) {
-        let slow = self.timing && self.total >= threshold;
+        let slow = self.timing && self.total + self.pool_ms >= threshold;
         if !slow && !response.status().is_server_error() {
             return;
         }
@@ -233,6 +251,8 @@ impl Report {
             "method": method,
             "route": route,
             "status": response.status().as_u16(),
+            "pickerPoolWaitMs":self.pool_ms.round() as u64,
+            "pickerCancellations":self.cancellations,
             "durationMs": start.elapsed().as_millis() as u64
         });
         if slow {

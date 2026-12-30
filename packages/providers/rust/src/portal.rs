@@ -104,7 +104,7 @@ impl<'a> Session<'a> {
                 if numeric(&id)&&!name.is_empty()&&!restricted(genre){groups.insert(id,(name,groups.len()));}
             }
             let response=self.p.portal("get_all_channels",None,self.token.as_deref()).await?;
-            let mut stream=std::pin::pin!(crate::catalog::rows(response,true));
+            let mut stream=std::pin::pin!(crate::catalog::rows(response,crate::catalog::Catalog::Portal));
             let mut seen=HashSet::new();
             while let Some(row)=stream.next().await{
                 let row=row?;

@@ -394,7 +394,7 @@ async fn save(
         },
     )
     .await?;
-    sqlx::query("UPDATE playlists SET name=$2 WHERE connection=$1")
+    sqlx::query("UPDATE playlists SET name=$2 WHERE connection=$1 AND name<>$2")
         .bind(id)
         .bind(label)
         .execute(&mut *tx)
@@ -439,11 +439,15 @@ async fn detach(conn: &mut PgConnection, id: i32, keep: &[i32]) -> ApiResult<()>
     Ok(())
 }
 async fn visibility(conn: &mut PgConnection, id: i32) -> ApiResult<()> {
-    sqlx::query("UPDATE playlists p SET enabled=x.enabled FROM profile_connections x WHERE p.connection=$1 AND x.connection=p.connection AND x.profile=p.owner").bind(id).execute(&mut *conn).await?;
-    sqlx::query(include_str!("sql/connection-visibility.sql"))
-        .bind(id)
-        .execute(conn)
-        .await?;
+    let changed = sqlx::query_scalar::<_,i32>("UPDATE playlists p SET enabled=x.enabled
+        FROM profile_connections x WHERE p.connection=$1 AND x.connection=p.connection AND x.profile=p.owner
+        AND p.enabled IS DISTINCT FROM x.enabled RETURNING p.id").bind(id).fetch_all(&mut *conn).await?;
+    if !changed.is_empty() {
+        sqlx::query(include_str!("sql/connection-visibility.sql"))
+            .bind(changed)
+            .execute(conn)
+            .await?;
+    }
     Ok(())
 }
 #[derive(Deserialize)]

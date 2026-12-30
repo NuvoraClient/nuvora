@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import pg from "pg";
 import { WebSocket } from "ws";
-import { migrations } from "../packages/database/schema.ts";
+import { migrations, postgresMigrations } from "../packages/database/schema.ts";
 import { digest, matches, token, vault } from "./fixture-crypto.ts";
 
 const url = process.env.NUVORA_TEST_DATABASE_URL;
@@ -119,7 +119,7 @@ try {
       (await db.query("SELECT version FROM migrations ORDER BY version")).rows.map(
         (r) => r.version,
       ),
-      migrations.map((_, i) => i + 1),
+      (reference ? migrations : postgresMigrations).map((_, i) => i + 1),
     );
     const call = client(first.base);
     assert.deepEqual((await call("/health")).body, { status: "ok" });
@@ -142,6 +142,7 @@ try {
       await readFile(new URL("../server/src/openapi.json", import.meta.url), "utf8"),
     );
     if (reference) {
+      delete baseline.paths["/api/library/matches"];
       assert.deepEqual(api, baseline);
       const archived = new URL("../dist/beta4/", import.meta.url);
       const { archive } = await import(new URL("server/fixture-schema.ts", archived).href);
@@ -951,11 +952,12 @@ try {
     member.username,
   );
   assert.equal((await db.query("SELECT count(*)::int AS n FROM sessions")).rows[0].n, 0);
-  await db.query("INSERT INTO migrations VALUES(52)");
+  const future = (reference ? migrations : postgresMigrations).length + 1;
+  await db.query("INSERT INTO migrations VALUES($1)", [future]);
   assert.notEqual((await once(launch(), "exit"))[0], 0);
   await db.query("DELETE FROM migrations WHERE version=50");
   assert.notEqual((await once(launch(), "exit"))[0], 0);
-  assert.equal((await db.query("SELECT max(version) AS n FROM migrations")).rows[0].n, 52);
+  assert.equal((await db.query("SELECT max(version) AS n FROM migrations")).rows[0].n, future);
   console.log("PostgreSQL and HTTP compatibility scenarios passed");
 } finally {
   await db.end();

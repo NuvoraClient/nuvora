@@ -42,7 +42,7 @@ async fn write(
     let library = has(config, "library");
     let activity = has(config, "activity");
     let secrets = config["secrets"] == true;
-    let accounts=sqlx::query_scalar::<_,Value>("SELECT row_to_json(t) FROM (SELECT p.id,p.identity,p.name AS display,p.pin IS NOT NULL AS protected,p.avatar,lower(p.name) AS username,(SELECT name FROM appearance_groups WHERE id=p.appearance_group) AS appearance,p.preferred_theme,p.locked_theme FROM profiles p WHERE ($1::text IS NULL OR lower(p.name)=$1) ORDER BY p.id FOR UPDATE OF p)t").bind(scoped).fetch_all(&mut *db).await?;
+    let accounts=sqlx::query_scalar::<_,Value>("SELECT row_to_json(t) FROM (SELECT p.id,p.identity,p.name AS display,p.pin IS NOT NULL AS protected,p.avatar,lower(p.name) AS username,(SELECT name FROM appearance_groups WHERE id=p.appearance_group) AS appearance,p.preferred_theme,p.locked_theme FROM profiles p WHERE ($1::text IS NULL OR lower(p.name)=$1) ORDER BY p.id)t").bind(scoped).fetch_all(&mut *db).await?;
     if accounts.is_empty() {
         return Err(Error(404, "Profile not found"));
     }
@@ -179,7 +179,9 @@ pub async fn make(
         .suffix(".partial")
         .tempfile_in(folder)?;
     let mut tx = app.db.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+    // A single MVCC snapshot keeps streamed sections consistent without
+    // blocking playlist publication for the duration of a large export.
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
     write(&mut tx, app, config, Export::new(temp.as_file_mut(), &key)?).await?;

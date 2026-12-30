@@ -1,0 +1,254 @@
+//! Interactive source resolution. Each caller authenticates independently.
+//! Only concurrent requests for identical inputs in the same profile share a read.
+use crate::{Shared, api::*, auth::scoped, diagnostics};
+use axum::{Json, extract::State, http::HeaderMap, response::IntoResponse, routing::post};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::{
+    Connection, PgConnection, Postgres, pool::PoolConnection, postgres::PgArguments,
+    query::QueryScalar,
+};
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc, Mutex, Weak,
+        atomic::{AtomicU64, Ordering::Relaxed},
+    },
+    time::{Duration, Instant},
+};
+use tokio::sync::OnceCell;
+
+pub fn register(routes: &mut Routes) {
+    routes.add("/api/library/matches", "post", post(matches));
+}
+
+#[derive(Clone, Deserialize, Eq, PartialEq, Hash)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Lookup {
+    kind: String,
+    title: String,
+    year: Option<i32>,
+    season: Option<i32>,
+    episode: Option<i32>,
+    playlist: Option<i32>,
+    #[serde(default)]
+    after: i32,
+    #[serde(default)]
+    after_ref: String,
+    #[serde(default)]
+    providers: Vec<String>,
+    #[serde(default)]
+    exclude: Vec<i32>,
+    #[serde(default)]
+    corrected: Vec<i32>,
+}
+
+impl Lookup {
+    fn validate(&self) -> ApiResult<()> {
+        let episode = self.kind == "episode";
+        let series = self.kind == "series";
+        if !matches!(self.kind.as_str(), "series" | "vod" | "episode")
+            || self.title.trim().is_empty()
+            || self.title.contains('\0')
+            || self.title.encode_utf16().count() > 512
+            || self.year.is_some_and(|v| !(1000..=9999).contains(&v))
+            || self.playlist.is_some_and(|v| v <= 0)
+            || self.after < 0
+            || self.after_ref.len() > 256
+            || self.after_ref.contains('\0')
+            || (series
+                && (self.playlist.is_none() || self.after != 0 || !self.corrected.is_empty()))
+            || (!series && !self.after_ref.is_empty())
+            || (episode
+                && !(matches!(self.season, Some(0..=9999))
+                    && matches!(self.episode, Some(0..=99999))))
+            || (!episode && (self.season.is_some() || self.episode.is_some()))
+            || self.providers.len() > 12
+            || self.providers.iter().any(|v| {
+                v.is_empty()
+                    || v.len() > 64
+                    || !v
+                        .bytes()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b':')
+            })
+            || self.exclude.len() > 256
+            || (self.playlist.is_some() && !self.exclude.is_empty())
+            || self.corrected.len() > 200
+            || self.exclude.iter().chain(&self.corrected).any(|v| *v <= 0)
+        {
+            return Err(INVALID);
+        }
+        Ok(())
+    }
+    async fn query(&self, app: &Shared, owner: i32) -> ApiResult<Value> {
+        let query = if self.kind == "series" {
+            sqlx::query_scalar(include_str!("sql/matching-shows.sql"))
+                .bind(owner)
+                .bind(self.playlist)
+                .bind(&self.after_ref)
+                .bind(&self.providers)
+                .bind(&self.title)
+        } else {
+            let suffix = match (self.season, self.episode) {
+                (Some(s), Some(e)) => format!(":{s}:{e}"),
+                _ => String::new(),
+            };
+            sqlx::query_scalar(include_str!("sql/matches.sql"))
+                .bind(owner)
+                .bind(self.after)
+                .bind(&self.kind)
+                .bind(&self.providers)
+                .bind(self.year)
+                .bind(&self.title)
+                .bind(suffix)
+                .bind(self.playlist)
+                .bind(&self.exclude)
+                .bind(&self.corrected)
+        };
+        let mut items = rows(app, query).await?;
+        if self.kind != "series" {
+            for item in &mut items {
+                if item["connection"].is_null() {
+                    for key in ["connection", "connectionKind", "mode"] {
+                        item.as_object_mut().unwrap().remove(key);
+                    }
+                }
+            }
+        }
+        Ok(json!({"items":items}))
+    }
+}
+
+type Reading = OnceCell<ApiResult<Value>>;
+#[derive(Default)]
+pub struct Lookups {
+    pending: Mutex<HashMap<(i32, Lookup), Weak<Reading>>>,
+    reads: AtomicU64,
+    appends: AtomicU64,
+    shared: AtomicU64,
+    wait_us: AtomicU64,
+    busy: AtomicU64,
+    timeouts: AtomicU64,
+    interrupted: AtomicU64,
+}
+impl Lookups {
+    pub fn counters(&self) -> Value {
+        json!({"reads":self.reads.load(Relaxed),"appends":self.appends.load(Relaxed),"shared":self.shared.load(Relaxed),
+            "poolWaitMs":self.wait_us.load(Relaxed)/1000,"busy":self.busy.load(Relaxed),
+            "timeouts":self.timeouts.load(Relaxed),"interrupted":self.interrupted.load(Relaxed)})
+    }
+    fn acquire(&self, owner: i32, lookup: &Lookup) -> ApiResult<Arc<Reading>> {
+        let mut map = self.pending.lock().map_err(|_| INTERNAL)?;
+        map.retain(|_, v| v.strong_count() != 0);
+        let key = (owner, lookup.clone());
+        if let Some(reading) = map.get(&key).and_then(Weak::upgrade)
+            && !reading.initialized()
+        {
+            self.shared.fetch_add(1, Relaxed);
+            return Ok(reading);
+        }
+        if map.len() >= 256 {
+            self.busy.fetch_add(1, Relaxed);
+            return Err(Error(503, "Source checks are busy"));
+        }
+        let reading = Arc::new(Reading::new());
+        map.insert(key, Arc::downgrade(&reading));
+        Ok(reading)
+    }
+}
+
+async fn matches(State(app): State<Shared>, h: HeaderMap, Body(lookup): Body<Lookup>) -> ApiResult {
+    lookup.validate()?;
+    let owner = scoped(&app, &h).await?.0;
+    let reading = app.lookups.acquire(owner, &lookup)?;
+    let result = reading.get_or_init(|| lookup.query(&app, owner)).await;
+    Ok(Json(result.as_ref().map_err(|e| Error(e.0, e.1))?).into_response())
+}
+
+// Dropping an SQLx query alone can leave PostgreSQL running it while the
+// pool drains pending replies. Close the socket only on an interrupted read.
+struct Interactive<'a> {
+    counters: &'a Lookups,
+    connection: PoolConnection<Postgres>,
+    pending: bool,
+}
+impl Drop for Interactive<'_> {
+    fn drop(&mut self) {
+        if self.pending {
+            self.connection.close_on_drop();
+            self.counters.interrupted.fetch_add(1, Relaxed);
+            diagnostics::cancelled();
+        }
+    }
+}
+pub async fn rows(
+    app: &Shared,
+    query: QueryScalar<'_, Postgres, Value, PgArguments>,
+) -> ApiResult<Vec<Value>> {
+    interactive(app, async move |conn| {
+        Ok(query.persistent(false).fetch_all(conn).await?)
+    })
+    .await
+}
+
+// Scope every statement deadline to this transaction. No connection is held
+// while waiting on the provider, and a full catalog refresh is never timed
+// like an interactive read or a small episode append.
+pub async fn interactive<T>(
+    app: &Shared,
+    work: impl AsyncFnOnce(&mut PgConnection) -> ApiResult<T>,
+) -> ApiResult<T> {
+    transaction(app, &app.lookups.reads, work).await
+}
+pub async fn append<T>(
+    app: &Shared,
+    work: impl AsyncFnOnce(&mut PgConnection) -> ApiResult<T>,
+) -> ApiResult<T> {
+    transaction(app, &app.lookups.appends, work).await
+}
+
+async fn transaction<T>(
+    app: &Shared,
+    attempts: &AtomicU64,
+    work: impl AsyncFnOnce(&mut PgConnection) -> ApiResult<T>,
+) -> ApiResult<T> {
+    let start = Instant::now();
+    let acquired = tokio::time::timeout(Duration::from_secs(2), app.db.acquire()).await;
+    let elapsed = start.elapsed();
+    diagnostics::pool_wait(elapsed);
+    let counters = &app.lookups;
+    counters
+        .wait_us
+        .fetch_add(elapsed.as_micros() as u64, Relaxed);
+    let connection = acquired.map_err(|_| {
+        counters.busy.fetch_add(1, Relaxed);
+        Error(503, "Source checks are busy")
+    })??;
+    attempts.fetch_add(1, Relaxed);
+    let mut read = Interactive {
+        counters,
+        connection,
+        pending: true,
+    };
+    let mut tx = read.connection.begin().await?;
+    sqlx::query("SELECT set_config('statement_timeout',
+        CASE WHEN current_setting('statement_timeout')::interval > interval '0 seconds' AND current_setting('statement_timeout')::interval < interval '3 seconds'
+            THEN current_setting('statement_timeout') ELSE '3s' END,true),
+        set_config('client_connection_check_interval','250ms',true)")
+        .execute(&mut *tx).await?;
+    let result = work(&mut tx).await;
+    if result.is_ok() {
+        tx.commit().await?
+    } else {
+        tx.rollback().await?
+    }
+    read.pending = false;
+    match result {
+        Err(Error(504, _)) => {
+            counters.timeouts.fetch_add(1, Relaxed);
+            diagnostics::cancelled();
+            Err(Error(504, "Source check timed out"))
+        }
+        other => other,
+    }
+}

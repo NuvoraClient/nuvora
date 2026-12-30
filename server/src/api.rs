@@ -30,7 +30,15 @@ impl From<sqlx::Error> for Error {
     #[track_caller]
     fn from(e: sqlx::Error) -> Self {
         crate::diagnostics::database_error(&e);
-        INTERNAL
+        match e
+            .as_database_error()
+            .and_then(|error| error.code())
+            .as_deref()
+        {
+            Some("57014") => Error(504, "Database query timed out"),
+            Some("55P03") => Error(503, "Database is busy"),
+            _ => INTERNAL,
+        }
     }
 }
 pub struct Body<T>(pub T);

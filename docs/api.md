@@ -6,7 +6,7 @@ Responses include a server-generated `X-Request-Id`. Use it to correlate a failu
 
 ## Client compatibility
 
-`GET /status` (public) and `GET /me` (authenticated) include the same built-in compatibility fields. Example for the migration 51 server build
+`GET /status` (public) and `GET /me` (authenticated) include the same built-in compatibility fields. Example for the migration 52 server build
 
 ```json
 {
@@ -52,6 +52,21 @@ Send `X-Nuvora-Client: android/5/4` for build 5 requiring protocol 4, including 
 Errors carry an `error` string. Expect 401 on expiry, 403 on policy denial, 422 on invalid playlists and 429 on repeated login attempts.
 
 ## Video versions
+
+With `catalogVersion: 4` or later in `GET /me`, use authenticated `POST /library/matches` for the picker. Send the selected profile and the normal request headers. The response contains `items` and never includes a stream URL. A movie request can be as small as
+
+```json
+{ "kind": "vod", "title": "It", "year": 2017, "providers": ["tt1396484", "tmdb:346364"] }
+```
+
+- Supply a nonempty `title` up to 512 UTF-16 units and up to 12 normalized provider IDs. Include the year for title matching. A stored provider ID or title tag takes priority over a name match. The client verifies candidates, including manual corrections and series ambiguity.
+- For `kind: "series"` include a positive `playlist` ID and the series provider IDs. Each candidate has `ref`, `title`, `code`, `category` and a nullable `provider`. Pass the final `ref` as `afterRef` for the next page. For a matching managed Xtream show, call `POST /playlists/:id/shows/:ref/episodes` with `{}`. Cached episodes avoid a provider request.
+- For `kind: "episode"` include integer `season` and `episode`, for example `1` and `3`. Use episode IDs or series IDs with coordinates such as `tmdb:459:1:3`. A bare series name without a year is a candidate only within a specified playlist. Confirm the show and coordinates before offering it.
+- Movies and episodes return the version fields below. Supply `playlist` for one membership or `exclude` for up to 256 playlists already checked separately. Supply up to 200 positive media IDs in `corrected` to recheck manual links against current visibility and permissions. Page by increasing media ID with `after`. All three modes return up to 200 rows. Continue after a full page and stop on a short page.
+- A busy pool can return 503. An expired statement or episode check returns 504. Keep available choices and allow a retry. Ordinary playback authorization still applies.
+- Administrator `GET /overview` includes process counters under `sourceChecks`. See [the performance guide](catalog-performance.md#monitoring) for interpretation.
+
+Use the existing paged endpoint for a full index refresh or an older server.
 
 Android requests `GET /api/media/:id/tracks` for a matching managed Jellyfin, Emby, Plex or Xtream movie or episode. The server verifies visibility and the active profile assignment, then requests metadata using the stored provider reference. It accepts no address or credentials from the client. A response can contain `video` with optional codec, width, height, range and fps, and `audio` with up to 16 entries containing optional codec, channels, language and profile. Empty fields are normal. The response excludes paths, credentials, playback links and provider display strings. Unavailable media returns 404 and provider errors return 502. Clients can still show the source when metadata fails.
 

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { pgDump } from "@electric-sql/pglite-tools/pg_dump";
 import pg from "pg";
-import { migrations } from "./schema.ts";
+import { migrations, postgresMigrations } from "./schema.ts";
 
 // Only use a trusted, stopped Nuvora installation. The database and its dump
 // are as sensitive as the media key. Never write an intermediate SQL file.
@@ -77,6 +77,11 @@ export async function transfer(home: string, url: string) {
           const expected = await pg.query(check);
           if (JSON.stringify(expected.rows) !== JSON.stringify((await client.query(check)).rows))
             throw Error("Transfer validation failed");
+        }
+        // Compare the portable schema before adding PostgreSQL-only indexes and aggregates.
+        for (let i = migrations.length; i < postgresMigrations.length; i++) {
+          await client.query(postgresMigrations[i]!);
+          await client.query("INSERT INTO migrations VALUES ($1)", [i + 1]);
         }
         // This transaction created the index. Make searches usable immediately
         // after the first startup, even before PostgreSQL runs autovacuum.

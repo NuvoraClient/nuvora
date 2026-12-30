@@ -6,12 +6,37 @@ fn valid(ok: bool) -> Result<()> {
     ensure!(ok, "Invalid provider catalog");
     Ok(())
 }
+fn bounded(actual: usize, limit: usize) -> Result<()> {
+    ensure!(actual <= limit, "Provider catalog exceeds size limit");
+    Ok(())
+}
+
 const LIMIT: usize = 4 << 20;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Catalog {
+    Portal,
+    Categories,
+    Titles,
+}
+
+impl Catalog {
+    fn limits(self) -> (usize, usize) {
+        match self {
+            Self::Portal => (64 << 20, 200_000),
+            Self::Categories => (512 << 20, 500_000),
+            // Titles pass through the stream in batches. Categories stay in memory.
+            Self::Titles => (1 << 30, 1_000_000),
+        }
+    }
+}
 
 // Retain only a single JSON row and (for a portal) its enclosing metadata.
 // Publication requires the stream to end successfully, including trailing status and counts.
-pub fn rows(res: reqwest::Response, portal: bool) -> impl Stream<Item = Result<Value>> {
+pub fn rows(res: reqwest::Response, kind: Catalog) -> impl Stream<Item = Result<Value>> {
     async_stream::try_stream! {
+        let (byte_limit, row_limit)=kind.limits();
+        let portal=kind==Catalog::Portal;
         let mut stream=res.bytes_stream();
         let mut size=0;
         let mut item=Vec::new();
@@ -23,7 +48,7 @@ pub fn rows(res: reqwest::Response, portal: bool) -> impl Stream<Item = Result<V
         while let Some(block)=stream.next().await{
             let block=block?;
             size+=block.len();
-            valid(size<=if portal{64<<20}else{512<<20})?;
+            bounded(size,byte_limit)?;
             for &b in &block{
                 if !opened&&portal{
                     valid(envelope.len()<LIMIT)?;
@@ -70,7 +95,7 @@ pub fn rows(res: reqwest::Response, portal: bool) -> impl Stream<Item = Result<V
                     closed=b==b']';
                     if closed&&count==0&&item.iter().all(|b:&u8|matches!(b,b' '|b'\t'|b'\n'|b'\r')){continue}
                     count+=1;
-                    valid(count<=if portal{200000}else{500000})?;
+                    bounded(count,row_limit)?;
                     let value:Value=serde_json::from_slice(&item)?;
                     item.clear();
                     if value.is_object(){yield value}else{valid(!portal)?;}
@@ -87,7 +112,7 @@ pub fn rows(res: reqwest::Response, portal: bool) -> impl Stream<Item = Result<V
             valid(js.as_array().or_else(||js["data"].as_array()).is_some_and(Vec::is_empty))?;
             valid(js["error"].is_null()||js["error"]==0||js["error"]=="0"||js["error"]=="")?;
             let total=&js["total_items"];
-            valid(total.is_null()||total.as_u64().or_else(||total.as_str()?.parse().ok())==Some(count))?;
+            valid(total.is_null()||total.as_u64().or_else(||total.as_str()?.parse().ok())==Some(count as u64))?;
         }
     }
 }

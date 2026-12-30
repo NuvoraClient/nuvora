@@ -1,4 +1,4 @@
-use crate::{Shared, api::*, auth::scoped, connections::decrypt, security::digest};
+use crate::{Shared, api::*, auth::scoped, connections::decrypt};
 use axum::{
     Json,
     extract::{Path, State},
@@ -37,9 +37,13 @@ async fn read(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i32>) -> A
     if provider.kind == "xtream"
         && let Some(series) = row.try_get::<Option<String>, _>("series")?
     {
-        let id: i32 = row.try_get("id")?;
-        reference=sqlx::query_scalar::<_,String>("SELECT ref FROM playlist_shows WHERE playlist=$1 AND starts_with($2::text,title||' S') LIMIT 100")
-            .bind(row.try_get::<i32,_>("playlist")?).bind(row.try_get::<String,_>("title")?).fetch_all(&app.db).await?.into_iter().find(|key|digest(&format!("{owner}|xtream/{id}/{key}"))==series);
+        reference = sqlx::query_scalar::<_, String>(
+            "SELECT ref FROM playlist_shows WHERE playlist=$1 AND series=$2",
+        )
+        .bind(row.try_get::<i32, _>("playlist")?)
+        .bind(series)
+        .fetch_optional(&app.db)
+        .await?;
     }
     let bad = || Error(502, "Track information unavailable");
     let raw = app.vault.open(row.try_get("address")?).map_err(|_| bad())?;

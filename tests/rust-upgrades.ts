@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import pg from "pg";
-import { migrations } from "../packages/database/schema.ts";
+import { postgresMigrations as migrations } from "../packages/database/schema.ts";
 import { digest, token, vault } from "./fixture-crypto.ts";
 import { disposable, rustProcess } from "./rust-process.ts";
 

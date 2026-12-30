@@ -1,7 +1,7 @@
 use anyhow::{Result, ensure};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 
-pub const SCHEMA: i32 = 51;
+pub const SCHEMA: i32 = 52;
 const MIGRATIONS: [&str; SCHEMA as usize] = [
     include_str!("../../migrations/001.sql"),
     include_str!("../../migrations/002.sql"),
@@ -54,6 +54,7 @@ const MIGRATIONS: [&str; SCHEMA as usize] = [
     include_str!("../../migrations/049.sql"),
     include_str!("../../migrations/050.sql"),
     include_str!("../../migrations/051.sql"),
+    include_str!("../../migrations/052.sql"),
 ];
 
 #[derive(PartialEq, Eq)]
@@ -94,4 +95,22 @@ pub async fn connect(url: &str, mode: Mode) -> Result<PgPool> {
     }
     tx.commit().await?;
     Ok(db)
+}
+
+/// Offline rollback for the last release that predates indexed catalog matching.
+pub async fn rollback_catalog(url: &str) -> Result<()> {
+    let db = connect(url, Mode::Existing).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(779319)")
+        .execute(&mut *tx)
+        .await?;
+    let version: i32 = sqlx::query_scalar("SELECT max(version) FROM migrations")
+        .fetch_one(&mut *tx)
+        .await?;
+    ensure!(version == 52, "Expected catalog schema 52");
+    sqlx::raw_sql(include_str!("../../migrations/052-down.sql"))
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
 }

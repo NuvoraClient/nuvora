@@ -1,5 +1,5 @@
 WITH matched AS (
- SELECT a.*,m.id FROM retained_activity a JOIN media m USING(owner,content_ref)
+ SELECT a.*,m.id FROM affected changed JOIN media m ON m.id=changed.media JOIN retained_activity a USING(owner,content_ref)
  WHERE a.owner=$1 AND m.progress_updated IS NULL AND NOT m.favorite AND m.live_watched IS NULL
  AND NOT EXISTS (SELECT 1 FROM media other WHERE other.owner=m.owner AND other.content_ref=m.content_ref AND other.id<>m.id)
  ), updated AS (

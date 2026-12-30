@@ -176,7 +176,7 @@ async fn versions(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Catal
         .flat_map(|v| v.split(','))
         .collect();
     let patterns: Vec<_> = tags.iter().map(|tag| format!("%{tag}%")).collect();
-    let mut items = sqlx::query_scalar::<_, Value>(concat!(
+    let query = sqlx::query_scalar::<_, Value>(concat!(
         "SELECT row_to_json(v) FROM (",
         include_str!("sql/versions.sql"),
         ") v"
@@ -187,9 +187,8 @@ async fn versions(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Catal
     .bind(q.kind)
     .bind(q.word.as_deref().filter(|v| !v.is_empty()).map(pattern))
     .bind(tags)
-    .bind(patterns)
-    .fetch_all(&app.db)
-    .await?;
+    .bind(patterns);
+    let mut items = crate::catalog::rows(&app, query).await?;
     for item in &mut items {
         if item["connection"].is_null() {
             for key in ["connection", "connectionKind", "mode"] {
@@ -371,7 +370,7 @@ async fn library(State(app): State<Shared>, h: HeaderMap, Query(f): Query<Filter
     }
     page(&app, scoped(&app, &h).await?.0, f, Window::default()).await
 }
-fn source(scoped: bool, seek: bool) -> String {
+pub(super) fn source(scoped: bool, seek: bool) -> String {
     if !scoped {
         return "media".into();
     }
@@ -441,28 +440,20 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
     if w.favorites == Some(true) {
         filter.push_str(" AND favorite")
     }
-    if let Some(group) = w.group {
+    if let Some(group) = &w.group {
         filter.push_str(&format!(" AND category=${}", param!(group)))
     }
     if let Some(custom) = w.custom_group {
         filter.push_str(&format!(" AND id IN (SELECT cm.media FROM channel_group_members cm JOIN channel_groups cg ON cg.id=cm.group_id WHERE cg.owner=$1 AND cg.id=${})",param!(custom)))
     }
     let query = f.q.filter(|s| !s.is_empty());
-    if let Some(q) = &query {
-        let term = format!("plainto_tsquery('simple',${})", param!(q));
-        filter.push_str(&format!(
-            " AND (to_tsvector('simple',title || ' ' || category) @@ {term}
-        OR (kind='live' AND (channel_name IS NOT NULL OR channel_number IS NOT NULL)
-          AND to_tsvector('simple',{TITLE} || ' ' || category) @@ {term}))"
-        ))
-    }
     let plain=ordered && f.playlist.is_some() && !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM media WHERE owner=$1 AND visible AND channel_position IS NOT NULL)").bind(owner).fetch_one(&app.db).await?;
     let membership = plain
         && w.favorites != Some(true)
         && w.number.is_none()
         && w.custom_group.is_none()
         && query.is_none();
-    let source = source(f.playlist.is_some(), membership);
+    let from_clause = source(f.playlist.is_some(), membership);
     let order = if history {
         "live_watched"
     } else if ordered && !plain {
@@ -484,31 +475,63 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
         ""
     };
     let count = limit + 1;
-    let select = format!(
-        r#"SELECT id,{TITLE} AS title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration,completed AS watched{extra}
-        FROM {source} WHERE {filter}"#
-    );
-    let global_search = query.is_some() && f.playlist.is_none() && f.kind.is_none();
-    let sql = if global_search {
-        // With a literal LIMIT, PostgreSQL can walk millions of IDs looking for
-        // 51 rare matches. A lateral page lets it cost the text index for rare
-        // terms and still stop early on the ID index for common ones.
+    let select = |from: &str| {
         format!(
-            "WITH page AS MATERIALIZED (SELECT $2::int AS after_id, {count} AS fetch_count)
-             SELECT /* library.page */ row_to_json(r) FROM page CROSS JOIN LATERAL (
-                 {select} AND id>page.after_id ORDER BY id LIMIT page.fetch_count
-             ) r ORDER BY r.id"
+            r#"SELECT id,{TITLE} AS title,kind,category AS "group",provider AS "providerId",seconds,revision,favorite,duration,completed AS watched{extra}
+        FROM {from} WHERE {filter} AND {seek}"#
+        )
+    };
+    let sql = if let Some(q) = &query {
+        // Search the supplying table directly. Mixing playlist and media
+        // columns in one OR makes PostgreSQL visit every membership. The
+        // second branch handles edited live names, including original names
+        // which have already matched, without returning a channel twice.
+        let term = format!("plainto_tsquery('simple',${})", param!(q));
+        let original = format!("to_tsvector('simple',title || ' ' || category) @@ {term}");
+        let mut branches = vec![format!(
+            "{} AND {original}",
+            select(&source(f.playlist.is_some(), true))
+        )];
+        if !matches!(f.kind.as_deref(), Some("vod" | "episode" | "radio")) {
+            branches.push(format!("{} AND kind='live' AND (channel_name IS NOT NULL OR channel_number IS NOT NULL)
+                AND to_tsvector('simple',{TITLE} || ' ' || category) @@ {term} AND NOT ({original})",
+                select(&source(f.playlist.is_some(),false))));
+        }
+        // A literal page size heavily favors an ordered walk even for one
+        // rare hit. For scoped joins PostgreSQL 18 also needs a nonconstant
+        // zero offset to account for the cost of finding the first page on
+        // repetitive titles. The actual cursor still uses the indexed key.
+        let offset = if f.playlist.is_some() {
+            " OFFSET (SELECT 0)"
+        } else {
+            ""
+        };
+        let union = branches
+            .iter()
+            .map(|s| format!("({s} ORDER BY {order} {sort} LIMIT (SELECT {count}){offset})"))
+            .collect::<Vec<_>>()
+            .join(" UNION ALL ");
+        let key = if history {
+            "visit"
+        } else if ordered {
+            r#""channelPosition""#
+        } else {
+            "id"
+        };
+        format!(
+            "SELECT /* library.page */ row_to_json(r) FROM ({union}) r ORDER BY r.{key} {sort} LIMIT {count}"
         )
     } else {
         format!(
             "SELECT /* library.page */ row_to_json(r) FROM (
-                 {select} AND {seek} ORDER BY {order} {sort} LIMIT {count}
-             ) r"
+                 {} ORDER BY {order} {sort} LIMIT {count}
+             ) r",
+            select(&from_clause)
         )
     };
     let mut rows = sqlx::query_scalar_with::<_, Value, _>(&sql, args.clone())
         // A generic plan loses the term frequency that decides between those indexes.
-        .persistent(!global_search)
+        .persistent(query.is_none())
         .fetch_all(&app.db)
         .await?;
     let more = rows.len() > limit;
@@ -540,21 +563,44 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
         let from = if membership {
             "(SELECT i.media AS id,p.owner,p.enabled AS visible,i.kind,i.category FROM active_items i JOIN playlists p ON p.id=i.playlist WHERE p.id=$3) memberships"
         } else {
-            &source
+            &from_clause
         };
         let totals = format!(
             "SELECT /* guide.totals */ count(*)::int, count(*) FILTER (WHERE {order}<=$2)::int
              FROM {from} WHERE {filter}"
         );
-        let (total, preceding): (i32, i32) = sqlx::query_as_with(&totals, args.clone())
-            .fetch_one(&app.db)
-            .await?;
+        let plain_totals = ordered
+            && w.favorites != Some(true)
+            && w.number.is_none()
+            && w.custom_group.is_none()
+            && w.group.is_none()
+            && w.media.is_none()
+            && (plain || f.playlist.is_none());
+        let summary: Option<(i32, i32)> = if plain_totals {
+            sqlx::query_as(include_str!("sql/guide-totals.sql"))
+                .bind(owner)
+                .bind(after)
+                .bind(f.playlist)
+                .persistent(false)
+                .fetch_optional(&app.db)
+                .await?
+        } else {
+            None
+        };
+        let (total, preceding) = match summary {
+            Some(counts) => counts,
+            None => {
+                sqlx::query_as_with::<_, (i32, i32), _>(&totals, args.clone())
+                    .fetch_one(&app.db)
+                    .await?
+            }
+        };
         result["total"] = json!(total);
         result["preceding"] = json!(preceding);
     }
     if guide && after > 0 {
         let previous = format!(
-            "SELECT /* guide.previous */ {order} FROM {source} WHERE {filter}
+            "SELECT /* guide.previous */ {order} FROM {from_clause} WHERE {filter}
              AND {order}<=$2 ORDER BY {order} DESC LIMIT {count}"
         );
         let earlier = sqlx::query_scalar_with::<_, i32, _>(&previous, args)

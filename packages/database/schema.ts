@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+
+// PGlite transfer sources and the rollback reference stop at beta 4.
 export const migrations = [
   `CREATE TABLE accounts(
  id serial primary key,
@@ -393,4 +396,9 @@ CREATE VIEW active_items AS SELECT * FROM playlist_items WHERE usable;`,
   `ALTER TABLE connections ADD COLUMN refresh_schedule jsonb, ADD COLUMN guide_schedule jsonb,
     ADD COLUMN refresh_due timestamptz, ADD COLUMN guide_due timestamptz;`,
   `ALTER TABLE sessions ADD COLUMN client jsonb, ADD COLUMN reported timestamptz, ADD COLUMN reminder uuid;`,
+];
+
+export const postgresMigrations = [
+  ...migrations,
+  readFileSync(new URL("./migrations/052.sql", import.meta.url), "utf8"),
 ];
