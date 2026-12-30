@@ -103,9 +103,9 @@ Use [Dashboard backups](backups.md) for portable configuration archives. Preserv
 
 ### Upgrading large libraries
 
-Migrations 48 and 49 build Live TV and source-picker indexes. Leave disk space and allow time for indexing on the first server start. Schedule a quiet period because writes may wait. Preserve the existing PostgreSQL volume and encryption key. The server attempts to install `pg_trgm` when available. The included PostgreSQL 18 image supports it. Restricted roles can still search without the optional title indexes.
+Migrations 48, 49 and 52 build Live TV and source-picker indexes. Leave disk space and allow time for indexing on the first server start. Schedule a quiet period because writes may wait. Preserve the existing PostgreSQL volume and encryption key. The server attempts to install `pg_trgm` when available. The included PostgreSQL 18 image supports it. Restricted roles can still search without the optional substring indexes. Catalog version 4 uses separate indexes for exact movie and episode matches.
 
-On external PostgreSQL, check `SELECT to_regclass('picker_titles'), to_regclass('picker_show_titles');` in the Nuvora database. If either is missing after upgrade and the provider supports `pg_trgm`, a database administrator can enable the extension and build the missing indexes. Run each statement separately outside a transaction in the application schema.
+On external PostgreSQL at schema 52, check `SELECT to_regclass('picker_titles'), to_regclass('picker_show_titles'), to_regclass('channel_titles'), to_regclass('playlist_channel_titles');` in the Nuvora database. If any index is missing after upgrade and the provider supports `pg_trgm`, a database administrator can enable the extension and build the missing indexes. Run each statement separately outside a transaction in the application schema.
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
@@ -114,4 +114,10 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS picker_titles
   WHERE visible AND kind IN ('vod','episode');
 CREATE INDEX CONCURRENTLY IF NOT EXISTS picker_show_titles
   ON playlist_shows USING gin(lower(title) gin_trgm_ops);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS channel_titles
+  ON media USING gin(lower(title) gin_trgm_ops)
+  WHERE visible AND kind='live';
+CREATE INDEX CONCURRENTLY IF NOT EXISTS playlist_channel_titles
+  ON playlist_items USING gin(lower(title) gin_trgm_ops)
+  WHERE usable AND kind='live' AND NOT uses_media_text;
 ```

@@ -2,11 +2,15 @@
 
 ## Nuvora Server beta 5
 
-This checkout targets a server-only beta 5. Keep [server beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) available for rollback and use the [Rust migration guide](docs/rust-migration.md) for acceptance checks.
+This checkout targets Server beta 5 and includes companion Android source picker improvements for a future client build. Keep [server beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) available for rollback and use the [Rust migration guide](docs/rust-migration.md) for acceptance checks.
+
+The native image scans, paired release workloads and playback soak below describe the earlier Rust build. The [catalog report](docs/catalog-performance.md) covers the new PostgreSQL and Android changes.
 
 - [x] Preserve the beta 4 contract, including all 174 HTTP operations, synchronization events, the Dashboard and owner maintenance commands.
 - [x] Port accounts, permissions, provider services, signed SMB, imports, guides, playback, activity, settings, sync, backups and scheduled work to Rust.
-- [x] Verify persistent local PostgreSQL, all 51 populated upgrade boundaries, PGlite transfer, interrupted restore and beta 4 rollback.
+- [x] Verify persistent local PostgreSQL, all 52 populated upgrade boundaries, PGlite transfer, interrupted restore and the offline schema 51 rollback.
+- [x] Add indexed catalog matches, an Android picker deadline, cancellable database reads and incremental managed Xtream publication. Measure [large catalogs](docs/catalog-performance.md) and database resource use across concurrent viewers.
+- [ ] Check the updated picker and a large authorized managed Xtream source on physical Android TV and touch hardware before shipping the Android build. Repeat image qualification on native arm64 before server publication.
 - [x] Exercise Chrome, Android HTTPS contracts, private provider fixtures and the non-root Linux amd64 image. Scan the image and Rust inventory.
 - [x] Pass five measured pairs for 2.6 million batched entries, 2,016,000 programmes, concurrent viewers, 100,000 restored rows and 100,000 sync edits.
 - [x] Verify eight hours of synthetic playback on the release build at 45ff907. All 1,900 rounds released every reservation.

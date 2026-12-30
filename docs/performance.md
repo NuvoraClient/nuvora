@@ -2,13 +2,13 @@
 
 See the [application-wide performance review](performance-audit.md) for paired SHIELD, Chrome, cloud listing and database results. Run `node tests/cloud-benchmark.ts` from the repository root to measure first result, full enumeration and peak process RSS for ten synthetic folders of 10,000 files each.
 
-For Rust server timings and the memory acceptance threshold, use the [paired PostgreSQL measurements](rust-migration.md#reproduce-the-measurements). For individual probes, run `npm run build` and set `export NUVORA_RUST_BINARY=target/release/nuvora-server`. Each command through `infrastructure/rust-postgres.sh` starts a new private PostgreSQL 18 container and cleans it up on exit. Use `CONTAINER_ENGINE=podman` for Podman.
+For large server-managed Xtream feeds and the Android picker, start with the [PostgreSQL bottleneck map and deployment checks](catalog-performance.md). For Rust server timings and the memory acceptance threshold, use the [paired PostgreSQL measurements](rust-migration.md#reproduce-the-measurements). For individual probes, run `npm run build` and set `export NUVORA_RUST_BINARY=target/release/nuvora-server`. Each command through `infrastructure/rust-postgres.sh` starts a new private PostgreSQL 18 container and cleans it up on exit. Use `CONTAINER_ENGINE=podman` for Podman.
 
 ## Global search after an import
 
 Run both paired workloads immediately after loading each library. The server asks PostgreSQL to plan a global search for the supplied term. A rare title can use the text index, while a common term can stop after the first 51 matches in ID order. The 51st match tells the client whether to request another page.
 
-PostgreSQL can defer text index updates in a [GIN pending list](https://www.postgresql.org/docs/18/gin.html#GIN-FAST-UPDATE). A large list made the planner choose an ordered scan on a fresh 100,000-channel library. After processing at least 5,000 entries in a quick import, changing at least 5,000 rows during playlist publication, or rebuilding at least 5,000 media mappings during restore, Nuvora merges pending entries for `library_text` and refreshes the table statistics. PGlite transfer does this on the new database before commit.
+PostgreSQL can defer text index updates in a [GIN pending list](https://www.postgresql.org/docs/18/gin.html#GIN-FAST-UPDATE). A large list made the planner choose an ordered scan on a fresh 100,000-channel library. After processing at least 5,000 entries in a quick import, changing at least 5,000 rows during playlist publication, or rebuilding at least 5,000 media mappings during restore, Nuvora merges pending writes for the available library, playlist and channel search indexes and refreshes the media statistics. Quick imports update estimates for membership keys, kind and visibility. Named publications and restores also refresh playlist text and series statistics. PGlite transfer builds the new indexes and merges pending library text before commit.
 
 Explicit cleanup requires the [index owner's privileges](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/access/gin/ginfast.c#L967-L1002) and permission to run [`gin_clean_pending_list`](https://www.postgresql.org/docs/18/functions-admin.html#FUNCTIONS-ADMIN-INDEX). Other roles leave that work to PostgreSQL. Keep autovacuum enabled in normal operation. The isolated tests in `tests/large-playlist.test.ts` pause it to verify the initial search, cursor and cleanup independently.
 
@@ -271,6 +271,10 @@ The 10,000-row run used slightly more memory with staging. At 100,000 rows, peak
 One writer sent 100,000 preference edits in 2,000 batches through the authenticated in-process handler in 24.621 seconds. The final cursor was 100,000. One writer row held sequence 2,000 and the last batch results. No legacy receipts were created. Storage grows with distinct writers and with operations from older clients. Restoring a profile invalidates its old epoch and clears both sets of receipts.
 
 ## PostgreSQL source picker and Live TV
+
+For the Rust server and the version 4 Android picker, see [large Xtream catalogs](catalog-performance.md). The measurements include PostgreSQL CPU, cache and anonymous memory, an import through the managed Xtream adapter, first and cached episode lookups, 1–16 simultaneous viewers, changed and unchanged refreshes, migration and rollback.
+
+### Earlier browser and library checks
 
 Run `NUVORA_EXPLAIN=1 bash infrastructure/rust-postgres.sh node tests/browse-benchmark.ts`. It creates a synthetic authenticated profile, loads 200,000 movies followed by 50,000 channels in 100 groups and 50,000 show references, then runs `VACUUM ANALYZE`. The optional PostgreSQL auto_explain output shows scan and buffer counters. Omit `NUVORA_EXPLAIN` for timing measurements.
 

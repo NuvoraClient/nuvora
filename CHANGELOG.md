@@ -2,7 +2,11 @@
 
 ## Unreleased · Nuvora Server 0.2.0-beta.5 candidate
 
-[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. This server-only candidate keeps the beta 4 Dashboard and Android contracts, including Connect protocol 4 and migration 51. The published beta 4 server remains available for rollback.
+[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4, sync version 5 and the existing beta 4 operations. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 52. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
+
+- Android asks for movie and episode candidates by provider ID, title, year and episode coordinates. One 45-second source check keeps playable results and cancels pending calls on timeout, refresh or dismissal. Older servers retain the previous lookup path.
+- Server-managed Xtream title sections accept up to one million rows and 1 GiB. Unchanged sections skip database staging and stable series retain their expanded episodes. A first expansion updates only the relevant media.
+- Playlist and guide searches use new indexes. The library overview and unfiltered totals use transactionally maintained counts. In-flight checks can share a read within one profile. The [performance guide](docs/catalog-performance.md) includes measured PostgreSQL CPU, memory and latency, monitoring and upgrade instructions.
 
 - Start local development with `npm run dev`. The launcher keeps the PostgreSQL volume, key and backups and can transfer an offline PGlite installation to a new home.
 - The Alpine runtime contains the Rust server and Dashboard assets. Signed read-only SMB runs in Rust. Node.js, Java and SQLite are absent from the runtime image. The previous service can be built from its pinned release for compatibility checks.

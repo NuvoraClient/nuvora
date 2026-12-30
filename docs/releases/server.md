@@ -4,7 +4,9 @@
 
 My goal for the Rust rewrite was to cut server memory use by 25%. In the largest import test, **peak memory fell by 85.3%**, from 347 MiB to just 51 MiB.
 
-**This is a server-only update.** Keep your Android beta 4 installation. Connect protocol 4, sync version 5 and PostgreSQL schema 51 are unchanged.
+Android beta 4 remains compatible. Connect protocol 4 and sync version 5 are unchanged. The server migrates PostgreSQL to schema 52 and adds indexed movie and episode lookups. The Android build from the same checkout uses these lookups and places a 45-second limit on the whole source check.
+
+[Large Xtream tests](https://github.com/NuvoraClient/nuvora/blob/server-v0.2.0-beta.5/docs/catalog-performance.md) measured PostgreSQL separately. The Rust comparison and playback soak below predate the schema 52 change.
 
 ## One title in 2.6 million
 
@@ -33,18 +35,18 @@ In a separate eight-hour test, simulated viewers started 13,775 playback session
 
 The entire server now runs in Rust. A single executable serves the Dashboard and web bundle, manages playback and reads signed SMB shares. Both Linux images (amd64 and arm64) ship without Node.js or Java.
 
-Compatibility tests covered all 174 beta 4 API operations and upgrades from all 51 database versions. On both architectures, even a favorite saved in beta 5 was still there after switching back to beta 4.
+Compatibility tests cover the 174 beta 4 operations and the catalog lookup extension. The schema 52 upgrade and rollback checks preserve sessions, grants and playback activity.
 
 ## Upgrade from server beta 4
 
 1. Stop writes and save a verified PostgreSQL dump, the private environment including the original media key, backups and the previous deployment files. Keep the same Compose project and volumes.
 2. Check the downloaded files against `SHA256SUMS`. Use the new `compose.yaml` with your existing private configuration. Check for an old `NUVORA_IMAGE` override if you use the repository Compose file.
-3. Start one server against the existing database. Check `/health` and `/api/status`, reload the Dashboard and verify an existing session, playback, a saved favorite and a backup preview.
+3. Start one server against the existing database. Allow time and disk space for the new indexes. Check `/health` and `/api/status`, reload the Dashboard and verify an existing session, playback, a saved favorite and a backup preview.
 
 If you ran beta 4 locally with embedded PGlite, first [transfer an offline copy to PostgreSQL](https://github.com/NuvoraClient/nuvora/blob/server-v0.2.0-beta.5/docs/rust-migration.md#rehearsing-pglite-transfer). Keep the original home and key.
 
 ## Rollback
 
-Stop beta 5 before starting [server beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) with the same PostgreSQL database and media key. Both use schema 51. If recovery from a dump is necessary, restore into a separate empty database and verify it before switching. Changes since the dump are absent from that copy.
+Stop beta 5 and keep PostgreSQL running. With the beta 5 image still selected, follow the [offline rollback procedure](https://github.com/NuvoraClient/nuvora/blob/server-v0.2.0-beta.5/docs/rust-migration.md#rollout-and-rollback) to return to schema 51. After the command succeeds, switch to [server beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) with the same database and media key. Restore a dump only into an empty database and verify it before switching. Changes since the dump are absent from that copy.
 
 The [migration guide](https://github.com/NuvoraClient/nuvora/blob/server-v0.2.0-beta.5/docs/rust-migration.md) covers verification, maintenance commands and measured memory use on synthetic workloads.
