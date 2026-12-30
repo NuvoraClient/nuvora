@@ -10,6 +10,12 @@ use tokio::sync::{Mutex, MutexGuard};
 
 #[derive(Default)]
 pub struct Imports {
+    pub compact: bool,
+    pub build: AtomicU64,
+    pub index: AtomicU64,
+    pub cleanup: AtomicU64,
+    pub shared: AtomicU64,
+    pub generations: AtomicU64,
     writer: Mutex<()>,
     queued: AtomicU64,
     pressure: AtomicU64,
@@ -43,6 +49,15 @@ impl Drop for Timer<'_> {
     }
 }
 impl Imports {
+    pub fn configured() -> Self {
+        Self {
+            compact: matches!(
+                std::env::var("NUVORA_CATALOG_V2").as_deref(),
+                Ok("1" | "true")
+            ),
+            ..Self::default()
+        }
+    }
     pub async fn bulk(&self) -> MutexGuard<'_, ()> {
         let _queue = timer(&self.queued);
         self.writer.lock().await
@@ -67,6 +82,8 @@ impl Imports {
     pub fn counters(&self) -> Value {
         let ms = |v: &AtomicU64| v.load(Relaxed) / 1000;
         json!({
+            "compactEnabled":self.compact,"catalogBuildMs":ms(&self.build),"indexMs":ms(&self.index),"cleanupMs":ms(&self.cleanup),
+            "sharedAssignments": self.shared.load(Relaxed),"generations":self.generations.load(Relaxed),
             "queueMs":ms(&self.queued),"providerMs":ms(&self.download),
             "spoolMs":ms(&self.spool),"comparisonMs":ms(&self.compare),"encodingMs":ms(&self.encode),
             "stagingMs":ms(&self.stage),"publicationMs":ms(&self.publish),

@@ -261,11 +261,16 @@ async fn artwork(State(app): State<Shared>, h: HeaderMap, Body(q): Body<Page>) -
     q.check()?;
     let owner = scoped(&app, &h).await?.0;
     let rows = sqlx::query_as::<_, (i32, String, i32)>(
-        "SELECT DISTINCT ON (m.id) m.id,i.logo,p.id
+        "(SELECT DISTINCT ON (m.id) m.id,i.logo,p.id
         FROM media m JOIN active_items i ON i.media=m.id JOIN playlists p ON p.id=i.playlist
         WHERE m.owner=$1 AND p.owner=m.owner AND m.visible AND p.enabled AND m.id=ANY($2::int[])
         AND i.logo IS NOT NULL AND CASE WHEN $3::int IS NULL THEN m.kind=i.kind ELSE p.id=$3 END
-        ORDER BY m.id,p.quick DESC,p.id",
+        ORDER BY m.id,p.quick DESC,p.id)
+        UNION ALL
+        SELECT DISTINCT v.id,v.logo,v.playlist FROM unnest($2::int[]) q(id)
+        JOIN catalog_ranges r ON q.id BETWEEN r.lo+r.delta AND r.hi+r.delta
+        JOIN catalog_available v ON v.playlist=r.playlist AND v.slot=q.id-r.delta AND v.id=q.id
+        WHERE v.owner=$1 AND v.enabled AND v.usable AND v.logo IS NOT NULL AND ($3::int IS NULL OR v.playlist=$3)",
     )
     .bind(owner)
     .bind(q.ids)

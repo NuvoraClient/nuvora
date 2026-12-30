@@ -45,6 +45,8 @@ struct Programme {
     description: String,
     #[serde(default, deserialize_with = "optional")]
     artwork: Option<String>,
+    #[serde(skip_deserializing)]
+    art_key: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -124,6 +126,7 @@ impl Stage<'_> {
                 && !raw.contains('#')
                 && url.as_str().len() <= 2048
             {
+                row.art_key = Some(crate::security::digest(url.as_str()));
                 row.artwork =
                     Some(self.app.vault.seal(
                         &(tag(self.owner, self.id, row.start, &row.channel) + url.as_str()),
@@ -169,10 +172,6 @@ impl Stage<'_> {
         lock(&mut tx, self.owner, h).await?;
         sqlx::query("UPDATE playlists SET revision=revision+1 WHERE id=$1 AND owner=$2 AND revision=$3 RETURNING id")
             .bind(self.id).bind(self.owner).bind(q.revision).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
-        sqlx::query("DELETE FROM programmes WHERE playlist=$1")
-            .bind(self.id)
-            .execute(&mut *tx)
-            .await?;
         let processed: i32 = sqlx::query_scalar(include_str!("sql/guide-publish.sql"))
             .bind(self.id)
             .bind(&self.upload)
@@ -602,8 +601,10 @@ pub async fn managed(
                 _=>malformed()
             })?;
             if row.stop>LAST{return Err(malformed())}
-            let artwork=row.artwork.as_deref().and_then(nuvora_iptv::direct).map(|url|app.vault.seal(&format!("managed-art:{url}"))).transpose()?;
-            stage.batch.push(Programme{channel:row.channel,title:row.title,description:row.description,start:row.start,stop:row.stop,artwork});
+            let image=row.artwork.as_deref().and_then(nuvora_iptv::direct);
+            let art_key=image.as_ref().map(|url|crate::security::digest(url.as_str()));
+            let artwork=image.map(|url|app.vault.seal(&format!("managed-art:{url}"))).transpose()?;
+            stage.batch.push(Programme{channel:row.channel,title:row.title,description:row.description,start:row.start,stop:row.stop,artwork,art_key});
             stage.count+=1;
             if stage.batch.len()>=500{stage.flush().await?;}
         }
@@ -614,7 +615,7 @@ pub async fn managed(
             sqlx::query("SELECT id FROM profiles WHERE id=$1 FOR UPDATE").bind(profile).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
             sqlx::query("UPDATE playlists SET revision=revision+1 WHERE id=$1 AND owner=$2 AND revision=$3 AND connection=$4 RETURNING id")
                 .bind(list).bind(profile).bind(revision).bind(connection).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
-            sqlx::query("DELETE FROM programmes WHERE playlist=$1").bind(list).execute(&mut *tx).await?;
+
             let count:i32=sqlx::query_scalar(include_str!("sql/guide-publish.sql")).bind(list).bind(&stage.upload).bind(false).fetch_one(&mut *tx).await?;
             if count==0{return Err(Error(422,"No matching guide entries"))}
         }

@@ -1262,7 +1262,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
             call(alice.cookie, "playlists/" + playlist + "/shows/12/episodes", {});
           const contents = async () =>
             db.query<{ media: number; kind: string; title: string; version: string }>(
-              "SELECT media,kind,title,xmin::text AS version FROM playlist_items WHERE playlist=$1 ORDER BY kind",
+              "SELECT media,kind,title,xmin::text AS version FROM playlist_items WHERE playlist=$1 UNION ALL SELECT v.id,v.kind,v.title,e.xmin::text FROM catalog_available v JOIN catalog_entries e USING(generation,slot) WHERE v.playlist=$1 ORDER BY kind",
               [playlist],
             );
           const entryCount = async () =>
@@ -1450,7 +1450,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
           const refresh = (status = 200) => call(admin, path + "/refresh", {}, status);
           const rows = () =>
             db.query<{ title: string; media: number; version: string }>(
-              "SELECT i.title,i.media,i.xmin::text AS version FROM playlist_items i JOIN playlists p ON p.id=i.playlist WHERE p.connection=$1 AND p.owner=$2 ORDER BY media",
+              "SELECT i.title,i.media,i.xmin::text AS version FROM playlist_items i JOIN playlists p ON p.id=i.playlist WHERE p.connection=$1 AND p.owner=$2 UNION ALL SELECT v.title,v.id,e.xmin::text FROM catalog_available v JOIN catalog_entries e USING(generation,slot) WHERE v.connection=$1 AND v.owner=$2 ORDER BY media",
               [connection.id, id],
             );
           await refresh();

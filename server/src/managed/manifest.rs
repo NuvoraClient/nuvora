@@ -19,7 +19,9 @@ type Key = [u8; 32];
 const PARTS: usize = 64;
 const SLOTS: usize = PARTS * PARTS;
 // The frame number is local to a single encrypted download. Persist only
-// the original 64-byte identity and metadata pairs.
+// identities and metadata fingerprints. Compact catalogs retain the full
+// address identity and 16 bytes for change detection. Integrity checks on
+// the frame, ordered feed and stored bucket always use the entire digest.
 const BLOCK: usize = 68 * 512;
 
 pub(crate) fn identity(owner: i32, connection: i32, row: &Value) -> ApiResult<Key> {
@@ -50,7 +52,8 @@ struct Section {
     present: Vec<bool>,
     dirty: Vec<i16>,
 }
-pub(super) struct Manifest {
+pub(crate) struct Manifest {
+    width: usize,
     file: File,
     offset: u64,
     sections: [Section; 3],
@@ -84,8 +87,9 @@ impl Manifest {
             .map(|(s, _)| s.rows)
             .sum()
     }
-    pub fn new(app: &Shared) -> ApiResult<Self> {
+    pub fn new(app: &Shared, compact: bool) -> ApiResult<Self> {
         Ok(Self {
+            width: if compact { 48 } else { 64 },
             file: File::from_std(tempfile::tempfile_in(&app.home)?),
             offset: 0,
             sections: Default::default(),
@@ -139,7 +143,7 @@ impl Manifest {
         let mut unpack = |data: &[u8]| {
             for entry in data.as_chunks::<68>().0 {
                 let pos = slot(entry) % PARTS;
-                rows[pos].extend_from_slice(&entry[..64]);
+                rows[pos].extend_from_slice(&entry[..self.width]);
                 if let Some(f) = frames.as_deref_mut() {
                     f[pos].push(u32::from_be_bytes(entry[64..].try_into().unwrap()));
                 }
@@ -158,23 +162,22 @@ impl Manifest {
     // Duplicates, including alternate groups, require the normal staging
     // rules. Detect them before entering the publication transaction.
     pub async fn unique(&mut self) -> ApiResult<bool> {
-        for section in 0..3 {
-            if self.sections[section].oversized {
-                return Ok(false);
-            }
-            if self.sections[section].rows == 0 {
-                continue;
-            }
-            for part in 0..PARTS {
+        if self.sections.iter().any(|s| s.oversized) {
+            return Ok(false);
+        }
+        // A legacy M3U may list one URL in both live and video sections.
+        for part in 0..PARTS {
+            let mut seen = HashSet::new();
+            for section in 0..3 {
+                if self.sections[section].rows == 0 {
+                    continue;
+                }
                 for bucket in self.buckets(section, part, None).await? {
-                    let mut seen = HashSet::new();
-                    if bucket
-                        .as_chunks::<64>()
-                        .0
-                        .iter()
-                        .any(|r| !seen.insert(&r[..32]))
-                    {
-                        return Ok(false);
+                    for entry in bucket.chunks_exact(self.width) {
+                        let key: Key = entry[..32].try_into().unwrap();
+                        if !seen.insert(key) {
+                            return Ok(false);
+                        }
                     }
                 }
             }
@@ -223,6 +226,13 @@ impl Manifest {
                 result.full[index] = true;
                 continue;
             }
+            // A small series section can share a generation with a million
+            // movies. A handful of removals must not rebuild those movies.
+            let threshold = if self.width == 48 {
+                self.sections[index].rows.max(1280)
+            } else {
+                self.sections[index].rows.max(1)
+            };
             let keys = &mut result.keys[index];
             let mut added = 0;
             let mut modified = 0;
@@ -246,7 +256,7 @@ impl Manifest {
                   .bind(id).bind(index as i16).bind(&dirty).fetch_all(&app.db).await?.into_iter().collect::<HashMap<_,_>>();
                 for &slot in &dirty {
                     let previous = old.get(&slot).map(Vec::as_slice).unwrap_or_default();
-                    if previous.len() % 64 != 0
+                    if !previous.len().is_multiple_of(self.width)
                         || hashes
                             .get(&slot)
                             .is_some_and(|h| Sha256::digest(previous)[..] != h[..])
@@ -256,18 +266,18 @@ impl Manifest {
                     }
                     let position = slot as usize % PARTS;
                     let current = &new[position];
-                    let (a, m, r) = differences(previous, current, keys);
+                    let (a, m, r) = differences(previous, current, keys, self.width);
                     added += a;
                     modified += m;
                     removed += r;
-                    for (pair, frame) in current.as_chunks::<64>().0.iter().zip(&frames[position]) {
+                    for (pair, frame) in current.chunks_exact(self.width).zip(&frames[position]) {
                         if keys.contains(&pair[..32]) {
                             result.frames.insert(*frame);
                         }
                     }
                 }
                 self.sections[index].dirty.extend(dirty);
-                if result.full[index] || keys.len() * 5 >= self.sections[index].rows.max(1) {
+                if result.full[index] || keys.len() * 5 >= threshold {
                     if result.full[index] {
                         app.imports.missing.fetch_add(1, Relaxed);
                     } else {
@@ -369,19 +379,19 @@ impl Manifest {
 
 // Ordering matters within an identity (one stream can have many categories).
 // Reordering unrelated identities must not cause membership rewrites.
-fn differences(old: &[u8], new: &[u8], keys: &mut HashSet<Key>) -> (u64, u64, u64) {
-    fn grouped(input: &[u8]) -> HashMap<Key, Vec<&[u8]>> {
+fn differences(old: &[u8], new: &[u8], keys: &mut HashSet<Key>, width: usize) -> (u64, u64, u64) {
+    fn grouped(input: &[u8], width: usize) -> HashMap<Key, Vec<&[u8]>> {
         let mut map = HashMap::<Key, Vec<_>>::new();
-        for record in input.as_chunks::<64>().0 {
+        for record in input.chunks_exact(width) {
             let (key, hash) = record.split_at(32);
             map.entry(key.try_into().unwrap()).or_default().push(hash);
         }
         map
     }
-    let mut previous = grouped(old);
+    let mut previous = grouped(old, width);
     let mut added = 0;
     let mut modified = 0;
-    for (key, hashes) in grouped(new) {
+    for (key, hashes) in grouped(new, width) {
         match previous.remove(&key) {
             Some(old) if old == hashes => continue,
             Some(_) => modified += 1,
@@ -401,12 +411,13 @@ mod tests {
         let old = [[1; 32], [2; 32], [3; 32], [4; 32], [1; 32], [5; 32]].concat();
         let new = [[3; 32], [4; 32], [1; 32], [2; 32], [1; 32], [5; 32]].concat();
         let mut keys = HashSet::new();
-        differences(&old, &new, &mut keys);
+        differences(&old, &new, &mut keys, 64);
         assert!(keys.is_empty());
         differences(
             &old,
             &[[1; 32], [5; 32], [1; 32], [2; 32], [6; 32], [7; 32]].concat(),
             &mut keys,
+            64,
         );
         assert_eq!(keys, HashSet::from([[1; 32], [3; 32], [6; 32]]));
     }

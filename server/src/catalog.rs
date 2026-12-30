@@ -81,6 +81,7 @@ impl Lookup {
         Ok(())
     }
     async fn query(&self, app: &Shared, owner: i32) -> ApiResult<Value> {
+        let combined;
         let query = if self.kind == "series" {
             sqlx::query_scalar(include_str!("sql/matching-shows.sql"))
                 .bind(owner)
@@ -93,7 +94,17 @@ impl Lookup {
                 (Some(s), Some(e)) => format!(":{s}:{e}"),
                 _ => String::new(),
             };
-            sqlx::query_scalar(include_str!("sql/matches.sql"))
+            let classic = include_str!("sql/matches.sql");
+            let sql = if app.compact_reads {
+                combined = format!(
+                    "SELECT payload FROM (({classic}) UNION ALL ({})) AS merged(payload) ORDER BY (payload->>'id')::integer LIMIT 200",
+                    include_str!("sql/compact-matches.sql")
+                );
+                &combined
+            } else {
+                classic
+            };
+            sqlx::query_scalar(sql)
                 .bind(owner)
                 .bind(self.after)
                 .bind(&self.kind)
@@ -257,7 +268,11 @@ async fn transaction<T>(
             THEN current_setting('statement_timeout') ELSE '3s' END,true),
         set_config('client_connection_check_interval','250ms',true)")
         .execute(&mut *tx).await?;
+    let query_start = Instant::now();
     let result = work(&mut tx).await;
+    if query_start.elapsed() >= Duration::from_millis(50) {
+        app.imports.feedback(query_start.elapsed());
+    }
     if result.is_ok() {
         tx.commit().await?
     } else {

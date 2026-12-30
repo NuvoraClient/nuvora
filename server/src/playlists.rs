@@ -1,3 +1,4 @@
+mod uploads;
 use crate::{
     Shared,
     api::*,
@@ -125,7 +126,7 @@ async fn reorder(State(app): State<Shared>, h: HeaderMap, Body(q): Body<Order>) 
     Ok(Json(json!({"order":q.order})).into_response())
 }
 
-async fn reconcile(conn: &mut PgConnection) -> ApiResult<()> {
+pub(crate) async fn reconcile(conn: &mut PgConnection) -> ApiResult<()> {
     sqlx::query(include_str!("sql/prune.sql"))
         .execute(&mut *conn)
         .await?;
@@ -144,7 +145,7 @@ async fn selection(conn: &mut PgConnection, id: i32, kinds: &[&str]) -> ApiResul
         .await?;
     Ok(())
 }
-async fn refresh_groups(
+pub(crate) async fn refresh_groups(
     conn: &mut PgConnection,
     id: i32,
     groups: &Groups,
@@ -449,11 +450,12 @@ async fn create(State(app): State<Shared>, h: HeaderMap, Body(input): Body<Creat
         .await?;
     {
         let _write = timer(&app.imports.publish);
-        replace(&mut tx, owner, id, &input.upload, input.parts, false).await?;
+        replace(&app, &mut tx, owner, id, &input.upload, input.parts, false).await?;
     }
     finish(&app, tx, id, true, false).await
 }
 async fn replace(
+    app: &Shared,
     conn: &mut PgConnection,
     owner: i32,
     id: i32,
@@ -478,7 +480,7 @@ async fn replace(
             .execute(&mut *conn)
             .await?;
     }
-    let digest=sqlx::query_scalar::<_,Option<String>>("SELECT upload_digest FROM playlist_uploads WHERE token=$1 AND owner=$2 AND expires>now() FOR UPDATE")
+    let (digest,frames)=sqlx::query_as::<_,(Option<String>,Option<i32>)>("SELECT upload_digest,frames FROM playlist_uploads WHERE token=$1 AND owner=$2 AND expires>now() FOR UPDATE")
         .bind(upload).bind(owner).fetch_optional(&mut *conn).await?.ok_or(Error(409,"Choose the playlist again"))?;
     if !append
         && let Some(hash) = &digest
@@ -496,6 +498,15 @@ async fn replace(
             .await?;
         return Ok(());
     }
+    if let Some(frames) = frames {
+        let hash = digest.as_deref().ok_or(INVALID)?;
+        return uploads::apply(app, conn, owner, id, upload, frames, append, hash).await;
+    }
+    sqlx::query("DELETE FROM refresh_buckets WHERE playlist=$1")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("UPDATE playlists SET refresh_revision=NULL,refresh_counts=NULL WHERE id=$1 AND refresh_revision IS NOT NULL").bind(id).execute(&mut *conn).await?;
     if !append {
         sqlx::query("INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1")
             .bind(id)
@@ -588,7 +599,7 @@ async fn update(
                 sqlx::query("UPDATE playlists SET revision=revision+1,quick=false,handle=gen_random_uuid() WHERE id=$1").bind(id).execute(&mut *tx).await?;
             }
             let _write = timer(&app.imports.publish);
-            replace(&mut tx, owner, id, &upload, parts, append).await?;
+            replace(&app, &mut tx, owner, id, &upload, parts, append).await?;
         }
     }
     finish(&app, tx, id, upload, append).await
@@ -914,6 +925,7 @@ async fn group_order(
 }
 
 pub struct Target {
+    pub generation: Option<i32>,
     pub validator: Option<String>,
     pub comparable: bool,
     pub counts: Vec<i32>,
@@ -927,7 +939,7 @@ pub enum Publication<'a> {
     Refresh(Option<&'a [String]>, &'a Changes, Option<&'a Groups>),
     Expand(&'a str),
 }
-async fn assignment(
+pub(crate) async fn assignment(
     tx: &mut PgConnection,
     service: &crate::managed::Service,
     owner: i32,
@@ -954,18 +966,23 @@ pub async fn initial(
     refresh_groups(tx, id, groups, ALL_KINDS).await?;
     Ok((id, enabled))
 }
-pub async fn finish_initial(
-    tx: &mut PgConnection,
-    id: i32,
-    owner: i32,
-    rows: usize,
-) -> ApiResult<()> {
+async fn analyze_initial(tx: &mut PgConnection, rows: usize) -> ApiResult<()> {
     if rows >= BULK_ROWS {
         crate::ingest::analyze_catalog(tx).await?;
         sqlx::query("ANALYZE lineup,group_order")
             .execute(&mut *tx)
             .await?;
     }
+    Ok(())
+}
+
+pub async fn finish_initial(
+    tx: &mut PgConnection,
+    id: i32,
+    owner: i32,
+    rows: usize,
+) -> ApiResult<()> {
+    analyze_initial(tx, rows).await?;
     if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM retained_activity WHERE owner=$1)")
         .bind(owner)
         .fetch_one(&mut *tx)
@@ -1077,6 +1094,9 @@ pub async fn managed(
     publish(tx, owner, id, &target.upload, append, kinds, patch.as_ref()).await?;
     match mode {
         Publication::Expand(reference) => {
+            sqlx::query("INSERT INTO playlist_shows(playlist,ref,title,code,category,poster,provider,series,source_revision,modified,art_key)
+               SELECT * FROM catalog_series_rows WHERE playlist=$1 AND ref=$2 ON CONFLICT DO NOTHING")
+                .bind(id).bind(reference).execute(&mut *tx).await?;
             sqlx::query("INSERT INTO unversioned_expansions SELECT playlist,ref FROM playlist_shows WHERE playlist=$1 AND ref=$2 AND modified IS NULL ON CONFLICT DO NOTHING")
                 .bind(id).bind(reference).execute(&mut *tx).await?;
         }
@@ -1105,4 +1125,37 @@ pub async fn managed(
         .await?;
     analyze_affected(tx).await?;
     Ok(id)
+}
+
+// Live channels keep their physical media ids for guide, recording and
+// channel customizations even when the video catalog is shared.
+pub(crate) async fn publish_live(
+    db: &mut PgConnection,
+    target: &Target,
+    id: i32,
+    groups: &Groups,
+) -> ApiResult<()> {
+    let change = Changes {
+        full: snapshot::ALL,
+        ..Default::default()
+    };
+    sqlx::query("INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1 AND kind IN ('live','radio') ON CONFLICT DO NOTHING").bind(id).execute(&mut *db).await?;
+    publish(
+        db,
+        target.owner,
+        id,
+        &target.upload,
+        false,
+        &["live", "radio"],
+        Some(&Patch {
+            changes: &change,
+            groups,
+            fresh: target.id.is_none(),
+        }),
+    )
+    .await?;
+    sqlx::query("DROP TABLE pg_temp.incoming_shows,pg_temp.incoming_groups")
+        .execute(db)
+        .await?;
+    Ok(())
 }

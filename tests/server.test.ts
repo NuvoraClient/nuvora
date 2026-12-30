@@ -243,9 +243,10 @@ https://station.invalid/movie/2.mp4
 https://media.invalid/manifest
 `;
     const upload = (await api("POST", "playlist-uploads", 200, owner, file)).json().upload;
-    const staged = await db.query("SELECT address,metadata FROM playlist_stage WHERE upload=$1", [
-      upload,
-    ]);
+    const staged = await db.query(
+      "SELECT address,metadata FROM playlist_stage WHERE upload=$1 UNION ALL SELECT body,NULL FROM upload_frames WHERE upload=$1",
+      [upload],
+    );
     assert.ok(staged.length && !JSON.stringify(staged).includes("private"));
     const { id } = (await api("POST", "playlists", 200, owner, { name: "Sports", upload })).json();
     const rows = (await api("GET", `library?playlist=${id}`, 200, owner)).json().items;
@@ -1590,7 +1591,17 @@ https://media.invalid/manifest
       }
       assert.equal((await listings(a))[0].title, "On air");
       assert.deepEqual(await db.query("SELECT upload FROM guide_stage"), []);
-      await api("PUT", guide(b), 200, client, feed.replaceAll("On air", "Alternate"));
+      const alternate = feed.replaceAll("On air", "Alternate");
+      await api("PUT", guide(b), 200, client, alternate);
+      const versions = () =>
+        db.query(
+          "SELECT starts,xmin::text AS version FROM programmes WHERE playlist=$1 ORDER BY starts",
+          [b],
+        );
+      const first = await versions();
+      assert.ok(first.length > 0);
+      await api("PUT", guide(b, 2), 200, client, alternate);
+      assert.deepEqual(await versions(), first);
       assert.equal((await listings(b))[0].title, "Alternate");
       assert.deepEqual(await search("Alternate"), []);
       assert.deepEqual(await search("air"), [match]);
@@ -1606,7 +1617,7 @@ https://media.invalid/manifest
       assert.deepEqual(await search("Alternate", `playlist=${a}`), []);
       assert.match((await api("GET", "library?q=GuideStation", 200, client)).body, /Alternate/);
       await api("DELETE", `playlists/${a}`, 200, client, { revision: 3 });
-      await api("DELETE", `playlists/${b}`, 200, client, { revision: 2 });
+      await api("DELETE", `playlists/${b}`, 200, client, { revision: 3 });
       assert.deepEqual(await db.query("SELECT playlist FROM programmes"), []);
     },
   );

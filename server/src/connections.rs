@@ -410,6 +410,7 @@ async fn save(
     .execute(&mut *tx)
     .await?;
     sqlx::query("INSERT INTO profile_connections(profile,connection) SELECT unnest($1::int[]), $2 ON CONFLICT DO NOTHING").bind(&profiles).bind(id).execute(&mut *tx).await?;
+    crate::managed::storage::assign_profiles(app, &mut tx, id).await?;
     visibility(&mut tx, id).await?;
     audit(&mut tx, actor, "connection_changed", actor, Some(id)).await?;
     tx.commit().await?;

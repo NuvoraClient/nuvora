@@ -30,6 +30,7 @@ services:
       - "${NUVORA_HOST:-127.0.0.1}:${NUVORA_PORT:-8787}:8787"
     environment:
       NUVORA_DATABASE_URL: postgresql://nuvora:${NUVORA_DB_PASSWORD}@db:5432/nuvora
+      NUVORA_CATALOG_V2: ${NUVORA_CATALOG_V2:-0}
       NUVORA_SLOW_QUERY_MS: ${NUVORA_SLOW_QUERY_MS:-250}
       NUVORA_ORIGIN: ${NUVORA_ORIGIN:-http://${NUVORA_HOST:-localhost}:${NUVORA_PORT:-8787}}
       NUVORA_SETUP_CODE: ${NUVORA_SETUP_CODE:?Set a private setup code}

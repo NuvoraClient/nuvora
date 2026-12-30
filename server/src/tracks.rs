@@ -26,6 +26,13 @@ async fn read(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i32>) -> A
     if id <= 0 {
         return Err(INVALID);
     }
+    if app.compact_reads {
+        sqlx::query("SELECT catalog_pin($1,$2)")
+            .bind(owner)
+            .bind(id)
+            .execute(&app.db)
+            .await?;
+    }
     let row = sqlx::query(include_str!("sql/tracks.sql"))
         .bind(owner)
         .bind(id)

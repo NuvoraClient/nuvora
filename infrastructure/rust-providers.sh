@@ -48,7 +48,7 @@ for _ in {1..60}; do
   sleep .25
 done
 podman run -d --name "$name-server" --network "$name" --user 1000:1000 \
-  "${mount[@]}" -e NUVORA_SETUP_CODE -e NUVORA_MEDIA_KEY -e NUVORA_DATABASE_URL \
+  "${mount[@]}" -e NUVORA_CATALOG_V2 -e NUVORA_SETUP_CODE -e NUVORA_MEDIA_KEY -e NUVORA_DATABASE_URL \
   -e NUVORA_ORIGIN=http://127.0.0.1:8787 -e NUVORA_HOME=/tmp/nuvora --entrypoint /srv/server "$server" >/dev/null
 for _ in {1..60}; do
   if podman exec "$name-server" /srv/server healthcheck &>/dev/null; then break; fi

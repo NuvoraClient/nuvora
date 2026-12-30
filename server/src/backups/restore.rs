@@ -348,6 +348,9 @@ impl Library<'_> {
         store: &mut Store,
         i: usize,
     ) -> ApiResult<()> {
+        if self.maps.rebuild && !self.replace {
+            crate::managed::storage::flatten(db, &self.app.vault, None, Some(self.owner)).await?;
+        }
         if self.maps.rebuild && self.replace {
             if !self.activity&&sqlx::query("SELECT 1 FROM media WHERE owner=$1 AND (favorite OR seconds>0 OR completed OR live_watched IS NOT NULL) LIMIT 1").bind(self.owner).fetch_optional(&mut *db).await?.is_some(){
                 return Err(Error(409,"Include activity or use Merge to preserve existing progress"))

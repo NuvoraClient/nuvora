@@ -153,9 +153,11 @@ pub struct Batch<'a> {
     entries: Vec<Value>,
     processed: usize,
     written: u64,
+    frame: Option<i32>,
+    data: Vec<u8>,
 }
 impl<'a> Batch<'a> {
-    fn new(
+    pub(crate) fn new(
         app: &'a Shared,
         h: &'a HeaderMap,
         owner: i32,
@@ -175,10 +177,15 @@ impl<'a> Batch<'a> {
             entries: Vec::with_capacity(250),
             processed: 0,
             written: 0,
+            frame: None,
+            data: Vec::new(),
         }
     }
     async fn ingest(mut self, body: axum::body::Body, portal: bool) -> ApiResult<Value> {
         require_text(self.h)?;
+        if self.app.imports.compact && self.upload.is_some() && !portal {
+            self.frame = Some(0);
+        }
         let mut stream = body.into_data_stream();
         let mut size = 0;
         let mut hash = Sha256::new();
@@ -218,9 +225,10 @@ impl<'a> Batch<'a> {
             return Err(invalid_playlist("No supported HTTP or HTTPS entries found"));
         }
         if let Some(upload) = self.upload {
-            sqlx::query("UPDATE playlist_uploads SET upload_digest=$2 WHERE token=$1")
+            sqlx::query("UPDATE playlist_uploads SET upload_digest=$2,frames=$3 WHERE token=$1")
                 .bind(upload)
                 .bind(hex::encode(hash.finalize()))
+                .bind(self.frame)
                 .execute(&self.app.db)
                 .await?;
         } else if self.written >= BULK_ROWS as u64 {
@@ -267,6 +275,15 @@ impl<'a> Batch<'a> {
         }
         let _encode = timer(&self.app.imports.encode);
         if !included(&item, self.parts)? {
+            return Ok(());
+        }
+        if self.frame.is_some() {
+            serde_json::to_writer(&mut self.data, &item).map_err(|_| INTERNAL)?;
+            self.data.push(b'\n');
+            self.processed += 1;
+            if self.data.len() >= 512 * 1024 {
+                self.flush().await?;
+            }
             return Ok(());
         }
         let address = address(&item)?;
@@ -328,6 +345,23 @@ impl<'a> Batch<'a> {
         Ok(())
     }
     async fn flush(&mut self) -> ApiResult<()> {
+        if let Some(n) = self.frame
+            && !self.data.is_empty()
+        {
+            let sealed = self
+                .app
+                .vault
+                .seal(std::str::from_utf8(&self.data).map_err(|_| INTERNAL)?)?;
+            self.app.imports.pace(self.app).await;
+            sqlx::query("INSERT INTO upload_frames VALUES($1,$2,$3)")
+                .bind(self.upload)
+                .bind(n)
+                .bind(sealed)
+                .execute(&self.app.db)
+                .await?;
+            self.frame = Some(n + 1);
+            self.data.clear();
+        }
         if self.entries.is_empty() {
             return Ok(());
         }
@@ -449,7 +483,7 @@ fn typed<'a>(mut query: Insert<'a>, entries: &'a [Value], managed: bool) -> ApiR
 pub async fn initial_batches(
     app: &Shared,
     tx: &mut sqlx::PgConnection,
-    service: &crate::managed::Service,
+    service: Option<&crate::managed::Service>,
     owner: i32,
     id: i32,
     enabled: bool,
@@ -462,14 +496,14 @@ pub async fn initial_batches(
             .bind(owner)
             .bind(id)
             .bind(enabled)
-            .bind(service.id)
-            .bind(service.catalog_revision);
+            .bind(service.map(|s| s.id))
+            .bind(service.map(|s| s.catalog_revision));
         typed(sql, &rows, true)?.execute(&mut *tx).await?;
     }
     Ok(())
 }
 
-fn source_key(provider: &str, link: &str, item: &Value) -> String {
+pub(crate) fn source_key(provider: &str, link: &str, item: &Value) -> String {
     use unicode_normalization::UnicodeNormalization;
     static CREDENTIALS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"^/(live|movie|series)/[^/]+/[^/]+/").unwrap()

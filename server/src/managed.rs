@@ -1,5 +1,7 @@
+mod compact;
 pub(crate) mod manifest;
 pub(crate) mod snapshot;
+pub(crate) mod storage;
 use crate::{
     Shared,
     api::*,
@@ -93,6 +95,9 @@ pub async fn schedule(app: Shared) {
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tick.tick().await;
+        if storage::cleanup(&app).await.is_err() {
+            tracing::warn!(event = "catalog_cleanup_deferred");
+        }
         let jobs = sqlx::query_scalar::<_, i32>(include_str!("sql/refresh-jobs.sql"))
             .fetch_all(&app.db)
             .await;
@@ -215,16 +220,24 @@ async fn refresh(
     playlist: bool,
     guide: bool,
 ) -> ApiResult<()> {
-    let rows=sqlx::query_as::<_,(i32,Option<i32>,Option<i32>,Option<Vec<String>>,Option<i32>,Option<Vec<i32>>,Option<String>)>("SELECT x.profile,p.id,p.revision,p.catalog_digest,p.refresh_revision,p.refresh_counts,p.feed_validator FROM profile_connections x LEFT JOIN playlists p ON x.connection=p.connection AND p.owner=x.profile WHERE x.connection=$1 ORDER BY x.profile")
+    if !playlist {
+        let mut tx = app.db.begin().await?;
+        storage::assign_profiles(app, &mut tx, service.id).await?;
+        tx.commit().await?;
+    }
+    let current=sqlx::query_as::<_,(i32,i32)>("SELECT id,generation FROM playlists WHERE connection=$1 AND generation IS NOT NULL ORDER BY refresh_counts IS NULL,owner LIMIT 1").bind(service.id).fetch_optional(&app.db).await?;
+    let rows=sqlx::query_as::<_,(i32,Option<i32>,Option<i32>,Option<Vec<String>>,Option<i32>,Option<Vec<i32>>,Option<String>,Option<i32>)>("SELECT x.profile,p.id,p.revision,p.catalog_digest,p.refresh_revision,p.refresh_counts,p.feed_validator,p.generation FROM profile_connections x LEFT JOIN playlists p ON x.connection=p.connection AND p.owner=x.profile WHERE x.connection=$1 ORDER BY x.profile")
         .bind(service.id).fetch_all(&app.db).await?;
     if rows.is_empty() {
         return Err(Error(409, "Assign a profile first"));
     }
-    for (owner, id, revision, catalog, stamp, counts, validator) in rows {
+    let adopt = app.imports.compact && service.parts & 6 != 0;
+    let need_all = (current.is_some() || adopt) && rows.iter().any(|r| r.1.is_none());
+    for (owner, id, revision, catalog, stamp, counts, validator, generation) in rows {
         if guide || id.is_none() {
             guides.push(owner);
         }
-        if !playlist && id.is_some() {
+        if !playlist && !need_all && id.is_some() {
             continue;
         }
         let upload = token();
@@ -234,6 +247,7 @@ async fn refresh(
             .execute(&app.db)
             .await?;
         targets.push(Target {
+            generation,
             validator,
             counts: counts.unwrap_or_default(),
             comparable: stamp == Some(service.catalog_revision)
@@ -254,13 +268,18 @@ async fn refresh(
     let provider = service.provider();
     let version = service.catalog_revision;
     let mixed = service.kind != "xtream";
+
+    let compact = current.is_some() || adopt;
     let mut feed = snapshot::Snapshot::new(app, version, mixed)?;
+    feed.compact = compact;
     let mut manifests = targets
         .iter()
-        .map(|_| Manifest::new(app))
+        .take(if compact { 1 } else { targets.len() })
+        .map(|_| Manifest::new(app, compact))
         .collect::<ApiResult<Vec<_>>>()?;
 
-    let validator = if service.kind == "m3u"
+    let validator = if (!compact || targets.iter().all(|t| t.generation.is_some()))
+        && matches!(service.kind.as_str(), "m3u" | "xtream")
         && targets.iter().all(|t| {
             t.comparable && t.validator == targets[0].validator && t.catalog == targets[0].catalog
         }) {
@@ -281,29 +300,44 @@ async fn refresh(
     let metrics = app.clone();
     readers.spawn(nuvora_providers::transport::with_pool(async move {
         let setup = timer(&metrics.imports.download);
-        let (stream, tag) = if provider.kind == "m3u" {
-            feeds::conditional(&provider, prior.as_deref()).await?
-        } else {
-            (Some(feeds::files(&provider, parts, &identity).await?), None)
-        };
-        drop(setup);
-        let Some(stream) = stream else {
-            return anyhow::Ok((true, tag));
-        };
-        let mut chunks = stream.try_chunks(512);
-        loop {
-            let permit = send
-                .reserve()
-                .await
-                .map_err(|_| anyhow::anyhow!("Import cancelled"))?;
-            let batch = {
-                let _read = timer(&metrics.imports.download);
-                chunks.try_next().await.map_err(|err| err.1)?
+        let mut validation = nuvora_providers::xtream::Validation::new(prior.as_deref());
+        let tag = {
+            let (stream, tag) = if provider.kind == "xtream" {
+                let stream: feeds::Catalog<'_> = Box::pin(nuvora_providers::xtream::validated(
+                    &provider,
+                    parts,
+                    &mut validation,
+                ));
+                (Some(stream), None)
+            } else if provider.kind == "m3u" {
+                feeds::conditional(&provider, prior.as_deref()).await?
+            } else {
+                (Some(feeds::files(&provider, parts, &identity).await?), None)
             };
-            let Some(rows) = batch else { break };
-            permit.send(rows);
-        }
-        Ok((false, tag))
+            drop(setup);
+            let Some(stream) = stream else {
+                return anyhow::Ok((true, tag));
+            };
+            let mut chunks = stream.try_chunks(512);
+            loop {
+                let permit = send
+                    .reserve()
+                    .await
+                    .map_err(|_| anyhow::anyhow!("Import cancelled"))?;
+                let batch = {
+                    let _read = timer(&metrics.imports.download);
+                    chunks.try_next().await.map_err(|err| err.1)?
+                };
+                let Some(rows) = batch else { break };
+                permit.send(rows);
+            }
+            tag
+        };
+        Ok(if provider.kind == "xtream" {
+            validation.finish()
+        } else {
+            (false, tag)
+        })
     }));
     while let Some(rows) = receive.recv().await {
         let _spool = timer(&app.imports.spool);
@@ -336,11 +370,34 @@ async fn refresh(
     app.imports
         .received
         .fetch_add(feed.received as u64, Relaxed);
+    // Duplicate streams need the many-to-many publisher. Recreate the
+    // owner-specific digests from the encrypted spool without a second fetch.
+    if compact && current.is_none() && !manifests[0].unique().await? {
+        manifests = targets
+            .iter()
+            .map(|_| Manifest::new(app, false))
+            .collect::<ApiResult<Vec<_>>>()?;
+        feed = feed.classic(app, service, targets, &mut manifests).await?;
+    }
     let stamp = if skipped {
         targets[0].catalog.clone().ok_or(INTERNAL)?
     } else {
         feed.digest()
     };
+    if feed.compact {
+        return compact::publish(
+            app,
+            service,
+            targets,
+            &mut feed,
+            manifests.remove(0),
+            stamp,
+            next_validator,
+            current,
+            skipped,
+        )
+        .await;
+    }
     let measured = stamp.len() == 3;
     let compare = timer(&app.imports.compare);
     let unique =
@@ -435,7 +492,7 @@ async fn refresh(
                 crate::ingest::initial_batches(
                     app,
                     &mut tx,
-                    service,
+                    Some(service),
                     target.owner,
                     id,
                     enabled,
@@ -587,7 +644,7 @@ async fn expand(app: &Shared, h: &HeaderMap, owner: i32, list: i32, key: String)
     let _lock = LOCKS[index].lock().await;
     drop(wait);
     let row=crate::catalog::interactive(app,async |conn| {
-        sqlx::query("SELECT p.revision AS version,c.*,(SELECT count(*)::int FROM playlist_items WHERE playlist=p.id AND series=t.series) AS cached,json_build_object('ref',t.ref,'title',t.title,'code',t.code,'category',t.category,'provider',t.provider) AS show FROM playlist_shows t JOIN playlists p ON t.playlist=p.id JOIN connections c ON c.id=p.connection JOIN profile_connections x ON x.profile=p.owner AND x.connection=c.id
+        sqlx::query("SELECT p.revision AS version,c.*,(SELECT count(*)::int FROM playlist_items WHERE playlist=p.id AND series=t.series) AS cached,json_build_object('ref',t.ref,'title',t.title,'code',t.code,'category',t.category,'provider',t.provider) AS show FROM library_shows t JOIN playlists p ON t.playlist=p.id JOIN connections c ON c.id=p.connection JOIN profile_connections x ON x.profile=p.owner AND x.connection=c.id
         WHERE p.id=$1 AND p.owner=$2 AND p.enabled AND x.enabled AND c.kind='xtream' AND c.mode<>'direct' AND t.ref=$3
         AND (NOT EXISTS(SELECT 1 FROM lineup_selection WHERE playlist=p.id AND kind='episode' AND code='')
         OR EXISTS(SELECT 1 FROM lineup_selection WHERE playlist=p.id AND kind='episode' AND code=t.code))")
@@ -624,6 +681,7 @@ async fn expand(app: &Shared, h: &HeaderMap, owner: i32, list: i32, key: String)
     let count = rows.len();
     if count > 0 {
         let target = Target {
+            generation: None,
             validator: None,
             counts: vec![],
             comparable: false,

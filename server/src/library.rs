@@ -35,6 +35,13 @@ async fn media(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i32>) -> 
         return Err(INVALID);
     }
     let owner = scoped(&app, &h).await?.0;
+    if app.compact_reads {
+        sqlx::query("SELECT catalog_pin($1,$2)")
+            .bind(owner)
+            .bind(id)
+            .execute(&app.db)
+            .await?;
+    }
     let (seconds, revision): (f64, i32) =
         sqlx::query_as("SELECT seconds,revision FROM media WHERE id=$1 AND owner=$2 AND visible")
             .bind(id)
@@ -60,6 +67,13 @@ async fn favorite(
         return Err(INVALID);
     }
     let owner = scoped(&app, &h).await?.0;
+    if app.compact_reads {
+        sqlx::query("SELECT catalog_pin($1,$2)")
+            .bind(owner)
+            .bind(id)
+            .execute(&app.db)
+            .await?;
+    }
     let favorite: bool = sqlx::query_scalar(
         "UPDATE media SET favorite=$1 WHERE id=$2 AND owner=$3 AND visible RETURNING favorite",
     )
@@ -95,6 +109,13 @@ async fn progress(
     if input.watched && input.seconds != 0.0 {
         return Err(Error(400, "A watched title has no resume point"));
     }
+    if app.compact_reads {
+        sqlx::query("SELECT catalog_pin($1,$2)")
+            .bind(owner)
+            .bind(id)
+            .execute(&app.db)
+            .await?;
+    }
     let revision:i32=sqlx::query_scalar("UPDATE media SET seconds=$1,completed=$5,revision=revision+1,progress_updated=statement_timestamp()
         WHERE id=$2 AND owner=$3 AND visible AND revision=$4 AND EXISTS(
           SELECT 1 FROM active_items i JOIN playlists p ON p.id=i.playlist
@@ -124,6 +145,13 @@ async fn episodes(
         return Err(INVALID);
     }
     let owner = scoped(&app, &h).await?.0;
+    if app.compact_reads {
+        sqlx::query("SELECT catalog_pin($1,$2)")
+            .bind(owner)
+            .bind(id)
+            .execute(&app.db)
+            .await?;
+    }
     let items = sqlx::query_scalar::<_, Value>(concat!(
         "SELECT row_to_json(e) FROM (",
         include_str!("sql/episodes.sql"),
@@ -181,18 +209,23 @@ async fn versions(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Catal
         .flat_map(|v| v.split(','))
         .collect();
     let patterns: Vec<_> = tags.iter().map(|tag| format!("%{tag}%")).collect();
-    let query = sqlx::query_scalar::<_, Value>(concat!(
-        "SELECT row_to_json(v) FROM (",
-        include_str!("sql/versions.sql"),
-        ") v"
-    ))
-    .bind(owner)
-    .bind(q.after)
-    .bind(q.playlist)
-    .bind(q.kind)
-    .bind(q.word.as_deref().filter(|v| !v.is_empty()).map(pattern))
-    .bind(tags)
-    .bind(patterns);
+    let legacy = include_str!("sql/versions.sql");
+    let sql = if app.compact_reads {
+        format!(
+            "SELECT row_to_json(v) FROM (({legacy}) UNION ALL ({})) v ORDER BY v.id LIMIT 200",
+            include_str!("sql/compact-versions.sql")
+        )
+    } else {
+        format!("SELECT row_to_json(v) FROM ({legacy}) v")
+    };
+    let query = sqlx::query_scalar::<_, Value>(&sql)
+        .bind(owner)
+        .bind(q.after)
+        .bind(q.playlist)
+        .bind(q.kind)
+        .bind(q.word.as_deref().filter(|v| !v.is_empty()).map(pattern))
+        .bind(tags)
+        .bind(patterns);
     let mut items = crate::catalog::rows(&app, query).await?;
     for item in &mut items {
         if item["connection"].is_null() {
@@ -266,16 +299,27 @@ async fn attach(
 async fn home(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
     let owner = scoped(&app, &h).await?.0;
     // A single database snapshot keeps all four shelves consistent.
+    let media = format!("FROM media WHERE owner=$1 AND visible AND {SHOWN}");
+    let recent = r#"FROM (
+            (SELECT id,title,kind,category,provider,channel_number,channel_name,seconds,favorite,duration,revision,completed FROM media WHERE owner=$1 AND visible AND (kind<>'live' OR (
+               id NOT IN(SELECT media FROM hidden_channels WHERE owner=$1 AND media IS NOT NULL)
+               AND category NOT IN(SELECT name FROM hidden_channels WHERE owner=$1 AND media IS NULL))) ORDER BY id DESC LIMIT 10)
+            UNION ALL
+            (SELECT e.slot+r.delta AS id,e.title,e.kind,e.category,e.provider,NULL,NULL,0,false,e.duration,0,false
+              FROM playlists p JOIN catalog_ranges r ON r.playlist=p.id CROSS JOIN LATERAL (
+                SELECT * FROM catalog_available WHERE playlist=p.id AND slot BETWEEN r.lo AND r.hi AND enabled AND usable ORDER BY slot DESC LIMIT 10
+              ) e WHERE p.owner=$1 ORDER BY id DESC LIMIT 10)
+        ) mixed"#;
     let shelves=[
         ("continueWatching","AND seconds>0 AND kind IN ('vod','episode')","progress_updated DESC NULLS LAST,id DESC"),
         ("liveHistory","AND kind='live' AND live_watched IS NOT NULL","live_watched DESC"),
         ("favorites","AND favorite","id DESC"),("recent","","id DESC")
-    ].map(|(name,filter,order)|format!(r#"'{name}',(
+    ].map(|(name,filter,order)|{let source=if app.compact_reads&&name=="recent"{recent}else{&media};format!(r#"'{name}',(
     SELECT COALESCE(jsonb_agg(CASE WHEN items."movieId" IS NULL THEN to_jsonb(items)-'movieId' ELSE to_jsonb(items) END),'[]'::jsonb) FROM (
       SELECT id,{TITLE} AS title,kind,category AS "group",seconds,favorite,duration,revision,completed AS watched,
         CASE WHEN kind='vod' AND provider ~ '^tt[0-9]{{7,10}}$' THEN provider END AS "movieId"
-      FROM media WHERE owner=$1 AND visible AND {SHOWN} {filter} ORDER BY {order} LIMIT 10
-    ) items)"#)).join(",");
+      {source} {filter} ORDER BY {order} LIMIT 10
+    ) items)"#)}).join(",");
     let mut result: Value = sqlx::query_scalar(&format!("SELECT jsonb_build_object({shelves})"))
         .bind(owner)
         .fetch_one(&app.db)
@@ -611,10 +655,23 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
         // which have already matched, without returning a channel twice.
         let term = format!("plainto_tsquery('simple',${})", param!(q));
         let original = format!("to_tsvector('simple',title || ' ' || category) @@ {term}");
-        let mut branches = PLAYLIST_SEARCH
-            .iter()
-            .map(|s| format!("{} AND {original}", select(s)))
-            .collect::<Vec<_>>();
+        let mut prefix = String::new();
+        let mut branches = if order == "id" && !history {
+            let first = select(include_str!("sql/canonical-search.sql"));
+            prefix=format!("WITH first_page AS MATERIALIZED ({first} AND {original} ORDER BY id LIMIT {count}),
+                enough AS (SELECT count(*)={count} AS complete FROM first_page)");
+            vec![
+                "SELECT * FROM first_page WHERE (SELECT complete FROM enough)".to_owned(),
+                format!("{} AND {original} AND NOT (SELECT complete FROM enough)",select(PLAYLIST_SEARCH[0])),
+                format!("{} AND {original} AND NOT (SELECT complete FROM enough)
+                    AND EXISTS(SELECT FROM playlists WHERE id=$3 AND owner=$1 AND enabled AND (quick OR canonical_search))
+                    AND EXISTS(SELECT FROM playlist_items i WHERE i.playlist=$3 AND i.media=media.id AND i.usable AND i.uses_media_text OFFSET 0)",select("media")),
+            ]
+        } else {
+            PLAYLIST_SEARCH
+                .map(|s| format!("{} AND {original}", select(s)))
+                .to_vec()
+        };
         if !matches!(f.kind.as_deref(), Some("vod" | "episode" | "radio")) {
             branches.push(format!("{} AND kind='live' AND (channel_name IS NOT NULL OR channel_number IS NOT NULL)
                 AND to_tsvector('simple',{TITLE} || ' ' || category) @@ {term} AND NOT ({original})",
@@ -632,7 +689,7 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
             .collect::<Vec<_>>()
             .join(" UNION ALL ");
         format!(
-            "SELECT /* library.page */ row_to_json(r) FROM ({union}) r ORDER BY r.{key} {sort} LIMIT {count}"
+            "SELECT /* library.page */ row_to_json(r) FROM ({prefix} {union}) r ORDER BY r.{key} {sort} LIMIT {count}"
         )
     } else {
         format!(
@@ -641,6 +698,34 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
              ) r",
             select(&from_clause)
         )
+    };
+    let sql = if app.compact_reads
+        && !guide
+        && matches!(f.kind.as_deref(), None | Some("vod" | "episode"))
+    {
+        let mut predicate = String::new();
+        if f.kind.is_some() {
+            let k = if f.playlist.is_some() { 4 } else { 3 };
+            predicate.push_str(&format!(" AND e.kind=${k}"));
+        }
+        if query.is_some() {
+            predicate.push_str(&format!(" AND to_tsvector('simple',e.title || ' ' || e.category) @@ plainto_tsquery('simple',${})",args.len()));
+        }
+        let extra = include_str!("sql/compact-page.sql")
+            .replace("{predicate}", &predicate)
+            .replace(
+                "{playlist}",
+                if f.playlist.is_some() {
+                    "AND p.id=$3"
+                } else {
+                    ""
+                },
+            );
+        format!(
+            "SELECT payload FROM (({sql}) UNION ALL (SELECT row_to_json(q) FROM ({extra}) q)) AS v(payload) ORDER BY (payload->>'id')::int LIMIT 51"
+        )
+    } else {
+        sql
     };
     let page = sqlx::query_scalar_with::<_, Value, _>(&sql, args.clone())
         // A generic plan loses the term frequency that decides between those indexes.

@@ -51,6 +51,7 @@ pub(super) struct Snapshot {
     frames: Vec<(usize, u64, usize)>,
     offset: u64,
     pub mixed: bool,
+    pub compact: bool,
     pub received: usize,
 }
 
@@ -75,6 +76,7 @@ impl Snapshot {
             frames: Vec::new(),
             offset: 0,
             mixed,
+            compact: false,
             received: 0,
         })
     }
@@ -88,7 +90,7 @@ impl Snapshot {
         manifests: &mut [Manifest],
     ) -> ApiResult<()> {
         self.received += 1;
-        if row["showRef"].is_string() && self.mixed {
+        if !self.compact && row["showRef"].is_string() && self.mixed {
             self.legacy = true;
         }
         let tag = row.as_object_mut().ok_or(INTERNAL)?.remove("xtreamSection");
@@ -96,6 +98,11 @@ impl Snapshot {
             Some("live") => 0,
             Some("vod") => 1,
             Some("series") => 2,
+            None if self.compact => match row["kind"].as_str() {
+                Some("live" | "radio") => 0,
+                _ if row["showRef"].is_string() => 2,
+                _ => 1,
+            },
             None if self.mixed => 0,
             None => {
                 self.legacy = true;
@@ -117,7 +124,7 @@ impl Snapshot {
                 manifest
                     .record(
                         section,
-                        identity(target.owner, service.id, row)?,
+                        identity(if self.compact { 0 } else { target.owner }, service.id, row)?,
                         &hash,
                         frame,
                     )
@@ -170,6 +177,59 @@ impl Snapshot {
             .take(if self.legacy { 1 } else { 3 })
             .map(|hash| hex::encode(hash.clone().finalize()))
             .collect()
+    }
+
+    // One authenticated frame at a time. Rescan only dirty frames on edits.
+    pub(super) fn videos<'a>(
+        &'a mut self,
+        app: &'a Shared,
+        service: &'a Service,
+        change: &'a Changes,
+    ) -> impl futures_util::Stream<Item = ApiResult<Value>> + 'a {
+        async_stream::try_stream! {
+        self.flush(app).await?;
+        let mut previous=None;
+        for (index,&(section,offset,size)) in self.frames.iter().enumerate() {
+            if section==0 || !(change.full[section]||change.frames.contains(&(index as u32))) {continue}
+            if previous!=Some(offset){self.file.seek(std::io::SeekFrom::Start(offset)).await?;}
+            let mut frame=vec![0;size+1]; self.file.read_exact(&mut frame).await?;
+            previous=Some(offset+size as u64+1);
+            let plain=app.vault.open(std::str::from_utf8(&frame[..size]).map_err(|_|INTERNAL)?)?;
+            for line in plain.lines(){
+                let row=serde_json::from_str(line).map_err(|_|INTERNAL)?;
+                if change.includes(section,0,service.id,&row)?{yield row;}
+            }
+        }
+        }
+    }
+
+    pub(super) async fn classic(
+        mut self,
+        app: &Shared,
+        service: &Service,
+        targets: &[Target],
+        manifests: &mut [Manifest],
+    ) -> ApiResult<Self> {
+        self.flush(app).await?;
+        let mut classic = Self::new(app, service.catalog_revision, self.mixed)?;
+        self.file.rewind().await?;
+        for (section, _, size) in self.frames {
+            let mut frame = vec![0; size + 1];
+            self.file.read_exact(&mut frame).await?;
+            let plain = app
+                .vault
+                .open(std::str::from_utf8(&frame[..size]).map_err(|_| INTERNAL)?)?;
+            for line in plain.lines() {
+                let mut row: Value = serde_json::from_str(line).map_err(|_| INTERNAL)?;
+                if !self.mixed {
+                    row["xtreamSection"] = Value::from(["live", "vod", "series"][section]);
+                }
+                classic
+                    .record(app, &mut row, service, targets, manifests)
+                    .await?;
+            }
+        }
+        Ok(classic)
     }
 
     pub(super) async fn replay(

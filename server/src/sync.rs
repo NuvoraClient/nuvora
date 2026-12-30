@@ -364,6 +364,11 @@ impl Session {
             status = "stale"
         } else if matches!(kind, "favorite" | "progress") {
             let media = key.parse::<i32>().map_err(|_| INVALID_EDIT)?;
+            sqlx::query("SELECT catalog_pin($1,$2)")
+                .bind(owner)
+                .bind(media)
+                .execute(&mut *self.tx)
+                .await?;
             if let Some(fav) = value.as_bool() {
                 if sqlx::query("UPDATE media SET favorite=$1 WHERE id=$2 AND owner=$3 AND visible RETURNING id")
                     .bind(fav).bind(media).bind(owner).fetch_optional(&mut *self.tx).await?.is_none(){status="stale"}

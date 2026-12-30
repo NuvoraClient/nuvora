@@ -26,4 +26,4 @@ WITH input AS MATERIALIZED (
 )
 INSERT /* playlist.initial */ INTO playlist_items(playlist,media,title,kind,category,provider,logo,art_key,
     duration,archive_days,archive_zone,series,season,episode,connections,uses_media_text)
-SELECT $2,id,title,kind,category,provider,logo,art_key,duration,archive_days,archive_zone,series,season,episode,connections,true FROM memberships
+SELECT $2,id,title,kind,category,provider,logo,art_key,duration,archive_days,archive_zone,series,season,episode,connections,$4::integer IS NOT NULL FROM memberships

@@ -289,7 +289,7 @@ async fn adjacent(
         return Ok(Value::Null);
     };
     let (order, cmp) = if next { ("ASC", ">") } else { ("DESC", "<") };
-    Ok(sqlx::query_scalar::<_,Value>(&format!("SELECT row_to_json(t) FROM (SELECT i.media AS id,i.playlist,i.title,i.season,i.episode FROM active_items i
+    Ok(sqlx::query_scalar::<_,Value>(&format!("SELECT row_to_json(t) FROM (SELECT i.media AS id,i.playlist,i.title,i.season,i.episode FROM video_memberships i
         JOIN playlists p ON p.id=i.playlist
         WHERE i.series=$1 AND (i.season,i.episode) {cmp} ($2,$3)
         AND i.media<>$4 AND p.owner=$5 AND p.enabled AND i.kind='episode'
@@ -382,6 +382,13 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
         return Err(INVALID);
     }
     let mut p = Player::lock(app, h).await?;
+    if app.compact_reads {
+        sqlx::query("SELECT catalog_pin($1,$2)")
+            .bind(p.owner)
+            .bind(id)
+            .execute(&mut *p.tx)
+            .await?;
+    }
     let (cipher, seconds, revision, watched, allowed, handle, mut connections) =
         sqlx::query_as::<
             _,

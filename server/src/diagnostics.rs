@@ -63,7 +63,12 @@ async fn overview(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
           'vod', coalesce(sum(entries) FILTER (WHERE kind='vod'),0),
           'episode', coalesce(sum(entries) FILTER (WHERE kind='episode'),0),
           'radio', coalesce(sum(entries) FILTER (WHERE kind='radio'),0)
-        ) AS library FROM media_stats) counts"#,
+        ) AS library, (SELECT count(*) FROM playlists WHERE generation IS NOT NULL) AS "compactAssignments"
+        FROM (SELECT kind,entries FROM media_stats UNION ALL
+           SELECT 'vod',movies FROM catalog_generations g JOIN playlists p ON p.generation=g.id UNION ALL
+           SELECT 'episode',episodes FROM catalog_generations g JOIN playlists p ON p.generation=g.id UNION ALL
+           SELECT m.kind,-count(*) FROM catalog_pins k JOIN media m ON m.id=k.media GROUP BY m.kind
+        ) totals) counts"#,
     );
     let (row, _) = tokio::join!(
         query.fetch_one(&app.db),

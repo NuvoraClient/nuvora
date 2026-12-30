@@ -224,7 +224,7 @@ test("managed connections use scoped sign-in, cloud file identities and independ
         if (kind === "premiumize") {
           assert.equal((await call("library?kind=episode")).items.length, 1);
           const [row] = await db.query(
-            "SELECT season,episode FROM playlist_items WHERE kind='episode'",
+            "SELECT season,episode FROM video_memberships WHERE kind='episode'",
           );
           assert.deepEqual(row, { season: 2, episode: 4 });
           empty = true;
