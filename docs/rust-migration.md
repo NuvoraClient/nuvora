@@ -1,6 +1,6 @@
 # Nuvora Server Rust migration
 
-Rust is the server implementation in this checkout. The beta 5 candidate preserves the published beta 4 API and adds catalog lookup version 4. This checkout includes Android picker changes. PostgreSQL advances from schema 51 to 52. The earlier Android build remains compatible. Keep [server beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) available for rollback. Never run both binaries against the same writable library.
+Rust is the server implementation in this checkout. The beta 5 candidate preserves the published beta 4 API and adds catalog lookup version 4. This checkout includes Android picker changes. PostgreSQL advances from schema 51 through 52 to 53. The earlier Android build remains compatible. Keep [server beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) available for rollback. Never run both binaries against the same writable library.
 
 ## Development
 
@@ -8,7 +8,7 @@ Install Rust 1.101.0 with rustfmt and Clippy, Node 24, npm, pkg-config, OpenSSL 
 
 - `npm run dev` on Linux starts PostgreSQL 18 in a dedicated named volume and runs the server at http://127.0.0.1:8787. Requires Bash, flock and openssl. The local launcher also detects Cargo under ~/.cargo/bin and uses Podman if Docker is absent. Without OpenSSL headers it builds the locked OpenSSL source using a C toolchain, make and Perl. The container image still links the Alpine libraries. Use Ctrl+C to stop it. Run the same command to resume. Keep the private directory under `$XDG_DATA_HOME/nuvora-rust` (default `~/.local/share/nuvora-rust`) together with the PostgreSQL volume shown on startup. It holds the volume identifier, encryption key, database password and backups. Keep using the same container engine. Set NUVORA_RUST_HOME to choose a separate empty directory and NUVORA_PORT to change the port. Never point it at a production home.
 - `npm run dev:rust` starts a local server on loopback with a disposable PostgreSQL 18 container. Stop with Ctrl+C. Its key, files and database are temporary.
-- `npm run test:rust` runs workspace, HTTP and PGlite transfer checks. `npm run test:parity` also builds a separate beta 4 comparison server in `dist/beta4` from commit `d10573c91050700dc68e54d297a0f299f5eea07f`. Fetch the tag with `git fetch origin tag server-v0.2.0-beta.4` in a shallow checkout. It checks both rollout directions, a transferred database, all 52 upgrade boundaries, a database disconnect during restore and local restart. Every test server uses a disposable PostgreSQL database except the PGlite source in the migration test. Inspect test skips and run the dedicated signed SMB fixture.
+- `npm run test:rust` runs workspace, HTTP and PGlite transfer checks. `npm run test:parity` also builds a separate beta 4 comparison server in `dist/beta4` from commit `d10573c91050700dc68e54d297a0f299f5eea07f`. Fetch the tag with `git fetch origin tag server-v0.2.0-beta.4` in a shallow checkout. It checks both rollout directions, a transferred database, all 53 upgrade boundaries, a database disconnect during restore and local restart. Every test server uses a disposable PostgreSQL database except the PGlite source in the migration test. Inspect test skips and run the dedicated signed SMB fixture.
 - `npm run check` runs Biome, rustfmt, Clippy, strict TypeScript, production builds and tests. For just the reference API run `npm run prepare:beta4` once, then `bash infrastructure/rust-postgres.sh node tests/rust-contract.ts --node`. The comparison server and migration tools stay outside the runtime image.
 - On Linux with Podman, build the signed test share once with `podman build -t localhost/nuvora-test-samba:latest -f infrastructure/Dockerfile.samba-test - </dev/null`. Run `npm run test:providers`. The test uses an internal network, an empty temporary share, throwaway keys and PostgreSQL 18. A synthetic HTTP service checks gzip feeds, WebDAV, Plex, Jellyfin tracks, HLS, DASH, artwork revocation, Xtream episode caching, Stalker registration, addon restrictions and metadata. Add `-- --ipv6` on a dual-stack Podman host to exercise SMB over a private IPv6 address. Both modes check signed requests crossing 4 GiB on a sparse file and interruption of a paused reader when the connection is disabled. Add `-- --schedule` to verify the server retries a failed guide independently after a timer tick. It needs the local `docker.io/library/postgres:18` and `docker.io/library/node:24-bookworm-slim` images. Node drives HTTP requests from a separate container.
 - `npm run e2e` runs the Dashboard and playback suite in headless Chrome with FFmpeg. It builds the beta 5 Dashboard under `dist/web`. Plex authorization is simulated in the browser.
@@ -34,7 +34,7 @@ For owner recovery or transfer, stop the service and follow [the maintenance com
 | --- | --- |
 | 1. Baseline | Beta 4 OpenAPI snapshot, all 174 HTTP operations on 145 paths, SQL and validation schema checks |
 | 2. Foundation | Health, startup, shutdown, request IDs and slow query correlation without user data |
-| 3. Database | All 52 populated upgrade boundaries, advisory lock, PGlite transfer, login and restart |
+| 3. Database | All 53 populated upgrade boundaries, advisory lock, PGlite transfer, login and restart |
 | 4. Accounts | Owner recovery and transfer, session renewal and replay, pairing, password reset during login |
 | 5. Administration | Profiles, grants, devices, templates, atomic changes, audit and overview |
 | 6. Library | Home shelves, search, paging, series, favorites, progress and opt-in provider reports |
@@ -69,7 +69,7 @@ Soak sessions have a ten-hour lifetime in the disposable database. No media is d
 
 ### Linux amd64 results
 
-The release comparison and soak below describe the earlier Rust build. See the [catalog measurements](catalog-performance.md) for PostgreSQL CPU, memory and refresh costs on schema 52.
+The release comparison and soak below describe the earlier Rust build. See the [catalog measurements](catalog-performance.md) for PostgreSQL CPU, memory and refresh costs on schemas 52 and 53.
 
 The [measurements and individual runs](rust-benchmarks.json) compare the GNU release build of [45ff907](https://github.com/NuvoraClient/nuvora/commit/45ff907a9ddde7cdebb2fd6f9d72f705d5e225a8) with compiled [server beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) on Node 24.22.1 and PostgreSQL 18.7. Each workload used one warm-up pair and five measured pairs in alternating order. Both workloads passed. The memory and CPU figures cover the server process or its cgroup. The database and load generators ran separately on the same Linux host.
 
@@ -135,9 +135,9 @@ Before releasing, require compatibility, preserved grants and private data on up
 ## Rollout and rollback
 
 1. Record the beta 4 image digest, configuration, media key and backup directory. Take a consistent PostgreSQL backup and verify recovery on an isolated installation. For PGlite retain the stopped source and its key separately.
-2. After qualification, stop beta 4 and start only the candidate against the same PostgreSQL database, media key and backup volume. Preserve the public origin and port. Allow a maintenance window for [migration 52](catalog-performance.md#deployment), including the first index build. Keep the endpoint private until the checks pass.
+2. After qualification, stop beta 4 and start only the candidate against the same PostgreSQL database, media key and backup volume. Preserve the public origin and port. Allow a maintenance window for [migrations 52 and 53](catalog-performance.md#deployment), including the first index build. Keep the endpoint private until the checks pass.
 3. Check health, the Dashboard, an existing sign-in, a restricted profile, encrypted media, sync, an archive preview and a scheduled refresh. Review redacted logs and memory. Stop on missing data, unexpected permissions, recurrent errors or a failed gate.
-4. To roll back from schema 52, keep the new image selected. Stop all server processes and leave PostgreSQL running. Take a fresh backup. Run the following commands with the same Compose project, private environment and volumes.
+4. To return from schema 53 or 52 to beta 4, keep the new image selected. Stop all server processes and leave PostgreSQL running. Take a fresh backup. Run the following commands with the same Compose project, private environment and volumes.
 
 ```sh
 docker compose stop server
@@ -145,5 +145,7 @@ docker compose run --rm --no-deps server /srv/server rollback-catalog
 ```
 
 The command checks the migration ledger and removes the derived catalog indexes, statistics, triggers and cache fields in one locked transaction. Wait for the schema 51 success message before selecting the pinned beta 4 image and starting the server again. If the migration never ran, no downgrade is needed. A failed downgrade must be investigated before switching images.
+
+To return only to the schema 52 Rust build, substitute `rollback-refresh` for `rollback-catalog` above. This removes the refresh manifest and staging index. Undated expanded shows force a comparison on the next refresh. Verify the schema 52 success message before switching binaries. Reinstalling schema 53 builds the manifest on the next successful catalog refresh.
 
 A local installation can run the current `target/release/nuvora-server rollback-catalog` with its original `NUVORA_DATABASE_URL`. Reuse the same PostgreSQL database, key and backups. The same procedure applies after a PGlite transfer. Reopening an old offline copy loses subsequent edits. For damaged data, preserve the failing installation and restore the matching backup into a separate installation before switching traffic.
