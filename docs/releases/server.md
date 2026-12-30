@@ -4,6 +4,8 @@ Nuvora Server now runs as a single Rust executable. It serves the Dashboard and 
 
 This is a server-only beta. Keep your Android installation. Connect protocol 4, sync version 5 and database migration 51 are unchanged.
 
+In five paired tests on a Linux amd64 host, importing 2.6 million synthetic entries in 26 batches used 85.3% less peak server memory and took 12.5% less time than beta 4. Both servers had a two-CPU limit and 1 GiB of memory. PostgreSQL ran separately.
+
 ## Upgrade from server beta 4
 
 1. Stop writes and save a verified PostgreSQL dump, the private environment including the original media key, backups and the previous deployment files. Keep the same Compose project and volumes.

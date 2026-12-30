@@ -268,16 +268,14 @@ try {
         if (round) results[runtime].push(stats);
       }
     }
-    const median = (runtime: Runtime, key: keyof Sample) =>
-      quantile(
-        results[runtime].map((row) => row[key]),
-        0.5,
-      );
     const report = Object.fromEntries(
       (Object.keys(results.node[0] as Sample) as (keyof Sample)[]).map((key) => {
-        const node = median("node", key),
-          rust = median("rust", key);
-        return [key, { node, rust, deltaPercent: Number(((rust / node - 1) * 100).toFixed(2)) }];
+        const nodeSamples = results.node.map((row) => row[key]);
+        const rustSamples = results.rust.map((row) => row[key]);
+        const node = quantile(nodeSamples, 0.5);
+        const rust = quantile(rustSamples, 0.5);
+        const deltaPercent = Number(((rust / node - 1) * 100).toFixed(2));
+        return [key, { node, rust, deltaPercent, nodeSamples, rustSamples }];
       }),
     );
     const failures = performanceFailures(report);

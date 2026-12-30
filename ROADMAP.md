@@ -9,7 +9,7 @@ This checkout targets a server-only beta 5. Keep [server beta 4](https://github.
 - [x] Verify persistent local PostgreSQL, all 51 populated upgrade boundaries, PGlite transfer, interrupted restore and beta 4 rollback.
 - [x] Exercise Chrome, Android HTTPS contracts, private provider fixtures and the non-root Linux amd64 image. Scan the image and Rust inventory.
 - [x] Pass five measured pairs for 2.6 million batched entries, 2,016,000 programmes, concurrent viewers, 100,000 restored rows and 100,000 sync edits.
-- [x] Verify eight hours of synthetic playback activity on the updated candidate. All 1,910 rounds released every reservation.
+- [x] Verify eight hours of synthetic playback on the release build at 45ff907. All 1,900 rounds released every reservation.
 - [x] Run the PostgreSQL parity suite on native Linux amd64 and arm64.
 - [x] Verify pairing after a cold Android build and exercise signed SMB and scheduled recovery in native amd64 and arm64 images.
 - [x] Switch the implementation, local development and production Dockerfile to Rust. Retire the Node service and Java helper.
@@ -17,7 +17,7 @@ This checkout targets a server-only beta 5. Keep [server beta 4](https://github.
 - [x] Exercise repeated rare and common searches, late cursors, renamed channels and profile isolation in global library results.
 - [x] Run all six combined verification jobs on the default Rust build.
 - [x] Verify immediate search after a large import and library restore with PostgreSQL background cleanup disabled.
-- [ ] Repeat both performance comparisons, the playback soak and the combined checks after the index maintenance change.
+- [x] Repeat both comparisons, the playback soak and [all six verification jobs](https://github.com/NuvoraClient/nuvora/actions/runs/52555131480) after index maintenance. All 48 measured comparisons passed.
 - [ ] Review a verified main commit and publish Server beta 5 separately when authorized.
 
 [PROJECT_SPEC.md](PROJECT_SPEC.md) governs scope. Each row describes an acceptance gate. Track partial work in [PROGRESS.md](PROGRESS.md) and apply section 29 to every feature.

@@ -69,52 +69,58 @@ Soak sessions have a ten-hour lifetime in the disposable database. No media is d
 
 ### Linux amd64 results
 
-The [complete median report](rust-benchmarks.json) compares release-mode GNU Rust at `6359a99` with compiled beta 4 on Node 24. Both gates passed. The measured servers ran sequentially against separate fresh databases on one host. Two low-rate soak fixtures ran concurrently under separate limits. The results measure server memory and CPU. PostgreSQL and load generators are outside those limits.
+The [measurements and individual runs](rust-benchmarks.json) compare the GNU release build of [45ff907](https://github.com/NuvoraClient/nuvora/commit/45ff907a9ddde7cdebb2fd6f9d72f705d5e225a8) with compiled [server beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) on Node 24.22.1 and PostgreSQL 18.7. Each workload used one warm-up pair and five measured pairs in alternating order. Both workloads passed. The memory and CPU figures cover the server process or its cgroup. The database and load generators ran separately on the same Linux host.
 
 | Mixed library, 26 uploads of 100,000 entries | Node | Rust | Change |
 | --- | ---: | ---: | ---: |
-| Idle RSS, KiB | 131876 | 19732 | −85.04% |
-| Peak RSS through import, KiB | 357872 | 51892 | −85.50% |
-| Import elapsed, ms | 178988 | 161472 | −9.79% |
-| Import CPU, ms | 35940 | 17216 | −52.10% |
-| Search p95, ms | 1357.01 | 1350.96 | −0.45% |
-| PostgreSQL size, bytes | 2399819455 | 2402588351 | +0.12% |
+| Idle RSS, KiB | 131712 | 20124 | −84.72% |
+| Peak RSS through import, KiB | 354968 | 52248 | −85.28% |
+| Import elapsed, ms | 211738 | 185212 | −12.53% |
+| Import CPU, ms | 35816 | 17355 | −51.54% |
+| Single-title search p95, ms | 1605.38 | 1.80 | −99.89% |
+| Common search p95, ms | 2.43 | 1.83 | −24.69% |
+| PostgreSQL size, bytes | 2399352511 | 2401736383 | +0.10% |
 
-The beta 4 single-upload attempt returned HTTP 408. Rust completed a separate single upload of all 2.6 million entries in 165.964 seconds with 51,720 KiB peak RSS. That diagnostic run overlapped a cross-build. Only the batched results support a paired comparison. SQL checks verified all media counts and the number of distinct series. These results predate the change to plan global searches per term and the new common-term metric.
+SQL checks verified all media counts and the number of distinct series. Rare searches on this library previously took about 1.35 seconds at p95 in both implementations. The server now plans global queries using the current term and [refreshes the text index after bulk changes](performance.md#global-search-after-an-import). Both workloads include late cursors and common terms.
+
+The beta 4 single-upload attempt returned HTTP 408. In a separate run Rust accepted all 2.6 million entries in 172.85 seconds with 52,312 KiB peak RSS. Only the batched run supports a paired comparison.
 
 | Extended workload, 100,000 channels | Node | Rust | Change |
 | --- | ---: | ---: | ---: |
-| Idle RSS, KiB | 132428 | 19628 | −85.18% |
-| Peak RSS through import, KiB | 270292 | 51904 | −80.80% |
-| Peak RSS through sync, KiB | 367984 | 51904 | −85.90% |
-| Import elapsed, ms | 5173 | 4302 | −16.84% |
-| 2,016,000 programmes, ms | 32471 | 31321 | −3.54% |
-| Guide page p95, ms | 2.45 | 2.22 | −9.39% |
-| Preview of 100,000 activity rows, ms | 1713 | 976 | −43.02% |
-| Restore and recovery archive, ms | 6168 | 5298 | −14.11% |
-| 100,000 sync edits, ms | 24327 | 13720 | −43.60% |
-| Sync batch p95, ms | 14.18 | 7.86 | −44.57% |
-| Search p95 at 16 viewers, ms | 8.76 | 6.57 | −25.00% |
-| Heartbeat p95 at 16 viewers, ms | 4.37 | 2.26 | −48.28% |
+| Idle RSS, KiB | 132040 | 20104 | −84.77% |
+| Peak RSS through import, KiB | 254612 | 52280 | −79.47% |
+| Peak RSS through sync, KiB | 368684 | 52280 | −85.82% |
+| Import elapsed, ms | 5300 | 4464 | −15.77% |
+| Import CPU, ms | 1527 | 497 | −67.45% |
+| Single-title search p95, ms | 3.75 | 1.73 | −53.87% |
+| Common search p95, ms | 2.65 | 1.54 | −41.89% |
+| 2,016,000 programmes, ms | 32841 | 31667 | −3.57% |
+| Guide page p95, ms | 2.45 | 2.32 | −5.31% |
+| Preview of 100,000 activity rows, ms | 1726 | 968 | −43.92% |
+| Restore and recovery archive, ms | 6126 | 5478 | −10.58% |
+| 100,000 sync edits, ms | 25867 | 14434 | −44.20% |
+| Sync batch p95, ms | 15.21 | 8.32 | −45.30% |
+| Search p95 at 16 viewers, ms | 8.97 | 3.75 | −58.19% |
+| Heartbeat p95 at 16 viewers, ms | 4.67 | 2.41 | −48.39% |
 
-A smaller test exposed high first-use memory and latency while the validator compiled the frozen schemas. Updating jsonschema from 0.33 to 0.68 retained the same schema checks. Five measured 10,000-row pairs then showed 187 ms median preview time in Rust and 271 ms in Node.
+The first change to global search reduced latency on the mixed library but made a freshly imported channel library slower. That build failed the extended workload. Testing with autovacuum paused reproduced the problem. The current build passed under the original limits. The JSON lists five observations per runtime in round order for each comparison. The project tests recalculate every median and percentage and apply the gate to the recorded results.
 
 ### Eight-hour soak
 
-The updated GNU release build at `6359a99` completed 1,910 rounds in the eight-hour test on a 100,000-channel library. The fixture reserved and started 13,838 synthetic playbacks and issued five searches and heartbeats per playback. It verified an empty playback table after every round. This exercises authorization and session handling without transferring media bytes.
+The same release build completed 1,900 rounds in eight hours on 100,000 channels. The fixture reserved and started 13,775 synthetic playbacks, then sent five searches and five heartbeats per playback. All 68,875 search and heartbeat pairs completed. The playback table was empty after every round. This checks authorization, concurrency and cleanup without transferring media bytes.
 
 | Sample | RSS, KiB |
 | --- | ---: |
-| First round end | 22616 |
-| Highest round end | 22984 |
-| Last round end | 13864 |
-| Process high-water mark through initial import | 52656 |
+| First round end | 22360 |
+| Highest round end | 23436 |
+| Last round end | 14240 |
+| Process high-water mark through initial import | 52352 |
 
-The earlier build at `df8cc7d` also completed its eight-hour run, with 1,911 clean rounds. The two runs overlapped. Neither constitutes continuous playback from an external provider or physical NAS.
+The paired measurements, single upload and eight-hour test ran sequentially. Earlier builds at `df8cc7d` and `6359a99` also completed eight-hour runs. Physical NAS performance, sustained playback from external providers and lower-memory hardware still need separate checks.
 
 ### Platform evidence
 
-The [native candidate workflow](https://github.com/NuvoraClient/nuvora/actions/runs/52531264207) passed on Linux amd64 and arm64. The [combined verification at ea55793](https://github.com/NuvoraClient/nuvora/actions/runs/52539864500) passed all six jobs, including the Dashboard, cold Android HTTPS tests, native PostgreSQL comparisons, signed SMB, scheduled provider recovery, rollback and both scans. The [main verification workflow](../.github/workflows/check.yml) and manual release use the same production Dockerfile and image checks.
+The [combined verification of 45ff907](https://github.com/NuvoraClient/nuvora/actions/runs/52555131480) passed all six jobs, including Chrome, Android HTTPS contracts, PostgreSQL compatibility and native Linux amd64 and arm64 image tests. Both images passed signed SMB, scheduled guide recovery, upgrade, rollback and dependency scans. The [main verification workflow](../.github/workflows/check.yml) and manual release use the same production Dockerfile and image checks.
 
 A local amd64 build passed an upgrade and rollback using the published beta 4 multi-platform image `ghcr.io/nuvoraclient/nuvora-server@sha256:e1fe8e15a0081ada779f49a232675bf10b670fb12bd19237d5cec16805c4f0a3`. The checks preserve an active login, provider credentials, media and a favorite written under Rust. They also restore a PostgreSQL dump into a separate database and decode generated media with FFmpeg. The local image scan reported no matches. The separate locked Cargo inventory reported two Medium records for rsa and no High or Critical findings. Keep the inventory and scan reports with the release review.
 

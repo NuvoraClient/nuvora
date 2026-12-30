@@ -1661,3 +1661,15 @@ With background cleanup paused, PostgreSQL chose the ordered ID index and discar
 Local npm run check and npm run test:parity passed with all 18 Rust tests, 149 passing project tests and one conditional SMB skip, both contract servers, all upgrades, both rollback paths, interrupted restore, PGlite transfer and local restarts. Chrome, all seven Android HTTPS tests and the production amd64 image upgrade, rollback, restore and revocation checks passed.
 
 The rebuilt image 238124d05c6a passed the private provider suite with scheduled XMLTV recovery and mandatory signed SMB over IPv6, including ranges beyond 4 GiB. Grype reported no image matches and two Medium rsa records in the dependency inventory. Next, repeat the full paired measurements, the eight-hour rotation and hosted verification on the corrected build.
+
+## 2026-12-30 · Server beta 5 release checks
+
+[Verify Nuvora](https://github.com/NuvoraClient/nuvora/actions/runs/52555131480) passed all six jobs at 45ff907. The hosted tests covered Chrome, Android HTTPS contracts, all 174 beta 4 operations, all 51 populated upgrade boundaries, PGlite transfer, native Linux amd64 and arm64 images, scheduled provider recovery, signed SMB and beta 4 rollback. Both runtime scans reported zero matches. The Cargo inventories each reported two Medium findings for rsa and no High or Critical findings.
+
+The [measured release build](docs/rust-migration.md#linux-amd64-results) passed all 48 comparisons against d10573c. Both workloads ran on one Linux amd64 host with PostgreSQL 18.7 outside the two-CPU, 1 GiB server limits. Each used one warm-up pair and five measured pairs. On 2.6 million entries in 26 batches, median idle RSS fell 84.72% and peak RSS fell 85.28%. The import took 12.53% less time. Single-title search p95 fell from 1,605.38 ms to 1.80 ms. On 100,000 fresh channels it fell from 3.75 ms to 1.73 ms. A separate single Rust upload accepted all 2.6 million entries in 172.85 seconds.
+
+The eight-hour test completed 1,900 rounds with 13,775 synthetic playback starts and 68,875 search and heartbeat pairs. Every round ended with zero reserved slots. The process high-water mark stayed at the initial import peak of 52,352 KiB. This test exercised session management without transferring media bytes.
+
+The benchmark report now retains the five samples per runtime for each comparison. A 10,000-entry smoke run checked the report format. The project suite recalculates the medians and changes from the recorded samples and reapplies the performance gates. Local npm run check passed with 18 Rust and 150 project tests. The optional external SMB case was skipped in that suite and covered in the dedicated private fixtures.
+
+Next, review the rewrite branch and its scan reports. After approval and verification on main, publish Server beta 5 separately and keep beta 4 available for rollback. No release was published. Physical Android hardware, household NAS models and live providers remain untested.
