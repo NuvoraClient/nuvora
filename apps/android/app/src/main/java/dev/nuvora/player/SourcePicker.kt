@@ -84,6 +84,7 @@ internal class SourcePicker(
     private val original=linkedSetOf<WatchTab>()
 
     fun order(tabs:List<WatchTab>) {
+        if (done || !dialog.isShowing) return
         original.addAll(tabs)
         // Reserve provider order without exposing unverified addon assignments.
         (preferences?.ordered(tabs) ?: tabs).forEach { section(it, reveal = it.origin != Origin.ADDON) }
@@ -115,6 +116,34 @@ internal class SourcePicker(
         }
     }
     private val jobs = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val calls = PickerCalls()
+    private val deadline = started + 45_000L
+    private fun remaining() = deadline - android.os.SystemClock.elapsedRealtime()
+
+    private fun stop() {
+        jobs.cancel()
+        calls.cancel()
+    }
+
+    // This Main-thread timer also covers bootstrap, permit queues and track
+    // probes. Never wait for a blocked IO child before showing the retry UI.
+    fun resolve(request: suspend () -> WatchResult) {
+        jobs.launch {
+            delay(remaining().coerceAtLeast(0L))
+            stop()
+            if (!done && dialog.isShowing) {
+                reveal()
+                finish(true)
+            }
+        }
+        jobs.launch(Dispatchers.IO + calls.context) {
+            val result = try { request() }
+                catch (_: Exception) { ensureActive(); WatchResult(emptyList(), true) }
+            withContext(Dispatchers.Main) {
+                if (remaining() > 0) finish(result.partial)
+            }
+        }
+    }
     private val metadata = Dispatchers.IO.limitedParallelism(3)
     // A card can move between the small view, the recycled list and several tabs.
     // Share the request and its result until this picker is dismissed.
@@ -209,7 +238,7 @@ internal class SourcePicker(
                 stack(button(context.getString(R.string.show_sources), true) { reveal() })
             })
             dialog = AlertDialog.Builder(context).setView(content).show()
-            dialog.setOnDismissListener { jobs.cancel(); onDismiss() }
+            dialog.setOnDismissListener { stop(); onDismiss() }
             dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
                 setColor(d.background)
                 cornerRadius = dp(18).toFloat()
@@ -240,10 +269,10 @@ internal class SourcePicker(
         if (tv) buttons.getValue(null).requestFocus()
     }
 
-    private fun close() = dialog.dismiss()
+    private fun close() { stop(); dialog.dismiss() }
 
     fun playMatch(choice: WatchOption) {
-        if (!canStart() || committed || layout.parent != null || !dialog.isShowing || !choice.playable) return
+        if (remaining() <= 0 || !canStart() || committed || layout.parent != null || !dialog.isShowing || !choice.playable) return
         committed = true
         close()
         choice.play()
@@ -380,9 +409,9 @@ internal class SourcePicker(
         val known = resolved[source] ?: source.known
         render(known)
         val lookup = source.lookup ?: return@with
-        if (source in resolved) return@with
+        if (source in resolved || !jobs.isActive) return@with
         val pending = lookups.getOrPut(source) {
-            jobs.async(metadata) {
+            jobs.async(metadata + calls.context) {
                 val found = try { lookup() } catch (_: Exception) { ensureActive(); TrackLines() }
                 TrackLines(found.video.ifBlank { known.video }, found.audio.ifBlank { known.audio })
             }

@@ -116,6 +116,55 @@ try {
   let offlineRenewal = false;
   let legacyGuide = false;
   let legacyArtwork = false;
+  let picker: { id: number; revision: number; requests: string[] } | undefined;
+  async function preparePicker() {
+    const [profile] = await db.query<{ id: number }>(
+      "SELECT id FROM profiles WHERE created_for=$1",
+      [viewer.id],
+    );
+    assert.ok(profile);
+    const { id, revision } = (
+      await post(
+        "admin/connections",
+        {
+          label: "Picker fixture",
+          kind: "xtream",
+          mode: "api",
+          expose: true,
+          parts: 6,
+          hours: 0,
+          guideHours: 0,
+          profiles: [profile.id],
+          endpoint: { url: "https://picker.invalid", username: "viewer", password: token() },
+        },
+        admin,
+      )
+    ).json();
+    // Seed a published managed catalog. A cached episode must need no provider I/O.
+    const rows = await db.query(
+      `WITH list AS (
+      INSERT INTO playlists(owner,name,connection,parts)
+      SELECT x.profile,c.label,c.id,c.parts FROM connections c
+      JOIN profile_connections x ON x.connection=c.id WHERE c.id=$1
+      RETURNING id,owner
+    ), shows AS (
+      INSERT INTO playlist_shows(playlist,ref,title,code,category,series)
+      SELECT id,'42','Bay (2024)','1','Drama','bay' FROM list
+    ), files AS (
+      INSERT INTO media(owner,fingerprint,address,title,kind,category,provider)
+      SELECT owner,'picker-'||kind,'private',title,kind,'Drama','' FROM list
+      CROSS JOIN (VALUES ('It (2017)','vod'),('Bay (2024) S01E02','episode')) f(title,kind)
+      RETURNING id,title,kind
+    )
+    INSERT INTO playlist_items(playlist,media,title,kind,category,provider,series,season,episode)
+    SELECT list.id,files.id,title,kind,'Drama','',CASE WHEN kind='episode' THEN 'bay' END,
+      CASE WHEN kind='episode' THEN 1 END,CASE WHEN kind='episode' THEN 2 END
+    FROM list CROSS JOIN files RETURNING media`,
+      [id],
+    );
+    assert.equal(rows.length, 2);
+    picker = { id, revision, requests: [] };
+  }
   const personal = mediaServerFixture();
   const sdk = process.argv.includes("--sdk") ? sdkFixture() : null;
   const server = createServer(
@@ -128,6 +177,35 @@ try {
       if (personal(req, res)) return;
       if (benchmark && catalogFixture(req, res, channels)) return;
       if (portalFixture(req, res) || xtreamFixture(req, res)) return;
+      if (req.url === "/fixture/picker") {
+        void preparePicker()
+          .then(() => res.writeHead(204).end())
+          .catch(() => res.writeHead(500).end());
+        return;
+      }
+      if (picker && req.url === "/fixture/picker-finish") {
+        const { id, revision, requests } = picker;
+        void app
+          .inject({
+            url: `/api/admin/connections/${id}?revision=${revision}`,
+            method: "DELETE",
+            headers: { cookie: admin, "x-nuvora": "1" },
+          })
+          .then((reply) =>
+            res
+              .writeHead(reply.statusCode, { "cache-control": "no-store" })
+              .end(requests.join(",")),
+          )
+          .catch(() => res.writeHead(500).end());
+        picker = undefined;
+        return;
+      }
+      if (picker && req.url) {
+        if (req.url === "/api/library/matches") picker.requests.push("match");
+        else if (req.url.endsWith("/episodes")) picker.requests.push("episodes");
+        else if (req.url.startsWith("/api/library") || req.url.includes("/shows?"))
+          picker.requests.push("browse");
+      }
       // Android may default empty writes to an unsupported form content type.
       if (
         req.url?.startsWith("/api/") &&

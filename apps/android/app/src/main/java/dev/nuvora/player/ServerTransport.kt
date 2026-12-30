@@ -42,6 +42,7 @@ internal class ServerTransport(val origin: String, private val headers: Map<Stri
     fun request(path: String, body: JSONObject? = null, method: String = if (body == null) "GET" else "POST"): String {
         val http = connection(origin + path)
         try {
+            PickerCalls.register(http)
             http.requestMethod = method
             http.setRequestProperty("Accept", "application/json")
             if (body != null) {
@@ -67,7 +68,7 @@ internal class ServerTransport(val origin: String, private val headers: Map<Stri
                 }
                 out.toString("UTF-8")
             }
-        } finally { http.disconnect() }
+        } finally { PickerCalls.close(http) }
     }
 
     fun json(path: String, body: JSONObject? = null) = JSONObject(request(path, body))

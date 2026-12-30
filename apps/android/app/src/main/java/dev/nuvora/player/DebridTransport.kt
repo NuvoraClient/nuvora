@@ -58,6 +58,7 @@ internal class DebridTransport(private val endpoint: (DebridService) -> String =
         val address = origin + path + if (queryKey) "&token=${encoded(requireNotNull(access))}" else ""
         val http = ServerTransport(origin, headers).connection(address)
         try {
+            if (!path.endsWith("/token")) PickerCalls.register(http)
             http.connectTimeout = 6000
             http.readTimeout = 6000
             http.setRequestProperty("Accept", "application/json")
@@ -103,7 +104,7 @@ internal class DebridTransport(private val endpoint: (DebridService) -> String =
             if (code.startsWith("AUTH_") || code in listOf("permission_denied", "authentication_failed"))
                 throw CloudFailure(R.string.cloud_denied)
             throw CloudFailure()
-        } finally { http.disconnect() }
+        } finally { PickerCalls.close(http) }
     }
 
     suspend fun start(): RealCode {

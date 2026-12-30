@@ -25,13 +25,17 @@ internal fun LibrarySource.matchingShows(playlist:Int,film:Film,check:()->Unit):
     val provider=film.tmdb?.let { "tmdb:$it" }
     val rows=mutableListOf<ProviderShow>()
     val query=normalizedSeries(film.title).split(' ').maxByOrNull { it.length }.orEmpty().take(100)
-    if(query.isEmpty())return emptyList()
+    val exact = this is Connect && catalogMatches
+    if(!exact && query.isEmpty())return emptyList()
+    val seen = hashSetOf<String>()
     do {
         check()
-        val batch=shows(playlist,query,rows.size,provider)
+        val batch = if (this is Connect && exact) matchShows(playlist,film,rows.lastOrNull()?.ref.orEmpty())
+            else shows(playlist,query,rows.size,provider)
+        require(batch.all { seen.add(it.ref) })
         rows+=batch
         require(rows.size<=10000)
-    } while(batch.size==50)
+    } while(batch.size == (if (exact) 200 else 50))
     val ids=if(provider==null) emptyList() else rows.filter { it.provider==provider }
     val candidates=rows.filter { it.provider?.startsWith("tmdb:")!=true || provider==null }
     val name=normalizedSeries(film.title)
@@ -423,14 +427,12 @@ internal class Cinema(
                 val result = try {
                     val first = automatic != null && fresh && tab != null && providerOrder[tab.key] == 0
                     (if (selected || first) priority else ordinary).withPermit {
-                        withTimeoutOrNull(45000) {
-                            ensureActive()
-                            val source = resolve() ?: return@withTimeoutOrNull "Done"
-                            ensureActive()
-                            announced = true
-                            status(step, "Checking…")
-                            if (results.action(source)) "Done" else "Incomplete"
-                        } ?: "Timed out"
+                        ensureActive()
+                        val source = resolve() ?: return@withPermit "Done"
+                        ensureActive()
+                        announced = true
+                        status(step, "Checking…")
+                        if (results.action(source)) "Done" else "Incomplete"
                     }
                 } catch (_: java.net.SocketTimeoutException) { "Timed out" }
                 catch (_: Exception) { ensureActive(); "Unavailable" }
@@ -513,17 +515,27 @@ internal class Cinema(
             }
             true
         }
+        val exact = api is Connect && api.catalogMatches
+        val corrections by lazy { index.correctedPlaylists(film.series, matches) }
+        val excluded = xtream.map { it.id }.take(256)
         suspend fun Results.indexed(playlist:Playlist?=null,shows:List<ProviderShow> = emptyList()) {
             val filter=VersionFilter(film,matches,playlist?.id)
             var last=0
-            do {
+            while (true) {
                 currentCoroutineContext().ensureActive()
+                val ids = if (exact) corrections.asSequence().filter { it>last }.take(201).toList() else emptyList()
                 val rows=when(api) {
-                    is Connect -> api.versions(last,filter)
+                    is Connect -> if (exact) api.matchVersions(film,episode,playlist?.id,last,
+                        if (playlist == null) excluded else emptyList(), ids.take(200))
+                        else api.versions(last,filter)
                     is LocalLibrary -> api.versions(last,filter)
                     else -> error("Unknown library")
                 }
+                // Never advance past a correction we have not yet reauthorized.
+                val end = if (ids.size > 200) ids[199] else Int.MAX_VALUE
                 for(row in rows) {
+                    currentCoroutineContext().ensureActive()
+                    if (row.ref.toInt() > end) break
                     last=row.ref.toInt()
                     val owner=byId[row.extra.optInt("playlist")] ?: libraryRows.firstOrNull {
                         it.connection!=null && it.connection==row.extra.optInt("connection")
@@ -535,9 +547,17 @@ internal class Cinema(
                         version(row)
                     }
                 }
-            } while(rows.size==200)
+                if (rows.size < 200 || rows.last().ref.toInt() >= end) {
+                    if (end == Int.MAX_VALUE) break
+                    last = end
+                }
+            }
         }
-        checkSource("Indexed sources") { indexed(); true }
+        // A profile without import rights can still have personal library
+        // memberships which are absent from profile-playlists.
+        if (!exact || xtream.isEmpty() || libraryRows.size != xtream.size ||
+            (api as? Connect)?.profile?.optBoolean("canImport") != true)
+            checkSource("Indexed sources") { indexed(); true }
         for(row in xtream)checkSource(row.name,row.tab()) {
             val context=currentCoroutineContext()
             var complete=true

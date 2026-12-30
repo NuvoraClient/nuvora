@@ -143,12 +143,15 @@ class UnifiedTest {
             }
             assertEquals(2, index.page(0).single().count)
             index.correct(a, "tvdb:42")
+            assertEquals(listOf(1), index.correctedPlaylists(false,setOf("tvdb:42")))
+            assertTrue(index.correctedPlaylists(true,setOf("tvdb:42")).isEmpty())
             index.updateSettings(mapOf("tmdb" to "fixture-secret"), false)
             index.preferSmall(true)
             val other = store.library("connect")
             assertEquals(0, other.page(0).size)
             assertFalse(other.settings().has("tmdb"))
             other.save(a)
+            assertTrue(other.correctedPlaylists(false,setOf("tvdb:42")).isEmpty())
             assertNull(other.page(0).single().version.correction)
         }
         store().use { store ->
@@ -159,6 +162,7 @@ class UnifiedTest {
             assertTrue(index.list(view).small)
             assertEquals("fixture-secret", index.settings().getString("tmdb"))
             index.correct(index.page(0).first().version, "")
+            assertTrue(index.correctedPlaylists(false,setOf("tvdb:42")).isEmpty())
             assertNull(index.page(0).first().version.correction)
             index.replace(Origin.PLAYLIST, "playlist") { it(b) }
             assertEquals(b.id, index.page(0).single().version.id)

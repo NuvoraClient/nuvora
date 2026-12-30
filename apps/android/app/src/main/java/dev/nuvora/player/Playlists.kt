@@ -121,6 +121,7 @@ internal fun <T> readResource(value: String, configure: HttpURLConnection.() -> 
                              limit: Long, use: (InputStream) -> T): T {
     val connection = connectionFor(value)
     try {
+        PickerCalls.register(connection)
         connection.instanceFollowRedirects = false
         connection.connectTimeout = 8000
         connection.readTimeout = 12000
@@ -143,7 +144,7 @@ internal fun <T> readResource(value: String, configure: HttpURLConnection.() -> 
         }
         return checked.use(use)
     } finally {
-        connection.disconnect()
+        PickerCalls.close(connection)
     }
 }
 

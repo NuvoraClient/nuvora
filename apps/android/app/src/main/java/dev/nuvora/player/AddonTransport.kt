@@ -46,6 +46,7 @@ internal class AddonTransport(private val timeout: Int = 5000) {
         http.readTimeout = timeout
         val started = System.nanoTime()
         try {
+            PickerCalls.register(http)
             when (http.responseCode) {
                 200 -> Unit
                 429 -> throw AddonFailure(R.string.throttled)
@@ -70,7 +71,7 @@ internal class AddonTransport(private val timeout: Int = 5000) {
             throw AddonFailure(R.string.addon_timeout)
         } catch (e: IOException) {
             throw e as? AddonFailure ?: AddonFailure(R.string.addon_network)
-        } finally { http.disconnect() }
+        } finally { PickerCalls.close(http) }
     }
 
     suspend fun json(address: String, limit: Int = 1024 * 1024) =

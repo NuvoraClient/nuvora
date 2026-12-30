@@ -1684,28 +1684,22 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             canStart={ pages.isAttachedToWindow && model.screen.value === home }) { watch(film, ep, manual=true) }
         val dialog=picker.dialog
         // The resolver batches results before crossing to the main thread.
-        val job=jobs.launch {
-            val request=launch(Dispatchers.IO) {
-                val result=try {
-                    cinema.watch(film,ep,preferred=previous,rules=rules,automatic=if(!auto) null else { choice, first ->
-                        withContext(Dispatchers.Main) {
-                            if (pages.isAttachedToWindow && model.screen.value === home) picker.candidate(choice, first)
-                        }
-                    },matched={ choice ->
-                        withContext(Dispatchers.Main) { picker.playMatch(choice) }
-                    },unmatched={
-                        withContext(Dispatchers.Main) { picker.reveal() }
-                    },order={ tabs -> withContext(Dispatchers.Main) { picker.order(tabs) } },status={ step,state ->
-                        withContext(Dispatchers.Main) { picker.status(step,state) }
-                    }) { choices ->
-                        withContext(Dispatchers.Main) {
-                            if(dialog.isShowing) picker.show(choices)
-                        }
-                    }
-                } catch (_:Exception) { ensureActive(); WatchResult(emptyList(),true) }
-                withContext(Dispatchers.Main) { if(dialog.isShowing)picker.finish(result.partial) }
+        picker.resolve {
+            cinema.watch(film,ep,preferred=previous,rules=rules,automatic=if(!auto) null else { choice, first ->
+                withContext(Dispatchers.Main) {
+                    if (pages.isAttachedToWindow && model.screen.value === home) picker.candidate(choice, first)
+                }
+            },matched={ choice ->
+                withContext(Dispatchers.Main) { picker.playMatch(choice) }
+            },unmatched={
+                withContext(Dispatchers.Main) { picker.reveal() }
+            },order={ tabs -> withContext(Dispatchers.Main) { picker.order(tabs) } },status={ step,state ->
+                withContext(Dispatchers.Main) { picker.status(step,state) }
+            }) { choices ->
+                withContext(Dispatchers.Main) {
+                    if(dialog.isShowing) picker.show(choices)
+                }
             }
-            request.join()
         }
         val closed = model.sourcePickerOpened(home)
         val detach = object : View.OnAttachStateChangeListener {
@@ -1715,7 +1709,6 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         pages.addOnAttachStateChangeListener(detach)
         picker.onDismiss = {
             pages.removeOnAttachStateChangeListener(detach)
-            job.cancel()
             closed()
         }
     }

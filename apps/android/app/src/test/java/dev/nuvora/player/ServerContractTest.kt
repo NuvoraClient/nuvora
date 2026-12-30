@@ -270,6 +270,29 @@ class ServerContractTest {
         }
     }
 
+    private fun checkManagedPicker(model: LibraryModel, home: Screen.Home, origin: String) {
+        fixture("picker")
+        kotlinx.coroutines.runBlocking {
+            val cinema = model.cinema(home)
+            suspend fun check(film: Film, episode: Installment?, expected: List<String>) {
+                val states = java.util.concurrent.ConcurrentHashMap<WatchStep, String>()
+                val result = cinema.watch(film, episode, status = { step, state -> states[step] = state })
+                assertFalse(result.partial)
+                assertTrue(states.isNotEmpty() && states.values.all { it == "Done" })
+                assertEquals(expected, result.choices.map { it.label })
+                assertTrue(result.choices.all { it.playable && it.tab.name == "Picker fixture" })
+            }
+            val film = Film("tt1396484", "It", false, 2017)
+            check(film, null, listOf("It (2017)"))
+            check(film.copy(year = 1990), null, emptyList())
+            val series = Film("tt1234567", "Bay", true, 2024)
+            val episode = Installment("tt1234567:1:2", 1, 2, "West", "", "", "", null)
+            repeat(2) { check(series, episode, listOf("Bay (2024) S01E02")) }
+        }
+        assertEquals("match,match,match,episodes,match,match,episodes,match",
+            URL("$origin/fixture/picker-finish").readText())
+    }
+
     private fun checkAssignedStreamTabs(model: LibraryModel, home: Screen.Home, api: Connect) {
         api.me()
         for (name in listOf("captions", "episodes")) {
@@ -1258,6 +1281,23 @@ class ServerContractTest {
         }
         val episodes=api.library(Filter("episode",playlist=row.id)).items
         assertEquals(2,episodes.size)
+        if (api is Connect) {
+            api.me()
+            assertTrue(api.catalogMatches)
+            val film = Film("tt1234567","Westward",false,2019)
+            fun find(film: Film, corrected: List<Int> = emptyList()) =
+                api.matchVersions(film,null,null,0,emptyList(),corrected).map { it.ref.toInt() }
+            assertEquals(listOf(movie.id),find(film))
+            val other = film.copy(title="Different")
+            assertTrue(find(other).isEmpty())
+            assertEquals(listOf(movie.id),find(other,listOf(movie.id)))
+            val series = Film("tt1234568","On the coast",true,2021)
+            assertEquals(show.ref,api.matchingShows(row.id,series) {}.single().ref)
+            val episode = Installment("tt1234568:2:3",2,3,"Arrival","","","",null)
+            val version = api.matchVersions(series,episode,row.id,0,emptyList(),emptyList()).single()
+            assertEquals("name:on the coast:2021:2:3",version.match)
+            assertTrue(api.matchVersions(series,episode,null,0,listOf(row.id),emptyList()).isEmpty())
+        }
         assertEquals(row.handle,api.playlists().single().handle)
         val revision=api.chooseGroup(row.id,row.revision,"episode",show.code,false)
         assertTrue(api.shows(row.id,"",0).isEmpty())
@@ -1628,6 +1668,7 @@ class ServerContractTest {
             assertTrue(rules.accepts(BuildConfig.VERSION_CODE, BuildConfig.CONNECT_PROTOCOL))
             assertNull(updates.reportVersion(versionReport()))
             assertNull(pairedHome.shelves.featured)
+            checkManagedPicker(model, pairedHome, origin)
             checkAssignedStreamTabs(model, pairedHome, Connect(requireNotNull(store.restore())))
             val cloudStore = DebridStore(app) { key }
             val personal = CloudProfile(DebridService.PREMIUMIZE, "local-only", "Premium", null)

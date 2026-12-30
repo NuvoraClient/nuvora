@@ -228,6 +228,20 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
         fun corrected(row:Version):String = db.rawQuery("SELECT data FROM corrections WHERE scope=? AND id=?",
             arrayOf(scope,row.id)).use { if(it.moveToFirst()) read(it.getBlob(0),"edit:"+row.id) else row.match }
 
+        // An explicit match may share no words or provider IDs with this film.
+        // Send only numeric references for a fresh server permission check.
+        fun correctedPlaylists(episode: Boolean, matches: Set<String>): List<Int> = buildSet {
+            for (match in matches) {
+                val work = positionDigest(episode.toString(), match)
+                db.rawQuery("""SELECT v.id,v.data,c.data,v.work FROM versions v
+                    JOIN corrections c ON c.scope=v.scope AND c.id=v.id
+                    WHERE v.scope=? AND v.work=? AND v.source=?""",
+                    arrayOf(scope, work, Origin.PLAYLIST.name)).use { rows ->
+                    while (rows.moveToNext()) rows.version().ref.toIntOrNull()?.let { add(it) }
+                }
+            }
+        }.sorted()
+
         fun correct(row: Version, input: String): Version = db.transaction {
             val value = MediaMatch.correction(input, row.episode)
             journal.edit("match:"+syncHash(row.id),JSONObject().put("id",row.id).put("episode",row.episode).put("value",value.orEmpty()))

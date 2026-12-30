@@ -155,6 +155,7 @@ private fun request(
 ): Response {
     val connection = connectionFor("$origin/api/$path")
     try {
+        if (path != "refresh") PickerCalls.register(connection)
         connection.apply {
             instanceFollowRedirects = false
             connectTimeout = 8000
@@ -229,7 +230,7 @@ private fun request(
         }
         return Response(buffer.toString("UTF-8"), cookies)
     } finally {
-        connection.disconnect()
+        PickerCalls.close(connection)
     }
 }
 
@@ -887,7 +888,36 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         val word = filter?.let { "&word=${encoded(it.word)}" + (it.playlist?.takeIf { scopedCatalog }?.let { id -> "&playlist=$id" } ?: "") }.orEmpty()
         val ids = filter?.ids?.takeIf { it.isNotEmpty() }?.let { "&providers=${encoded(it.joinToString(","))}" }.orEmpty()
         val kind = if(catalogFilters && filter!=null)"&kind=${filter.kind}" else ""
-        val rows = call("library/versions?after=$after$word$ids$kind").getJSONArray("items")
+        return decodeVersions(after,call("library/versions?after=$after$word$ids$kind"))
+    }
+
+    internal val catalogMatches get() = (profile?.optInt("catalogVersion") ?: 0) >= 4
+
+    internal fun matchShows(playlist: Int, film: Film, afterRef: String): List<ProviderShow> {
+        val request = JSONObject().put("kind", "series").put("title", film.title)
+            .put("playlist", playlist).put("afterRef", afterRef)
+            .put("providers", JSONArray(listOfNotNull(film.tmdb?.let { "tmdb:$it" })))
+        val rows = call("library/matches", "POST", request).getJSONArray("items")
+        require(rows.length() <= 200)
+        return List(rows.length()) { rows.getJSONObject(it).run {
+            ProviderShow(playlist, getString("ref"), getString("title"), getString("code"),
+                getString("category"), null, opt("provider") as? String)
+        } }
+    }
+
+    internal fun matchVersions(film: Film, episode: Installment?, playlist: Int?, after: Int,
+                               exclude: List<Int>, corrected: List<Int>): List<Version> {
+        val providers = film.matches(episode).mapNotNull { MediaMatch.external(it, film.series) }
+        val request = JSONObject().put("kind", if (episode == null) "vod" else "episode")
+            .put("title", film.title).put("year", film.year).put("providers", JSONArray(providers))
+            .put("season", episode?.season).put("episode", episode?.number)
+            .put("playlist", playlist).put("after", after)
+            .put("exclude", JSONArray(exclude)).put("corrected", JSONArray(corrected))
+        return decodeVersions(after,call("library/matches", "POST", request))
+    }
+
+    private fun decodeVersions(after: Int, response: JSONObject): List<Version> {
+        val rows = response.getJSONArray("items")
         require(rows.length() <= 200)
         var last = after
         return List(rows.length()) { i ->
