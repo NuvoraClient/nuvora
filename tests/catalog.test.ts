@@ -335,9 +335,27 @@ test("guide and playlist search respect edits, literal punctuation, visibility a
   await api(cookie, counts + "&playlist=2", undefined, 409);
   await api(cookie, "guide/counts?anchor=120&position=121", undefined, 409);
   assert.deepEqual(await get(counts), { total: 520, preceding: 119 });
+  let simultaneous: Promise<unknown[]> | undefined;
+  await db.transaction(async (q) => {
+    await q("LOCK TABLE hidden_channels IN ACCESS EXCLUSIVE MODE");
+    simultaneous = Promise.all(Array.from({ length: 8 }, () => get(counts + "&group=Main")));
+    const readers = async () =>
+      (
+        await db.query<{
+          n: number;
+        }>(`SELECT count(*)::int n FROM pg_stat_activity WHERE datname=current_database()
+      AND state='active' AND wait_event_type='Lock' AND query LIKE '%WITH eligible AS%'`)
+      )[0]?.n;
+    for (let i = 0; i < 30 && !(await readers()); i++)
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(await readers(), 1);
+  });
+  assert.deepEqual(await simultaneous, Array(8).fill({ total: 520, preceding: 119 }));
   assert.deepEqual(ids(await get("library?playlist=1&q=Original")), []);
   assert.equal(ids(await get("library?playlist=1&q=Station")).length, 50);
   await db.query("INSERT INTO hidden_channels(owner,media,name) VALUES(1,4,'Hidden')");
+  assert.deepEqual(await get(counts + "&group=Main"), { total: 519, preceding: 118 });
   assert.deepEqual(ids(await get("guide/channels?q=News&playlist=1")), []);
   assert.equal((await get("guide?start=2000&ordered=true&totals=true&playlist=1")).total, 519);
   // A page of text hits can contain no visible or favorited channels.

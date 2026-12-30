@@ -513,24 +513,34 @@ async fn search(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Search>
     // JIT compilation can dominate these short, parameterized page probes.
     sqlx::query("SET LOCAL jit=off").execute(&mut *tx).await?;
     // Probe bounded prefixes before the full-text join for frequent titles.
-    for (enabled, sql, full) in [
-        (true, include_str!("sql/guide-ties.sql"), false),
-        (words.len() == 1, include_str!("sql/guide-heads.sql"), false),
+    let mut extend = false;
+    for (enabled, sql, window) in [
+        (true, include_str!("sql/guide-ties.sql"), 0),
+        (words.len() == 1, include_str!("sql/guide-heads.sql"), 0),
         (
             q.after_start.is_some(),
             include_str!("sql/guide-window.sql"),
-            false,
+            3600,
         ),
-        (true, include_str!("sql/guide-search.sql"), true),
+        (
+            q.after_start.is_some(),
+            include_str!("sql/guide-window.sql"),
+            21600,
+        ),
+        (true, include_str!("sql/guide-search.sql"), -1),
     ] {
-        if !enabled {
+        // A six-hour scan only pays off when the first hour nearly
+        // supplies a page at that density. Sparse matches use the GIN index.
+        if !enabled || (window == 21600 && !extend) {
             continue;
         }
-        if full {
+        let full = window < 0;
+        if window != 0 {
             sqlx::query("SET LOCAL enable_nestloop = off")
                 .execute(&mut *tx)
                 .await?;
         }
+        let sql = sql.replace("{seconds}", &window.to_string());
         let sql = format!(
             "SELECT row_to_json(t) FROM ({} {sql}) t",
             include_str!("sql/guide-candidates.sql")
@@ -547,6 +557,7 @@ async fn search(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Search>
             .persistent(false)
             .fetch_all(&mut *tx)
             .await?;
+        extend = window == 3600 && rows.len() >= 9;
         if full || rows.len() == 51 {
             tx.commit().await?;
             return results(rows);

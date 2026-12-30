@@ -9,7 +9,11 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{Arguments, postgres::PgArguments};
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, Weak},
+};
+use tokio::sync::OnceCell;
 
 pub fn register(r: &mut Routes) {
     r.add("/api/home", "get", get(home));
@@ -310,7 +314,28 @@ struct Window {
     media: Option<i32>,
     number: Option<i32>,
 }
-#[derive(Deserialize)]
+// Share only concurrent work. A later request must see changes to visibility,
+// group membership, favorites and channel order, even with the same anchor.
+type CountRead = OnceCell<ApiResult<(i32, i32)>>;
+#[derive(Default)]
+pub struct GuideReads(Mutex<HashMap<(i32, GuideCounts), Weak<CountRead>>>);
+impl GuideReads {
+    fn pending(&self, owner: i32, query: &GuideCounts) -> Arc<CountRead> {
+        let mut reads = self.0.lock().unwrap_or_else(|err| err.into_inner());
+        reads.retain(|_, read| read.upgrade().is_some_and(|r| !r.initialized()));
+        let key = (owner, query.clone());
+        if let Some(active) = reads.get(&key).and_then(Weak::upgrade) {
+            return active;
+        }
+        let active = Arc::new(OnceCell::new());
+        if reads.len() < 256 {
+            reads.insert(key, Arc::downgrade(&active));
+        }
+        active
+    }
+}
+
+#[derive(Deserialize, Clone, PartialEq, Eq, Hash)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct GuideCounts {
     playlist: Option<i32>,
@@ -337,6 +362,15 @@ async fn guide_counts(
         return Err(INVALID);
     }
     let owner = scoped(&app, &h).await?.0;
+    let read = app.guide_reads.pending(owner, &q);
+    let (total, preceding) = read
+        .get_or_init(|| count_visible(&app, owner, q))
+        .await
+        .as_ref()
+        .map_err(|e| Error(e.0, e.1))?;
+    Ok(Json(json!({"total":total,"preceding":preceding})).into_response())
+}
+async fn count_visible(app: &Shared, owner: i32, q: GuideCounts) -> ApiResult<(i32, i32)> {
     let sql = include_str!("sql/guide-counts.sql")
         .replace("{source}", &source(q.playlist.is_some(), false))
         .replace("{shown}", SHOWN);
@@ -355,7 +389,7 @@ async fn guide_counts(
         .await?
         .ok_or(Error(409, "Guide position changed"))?;
     tx.commit().await?;
-    Ok(Json(json!({"total":total,"preceding":preceding})).into_response())
+    Ok((total, preceding))
 }
 
 async fn guide(

@@ -259,6 +259,41 @@ try {
     assert.equal(result.items[1].id, 2);
     assert.equal(result.items[1].start, clock + 1800);
   });
+  await measure(
+    "concurrent exact counts",
+    async () => {
+      assert.deepEqual(await get("/api/guide/counts?anchor=3202&position=3202&group=Demo"), {
+        total: 2000,
+        preceding: 1600,
+      });
+    },
+    16,
+    48,
+  );
+  await db.query(
+    `UPDATE programmes SET title='Occasional' WHERE starts>=${start}+1800*480 AND channel::int IN (1,3,5,7,9,11)`,
+  );
+  const clock = start + 1800 * 480;
+  const nearStart = performance.now();
+  const page = await get(
+    `/api/guide/search?q=Occasional&group=Demo&afterStart=${clock}&afterChannel=2`,
+  );
+  assert.deepEqual(
+    page.items.map((item: { id: number; start: number }) => [item.id, item.start]),
+    Array.from({ length: 50 }, (_, i) => [
+      2 + 2 * ((i + 1) % 6),
+      clock + 1800 * Math.floor((i + 1) / 6),
+    ]),
+  );
+  const sparseStart = performance.now();
+  const sparse = await get(
+    `/api/guide/search?q=Occasional&group=Demo&afterStart=${start}&afterChannel=2`,
+  );
+  assert.equal(sparse.items[0].start, clock);
+  const nearMs = sparseStart - nearStart;
+  const sparseMs = performance.now() - sparseStart;
+  console.log({ nearMs, sparseMs });
+  assert.ok(Math.max(nearMs, sparseMs) < 3000);
   const moveStart = performance.now();
   const move = await app.inject({
     method: "PUT",
