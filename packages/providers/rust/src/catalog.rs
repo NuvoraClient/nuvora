@@ -35,6 +35,40 @@ impl Catalog {
 // Publication requires the stream to end successfully, including trailing status and counts.
 pub fn rows(res: reqwest::Response, kind: Catalog) -> impl Stream<Item = Result<Value>> {
     async_stream::try_stream! {
+        let mut raw=std::pin::pin!(raw_rows(res,kind));
+        while let Some(row)=raw.next().await {
+            let value:Value=serde_json::from_slice(&row?)?;
+            if value.is_object(){yield value}else{valid(kind!=Catalog::Portal)?}
+        }
+    }
+}
+
+// Exact row boundaries are independent of network reads. Include the size
+// of every row in the digest so whitespace and embedded delimiters are safe.
+pub(crate) fn blocks(res: reqwest::Response) -> impl Stream<Item = Result<(String, Vec<Vec<u8>>)>> {
+    use sha2::{Digest, Sha256};
+    async_stream::try_stream! {
+        let mut stream=std::pin::pin!(raw_rows(res,Catalog::Titles));
+        let mut hash=Sha256::new();
+        let mut rows=Vec::with_capacity(256);
+        let mut size=0;
+        while let Some(raw)=stream.next().await {
+            let raw=raw?;
+            hash.update((raw.len() as u32).to_be_bytes());
+            hash.update(&raw);
+            size+=raw.len();
+            rows.push(raw);
+            if rows.len()==256||size>=1024*1024{
+                yield (hex::encode(hash.finalize_reset()),std::mem::take(&mut rows));
+                size=0;
+            }
+        }
+        if !rows.is_empty(){yield (hex::encode(hash.finalize()),rows);}
+    }
+}
+
+fn raw_rows(res: reqwest::Response, kind: Catalog) -> impl Stream<Item = Result<Vec<u8>>> {
+    async_stream::try_stream! {
         let (byte_limit, row_limit)=kind.limits();
         let portal=kind==Catalog::Portal;
         let mut stream=res.bytes_stream();
@@ -96,9 +130,7 @@ pub fn rows(res: reqwest::Response, kind: Catalog) -> impl Stream<Item = Result<
                     if closed&&count==0&&item.iter().all(|b:&u8|matches!(b,b' '|b'\t'|b'\n'|b'\r')){continue}
                     count+=1;
                     bounded(count,row_limit)?;
-                    let value:Value=serde_json::from_slice(&item)?;
-                    item.clear();
-                    if value.is_object(){yield value}else{valid(!portal)?;}
+                    yield std::mem::take(&mut item);
                     continue
                 }
                 valid(item.len()<LIMIT)?;

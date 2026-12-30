@@ -154,6 +154,7 @@ pub struct Batch<'a> {
     processed: usize,
     written: u64,
     frame: Option<i32>,
+    pending_frame: tokio::task::JoinSet<ApiResult<()>>,
     data: Vec<u8>,
 }
 impl<'a> Batch<'a> {
@@ -178,12 +179,13 @@ impl<'a> Batch<'a> {
             processed: 0,
             written: 0,
             frame: None,
+            pending_frame: tokio::task::JoinSet::new(),
             data: Vec::new(),
         }
     }
     async fn ingest(mut self, body: axum::body::Body, portal: bool) -> ApiResult<Value> {
         require_text(self.h)?;
-        if self.app.imports.compact && self.upload.is_some() && !portal {
+        if self.upload.is_some() && !portal {
             self.frame = Some(0);
         }
         let mut stream = body.into_data_stream();
@@ -221,6 +223,7 @@ impl<'a> Batch<'a> {
         }
         let skipped = parser.finish().map_err(invalid_playlist)?;
         self.flush().await?;
+        self.await_frame().await?;
         if self.processed == 0 {
             return Err(invalid_playlist("No supported HTTP or HTTPS entries found"));
         }
@@ -281,7 +284,7 @@ impl<'a> Batch<'a> {
             serde_json::to_writer(&mut self.data, &item).map_err(|_| INTERNAL)?;
             self.data.push(b'\n');
             self.processed += 1;
-            if self.data.len() >= 512 * 1024 {
+            if self.processed.is_multiple_of(1024) || self.data.len() >= 512 * 1024 {
                 self.flush().await?;
             }
             return Ok(());
@@ -334,7 +337,11 @@ impl<'a> Batch<'a> {
         }
         drop(_encode);
         if self.entries.len()
-            == if self.initial.is_some() {
+            >= if self.initial.is_some()
+                || (self.upload.is_none()
+                    && self.processed >= 250
+                    && self.app.imports.spare(self.app))
+            {
                 INITIAL_ROWS
             } else {
                 250
@@ -344,23 +351,38 @@ impl<'a> Batch<'a> {
         }
         Ok(())
     }
+    async fn await_frame(&mut self) -> ApiResult<()> {
+        if let Some(result) = self.pending_frame.join_next().await {
+            result.map_err(|_| INTERNAL)??;
+        }
+        Ok(())
+    }
+
     async fn flush(&mut self) -> ApiResult<()> {
         if let Some(n) = self.frame
             && !self.data.is_empty()
         {
-            let sealed = self
-                .app
-                .vault
-                .seal(std::str::from_utf8(&self.data).map_err(|_| INTERNAL)?)?;
-            self.app.imports.pace(self.app).await;
-            sqlx::query("INSERT INTO upload_frames VALUES($1,$2,$3)")
-                .bind(self.upload)
-                .bind(n)
-                .bind(sealed)
-                .execute(&self.app.db)
-                .await?;
+            // Parse the next block while the preceding one is sealed and
+            // staged. Dropping the request cancels the single outstanding task.
+            self.await_frame().await?;
+            let app = self.app.clone();
+            let upload = self.upload.ok_or(INTERNAL)?.to_owned();
+            let data = std::mem::take(&mut self.data);
+            self.pending_frame.spawn(async move {
+                let sealed = app
+                    .vault
+                    .seal(std::str::from_utf8(&data).map_err(|_| INTERNAL)?)?;
+                app.imports.pace(&app).await;
+                sqlx::query("INSERT INTO upload_frames VALUES($1,$2,$3,$4)")
+                    .bind(upload)
+                    .bind(n)
+                    .bind(sealed)
+                    .bind(Sha256::digest(&data).to_vec())
+                    .execute(&app.db)
+                    .await?;
+                Ok(())
+            });
             self.frame = Some(n + 1);
-            self.data.clear();
         }
         if self.entries.is_empty() {
             return Ok(());
@@ -416,6 +438,16 @@ impl<'a> Batch<'a> {
             let quick:i32=sqlx::query_scalar("INSERT INTO playlists(owner,name,quick) VALUES($1,'Imported files',true)
                ON CONFLICT(owner) WHERE quick DO UPDATE SET revision=playlists.revision+1 RETURNING id")
                .bind(self.owner).fetch_one(&mut *tx).await?;
+            let keys = self
+                .entries
+                .iter()
+                .filter_map(|r| r["fingerprint"].as_str())
+                .collect::<Vec<_>>();
+            sqlx::query("SELECT catalog_overlap($1,$2)")
+                .bind(self.owner)
+                .bind(keys)
+                .execute(&mut *tx)
+                .await?;
             let query = sqlx::query(include_str!("sql/quick.sql"))
                 .bind(self.owner)
                 .bind(quick);

@@ -54,7 +54,6 @@ struct App {
     lookups: catalog::Lookups,
     guide_reads: library::GuideReads,
     imports: imports::Imports,
-    compact_reads: bool,
     home: std::path::PathBuf,
     metrics: diagnostics::Metrics,
     signals: Arc<events::Events>,
@@ -83,13 +82,16 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     let url = env::var("NUVORA_DATABASE_URL").context("Set NUVORA_DATABASE_URL for PostgreSQL")?;
-    if args == ["rollback-storage"]
+    if args == ["rollback-upgrade"]
+        || args == ["rollback-storage"]
         || args == ["rollback-catalog"]
         || args == ["rollback-refresh"]
         || args == ["rollback-imports"]
     {
         managed::storage::offline(&url).await?;
-        let target = if args == ["rollback-storage"] {
+        let target = if args == ["rollback-upgrade"] {
+            55
+        } else if args == ["rollback-storage"] {
             54
         } else if args == ["rollback-imports"] {
             53
@@ -187,13 +189,6 @@ async fn main() -> Result<()> {
     accounts::register(&mut routes);
     profiles::register(&mut routes);
     let signals = Arc::new(events::Events::default());
-    let imports = imports::Imports::configured();
-    let compact_reads = imports.compact
-        || sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT FROM playlists WHERE generation IS NOT NULL)",
-        )
-        .fetch_one(&db)
-        .await?;
     let state = Arc::new(App {
         slow_ms,
         db: db.clone(),
@@ -207,8 +202,7 @@ async fn main() -> Result<()> {
         backups: backups::Storage::new(home.join("backups"))?,
         lookups: catalog::Lookups::default(),
         guide_reads: library::GuideReads::default(),
-        imports,
-        compact_reads,
+        imports: imports::Imports::default(),
         home: home.clone(),
         metrics: diagnostics::Metrics::new(home),
         signals: signals.clone(),
@@ -216,7 +210,7 @@ async fn main() -> Result<()> {
     });
     let backup = tokio::spawn(backups::schedule(state.clone()));
     let sweeper = tokio::spawn(relay::sweep(state.clone()));
-    let refresh = tokio::spawn(managed::schedule(state.clone()));
+    let scheduler = state.clone();
     let router: Router = routes
         .router
         .route("/api/sync/events", get(events::upgrade))
@@ -234,6 +228,8 @@ async fn main() -> Result<()> {
         ))
         .with_state(state);
     let listener = TcpListener::bind((host.as_str(), port)).await?;
+    managed::upgrade::register(&scheduler).await?;
+    let refresh = tokio::spawn(managed::schedule(scheduler));
     println!(
         "{}",
         json!({"service":"nuvora-server","address":format!("http://{}",listener.local_addr()?)})

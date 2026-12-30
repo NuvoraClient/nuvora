@@ -132,6 +132,11 @@ pub struct Validation {
     prior: Value,
     tags: Value,
     unchanged: bool,
+    pub compare_blocks: bool,
+    pub skipped_blocks: u64,
+    pub bytes: u64,
+    pub replay: bool,
+    pub partial: bool,
 }
 impl Validation {
     pub fn new(prior: Option<&str>) -> Self {
@@ -161,6 +166,12 @@ fn catalog<'a>(
         let mut pending=std::collections::VecDeque::from([("live",9),("vod",2),("series",4)]);
         let mut skipped=Vec::new();
         let mut modified=false;
+        let sparse=validation.compare_blocks && validation.prior["format"]==1;
+        let mut changed_blocks=0;
+        let mut reuse=false;
+        let mut valid_shape=true;
+        let mut saw_change=false;
+        if validation.compare_blocks{validation.tags["format"]=json!(1);}
         while let Some((section,mask))=pending.pop_front(){
             if parts&mask==0{continue}
             let live=section=="live";
@@ -181,12 +192,16 @@ fn catalog<'a>(
             let url=target(p,&action,None)?;
             let key=hex::encode(dependency.finalize());
             let previous=&validation.prior[section];
-            let tag=previous["etag"].as_str().filter(|tag|!modified&&previous["dependencies"]==key&&crate::feeds::strong_tag(tag));
+            let tag=previous["etag"].as_str().filter(|tag|(sparse||!modified)&&previous["dependencies"]==key&&crate::feeds::strong_tag(tag));
             let mut response=p.conditional(url.as_str(),tag).await?;
             if response.status()==304{
                 let current=response.headers().get("etag");
                 if tag.is_some() && response.url()==&url && (current.is_none() || current.and_then(|s|s.to_str().ok())==tag){
-                    skipped.push((section,mask));
+                    if sparse {
+                        validation.tags[section]=previous.clone();
+                        validation.skipped_blocks+=previous["blocks"].as_array().map_or(0,|v|v.len() as u64);
+                        reuse=true;
+                    }else{ skipped.push((section,mask)); }
                     continue;
                 }
                 response=request(p,&action,None).await?;
@@ -200,9 +215,27 @@ fn catalog<'a>(
                 .filter(|s|response.url()==&url&&crate::feeds::strong_tag(s)){
                 validation.tags[section]=json!({"etag":etag,"dependencies":key});
             }
-            let mut rows=std::pin::pin!(catalog::rows(response,Catalog::Titles));
-            while let Some(row)=rows.next().await{
-                let row=row?;
+            let mut blocks=std::pin::pin!(catalog::blocks(response));
+            let mut stamps=Vec::new();
+            let same=sparse&&previous["dependencies"]==key;
+            if !same{valid_shape=false;}
+            while let Some(raw)=blocks.next().await{
+                let (digest,raw)=raw?;
+                validation.bytes+=raw.iter().map(|v|v.len() as u64).sum::<u64>();
+                let prior=&previous["blocks"][stamps.len()];
+                if same&&prior[0]==digest&&prior[1].as_str().is_some(){
+                    validation.skipped_blocks+=1;
+                    stamps.push(prior.clone());
+                    reuse=true;
+                    continue;
+                }
+                saw_change=true;
+                changed_blocks+=1;
+                let mut shape=Sha256::new();
+                let mut accepted=0;
+                for bytes in raw{
+                let row:Value=serde_json::from_slice(&bytes)?;
+                if !row.is_object(){continue}
                 let mut code=id(&row["category_id"]);
                 if code.is_empty(){code="0".into()}
                 let group=groups.get(&code);
@@ -235,10 +268,31 @@ fn catalog<'a>(
                     item["kind"]=json!("vod");
                     item["url"]=Value::String(link(&base,&key,&text(&row["container_extension"],250)));
                 }
+                if validation.compare_blocks{
+                    // A patch may modify display fields but may never change
+                    // membership, ordering, stream identity or category.
+                    shape.update(serde_json::to_vec(&(&item["kind"],&item["url"],&item["categoryId"]))?);
+                    accepted+=1;
+                }
                 yield item
+                }
+                if validation.compare_blocks {
+                    let shape=hex::encode(shape.finalize());
+                    if prior[1]!=shape || live || accepted==0{valid_shape=false}
+                    stamps.push(json!([digest,shape]));
+                }
+            }
+            if validation.compare_blocks{
+                if previous["blocks"].as_array().map(Vec::len)!=Some(stamps.len()){
+                    valid_shape=false;
+                }
+                validation.tags[section]["dependencies"]=json!(key);
+                validation.tags[section]["blocks"]=Value::Array(stamps);
             }
         }
-        validation.unchanged=!modified&&!skipped.is_empty();
+        validation.unchanged=!modified&&!skipped.is_empty() || (reuse&&!saw_change&&valid_shape);
+        validation.partial=reuse&&!validation.unchanged;
+        validation.replay=validation.partial&&(!valid_shape||changed_blocks>16);
     }
 }
 pub fn files(p: &Provider, parts: u8) -> impl Stream<Item = Result<Value>> + '_ {
@@ -269,6 +323,9 @@ pub fn validated<'a>(
         }
         if fallback{
             validation.tags=Value::Null;
+            validation.partial=false;
+            validation.replay=false;
+            validation.unchanged=false;
             let mut stream=std::pin::pin!(crate::feeds::m3u(p));
             while let Some(row)=stream.next().await{started=true;yield row?}
             if !started{Err(anyhow!("Invalid Xtream playlist"))?;}

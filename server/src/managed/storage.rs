@@ -36,6 +36,8 @@ pub(crate) async fn assign(db: &mut PgConnection, connection: i32) -> ApiResult<
         sqlx::query("CREATE TEMP TABLE affected(media int PRIMARY KEY) ON COMMIT DROP")
             .execute(&mut *db)
             .await?;
+        super::compact::alternates(db, id, generation, None).await?;
+        crate::playlists::reconcile(db).await?;
         reconnect(db, owner, id).await?;
         sqlx::query("DROP TABLE pg_temp.affected")
             .execute(&mut *db)
@@ -70,10 +72,11 @@ pub(crate) async fn flatten(
     vault: &Vault,
     connection: Option<i32>,
     profile: Option<i32>,
+    only: Option<i32>,
 ) -> ApiResult<()> {
-    let lists=sqlx::query_as::<_,(i32,i32,i32,i32)>("SELECT p.id,p.owner,p.connection,g.high_slot FROM playlists p JOIN catalog_generations g ON p.generation=g.id
-      WHERE ($1::int IS NULL OR p.connection=$1) AND ($2::int IS NULL OR p.owner=$2)
-      ORDER BY p.id FOR UPDATE OF p").bind(connection).bind(profile).fetch_all(&mut *db).await?;
+    let lists=sqlx::query_as::<_,(i32,i32,Option<i32>,i32)>("SELECT p.id,p.owner,p.connection,g.high_slot FROM playlists p JOIN catalog_generations g ON p.generation=g.id
+      WHERE ($1::int IS NULL OR p.connection=$1) AND ($2::int IS NULL OR p.owner=$2) AND ($3::int IS NULL OR p.id=$3)
+      ORDER BY p.id FOR UPDATE OF p").bind(connection).bind(profile).bind(only).fetch_all(&mut *db).await?;
     for (id, owner, service, high) in lists {
         sqlx::query("INSERT INTO playlist_shows(playlist,ref,title,code,category,poster,provider,series,source_revision,modified,art_key)
               SELECT * FROM catalog_series_rows WHERE playlist=$1 ON CONFLICT DO NOTHING").bind(id).execute(&mut *db).await?;
@@ -92,19 +95,23 @@ pub(crate) async fn flatten(
             for (media, sealed) in rows {
                 ids.push(media);
                 keys.push(digest(&format!(
-                    "{owner}|{service}|{}",
+                    "{owner}|{}{}",
+                    service.map(|id| format!("{id}|")).unwrap_or_default(),
                     vault.open(&sealed)?
                 )));
             }
             sqlx::query("UPDATE media m SET fingerprint=f.key FROM unnest($1::int[],$2::text[]) f(id,key) WHERE m.id=f.id AND m.owner=$3").bind(&ids).bind(&keys).bind(owner).execute(&mut *db).await?;
-            sqlx::query("INSERT INTO media(id,owner,fingerprint,address,content_ref,title,kind,category,provider,duration,visible)
+            // Resolve the slot window once before joining the restored keys.
+            sqlx::query("WITH batch AS MATERIALIZED (
+                SELECT id,owner,address,content_ref,title,kind,category,provider,duration,enabled,usable
+                FROM catalog_available WHERE playlist=$1 AND slot BETWEEN $2 AND $3)
+                INSERT INTO media(id,owner,fingerprint,address,content_ref,title,kind,category,provider,duration,visible)
                 SELECT v.id,v.owner,f.key,v.address,v.content_ref,v.title,v.kind,v.category,v.provider,v.duration,v.enabled AND v.usable
-                FROM catalog_available v JOIN unnest($4::int[],$5::text[]) f(id,key) USING(id)
-                WHERE v.playlist=$1 AND v.slot BETWEEN $2 AND $3")
+                FROM batch v JOIN unnest($4::int[],$5::text[]) f(id,key) USING(id)")
                 .bind(id).bind(lo).bind(hi).bind(&ids).bind(&keys).execute(&mut *db).await?;
             for sql in [
               "INSERT INTO playlist_items(playlist,media,title,kind,category,provider,duration,logo,series,season,episode,connections,art_key,usable,uses_media_text)
-                SELECT playlist,id,title,kind,category,provider,duration,logo,series,season,episode,connections,art_key,usable,true FROM catalog_available WHERE playlist=$1 AND slot BETWEEN $2 AND $3",
+                SELECT playlist,id,title,kind,category,provider,duration,logo,series,season,episode,connections,art_key,usable,connection IS NOT NULL FROM catalog_available WHERE playlist=$1 AND slot BETWEEN $2 AND $3",
               "INSERT INTO lineup SELECT playlist,id,kind,code,category FROM catalog_available WHERE playlist=$1 AND slot BETWEEN $2 AND $3"
             ] { sqlx::query(sql).bind(id).bind(lo).bind(hi).execute(&mut *db).await?; }
         }
@@ -127,11 +134,11 @@ pub async fn offline(url: &str) -> anyhow::Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(779319)")
         .execute(&mut *tx)
         .await?;
-    if sqlx::query_scalar::<_, i32>("SELECT version FROM migrations ORDER BY version")
+    let ledger = sqlx::query_scalar::<_, i32>("SELECT version FROM migrations ORDER BY version")
         .fetch_all(&mut *tx)
-        .await?
-        .into_iter()
-        .eq(1..=55)
+        .await?;
+    if matches!(ledger.len(), 55 | 56)
+        && ledger.iter().copied().eq(1..=ledger.len() as i32)
         && sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT FROM playlists WHERE generation IS NOT NULL)",
         )
@@ -139,7 +146,7 @@ pub async fn offline(url: &str) -> anyhow::Result<()> {
         .await?
     {
         let vault = Vault::new(&std::env::var("NUVORA_MEDIA_KEY")?)?;
-        flatten(&mut tx, &vault, None, None).await.map_err(|_| {
+        flatten(&mut tx, &vault, None, None,None).await.map_err(|_| {
             anyhow::anyhow!(
                 "Could not expand shared catalogs. Verify the media key and available disk space."
             )
@@ -197,43 +204,25 @@ pub async fn assign_profiles(
 // number. The mapping table holds only digests and local ids.
 pub(super) async fn adopt(
     db: &mut PgConnection,
-    app: &Shared,
     list: i32,
-    service: i32,
     generation: i32,
     high: i32,
 ) -> ApiResult<()> {
-    use sha2::{Digest, Sha256};
-    sqlx::query("CREATE TEMP TABLE prior_titles(media integer PRIMARY KEY, identity bytea NOT NULL) ON COMMIT DROP").execute(&mut *db).await?;
-    let mut cursor = 0;
-    loop {
-        let rows = sqlx::query_as::<_, (i32, String)>(
-            "SELECT i.media,m.address FROM playlist_items i JOIN media m ON m.id=i.media
-            WHERE i.playlist=$1 AND i.media>$2 AND i.kind IN ('vod','episode')
-            AND NOT EXISTS(SELECT FROM playlist_shows s WHERE s.playlist=$1 AND s.series=i.series)
-            ORDER BY i.media LIMIT 4096 FOR UPDATE OF m",
-        )
+    sqlx::query("CREATE TEMP TABLE prior_titles(media integer NOT NULL, identity bytea NOT NULL) ON COMMIT DROP").execute(&mut *db).await?;
+    sqlx::query(
+        "INSERT INTO prior_titles SELECT u.* FROM catalog_prior p CROSS JOIN LATERAL unnest(p.media,p.identities) u WHERE p.playlist=$1",
+    )
+    .bind(list)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query("DELETE FROM catalog_checkpoint WHERE playlist=$1 AND complete RETURNING playlist")
         .bind(list)
-        .bind(cursor)
-        .fetch_all(&mut *db)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(INTERNAL)?;
+    sqlx::query("CREATE UNIQUE INDEX ON prior_titles(media)")
+        .execute(&mut *db)
         .await?;
-        if rows.is_empty() {
-            break;
-        }
-        let mut ids = Vec::with_capacity(rows.len());
-        let mut keys = Vec::with_capacity(rows.len());
-        for (id, cipher) in rows {
-            ids.push(id);
-            keys.push(Sha256::digest(format!("0|{service}|{}", app.vault.open(&cipher)?)).to_vec());
-            cursor = id;
-        }
-        sqlx::query("INSERT INTO prior_titles SELECT * FROM unnest($1::int[],$2::bytea[])")
-            .bind(ids)
-            .bind(keys)
-            .execute(&mut *db)
-            .await?;
-        app.imports.pace(app).await;
-    }
     sqlx::query("ANALYZE prior_titles")
         .execute(&mut *db)
         .await?;
@@ -249,9 +238,26 @@ pub(super) async fn adopt(
         .bind(list).execute(&mut *db).await?;
     sqlx::query("SELECT catalog_allocate($1,1+coalesce(max(hi),0),$2) FROM catalog_ranges WHERE playlist=$1")
         .bind(list).bind(high).execute(&mut *db).await?;
+    retire(db, list).await?;
+    sqlx::query("UPDATE media m SET fingerprint=encode(t.identity,'hex') FROM catalog_pins k JOIN prior_titles t USING(media) WHERE k.playlist=$1 AND k.media=m.id")
+        .bind(list).execute(&mut *db).await?;
+    sqlx::query("DROP TABLE pg_temp.prior_titles,pg_temp.prior_slots")
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn retire(db: &mut PgConnection, list: i32) -> ApiResult<()> {
+    // Lock before inspecting activity, so a concurrent favorite can never
+    // vanish between discovery and deletion.
+    sqlx::query(
+        "SELECT count(*) FROM (SELECT m.id FROM media m JOIN prior_slots s ON s.media=m.id ORDER BY m.id FOR UPDATE OF m) locked",
+    )
+    .execute(&mut *db)
+    .await?;
     sqlx::query("INSERT INTO catalog_pins SELECT $1,s.slot,m.id FROM prior_slots s JOIN media m ON m.id=s.media
         WHERE s.slot IS NOT NULL AND (m.favorite OR m.progress_updated IS NOT NULL OR m.seconds>0 OR m.completed OR m.revision>0
-        OR EXISTS(SELECT FROM playbacks b WHERE b.media=m.id))").bind(list).execute(&mut *db).await?;
+        OR EXISTS(SELECT FROM playlist_items i WHERE i.media=m.id AND i.playlist<>$1) OR EXISTS(SELECT FROM playbacks b WHERE b.media=m.id))").bind(list).execute(&mut *db).await?;
     let lost=sqlx::query_scalar::<_,i32>("SELECT s.media FROM prior_slots s JOIN media m ON m.id=s.media WHERE s.slot IS NULL AND (m.favorite OR m.progress_updated IS NOT NULL OR m.seconds>0 OR m.completed)").fetch_all(&mut *db).await?;
     if !lost.is_empty() {
         sqlx::query(include_str!("../sql/connection-retain.sql"))
@@ -260,17 +266,13 @@ pub(super) async fn adopt(
             .await?;
     }
     sqlx::query("DELETE FROM playlist_shows s WHERE s.playlist=$1 AND NOT EXISTS(SELECT FROM playlist_items i WHERE i.playlist=$1 AND i.series=s.series AND i.kind='episode')").bind(list).execute(&mut *db).await?;
-    sqlx::query("UPDATE media m SET fingerprint=encode(t.identity,'hex') FROM catalog_pins k JOIN prior_titles t USING(media) WHERE k.playlist=$1 AND k.media=m.id")
-        .bind(list).execute(&mut *db).await?;
     // Delete memberships in sets before removing the originals so cascading
     // foreign keys do not publish one statement-level stats update per title.
     for table in ["lineup", "playlist_items"] {
-        sqlx::query(&format!("DELETE FROM {table} i USING prior_titles t WHERE i.playlist=$1 AND i.media=t.media AND NOT EXISTS(SELECT FROM catalog_pins k WHERE k.playlist=$1 AND k.media=t.media)"))
+        sqlx::query(&format!("DELETE FROM {table} i USING prior_slots t WHERE i.playlist=$1 AND i.media=t.media AND NOT EXISTS(SELECT FROM catalog_pins k WHERE k.playlist=$1 AND k.media=t.media)"))
             .bind(list).execute(&mut *db).await?;
     }
-    sqlx::query("DELETE FROM media m USING prior_titles t WHERE m.id=t.media AND NOT EXISTS(SELECT FROM playlist_items i WHERE i.media=t.media)").execute(&mut *db).await?;
-    sqlx::query("DROP TABLE pg_temp.prior_titles,pg_temp.prior_slots")
-        .execute(db)
-        .await?;
+    sqlx::query("DELETE FROM media m USING prior_slots t WHERE m.id=t.media AND NOT EXISTS(SELECT FROM playlist_items i WHERE i.media=t.media)").execute(&mut *db).await?;
+
     Ok(())
 }

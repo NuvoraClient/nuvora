@@ -35,13 +35,11 @@ async fn media(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i32>) -> 
         return Err(INVALID);
     }
     let owner = scoped(&app, &h).await?.0;
-    if app.compact_reads {
-        sqlx::query("SELECT catalog_pin($1,$2)")
-            .bind(owner)
-            .bind(id)
-            .execute(&app.db)
-            .await?;
-    }
+    sqlx::query("SELECT catalog_pin($1,$2)")
+        .bind(owner)
+        .bind(id)
+        .execute(&app.db)
+        .await?;
     let (seconds, revision): (f64, i32) =
         sqlx::query_as("SELECT seconds,revision FROM media WHERE id=$1 AND owner=$2 AND visible")
             .bind(id)
@@ -67,13 +65,11 @@ async fn favorite(
         return Err(INVALID);
     }
     let owner = scoped(&app, &h).await?.0;
-    if app.compact_reads {
-        sqlx::query("SELECT catalog_pin($1,$2)")
-            .bind(owner)
-            .bind(id)
-            .execute(&app.db)
-            .await?;
-    }
+    sqlx::query("SELECT catalog_pin($1,$2)")
+        .bind(owner)
+        .bind(id)
+        .execute(&app.db)
+        .await?;
     let favorite: bool = sqlx::query_scalar(
         "UPDATE media SET favorite=$1 WHERE id=$2 AND owner=$3 AND visible RETURNING favorite",
     )
@@ -109,13 +105,11 @@ async fn progress(
     if input.watched && input.seconds != 0.0 {
         return Err(Error(400, "A watched title has no resume point"));
     }
-    if app.compact_reads {
-        sqlx::query("SELECT catalog_pin($1,$2)")
-            .bind(owner)
-            .bind(id)
-            .execute(&app.db)
-            .await?;
-    }
+    sqlx::query("SELECT catalog_pin($1,$2)")
+        .bind(owner)
+        .bind(id)
+        .execute(&app.db)
+        .await?;
     let revision:i32=sqlx::query_scalar("UPDATE media SET seconds=$1,completed=$5,revision=revision+1,progress_updated=statement_timestamp()
         WHERE id=$2 AND owner=$3 AND visible AND revision=$4 AND EXISTS(
           SELECT 1 FROM active_items i JOIN playlists p ON p.id=i.playlist
@@ -145,13 +139,11 @@ async fn episodes(
         return Err(INVALID);
     }
     let owner = scoped(&app, &h).await?.0;
-    if app.compact_reads {
-        sqlx::query("SELECT catalog_pin($1,$2)")
-            .bind(owner)
-            .bind(id)
-            .execute(&app.db)
-            .await?;
-    }
+    sqlx::query("SELECT catalog_pin($1,$2)")
+        .bind(owner)
+        .bind(id)
+        .execute(&app.db)
+        .await?;
     let items = sqlx::query_scalar::<_, Value>(concat!(
         "SELECT row_to_json(e) FROM (",
         include_str!("sql/episodes.sql"),
@@ -210,14 +202,10 @@ async fn versions(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Catal
         .collect();
     let patterns: Vec<_> = tags.iter().map(|tag| format!("%{tag}%")).collect();
     let legacy = include_str!("sql/versions.sql");
-    let sql = if app.compact_reads {
-        format!(
-            "SELECT row_to_json(v) FROM (({legacy}) UNION ALL ({})) v ORDER BY v.id LIMIT 200",
-            include_str!("sql/compact-versions.sql")
-        )
-    } else {
-        format!("SELECT row_to_json(v) FROM ({legacy}) v")
-    };
+    let sql = format!(
+        "SELECT row_to_json(v) FROM (({legacy}) UNION ALL ({})) v ORDER BY v.id LIMIT 200",
+        include_str!("sql/compact-versions.sql")
+    );
     let query = sqlx::query_scalar::<_, Value>(&sql)
         .bind(owner)
         .bind(q.after)
@@ -314,7 +302,7 @@ async fn home(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
         ("continueWatching","AND seconds>0 AND kind IN ('vod','episode')","progress_updated DESC NULLS LAST,id DESC"),
         ("liveHistory","AND kind='live' AND live_watched IS NOT NULL","live_watched DESC"),
         ("favorites","AND favorite","id DESC"),("recent","","id DESC")
-    ].map(|(name,filter,order)|{let source=if app.compact_reads&&name=="recent"{recent}else{&media};format!(r#"'{name}',(
+    ].map(|(name,filter,order)|{let source=if name=="recent"{recent}else{&media};format!(r#"'{name}',(
     SELECT COALESCE(jsonb_agg(CASE WHEN items."movieId" IS NULL THEN to_jsonb(items)-'movieId' ELSE to_jsonb(items) END),'[]'::jsonb) FROM (
       SELECT id,{TITLE} AS title,kind,category AS "group",seconds,favorite,duration,revision,completed AS watched,
         CASE WHEN kind='vod' AND provider ~ '^tt[0-9]{{7,10}}$' THEN provider END AS "movieId"
@@ -699,10 +687,7 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
             select(&from_clause)
         )
     };
-    let sql = if app.compact_reads
-        && !guide
-        && matches!(f.kind.as_deref(), None | Some("vod" | "episode"))
-    {
+    let sql = if !guide && matches!(f.kind.as_deref(), None | Some("vod" | "episode")) {
         let mut predicate = String::new();
         if f.kind.is_some() {
             let k = if f.playlist.is_some() { 4 } else { 3 };

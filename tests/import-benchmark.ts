@@ -24,6 +24,9 @@ assert.ok(host, "A local private IPv4 interface is required");
 const size = Number(process.argv[2] ?? 10000);
 const kind = process.argv[3] ?? "m3u";
 const old = process.argv.includes("--baseline");
+const live = process.argv.includes("--live");
+const duplicates = process.argv.includes("--duplicates");
+assert.ok((!live && !duplicates) || (kind === "m3u" && !(live && duplicates)));
 const exercise = process.argv.includes("--exercise");
 const paged = ["jellyfin", "emby", "plex"].includes(kind);
 assert.ok(paged || ["quick", "personal", "m3u"].includes(kind));
@@ -42,7 +45,12 @@ function* playlist() {
   for (let start = 0; start < size; start += 500) {
     let batch = "";
     for (let n = start; n < Math.min(size, start + 500); n++) {
-      batch += `#EXTINF:60 group-title="Demo",${title(n)}\nhttps://media.invalid/movie/${n}.mp4\n`;
+      if (live && n < size - 1)
+        batch += `#EXTINF:-1 tvg-id="channel${n}" group-title="News",${title(n)}\nhttps://media.invalid/live/${n}.ts\n`;
+      else
+        batch += `#EXTINF:60 group-title="Demo",${title(n)}\nhttps://media.invalid/movie/${n}.mp4\n`;
+      if (duplicates && n % 5 === 0)
+        batch += `#EXTINF:60 group-title="Extra",${title(n)}\nhttps://media.invalid/movie/${n}.mp4\n`;
     }
     yield batch;
   }
@@ -142,7 +150,7 @@ try {
           endpoint,
           lan: true,
           profiles: [1],
-          parts: 2,
+          parts: live ? 3 : 2,
         })
       : null;
   if (exercise && kind === "personal") {
@@ -194,6 +202,20 @@ try {
       `SELECT count(*)::int n FROM ${titles} WHERE title LIKE 'New %'`,
     );
     assert.equal(row?.n, updated);
+    if (live)
+      assert.equal(
+        (
+          await db.query<{ n: number }>(
+            "SELECT count(*)::int n FROM playlist_items WHERE kind='live'",
+          )
+        )[0]?.n,
+        size - 1,
+      );
+    if (duplicates)
+      assert.equal(
+        (await db.query<{ n: number }>("SELECT count(*)::int n FROM catalog_alternates"))[0]?.n,
+        Math.ceil(size / 5),
+      );
   };
   for (const [i, label] of ["initial", "identical", "one change"].entries()) {
     if (i > 0 && process.argv.includes("--initial-only")) break;
@@ -212,19 +234,19 @@ try {
     console.log(
       JSON.stringify({ kind, size, label, pages, peak, cached, imports, peakKiB: await peakKiB() }),
     );
-    if (!old && connection) {
+    if (!old && (connection || kind === "personal")) {
       if (i === 0) {
-        assert.equal(imports.added, size);
+        if (connection) assert.equal(imports.added, size + (duplicates ? Math.ceil(size / 5) : 0));
         const [space] = await db.query<{ derived: string; catalog: string }>(`SELECT
-          pg_total_relation_size('refresh_buckets')+pg_total_relation_size('unversioned_expansions') AS derived,
+          pg_total_relation_size('refresh_buckets')+pg_total_relation_size('unversioned_expansions')+coalesce((SELECT sum(pg_column_size(feed_validator)) FROM playlists),0) AS derived,
           pg_database_size(current_database())-pg_total_relation_size('playlist_stage') AS catalog`);
         assert.ok(space);
         const overhead = +space.derived / (+space.catalog - +space.derived);
         console.log({ refreshBytes: +space.derived, persistentOverhead: overhead });
         if (size >= 100000) assert.ok(overhead <= 0.1);
       }
-      if (i === 1 && kind === "m3u") assert.equal(cached, 1);
-      if (i === 2) assert.equal(imports.modified, 1);
+      if (i === 1 && kind === "m3u" && !duplicates) assert.equal(cached, 1);
+      if (i === 2 && connection) assert.equal(imports.modified, 1);
       if (paged) assert.equal(peak, 2);
     }
   }
@@ -233,6 +255,32 @@ try {
       "SELECT favorite FROM retained_activity WHERE owner=1 AND content_ref=repeat('a',64)",
     );
     assert.deepEqual(retained, [{ favorite: true }]);
+    const [item] = await db.query<{ id: number }>(
+      "SELECT id FROM catalog_available WHERE playlist=$1 AND title LIKE 'New %'",
+      [list],
+    );
+    assert.ok(item);
+    const overlap = await app.inject({
+      url: "/api/playlist-uploads",
+      method: "POST",
+      headers: { ...headers, "content-type": "text/plain" },
+      payload: "#EXTM3U\n#EXTINF:60,Second (2025)\nhttps://media.invalid/movie/0.mp4\n",
+    });
+    assert.equal(overlap.statusCode, 200);
+    await call("playlists", { name: "Overlap", upload: overlap.json().upload });
+    const members = await db.query<{ title: string }>(
+      "SELECT title FROM playlist_items WHERE media=$1 ORDER BY playlist",
+      [item.id],
+    );
+    assert.deepEqual(
+      members.map((r) => r.title),
+      [title(0), "Second (2025)"],
+    );
+    assert.equal(
+      (await db.query("SELECT id FROM catalog_available WHERE id=$1", [item.id])).length,
+      0,
+    );
+    console.log("Verified shared personal URL, distinct titles and stable media id");
   }
   if (exercise && connection) {
     for (const scenario of paged ? ["repeat", "truncated", "cap", "throttle"] : ["truncated"]) {

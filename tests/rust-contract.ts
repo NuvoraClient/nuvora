@@ -473,14 +473,33 @@ try {
     assert.equal(portal.processed, 1);
     const staged = (await upload("/api/playlist-uploads?parts=4", content)).body;
     assert.equal(staged.processed, 2);
-    assert.equal(
-      (
-        await db.query("SELECT count(*)::int n FROM playlist_stage WHERE upload=$1", [
-          staged.upload,
-        ])
-      ).rows[0].n,
-      2,
-    );
+    if (!reference) {
+      const { rows } = await db.query(
+        "SELECT body FROM upload_frames WHERE upload=$1 ORDER BY frame",
+        [staged.upload],
+      );
+      const crypt = vault(process.env.NUVORA_MEDIA_KEY ?? "");
+      const entries = rows.flatMap(({ body }) => {
+        assert.ok(!body.includes("https://"));
+        return crypt
+          .open(body)
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line));
+      });
+      assert.deepEqual(
+        entries.map((e) => e.kind),
+        ["episode", "episode"],
+      );
+    } else
+      assert.equal(
+        (
+          await db.query("SELECT count(*)::int n FROM playlist_stage WHERE upload=$1", [
+            staged.upload,
+          ])
+        ).rows[0].n,
+        2,
+      );
     const batch = Array.from(
       { length: 251 },
       (_, i) => `https://test.invalid/live/interrupted/${i}`,

@@ -95,16 +95,11 @@ impl Lookup {
                 _ => String::new(),
             };
             let classic = include_str!("sql/matches.sql");
-            let sql = if app.compact_reads {
-                combined = format!(
-                    "SELECT payload FROM (({classic}) UNION ALL ({})) AS merged(payload) ORDER BY (payload->>'id')::integer LIMIT 200",
-                    include_str!("sql/compact-matches.sql")
-                );
-                &combined
-            } else {
-                classic
-            };
-            sqlx::query_scalar(sql)
+            combined = format!(
+                "SELECT payload FROM (({classic}) UNION ALL ({})) AS merged(payload) ORDER BY (payload->>'id')::integer LIMIT 200",
+                include_str!("sql/compact-matches.sql")
+            );
+            sqlx::query_scalar(&combined)
                 .bind(owner)
                 .bind(self.after)
                 .bind(&self.kind)
@@ -130,10 +125,15 @@ impl Lookup {
     }
 }
 
+#[derive(Eq, PartialEq, Hash)]
+enum Check {
+    Matches(Lookup),
+    Episodes(i32, String),
+}
 type Reading = OnceCell<ApiResult<Value>>;
 #[derive(Default)]
 pub struct Lookups {
-    pending: Mutex<HashMap<(i32, Lookup), Weak<Reading>>>,
+    pending: Mutex<HashMap<(i32, Check), Weak<Reading>>>,
     reads: AtomicU64,
     appends: AtomicU64,
     shared: AtomicU64,
@@ -167,10 +167,10 @@ impl Lookups {
             "poolWaitMs":self.wait_us.load(Relaxed)/1000,"busy":self.busy.load(Relaxed),
             "timeouts":self.timeouts.load(Relaxed),"interrupted":self.interrupted.load(Relaxed)})
     }
-    fn acquire(&self, owner: i32, lookup: &Lookup) -> ApiResult<Arc<Reading>> {
+    fn acquire(&self, owner: i32, lookup: Check) -> ApiResult<Arc<Reading>> {
         let mut map = self.pending.lock().map_err(|_| INTERNAL)?;
         map.retain(|_, v| v.strong_count() != 0);
-        let key = (owner, lookup.clone());
+        let key = (owner, lookup);
         if let Some(reading) = map.get(&key).and_then(Weak::upgrade)
             && !reading.initialized()
         {
@@ -190,9 +190,33 @@ impl Lookups {
 async fn matches(State(app): State<Shared>, h: HeaderMap, Body(lookup): Body<Lookup>) -> ApiResult {
     lookup.validate()?;
     let owner = scoped(&app, &h).await?.0;
-    let reading = app.lookups.acquire(owner, &lookup)?;
+    let reading = app.lookups.acquire(owner, Check::Matches(lookup.clone()))?;
     let result = reading.get_or_init(|| lookup.query(&app, owner)).await;
     Ok(Json(result.as_ref().map_err(|e| Error(e.0, e.1))?).into_response())
+}
+
+// Share only the in-flight read. Each request has authenticated its profile
+// before joining, and an expired entry must recheck the current grants.
+pub(super) async fn cached_episodes(
+    app: &Shared,
+    owner: i32,
+    list: i32,
+    key: &str,
+) -> ApiResult<Option<Value>> {
+    let read = app
+        .lookups
+        .acquire(owner, Check::Episodes(list, key.to_owned()))?;
+    let outcome = read
+        .get_or_init(|| async {
+            let query = sqlx::query_scalar(include_str!("sql/cached-episodes.sql"))
+                .bind(list)
+                .bind(owner)
+                .bind(key);
+            Ok(rows(app, query).await?.pop().unwrap_or(Value::Null))
+        })
+        .await;
+    let value = outcome.as_ref().map_err(|e| Error(e.0, e.1))?;
+    Ok((!value.is_null()).then(|| value.clone()))
 }
 
 // Dropping an SQLx query alone can leave PostgreSQL running it while the

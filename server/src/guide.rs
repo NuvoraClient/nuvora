@@ -71,6 +71,17 @@ struct Stage<'a> {
     done: bool,
 }
 impl Stage<'_> {
+    async fn spill(&mut self, file: &mut tokio::fs::File) -> ApiResult<()> {
+        use tokio::io::AsyncWriteExt;
+        if !self.batch.is_empty() {
+            let data = serde_json::to_string(&self.batch).map_err(|_| INTERNAL)?;
+            file.write_all(self.app.vault.seal(&data)?.as_bytes())
+                .await?;
+            file.write_all(b"\n").await?;
+            self.batch.clear();
+        }
+        Ok(())
+    }
     async fn flush(&mut self) -> ApiResult<()> {
         if self.batch.is_empty() {
             return Ok(());
@@ -170,7 +181,7 @@ impl Stage<'_> {
     async fn publish(&self, h: &HeaderMap, q: Import) -> ApiResult<Value> {
         let mut tx = self.app.db.begin().await?;
         lock(&mut tx, self.owner, h).await?;
-        sqlx::query("UPDATE playlists SET revision=revision+1 WHERE id=$1 AND owner=$2 AND revision=$3 RETURNING id")
+        sqlx::query("UPDATE playlists SET revision=revision+1,guide_digest=NULL WHERE id=$1 AND owner=$2 AND revision=$3 RETURNING id")
             .bind(self.id).bind(self.owner).bind(q.revision).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
         let processed: i32 = sqlx::query_scalar(include_str!("sql/guide-publish.sql"))
             .bind(self.id)
@@ -590,6 +601,12 @@ pub async fn managed(
         count: 0,
         done: false,
     };
+    // Hash the complete validated stream before touching the database.
+    // Spill only authenticated ciphertext, independent of provider chunk sizes.
+    use sha2::{Digest, Sha256};
+    use tokio::io::{AsyncBufReadExt, AsyncSeekExt};
+    let mut spool = tokio::fs::File::from_std(tempfile::tempfile_in(&app.home)?);
+    let mut hash = Sha256::new();
     let result=tokio::time::timeout(std::time::Duration::from_secs(600),async{
         let input=nuvora_providers::feeds::feed(provider,url).await.map_err(|_|Error(502,"Refresh failed. Check credentials, endpoint and network access."))?;
         let mut rows=std::pin::pin!(nuvora_iptv::xmltv::parse(input));
@@ -603,23 +620,43 @@ pub async fn managed(
             if row.stop>LAST{return Err(malformed())}
             let image=row.artwork.as_deref().and_then(nuvora_iptv::direct);
             let art_key=image.as_ref().map(|url|crate::security::digest(url.as_str()));
-            let artwork=image.map(|url|app.vault.seal(&format!("managed-art:{url}"))).transpose()?;
-            stage.batch.push(Programme{channel:row.channel,title:row.title,description:row.description,start:row.start,stop:row.stop,artwork,art_key});
+            let mut programme=Programme{channel:row.channel,title:row.title,description:row.description,start:row.start,stop:row.stop,artwork:None,art_key};
+            hash.update(serde_json::to_vec(&programme).map_err(|_|INTERNAL)?);
+            programme.artwork=image.map(|url|app.vault.seal(&format!("managed-art:{url}"))).transpose()?;
+            stage.batch.push(programme);
             stage.count+=1;
-            if stage.batch.len()>=500{stage.flush().await?;}
+            if stage.batch.len()>=500{stage.spill(&mut spool).await?;}
         }
         if stage.count==0{return Err(BAD_GUIDE)}
-        stage.flush().await?;
+        stage.spill(&mut spool).await?;
+        let digest=hash.finalize().to_vec();
+        let ids=lists.iter().map(|r|r.1).collect::<Vec<_>>();
+        let skip=sqlx::query_scalar::<_,bool>("SELECT count(*)=cardinality($1::int[]) AND bool_and((guide_digest=$2 AND guide_lineup=sha256(convert_to(catalog_digest[1],'UTF8'))) IS TRUE) FROM playlists WHERE id=ANY($1)")
+            .bind(&ids).bind(&digest).fetch_one(&app.db).await?;
+        if !skip {
+            spool.rewind().await?;
+            let mut lines=tokio::io::BufReader::new(&mut spool).lines();
+            while let Some(line)=lines.next_line().await? {
+                let data=app.vault.open(&line)?;
+                sqlx::query(include_str!("sql/guide-stage.sql")).bind(&stage.upload)
+                    .bind(serde_json::from_str::<Value>(&data).map_err(|_|INTERNAL)?).execute(&app.db).await?;
+                app.imports.pace(app).await;
+            }
+        }
         let mut tx=app.db.begin().await?;
         for (profile,list,revision) in lists{
             sqlx::query("SELECT id FROM profiles WHERE id=$1 FOR UPDATE").bind(profile).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
             sqlx::query("UPDATE playlists SET revision=revision+1 WHERE id=$1 AND owner=$2 AND revision=$3 AND connection=$4 RETURNING id")
                 .bind(list).bind(profile).bind(revision).bind(connection).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
 
+            if skip{continue}
+            sqlx::query("UPDATE playlists SET guide_digest=$2,guide_lineup=sha256(convert_to(catalog_digest[1],'UTF8')) WHERE id=$1")
+                .bind(list).bind(&digest).execute(&mut *tx).await?;
             let count:i32=sqlx::query_scalar(include_str!("sql/guide-publish.sql")).bind(list).bind(&stage.upload).bind(false).fetch_one(&mut *tx).await?;
             if count==0{return Err(Error(422,"No matching guide entries"))}
         }
         tx.commit().await?;
+        if skip{app.imports.guide_skips.fetch_add(1,std::sync::atomic::Ordering::Relaxed);}
         Ok(())
     }).await.unwrap_or(Err(Error(502,"Refresh failed. Check credentials, endpoint and network access.")));
     sqlx::query("DELETE FROM guide_stage WHERE upload=$1")

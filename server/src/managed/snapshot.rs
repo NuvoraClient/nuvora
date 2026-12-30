@@ -52,6 +52,7 @@ pub(super) struct Snapshot {
     offset: u64,
     pub mixed: bool,
     pub compact: bool,
+    pub repeated: bool,
     pub received: usize,
 }
 
@@ -77,6 +78,7 @@ impl Snapshot {
             offset: 0,
             mixed,
             compact: false,
+            repeated: false,
             received: 0,
         })
     }
@@ -274,7 +276,12 @@ impl Snapshot {
                     continue;
                 }
                 for ((batch, changed), target) in batches.iter_mut().zip(changes).zip(targets) {
-                    if changed.includes(section, target.owner, service.id, &row)? {
+                    if changed.includes(
+                        section,
+                        if self.compact { 0 } else { target.owner },
+                        service.id,
+                        &row,
+                    )? {
                         batch.push(row.clone()).await?;
                     }
                 }

@@ -19,7 +19,7 @@ use std::sync::atomic::Ordering::Relaxed;
 
 const STALE: Error = Error(409, "The catalog changed. Refresh again.");
 const LARGE: usize = 100_000;
-const HEADER: &[u8] = b"PGCOPY\n\xff\r\n\0\0\0\0\0\0\0\0\0";
+pub(crate) const HEADER: &[u8] = b"PGCOPY\n\xff\r\n\0\0\0\0\0\0\0\0\0";
 
 fn field(out: &mut Vec<u8>, v: Option<&[u8]>) {
     if let Some(bytes) = v {
@@ -36,18 +36,27 @@ fn text(out: &mut Vec<u8>, s: Option<&str>) {
     field(out, s.map(str::as_bytes));
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Source<'a> {
+    Managed(&'a Service),
+    Personal(i32),
+}
+
 // Match the physical column order of catalog_entries. Do not send provider
 // URLs or image URLs to PostgreSQL in plaintext, including temporary tables.
-fn encode(
+pub(crate) fn encode(
     app: &Shared,
-    service: &Service,
+    source: Source<'_>,
     v: &Value,
     generation: i32,
     slot: i32,
     out: &mut Vec<u8>,
 ) -> ApiResult<()> {
     let _time = timer(&app.imports.encode);
-    let key = manifest::identity(0, service.id, v)?;
+    let key = match source {
+        Source::Managed(service) => manifest::identity(0, service.id, v)?,
+        Source::Personal(owner) => crate::playlists::private_identity(owner, v)?,
+    };
     let group = v["group"].as_str().ok_or(INTERNAL)?;
     let code = v["categoryId"]
         .as_str()
@@ -61,11 +70,14 @@ fn encode(
     if reference.is_some() {
         field(out, None);
         field(out, None);
-    } else {
+    } else if let Source::Managed(service) = source {
         let address = ingest::address(v)?;
         text(out, Some(&app.vault.seal(&address)?));
         let content = ingest::source_key(&service.kind, v["url"].as_str().ok_or(INTERNAL)?, v);
         field(out, Some(&hex::decode(content).map_err(|_| INTERNAL)?));
+    } else {
+        text(out, Some(&app.vault.seal(&ingest::address(v)?)?));
+        field(out, None);
     }
     for s in [
         v["title"].as_str(),
@@ -78,7 +90,11 @@ fn encode(
     }
     if let Some(logo) = v["logo"].as_str() {
         use sha2::{Digest, Sha256};
-        let value = format!("managed-art:{logo}");
+        let value = if matches!(source, Source::Managed(_)) {
+            format!("managed-art:{logo}")
+        } else {
+            format!("logo:{logo}")
+        };
         text(out, Some(&app.vault.seal(&value)?));
         field(out, Some(&Sha256::digest(value.as_bytes())));
     } else {
@@ -86,7 +102,14 @@ fn encode(
         field(out, None);
     }
     for k in ["showRef", "modified", "series"] {
-        text(out, v[k].as_str());
+        if k == "series"
+            && let Source::Personal(owner) = source
+            && let Some(s) = v[k].as_str()
+        {
+            text(out, Some(&crate::security::digest(&format!("{owner}|{s}"))));
+        } else {
+            text(out, v[k].as_str());
+        }
     }
     for k in ["season", "episode", "duration", "connections"] {
         if let Some(n) = v[k].as_i64() {
@@ -108,8 +131,17 @@ async fn load(
     table: &str,
 ) -> ApiResult<i32> {
     let _time = timer(&app.imports.build);
+    let repeated = feed.repeated;
+    let destination = if repeated {
+        sqlx::query("CREATE TEMP TABLE repeated_video (LIKE catalog_entries) ON COMMIT DROP")
+            .execute(&mut *db)
+            .await?;
+        "repeated_video"
+    } else {
+        table
+    };
     let mut sink = db
-        .copy_in_raw(&format!("COPY {table} FROM STDIN (FORMAT binary)"))
+        .copy_in_raw(&format!("COPY {destination} FROM STDIN (FORMAT binary)"))
         .await?;
     let mut data = HEADER.to_vec();
     let mut count = 0i32;
@@ -117,7 +149,14 @@ async fn load(
     let mut rows = std::pin::pin!(feed.videos(app, service, change));
     while let Some(row) = rows.try_next().await? {
         count = count.checked_add(1).ok_or(INTERNAL)?;
-        encode(app, service, &row, generation, count, &mut data)?;
+        encode(
+            app,
+            Source::Managed(service),
+            &row,
+            generation,
+            count,
+            &mut data,
+        )?;
         if data.len() >= 512 * 1024 {
             app.imports.pace(app).await;
             sink.send(&data[..]).await?;
@@ -129,19 +168,38 @@ async fn load(
     if sink.finish().await? != count as u64 {
         return Err(INTERNAL);
     }
+    if repeated {
+        sqlx::query("ANALYZE repeated_video")
+            .execute(&mut *db)
+            .await?;
+        let saved =
+            sqlx::query(&include_str!("../sql/catalog-repeated.sql").replace("{table}", table))
+                .persistent(false)
+                .execute(&mut *db)
+                .await?
+                .rows_affected();
+        app.imports
+            .alternate
+            .fetch_add(count as u64 - saved, Relaxed);
+        count = saved.try_into().map_err(|_| INTERNAL)?;
+    }
     Ok(count)
 }
 
 // Construct indexes on the private child first. A matching validated CHECK
 // avoids a second full scan under the partition attachment lock.
-async fn attach(app: &Shared, db: &mut PgConnection, id: i32) -> ApiResult<()> {
+pub(crate) async fn attach(app: &Shared, db: &mut PgConnection, id: i32) -> ApiResult<()> {
     let _time = timer(&app.imports.index);
     let table = format!("catalog_part_{id}");
     let defs=sqlx::query_as::<_,(bool,String)>("SELECT indisunique,pg_get_indexdef(indexrelid) FROM pg_index WHERE indrelid='catalog_entries'::regclass ORDER BY indexrelid").fetch_all(&mut *db).await?;
-    sqlx::query("SET LOCAL max_parallel_maintenance_workers=0")
-        .execute(&mut *db)
-        .await?;
     for (unique, def) in defs {
+        // Keep the operator's maintenance limits. Fall back to a single
+        // worker when interactive requests have waited for the pool.
+        if !app.imports.spare(app) {
+            sqlx::query("SET LOCAL max_parallel_maintenance_workers=0")
+                .execute(&mut *db)
+                .await?;
+        }
         app.imports.pace(app).await;
         let (_, body) = def.split_once(" USING ").ok_or(INTERNAL)?;
         let kind = if unique { "UNIQUE" } else { "" };
@@ -160,7 +218,7 @@ async fn attach(app: &Shared, db: &mut PgConnection, id: i32) -> ApiResult<()> {
     .await?;
     Ok(())
 }
-async fn summarize(db: &mut PgConnection, id: i32, high: i32) -> ApiResult<()> {
+pub(crate) async fn summarize(db: &mut PgConnection, id: i32, high: i32) -> ApiResult<()> {
     sqlx::query("INSERT INTO catalog_groups SELECT generation,kind,code,category,count(*)::int FROM catalog_entries WHERE generation=$1 GROUP BY generation,kind,code,category")
         .bind(id).execute(&mut *db).await?;
     sqlx::query("UPDATE catalog_generations SET high_slot=$2,(movies,episodes,shows)=(SELECT count(*) FILTER(WHERE kind='vod')::int,count(*) FILTER(WHERE kind='episode' AND ref IS NULL)::int,count(ref)::int FROM catalog_entries WHERE generation=$1) WHERE id=$1").bind(id).bind(high).execute(db).await?;
@@ -251,6 +309,11 @@ async fn edit(
     sqlx::query("CREATE TEMP TABLE incoming_video (LIKE catalog_entries) ON COMMIT DROP")
         .execute(&mut *db)
         .await?;
+    sqlx::query("DELETE FROM catalog_alternates WHERE generation=$1 AND identity=ANY($2)")
+        .bind(id)
+        .bind(&keys)
+        .execute(&mut *db)
+        .await?;
     load(app, db, feed, service, changes, id, "incoming_video").await?;
     sqlx::query("ANALYZE incoming_video")
         .execute(&mut *db)
@@ -289,11 +352,28 @@ async fn expire(db: &mut PgConnection, id: i32) -> ApiResult<()> {
     Ok(())
 }
 
-async fn pins(db: &mut PgConnection, id: i32, owner: i32) -> ApiResult<()> {
+pub(crate) async fn pins(
+    db: &mut PgConnection,
+    id: i32,
+    owner: i32,
+    slots: Option<&[i32]>,
+) -> ApiResult<()> {
+    // A small edit must not revisit every favorite or repeated category.
+    let touched=sqlx::query("CREATE TEMP TABLE touched_pins ON COMMIT DROP AS SELECT * FROM catalog_pins WHERE playlist=$1 AND ($2::int[] IS NULL OR slot=ANY($2))")
+        .bind(id).bind(slots).persistent(false).execute(&mut *db).await?.rows_affected();
+    if touched == 0 {
+        sqlx::query("DROP TABLE pg_temp.touched_pins")
+            .execute(db)
+            .await?;
+        return Ok(());
+    }
+    sqlx::query("ANALYZE touched_pins")
+        .execute(&mut *db)
+        .await?;
     // Keep activity, revision and playback ids, changing only provider fields.
-    sqlx::query("INSERT INTO affected SELECT media FROM catalog_pins WHERE playlist=$1 ON CONFLICT DO NOTHING").bind(id).execute(&mut *db).await?;
+    sqlx::query("INSERT INTO affected SELECT media FROM touched_pins WHERE playlist=$1 ON CONFLICT DO NOTHING").bind(id).execute(&mut *db).await?;
     let removed = sqlx::query_scalar::<_, i32>(
-        "SELECT k.media FROM catalog_pins k WHERE k.playlist=$1 AND NOT EXISTS(
+        "SELECT k.media FROM touched_pins k WHERE k.playlist=$1 AND NOT EXISTS(
         SELECT 1 FROM catalog_video v WHERE v.playlist=k.playlist AND v.slot=k.slot OFFSET 0)",
     )
     .bind(id)
@@ -304,7 +384,22 @@ async fn pins(db: &mut PgConnection, id: i32, owner: i32) -> ApiResult<()> {
             .bind(&removed)
             .execute(&mut *db)
             .await?;
-        sqlx::query("DELETE FROM media WHERE owner=$1 AND id=ANY($2)")
+        sqlx::query("DELETE FROM lineup WHERE playlist=$1 AND media=ANY($2)")
+            .bind(id)
+            .bind(&removed)
+            .execute(&mut *db)
+            .await?;
+        sqlx::query("DELETE FROM playlist_items WHERE playlist=$1 AND media=ANY($2)")
+            .bind(id)
+            .bind(&removed)
+            .execute(&mut *db)
+            .await?;
+        sqlx::query("DELETE FROM catalog_pins WHERE playlist=$1 AND media=ANY($2)")
+            .bind(id)
+            .bind(&removed)
+            .execute(&mut *db)
+            .await?;
+        sqlx::query("DELETE FROM media WHERE owner=$1 AND id=ANY($2) AND NOT EXISTS(SELECT FROM playlist_items i WHERE i.media=media.id)")
             .bind(owner)
             .bind(removed)
             .execute(&mut *db)
@@ -312,22 +407,29 @@ async fn pins(db: &mut PgConnection, id: i32, owner: i32) -> ApiResult<()> {
     }
     sqlx::query("UPDATE playlist_items i SET title=v.title,kind=v.kind,category=v.category,provider=v.provider,
         duration=v.duration,logo=v.logo,art_key=v.art_key,series=v.series,season=v.season,episode=v.episode,connections=v.connections,usable=v.usable
-        FROM catalog_pins k CROSS JOIN LATERAL (SELECT * FROM catalog_video WHERE playlist=$1 AND slot=k.slot LIMIT 1) v
+        FROM touched_pins k CROSS JOIN LATERAL (SELECT * FROM catalog_video WHERE playlist=$1 AND slot=k.slot LIMIT 1) v
         WHERE k.playlist=$1 AND i.playlist=$1 AND i.media=k.media AND
           (i.title,i.kind,i.category,i.provider,i.duration,i.art_key,i.series,i.season,i.episode,i.connections,i.usable)
           IS DISTINCT FROM (v.title,v.kind,v.category,v.provider,v.duration,v.art_key,v.series,v.season,v.episode,v.connections,v.usable)")
         .bind(id).execute(&mut *db).await?;
     sqlx::query(
-        "UPDATE media m SET content_ref=v.content_ref FROM catalog_pins k CROSS JOIN LATERAL
+        "UPDATE media m SET content_ref=v.content_ref FROM touched_pins k CROSS JOIN LATERAL
         (SELECT content_ref FROM catalog_video WHERE playlist=$1 AND slot=k.slot LIMIT 1) v
         WHERE k.playlist=$1 AND m.id=k.media AND m.content_ref IS DISTINCT FROM v.content_ref",
     )
     .bind(id)
     .execute(&mut *db)
     .await?;
-    sqlx::query("UPDATE lineup l SET kind=v.kind,code=v.code,category=v.category FROM catalog_pins k CROSS JOIN LATERAL
+    // Collapse previous alternate groups before changing the canonical code.
+    sqlx::query("DELETE FROM lineup l USING touched_pins k WHERE k.playlist=$1 AND l.playlist=$1 AND k.media=l.media
+        AND EXISTS(SELECT FROM lineup b WHERE b.playlist=$1 AND b.media=l.media AND (b.kind,b.code)<(l.kind,l.code))")
+        .bind(id).execute(&mut *db).await?;
+    sqlx::query("UPDATE lineup l SET kind=v.kind,code=v.code,category=v.category FROM touched_pins k CROSS JOIN LATERAL
         (SELECT kind,code,category FROM catalog_video WHERE playlist=$1 AND slot=k.slot LIMIT 1) v WHERE k.playlist=$1 AND l.playlist=$1 AND l.media=k.media
-        AND (l.kind,l.code,l.category) IS DISTINCT FROM (v.kind,v.code,v.category)").bind(id).execute(db).await?;
+        AND (l.kind,l.code,l.category) IS DISTINCT FROM (v.kind,v.code,v.category)").bind(id).execute(&mut *db).await?;
+    sqlx::query("DROP TABLE pg_temp.touched_pins")
+        .execute(db)
+        .await?;
     Ok(())
 }
 
@@ -342,6 +444,7 @@ pub(super) async fn publish(
     validator: Option<String>,
     current: Option<(i32, i32)>,
     skipped: bool,
+    patch: Option<Changes>,
 ) -> ApiResult<()> {
     let metrics = &app.imports;
     let compare = timer(&metrics.compare);
@@ -350,12 +453,24 @@ pub(super) async fn publish(
         .iter()
         .find(|t| t.id == current.map(|x| x.0))
         .unwrap_or(&targets[0]);
-    let changed = snapshot::changed(primary.catalog.as_deref(), Some(&stamp));
-    if !skipped && old.is_some() && changed.contains(&true) && !manifest.unique().await? {
-        drop(compare);
-        return duplicates(app, service, targets, feed).await;
+    let changed = if patch.is_some() {
+        [false; 3]
+    } else {
+        snapshot::changed(primary.catalog.as_deref(), Some(&stamp))
+    };
+    if !skipped && old.is_some() && changed.contains(&true) {
+        let Some(repeated) = manifest.video_repeats().await? else {
+            drop(compare);
+            return duplicates(app, service, targets, feed).await;
+        };
+        feed.repeated = repeated;
     }
-    let mut changes = if skipped || old.is_none() {
+    // A single key can now span multiple raw blocks. Compare the complete
+    // ordered set until the provider returns a unique catalog again.
+    let validator = if feed.repeated { None } else { validator };
+    let mut changes = if let Some(patch) = patch {
+        patch
+    } else if skipped || old.is_none() {
         Changes::default()
     } else {
         manifest.compare(app, primary, changed).await?
@@ -368,12 +483,20 @@ pub(super) async fn publish(
     drop(compare);
     let live= !skipped && (changes.full[0]||changed[0]||targets.iter().any(|t|t.id.is_none())) &&
         (manifest.total([true,false,false])>0||sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM playlist_stats s JOIN playlists p ON p.id=s.playlist WHERE p.connection=$1 AND (s.live>0 OR s.radio>0 OR EXISTS(SELECT FROM playlist_items i WHERE i.playlist=p.id AND i.kind='live' LIMIT 1)))").bind(service.id).fetch_one(&app.db).await?);
+    let incremental_live = live
+        && !changes.full[0]
+        && changes.removed == 0
+        && targets.iter().all(|t| t.generation.is_some());
     if live {
         let h = HeaderMap::new();
-        let live_change = Changes {
-            full: [true, false, false],
+        let mut live_change = Changes {
+            full: [!incremental_live, false, false],
             ..Default::default()
         };
+        if incremental_live {
+            live_change.keys[0] = changes.keys[0].clone();
+            live_change.frames.clone_from(&changes.frames);
+        }
         for t in targets {
             let mut batch =
                 Batch::managed(app, &h, t.owner, &t.upload, 9, service.id, &service.kind);
@@ -398,11 +521,26 @@ pub(super) async fn publish(
     };
     let mut tx = app.db.begin().await?;
     let write = timer(&metrics.publish);
+    let mut touched = None;
+    let mut changed_keys = None;
     let generation = if replace {
         build(app, &mut tx, service, feed, old).await?
     } else {
         let id = old.ok_or(INTERNAL)?;
         if edited {
+            let keys = changes.keys[1]
+                .iter()
+                .map(|k| k.to_vec())
+                .collect::<Vec<_>>();
+            let slots = sqlx::query_scalar::<_, i32>(
+                "SELECT slot FROM catalog_entries WHERE generation=$1 AND identity=ANY($2)",
+            )
+            .bind(id)
+            .bind(&keys)
+            .fetch_all(&mut *tx)
+            .await?;
+            touched = Some(slots);
+            changed_keys = Some(keys);
             edit(app, &mut tx, service, feed, id, &changes).await?;
         }
         id
@@ -435,14 +573,18 @@ pub(super) async fn publish(
         if anchor.is_none() || t.id == current.map(|x| x.0) {
             anchor = Some(id);
         }
-        sqlx::query("UPDATE playlists SET generation=$1,feed_validator=$2 WHERE id=$3")
-            .bind(generation)
-            .bind(&validator)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        // The encrypted block map can be hundreds of KiB. Avoid writing
+        // a new TOAST value and WAL for every unchanged assignment.
+        if t.generation != Some(generation) || t.validator != validator {
+            sqlx::query("UPDATE playlists SET generation=$1,feed_validator=$2 WHERE id=$3")
+                .bind(generation)
+                .bind(&validator)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
         if t.id.is_some() && t.generation.is_none() {
-            super::storage::adopt(&mut tx, app, id, service.id, generation, high).await?;
+            super::storage::adopt(&mut tx, id, generation, high).await?;
         }
         sqlx::query("SELECT catalog_allocate($1,coalesce((SELECT max(hi) FROM catalog_ranges WHERE playlist=$1),0)+1,$2)").bind(id).bind(high).execute(&mut *tx).await?;
         if t.id.is_some() {
@@ -452,11 +594,26 @@ pub(super) async fn publish(
             }
 
             if edited || replace || t.generation.is_none() {
-                pins(&mut tx, id, t.owner).await?;
+                let slots = if t.generation.is_none() {
+                    None
+                } else {
+                    touched.as_deref()
+                };
+                if slots.is_none_or(|s| !s.is_empty()) {
+                    pins(&mut tx, id, t.owner, slots).await?;
+                }
             }
         }
+        if edited || replace || t.generation.is_none() || changed[1] {
+            let keys = if t.generation.is_none() || replace {
+                None
+            } else {
+                Some(changed_keys.as_deref().unwrap_or_default())
+            };
+            alternates(&mut tx, id, generation, keys).await?;
+        }
         if live {
-            playlists::publish_live(&mut tx, t, id, &feed.groups).await?;
+            playlists::publish_live(&mut tx, t, id, &feed.groups, incremental_live).await?;
         }
         playlists::reconcile(&mut tx).await?;
         super::storage::reconnect(&mut tx, t.owner, id).await?;
@@ -509,6 +666,60 @@ pub(super) async fn publish(
     Ok(())
 }
 
+pub(super) async fn alternates(
+    db: &mut PgConnection,
+    list: i32,
+    generation: i32,
+    keys: Option<&[Vec<u8>]>,
+) -> ApiResult<()> {
+    if !sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT FROM catalog_alternates WHERE generation=$1)",
+    )
+    .bind(generation)
+    .fetch_one(&mut *db)
+    .await?
+    {
+        return Ok(());
+    }
+    if keys.is_none() {
+        sqlx::query("ANALYZE catalog_alternates")
+            .execute(&mut *db)
+            .await?;
+    }
+    if keys.is_none_or(|v| !v.is_empty()) {
+        sqlx::query(include_str!("../sql/catalog-alternates.sql"))
+            .bind(list)
+            .bind(generation)
+            .bind(keys)
+            .persistent(false)
+            .execute(&mut *db)
+            .await?;
+    }
+    sqlx::query("ANALYZE affected").execute(&mut *db).await?;
+    if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM affected OFFSET 250)")
+        .fetch_one(&mut *db)
+        .await?
+    {
+        // After the first bulk insert the planner can still estimate a
+        // single row. Refresh join keys before choosing among categories.
+        sqlx::query("ANALYZE lineup(playlist,media,kind,code),playlist_items(playlist,media,kind,usable),media(id)")
+            .execute(&mut *db).await?;
+        sqlx::query(include_str!("../sql/selection.sql"))
+            .bind(list)
+            .bind(["vod", "episode"])
+            .persistent(false)
+            .execute(db)
+            .await?;
+    } else {
+        sqlx::query(include_str!("../sql/changed-selection.sql"))
+            .bind(list)
+            .persistent(false)
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
 // Alternate memberships cannot be collapsed by identity. Replay the verified
 // snapshot through the existing many-to-many publisher in the same transaction.
 async fn duplicates(
@@ -544,7 +755,7 @@ async fn duplicates(
     }
     let _writer = app.imports.bulk().await;
     let mut tx = app.db.begin().await?;
-    super::storage::flatten(&mut tx, &app.vault, Some(service.id), None).await?;
+    super::storage::flatten(&mut tx, &app.vault, Some(service.id), None, None).await?;
     for t in targets {
         let id = playlists::managed(
             &mut tx,

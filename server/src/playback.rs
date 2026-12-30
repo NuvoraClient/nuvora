@@ -382,13 +382,11 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
         return Err(INVALID);
     }
     let mut p = Player::lock(app, h).await?;
-    if app.compact_reads {
-        sqlx::query("SELECT catalog_pin($1,$2)")
-            .bind(p.owner)
-            .bind(id)
-            .execute(&mut *p.tx)
-            .await?;
-    }
+    sqlx::query("SELECT catalog_pin($1,$2)")
+        .bind(p.owner)
+        .bind(id)
+        .execute(&mut *p.tx)
+        .await?;
     let (cipher, seconds, revision, watched, allowed, handle, mut connections) =
         sqlx::query_as::<
             _,

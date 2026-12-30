@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
-import { networkInterfaces } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import pg from "pg";
@@ -28,10 +31,8 @@ const size = Number(process.argv[2] ?? 100000);
 const profiles = Number(process.argv[3] ?? 1);
 assert.ok(Number.isInteger(size) && size >= 10000 && size <= 1000000);
 assert.ok([1, 2, 5].includes(profiles));
-const copies = ["1", "true"].includes(process.env.NUVORA_CATALOG_V2 ?? "") ? 0 : profiles;
-if (process.argv.includes("--verify")) {
-  assert.equal(copies, 0, "--verify requires NUVORA_CATALOG_V2=1");
-}
+const convert = process.argv.includes("--convert");
+const copies = 0;
 const shows = Math.floor(size / 10);
 const movies = size - shows;
 const secret = token();
@@ -83,6 +84,21 @@ function* catalog(series: boolean) {
   yield "]";
 }
 
+// Keep JSON generation off the timing client's event loop while measuring
+// concurrent viewers. Otherwise a burst of synchronous stringify calls
+// delays delivery of picker responses even when PostgreSQL is idle.
+const files = await mkdtemp(join(tmpdir(), "nuvora-viewers-"));
+let servingFiles = false;
+async function prepareFiles() {
+  for (const series of [false, true])
+    await pipeline(Readable.from(catalog(series)), createWriteStream(join(files, String(series))));
+  if (process.argv.includes("--sustained")) {
+    rename = true;
+    await pipeline(Readable.from(catalog(false)), createWriteStream(join(files, "revised")));
+    rename = false;
+  }
+  servingFiles = true;
+}
 const fixture = createServer(async (req, res) => {
   if (req.socket.remoteAddress !== host || req.method !== "GET" || req.headers.cookie)
     return res.writeHead(403).end();
@@ -111,7 +127,13 @@ const fixture = createServer(async (req, res) => {
       }
     }
     try {
-      await pipeline(Readable.from(catalog(action === "get_series")), res);
+      const series = action === "get_series";
+      await pipeline(
+        servingFiles
+          ? createReadStream(join(files, !series && rename ? "revised" : String(series)))
+          : Readable.from(catalog(series)),
+        res,
+      );
     } catch {
       res.destroy();
     }
@@ -250,6 +272,7 @@ try {
     };
     await viewer(0);
     await viewer(1);
+    await prepareFiles();
     let done = false;
     await Promise.all([
       measuredRefresh("initial managed import").finally(() => {
@@ -257,10 +280,11 @@ try {
       }),
       measure("picker during initial import", viewer, 16, 32000, 100, () => done),
     ]);
+    servingFiles = false;
     await call(`playlists/${seed.id}`, { revision: 1 }, "DELETE");
   } else await measuredRefresh("initial managed import");
   const [space] = await db.query<{ derived: string; catalog: string }>(`SELECT
-      pg_total_relation_size('refresh_buckets')+pg_total_relation_size('unversioned_expansions') AS derived,
+      pg_total_relation_size('refresh_buckets')+pg_total_relation_size('unversioned_expansions')+coalesce((SELECT sum(pg_column_size(feed_validator)) FROM playlists),0) AS derived,
       pg_database_size(current_database())-pg_total_relation_size('playlist_stage') AS catalog`);
   assert.ok(space);
   const overhead = Number(space.derived) / (Number(space.catalog) - Number(space.derived));
@@ -269,6 +293,9 @@ try {
     assert.ok(overhead <= 0.1, "Refresh records exceed 10% of the remaining database");
   console.log(
     JSON.stringify({
+      indexes: await db.query(
+        `SELECT substring(query FROM 'USING (.*)') AS definition,round(total_exec_time::numeric,2) AS ms FROM pg_stat_statements WHERE query LIKE 'CREATE %INDEX ON catalog_part_%' ORDER BY ms DESC`,
+      ),
       sizes: await db.query(`SELECT relname,pg_relation_size(oid) AS bytes
     FROM pg_class WHERE relname IN ('catalog_matches','catalog_shows','catalog_series','playlist_text',
       'playlist_channel_titles','channel_titles','programme_start','media_stats','playlist_stats')
@@ -285,6 +312,7 @@ try {
     return result.items[0].id;
   };
   const selected = await movie();
+  if (convert) await call(`media/${selected}/favorite`, { favorite: true }, "PUT");
   if (process.argv.includes("--verify")) {
     const first = await call(`library?kind=vod&playlist=${playlist}`);
     assert.equal(first.items.length, 50);
@@ -360,7 +388,7 @@ try {
   if (process.argv.includes("--changed")) {
     revision++;
     await measuredRefresh("changed managed refresh");
-    assert.equal(lists, validators ? 7 : 6);
+    assert.equal(lists, 6);
     const staged = (await seq()) - before;
     assert.equal(staged, copies, "Only the changed series should be staged per profile");
     console.log(JSON.stringify({ staged }));
@@ -376,9 +404,16 @@ try {
     assert.equal((await match({ kind: "vod", title: "Revised", year: 2025 })).items.length, 1);
     if (process.argv.includes("--viewers")) {
       rename = false;
+      await prepareFiles();
       let done = false;
       await Promise.all([
-        refresh().finally(() => {
+        (async () => {
+          const rounds = process.argv.includes("--sustained") ? 9 : 1;
+          for (let n = 0; n < rounds; n++) {
+            rename = n % 2 === 1;
+            await refresh();
+          }
+        })().finally(() => {
           done = true;
         }),
         measure(
@@ -394,6 +429,7 @@ try {
         ),
       ]);
       assert.equal(expanded, 2);
+      servingFiles = false;
       assert.equal((await seq()) - mark, copies * 2);
       assert.equal((await match({ kind: "vod", title: "Revised", year: 2025 })).items.length, 0);
     }
@@ -420,7 +456,7 @@ try {
       }
     }
   }
-  if (copies === 0) {
+  if (!convert) {
     const other = profiles + 1;
     await db.query("INSERT INTO profiles(id,name) VALUES($1,'Additional')", [other]);
     const reads = lists;
@@ -454,7 +490,7 @@ try {
   );
   assert.deepEqual(
     totals.map((t) => t.entries),
-    [size + 10, ...Array(profiles - 1 + Number(copies === 0)).fill(size)],
+    [size + 10, ...Array(profiles - 1 + Number(!convert)).fill(size)],
   );
   console.log(
     JSON.stringify({
@@ -504,6 +540,8 @@ try {
       )[0]?.favorite,
       true,
     );
+  }
+  if (convert || process.argv.includes("--verify")) {
     await app.close();
     execFileSync(serverBinary(), ["rollback-storage"]);
     const previous = new pg.Client({ connectionString: disposable() });
@@ -523,7 +561,25 @@ try {
         ).rows[0].n,
         movies + 10,
       );
-      const upgraded = await rustProcess(process.cwd(), { NUVORA_CATALOG_V2: "1" });
+      const beforeUpgrade = lists;
+      const started = performance.now();
+      const upgraded = await rustProcess(process.cwd(), {});
+      const waitForJob = async (attempts: number) => {
+        const deadline = Date.now() + (convert ? 1200000 : 120000);
+        while (Date.now() < deadline) {
+          const job = (
+            await previous.query(
+              "SELECT state,attempts,hours FROM catalog_jobs j JOIN connections c ON c.id=j.connection WHERE j.connection=$1",
+              [service.id],
+            )
+          ).rows[0];
+          assert.equal(job.hours, 0);
+          if (job.state === "done" && job.attempts === attempts) return;
+          assert.ok(["queued", "running"].includes(job.state), JSON.stringify(job));
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        assert.fail("Automatic catalog conversion timed out");
+      };
       try {
         const republish = async () => {
           const result = await fetch(
@@ -541,25 +597,90 @@ try {
             true,
           );
         };
-        await republish();
+        await waitForJob(1);
+        assert.equal(lists, beforeUpgrade + 2);
+        console.log({
+          conversionMs: Math.round(performance.now() - started),
+          preparation: (
+            await previous.query(
+              "SELECT calls,rows,round(total_exec_time) AS ms,shared_blks_hit,shared_blks_read FROM pg_stat_statements WHERE query LIKE 'SELECT i.media, (SELECT address FROM media%'",
+            )
+          ).rows,
+        });
+        assert.equal(
+          (await previous.query("SELECT count(*)::int AS n FROM catalog_checkpoint")).rows[0].n,
+          0,
+        );
         assert.equal(
           (await previous.query("SELECT count(DISTINCT generation)::int n FROM playlists")).rows[0]
             .n,
           1,
         );
-        duplicate = true;
-        rename = !rename;
-        await republish();
-        assert.equal(
-          (await previous.query("SELECT count(*)::int n FROM lineup WHERE media=$1", [selected]))
-            .rows[0].n,
-          2,
-        );
-        console.log(
-          "Verified downgrade, upgrade, stable favorite id and alternate category fallback",
-        );
+        if (!convert) {
+          duplicate = true;
+          rename = !rename;
+          await republish();
+          assert.equal(
+            (await previous.query("SELECT count(*)::int n FROM lineup WHERE media=$1", [selected]))
+              .rows[0].n,
+            2,
+          );
+          console.log("Verified downgrade, upgrade, stable favorite id and alternate categories");
+          assert.equal(
+            (await previous.query("SELECT count(*)::int AS n FROM catalog_alternates")).rows[0].n,
+            1,
+          );
+          duplicate = false;
+          rename = !rename;
+          await republish();
+          assert.equal(
+            (await previous.query("SELECT count(*)::int n FROM lineup WHERE media=$1", [selected]))
+              .rows[0].n,
+            1,
+          );
+        } else {
+          assert.equal(
+            (
+              await previous.query(
+                "SELECT count(*)::int AS n FROM playlists WHERE generation IS NOT NULL",
+              )
+            ).rows[0].n,
+            profiles,
+          );
+          assert.equal(
+            (await previous.query("SELECT favorite FROM media WHERE id=$1", [selected])).rows[0]
+              .favorite,
+            true,
+          );
+        }
       } finally {
         await upgraded.close();
+      }
+      const afterUpgrade = lists;
+      const restarted = await rustProcess(process.cwd(), {});
+      try {
+        await waitForJob(1);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        assert.equal(lists, afterUpgrade);
+      } finally {
+        await restarted.close();
+      }
+      await previous.query(
+        "UPDATE catalog_jobs SET state='running',due=now() WHERE connection=$1",
+        [service.id],
+      );
+      await previous.query("UPDATE connections SET lease=now()+interval '1 hour' WHERE id=$1", [
+        service.id,
+      ]);
+      const resumed = await rustProcess(process.cwd(), {});
+      try {
+        await waitForJob(2);
+        assert.equal(lists, afterUpgrade + 2);
+        console.log(
+          "Verified automatic update with scheduling disabled, restart and interrupted job recovery",
+        );
+      } finally {
+        await resumed.close();
       }
     } finally {
       await previous.end();
@@ -568,5 +689,6 @@ try {
 } finally {
   fixture.close();
   fixture.closeAllConnections();
+  await rm(files, { recursive: true, force: true });
   await app.close();
 }

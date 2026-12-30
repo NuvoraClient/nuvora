@@ -1,7 +1,8 @@
-mod compact;
+pub(crate) mod compact;
 pub(crate) mod manifest;
 pub(crate) mod snapshot;
 pub(crate) mod storage;
+pub(crate) mod upgrade;
 use crate::{
     Shared,
     api::*,
@@ -88,7 +89,11 @@ async fn run(
     if id < 1 {
         return Err(Error(400, "Invalid connection"));
     }
-    execute(app, id, test, true).await
+    if test {
+        execute(app, id, true, true).await
+    } else {
+        upgrade::run(app, id, true).await
+    }
 }
 pub async fn schedule(app: Shared) {
     let mut tick = tokio::time::interval(Duration::from_secs(60));
@@ -98,13 +103,16 @@ pub async fn schedule(app: Shared) {
         if storage::cleanup(&app).await.is_err() {
             tracing::warn!(event = "catalog_cleanup_deferred");
         }
+        if upgrade::pending(&app).await.is_err() {
+            tracing::warn!(event = "catalog_upgrade_queue_failed");
+        }
         let jobs = sqlx::query_scalar::<_, i32>(include_str!("sql/refresh-jobs.sql"))
             .fetch_all(&app.db)
             .await;
         match jobs {
             Ok(ids) => {
                 for id in ids {
-                    if let Err(e) = execute(app.clone(), id, false, false).await {
+                    if let Err(e) = upgrade::run(app.clone(), id, false).await {
                         tracing::warn!(event = "refresh_failed", status = e.0);
                     }
                 }
@@ -156,12 +164,7 @@ async fn execute(app: Shared, id: i32, test: bool, force: bool) -> ApiResult {
     let guided = due(row.try_get::<Option<Value>, _>("guide_schedule")?.as_ref())?;
     let mut targets = vec![];
     let mut guides = vec![];
-    let result = timeout(
-        Duration::from_secs(600),
-        refresh(&app, &service, &mut targets, &mut guides, playlist, guide),
-    )
-    .await
-    .unwrap_or(Err(FAILED));
+    let result = refresh(&app, &service, &mut targets, &mut guides, playlist, guide).await;
     let uploads: Vec<_> = targets.iter().map(|t| t.upload.clone()).collect();
     sqlx::query("DELETE FROM playlist_uploads WHERE token=ANY($1::text[])")
         .bind(&uploads)
@@ -231,7 +234,7 @@ async fn refresh(
     if rows.is_empty() {
         return Err(Error(409, "Assign a profile first"));
     }
-    let adopt = app.imports.compact && service.parts & 6 != 0;
+    let adopt = service.parts & 6 != 0;
     let need_all = (current.is_some() || adopt) && rows.iter().any(|r| r.1.is_none());
     for (owner, id, revision, catalog, stamp, counts, validator, generation) in rows {
         if guide || id.is_none() {
@@ -265,99 +268,141 @@ async fn refresh(
     use crate::imports::timer;
     use std::sync::atomic::Ordering::Relaxed;
 
-    let provider = service.provider();
     let version = service.catalog_revision;
     let mixed = service.kind != "xtream";
 
     let compact = current.is_some() || adopt;
-    let mut feed = snapshot::Snapshot::new(app, version, mixed)?;
-    feed.compact = compact;
-    let mut manifests = targets
-        .iter()
-        .take(if compact { 1 } else { targets.len() })
-        .map(|_| Manifest::new(app, compact))
-        .collect::<ApiResult<Vec<_>>>()?;
-
-    let validator = if (!compact || targets.iter().all(|t| t.generation.is_some()))
-        && matches!(service.kind.as_str(), "m3u" | "xtream")
-        && targets.iter().all(|t| {
-            t.comparable && t.validator == targets[0].validator && t.catalog == targets[0].catalog
-        }) {
-        targets[0]
-            .validator
-            .as_ref()
-            .and_then(|v| app.vault.open(v).ok())
-    } else {
-        None
-    };
-    // The provider parser and the encrypted spool can use separate workers.
-    // Dropping the set cancels outstanding reads on timeout or parse failure.
-    let mut readers = tokio::task::JoinSet::new();
-    let (send, mut receive) = tokio::sync::mpsc::channel(1);
-    let parts = service.parts as u8;
-    let identity = service.identity.clone();
-    let prior = validator.clone();
-    let metrics = app.clone();
-    readers.spawn(nuvora_providers::transport::with_pool(async move {
-        let setup = timer(&metrics.imports.download);
-        let mut validation = nuvora_providers::xtream::Validation::new(prior.as_deref());
-        let tag = {
-            let (stream, tag) = if provider.kind == "xtream" {
-                let stream: feeds::Catalog<'_> = Box::pin(nuvora_providers::xtream::validated(
-                    &provider,
-                    parts,
-                    &mut validation,
-                ));
-                (Some(stream), None)
-            } else if provider.kind == "m3u" {
-                feeds::conditional(&provider, prior.as_deref()).await?
-            } else {
-                (Some(feeds::files(&provider, parts, &identity).await?), None)
-            };
-            drop(setup);
-            let Some(stream) = stream else {
-                return anyhow::Ok((true, tag));
-            };
-            let mut chunks = stream.try_chunks(512);
-            loop {
-                let permit = send
-                    .reserve()
-                    .await
-                    .map_err(|_| anyhow::anyhow!("Import cancelled"))?;
-                let batch = {
-                    let _read = timer(&metrics.imports.download);
-                    chunks.try_next().await.map_err(|err| err.1)?
-                };
-                let Some(rows) = batch else { break };
-                permit.send(rows);
-            }
-            tag
-        };
-        Ok(if provider.kind == "xtream" {
-            validation.finish()
-        } else {
-            (false, tag)
-        })
-    }));
-    while let Some(rows) = receive.recv().await {
-        let _spool = timer(&app.imports.spool);
-        for mut row in rows {
-            if crate::ingest::included(&row, parts)? {
-                feed.record(app, &mut row, service, targets, &mut manifests)
-                    .await?;
-            }
+    if compact {
+        for target in targets.iter() {
+            upgrade::prepare(app, service, target).await?;
         }
     }
-    let (skipped, next_validator) = readers
-        .join_next()
-        .await
-        .ok_or(INTERNAL)?
-        .map_err(|_| FAILED)?
-        .map_err(|err| upstream_error(service, &err, FAILED))?;
-    let next_validator = if skipped || next_validator.is_some() && next_validator == validator {
-        targets[0].validator.clone()
-    } else {
-        next_validator.map(|v| app.vault.seal(&v)).transpose()?
+    let mut replay = false;
+    let (mut feed, mut manifests, skipped, next_validator, patch) = loop {
+        let provider = service.provider();
+        let mut feed = snapshot::Snapshot::new(app, version, mixed)?;
+        feed.compact = compact;
+        let mut manifests = targets
+            .iter()
+            .take(if compact { 1 } else { targets.len() })
+            .map(|_| Manifest::new(app, compact))
+            .collect::<ApiResult<Vec<_>>>()?;
+
+        let validator = if !replay
+            && (!compact || targets.iter().all(|t| t.generation.is_some()))
+            && matches!(service.kind.as_str(), "m3u" | "xtream")
+            && targets.iter().all(|t| {
+                t.comparable
+                    && t.validator == targets[0].validator
+                    && t.catalog == targets[0].catalog
+            }) {
+            targets[0]
+                .validator
+                .as_ref()
+                .and_then(|v| app.vault.open(v).ok())
+        } else {
+            None
+        };
+        // The provider parser and the encrypted spool can use separate workers.
+        // Dropping the set cancels outstanding reads on timeout or parse failure.
+        let mut readers = tokio::task::JoinSet::new();
+        let (send, mut receive) = tokio::sync::mpsc::channel(1);
+        let parts = service.parts as u8;
+        let identity = service.identity.clone();
+        let prior = validator.clone();
+        let metrics = app.clone();
+        readers.spawn(timeout(
+            Duration::from_secs(600),
+            nuvora_providers::transport::with_pool(async move {
+                let setup = timer(&metrics.imports.download);
+                let mut validation = nuvora_providers::xtream::Validation::new(prior.as_deref());
+                validation.compare_blocks = compact;
+                let tag = {
+                    let (stream, tag) = if provider.kind == "xtream" {
+                        let stream: feeds::Catalog<'_> = Box::pin(
+                            nuvora_providers::xtream::validated(&provider, parts, &mut validation),
+                        );
+                        (Some(stream), None)
+                    } else if provider.kind == "m3u" {
+                        feeds::conditional(&provider, prior.as_deref()).await?
+                    } else {
+                        (Some(feeds::files(&provider, parts, &identity).await?), None)
+                    };
+                    drop(setup);
+                    let Some(stream) = stream else {
+                        return anyhow::Ok(((true, tag), false, false));
+                    };
+                    let mut chunks = stream.try_chunks(512);
+                    loop {
+                        let permit = send
+                            .reserve()
+                            .await
+                            .map_err(|_| anyhow::anyhow!("Import cancelled"))?;
+                        let batch = {
+                            let _read = timer(&metrics.imports.download);
+                            chunks.try_next().await.map_err(|err| err.1)?
+                        };
+                        let Some(rows) = batch else { break };
+                        permit.send(rows);
+                    }
+                    tag
+                };
+                Ok(if provider.kind == "xtream" {
+                    metrics
+                        .imports
+                        .skipped_blocks
+                        .fetch_add(validation.skipped_blocks, Relaxed);
+                    metrics
+                        .imports
+                        .raw_bytes
+                        .fetch_add(validation.bytes, Relaxed);
+                    let (partial, retry) = (validation.partial, validation.replay);
+                    (validation.finish(), partial, retry)
+                } else {
+                    ((false, tag), false, false)
+                })
+            }),
+        ));
+        while let Some(rows) = receive.recv().await {
+            let _spool = timer(&app.imports.spool);
+            for mut row in rows {
+                if crate::ingest::included(&row, parts)? {
+                    feed.record(app, &mut row, service, targets, &mut manifests)
+                        .await?;
+                }
+            }
+        }
+        let ((skipped, next_validator), partial, retry) = readers
+            .join_next()
+            .await
+            .ok_or(INTERNAL)?
+            .map_err(|_| FAILED)?
+            .map_err(|_| FAILED)?
+            .map_err(|err| upstream_error(service, &err, FAILED))?;
+        let patch = if partial
+            && !retry
+            && let Some((anchor, _)) = current
+        {
+            manifests[0].patch(app, anchor).await?
+        } else {
+            None
+        };
+        if partial && patch.is_none() {
+            if replay {
+                return Err(FAILED);
+            }
+            replay = true;
+            app.imports.missing.fetch_add(1, Relaxed);
+            continue;
+        }
+        let next_validator = if next_validator.is_some() && next_validator == validator
+            || skipped && next_validator.is_none()
+        {
+            targets[0].validator.clone()
+        } else {
+            next_validator.map(|v| app.vault.seal(&v)).transpose()?
+        };
+        break (feed, manifests, skipped, next_validator, patch);
     };
     if !skipped {
         if feed.received == 0 && !nuvora_providers::cloud::kind(&service.kind) {
@@ -372,14 +417,31 @@ async fn refresh(
         .fetch_add(feed.received as u64, Relaxed);
     // Duplicate streams need the many-to-many publisher. Recreate the
     // owner-specific digests from the encrypted spool without a second fetch.
-    if compact && current.is_none() && !manifests[0].unique().await? {
+    if compact
+        && current.is_none()
+        && let Some(repeated) = manifests[0].video_repeats().await?
+    {
+        feed.repeated = repeated;
+    } else if compact && current.is_none() {
         manifests = targets
             .iter()
             .map(|_| Manifest::new(app, false))
             .collect::<ApiResult<Vec<_>>>()?;
         feed = feed.classic(app, service, targets, &mut manifests).await?;
+        // This publication stays on the multi-membership path and cannot
+        // consume the prepared identity map.
+        sqlx::query("DELETE FROM catalog_checkpoint m USING playlists p WHERE p.connection=$1 AND p.id=m.playlist")
+            .bind(service.id).execute(&app.db).await?;
     }
-    let stamp = if skipped {
+    let stamp = if let Some(delta) = &patch {
+        let mut next = targets[0].catalog.clone().ok_or(INTERNAL)?;
+        for (i, keys) in delta.keys.iter().enumerate() {
+            if !keys.is_empty() {
+                next[i] = crate::security::digest(next_validator.as_deref().ok_or(INTERNAL)?);
+            }
+        }
+        next
+    } else if skipped {
         targets[0].catalog.clone().ok_or(INTERNAL)?
     } else {
         feed.digest()
@@ -395,6 +457,7 @@ async fn refresh(
             next_validator,
             current,
             skipped,
+            patch,
         )
         .await;
     }
@@ -622,11 +685,7 @@ async fn episodes(
         return Err(UNAVAILABLE);
     }
     // A cached episode never waits behind another show's provider request.
-    let cached = sqlx::query_scalar(include_str!("sql/cached-episodes.sql"))
-        .bind(list)
-        .bind(owner)
-        .bind(&key);
-    if let Some(value) = crate::catalog::rows(&app, cached).await?.pop() {
+    if let Some(value) = crate::catalog::cached_episodes(&app, owner, list, &key).await? {
         return Ok(Json(value).into_response());
     }
     timeout(Duration::from_secs(35), expand(&app, &h, owner, list, key))

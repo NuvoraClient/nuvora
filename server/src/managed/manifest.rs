@@ -53,6 +53,7 @@ struct Section {
     dirty: Vec<i16>,
 }
 pub(crate) struct Manifest {
+    patches: Vec<(i16, i16, Vec<u8>)>,
     width: usize,
     file: File,
     offset: u64,
@@ -89,6 +90,7 @@ impl Manifest {
     }
     pub fn new(app: &Shared, compact: bool) -> ApiResult<Self> {
         Ok(Self {
+            patches: vec![],
             width: if compact { 48 } else { 64 },
             file: File::from_std(tempfile::tempfile_in(&app.home)?),
             offset: 0,
@@ -162,12 +164,19 @@ impl Manifest {
     // Duplicates, including alternate groups, require the normal staging
     // rules. Detect them before entering the publication transaction.
     pub async fn unique(&mut self) -> ApiResult<bool> {
+        Ok(self.video_repeats().await? == Some(false))
+    }
+
+    // Repeated videos can share the compact catalog. Live, cross-kind or
+    // repeated series references require the full membership publisher.
+    pub(super) async fn video_repeats(&mut self) -> ApiResult<Option<bool>> {
+        let mut repeated = false;
         if self.sections.iter().any(|s| s.oversized) {
-            return Ok(false);
+            return Ok(None);
         }
         // A legacy M3U may list one URL in both live and video sections.
         for part in 0..PARTS {
-            let mut seen = HashSet::new();
+            let mut seen = HashMap::new();
             for section in 0..3 {
                 if self.sections[section].rows == 0 {
                     continue;
@@ -175,14 +184,82 @@ impl Manifest {
                 for bucket in self.buckets(section, part, None).await? {
                     for entry in bucket.chunks_exact(self.width) {
                         let key: Key = entry[..32].try_into().unwrap();
-                        if !seen.insert(key) {
-                            return Ok(false);
+                        if let Some(prior) = seen.insert(key, section) {
+                            if prior != 1 || section != 1 {
+                                return Ok(None);
+                            }
+                            repeated = true;
                         }
                     }
                 }
             }
         }
-        Ok(true)
+        Ok(Some(repeated))
+    }
+    // The raw block check has proven that every accepted identity and its
+    // group still occupy the same position. Merge only the affected buckets.
+    pub(crate) async fn patch(&mut self, app: &Shared, list: i32) -> ApiResult<Option<Changes>> {
+        let mut changes = Changes::default();
+        for index in 0..3 {
+            if self.sections[index].rows == 0 {
+                continue;
+            }
+            let mut updates = HashMap::new();
+            for part in 0..PARTS {
+                if self.sections[index].parts[part].buffer.is_empty()
+                    && self.sections[index].parts[part].blocks.is_empty()
+                {
+                    continue;
+                }
+                let mut frames = vec![Vec::new(); PARTS];
+                for (pos, records) in self
+                    .buckets(index, part, Some(&mut frames))
+                    .await?
+                    .iter()
+                    .enumerate()
+                {
+                    if records.is_empty() {
+                        continue;
+                    }
+                    let slot = (part * PARTS + pos) as i16;
+                    updates.insert(slot, (records.clone(), std::mem::take(&mut frames[pos])));
+                }
+            }
+            let slots = updates.keys().copied().collect::<Vec<_>>();
+            let previous=sqlx::query_as::<_,(i16,Vec<u8>,Vec<u8>)>("SELECT slot,digest,entries FROM refresh_buckets WHERE playlist=$1 AND section=$2 AND slot=ANY($3)")
+                .bind(list).bind(index as i16).bind(slots).fetch_all(&app.db).await?;
+            if previous.len() != updates.len() {
+                return Ok(None);
+            }
+            for (slot, hash, mut bucket) in previous {
+                if Sha256::digest(&bucket)[..] != hash[..]
+                    || !bucket.len().is_multiple_of(self.width)
+                {
+                    return Ok(None);
+                }
+                let (data, frames) = updates.remove(&slot).ok_or(INTERNAL)?;
+                let mut dirty = false;
+                for (row, frame) in data.chunks_exact(self.width).zip(frames) {
+                    let Some(old) = bucket
+                        .chunks_exact_mut(self.width)
+                        .find(|x| x[..32] == row[..32])
+                    else {
+                        return Ok(None);
+                    };
+                    if old != row {
+                        old.copy_from_slice(row);
+                        changes.keys[index].insert(row[..32].try_into().unwrap());
+                        changes.frames.insert(frame);
+                        changes.modified += 1;
+                        dirty = true;
+                    }
+                }
+                if dirty {
+                    self.patches.push((index as i16, slot, bucket));
+                }
+            }
+        }
+        Ok(Some(changes))
     }
     pub async fn compare(
         &mut self,
@@ -304,6 +381,28 @@ impl Manifest {
         revision: i32,
         changes: &Changes,
     ) -> ApiResult<()> {
+        if !self.patches.is_empty() {
+            let mut parts = vec![];
+            let mut slots = vec![];
+            let mut bodies = vec![];
+            for (part, slot, bytes) in self.patches.drain(..) {
+                parts.push(part);
+                slots.push(slot);
+                bodies.push(bytes);
+            }
+            sqlx::query(
+                "UPDATE refresh_buckets b SET entries=v.body,digest=sha256(v.body)
+                 FROM unnest($2::smallint[],$3::smallint[],$4::bytea[]) v(part,slot,body)
+                 WHERE b.playlist=$1 AND b.section=v.part AND b.slot=v.slot",
+            )
+            .bind(id)
+            .bind(parts)
+            .bind(slots)
+            .bind(bodies)
+            .execute(db)
+            .await?;
+            return Ok(());
+        }
         if changes.full == [false; 3] && self.sections.iter().all(|s| s.dirty.is_empty()) {
             return Ok(());
         }

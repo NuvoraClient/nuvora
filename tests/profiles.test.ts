@@ -1366,7 +1366,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
             );
           const items = async () =>
             db.query<{ media: number; title: string; category: string; usable: boolean }>(
-              "SELECT media,title,category,usable FROM playlist_items WHERE playlist=$1 ORDER BY media",
+              "SELECT media,title,category,usable FROM playlist_items WHERE playlist=$1 UNION ALL SELECT id,title,category,usable FROM catalog_available WHERE playlist=$1 ORDER BY media",
               [playlist],
             );
           const start = await items();
@@ -1380,7 +1380,12 @@ test("profiles separate authentication, shared libraries, permissions and admini
           mutations.unshift(movie(70));
           mutations.push({ ...movie(4), name: "Revised" });
           await refresh();
-          assert.equal((await seq()) - mark, 2);
+          assert.equal(await seq(), mark);
+          assert.equal(
+            (await db.query("SELECT media FROM playlist_items WHERE playlist=$1", [playlist]))
+              .length,
+            1,
+          );
           const revised = await items();
           assert.equal(revised.length, 52);
           assert.equal(revised.find((x) => x.title === "Revised")?.media, start[3]?.media);
@@ -1414,7 +1419,11 @@ test("profiles separate authentication, shared libraries, permissions and admini
           mutations.shift();
           mark = await seq();
           await refresh();
-          assert.equal((await seq()) - mark, mutations.length);
+          assert.equal(await seq(), mark);
+          assert.ok(
+            (await db.query("SELECT slot FROM refresh_buckets WHERE playlist=$1", [playlist]))
+              .length > 0,
+          );
           assert.deepEqual(
             await items(),
             reference.filter((x) => x.title !== "Movie 70"),

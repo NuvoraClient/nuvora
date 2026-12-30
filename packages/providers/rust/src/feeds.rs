@@ -438,7 +438,7 @@ fn pages<'a>(p: &'a Provider, listing: Listing<'a>) -> impl Stream<Item = Result
     async_stream::try_stream! {
         let mut offset=0usize;
         let mut total=None;
-        let mut limit=500;
+        let mut limit=1000;
         let mut sequential=false;
         let mut seen=HashSet::new();
         loop{
@@ -474,7 +474,7 @@ fn pages<'a>(p: &'a Provider, listing: Listing<'a>) -> impl Stream<Item = Result
                 }
                 if let Some(first)=response.first && (seen.len()>=10000 || first.len()>2048 || !seen.insert(first)){Err(anyhow!("Repeated library page"))?;}
                 offset=end;
-                // Older servers can cap a 500-row request at their previous
+                // Older servers can cap a 1,000-row request at their previous
                 // 100-row limit and omit the total. Continue from the real
                 // offset with conservative sequential requests in that case.
                 if total.is_none() && response.count>=100 && response.count<limit {

@@ -1,3 +1,4 @@
+mod personal;
 mod uploads;
 use crate::{
     Shared,
@@ -19,10 +20,12 @@ use axum::{
     response::IntoResponse,
     routing::{delete, get, post, put},
 };
+pub(crate) use personal::convert_personal;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 use std::collections::HashSet;
+pub(crate) use uploads::identity as private_identity;
 
 pub fn register(r: &mut Routes) {
     r.add("/api/playlists", "get", get(list));
@@ -449,10 +452,15 @@ async fn create(State(app): State<Shared>, h: HeaderMap, Body(input): Body<Creat
         .fetch_one(&mut *tx)
         .await?;
     {
-        let _write = timer(&app.imports.publish);
         replace(&app, &mut tx, owner, id, &input.upload, input.parts, false).await?;
     }
     finish(&app, tx, id, true, false).await
+}
+async fn overlaps(db: &mut PgConnection, owner: i32, upload: &str) -> ApiResult<()> {
+    if sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM playlists WHERE owner=$1 AND generation IS NOT NULL AND connection IS NULL)").bind(owner).fetch_one(&mut *db).await? {
+        sqlx::query("SELECT catalog_overlap($1,array_agg(fingerprint)) FROM playlist_stage WHERE upload=$2 AND fingerprint ~ '^[0-9a-f]{64}$' GROUP BY seq/1000").bind(owner).bind(upload).execute(db).await?;
+    }
+    Ok(())
 }
 async fn replace(
     app: &Shared,
@@ -502,6 +510,8 @@ async fn replace(
         let hash = digest.as_deref().ok_or(INVALID)?;
         return uploads::apply(app, conn, owner, id, upload, frames, append, hash).await;
     }
+    crate::managed::storage::flatten(conn, &app.vault, None, Some(owner), Some(id)).await?;
+    overlaps(conn, owner, upload).await?;
     sqlx::query("DELETE FROM refresh_buckets WHERE playlist=$1")
         .bind(id)
         .execute(&mut *conn)
@@ -522,6 +532,7 @@ async fn replace(
         })
         .execute(&mut *conn)
         .await?;
+    let _write = timer(&app.imports.publish);
     publish(conn, owner, id, upload, append, ALL_KINDS, None).await
 }
 async fn editing(
@@ -598,7 +609,6 @@ async fn update(
             if !append {
                 sqlx::query("UPDATE playlists SET revision=revision+1,quick=false,handle=gen_random_uuid() WHERE id=$1").bind(id).execute(&mut *tx).await?;
             }
-            let _write = timer(&app.imports.publish);
             replace(&app, &mut tx, owner, id, &upload, parts, append).await?;
         }
     }
@@ -1134,12 +1144,26 @@ pub(crate) async fn publish_live(
     target: &Target,
     id: i32,
     groups: &Groups,
+    incremental: bool,
 ) -> ApiResult<()> {
     let change = Changes {
-        full: snapshot::ALL,
+        full: if incremental {
+            [false; 3]
+        } else {
+            snapshot::ALL
+        },
         ..Default::default()
     };
-    sqlx::query("INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1 AND kind IN ('live','radio') ON CONFLICT DO NOTHING").bind(id).execute(&mut *db).await?;
+    if incremental {
+        sqlx::query("ALTER TABLE pg_temp.affected RENAME TO affected_video")
+            .execute(&mut *db)
+            .await?;
+        sqlx::query(AFFECTED).execute(&mut *db).await?;
+        sqlx::query("INSERT INTO affected SELECT m.id FROM playlist_stage s JOIN media m ON m.owner=$1 AND m.fingerprint=s.fingerprint WHERE s.upload=$2 ON CONFLICT DO NOTHING")
+            .bind(target.owner).bind(&target.upload).execute(&mut *db).await?;
+    } else {
+        sqlx::query("INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1 AND kind IN ('live','radio') ON CONFLICT DO NOTHING").bind(id).execute(&mut *db).await?;
+    }
     publish(
         db,
         target.owner,
@@ -1154,6 +1178,14 @@ pub(crate) async fn publish_live(
         }),
     )
     .await?;
+    if incremental {
+        sqlx::query("INSERT INTO affected SELECT * FROM affected_video ON CONFLICT DO NOTHING")
+            .execute(&mut *db)
+            .await?;
+        sqlx::query("DROP TABLE pg_temp.affected_video")
+            .execute(&mut *db)
+            .await?;
+    }
     sqlx::query("DROP TABLE pg_temp.incoming_shows,pg_temp.incoming_groups")
         .execute(db)
         .await?;

@@ -1,10 +1,9 @@
 -- Resolve a grant and the indexed catalog keys before translating slots.
 -- Keep the sparse manual corrections out of the expression index predicate.
 WITH grants AS MATERIALIZED (
- SELECT p.id,p.name,p.generation,p.connection,c.kind,c.mode
- FROM playlists p JOIN connections c ON c.id=p.connection
- JOIN profile_connections x ON x.profile=p.owner AND x.connection=c.id
- WHERE p.owner=$1 AND p.enabled AND x.enabled AND c.mode<>'direct' AND p.generation IS NOT NULL
+ SELECT p.id,p.name,p.generation,p.connection,p.kind,p.mode
+ FROM catalog_access p
+ WHERE p.owner=$1 AND p.enabled AND p.generation IS NOT NULL
    AND ($8::int IS NULL OR p.id=$8) AND NOT (p.id=ANY($9::int[]))
 ), candidates AS MATERIALIZED (
  SELECT p.id AS playlist,i.slot,i.title,i.kind,i.category,i.code,i.provider,i.duration,i.series,i.season,i.episode
@@ -27,7 +26,7 @@ WITH grants AS MATERIALIZED (
 SELECT row_to_json(v) FROM (
  SELECT DISTINCT ON(i.slot+r.delta) i.slot+r.delta AS id,i.title,i.kind,i.provider,p.name,i.playlist,p.connection,
         p.kind AS "connectionKind",p.mode,i.category,i.duration,
-        encode(sha256(convert_to($1::int||'|'||i.series,'UTF8')),'hex') AS series,i.season,i.episode
+        CASE WHEN p.connection IS NULL THEN i.series ELSE encode(sha256(convert_to($1::int||'|'||i.series,'UTF8')),'hex') END AS series,i.season,i.episode
  FROM candidates i JOIN grants p ON p.id=i.playlist
  JOIN catalog_ranges r ON r.playlist=p.id AND i.slot BETWEEN r.lo AND r.hi
  WHERE i.slot+r.delta>$2 AND NOT EXISTS(SELECT FROM catalog_pins k WHERE k.playlist=p.id AND k.slot=i.slot)

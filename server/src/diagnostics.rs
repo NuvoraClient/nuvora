@@ -77,6 +77,13 @@ async fn overview(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
     let mut stats = row?;
     stats["sourceChecks"] = app.lookups.counters();
     stats["libraryImports"] = app.imports.counters();
+    stats["libraryUpgrade"]=sqlx::query_scalar::<_,Value>("SELECT json_build_object(
+       'total',count(*),'completed',count(*) FILTER(WHERE state='done'),
+       'running',count(*) FILTER(WHERE state='running'),'pending',count(*) FILTER(WHERE state='queued'),
+       'retrying',count(*) FILTER(WHERE state='retry'),'failed',count(*) FILTER(WHERE state='failed'),
+       'nextRetry',min(due) FILTER(WHERE state='retry'),
+       'checkpointEntries',(SELECT coalesce(sum(mapped),0) FROM catalog_checkpoint))
+       FROM catalog_jobs WHERE version=$1").bind(crate::managed::upgrade::VERSION).fetch_one(&app.db).await?;
     stats["cpuPercent"] =
         json!(((cpu() - begin) * 1000.0 / start.elapsed().as_secs_f64()).round() / 10.0);
     stats["sampledAt"] =
