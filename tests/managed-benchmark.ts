@@ -164,8 +164,34 @@ try {
   };
   async function measuredRefresh(label: string) {
     const previous = await counters();
-    await measure(label, refresh, 1, 1);
+    const maintenance = new Set<string>();
+    let sample: Promise<void> | undefined;
+    const sampler = setInterval(() => {
+      sample = db
+        .query<{ worker: string }>(
+          "SELECT DISTINCT backend_type AS worker FROM pg_stat_activity WHERE datname=current_database() AND backend_type='autovacuum worker'",
+        )
+        .then((rows) => {
+          for (const row of rows) maintenance.add(row.worker);
+        })
+        .catch(() => {
+          maintenance.add("sampling unavailable");
+        });
+    }, 500);
+    try {
+      await measure(label, refresh, 1, 1);
+    } finally {
+      clearInterval(sampler);
+      await sample;
+    }
     const current = await counters();
+    console.log(
+      JSON.stringify({
+        label,
+        maintenance: [...maintenance],
+        imports: (await call("overview")).libraryImports,
+      }),
+    );
     console.log({
       label,
       statementMs: Math.round(+current.elapsed - +previous.elapsed),
@@ -175,7 +201,34 @@ try {
       databaseBytes: +current.bytes,
     });
   }
-  await measuredRefresh("initial managed import");
+  if (process.argv.includes("--during-import")) {
+    const source = await app.inject({
+      url: "/api/playlist-uploads",
+      method: "POST",
+      headers: { ...headers, "content-type": "text/plain" },
+      payload:
+        "#EXTM3U\n#EXTINF:60,Example (2025)\nhttps://fixture.invalid/movie/1.mp4\n#EXTINF:60,Demo (2025) S01E03\nhttps://fixture.invalid/series/2.mp4\n",
+    });
+    assert.equal(source.statusCode, 200);
+    const seed = await call("playlists", { name: "Viewer", upload: source.json().upload });
+    const viewer = async (i: number) => {
+      const request =
+        i % 2 === 0
+          ? { kind: "vod", title: "Example", year: 2025 }
+          : { kind: "episode", title: "Demo", year: 2025, season: 1, episode: 3 };
+      assert.equal((await match(request)).items.length, 1);
+    };
+    await viewer(0);
+    await viewer(1);
+    let done = false;
+    await Promise.all([
+      measuredRefresh("initial managed import").finally(() => {
+        done = true;
+      }),
+      measure("picker during initial import", viewer, 16, 32000, 100, () => done),
+    ]);
+    await call(`playlists/${seed.id}`, { revision: 1 }, "DELETE");
+  } else await measuredRefresh("initial managed import");
   const [space] = await db.query<{ derived: string; catalog: string }>(`SELECT
       pg_total_relation_size('refresh_buckets')+pg_total_relation_size('unversioned_expansions') AS derived,
       pg_database_size(current_database())-pg_total_relation_size('playlist_stage') AS catalog`);

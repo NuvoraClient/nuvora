@@ -43,6 +43,8 @@
     "check": "npm run lint && npm run typecheck && npm run build && npm test",
     "desktop": "node apps/desktop/main.ts",
     "bench": "node tests/benchmark.ts",
+    "bench:imports": "cargo build --locked --release -p nuvora-server && NUVORA_RUST_BINARY=target/release/nuvora-server NUVORA_QUERY_STATS=1 bash infrastructure/rust-postgres.sh node tests/import-benchmark.ts",
+    "bench:transport": "cargo build --locked --release -p nuvora-server --example import_transport && bash infrastructure/rust-postgres.sh target/release/examples/import_transport",
     "bench:managed": "cargo build --locked --release -p nuvora-server && NUVORA_RUST_BINARY=target/release/nuvora-server NUVORA_QUERY_STATS=1 bash infrastructure/rust-postgres.sh node tests/managed-benchmark.ts",
     "bench:upgrade": "cargo build --locked --release -p nuvora-server && NUVORA_RUST_BINARY=target/release/nuvora-server bash infrastructure/rust-postgres.sh node tests/catalog-upgrade.ts",
     "bench:catalog": "cargo build --locked --release -p nuvora-server && NUVORA_RUST_BINARY=target/release/nuvora-server NUVORA_QUERY_STATS=1 bash infrastructure/rust-postgres.sh node tests/catalog-benchmark.ts",

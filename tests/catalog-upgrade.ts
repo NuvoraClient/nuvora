@@ -88,7 +88,7 @@ try {
   try {
     const after = await sizeBytes();
     console.log(JSON.stringify({ after, growth: after - before }));
-    assert.equal(await version(), 53);
+    assert.equal(await version(), 54);
     const headers = {
       cookie: `nuvora=${cookie}`,
       "x-nuvora": "1",
@@ -112,6 +112,23 @@ try {
   } finally {
     await app.close();
   }
+  // Schema 53 can only use independent playlist text for managed rows.
+  await db.query("UPDATE playlists SET canonical_search=true WHERE id=1");
+  await db.query("UPDATE playlist_items SET uses_media_text=true WHERE playlist=1 AND media=$1", [
+    movies,
+  ]);
+  execFileSync(serverBinary(), ["rollback-imports"]);
+  assert.equal(await version(), 53);
+  assert.deepEqual(
+    (
+      await db.query("SELECT uses_media_text FROM playlist_items WHERE playlist=1 AND media=$1", [
+        movies,
+      ])
+    ).rows,
+    [{ uses_media_text: false }],
+  );
+  await (await start()).close();
+  assert.equal(await version(), 54);
   await db.query(
     "UPDATE playlists SET catalog_digest=ARRAY['live','movies','series'],refresh_revision=1 WHERE id=1",
   );
@@ -123,7 +140,7 @@ try {
     null,
   );
   await (await start()).close();
-  assert.equal(await version(), 53);
+  assert.equal(await version(), 54);
   execFileSync(serverBinary(), ["rollback-refresh"]);
   assert.equal(await version(), 52);
   await measure(

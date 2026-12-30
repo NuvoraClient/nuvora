@@ -31,9 +31,10 @@ async function seed(list: number, size: number) {
     ],
   );
   await q("INSERT INTO profile_connections(profile,connection) VALUES (1,$1)", [list]);
-  await q("INSERT INTO playlists(owner,name,connection,parts) VALUES (1,'List '||$1::int,$1,6)", [
-    list,
-  ]);
+  await q(
+    "INSERT INTO playlists(owner,name,connection,parts,canonical_search) VALUES (1,'List '||$1::int,$1,6,$2)",
+    [list, process.argv.includes("--mixed-search") && list > 1],
+  );
   await q(
     `WITH saved AS (
    INSERT INTO media(owner,fingerprint,address,title,kind,category,provider)
@@ -46,10 +47,10 @@ async function seed(list: number, size: number) {
       WHEN n%5=0 OR n>=$3-1 THEN '' ELSE 'tmdb:'||n END
    FROM (SELECT n,1+(n-$3-1)/50 AS ref,1+(n-$3-1)%50 AS ep FROM generate_series(1,$4::int) n) x
    RETURNING id,title,kind,category,provider)
-   INSERT INTO playlist_items(playlist,media,title,kind,category,provider,series,season,episode)
+   INSERT INTO playlist_items(playlist,media,title,kind,category,provider,series,season,episode,uses_media_text)
     SELECT $1,id,title,kind,category,provider,
       CASE WHEN kind='episode' THEN encode(sha256(convert_to('1|xtream/'||$1||'/'||(split_part(provider,':',2)::int-1000000),'UTF8')),'hex') END,
-      CASE WHEN kind='episode' THEN 1 END,CASE WHEN kind='episode' THEN split_part(provider,':',4)::int END
+      CASE WHEN kind='episode' THEN 1 END,CASE WHEN kind='episode' THEN split_part(provider,':',4)::int END, (SELECT canonical_search FROM playlists WHERE id=$1)
     FROM saved`,
     [list, media, movies, movies + shows],
   );
@@ -283,6 +284,10 @@ try {
       const meanBuffers = ms((after.buffers - before.buffers) / samples);
       const temp = after.temp - before.temp;
       console.log(JSON.stringify({ search: label, meanBuffers, temp }));
+      if (process.argv.includes("--mixed-search") && (term === "Star" || term === "Movie")) {
+        assert.ok(meanBuffers < 10000, "Broad search scanned unrelated media");
+        assert.equal(temp, 0);
+      }
     }
   }
   await measure("playlist totals", async () =>
