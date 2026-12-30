@@ -22,6 +22,10 @@ function duration(seconds: number) {
   return hours ? `${hours}h ${minutes}m` : `${minutes}m`;
 }
 
+function elapsed(ms: number) {
+  return ms < 1000 ? `${ms} ms` : duration(Math.round(ms / 1000));
+}
+
 function Metrics({ values }: { values: Record<string, string | number> }) {
   return (
     <dl className="metrics">
@@ -36,7 +40,7 @@ function Metrics({ values }: { values: Record<string, string | number> }) {
 }
 
 function Snapshot({ data }: { data: ServerOverview }) {
-  const { storage, accounts, library } = data;
+  const { storage, accounts, library, libraryUpgrade: upgrade, libraryImports: imports } = data;
   return (
     <>
       <h3>Server resources</h3>
@@ -54,6 +58,46 @@ function Snapshot({ data }: { data: ServerOverview }) {
           ? `Local disk · ${size(storage.availableBytes)} available of ${size(storage.totalBytes)}`
           : "Local storage information unavailable."}
       </p>
+      {upgrade && upgrade.total > 0 && (
+        <>
+          <h3>Library upgrade</h3>
+          <progress value={upgrade.completed} max={upgrade.total} aria-label="Libraries updated" />
+          <Metrics
+            values={{
+              Updated: `${upgrade.completed} / ${upgrade.total}`,
+              Running: upgrade.running,
+              Queued: upgrade.pending,
+              Retrying: upgrade.retrying,
+              Failed: upgrade.failed,
+              "Entries prepared": upgrade.checkpointEntries,
+            }}
+          />
+          {upgrade.nextRetry && <p>Next retry · {new Date(upgrade.nextRetry).toLocaleString()}</p>}
+          {upgrade.failed > 0 && (
+            <p role="alert">
+              Some libraries could not update. Check the connection and storage, then refresh the
+              affected library.
+            </p>
+          )}
+        </>
+      )}
+      {imports && (
+        <>
+          <h3>Imports since startup</h3>
+          <Metrics
+            values={{
+              "Provider time": elapsed(imports.providerMs),
+              "Database publication": elapsed(imports.publicationMs),
+              "Unchanged blocks": imports.skippedBlocks,
+              "Unchanged guides": imports.unchangedGuides,
+              "Missing comparison data": imports.fallbacks.missingOrInvalid ?? 0,
+              "Large changes": imports.fallbacks.highChurn ?? 0,
+              "Repeated video rows": imports.alternateEntries ?? 0,
+              "Duplicate fallbacks": imports.fallbacks.concentratedDuplicates ?? 0,
+            }}
+          />
+        </>
+      )}
       <h3>Accounts and devices</h3>
       <Metrics
         values={{
@@ -105,6 +149,12 @@ function Readings() {
     void load();
     return () => pending.current?.abort();
   }, [load]);
+  const upgrade = data?.libraryUpgrade;
+  useEffect(() => {
+    if (!upgrade || loading || !(upgrade.running || upgrade.pending || upgrade.retrying)) return;
+    const timer = setTimeout(load, 5000);
+    return () => clearTimeout(timer);
+  }, [upgrade, loading, load]);
   return (
     <>
       <div className="bar">

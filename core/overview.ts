@@ -9,5 +9,23 @@ export interface ServerOverview {
   activePlaybacks: number;
   storage: { totalBytes: number; availableBytes: number } | null;
   accounts: { total: number; disabled: number; signedIn: number; devices: number };
+  libraryUpgrade?: {
+    total: number;
+    completed: number;
+    running: number;
+    pending: number;
+    retrying: number;
+    failed: number;
+    nextRetry: string | null;
+    checkpointEntries: number;
+  };
+  libraryImports?: {
+    publicationMs: number;
+    providerMs: number;
+    skippedBlocks: number;
+    alternateEntries?: number;
+    unchangedGuides: number;
+    fallbacks: Record<string, number>;
+  };
   library: Record<MediaKind, number>;
 }
