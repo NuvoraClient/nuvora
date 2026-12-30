@@ -2,7 +2,7 @@
 
 ## Nuvora Server
 
-[Nuvora Server](docs/rust-migration.md) uses Rust 2024, Tokio, Axum and SQLx with PostgreSQL 18. The database crate embeds the versioned SQL scripts and keeps the same transaction lock and migration table as beta 4. Tests compare all 54 PostgreSQL scripts, exercise populated upgrades and check password, session, archive and media key compatibility. Keep managed accounts, encrypted data and relay authority inside the server boundary.
+[Nuvora Server](docs/rust-migration.md) uses Rust 2024, Tokio, Axum and SQLx with PostgreSQL 18. The database crate embeds the versioned SQL scripts and keeps the same transaction lock and migration table as beta 4. Tests compare all 55 PostgreSQL scripts, exercise populated upgrades and check password, session, archive and media key compatibility. Keep managed accounts, encrypted data and relay authority inside the server boundary.
 
 The final Alpine image contains the native server, static Dashboard, web assets and notices. The server performs signed SMB reads with smb-rs, using private addresses and a read-only account. Node builds the browser bundle and drives tests and the one-time PGlite transfer. A comparison script extracts the pinned beta 4 sources into the ignored build directory for isolated compatibility tests. Production runs one backend at a time.
 
@@ -284,7 +284,7 @@ The worker uses a separate SQLite helper with write-ahead logging for standalone
 
 Playlist and guide commits are independent. The worker rejects partially parsed M3U content before publication and carries a successful handle and revision change into the next guide check. Local renames, visibility changes, manual refreshes and guide corrections advance the known revision. An unexpected revision or handle stops the old schedule. Transient network failures retry on a subsequent hourly check. Invalid data waits for the configured interval.
 
-## Catalog lookups and publication · schemas 52–54
+## Catalog lookups and publication · schemas 52–55
 
 The server advertises catalog version 4 independently of Connect protocol 4. Authenticated picker requests use [indexed identities](docs/api.md#video-versions) on usable playlist memberships and series. An ID takes precedence over a normalized title with its release year. Android still verifies the exact episode, ambiguous names and personal corrections. A corrected media ID must pass the same profile, visibility and playlist checks as any candidate. The match index stores only the derived key. It leaves ordering and authorization to the small set of matching memberships. Only identical reads in flight for the same profile share a result. Playback authorization runs separately.
 
@@ -303,6 +303,16 @@ Schema 54 separates the provider data revision from the revision that protects c
 A bounded parser sends up to 512 normalized entries at a time to an encrypted snapshot. Hash the metadata once, derive each owner's identity hash separately and store a four-byte frame number beside each scratch digest pair. One complete snapshot serves all assigned profiles. Only changed frames need replay. Each profile publishes independently. Interleaved non-Xtream providers use one comparison section across all content kinds. A legacy feed containing show placeholders uses whole-feed comparison. Treat malformed pages and failed reads as errors before publication.
 
 The bulk writer queues outside the pool and profile lock. Direct imports of unique entries alternate encoding and typed SQL in batches of 1,000. The writer yields between batches and slows when picker requests wait for a database connection. Quick imports keep their 250-entry commits. A named upload stays staged until the owner presents its single-use token. Byte-identical replacements with the same parser options can consume the upload without rebuilding memberships. Appending invalidates the digest. A staged publication seeks to the next occupied sequence and bounds the range before sorting up to 4,096 entries.
+
+### Shared video storage
+
+Schema 55 supports [shared catalogs](docs/catalog-performance.md#shared-catalogs-on-schema-55) behind `NUVORA_CATALOG_V2=1`. The server still reads a previously published shared catalog after opt-out. The storage boundary is a managed connection. No credentials or catalogs are shared between connections merely because they use the same endpoint. Each profile retains its playlist, grant, group choices, numeric media ids, playback leases, favorites and progress.
+
+The parser produces one authenticated encrypted snapshot and a comparison manifest per connection. New compact manifest entries store a 32-byte identity and 16 bytes of metadata fingerprint, with a full SHA-256 checksum per bucket. Strong Xtream validators require an active account and matching categories and output formats. A partial set of unchanged responses is replayed as needed to obtain a complete snapshot. An invalid response aborts before publication. An undated show loses its expanded episodes at refresh and revalidates on open. Feeds with alternate memberships use the original staging rules.
+
+Video ids are stable slots translated through per-playlist runs of sequence values. Concurrent sequence allocations can split a run. Small generations use a common partition. For at least 100,000 received rows, the writer uses binary COPY into an unpublished table, builds matching indexes, analyzes the table and attaches the partition. A transaction checks assignment and playlist revisions, publishes counters, memberships and any changed live lineup together, then switches the generation. Small changes update keys in the existing generation. Unreferenced generations are reclaimed in bounded groups with a short lock timeout.
+
+Catalog reads check the profile assignment and group selection. A first interaction materializes a physical media row and membership for the same id. The overlay is excluded from the unmaterialized results and from duplicate counts. Live channels and expanded Xtream episodes remain physical. Backups stream the logical rows through the existing archive allowlists. Offline rollback reconstructs the profile-specific fingerprints with the installation key and refuses to drop assigned storage. Named M3U uploads use expiring encrypted frames, compare before staging and preserve independent titles when a personal address belongs to multiple playlists. Guide publication compares matched programmes and stable artwork keys before writing changes.
 
 ## Managed Xtream checks
 

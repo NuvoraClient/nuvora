@@ -87,6 +87,8 @@ On TV the sidebar expands over the page and collapses to icons when you enter a 
 
 ### Performance and support
 
+Schema 55 supports [opt-in shared managed video catalogs](docs/catalog-performance.md#shared-catalogs-on-schema-55) with `NUVORA_CATALOG_V2=1`. Existing installations should allow time and disk space for conversion during the first refresh.
+
 See the [library import and source picker measurements](docs/catalog-performance.md) for PostgreSQL CPU, memory, lookup times and refresh behavior. The commands use synthetic data and a disposable database.
 
 Open **Settings → System → Performance profile**. Automatic adapts the catalog cache to the device. Low memory reduces artwork memory and concurrent work. Balanced requests 16 MiB and High performance requests 32 MiB for decoded artwork. Hardware limits still apply. The selected profile syncs in connected mode.

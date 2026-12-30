@@ -2,8 +2,10 @@
 
 ## Unreleased · Nuvora Server 0.2.0-beta.5 candidate
 
-[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4, sync version 5 and the existing beta 4 operations. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 54. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
+[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4, sync version 5 and the existing beta 4 operations. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 55. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
 
+- Administrators can opt in to [shared managed video catalogs](docs/catalog-performance.md#shared-catalogs-on-schema-55) with `NUVORA_CATALOG_V2=1`. New profiles can use an existing video-only feed without another download. Favorites, progress and access remain separate. Use the current image and original key to expand shared catalogs before downgrading.
+- Named M3U uploads can stage encrypted blocks and compare changes before writing titles. Xtream can reuse strongly validated lists, XMLTV skips unchanged programme writes and playlist search limits the first pass for common terms.
 - Server-managed M3U, media servers, shares, portals and cloud libraries can reuse unchanged entries. Jellyfin, Emby and Plex use bounded pages and slow down on provider errors. A strong M3U validator can avoid an entire download. Identical personal replacements skip publication after staging.
 - Import batches share a writer and respond to picker waits. Administrator overview counters distinguish provider work, comparison, publication and maintenance. Simultaneous exact guide counts can share a query within a profile.
 - Server-managed Xtream refreshes compare individual streams and shows. Small changes preserve unaffected groups and episodes. The next successful refresh expires only expanded shows without a reliable provider timestamp and other shows whose metadata requires revalidation. New playlists with unique entries use a shorter import path.

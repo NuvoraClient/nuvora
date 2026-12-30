@@ -6,6 +6,60 @@ On schema 54 with a million generated Xtream titles, a movie lookup took **2.23 
 
 If a movie or episode still shows **Checking…** after installing both builds, start with [one isolated check](#monitoring). The server logs identify database waits and the Android picker shows which sources could not finish. Importing a playlist is a separate operation and can keep the database busy for minutes.
 
+## Shared catalogs on schema 55
+
+Set `NUVORA_CATALOG_V2=1` in the server environment to opt in. Compose passes this setting to the server. It defaults to `0` while qualification on real providers and existing large installations is pending. The setting also enables encrypted frame staging for named M3U uploads. It does not change Docker limits, the Android API, quick imports or Direct browsing.
+
+**Rollout.** Start with a verified backup and a private copy of the installation. Keep the same media key. Schema 55 adds empty catalog tables and two indexes for foreign key checks. The next successful managed refresh converts existing video memberships. Budget space for both representations, temporary files and WAL during conversion, large replacements and offline rollback. A conversion reads old encrypted addresses and matches exact identities to preserve ids. Its cost is separate from a new import. Check both a movie and a cached episode, profile restrictions, favorites, progress and the guide before enabling it on a live system.
+
+**What gets shared.** Each managed connection can publish one copy of the video catalog. Profiles have separate id ranges, access checks, enabled groups and activity. A profile can join a current catalog without contacting the provider when it contains no live or radio channels. Live and radio retain their physical rows. Duplicate URLs with alternate memberships use the original many-to-many publisher. Small updates keep slots and write just the changed keys. A large replacement builds another generation before switching assignments in a transaction. The scheduler retries disposal of unused generations every minute.
+
+**Recovery.** Turning off the flag stops new conversions. Existing shared catalogs stay readable and continue refreshing. To return to per-profile storage, stop the server and follow [offline rollback](rust-migration.md#rollout-and-rollback) with `rollback-storage`. This expands shared catalogs using the original key, then returns the database to schema 54. Restart with the flag off to keep conventional storage. If conversion or an index build fails, check the server logs, disk and key before retrying. The last committed catalog remains available.
+
+### Synthetic results
+
+Linux amd64, PostgreSQL 18.7, pg_trgm, local Podman, default database settings and no container limits. These are individual release-build runs on generated data during development. Some fixtures predate the final index and record-size adjustments. Schema 54 Xtream comparisons below use the earlier three-run medians. Provider latency, storage and ongoing maintenance can all change these times.
+
+| Workload | Schema 54 | Schema 55 opt-in |
+| --- | ---: | ---: |
+| 900,000 Xtream movies and 100,000 shows, one profile | 62.64 s | 23.34 s |
+| PostgreSQL CPU for that import | 57.17 s | 20.07 s |
+| Database bytes after that import | 1,186,207,423 | 773,314,239 |
+| Five profiles, same feed, 16 concurrent viewers | — | 23.95 s |
+| Grant another profile access to that feed | — | 247 ms |
+| Unchanged Xtream, strong validators on both lists | — | 11 ms |
+| Unchanged Xtream, no validators, five profiles | — | 2.83 s |
+| One movie edit, five profiles | — | 3.02 s |
+| Managed M3U, one million entries, initial / identical / one edit | 80.45 s / 30 ms / 2.62 s | 21.61 s / 13 ms / 2.51 s |
+| Named M3U, one million entries, initial / identical / one edit | 105.10 s / 26.71 s / 67.06 s | 76.08 s / 3.22 s / 5.11 s |
+| Jellyfin, 100,000 entries, initial / identical / one edit | — | 3.52 s / 1.39 s / 1.44 s |
+
+The isolated storage comparison used three fresh databases per strategy and excluded provider parsing. Median publication took 58.31 s with the original schema 54 layout, 32.46 s with typed writes into compact tables and 12.86 s with binary COPY followed by index construction. That justified testing the new layout in the server. The production path also verifies provider input and constructs profile assignments. Its one-profile million-title run spent 15.18 s building indexes, wrote 682.6 MB of WAL and peaked at 3,070 MiB in the PostgreSQL container, including 2,974 MiB of file memory and 104 MiB anonymous. No OOM kills were observed. File memory includes shared memory. These independently sampled peaks need not add up.
+
+At one million titles, movie and cached episode p95 were 2.74 and 5.86 ms. During the five-profile initial import, 16 viewers made 3,696 checks against an existing playlist at 4.69 ms p95. During a refresh, 432 concurrent checks on the managed catalog took 11.11 ms p95. Both tests share concurrent identical requests and exclude device rendering. The comparison records consumed 7.50% of other persistent data for five profiles. Managed M3U initially exceeded the 10% budget at 10.62%. The revised 48-byte records brought it to 8.08%. The named M3U and Jellyfin timings were measured before this last record-size adjustment.
+
+On a separate 900,000-entry search fixture across three playlists, the movie filter took 5.87 ms p95 for a rare title, 3.74 ms for “Star”, 2.50 ms for “Movie” and 4.46 ms for a miss. Each case used 24 HTTP requests. None wrote temporary blocks. The server tries the first 1,024 ordered memberships and uses those results only if they fill a complete page including its next-page marker. Otherwise the full text indexes supply the results. Reproduce with `npm run bench:catalog -- 900000 3 --mixed-search`.
+
+**Remaining limits.** A source without reliable validators still requires a complete read. Changed Xtream feeds still exceed the two-second goal. The account and categories are checked on every refresh. A strong exact validator is scoped to the list, output formats, category data and source revision. Any changed list forces a complete validated snapshot. Undated expanded shows are revalidated on the next open. Named M3U first import still exceeds 45 seconds because independent titles must coexist with other personal playlists. Quick imports, live lineups and duplicate-heavy catalogs retain the earlier write costs. XMLTV compares the complete matched set and skips unchanged programme writes. It still stages and compares the feed. The 10% check measures persistent comparison data on the listed fixtures. It does not bound WAL or temporary peak disk usage.
+
+To reproduce, run from the repository root. Each benchmark starts a disposable database. The small verification case exercises assignment, denied cross-profile access, playback, archive merge, offline downgrade, conversion and alternate category fallback. In a 10,000-title run with three assignments, the refresh converting all three from schema 54 storage took 3.98 s. There is a ten-minute refresh deadline. Check conversion separately from a fresh import before enabling this on large existing libraries.
+
+```sh
+npm run bench:storage -- legacy 1000000
+npm run bench:storage -- typed 1000000
+npm run bench:storage -- copy 1000000
+export NUVORA_CATALOG_V2=1
+npm run bench:managed -- 10000 2 --changed --verify --validators
+npm run bench:managed -- 1000000 1 --changed --validators --repeat --viewers
+npm run bench:managed -- 1000000 5 --changed --during-import --viewers
+npm run bench:imports -- 1000000 m3u
+npm run bench:imports -- 1000000 personal
+npm run bench:imports -- 10000 personal --exercise
+npm run bench:imports -- 100000 jellyfin --exercise
+```
+
+The administrator overview reports `compactAssignments` and `libraryImports.compactEnabled`. Import counters include `catalogBuildMs`, `indexMs`, `cleanupMs`, `generations` and `sharedAssignments`. Use differences between snapshots. Encoding, building and indexing can occur within publication, so avoid adding the times together.
+
 ## Library imports on schema 54
 
 The server reads and validates a managed catalog once per connection. Each assigned profile keeps its own media, visibility, activity and comparison records. A new managed playlist can publish unique entries without staging. After comparison, a small change replays only the encrypted blocks containing the changed identities. Xtream still requires the full provider download. Managed M3U can skip it when a strong ETag is available.
@@ -252,19 +306,19 @@ This single run was 5.04% slower to import and used 8.77% more database space th
 
 ## Remaining costs and next steps
 
-1. **Full downloads and large publications.** Xtream still supplies complete lists. Every refresh reads and hashes them. A playlist without a comparison baseline or with a changed provider data revision requires a full publication. Missing records, excessive duplicates in one partition or changes reaching 20% of the incoming section trigger a section rebuild. The legacy M3U fallback compares the entire feed. Large imports and full replacements still need CPU and disk space.
+1. **Full downloads and large publications.** Without strong validators Xtream supplies complete lists on every refresh. A playlist without a comparison baseline or with a changed provider data revision requires a full publication. Missing records, excessive duplicates in one partition or changes reaching 20% of the incoming section trigger a section rebuild. The legacy M3U fallback compares the entire feed. Large imports and full replacements still need CPU and disk space.
 2. **Legacy clients and providers.** An older Android client still pages through version candidates. Upgrade both ends to use exact lookups. When a provider omits a reliable series modification time, a successful catalog refresh expires its expanded episodes. The next open fetches them again. Check provider wait separately from SQL before changing timeouts.
 3. **Filtered counts and deeper guide searches.** Filters can still require exact scans. A moved or hidden anchor, a failure or a timeout leaves the grid usable without a count. A sparse programme search may still need the full text query if the bounded probes cannot fill a page.
 4. **Memory pressure.** Check file cache, anonymous memory, pressure and OOM counters during each operation. Use those deltas to size the database and schedule heavy imports. Container memory usage alone cannot establish that a process is leaking.
-5. **Rare playlist searches.** Compare PostgreSQL buffer reads for a rare term with and without a media kind filter. Check the same queries for common words and later playlists before changing the ID bounds. Those bounds keep a broad query from scanning earlier playlists.
+5. **Rare playlist searches.** Repeat the [schema 55 checks](#shared-catalogs-on-schema-55) on the larger 2.6 million-entry fixture and with real title distributions and deep cursors.
 
 ## Deployment
 
 1. Back up PostgreSQL, the server key, configuration and backups volume. Verify recovery on a separate installation. Stop the previous server. Keep PostgreSQL and the same Compose project. Only one binary should write to the database.
-2. Start the new server. Migration 52 builds indexes, backfills Xtream series keys and creates totals under the migration lock. Migration 53 adds the staged upload index and empty comparison tables. Migration 54 adds nullable revision and validator fields, a playlist search flag and an equivalent fast path for simple movie keys. On the 900,000-entry schema 51 fixture, startup to readiness took 12.50 s and database growth was 110.4 MiB. After rolling back to schema 52, startup to schema 53 took 20 ms. Allow space for tables, indexes, temporary files and WAL.
-3. Schedule the first managed refresh after upgrade away from peak use. It builds comparison records for playlists that lack a baseline. Allow writes to `NUVORA_HOME` for the temporary encrypted feed and about 68 bytes of comparison data per input row per assigned profile. An Xtream title section is limited to one million entries or 1 GiB, whichever comes first. The category limit stays at 500,000 entries and 512 MiB.
+2. Start the new server. Migration 52 builds indexes, backfills Xtream series keys and creates totals under the migration lock. Migration 53 adds the staged upload index and empty comparison tables. Migration 54 adds nullable revision and validator fields, a playlist search flag and an equivalent fast path for simple movie keys. Migration 55 adds storage for [shared catalogs](#shared-catalogs-on-schema-55), guide artwork comparisons and encrypted uploads. On the 900,000-entry schema 51 fixture, startup to readiness took 12.50 s and database growth was 110.4 MiB. After rolling back to schema 52, startup to schema 53 took 20 ms. Allow space for tables, indexes, temporary files and WAL.
+3. Schedule the first managed refresh after upgrade away from peak use. It builds comparison records for playlists that lack a baseline. Allow writes to `NUVORA_HOME` for the temporary encrypted feed and about 68 bytes of comparison data per input row per assigned profile, or one set per shared connection. An Xtream title section is limited to one million entries or 1 GiB, whichever comes first. The category limit stays at 500,000 entries and 512 MiB.
 4. Install the matching Android build. Reconnect to pick up `catalogVersion: 4` and `guideCountsVersion: 1`. Check a short movie, an episode, a missing result, a restricted profile and a canceled check. Confirm the guide is usable before its count appears.
-5. Follow the [offline downgrade procedure](rust-migration.md#rollout-and-rollback) **using the new image first**. Use `rollback-imports` to return to schema 53. This can rebuild independent playlist search text for new managed libraries. Use `rollback-refresh` for the schema 52 Rust build or `rollback-catalog` for beta 4 at schema 51. The latter two commands remove the derived comparison data and preserve media, favorites, settings, provider credentials and sessions.
+5. Follow the [offline downgrade procedure](rust-migration.md#rollout-and-rollback) **using the new image first**. Use `rollback-storage` for schema 54 and `rollback-imports` to return to schema 53. This can rebuild independent playlist search text for new managed libraries. Use `rollback-refresh` for the schema 52 Rust build or `rollback-catalog` for beta 4 at schema 51. The latter two commands remove the derived comparison data and preserve media, favorites, settings, provider credentials and sessions.
 
 ## Monitoring
 
