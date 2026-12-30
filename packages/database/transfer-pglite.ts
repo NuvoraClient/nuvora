@@ -79,8 +79,9 @@ export async function transfer(home: string, url: string) {
             throw Error("Transfer validation failed");
         }
         // Compare the portable schema before adding PostgreSQL-only indexes and aggregates.
-        for (let i = migrations.length; i < postgresMigrations.length; i++) {
-          await client.query(postgresMigrations[i]!);
+        for (const [i, script] of postgresMigrations.entries()) {
+          if (i < migrations.length) continue;
+          await client.query(script);
           await client.query("INSERT INTO migrations VALUES ($1)", [i + 1]);
         }
         // This transaction created the index. Make searches usable immediately

@@ -249,6 +249,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
       let episodeRequests = 0;
       let modified: number | undefined;
       let movieName = "Harbor";
+      let moviePadding = 0;
       let seriesAvailable = true;
       let exports = 0;
       const leases: string[] = [];
@@ -282,20 +283,18 @@ test("profiles separate authentication, shared libraries, permissions and admini
               if (params.get("username") !== "combined") return res.writeHead(500).end();
               return res.end(JSON.stringify([{ category_id: 4, category_name: "Movies" }]));
             case "get_vod_streams":
+              if (!movieName) return res.end("[]");
+              // Count every input row, even those omitted for lack of an ID.
+              // Only the final row needs to reach the database in this test.
+              res.write("[" + "{},".repeat(moviePadding));
               return res.end(
-                JSON.stringify(
-                  movieName
-                    ? [
-                        {
-                          stream_id: 29,
-                          name: movieName,
-                          category_id: 4,
-                          year: 2020,
-                          container_extension: "mp4",
-                        },
-                      ]
-                    : [],
-                ),
+                JSON.stringify({
+                  stream_id: 29,
+                  name: movieName,
+                  category_id: 4,
+                  year: 2020,
+                  container_extension: "mp4",
+                }) + "]",
               );
             case "get_series_categories":
               return res.end(JSON.stringify([{ category_id: "10", category_name: "Drama" }]));
@@ -1231,8 +1230,15 @@ test("profiles separate authentication, shared libraries, permissions and admini
           assert.equal(pilot?.kind, "episode");
           assert.equal(film?.title, "Harbor (2020)");
           const priorRequests = episodeRequests;
+          moviePadding = 1_000_000;
+          movieName = "Overflow";
+          assert.match((await refresh(502)).error, /exceeded the size limit/);
+          assert.deepEqual(await contents(), [pilot, film]);
+          assert.equal(await entryCount(), 3);
+          moviePadding = 999_999;
           movieName = "Lake";
           await refresh();
+          moviePadding = 0;
           const [same, renamed] = await contents();
           assert.deepEqual(same, pilot);
           assert.equal(renamed?.title, "Lake (2020)");

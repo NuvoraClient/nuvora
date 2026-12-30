@@ -26,6 +26,7 @@ for i in {1..60}; do
 done
 "$engine" exec "$id" pg_isready -h 127.0.0.1 -U postgres -d nuvora_test
 port=$("$engine" port "$id" 5432/tcp | head -1)
+export NUVORA_TEST_PG_CONTAINER="$id"
 export NUVORA_TEST_DATABASE_URL="postgresql://postgres:$POSTGRES_PASSWORD@$port/nuvora_test"
 export NUVORA_DATABASE_URL="$NUVORA_TEST_DATABASE_URL" NUVORA_HOME="$work"
 export NUVORA_MEDIA_KEY=$(openssl rand -hex 32)

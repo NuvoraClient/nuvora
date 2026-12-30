@@ -20,6 +20,21 @@ try {
   for (const [path, size] of [
     ["library/versions?after=0&kind=vod&word=aurora&providers=tt1234567,imdb:tt1234567", 2],
     ["playlists/1/shows?kind=episode&q=aurora&provider=tmdb:123", 0],
+    ["library?q=Aurora", 1],
+    ["library?kind=vod&q=Aurora", 1],
+    ["library?q=Aurora&after=140000", 1],
+    ["library?q=Missing", 0],
+    ["library?q=Title", 50],
+    ["library?kind=vod&playlist=1&q=Aurora", 1],
+    ["library?playlist=1&q=Aurora", 1],
+    ["library?playlist=1&q=Aurora&after=140000", 1],
+    ["library?playlist=1&q=Missing", 0],
+    ["library?kind=vod&playlist=1&q=Missing", 0],
+    ["library?kind=vod&playlist=1&q=Title", 50],
+    ["library?kind=live&playlist=1&q=249999", 1],
+    ["guide/channels?q=249999", 1],
+    ["guide/channels?q=249999&playlist=1", 1],
+    ["guide/channels?q=Title&playlist=1", 50],
     ["guide/playlists", 1],
     ["guide/groups", 50],
     ["guide/groups?playlist=1", 50],
@@ -45,7 +60,9 @@ try {
       if (path.includes("totals=true"))
         assert.equal(body.total, path.includes("group=") ? 500 : 50000);
     }
-    console.log(path, Math.round(times.slice(1).sort((a, b) => a - b)[1]!), "ms");
+    const median = times.slice(1).sort((a, b) => a - b)[1];
+    assert.ok(median !== undefined, "Missing search measurements");
+    console.log(path, Math.round(median), "ms");
   }
 } finally {
   await app.close();

@@ -7,7 +7,7 @@ import { disposable } from "./rust-process.ts";
 
 // Start a real service on an isolated PostgreSQL fixture. Warm up with the same
 // synthetic administrator for the library, guide, browse, sync and backup runs.
-export async function benchmarkServer() {
+export async function benchmarkServer(origin?: string) {
   const db = await connect(undefined, disposable());
   const session = token();
   try {
@@ -24,7 +24,10 @@ export async function benchmarkServer() {
       [digest(session)],
     );
     const headers = { cookie: "nuvora=" + session, "x-nuvora": "1" };
-    const app = await rustHTTP(db, { NUVORA_SLOW_QUERY_MS: "0" });
+    const app = await rustHTTP(db, {
+      NUVORA_SLOW_QUERY_MS: "0",
+      ...(origin ? { NUVORA_ORIGIN: origin } : {}),
+    });
     async function upload(body: AsyncIterable<Buffer>, path = "playlist") {
       const res = await fetch(app.base + "/api/" + path, {
         method: path === "playlist" ? "POST" : "PUT",

@@ -63,6 +63,45 @@ async function* entries(offset: number) {
   }
 }
 type Runtime = "node" | "rust";
+// One shared prefix, with most episodes after 600,000 unrelated rows.
+// Keep these diagnostics outside timed imports and the paired beta 4 gate.
+async function mixedSearch(base: string, headers: Record<string, string>) {
+  const playlists = await fetch(base + "/api/playlists", { headers });
+  assert.equal(playlists.status, 200);
+  const [list] = await playlists.json();
+  assert.ok(list.quick && list.id > 0);
+  for (const scope of ["", "&playlist=" + list.id]) {
+    for (const [kind, unique] of [
+      ["episode", "1644822"],
+      ["vod", "511111"],
+      ["live", "54678"],
+    ] as const) {
+      for (const term of [unique, "absent", "Channel"]) {
+        const times: number[] = [];
+        const url = `${base}/api/library?kind=${kind}&q=${term}${scope}`;
+        for (let i = 0; i < 25; i++) {
+          const start = performance.now();
+          const response = await fetch(url, { headers });
+          assert.equal(response.status, 200);
+          const page = await response.json();
+          if (i) times.push(performance.now() - start);
+          assert.equal(page.items.length, term === "Channel" ? 50 : term === unique ? 1 : 0);
+          if (term === unique) assert.equal(page.items[0].title, "Channel " + term);
+          for (const item of page.items) assert.equal(item.kind, kind);
+        }
+        console.log(
+          JSON.stringify({
+            scoped: !!scope,
+            kind,
+            term,
+            p95Ms: Number(quantile(times, 0.95).toFixed(2)),
+          }),
+        );
+      }
+    }
+  }
+}
+
 async function run(runtime: Runtime, round: number) {
   const name = `nuvora_bench_${round}_${runtime}`;
   await db.query(`CREATE DATABASE ${name}`);
@@ -235,6 +274,7 @@ async function run(runtime: Runtime, round: number) {
     };
     assert.ok(Object.values(stats).every((v) => Number.isFinite(v) && v > 0));
     console.log(JSON.stringify({ runtime, round, count, ...stats }));
+    if (single && count === 2600000 && batch < count) await mixedSearch(base, headers);
     return stats;
   } finally {
     clearTimeout(timer);

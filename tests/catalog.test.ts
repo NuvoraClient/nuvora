@@ -221,7 +221,9 @@ test("restricted schema upgrades backfill counts and searchable identities witho
     await db.query(
       "INSERT INTO playlist_items(playlist,media,title,kind,category,provider) SELECT 1,id,title,kind,category,provider FROM media",
     );
-    await db.query(postgresMigrations[51]!);
+    const catalog = postgresMigrations[51];
+    assert.ok(catalog, "Missing PostgreSQL migration 52");
+    await db.query(catalog);
     const [row] = (
       await db.query(`SELECT s.items::int,s.shows::int, m.entries::int,
       catalog_key(i.title,i.provider,i.kind,i.season,i.episode) AS identity,
@@ -313,17 +315,25 @@ test("guide and playlist search respect edits, literal punctuation, visibility a
     "INSERT INTO hidden_channels(owner,media,name) SELECT 1,id,'Hidden '||id FROM media WHERE id<=100 AND id<>4",
   );
   await db.query("UPDATE media SET favorite=true WHERE id=520");
-  assert.deepEqual(ids(await get("library?playlist=1&q=Station&kind=favorites")), [520]);
-  const first = await get("library?playlist=1&q=Station");
-  assert.deepEqual(
-    ids(first),
-    Array.from({ length: 50 }, (_, i) => 101 + i),
-  );
-  assert.equal(first.next, 150);
-  assert.deepEqual(
-    ids(await get("library?playlist=1&q=Station&after=150")),
-    Array.from({ length: 50 }, (_, i) => 151 + i),
-  );
+  await db.query("UPDATE media SET live_watched=id*2");
+  for (const path of ["library?q=Original", "library?playlist=1&q=Station"]) {
+    assert.deepEqual(ids(await get(path + "&kind=favorites")), [520]);
+    const history = path + "&kind=liveHistory";
+    const recent = await get(history);
+    assert.equal(recent.items[0].id, 520);
+    assert.equal(recent.next, 942);
+    assert.equal((await get(history + "&after=" + recent.next)).items[0].id, 470);
+    const first = await get(path);
+    assert.deepEqual(
+      ids(first),
+      Array.from({ length: 50 }, (_, i) => 101 + i),
+    );
+    assert.equal(first.next, 150);
+    assert.deepEqual(
+      ids(await get(path + "&after=150")),
+      Array.from({ length: 50 }, (_, i) => 151 + i),
+    );
+  }
   await db.query("UPDATE playlists SET enabled=false");
   assert.deepEqual(ids(await get("library?playlist=1&q=Station")), []);
   assert.equal((await get("guide?start=2000&ordered=true&totals=true&playlist=1")).total, 0);
