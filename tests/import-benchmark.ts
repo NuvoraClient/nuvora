@@ -145,6 +145,11 @@ try {
           parts: 2,
         })
       : null;
+  if (exercise && kind === "personal") {
+    await db.query(
+      "INSERT INTO retained_activity(owner,content_ref,title,kind,favorite,seconds,completed) VALUES(1,repeat('a',64),'Prior provider','vod',true,0,false)",
+    );
+  }
   let list = 0;
   let revision = 1;
   async function refresh(status = 200) {
@@ -180,10 +185,13 @@ try {
   };
   const check = async () => {
     if (connection) assert.equal((await call("profile-playlists"))[0].entries, size);
-    const [total] = await db.query<{ n: number }>("SELECT count(*)::int n FROM playlist_items");
+    const titles = old
+      ? "playlist_items"
+      : "(SELECT title FROM playlist_items UNION ALL SELECT title FROM catalog_available) titles";
+    const [total] = await db.query<{ n: number }>(`SELECT count(*)::int n FROM ${titles}`);
     assert.equal(total?.n, size);
     const [row] = await db.query<{ n: number }>(
-      `SELECT count(*)::int n FROM playlist_items WHERE title LIKE 'New %'`,
+      `SELECT count(*)::int n FROM ${titles} WHERE title LIKE 'New %'`,
     );
     assert.equal(row?.n, updated);
   };
@@ -219,6 +227,12 @@ try {
       if (i === 2) assert.equal(imports.modified, 1);
       if (paged) assert.equal(peak, 2);
     }
+  }
+  if (exercise && kind === "personal") {
+    const retained = await db.query(
+      "SELECT favorite FROM retained_activity WHERE owner=1 AND content_ref=repeat('a',64)",
+    );
+    assert.deepEqual(retained, [{ favorite: true }]);
   }
   if (exercise && connection) {
     for (const scenario of paged ? ["repeat", "truncated", "cap", "throttle"] : ["truncated"]) {

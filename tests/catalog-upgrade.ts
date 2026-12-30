@@ -88,7 +88,7 @@ try {
   try {
     const after = await sizeBytes();
     console.log(JSON.stringify({ after, growth: after - before }));
-    assert.equal(await version(), 54);
+    assert.equal(await version(), 55);
     const headers = {
       cookie: `nuvora=${cookie}`,
       "x-nuvora": "1",
@@ -117,6 +117,8 @@ try {
   await db.query("UPDATE playlist_items SET uses_media_text=true WHERE playlist=1 AND media=$1", [
     movies,
   ]);
+  execFileSync(serverBinary(), ["rollback-storage"]);
+  assert.equal(await version(), 54);
   execFileSync(serverBinary(), ["rollback-imports"]);
   assert.equal(await version(), 53);
   assert.deepEqual(
@@ -128,7 +130,7 @@ try {
     [{ uses_media_text: false }],
   );
   await (await start()).close();
-  assert.equal(await version(), 54);
+  assert.equal(await version(), 55);
   await db.query(
     "UPDATE playlists SET catalog_digest=ARRAY['live','movies','series'],refresh_revision=1 WHERE id=1",
   );
@@ -140,7 +142,7 @@ try {
     null,
   );
   await (await start()).close();
-  assert.equal(await version(), 54);
+  assert.equal(await version(), 55);
   execFileSync(serverBinary(), ["rollback-refresh"]);
   assert.equal(await version(), 52);
   await measure(

@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import pg from "pg";
 import { permittedAddress } from "../packages/providers/transport.ts";
 import { measure } from "./benchmark-postgres.ts";
 import { benchmarkServer } from "./benchmark-server.ts";
-import { token } from "./fixture-crypto.ts";
+import { decodeArchive, token } from "./fixture-crypto.ts";
+import { disposable, rustProcess, serverBinary } from "./rust-process.ts";
 
 // The release server requires an explicitly permitted private address for LAN
 // providers. Bind to this host only and refuse every other client.
@@ -24,13 +27,20 @@ assert.ok(host, "A local private IPv4 interface is required");
 const size = Number(process.argv[2] ?? 100000);
 const profiles = Number(process.argv[3] ?? 1);
 assert.ok(Number.isInteger(size) && size >= 10000 && size <= 1000000);
-assert.ok([1, 2].includes(profiles));
+assert.ok([1, 2, 5].includes(profiles));
+const copies = ["1", "true"].includes(process.env.NUVORA_CATALOG_V2 ?? "") ? 0 : profiles;
+if (process.argv.includes("--verify")) {
+  assert.equal(copies, 0, "--verify requires NUVORA_CATALOG_V2=1");
+}
 const shows = Math.floor(size / 10);
 const movies = size - shows;
 const secret = token();
+const validators = process.argv.includes("--validators");
+let conditional = 0;
 let expanded = 0;
 let lists = 0;
 let rename = false;
+let duplicate = false;
 let revision = 1700000000;
 
 function* catalog(series: boolean) {
@@ -66,6 +76,10 @@ function* catalog(series: boolean) {
     }
     yield batch;
   }
+  if (duplicate && !series)
+    yield ',{"name":"Second category","year":2017,"stream_id":' +
+      movies +
+      ',"category_id":2,"container_extension":"mp4"}';
   yield "]";
 }
 
@@ -87,6 +101,15 @@ const fixture = createServer(async (req, res) => {
     return res.end(JSON.stringify([{ category_id: 1, category_name: "Demo" }]));
   if (action === "get_series" || action === "get_vod_streams") {
     lists++;
+    if (validators) {
+      const tag = JSON.stringify(action === "get_series" ? String(revision) : String(rename));
+      res.setHeader("etag", tag);
+      if (req.headers["if-none-match"] === tag) {
+        conditional++;
+        res.writeHead(304).end();
+        return;
+      }
+    }
     try {
       await pipeline(Readable.from(catalog(action === "get_series")), res);
     } catch {
@@ -137,15 +160,22 @@ try {
   await once(fixture, "listening");
   const at = fixture.address();
   assert.ok(at && typeof at !== "string");
-  if (profiles > 1) await db.query("INSERT INTO profiles(id,name) VALUES (2,'Second')");
-  const service = await call("admin/connections", {
+  if (profiles > 1)
+    await db.query(
+      "INSERT INTO profiles(id,name) SELECT i,'Profile '||i FROM generate_series(2,$1::int) i",
+      [profiles],
+    );
+  const options = {
     label: "Benchmark",
     kind: "xtream",
     lan: true,
     parts: 6,
-    profiles: profiles === 1 ? [1] : [1, 2],
+    hours: 0,
+    guideHours: 0,
+    profiles: Array.from({ length: profiles }, (_, i) => i + 1),
     endpoint: { url: `http://${host}:${at.port}`, username: "viewer", password: secret },
-  });
+  };
+  const service = await call("admin/connections", options);
   const refresh = () => call(`admin/connections/${service.id}/refresh`, {});
   console.log(JSON.stringify({ movies, shows, profiles }));
   await db.query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements");
@@ -254,6 +284,24 @@ try {
     assert.equal(result.items.length, 1);
     return result.items[0].id;
   };
+  const selected = await movie();
+  if (process.argv.includes("--verify")) {
+    const first = await call(`library?kind=vod&playlist=${playlist}`);
+    assert.equal(first.items.length, 50);
+    const second = await call(`library?kind=vod&after=${first.next}`);
+    assert.ok(second.items[0].id > first.next);
+    assert.equal((await call("home")).recent.length, 10);
+    for (const path of [
+      "library?q=Movie&kind=vod",
+      `library?playlist=${playlist}&kind=vod&q=Movie`,
+      "library/versions?after=0&kind=vod&word=Movie",
+    ]) {
+      assert.ok((await call(path)).items.length > 0, path);
+    }
+    assert.equal((await call(`media/${selected}`)).revision, 0);
+    await call(`media/${selected}/favorite`, { favorite: true }, "PUT");
+    assert.equal((await call("library?kind=favorites")).items[0].id, selected);
+  }
   const episode = async () => {
     const providers = ["tmdb:1000001"];
     const show = await match({ kind: "series", title: "Series 1", providers, playlist });
@@ -306,14 +354,15 @@ try {
   await measure("unchanged managed refresh", refresh, 1, 1);
   assert.deepEqual(await seq(), before);
   assert.equal(lists, 4);
+  assert.equal(conditional, validators ? 2 : 0);
   assert.equal(await episode(), pilot);
   assert.equal(expanded, 1);
   if (process.argv.includes("--changed")) {
     revision++;
     await measuredRefresh("changed managed refresh");
-    assert.equal(lists, 6);
+    assert.equal(lists, validators ? 7 : 6);
     const staged = (await seq()) - before;
-    assert.equal(staged, profiles, "Only the changed series should be staged per profile");
+    assert.equal(staged, copies, "Only the changed series should be staged per profile");
     console.log(JSON.stringify({ staged }));
     await play(await movie());
     await measure("concurrent re-expansion", episode, 8, 8);
@@ -322,7 +371,7 @@ try {
     rename = true;
     await measuredRefresh("single movie change");
     console.log({ movieRows: (await seq()) - mark });
-    assert.equal((await seq()) - mark, profiles);
+    assert.equal((await seq()) - mark, copies);
     await play(await movie());
     assert.equal((await match({ kind: "vod", title: "Revised", year: 2025 })).items.length, 1);
     if (process.argv.includes("--viewers")) {
@@ -345,7 +394,7 @@ try {
         ),
       ]);
       assert.equal(expanded, 2);
-      assert.equal((await seq()) - mark, profiles * 2);
+      assert.equal((await seq()) - mark, copies * 2);
       assert.equal((await match({ kind: "vod", title: "Revised", year: 2025 })).items.length, 0);
     }
     // Repeat both small edits after the initial publication and its background
@@ -355,13 +404,13 @@ try {
         const start = await seq();
         revision++;
         await measuredRefresh(`repeat ${i} series`);
-        assert.equal((await seq()) - start, profiles);
+        assert.equal((await seq()) - start, copies);
         await episode();
         assert.equal(expanded, 2 + i);
         const prior = await seq();
         rename = !rename;
         await measuredRefresh(`repeat ${i} movie`);
-        assert.equal((await seq()) - prior, profiles);
+        assert.equal((await seq()) - prior, copies);
         assert.equal(
           (await match({ kind: "vod", title: "Revised", year: 2025 })).items.length,
           Number(rename),
@@ -371,12 +420,41 @@ try {
       }
     }
   }
+  if (copies === 0) {
+    const other = profiles + 1;
+    await db.query("INSERT INTO profiles(id,name) VALUES($1,'Additional')", [other]);
+    const reads = lists;
+    await measure(
+      "grant existing catalog",
+      async () => {
+        await call(
+          `admin/connections/${service.id}`,
+          { ...options, revision: 1, profiles: [...options.profiles, other] },
+          "PUT",
+        );
+      },
+      1,
+      1,
+    );
+    assert.equal(lists, reads);
+    const [linked] = await db.query<{ n: number }>(
+      "SELECT count(DISTINCT generation)::int n FROM playlists WHERE generation IS NOT NULL",
+    );
+    assert.equal(linked?.n, 1);
+    const [foreign] = await db.query<{ id: number }>(
+      "SELECT min(lo+delta)::int id FROM catalog_ranges r JOIN playlists p ON r.playlist=p.id WHERE owner=$1",
+      [other],
+    );
+    assert.ok(foreign?.id);
+    await call(`media/${foreign.id}`, undefined, "GET", 404);
+    assert.equal((await db.query("SELECT id FROM media WHERE id=$1", [foreign.id])).length, 0);
+  }
   const totals = await db.query<{ entries: number }>(
-    "SELECT (items+shows)::int AS entries FROM playlist_stats ORDER BY playlist",
+    `SELECT (coalesce(items,0)+coalesce(g.shows,s.shows,0)+coalesce(g.movies+g.episodes,0)-(SELECT count(*) FROM catalog_pins WHERE playlist=p.id))::int AS entries FROM playlist_stats s RIGHT JOIN playlists p ON s.playlist=p.id LEFT JOIN catalog_generations g ON g.id=p.generation ORDER BY p.id`,
   );
   assert.deepEqual(
     totals.map((t) => t.entries),
-    profiles === 2 ? [size + 10, size] : [size + 10],
+    [size + 10, ...Array(profiles - 1 + Number(copies === 0)).fill(size)],
   );
   console.log(
     JSON.stringify({
@@ -386,6 +464,107 @@ try {
       sourceChecks: (await call("overview")).sourceChecks,
     }),
   );
+  if (process.argv.includes("--verify")) {
+    const password = token();
+    const { name } = await call("backups", {
+      username: "benchmark",
+      password,
+      secrets: true,
+      sections: ["library", "providers", "activity"],
+    });
+    const archive = await decodeArchive((await call(`backups/${name}`)).file, password);
+    const tables = archive.accounts[0]?.tables;
+    assert.equal(tables?.media?.length, movies + 10);
+    assert.equal(tables?.playlist_items?.length, movies + 10);
+    assert.equal(tables?.lineup?.length, movies + 10);
+    assert.equal(tables?.playlist_shows?.length, shows);
+    const preview = await call("backups/preview", { name, password });
+    assert.equal(preview.accounts[0].media, movies + 10);
+    await call("backups/restore", {
+      name,
+      password,
+      review: preview.review,
+      sections: ["library", "providers", "activity"],
+      replace: false,
+    });
+    const assigned = async () =>
+      db.query<{ owner: number }>(
+        "SELECT owner FROM playlists WHERE generation IS NOT NULL ORDER BY owner",
+      );
+    // Merging the active profile must leave every other assignment compact.
+    assert.deepEqual(
+      (await assigned()).map((r) => r.owner),
+      Array.from({ length: profiles }, (_, i) => i + 2),
+    );
+    await refresh();
+    assert.equal((await assigned()).length, profiles + 1);
+    assert.equal(
+      (
+        await db.query<{ favorite: boolean }>("SELECT favorite FROM media WHERE id=$1", [selected])
+      )[0]?.favorite,
+      true,
+    );
+    await app.close();
+    execFileSync(serverBinary(), ["rollback-storage"]);
+    const previous = new pg.Client({ connectionString: disposable() });
+    await previous.connect();
+    try {
+      assert.equal((await previous.query("SELECT max(version) n FROM migrations")).rows[0].n, 54);
+      assert.equal(
+        (await previous.query("SELECT favorite FROM media WHERE id=$1 AND owner=1", [selected]))
+          .rows[0].favorite,
+        true,
+      );
+      assert.equal(
+        (
+          await previous.query("SELECT count(*)::int n FROM playlist_items WHERE playlist=$1", [
+            playlist,
+          ])
+        ).rows[0].n,
+        movies + 10,
+      );
+      const upgraded = await rustProcess(process.cwd(), { NUVORA_CATALOG_V2: "1" });
+      try {
+        const republish = async () => {
+          const result = await fetch(
+            upgraded.base + `/api/admin/connections/${service.id}/refresh`,
+            {
+              method: "POST",
+              headers: { ...headers, "content-type": "application/json" },
+              body: "{}",
+            },
+          );
+          assert.equal(result.status, 200, await result.text());
+          assert.equal(
+            (await previous.query("SELECT favorite FROM media WHERE id=$1", [selected])).rows[0]
+              .favorite,
+            true,
+          );
+        };
+        await republish();
+        assert.equal(
+          (await previous.query("SELECT count(DISTINCT generation)::int n FROM playlists")).rows[0]
+            .n,
+          1,
+        );
+        duplicate = true;
+        rename = !rename;
+        await republish();
+        assert.equal(
+          (await previous.query("SELECT count(*)::int n FROM lineup WHERE media=$1", [selected]))
+            .rows[0].n,
+          2,
+        );
+        console.log(
+          "Verified downgrade, upgrade, stable favorite id and alternate category fallback",
+        );
+      } finally {
+        await upgraded.close();
+      }
+    } finally {
+      await previous.end();
+    }
+  }
 } finally {
   fixture.close();
   fixture.closeAllConnections();

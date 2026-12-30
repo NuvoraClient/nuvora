@@ -284,8 +284,8 @@ try {
       const meanBuffers = ms((after.buffers - before.buffers) / samples);
       const temp = after.temp - before.temp;
       console.log(JSON.stringify({ search: label, meanBuffers, temp }));
-      if (process.argv.includes("--mixed-search") && (term === "Star" || term === "Movie")) {
-        assert.ok(meanBuffers < 10000, "Broad search scanned unrelated media");
+      if (process.argv.includes("--mixed-search")) {
+        assert.ok(meanBuffers < 10000, `Scoped search scanned unrelated media for ${term}`);
         assert.equal(temp, 0);
       }
     }
