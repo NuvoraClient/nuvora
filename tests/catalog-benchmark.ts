@@ -200,7 +200,7 @@ async function pageStats() {
       coalesce(sum(shared_blks_hit+shared_blks_read),0)::int AS buffers,
       coalesce(sum(temp_blks_written),0)::int AS temp
      FROM pg_stat_statements WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database())
-       AND query LIKE 'SELECT /* library.page */%'`,
+       AND query LIKE '%/* library.page */%' AND query NOT LIKE 'EXPLAIN%'`,
   );
   assert.ok(row);
   return row;
